@@ -233,6 +233,8 @@ export const DE_SERVER: Record<string, string> = {
   'Voice message': 'Sprachnachricht',
   'Personal Assistant': 'Persönlicher Assistent',
   'Free up {what} on this server': '{what} auf diesem Server freigeben',
+  'Free up {what} on this computer': '{what} auf diesem Computer freigeben',
+  // The title of such tasks made before "this computer" (kept in the task list).
   'Free up {what} on this Mac': '{what} auf diesem Mac freigeben',
   'disk': 'Speicherplatz',
   'memory': 'Arbeitsspeicher',
@@ -242,6 +244,7 @@ export const DE_SERVER: Record<string, string> = {
   'disk, memory and CPU': 'Speicherplatz, Arbeitsspeicher und CPU',
 
   // Place names and provider statuses (server/places.ts, server/mode.ts, server/providers.ts)
+  'This computer': 'Dieser Computer',
   'This Mac': 'Dieser Mac',
   'Claude account': 'Claude-Konto',
   'Signed in with ChatGPT': 'Mit ChatGPT angemeldet',

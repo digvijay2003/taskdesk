@@ -44,7 +44,7 @@ export function register(router: Router) {
         return json(res, 200, { ok: true });
       }
       if (method === 'POST' && parts[2] && parts[3] === 'remove') {
-        if (parts[2] === 'mac') return json(res, 400, { error: isServer() ? 'This server stays.' : 'This Mac stays.' });
+        if (parts[2] === 'mac') return json(res, 400, { error: isServer() ? 'This server stays.' : 'This computer stays.' });
         if (parts[2] === MAC_PLACE) return json(res, 400, { error: 'Unpair the computer in ⇧D instead.' });
         if (listTasks().some((t) => t.status !== 'archived' && t.place === parts[2])) return json(res, 400, { error: 'Tasks still run there. Move them first.' });
         removePlace(parts[2]);

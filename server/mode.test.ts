@@ -47,7 +47,7 @@ console.log(JSON.stringify({
 test('the Mac is the default and ignores the server variables', () => {
   const r = inMode({ TASKDESK_PUBLIC_HOSTS: 'td.example.ts.net' }, probe) as Record<string, unknown>;
   assert.equal(r.mode, 'mac');
-  assert.equal(r.hub, 'This Mac');
+  assert.equal(r.hub, 'This computer');
   assert.deepEqual(r.hosts, []);
   assert.deepEqual(r.caps, { keychain: true, electron: true, awake: true, dictation: true, chromeLocal: true });
   assert.deepEqual(r.login, {});

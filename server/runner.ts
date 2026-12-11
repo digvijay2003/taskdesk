@@ -1506,7 +1506,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
       if (no) throw new Error(no);
     }
     // Claude Code providers with an address on the internet run on other places too (portableSession).
-    const elsewhere = isRemote(place) || isMacPlace(place) ? elsewhereProblem(provider, place.name, isServer() ? hubName() : 'This Mac') : null;
+    const elsewhere = isRemote(place) || isMacPlace(place) ? elsewhereProblem(provider, place.name, hubName()) : null;
     if (elsewhere) throw new Error(elsewhere);
     const engine = engineOf(provider);
     // Engines that read new messages only between turns got this one whole: it is no longer queued.

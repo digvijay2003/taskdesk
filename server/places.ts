@@ -204,7 +204,7 @@ export async function prepareFolder(p: Place, localCwd: string, log: (text: stri
     `${placeGhToken() ?? ''}\n`,
   );
   if (r.code !== 0) {
-    throw new Error(`Could not clone ${origin} on ${p.name}: ${r.err.trim().slice(0, 300)}\nCheck that this Mac's GitHub login (\`gh auth status\`) can read it, or move this task back to This Mac.`);
+    throw new Error(`Could not clone ${origin} on ${p.name}: ${r.err.trim().slice(0, 300)}\nCheck that the GitHub login of ${hubName()} (\`gh auth status\`) can read it, or move this task back to ${hubName()}.`);
   }
   return dir;
 }
@@ -479,7 +479,7 @@ export function syncMirror(p: Place, log: (text: string) => void, force = false)
       if (c.code !== 0) log(`Setup on ${p.name}: ${c.err.trim().slice(0, 200)}`);
       s.at = Date.now();
     } catch (e) {
-      log(`Could not bring this Mac's Claude setup to ${p.name}: ${(e as Error).message}. The session runs with the last copy.`);
+      log(`Could not bring the Claude setup of ${hubName()} to ${p.name}: ${(e as Error).message}. The session runs with the last copy.`);
     } finally {
       s.running = null;
     }

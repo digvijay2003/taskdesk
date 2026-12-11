@@ -381,7 +381,7 @@ export function register(router: Router) {
       if (model === null) return json(res, 400, { error: `Pick a model for ${getProvider(provider).name} first.` });
       const task = createTask({
         prompt: systemFixPrompt(ctxPerson(ctx)?.name ?? userName(), problems), cwd: homeOf(ctx), provider, model, place: 'mac',
-        title: `Free up ${problemNames(s)} on ${isServer() ? 'this server' : 'this Mac'}`, systemFix: true, ...origin(ctx),
+        title: `Free up ${problemNames(s)} on ${isServer() ? 'this server' : 'this computer'}`, systemFix: true, ...origin(ctx),
       });
       void sendAs(ctx, task.id, task.prompt, 'continue');
       return json(res, 200, task);

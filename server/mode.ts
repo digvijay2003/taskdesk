@@ -32,8 +32,9 @@ export const caps = {
  *  version): it updates with the app, there is no ~/.taskdesk/app checkout or update job. */
 export const desktopService = () => !server && !!process.env.TASKDESK_DESKTOP;
 
-/** The name of the machine the service runs on, as the UI and the agents see it. */
-export const hubName = () => (server ? os.hostname() : 'This Mac');
+/** The name of the machine the service runs on, as the UI and the agents see it: outside server mode "This computer",
+ *  since the desktop app runs this service on Linux too (web/mode.ts says the same). */
+export const hubName = () => (server ? os.hostname() : 'This computer');
 
 /** Extra Host names the API and the web UI answer to in server mode (TASKDESK_PUBLIC_HOSTS, comma list),
  * for example the tailnet name that `tailscale serve` forwards. Empty on the Mac. */
