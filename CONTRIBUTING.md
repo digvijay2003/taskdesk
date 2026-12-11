@@ -23,7 +23,7 @@ Taskdesk can also send a report privately to the team (Send privately); use that
 
 ## First run (Linux or macOS, about 5 minutes)
 
-You need Node 22.18 or newer and pnpm. With nvm, run `nvm install` before `nvm use`: `.nvmrc` selects major version 22, and `nvm use` on its own can pick an older installed 22.x that is below 22.18. Check `node -v` reports 22.18 or higher. On Windows use WSL.
+You need Node 22.18 or newer and pnpm. With nvm, run `nvm install` before `nvm use`: `.nvmrc` selects major version 22, and `nvm use` on its own can pick an older installed 22.x that is below 22.18. Check `node -v` reports 22.18 or higher. On Windows use WSL: [docs/windows-wsl.md](docs/windows-wsl.md) walks you through it.
 
 ```bash
 git clone https://github.com/taskdeskdev/taskdesk && cd taskdesk

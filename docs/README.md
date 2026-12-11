@@ -43,6 +43,7 @@ Let an AI agent install the desktop app from one prompt: [AGENTS-SETUP.md](AGENT
 
 ## For contributors
 
+- [windows-wsl.md](windows-wsl.md): develop Taskdesk on Windows with WSL, from a fresh Ubuntu to passing tests
 - [design-system.md](design-system.md): the design system: tokens, shared parts, the gallery `#/design` and the checks (lint, audit, screenshots)
 - [ui.md](ui.md): the UI rules for the web, desktop and phone apps: buttons, form controls, colors, type sizes, screenshots in PRs
 - [session-reattach.md](session-reattach.md): the design that keeps agent sessions on a shared server running through a deploy, and its trade-offs
