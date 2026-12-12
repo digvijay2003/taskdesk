@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 import { after, beforeEach, test } from 'node:test';
-import {
+
+// A data folder of its own, set before the imports read it: the default one (~/.taskdesk) holds the person's real
+// share links, and every test here starts by deleting all shares.
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-meshshare-'));
+process.env.TASKDESK_DATA = dataDir;
+const {
   canAccessShare,
   canManageShare,
   checkPortOwnership,
@@ -20,8 +28,8 @@ import {
   shareOriginUrl,
   sharePath,
   validSharePort,
-} from './meshshare.ts';
-import { originAllowed } from './routes/router.ts';
+} = await import('./meshshare.ts');
+const { originAllowed } = await import('./routes/router.ts');
 
 beforeEach(() => {
   resetShareCache();
@@ -30,6 +38,12 @@ beforeEach(() => {
 
 after(() => {
   for (const s of listShares(null, false)) deleteShare(s.id, null, false, true);
+  fs.rmSync(dataDir, { recursive: true, force: true });
+});
+
+test('the shares live in the test data folder, never in the default ~/.taskdesk', () => {
+  createShare({ port: 5173, label: 'Vite', owner: 'alice' });
+  assert.ok(fs.existsSync(path.join(dataDir, 'mesh-shares.json')));
 });
 
 test('port validation rejects privileged and blocked Taskdesk ports', () => {
