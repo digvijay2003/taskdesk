@@ -295,6 +295,16 @@ function updateExe(execPath = process.execPath) {
   return path.resolve(path.dirname(execPath), '..', 'Update.exe');
 }
 
+/**
+ * The sign-in entry of a Squirrel install (app.setLoginItemSettings): Update.exe --processStart Taskdesk.exe, which
+ * starts the newest app-<version>\ folder. The args go in bare: Electron quotes each one itself when it writes the
+ * Run key (AddQuoteForArg), so a name quoted here reached Update.exe as "Taskdesk.exe", quotes included, and Squirrel
+ * failed with "Illegal characters in path": Taskdesk never started at sign-in.
+ */
+function loginItem(openAtLogin, execPath = process.execPath) {
+  return { openAtLogin, path: updateExe(execPath), args: ['--processStart', path.basename(execPath)] };
+}
+
 // The AppUserModelID Squirrel writes into the shortcuts it makes: com.squirrel.<nuspec id>.<exe without .exe>
 // (scripts/build-desktop.mjs: name 'taskdesk', exe Taskdesk.exe). The installed app must claim exactly this id, so
 // the taskbar finds its shortcut (icon, name, how to start it again) and notifications work.
@@ -354,7 +364,7 @@ function handleSquirrelEvent(app, argv = process.argv) {
   else if (event === 'uninstall') {
     // Taskdesk no longer starts at sign-in, then the shortcuts go.
     try {
-      app.setLoginItemSettings({ openAtLogin: false, path: updateExe(), args: ['--processStart', `"${exe}"`] });
+      app.setLoginItemSettings(loginItem(false));
     } catch {}
     run([`--removeShortcut=${exe}`, '--shortcut-locations=StartMenu,Desktop']);
   } else app.quit(); // obsolete: an older version after an update
@@ -694,4 +704,4 @@ function setupLinux({ app, net, shell, kind, appImage = process.env.APPIMAGE, re
   };
 }
 
-module.exports = { shownOf, channelOf, channelFile, updateChannel, setUpdateChannel, startChannel, firstChannel, ownChannel, pointerTag, isHotfixRelease, releaseSource, squirrelEvent, pickRelease, pickMacRelease, macAssets, MAC_ZIP, MAC_FEED, newer, downloadedBytes, updateExe, windowsIdentity, handleSquirrelEvent, setup, linuxAsset, pickLinuxRelease, parseSums, swapAppImage, setupLinux, REPO, SQUIRREL_ID };
+module.exports = { shownOf, channelOf, channelFile, updateChannel, setUpdateChannel, startChannel, firstChannel, ownChannel, pointerTag, isHotfixRelease, releaseSource, squirrelEvent, pickRelease, pickMacRelease, macAssets, MAC_ZIP, MAC_FEED, newer, downloadedBytes, updateExe, loginItem, windowsIdentity, handleSquirrelEvent, setup, linuxAsset, pickLinuxRelease, parseSums, swapAppImage, setupLinux, REPO, SQUIRREL_ID };

@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { squirrelEvent, pickRelease, newer, downloadedBytes, updateExe, windowsIdentity, SQUIRREL_ID } = require('./updater.cjs');
+const { squirrelEvent, pickRelease, newer, downloadedBytes, updateExe, loginItem, windowsIdentity, SQUIRREL_ID } = require('./updater.cjs');
 
 test('squirrelEvent reads the installer’s start arguments', () => {
   assert.equal(squirrelEvent(['Taskdesk.exe', '--squirrel-install', '0.1.5']), 'install');
@@ -43,6 +43,30 @@ test('pickRelease takes the newest desktop release with a RELEASES file', () => 
 test('updateExe sits one folder above app-<version>', () => {
   const p = updateExe('/x/taskdesk/app-0.1.5/Taskdesk.exe');
   assert.ok(p.replace(/\\/g, '/').endsWith('/x/taskdesk/Update.exe'), p);
+});
+
+test('the sign-in entry: Update.exe gets the bare exe name, Electron quotes the args itself', () => {
+  const exe = path.join('/x', 'taskdesk', 'app-0.4.130', 'Taskdesk.exe');
+  const item = loginItem(true, exe);
+  assert.deepEqual(item, { openAtLogin: true, path: path.resolve('/x', 'taskdesk', 'Update.exe'), args: ['--processStart', 'Taskdesk.exe'] });
+  assert.equal(loginItem(false, exe).openAtLogin, false);
+  // Electron 45 writes each arg into the Run key quoted by its own rules (AddQuoteForArg in
+  // shell/common/command_line_util_win.cc, here for args without a backslash), and Update.exe reads them back by
+  // CommandLineToArgvW's.
+  const runKey = (args) => args.map((a) => (/[ "]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a)).join(' ');
+  const argv = (line) => [...line.matchAll(/(?:\\"|"(?:\\"|[^"])*"|[^\s"])+/g)].map((m) => m[0].replace(/\\"|"/g, (q) => (q === '"' ? '' : '"')));
+  assert.deepEqual(argv(runKey(item.args)), ['--processStart', 'Taskdesk.exe']);
+  // Quoted by hand, as before: the Run key said --processStart "\"Taskdesk.exe\"", Update.exe got the name with its
+  // quotes and failed with "Illegal characters in path", so Taskdesk never started at sign-in.
+  const before = ['--processStart', '"Taskdesk.exe"'];
+  assert.equal(runKey(before), '--processStart "\\"Taskdesk.exe\\""');
+  assert.deepEqual(argv(runKey(before)), before);
+});
+
+test('main.cjs takes the sign-in entry from loginItem and builds no Update.exe args itself', () => {
+  const src = fs.readFileSync(path.join(__dirname, 'main.cjs'), 'utf8');
+  assert.match(src, /updater\.loginItem\(true\)/);
+  assert.doesNotMatch(src, /--processStart/);
 });
 
 test('the installed app claims the id Squirrel writes into its shortcuts', () => {

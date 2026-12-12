@@ -2574,9 +2574,8 @@ app.whenReady().then(async () => {
   // Windows: the installed app starts at sign-in, like the Mac app from /Applications. Through Update.exe, whose path
   // stays when an update moves the app to a new app-<version> folder; a portable copy (the zip) starts itself.
   if (WIN && app.isPackaged && process.env.TASKDESK_SMOKE !== '1') {
-    const exe = path.basename(process.execPath);
     const viaSquirrel = fs.existsSync(updater.updateExe());
-    app.setLoginItemSettings(viaSquirrel ? { openAtLogin: true, path: updater.updateExe(), args: ['--processStart', `"${exe}"`] } : { openAtLogin: true });
+    app.setLoginItemSettings(viaSquirrel ? updater.loginItem(true) : { openAtLogin: true });
   }
   if ((WIN || (MAC && BUNDLE)) && process.env.TASKDESK_SMOKE !== '1') {
     upd = updater.setup({
