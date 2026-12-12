@@ -71,6 +71,27 @@ test('regions: the nearest one by this computer’s time zone', () => {
   assert.equal(cc.pickRegion([{ id: 'nbg1', country: 'de' }, ...regions], sizes, 'Europe/Berlin'), 'fsn1');
 });
 
+test('regions: the time zone as the desktop app reads it, older IANA names and all of South America', () => {
+  // Electron 45 gives Intl's name: Europe/Kiev for Europe/Kyiv, America/Buenos_Aires for America/Argentina/Buenos_Aires.
+  // Before, those missed the table: Ukraine counted as the middle of Europe, Argentina as the middle of the USA.
+  assert.deepEqual(cc.whereOf('Europe/Kiev'), cc.whereOf('Europe/Kyiv'));
+  assert.deepEqual(cc.whereOf('America/Buenos_Aires'), cc.whereOf('America/Argentina/Buenos_Aires'));
+  assert.deepEqual(cc.whereOf('Asia/Calcutta'), cc.whereOf('Asia/Kolkata'));
+  for (const tz of ['America/Cordoba', 'America/Mendoza', 'America/Argentina/Salta', 'America/Recife', 'America/Fortaleza', 'America/Manaus', 'America/La_Paz', 'America/Asuncion', 'America/Guayaquil', 'America/Montevideo']) {
+    assert.equal(cc.whereOf(tz)?.[0], 'sa', tz);
+  }
+  assert.equal(cc.whereOf('America/Bahia_Banderas')?.[0], 'na'); // Mexico, not Bahia in Brazil
+  // Vultr-like regions: Buenos Aires gets Santiago, Recife São Paulo, Kyiv Warsaw (before: New Jersey, New Jersey, Frankfurt).
+  const regions = [{ id: 'ewr', country: 'us' }, { id: 'fra', country: 'de' }, { id: 'waw', country: 'pl' }, { id: 'sao', country: 'br' }, { id: 'scl', country: 'cl' }];
+  const sizes = [{ id: 's', vcpus: 4, memGb: 8, regions: regions.map((r) => r.id), price: 9 }];
+  assert.equal(cc.pickRegion(regions, sizes, 'America/Buenos_Aires'), 'scl');
+  assert.equal(cc.pickRegion(regions, sizes, 'America/Recife'), 'sao');
+  assert.equal(cc.pickRegion(regions, sizes, 'Europe/Kiev'), 'waw');
+  // A region in the person's own country comes first, by either name of the zone.
+  const withKyiv = [...regions, { id: 'iev', country: 'ua' }];
+  assert.equal(cc.pickRegion(withKyiv, [{ ...sizes[0], regions: withKyiv.map((r) => r.id) }], 'Europe/Kiev'), 'iev');
+});
+
 test('errors in plain words, never with the token', () => {
   const e = (p, s, b) => cc.plainError(p, s, b);
   assert.equal(e('hetzner', 401, { error: { code: 'unauthorized', message: 'unable to authenticate' } }).kind, 'token');

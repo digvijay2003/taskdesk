@@ -116,12 +116,35 @@ const COUNTRY = {
 };
 const TZ_AREA = { Europe: ['eu', 50, 10], America: ['na', 39, -95], Asia: ['as', 20, 100], Australia: ['oc', -33, 151], Pacific: ['oc', -36, 174], Africa: ['af', 0, 20] };
 
+// South America's zones by their city, as either name of a zone gives it (America/Argentina/Salta, America/Cordoba).
+const SOUTH_AMERICA = new Set(['Argentina', 'Buenos_Aires', 'Catamarca', 'Cordoba', 'Jujuy', 'Mendoza', 'Sao_Paulo', 'Araguaina', 'Bahia', 'Belem', 'Boa_Vista', 'Campo_Grande', 'Cuiaba', 'Eirunepe', 'Fortaleza', 'Maceio', 'Manaus', 'Noronha', 'Porto_Velho', 'Recife', 'Rio_Branco', 'Santarem', 'Santiago', 'Punta_Arenas', 'Bogota', 'Lima', 'Caracas', 'Montevideo', 'La_Paz', 'Asuncion', 'Guayaquil', 'Guyana', 'Paramaribo', 'Cayenne']);
+
+/**
+ * The name Intl gives a time zone. The desktop app reads this computer's zone through Intl, which names many zones by
+ * an older IANA name: Europe/Kiev for Europe/Kyiv, America/Buenos_Aires for America/Argentina/Buenos_Aires.
+ */
+function zoneName(tz) {
+  try {
+    return new Intl.DateTimeFormat('en', { timeZone: String(tz) }).resolvedOptions().timeZone;
+  } catch {
+    return String(tz);
+  }
+}
+
+let byZoneName = null;
+/** The country of a time zone in TZ_COUNTRY, by either of its names. */
+function countryOf(tz) {
+  byZoneName ??= Object.fromEntries(Object.entries(TZ_COUNTRY).map(([z, c]) => [zoneName(z), c]));
+  return TZ_COUNTRY[tz] || byZoneName[zoneName(tz)] || null;
+}
+
 /** [continent, lat, lon] of a time zone, from its country, else its area; null when unknown. */
 function whereOf(tz) {
-  const c = TZ_COUNTRY[tz];
+  const c = countryOf(tz);
   if (c && COUNTRY[c]) return COUNTRY[c];
-  if (/^America\/(Sao_Paulo|Argentina|Santiago|Bogota|Lima|Caracas|Montevideo)/.test(String(tz))) return ['sa', -20, -55];
-  return TZ_AREA[String(tz).split('/')[0]] || null;
+  const [area, city] = String(tz).split('/');
+  if (area === 'America' && SOUTH_AMERICA.has(city)) return ['sa', -20, -55];
+  return TZ_AREA[area] || null;
 }
 
 /**
@@ -133,7 +156,7 @@ function pickRegion(regions, sizes, tz) {
   if (!ok.length) return regions[0]?.id || null;
   const here = whereOf(tz);
   if (!here) return ok[0].id;
-  const tzCountry = TZ_COUNTRY[tz];
+  const tzCountry = countryOf(tz);
   const same = ok.find((r) => r.country && r.country === tzCountry);
   if (same) return same.id;
   const dist = (r) => {
