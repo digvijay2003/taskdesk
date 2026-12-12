@@ -77,7 +77,7 @@ test('regions: the time zone as the desktop app reads it, older IANA names and a
   assert.deepEqual(cc.whereOf('Europe/Kiev'), cc.whereOf('Europe/Kyiv'));
   assert.deepEqual(cc.whereOf('America/Buenos_Aires'), cc.whereOf('America/Argentina/Buenos_Aires'));
   assert.deepEqual(cc.whereOf('Asia/Calcutta'), cc.whereOf('Asia/Kolkata'));
-  for (const tz of ['America/Cordoba', 'America/Mendoza', 'America/Argentina/Salta', 'America/Recife', 'America/Fortaleza', 'America/Manaus', 'America/La_Paz', 'America/Asuncion', 'America/Guayaquil', 'America/Montevideo']) {
+  for (const tz of ['America/Cordoba', 'America/Mendoza', 'America/Argentina/Salta', 'America/Recife', 'America/Fortaleza', 'America/Manaus', 'America/La_Paz', 'America/Asuncion', 'America/Guayaquil', 'America/Montevideo', 'America/Coyhaique']) {
     assert.equal(cc.whereOf(tz)?.[0], 'sa', tz);
   }
   assert.equal(cc.whereOf('America/Bahia_Banderas')?.[0], 'na'); // Mexico, not Bahia in Brazil

@@ -117,7 +117,7 @@ const COUNTRY = {
 const TZ_AREA = { Europe: ['eu', 50, 10], America: ['na', 39, -95], Asia: ['as', 20, 100], Australia: ['oc', -33, 151], Pacific: ['oc', -36, 174], Africa: ['af', 0, 20] };
 
 // South America's zones by their city, as either name of a zone gives it (America/Argentina/Salta, America/Cordoba).
-const SOUTH_AMERICA = new Set(['Argentina', 'Buenos_Aires', 'Catamarca', 'Cordoba', 'Jujuy', 'Mendoza', 'Sao_Paulo', 'Araguaina', 'Bahia', 'Belem', 'Boa_Vista', 'Campo_Grande', 'Cuiaba', 'Eirunepe', 'Fortaleza', 'Maceio', 'Manaus', 'Noronha', 'Porto_Velho', 'Recife', 'Rio_Branco', 'Santarem', 'Santiago', 'Punta_Arenas', 'Bogota', 'Lima', 'Caracas', 'Montevideo', 'La_Paz', 'Asuncion', 'Guayaquil', 'Guyana', 'Paramaribo', 'Cayenne']);
+const SOUTH_AMERICA = new Set(['Argentina', 'Buenos_Aires', 'Catamarca', 'Cordoba', 'Jujuy', 'Mendoza', 'Sao_Paulo', 'Araguaina', 'Bahia', 'Belem', 'Boa_Vista', 'Campo_Grande', 'Cuiaba', 'Eirunepe', 'Fortaleza', 'Maceio', 'Manaus', 'Noronha', 'Porto_Velho', 'Recife', 'Rio_Branco', 'Santarem', 'Santiago', 'Punta_Arenas', 'Coyhaique', 'Bogota', 'Lima', 'Caracas', 'Montevideo', 'La_Paz', 'Asuncion', 'Guayaquil', 'Guyana', 'Paramaribo', 'Cayenne']);
 
 /**
  * The name Intl gives a time zone. The desktop app reads this computer's zone through Intl, which names many zones by
