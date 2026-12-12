@@ -415,6 +415,9 @@ export function App() {
               const extra = (all[next] ?? []).filter((e) => !have.has(e.id) && !before.has(e.id));
               return { ...all, [next]: extra.length ? [...evs, ...extra] : evs };
             });
+            // A first load counts as loaded at once, not only from the next render: a load asked for before that render
+            // (the open task's, when the list then has the task in full) does not fetch the chat a second time.
+            if (!eventsRef.current[next]) eventsRef.current = { ...eventsRef.current, [next]: evs };
             // The chat as the service has it now: my messages still marked "Sending" settle against it (unsent.ts).
             chatLoadedRef.current(next);
             q.tries.delete(next);
