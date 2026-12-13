@@ -12,7 +12,7 @@ fs.mkdirSync(data, { recursive: true });
 process.env.TASKDESK_DATA = data;
 process.env.HOME = dir;
 
-const { agentAppend, browserNetNote, whereToWork, openStepsNote, messengerWords, MAX_STEPS } = await import('./prompts.ts');
+const { agentAppend, browserNetNote, whereToWork, openStepsNote, messengerWords, systemFixPrompt, MAX_STEPS } = await import('./prompts.ts');
 
 test('messengerWords: none falls back to a plain phrase, one name stands alone', () => {
   assert.equal(messengerWords([]), 'their messenger');
@@ -123,4 +123,22 @@ test('agentAppend: to-dos are for human-only work with a due date, reminders are
   assert.match(t, /reminder.*something \*\*you\*\* \(the agent\) can do or check once the time is right/i);
   assert.match(t, /to-do.*something \*\*only Ann\*\* can do, whether now or later/i);
   assert.match(t, /use its `due` date for \*when\* — today \(`YYYY-MM-DD`\) if actionable right now, or that future date\/time/i);
+});
+
+test('systemFixPrompt: outside server mode the cleanup tips and the ps options fit the system', () => {
+  const macOnly = /Library\/Caches|brew|Xcode|xcrun|Colima|command -r/;
+  const linuxOnly = /~\/\.cache|ps -eo [^`]*--sort=-%cpu/;
+  const mac = systemFixPrompt('Ada', ['disk 97% full'], true);
+  assert.match(mac, macOnly);
+  assert.doesNotMatch(mac, linuxOnly);
+  // The Linux desktop app's service: macOS's folders and tools are not there, and its ps refuses `-r`.
+  const linux = systemFixPrompt('Ada', ['disk 97% full'], false);
+  assert.match(linux, /~\/\.cache/);
+  assert.match(linux, /ps -eo [^`]*--sort=-%cpu/);
+  assert.doesNotMatch(linux, macOnly);
+  for (const text of [mac, linux]) {
+    assert.match(text, /^This computer is near its limit: disk 97% full\./);
+    assert.match(text, /Do not quit Ada's own apps/);
+  }
+  assert.equal(systemFixPrompt('Ada', ['disk 97% full']), process.platform === 'darwin' ? mac : linux);
 });
