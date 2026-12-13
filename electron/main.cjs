@@ -3030,10 +3030,14 @@ app.whenReady().then(async () => {
   // show "Login Item Added" / "App Background Activity" at once, and the tour explains it on the screen before. An app
   // that already has the item keeps it; nothing to do here.
   // Windows: the installed app starts at sign-in, like the Mac app from /Applications. Through Update.exe, whose path
-  // stays when an update moves the app to a new app-<version> folder; a portable copy (the zip) starts itself.
+  // stays when an update moves the app to a new app-<version> folder; a portable copy (the zip) starts itself. Written
+  // only when it is missing or out of date, and an entry the person turned off in Task Manager stays off (startupItem).
   if (WIN && app.isPackaged && process.env.TASKDESK_SMOKE !== '1') {
     const viaSquirrel = fs.existsSync(updater.updateExe());
-    app.setLoginItemSettings(viaSquirrel ? updater.loginItem(true) : { openAtLogin: true });
+    const item = viaSquirrel ? updater.loginItem(true) : { openAtLogin: true };
+    const now = app.getLoginItemSettings(viaSquirrel ? { path: item.path, args: item.args } : {});
+    const set = updater.startupItem(item, now, WIN_ID.appId);
+    if (set) app.setLoginItemSettings(set);
   }
   if ((WIN || (MAC && BUNDLE)) && process.env.TASKDESK_SMOKE !== '1') {
     upd = updater.setup({

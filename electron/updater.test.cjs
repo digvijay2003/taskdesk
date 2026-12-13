@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { compileFunction } = require('node:vm');
-const { uninstallCleanup, windowsHomeFiles, wantsUpdateNow, squirrelEvent, pickRelease, newer, downloadedBytes, updateExe, loginItem, windowsIdentity, SQUIRREL_ID } = require('./updater.cjs');
+const { uninstallCleanup, windowsHomeFiles, wantsUpdateNow, squirrelEvent, pickRelease, newer, downloadedBytes, updateExe, loginItem, startupItem, windowsIdentity, SQUIRREL_ID } = require('./updater.cjs');
 
 test('Windows installer hooks exit before loading normal desktop modules', () => {
   const main = compileFunction(fs.readFileSync(path.join(__dirname, 'main.cjs'), 'utf8'), ['require', 'process']);
@@ -87,6 +87,102 @@ test('main.cjs takes the sign-in entry from loginItem and builds no Update.exe a
   const src = fs.readFileSync(path.join(__dirname, 'main.cjs'), 'utf8');
   assert.match(src, /updater\.loginItem\(true\)/);
   assert.doesNotMatch(src, /--processStart/);
+});
+
+// Electron 45's Windows login item calls (shell/browser/browser_win.cc) on a fake registry: the Run key and
+// Explorer\StartupApproved\Run, where Task Manager › Startup apps marks an entry on (02…) or off (03…).
+function fakeWindows(name) {
+  const run = new Map();
+  const approved = new Map();
+  const line = (s) => [s.path, ...(s.args || [])].join(' '); // stands in for FormatCommandLineString
+  const on = (mark) => mark === undefined || /^0[02]00/.test(mark); // no mark, 00… or 02…: on
+  const app = {
+    setLoginItemSettings(s) {
+      if (!s.openAtLogin) return void (approved.delete(name), run.delete(name));
+      run.set(name, { path: s.path, args: s.args || [], line: line(s) });
+      // `enabled` defaults to true, and true deletes the mark: the bug, Task Manager's off undone at every start.
+      if (s.enabled === false) approved.set(name, '030000000000000000000000');
+      else approved.delete(name);
+    },
+    getLoginItemSettings(o) {
+      const launchItems = [...run]
+        .filter(([, v]) => v.path.toLowerCase() === o.path.toLowerCase())
+        .map(([k, v]) => ({ name: k, path: v.path, args: v.args, scope: 'user', enabled: on(approved.get(k)) }));
+      const openAtLogin = run.get(name)?.line === line(o);
+      return { openAtLogin, executableWillLaunchAtLogin: launchItems.some((i) => i.enabled), launchItems };
+    },
+  };
+  return {
+    app,
+    approved,
+    run,
+    taskManager: {
+      disable: () => approved.set(name, '030000001B71D1FDE08ADD01'),
+      enable: () => approved.set(name, '020000000000000000000000'),
+    },
+  };
+}
+const exe = path.join('/x', 'taskdesk', 'app-0.5.192', 'Taskdesk.exe');
+// What main.cjs does at every start of the installed app.
+function start(w) {
+  const item = loginItem(true, exe);
+  const set = startupItem(item, w.app.getLoginItemSettings({ path: item.path, args: item.args }), SQUIRREL_ID);
+  if (set) w.app.setLoginItemSettings(set);
+}
+
+test('start at sign-in: Disable in Task Manager stays off at the next start', () => {
+  const w = fakeWindows(SQUIRREL_ID);
+  start(w);
+  assert.equal(w.run.get(SQUIRREL_ID).line, `${updateExe(exe)} --processStart Taskdesk.exe`);
+  assert.equal(w.approved.has(SQUIRREL_ID), false, 'a new install starts at sign-in');
+  w.taskManager.disable();
+  start(w);
+  assert.equal(w.approved.get(SQUIRREL_ID), '030000001B71D1FDE08ADD01', 'still off, untouched');
+  // Before: every start wrote the entry with Electron's default enabled: true, and the off was gone.
+  const before = fakeWindows(SQUIRREL_ID);
+  before.app.setLoginItemSettings(loginItem(true, exe));
+  before.taskManager.disable();
+  before.app.setLoginItemSettings(loginItem(true, exe));
+  assert.equal(before.approved.has(SQUIRREL_ID), false);
+  // Turned on again in Task Manager: stays on.
+  w.taskManager.enable();
+  start(w);
+  assert.equal(w.approved.get(SQUIRREL_ID), '020000000000000000000000');
+});
+
+test('start at sign-in: an old Run key is written anew, and an off stays off', () => {
+  // 0.5.186 and older wrote --processStart "\"Taskdesk.exe\"" (#1688); the next start puts the right command in.
+  const w = fakeWindows(SQUIRREL_ID);
+  w.app.setLoginItemSettings({ openAtLogin: true, path: updateExe(exe), args: ['--processStart', '"Taskdesk.exe"'] });
+  w.taskManager.disable();
+  start(w);
+  assert.equal(w.run.get(SQUIRREL_ID).line, `${updateExe(exe)} --processStart Taskdesk.exe`);
+  assert.match(w.approved.get(SQUIRREL_ID), /^03/, 'off');
+  const on = fakeWindows(SQUIRREL_ID);
+  on.app.setLoginItemSettings({ openAtLogin: true, path: updateExe(exe), args: ['--processStart', '"Taskdesk.exe"'] });
+  start(on);
+  assert.equal(on.run.get(SQUIRREL_ID).line, `${updateExe(exe)} --processStart Taskdesk.exe`);
+  assert.equal(on.approved.has(SQUIRREL_ID), false, 'on');
+});
+
+test('startupItem: only our own entry of this sign-in counts', () => {
+  const item = loginItem(true, exe);
+  const entry = { name: SQUIRREL_ID, path: item.path, args: item.args, scope: 'user', enabled: true };
+  const other = (o) => ({ openAtLogin: false, launchItems: [{ ...entry, ...o }] });
+  assert.equal(startupItem(item, { openAtLogin: true, launchItems: [] }, SQUIRREL_ID), null);
+  assert.deepEqual(startupItem(item, { openAtLogin: false, launchItems: [] }, SQUIRREL_ID), item);
+  assert.deepEqual(startupItem(item, undefined, SQUIRREL_ID), item);
+  const off = { ...item, enabled: false };
+  assert.deepEqual(startupItem(item, other({ enabled: false }), SQUIRREL_ID.toUpperCase()), off);
+  assert.deepEqual(startupItem(item, other({ enabled: false, name: 'Another app' }), SQUIRREL_ID), item);
+  assert.deepEqual(startupItem(item, other({ enabled: false, scope: 'machine' }), SQUIRREL_ID), item);
+});
+
+test('main.cjs writes the sign-in entry only through startupItem', () => {
+  const src = fs.readFileSync(path.join(__dirname, 'main.cjs'), 'utf8');
+  assert.match(src, /updater\.startupItem\(item, now, WIN_ID\.appId\)/);
+  assert.match(src, /if \(set\) app\.setLoginItemSettings\(set\)/);
+  assert.doesNotMatch(src, /app\.setLoginItemSettings\(viaSquirrel/);
 });
 
 test('the installed app claims the id Squirrel writes into its shortcuts', () => {
