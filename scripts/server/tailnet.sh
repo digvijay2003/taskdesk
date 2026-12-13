@@ -152,8 +152,9 @@ else
   args=("$ID" --login "$LOGIN" --admin)
   [ -n "$DISPLAY_NAME" ] && args+=(--name "$DISPLAY_NAME")
   dry && args+=(--dry-run)
-  "$ROOT/scripts/add-person.sh" "${args[@]}" 2>&1 | sed 's/^/  /'
-  [ "${PIPESTATUS[0]}" = 0 ] || die "add-person.sh failed (see above)"
+  rc=0
+  "$ROOT/scripts/add-person.sh" "${args[@]}" 2>&1 | sed 's/^/  /' || rc=${PIPESTATUS[0]}
+  [ "$rc" = 0 ] || die "add-person.sh failed (see above)"
   ok "$LOGIN is the first person (id $ID, admin)"
   NEED_INSTALL=1
 fi
@@ -164,9 +165,10 @@ if [ "${NEED_INSTALL:-0}" = 1 ] || [ ! -f "$DROPIN" ] || ! grep -q "/home/td-$ID
   if dry; then
     printf '    would run: TASKDESK_MULTIPLAYER=1 TASKDESK_DEPLOY_TRUNK=1 %s/scripts/install-server.sh\n' "$ROOT"
   else
+    rc=0
     TASKDESK_MULTIPLAYER=1 TASKDESK_DEPLOY_TRUNK=1 WITH_HARDEN=0 "$ROOT/scripts/install-server.sh" 2>&1 \
-      | sed '/^Left for you/,$d' | sed 's/^/  /'
-    [ "${PIPESTATUS[0]}" = 0 ] || die "install-server.sh failed (see above)"
+      | sed '/^Left for you/,$d' | sed 's/^/  /' || rc=${PIPESTATUS[0]}
+    [ "$rc" = 0 ] || die "install-server.sh failed (see above)"
   fi
   NEED_RESTART=1
 else
@@ -181,8 +183,9 @@ if [ "${WITH_HARDEN:-1}" = 1 ]; then
   step "6. Hardening"
   hargs=()
   dry && hargs+=(--dry-run)
-  "$HERE/harden.sh" "${hargs[@]+"${hargs[@]}"}" 2>&1 | sed 's/^/  /'
-  [ "${PIPESTATUS[0]}" = 0 ] || warn "harden.sh failed (see above); Taskdesk works anyway"
+  rc=0
+  "$HERE/harden.sh" "${hargs[@]+"${hargs[@]}"}" 2>&1 | sed 's/^/  /' || rc=${PIPESTATUS[0]}
+  [ "$rc" = 0 ] || warn "harden.sh failed (see above); Taskdesk works anyway"
 fi
 
 URL="https://$NAME/"

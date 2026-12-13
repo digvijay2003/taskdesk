@@ -147,6 +147,8 @@ export async function addConnector(input, { name: wanted, account, email, client
   // A second (third, …) login to the same service: its own instance "<service>-<account>",
   // with its own keys (NAME_ACCOUNT) and, for OAuth, its own login in Claude Code.
   const label = account ? slug(account) : null
+  // A name with no Latin letter or digit gives no label: it would be saved as the plain service, over that connector.
+  if (account != null && !label) throw new Error(`--account ${account}: use a name with a Latin letter or digit (it becomes part of the connector's name, e.g. --account work)`)
   const named = base => wanted ?? (label ? `${base}-${label}` : base)
   let name
   let c

@@ -209,3 +209,11 @@ test('a read error is not taken for an empty chat', () => {
   fs.writeFileSync(file, keep);
   assert.equal(store.getEvents(t.id).length, 1);
 });
+
+test('deleting a task removes its chat from disk', () => {
+  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });
+  store.addEvent(t.id, { kind: 'assistant', text: 'secret' });
+  const file = path.join(dir, 'data', 'events', `${t.id}.jsonl`);
+  store.deleteTask(t.id);
+  assert.equal(fs.existsSync(file), false);
+});

@@ -16,6 +16,16 @@ test('idFromName: ASCII id from a name', () => {
   assert.equal(idFromName('A'.repeat(60)).length, 24);
 });
 
+test('idFromName: letters that do not split into a base letter and a mark are spelled, not dropped', () => {
+  assert.equal(idFromName('Furkan Akıncı'), 'furkan-akinci');
+  assert.equal(idFromName('Işıl Yılmaz'), 'isil-yilmaz');
+  assert.equal(idFromName('Søren Kierkegaard'), 'soren-kierkegaard');
+  assert.equal(idFromName('Łukasz Michał'), 'lukasz-michal');
+  assert.equal(idFromName('Đorđe Petrović'), 'dorde-petrovic');
+  assert.equal(idFromName('Ærø Olsen'), 'aero-olsen');
+  assert.equal(idFromName('Þóra Guðmundsdóttir'), 'thora-gudmundsdottir');
+});
+
 test('freeId: numbers a taken or reserved id', () => {
   assert.equal(freeId('bob', ['tim']), 'bob');
   assert.equal(freeId('ana', ['ana']), 'ana-2');

@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { spellLetters } from './letters.mjs'
 
 export const KIT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 export const HOME = os.homedir()
@@ -69,7 +70,7 @@ export function has(cmd) {
 }
 
 export const slug = s =>
-  s
+  spellLetters(s)
     .toLowerCase()
     .normalize('NFKD')
     .replace(/\p{M}/gu, '')

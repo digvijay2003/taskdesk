@@ -300,3 +300,28 @@ test('hotfix release/X.Y: stable takes vX.Y.Z from release/X.Y, moves forward to
   assert.equal(wrong.code, 5)
   assert.match(wrong.err, /v0\.6\.0 is not on the trunk or release\/0\.6/)
 })
+
+test('target: the running commit is the newest tag but its release branch is gone: up to date, not refused (#1906)', () => {
+  const dir = tmp()
+  git(dir, 'init', '-q', '-b', 'master')
+  const commit = (name) => {
+    fs.writeFileSync(path.join(dir, name), name)
+    git(dir, 'add', '-A')
+    git(dir, 'commit', '-q', '-m', name)
+    return git(dir, 'rev-parse', 'HEAD')
+  }
+  const v040 = commit('v040')
+  git(dir, 'tag', 'v0.4.0', v040)
+  const trunk = commit('trunk')
+  git(dir, 'checkout', '-q', '-b', 'release/0.4', v040)
+  const hotfix = commit('hotfix')
+  git(dir, 'tag', 'v0.4.1', hotfix)
+  git(dir, 'checkout', '-q', 'master')
+  git(dir, 'branch', '-q', '-D', 'release/0.4')
+
+  const target = (cur) => sh(`g() { git -C "${dir}" "$@"; }; td_update_target g stable "${cur}" ${trunk}`)
+  assert.equal(target(hotfix).out, `${hotfix} v0.4.1`, 'already on v0.4.1: stays, exit 0')
+  const other = target(v040)
+  assert.equal(other.code, 5, 'an install on v0.4.0 still never takes a tag off the trunk and off release/0.4')
+  assert.match(other.err, /v0\.4\.1 is not on the trunk or release\/0\.4/)
+})

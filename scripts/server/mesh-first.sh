@@ -57,8 +57,9 @@ setup_step network "Headscale, the network's own relay and its certificate"
 margs=()
 dry && margs+=(--dry-run)
 MESH_OUT="$(mktemp)"
-"$HERE/mesh.sh" "${margs[@]+"${margs[@]}"}" 2>&1 | tee "$MESH_OUT" | sed 's/^/  /'
-if [ "${PIPESTATUS[0]}" != 0 ]; then
+rc=0
+"$HERE/mesh.sh" "${margs[@]+"${margs[@]}"}" 2>&1 | tee "$MESH_OUT" | sed 's/^/  /' || rc=${PIPESTATUS[0]}
+if [ "$rc" != 0 ]; then
   why="$(grep '✗' "$MESH_OUT" | tail -1 | sed 's/.*✗[^ ]* //' || true)"
   rm -f "$MESH_OUT"
   die "${why:-mesh.sh failed (see above)}"
@@ -76,8 +77,9 @@ if [ -f "$PEOPLE" ] && [ "$(jq '[.people[]?] | length' "$PEOPLE" 2>/dev/null || 
 else
   args=("$OWNER_ID" --login "$OWNER_ID@taskdesk.invalid" --admin --name "$OWNER_NAME")
   dry && args+=(--dry-run)
-  "$ROOT/scripts/add-person.sh" "${args[@]}" 2>&1 | sed '/^Next/,$d' | sed 's/^/  /'
-  [ "${PIPESTATUS[0]}" = 0 ] || die "add-person.sh failed (see above)"
+  rc=0
+  "$ROOT/scripts/add-person.sh" "${args[@]}" 2>&1 | sed '/^Next/,$d' | sed 's/^/  /' || rc=${PIPESTATUS[0]}
+  [ "$rc" = 0 ] || die "add-person.sh failed (see above)"
   ok "$OWNER_ID is the first person (admin)"
   NEED_INSTALL=1
 fi
@@ -88,9 +90,10 @@ if [ "$NEED_INSTALL" = 1 ] || [ ! -f "$DROPIN" ] || ! grep -q "/home/td-$OWNER_I
   if dry; then
     printf '    would run: TASKDESK_MULTIPLAYER=1 TASKDESK_DEPLOY_TRUNK=1 %s/scripts/install-server.sh\n' "$ROOT"
   else
+    rc=0
     TASKDESK_MULTIPLAYER=1 TASKDESK_DEPLOY_TRUNK=1 WITH_HARDEN=0 "$ROOT/scripts/install-server.sh" 2>&1 \
-      | sed '/^Left for you/,$d' | sed 's/^/  /'
-    [ "${PIPESTATUS[0]}" = 0 ] || die "install-server.sh failed (see above)"
+      | sed '/^Left for you/,$d' | sed 's/^/  /' || rc=${PIPESTATUS[0]}
+    [ "$rc" = 0 ] || die "install-server.sh failed (see above)"
   fi
   systemd_up && run systemctl restart taskdesk && ok "taskdesk restarted"
 else
@@ -103,8 +106,9 @@ if [ "${WITH_HARDEN:-1}" = 1 ]; then
   setup_step harden "Firewall, automatic security updates, SSH with keys only"
   hargs=()
   dry && hargs+=(--dry-run)
-  "$HERE/harden.sh" "${hargs[@]+"${hargs[@]}"}" 2>&1 | sed 's/^/  /'
-  if [ "${PIPESTATUS[0]}" = 0 ]; then setup_done; else warn "harden.sh failed (see above); Taskdesk works anyway"; setup_done "harden.sh failed; Taskdesk works anyway"; fi
+  rc=0
+  "$HERE/harden.sh" "${hargs[@]+"${hargs[@]}"}" 2>&1 | sed 's/^/  /' || rc=${PIPESTATUS[0]}
+  if [ "$rc" = 0 ]; then setup_done; else warn "harden.sh failed (see above); Taskdesk works anyway"; setup_done "harden.sh failed; Taskdesk works anyway"; fi
 elif [ "${TASKDESK_SETUP_HARDENED:-0}" = 1 ]; then
   setup_report step harden "done" "Set up with the install"
 else

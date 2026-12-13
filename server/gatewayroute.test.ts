@@ -118,3 +118,135 @@ test('/gateway/ end to end: the real Host check, only the caller\'s own gateway,
     await new Promise<void>((r) => gw.close(() => r()));
   }
 });
+
+test('proxyGateway handles upstream mid-stream reset without hanging or appending a 502 body', async () => {
+  let dropUpstream: (() => void) | null = null;
+  const gw = http.createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.write('data: one\n\n');
+    dropUpstream = () => res.socket?.destroy();
+  });
+  await new Promise<void>((r) => gw.listen(0, '127.0.0.1', () => r()));
+  const gport = (gw.address() as AddressInfo).port;
+  const front = http.createServer((req, res) => proxyGateway(req, res, { port: gport, path: '/u/alice/mcp/linear' }));
+  await new Promise<void>((r) => front.listen(0, '127.0.0.1', () => r()));
+  const fport = (front.address() as AddressInfo).port;
+  try {
+    const result = await new Promise<{ status: number; body: string; complete: boolean }>((resolve) => {
+      let body = '';
+      const rq = http.request({ host: '127.0.0.1', port: fport, method: 'GET', path: '/gateway/u/alice/mcp/linear' }, (res) => {
+        res.on('data', (c) => {
+          body += c;
+          if (dropUpstream) {
+            const fn = dropUpstream;
+            dropUpstream = null;
+            fn();
+          }
+        });
+        res.on('error', () => {});
+        res.on('close', () => resolve({ status: res.statusCode ?? 0, body, complete: res.complete }));
+      });
+      rq.on('error', () => {});
+      rq.end();
+    });
+    assert.equal(result.status, 200);
+    assert.equal(result.body, 'data: one\n\n');
+    assert.equal(result.complete, false, 'truncated stream must not end cleanly as a complete 200');
+  } finally {
+    await new Promise<void>((r) => front.close(() => r()));
+    await new Promise<void>((r) => gw.close(() => r()));
+  }
+});
+
+test('proxyGateway handles upstream error after headers while request body is still streaming', async () => {
+  let dropUpstream: (() => void) | null = null;
+  const gw = http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.write('data: start\n\n');
+    dropUpstream = () => req.socket?.destroy();
+  });
+  await new Promise<void>((r) => gw.listen(0, '127.0.0.1', () => r()));
+  const gport = (gw.address() as AddressInfo).port;
+  const front = http.createServer((req, res) => proxyGateway(req, res, { port: gport, path: '/u/alice/mcp/linear' }));
+  await new Promise<void>((r) => front.listen(0, '127.0.0.1', () => r()));
+  const fport = (front.address() as AddressInfo).port;
+  try {
+    const result = await new Promise<{ status: number; body: string; complete: boolean }>((resolve) => {
+      let body = '';
+      const rq = http.request({ host: '127.0.0.1', port: fport, method: 'POST', path: '/gateway/u/alice/mcp/linear' }, (res) => {
+        res.on('data', (c) => {
+          body += c;
+          if (dropUpstream) {
+            const fn = dropUpstream;
+            dropUpstream = null;
+            fn();
+            rq.write('more-body');
+          }
+        });
+        res.on('error', () => {});
+        res.on('close', () => resolve({ status: res.statusCode ?? 0, body, complete: res.complete }));
+      });
+      rq.on('error', () => {});
+      rq.write('first-chunk');
+    });
+    assert.equal(result.status, 200);
+    assert.equal(result.body, 'data: start\n\n');
+    assert.equal(result.complete, false);
+  } finally {
+    await new Promise<void>((r) => front.close(() => r()));
+    await new Promise<void>((r) => gw.close(() => r()));
+  }
+});
+
+test('proxyGateway returns 502 when upstream drops before headers and destroys upstream on client abort', async () => {
+  // 1) Upstream drops before sending headers -> 502 JSON.
+  const dropBefore = http.createServer((_req, res) => {
+    res.socket?.destroy();
+  });
+  await new Promise<void>((r) => dropBefore.listen(0, '127.0.0.1', () => r()));
+  const dport = (dropBefore.address() as AddressInfo).port;
+  const front1 = http.createServer((req, res) => proxyGateway(req, res, { port: dport, path: '/u/alice/connectors' }));
+  await new Promise<void>((r) => front1.listen(0, '127.0.0.1', () => r()));
+  const fport1 = (front1.address() as AddressInfo).port;
+  try {
+    const r = await fetch(`http://127.0.0.1:${fport1}/gateway/u/alice/connectors`);
+    assert.equal(r.status, 502);
+    assert.deepEqual(await r.json(), { error: 'Your connector gateway on the server does not answer.' });
+  } finally {
+    await new Promise<void>((r) => front1.close(() => r()));
+    await new Promise<void>((r) => dropBefore.close(() => r()));
+  }
+
+  // 2) Client aborts mid-stream -> upstream request is destroyed promptly.
+  let resolveGwClosed!: () => void;
+  const gwClosed = new Promise<void>((r) => {
+    resolveGwClosed = r;
+  });
+  const streamGw = http.createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.write('data: live\n\n');
+    res.on('close', () => resolveGwClosed());
+  });
+  await new Promise<void>((r) => streamGw.listen(0, '127.0.0.1', () => r()));
+  const sport = (streamGw.address() as AddressInfo).port;
+  const front2 = http.createServer((req, res) => proxyGateway(req, res, { port: sport, path: '/u/alice/mcp/linear' }));
+  await new Promise<void>((r) => front2.listen(0, '127.0.0.1', () => r()));
+  const fport2 = (front2.address() as AddressInfo).port;
+  try {
+    await new Promise<void>((resolve) => {
+      const rq = http.request({ host: '127.0.0.1', port: fport2, method: 'GET', path: '/gateway/u/alice/mcp/linear' }, (res) => {
+        res.once('data', () => {
+          rq.destroy();
+          resolve();
+        });
+        res.on('error', () => {});
+      });
+      rq.on('error', () => {});
+      rq.end();
+    });
+    await gwClosed;
+  } finally {
+    await new Promise<void>((r) => front2.close(() => r()));
+    await new Promise<void>((r) => streamGw.close(() => r()));
+  }
+});

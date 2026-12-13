@@ -127,7 +127,7 @@ td_update_is_forward() {
 # Prints "<commit> <label>": what to install. edge: the trunk commit (label "trunk"). stable: the newest release tag;
 # beta: the newest beta or release tag. The tag must be on the trunk or on its own release/X.Y branch (a hotfix);
 # when the running commit is already at or ahead of it (an install that came from edge, or from a newer beta), the
-# running commit is kept.
+# running commit is kept. A tag on exactly the running commit is always accepted (nothing to install).
 # Returns 4 when the channel has no tag yet, 5 when its newest tag is neither on the trunk nor on release/X.Y.
 td_update_target() {
   local git="$1" ch="$2" cur="$3" trunk="$4" tag new xy rb
@@ -140,6 +140,9 @@ td_update_target() {
   [ -n "$tag" ] || return 4
   new="$("$git" rev-parse "$tag^{commit}")"
   xy="$(printf '%s\n' "$tag" | sed -E 's/^v([0-9]+\.[0-9]+)\..*/\1/')"
+  # Already running exactly that tag's commit: nothing to install, so nothing to refuse (a hotfix tag whose
+  # release/X.Y branch is gone or could not be fetched must not turn every check into a failed update).
+  if [ -n "$cur" ] && [ "$new" = "$cur" ]; then printf '%s %s\n' "$new" "$tag"; return 0; fi
   if ! "$git" merge-base --is-ancestor "$new" "$trunk"; then
     rb="$(td_release_branch_ref "$git" "$xy" || true)"
     if [ -z "$rb" ] || ! "$git" merge-base --is-ancestor "$new" "$rb"; then

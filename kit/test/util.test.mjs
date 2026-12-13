@@ -24,6 +24,12 @@ test('slug: lower case, words joined by one dash, no dashes at the ends', () => 
   assert.equal(slug('!!!'), '')
 })
 
+test('slug: letters that do not split into a base letter and a mark are spelled, not dropped', () => {
+  assert.equal(slug('Akıncı Notları'), 'akinci-notlari')
+  assert.equal(slug('Søren Łukasz'), 'soren-lukasz')
+  assert.equal(slug('Groß'), 'gross')
+})
+
 test('slug: plain titles', () => {
   assert.equal(slug('Hello World'), 'hello-world')
   assert.equal(slug('  --Zoom Meetings!  '), 'zoom-meetings')

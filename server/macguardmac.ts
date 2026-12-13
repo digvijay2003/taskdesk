@@ -19,6 +19,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { setAside } from './setaside.ts';
 import { type GrantPayload, type GuardScope, ALL_TASKS, GUARD_SCOPES, isPairCommit, isPairNonce, pairCode, pairCommit, publicKeyOf, readGrant, readRevoke, readUnpairOf, scopeOf } from './macguardsig.ts';
 
 const FILE = process.env.TASKDESK_MAC_GUARD_FILE || path.join(os.homedir(), '.taskdesk', 'mac-guard.json');
@@ -36,21 +37,48 @@ type Saved = {
   window?: number;
 };
 
+/**
+ * The guard's file, read on every call. No file is a first start: a new one is made, the guard off. A file that is there
+ * but is not JSON with a Mac id (cut off by a full disk or a power cut, a hand edit) is kept as `<file>.broken-<time>`
+ * (setaside.ts) and the new one starts with the guard ON and no phone: saving over it used to turn the guard off and
+ * drop the pairing without a word, and the guard goes off only with Touch ID here or the paired phone's signed unpair.
+ * A read that fails for another reason (a disk error, no right) is no damaged file: it is left as it is and the guard
+ * counts as on until it reads again.
+ */
+let unreadMac: string | null = null;
+let unreadTold = false;
 function load(): Saved {
+  let broken: Error | null = null;
   try {
-    const v = JSON.parse(fs.readFileSync(FILE, 'utf8')) as Saved;
-    if (typeof v.mac === 'string' && v.mac.length >= 16) return v;
-  } catch {
-    // made below
+    const v = JSON.parse(fs.readFileSync(FILE, 'utf8')) as Saved | null;
+    if (typeof v?.mac === 'string' && v.mac.length >= 16) return v;
+    broken = new Error('no Mac id in it');
+  } catch (e) {
+    if (e instanceof SyntaxError) broken = e;
+    else if ((e as NodeJS.ErrnoException).code !== 'ENOENT') {
+      if (!unreadTold) console.error(`[taskdesk] mac-guard.json could not be read (${(e as Error).message}); the computer guard stays on until it can`);
+      unreadTold = true;
+      return { mac: (unreadMac ??= randomBytes(12).toString('hex')), on: true };
+    }
   }
-  const v: Saved = { mac: randomBytes(12).toString('hex') };
+  if (broken) {
+    try {
+      setAside(FILE, broken);
+    } catch (e) {
+      console.error(`[taskdesk] mac-guard.json does not read and could not be kept aside (${(e as Error).message})`);
+    }
+  }
+  const v: Saved = { mac: randomBytes(12).toString('hex'), ...(broken ? { on: true } : {}) };
   save(v);
   return v;
 }
+/** Through a temp file and a rename, so a stop in the middle of a save leaves the old file, not a cut-off one. */
 function save(v: Saved) {
   fs.mkdirSync(path.dirname(FILE), { recursive: true });
-  fs.writeFileSync(FILE, JSON.stringify(v, null, 1), { mode: 0o600 });
-  fs.chmodSync(FILE, 0o600);
+  const tmp = `${FILE}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(v, null, 1), { mode: 0o600 });
+  fs.chmodSync(tmp, 0o600);
+  fs.renameSync(tmp, FILE);
 }
 
 export const guardFile = () => FILE;

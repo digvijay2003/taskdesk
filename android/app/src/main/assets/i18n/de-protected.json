@@ -690,5 +690,14 @@
   "Scan the phone code from Settings › Places › Taskdesk network › Add a phone, on a computer that is in already. The invite link of your server's setup is for a computer: connect with the desktop app there first. No Tailscale needed.": "Scanne den Handy-Code aus Einstellungen › Orte › Taskdesk-Netzwerk › Handy hinzufügen, auf einem Computer, der schon drin ist. Der Einladungslink aus der Einrichtung deines Servers ist für einen Computer: Verbinde dich dort zuerst mit der Desktop-App. Kein Tailscale nötig.",
   "Connecting to the Taskdesk network…": "Verbinde mit dem Taskdesk-Netzwerk…",
   "Or paste the connection link or invite link": "Oder füge den Verbindungslink oder Einladungslink ein",
-  "Not a connection link of a Taskdesk on your tailnet, or a Taskdesk network invite link.": "Kein Verbindungslink eines Taskdesk in deinem Tailnet und kein Einladungslink des Taskdesk-Netzwerks."
+  "Not a connection link of a Taskdesk on your tailnet, or a Taskdesk network invite link.": "Kein Verbindungslink eines Taskdesk in deinem Tailnet und kein Einladungslink des Taskdesk-Netzwerks.",
+  "Connect a service": "Dienst verbinden",
+  "A Taskdesk task connects it with you and opens right away. Every other service: Settings › Connectors on the web or in the desktop app.": "Eine Taskdesk-Aufgabe verbindet ihn mit dir und öffnet sich sofort. Jeden anderen Dienst: Einstellungen › Konnektoren im Web oder in der Desktop-App.",
+  "Gmail, Calendar, Drive, Docs, Sheets": "Gmail, Kalender, Drive, Docs, Sheets",
+  "Outlook mail and calendar, OneDrive, To Do": "Outlook-Mail und -Kalender, OneDrive, To Do",
+  "Read, search and post messages as you": "Nachrichten als du lesen, durchsuchen und posten",
+  "Search, read and edit pages and databases": "Seiten und Datenbanken durchsuchen, lesen und bearbeiten",
+  "Repos, issues, pull requests and Actions": "Repos, Issues, Pull Requests und Actions",
+  "Issues, projects and cycles": "Issues, Projekte und Zyklen",
+  "Contacts, deals and companies": "Kontakte, Deals und Firmen"
 }

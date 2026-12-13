@@ -187,8 +187,9 @@ ARCH="$(dpkg --print-architecture)"
 
 if [ "${WITH_HARDEN:-0}" = 1 ]; then
   step "Hardening (WITH_HARDEN=1)"
-  "$ROOT/scripts/server/harden.sh" 2>&1 | sed 's/^/  /'
-  [ "${PIPESTATUS[0]}" = 0 ] || fail "scripts/server/harden.sh failed (see above)"
+  rc=0
+  "$ROOT/scripts/server/harden.sh" 2>&1 | sed 's/^/  /' || rc=${PIPESTATUS[0]}
+  [ "$rc" = 0 ] || fail "scripts/server/harden.sh failed (see above)"
 fi
 
 # Background jobs: downloads that need nothing from each other run side by side with the main steps (the Chrome
@@ -583,14 +584,16 @@ fi
 
 if [ "${WITH_LIMITS:-0}" = 1 ]; then
   step "Memory limits (WITH_LIMITS=1)"
-  "$APP/scripts/server/limits.sh" 2>&1 | sed 's/^/  /'
-  [ "${PIPESTATUS[0]}" = 0 ] || warn "scripts/server/limits.sh failed (see above)"
+  rc=0
+  "$APP/scripts/server/limits.sh" 2>&1 | sed 's/^/  /' || rc=${PIPESTATUS[0]}
+  [ "$rc" = 0 ] || warn "scripts/server/limits.sh failed (see above)"
 fi
 
 if [ "${CPU_PRIORITY:-1}" != 0 ]; then
   step "CPU priority"
-  "$APP/scripts/server/cpu.sh" 2>&1 | sed 's/^/  /'
-  [ "${PIPESTATUS[0]}" = 0 ] || warn "scripts/server/cpu.sh failed (see above)"
+  rc=0
+  "$APP/scripts/server/cpu.sh" 2>&1 | sed 's/^/  /' || rc=${PIPESTATUS[0]}
+  [ "$rc" = 0 ] || warn "scripts/server/cpu.sh failed (see above)"
 fi
 
 step "Service"

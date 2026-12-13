@@ -308,6 +308,12 @@ enum Demo {
             case "/api/places": return encode([["id": "auto", "name": "Auto", "default": true], ["id": "server", "name": "This server", "default": false, "tasks": 3, "status": ["ok": true, "memAvailableMb": 41_000, "memTotalMb": 64_000]]])
             case "/api/mesh": return encode(["on": true, "devices": [["id": "1", "name": "work-laptop", "ip": "100.64.0.2", "online": true], ["id": "2", "name": "phone", "ip": "100.64.0.3", "online": false, "lastSeen": "2026-12-01T09:00:00Z"]]])
             case "/api/vault": return encode(["logins": ["person": "demo", "minutes": 120, "vaults": [Any](), "grants": s.grants] as [String: Any]])
+            // Connectors with Connect a service (server/routes/logins.ts `catalogFor`), and the brief a Connect starts.
+            case "/api/logins": return encode(Self.logins(now))
+            case "/api/logins/summary": return encode(["broken": 0])
+            case "/api/connectors/prompt":
+                let title = (Self.catalog.first { $0["id"] as? String == q("id") }?["title"] as? String) ?? "it"
+                return encode(["prompt": "Connect \(title) as a connector for all my agents."])
             default:
                 if p.count == 4, p[1] == "tasks", p[3] == "events" {
                     if p[2] == "t12" { s.askToPay(now) }
@@ -552,6 +558,15 @@ enum Demo {
     }
 
     private static let ok = Data(#"{"ok":true}"#.utf8)
+    private static let catalog: [Obj] = [["id": "google", "title": "Google Workspace", "about": "Gmail, Calendar, Drive, Docs, Sheets", "connected": "google-work"], ["id": "ms365", "title": "Microsoft 365", "about": "Outlook mail and calendar, OneDrive, To Do", "connected": NSNull()], ["id": "slack", "title": "Slack", "about": "Read, search and post messages as you", "connected": NSNull()], ["id": "notion", "title": "Notion", "about": "Search, read and edit pages and databases", "connected": NSNull()], ["id": "github", "title": "GitHub", "about": "Repos, issues, pull requests and Actions", "connected": "github"], ["id": "linear", "title": "Linear", "about": "Issues, projects and cycles", "connected": "linear"], ["id": "hubspot", "title": "HubSpot", "about": "Contacts, deals and companies", "connected": NSNull()]]
+    private static func logins(_ now: Double) -> Obj {
+        func iso(_ ago: Double) -> String { ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: (now - ago) / 1000)) }
+        return ["available": true,
+                "connectors": [["name": "github", "kind": "oauth", "state": "ok", "canLogin": true, "group": "login", "refreshedAt": iso(2 * 3_600_000)],
+                               ["name": "linear", "kind": "oauth", "state": "ok", "canLogin": true, "group": "login", "refreshedAt": iso(26 * 3_600_000)],
+                               ["name": "google-work", "kind": "google", "state": "ok", "canLogin": true, "group": "account", "email": "alice@example.com"]],
+                "secrets": [Any](), "broken": [Any](), "catalog": catalog]
+    }
     private static func encode(_ v: Any) -> Data { (try? JSONSerialization.data(withJSONObject: v)) ?? Data("null".utf8) }
 }
 

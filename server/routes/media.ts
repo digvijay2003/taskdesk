@@ -6,6 +6,7 @@ import path from 'node:path';
 import { pipeline } from 'node:stream';
 import { LOCAL_CTX, type Ctx } from '../ctx.ts';
 import { openSafe, type Opened } from '../safefile.ts';
+import { safeFileName } from '../filenames.ts';
 import type { Router } from './router.ts';
 import { allowedHost, json, route } from './router.ts';
 import { DATA_DIR, eventPatches, getTask, listTasks, rawEvents, type ChatEvent } from '../store.ts';
@@ -24,7 +25,7 @@ async function saveUpload(req: http.IncomingMessage, name: string, person: strin
     if (size > UPLOAD_LIMIT) throw new Error('The file is larger than 50 MB.');
     chunks.push(chunk as Buffer);
   }
-  const safe = path.basename(name).replace(/[^\w.\- ]+/g, '_').slice(-120) || 'file';
+  const safe = safeFileName(name, 'file');
   // Several people: each one's uploads in a folder of their own, so /media knows whose a file is (sendMedia).
   const dir = path.join(uploadsDir(person), new Date().toISOString().slice(0, 10));
   fs.mkdirSync(dir, { recursive: true });

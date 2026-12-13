@@ -382,17 +382,33 @@ export function proxyShare(
       }
       headers['cache-control'] = headers['cache-control'] ?? 'no-store';
       res.writeHead(upRes.statusCode ?? 502, headers);
+      upRes.on('error', () => {
+        if (!res.destroyed) res.destroy();
+      });
+      upRes.on('close', () => {
+        if (!upRes.complete && !res.writableEnded && !res.destroyed) res.destroy();
+      });
       upRes.pipe(res);
     },
   );
+  req.on('error', () => {
+    up.destroy();
+    if (!res.destroyed) res.destroy();
+  });
   req.on('close', () => {
     if (!req.complete) up.destroy();
   });
+  res.on('close', () => {
+    if (!res.writableEnded) up.destroy();
+  });
   up.on('timeout', () => up.destroy(new Error('Upstream timed out')));
   up.on('error', () => {
+    if (res.destroyed) return;
     if (!res.headersSent) {
       res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' });
       res.end(`Nothing is listening on port ${share.port}.`);
+    } else {
+      res.destroy();
     }
   });
   req.pipe(up);

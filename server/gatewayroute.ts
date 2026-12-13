@@ -50,15 +50,30 @@ export function proxyGateway(req: http.IncomingMessage, res: http.ServerResponse
   // from a client through here, so a client with the gateway key cannot pass off its own as an approval.
   for (const [k, v] of Object.entries(req.headers)) if (v !== undefined && !HOP.has(k) && !k.startsWith('tailscale-') && !k.startsWith('x-taskdesk-grant')) headers[k] = v;
   headers.host = `127.0.0.1:${target.port}`;
+  const fail = () => {
+    if (res.destroyed || res.writableEnded) return;
+    if (!res.headersSent) {
+      res.writeHead(502, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Your connector gateway on the server does not answer.' }));
+    } else {
+      res.destroy();
+    }
+  };
   const up = http.request({ host: '127.0.0.1', port: target.port, method: req.method, path: target.path, headers }, (r) => {
+    if (res.destroyed || res.writableEnded) {
+      r.destroy();
+      return;
+    }
+    r.on('error', fail);
+    r.on('aborted', fail);
     res.writeHead(r.statusCode ?? 502, r.headers);
     r.pipe(res);
   });
-  up.on('error', () => {
-    if (!res.headersSent) res.writeHead(502, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ error: 'Your connector gateway on the server does not answer.' }));
+  up.on('error', fail);
+  req.on('error', () => up.destroy());
+  res.on('close', () => {
+    if (!res.writableFinished) up.destroy();
   });
-  res.on('close', () => up.destroy());
   req.pipe(up);
 }
 

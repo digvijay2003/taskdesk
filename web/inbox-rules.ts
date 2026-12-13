@@ -269,14 +269,20 @@ export const sourceName = (s: Pick<InboxSource, "channel" | "account" | "label">
 export type ShownMessage = InboxMessage & { depth: 0 | 1 };
 export function threadOrder(messages: InboxMessage[]): ShownMessage[] {
   const ids = new Set(messages.map((m) => m.id));
+  const byTime = (a: InboxMessage, b: InboxMessage) => a.at - b.at;
   const roots = messages.filter((m) => !m.reply || !ids.has(m.reply) || m.reply === m.id);
   const kids = new Map<string, InboxMessage[]>();
   for (const m of messages) if (m.reply && ids.has(m.reply) && m.reply !== m.id) kids.set(m.reply, [...(kids.get(m.reply) ?? []), m]);
   const out: ShownMessage[] = [];
-  for (const r of [...roots].sort((a, b) => a.at - b.at)) {
-    out.push({ ...r, depth: 0 });
-    for (const k of (kids.get(r.id) ?? []).sort((a, b) => a.at - b.at)) out.push({ ...k, depth: 1 });
-  }
+  const seen = new Set<string>();
+  const visit = (m: InboxMessage, depth: 0 | 1) => {
+    if (seen.has(m.id)) return;
+    seen.add(m.id);
+    out.push({ ...m, depth });
+    for (const k of [...(kids.get(m.id) ?? [])].sort(byTime)) visit(k, 1);
+  };
+  for (const r of [...roots].sort(byTime)) visit(r, 0);
+  for (const m of [...messages].sort(byTime)) visit(m, 0);
   return out;
 }
 

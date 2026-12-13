@@ -37,6 +37,46 @@ test('bodyOf: text/plain first, html as text', () => {
   assert.equal(s.bodyOf({ mimeType: 'text/html', body: { data: enc('<p>Hi &amp; bye</p><br>x') } }).trim(), 'Hi & bye\n\nx')
 })
 
+test('decodeWords: RFC 2047 encoded-words in header values read as text', () => {
+  assert.equal(s.decodeWords('=?UTF-8?Q?J=C3=BCrgen_M=C3=BCller?= <j@example.com>'), 'Jürgen Müller <j@example.com>')
+  assert.equal(s.decodeWords('=?UTF-8?B?5bCP5p6X?= <x@example.com>'), '小林 <x@example.com>')
+  assert.equal(s.decodeWords('=?ISO-8859-1?Q?Gr=FC=DFe_aus_K=F6ln?='), 'Grüße aus Köln')
+  // Whitespace between two encoded-words belongs to the encoding, not the text.
+  assert.equal(s.decodeWords('=?UTF-8?Q?J=C3=BCrgen?= =?UTF-8?Q?_M=C3=BCller?='), 'Jürgen Müller')
+  // Plain text, a charset we do not read and a malformed word stay as they came.
+  assert.equal(s.decodeWords('Jane <j@example.com>'), 'Jane <j@example.com>')
+  assert.equal(s.decodeWords('=?windows-1252?Q?x?='), '=?windows-1252?Q?x?=')
+  assert.equal(s.decodeWords('=?UTF-8?X?not-a-word?='), '=?UTF-8?X?not-a-word?=')
+})
+
+test('gmailThread: encoded-word senders and subjects read as text', () => {
+  const th = {
+    id: 't7',
+    messages: [
+      {
+        id: 'm7',
+        threadId: 't7',
+        labelIds: ['INBOX'],
+        internalDate: '1700000000000',
+        payload: {
+          mimeType: 'text/plain',
+          headers: [
+            { name: 'From', value: '=?UTF-8?Q?J=C3=BCrgen_M=C3=BCller?= <j@example.com>' },
+            { name: 'Subject', value: '=?UTF-8?Q?Gr=C3=BC=C3=9Fe_aus_K=C3=B6ln?=' },
+            { name: 'To', value: 'me@example.com' },
+          ],
+          body: { data: enc('hi') },
+        },
+      },
+    ],
+  }
+  const t = s.gmailThread(th, 'me@example.com')
+  assert.equal(t.subject, 'Grüße aus Köln')
+  assert.deepEqual(t.people, ['Jürgen Müller'])
+  assert.equal(t.messages[0].from, 'Jürgen Müller')
+  assert.equal(t.messages[0].addr, 'j@example.com')
+})
+
 test('decodeEntities: named, decimal and hex references', () => {
   assert.equal(s.decodeEntities('&amp; &lt; &gt; &quot; &apos;'), '& < > " \'')
   assert.equal(s.decodeEntities('&eacute;'), 'é')

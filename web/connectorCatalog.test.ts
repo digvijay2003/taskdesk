@@ -75,3 +75,27 @@ test("a connected connector finds its catalog entry by name", () => {
   assert.equal(entryOf("hubspot-acme")?.id, "hubspot");
   assert.equal(entryOf("my-own-thing"), null);
 });
+
+test("Google: account first, then a client already here, Claude's own connectors on a computer, a project only after a yes", () => {
+  const g = e("google");
+  const at = (p: string, s: string) => {
+    const i = p.indexOf(s);
+    assert.ok(i >= 0, `missing: ${s}`);
+    return i;
+  };
+  const computer = connectPrompt(g);
+  const order = ["which Google account", "GOOGLE_OAUTH_CLIENT_ID", "claude.ai › Settings › Connectors", "why a Google Cloud project is needed"].map((s) => at(computer, s));
+  assert.deepEqual(order, [...order].sort((a, b) => a - b));
+  assert.match(computer, /only Claude sessions, not Codex, Antigravity/);
+  assert.match(computer, /Never start a project on your own\. Only on my yes/);
+  // A shared server: its Claude accounts are shared setup tokens, so no claude.ai connectors; still a project only on a yes.
+  const server = connectPrompt(g, { shared: true });
+  assert.doesNotMatch(server, /claude\.ai › Settings › Connectors/);
+  assert.ok(at(server, "which Google account") < at(server, "GOOGLE_OAUTH_CLIENT_ID"));
+  assert.ok(at(server, "GOOGLE_OAUTH_CLIENT_ID") < at(server, "why a Google Cloud project is needed"));
+  assert.match(server, /Never start a project on your own/);
+  assert.match(server, /server browser/);
+  // No phone-held protected accounts any more, and Microsoft 365 needs no Google project.
+  assert.doesNotMatch(server, /Protected/);
+  assert.doesNotMatch(connectPrompt(e("ms365")), /Google Cloud/);
+});

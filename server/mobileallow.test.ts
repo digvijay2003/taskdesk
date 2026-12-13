@@ -173,3 +173,14 @@ test('phone builds in the stores can still reach their core routes', () => {
     ['POST', '/api/upload'],
   ]) assert.equal(ok(method, path), true, `${method} ${path}`);
 });
+
+test('the phone may read the brief of a Connect, nothing else of the connectors API', () => {
+  assert.equal(ok('GET', '/api/connectors/prompt'), true);
+  for (const [m, p] of [
+    ['POST', '/api/connectors/prompt'],
+    ['GET', '/api/connectors'],
+    ['POST', '/api/connectors/add'],
+    ['GET', '/api/connectors/keys'],
+    ['GET', '/api/connectors/prompt/x'],
+  ]) assert.equal(ok(m, p), false, `${m} ${p}`);
+});

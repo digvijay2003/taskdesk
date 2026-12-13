@@ -262,9 +262,10 @@ HARDEN="${WITH_HARDEN:-1}"
 [ "${TASKDESK_IMAGE_BUILD:-0}" = 1 ] && HARDEN=0
 SR_STEP=install
 report step install running "Node, Claude Code, Chrome, Docker and the Taskdesk service (10 to 15 minutes)"
+rc=0
 WITH_HARDEN="$HARDEN" TASKDESK_MULTIPLAYER=1 "$DIR/scripts/install-server.sh" \
-  | sed -u '/^Left for you/,$d'
-[ "${PIPESTATUS[0]}" = 0 ] || die "install-server.sh failed (see above and $LOG)"
+  | sed -u '/^Left for you/,$d' || rc=${PIPESTATUS[0]}
+[ "$rc" = 0 ] || die "install-server.sh failed (see above and $LOG)"
 report step install "done"
 SR_STEP=""
 

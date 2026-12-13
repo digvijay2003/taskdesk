@@ -13,6 +13,7 @@
 // Who: an admin's own click (never an agent). The invite link is for the new person's first device: valid 30 minutes.
 import fs from 'node:fs';
 import path from 'node:path';
+import { spellLetters } from '../kit/lib/letters.mjs';
 import { cleanName, nameFree, type PersonId } from './people.ts';
 import { DATA_DIR } from './store.ts';
 
@@ -31,10 +32,9 @@ export type PersonRequest = { rid: string; id: PersonId; name: string; login: st
 
 /** A display name as an id: ASCII letters and digits, dashes between words, starting with a letter. '' when nothing is left. Pure. */
 export function idFromName(name: string): string {
-  const base = name
+  const base = spellLetters(name)
     .normalize('NFKD')
     .replace(/\p{M}/gu, '')
-    .replace(/ß/g, 'ss')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')

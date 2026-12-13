@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { CdpCaller } from './cdpmux.ts';
+import { safeFileName } from './filenames.ts';
 
 export type Download = {
   id: string;
@@ -27,7 +28,7 @@ const LIST_MAX = 20;
 
 /** A safe file name, unique in dir. */
 function freeName(dir: string, name: string): string {
-  const safe = path.basename(name).replace(/[^\w.\- ()]+/g, '_').slice(-120) || 'download';
+  const safe = safeFileName(name, 'download', { parens: true });
   const ext = path.extname(safe);
   const base = safe.slice(0, safe.length - ext.length);
   let out = safe;

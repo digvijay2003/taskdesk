@@ -58,6 +58,8 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     const mode = fs.readFileSync(L + '/judge-mode', 'utf8').trim();
     if (mode === 'card') setTimeout(() => out(result(JSON.stringify({ action: 'escalate', message: '', reason: 'Sam decides.', card: true }))), 200);
     if (mode === 'card') setTimeout(() => process.exit(0), 400);
+    if (mode === 'bad-message') setTimeout(() => out(result(JSON.stringify({ action: 'continue', message: ['Go on'], reason: 'not done' }))), 200);
+    if (mode === 'bad-message') setTimeout(() => process.exit(0), 400);
     if (mode === 'slow') setTimeout(() => out(result(JSON.stringify({ action: 'continue', message: 'Go on with the work.', reason: 'not done' }))), 1500);
   }
 }).on('close', () => { if (!judge) process.exit(0); });
@@ -132,6 +134,22 @@ test('a judge that hangs ends after the timeout: the task waits for the person w
   assert.ok(note && note.kind === 'orchestrator' && note.action === 'escalate' && /did not decide within 2 s/.test(note.reason ?? ''), JSON.stringify(note));
   assert.deepEqual(store.getEvents(task.id).filter((e) => e.kind === 'ask'), [], 'no question card from Taskdesk');
   await until('the judge unit is stopped', () => stops().includes(unit));
+  assert.equal(turns(task.id), 1, 'no new turn started');
+});
+
+test('a judge that returns a non-string message escalates: the task waits for the person instead of staying in Working', async () => {
+  fs.writeFileSync(path.join(log, 'judge-mode'), 'bad-message');
+  const before = new Set(judgeUnits());
+  const task = newTask();
+  void send(task.id, 'look at it', 'continue', 'person', undefined, { person: 'sam' });
+  await until('the judge starts', () => judgeUnits().some((u) => !before.has(u)));
+  await until('the task waits for the person', () => store.getTask(task.id)!.status === 'input', 8000);
+  const t = store.getTask(task.id)!;
+  assert.equal(t.status, 'input');
+  assert.equal(t.pending, 'reply');
+  assert.equal(isRunning(task.id), false);
+  const note = store.getEvents(task.id).filter((e) => e.kind === 'orchestrator').at(-1);
+  assert.ok(note && note.kind === 'orchestrator' && note.action === 'escalate', JSON.stringify(note));
   assert.equal(turns(task.id), 1, 'no new turn started');
 });
 

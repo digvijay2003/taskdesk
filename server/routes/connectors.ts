@@ -17,6 +17,7 @@ import { getPerson, isMultiplayer, type Person } from '../people.ts';
 import { publicHosts } from '../mode.ts';
 import { APP_RETURN, refreshLogins, takeAppLogin } from '../logins.ts';
 import { googleRoute } from '../googlesignin.ts';
+import { CATALOG, connectPrompt } from '../../web/connectorCatalog.ts';
 import { markWebReturn, signinReturnBase, signinReturnProblem, startLink } from '../signinreturn.ts';
 import { KitError, addConnector, deleteKey, gatewayStatus, keyNames, listConnectors, loginFinish, loginStart, removeConnector, searchConnectors, setKey } from '../kit.ts';
 
@@ -230,6 +231,15 @@ export function register(router: Router) {
     if (url.pathname === OPENROUTER_CALLBACK) return openRouterCallback(ctx, req, res, url);
     if (parts[0] === 'oauth' && parts[1] === 'cb') return oauthCallback(ctx, req, res, url);
     if (parts[0] === 'oauth' && parts[1] === 'google') return googleSignin(ctx, req, res, url);
+    // GET /api/connectors/prompt?id=<catalog id>&failed=<why>: the brief of the task that connects one service of the
+    // catalog (web/connectorCatalog.ts). The phone apps' Connect a service starts a task with it (POST /api/tasks), the
+    // same brief the web's Connect uses. Read only: it holds nothing of the person.
+    if (parts[1] === 'connectors' && parts[2] === 'prompt' && parts.length === 3 && method === 'GET') {
+      const e = CATALOG.find((x) => x.id === url.searchParams.get('id'));
+      if (!e) return json(res, 404, { error: 'No such service.' });
+      const failed = url.searchParams.get('failed')?.slice(0, 500) || undefined;
+      return json(res, 200, { prompt: connectPrompt(e, { shared: isMultiplayer(), failed }) });
+    }
     if (parts[1] === 'connectors') {
       const p = me(ctx);
       if (isMultiplayer()) {

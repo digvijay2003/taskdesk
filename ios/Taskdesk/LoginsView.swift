@@ -37,6 +37,7 @@ struct LoginsView: View {
                 Section { Text(tr("Connectors are per person on a shared server. This Taskdesk uses the computer's own sign-ins.")).foregroundStyle(.secondary) }
             } else if let page {
                 statusSection(page)
+                if let catalog = page.catalog, !catalog.isEmpty { connectSection(catalog) }
                 ForEach(Self.groups) { g in
                     let rows = page.connectors.filter { $0.how == g.id }
                     if !rows.isEmpty {
@@ -84,6 +85,32 @@ struct LoginsView: View {
             }
         } header: { Text(page.broken.isEmpty ? tr("Status") : tr("Needs you")) } footer: {
             Text(tr("Connectors give your agents access to services: mail, payments, code, files. Each signs in one of the ways below."))
+        }
+    }
+
+    /// Connect a service (the same words as the web's Connectors page): a Taskdesk task connects it with you and opens.
+    @ViewBuilder private func connectSection(_ catalog: [LoginCatalogItem]) -> some View {
+        Section {
+            ForEach(catalog) { e in
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(e.title).font(.subheadline.weight(.medium))
+                        Text(tr(e.about)).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if e.connected != nil {
+                        Text(tr("Connected")).font(.caption).foregroundStyle(.green)
+                    } else if busy == "connect:\(e.id)" {
+                        ProgressView()
+                    } else {
+                        Button(tr("Connect")) { Task { await connect(e) } }
+                            .buttonStyle(InkButtonStyle(small: true))
+                            .disabled(busy != nil)
+                    }
+                }
+            }
+        } header: { Text(tr("Connect a service")) } footer: {
+            Text(tr("A Taskdesk task connects it with you and opens right away. Every other service: Settings › Connectors on the web or in the desktop app."))
         }
     }
 
@@ -258,6 +285,20 @@ struct LoginsView: View {
             store.brokenLogins = p.broken.count
             error = nil
         } catch { self.error = error.localizedDescription }
+    }
+
+    /// Starts the same task as the web's Connect and opens it (the task list closes Settings, like a tapped notification).
+    private func connect(_ e: LoginCatalogItem) async {
+        guard let api = store.api else { return }
+        busy = "connect:\(e.id)"
+        defer { busy = nil }
+        do {
+            let t = try await api.newTask(prompt: try await api.connectPrompt(e.id), cwd: "~")
+            store.add(t)
+            Push.shared.openTask = t.id
+        } catch {
+            note = (false, "\(e.title): \(error.localizedDescription)")
+        }
     }
 
     private func loginAgain(_ name: String) async {

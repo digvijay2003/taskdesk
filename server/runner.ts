@@ -1,4 +1,5 @@
 // Runs Claude Code sessions for tasks and lets the orchestrator drive them on.
+import { parseDecision, type Decision } from './decision.ts';
 import { codexRewindPoint, compactCodexThread, compactRequest, forkCodexThread, lastCodexTurn, readCodexContext, revertCodexThread } from './codexcontext.ts';
 import { BRIEF_TITLE_SYSTEM, briefTitlePrompt, mayRetitle, parseBriefTitle } from './firsttitle.ts';
 import { notABug, offerReport, reportRepo } from './bugreport.ts';
@@ -4076,7 +4077,10 @@ async function settleTurn(taskId: string, run: Run) {
     return;
   }
   const judgeStarted = Date.now();
-  const message = await orchestrate(taskId, 'stop');
+  const message = await orchestrate(taskId, 'stop').catch((err) => {
+    console.error(`[${taskId}] orchestrate failed:`, err instanceof Error ? err.message : String(err));
+    return null;
+  });
   // The judge can take minutes. Meanwhile the person may have archived, stopped or deleted the task, or another turn
   // started (a workflow run, a system message): that state wins over the orchestrator.
   const after = getTask(taskId);
@@ -4105,34 +4109,46 @@ export async function orchestrate(taskId: string, situation: 'ask' | 'done' | 's
     return null;
   }
   const started = Date.now();
-  const decision = await judge(task, situation);
-  if (decision.stuck) await routeUp(taskId, 'the orchestrator saw it was stuck');
-  // The orchestrator saw Taskdesk itself misbehave: offer the person a bug report to the Taskdesk team.
-  // A planned restart (an update, a deploy) is no bug: the agent only gets the "service restarted" note and goes on.
-  if (decision.bug && !/restart/i.test(decision.bug)) {
+  const intervened = () => getEvents(taskId).some((e) => isPersonMessage(e) && e.at > started) || (rewoundAt.get(taskId) ?? 0) > started || (stoppedAt.get(taskId) ?? 0) >= started;
+  try {
+    const decision = await judge(task, situation);
+    if (decision.stuck) await routeUp(taskId, 'the orchestrator saw it was stuck');
+    // The orchestrator saw Taskdesk itself misbehave: offer the person a bug report to the Taskdesk team.
+    // A planned restart (an update, a deploy) is no bug: the agent only gets the "service restarted" note and goes on.
+    if (decision.bug && !/restart/i.test(decision.bug)) {
+      try {
+        offerReport(taskId, 'orchestrator', decision.bug);
+      } catch (e) {
+        console.error(`bug report offer for ${taskId} failed:`, (e as Error).message);
+      }
+    }
+    // The person answered, rewound or stopped while the orchestrator thought: their action wins.
+    if (intervened()) return null;
+    if (decision.action === 'escalate' || !decision.message.trim()) {
+      // A plain reply that waits for the person's decision gets a card: the agent puts the question on one (once in a
+      // row; when it stops with plain text again, the task just waits).
+      if (decision.action === 'escalate' && decision.card && situation === 'stop' && !openAsks(taskId).length && !nudgedLast(taskId)) {
+        const message = cardNudge(ownerName(task));
+        addEvent(taskId, { kind: 'orchestrator', action: 'continue', text: message, reason: `${decision.reason} The agent puts its question on a card.`.trim() });
+        updateTask(taskId, { autoTurns: task.autoTurns + 1 });
+        return message;
+      }
+      addEvent(taskId, { kind: 'orchestrator', action: 'escalate', text: '', reason: decision.reason });
+      return null;
+    }
+    addEvent(taskId, { kind: 'orchestrator', action: decision.action, text: decision.message, reason: decision.reason });
+    updateTask(taskId, { autoTurns: task.autoTurns + 1 });
+    return decision.message;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(`[${taskId}] orchestrate failed:`, msg);
     try {
-      offerReport(taskId, 'orchestrator', decision.bug);
-    } catch (e) {
-      console.error(`bug report offer for ${taskId} failed:`, (e as Error).message);
+      if (!intervened()) addEvent(taskId, { kind: 'orchestrator', action: 'escalate', text: '', reason: `Orchestrator failed: ${msg}` });
+    } catch {
+      // Secondary logging failure must not keep the turn stuck on Working.
     }
-  }
-  // The person answered, rewound or stopped while the orchestrator thought: their action wins.
-  if (getEvents(taskId).some((e) => isPersonMessage(e) && e.at > started) || (rewoundAt.get(taskId) ?? 0) > started || (stoppedAt.get(taskId) ?? 0) >= started) return null;
-  if (decision.action === 'escalate' || !decision.message.trim()) {
-    // A plain reply that waits for the person's decision gets a card: the agent puts the question on one (once in a
-    // row; when it stops with plain text again, the task just waits).
-    if (decision.action === 'escalate' && decision.card && situation === 'stop' && !openAsks(taskId).length && !nudgedLast(taskId)) {
-      const message = cardNudge(ownerName(task));
-      addEvent(taskId, { kind: 'orchestrator', action: 'continue', text: message, reason: `${decision.reason} The agent puts its question on a card.`.trim() });
-      updateTask(taskId, { autoTurns: task.autoTurns + 1 });
-      return message;
-    }
-    addEvent(taskId, { kind: 'orchestrator', action: 'escalate', text: '', reason: decision.reason });
     return null;
   }
-  addEvent(taskId, { kind: 'orchestrator', action: decision.action, text: decision.message, reason: decision.reason });
-  updateTask(taskId, { autoTurns: task.autoTurns + 1 });
-  return decision.message;
 }
 
 /** The newest message to the agent was the card nudge (cardNudge): the agent had its chance to put up a card. */
@@ -4219,8 +4235,6 @@ async function oneShot(task: Task, o: { system: string; prompt: string; readFile
 
 /** How much of the conversation a new session gets when a task moves (provider, place, owner): about 10k tokens. */
 export const HANDOVER_CHARS = 40_000;
-
-type Decision = { action: 'continue' | 'answer' | 'escalate'; message: string; reason: string; stuck?: boolean; bug?: string; card?: boolean };
 
 /** The conversation as text for an agent or the orchestrator. Too long, it keeps the newest part and the task's first
  *  message of the person (its goal), so a new session never loses what the task is for. `skip`: events left out (the
@@ -4444,14 +4458,7 @@ async function judge(task: Task, kind: 'ask' | 'done' | 'stop'): Promise<Decisio
     clearTimeout(timer);
     if (judging.get(task.id) === abort) judging.delete(task.id);
   }
-  const match = text.match(/\{[\s\S]*\}/);
-  try {
-    const d = JSON.parse(match ? match[0] : text) as Decision;
-    if (!['continue', 'answer', 'escalate'].includes(d.action)) throw new Error('bad action');
-    return { action: d.action, message: d.message ?? '', reason: d.reason ?? '', stuck: d.stuck === true, card: d.card === true, bug: typeof d.bug === 'string' && d.bug.trim() ? d.bug.trim().slice(0, 500) : undefined };
-  } catch {
-    return { action: 'escalate', message: '', reason: 'The orchestrator gave no clear decision.' };
-  }
+  return parseDecision(text);
 }
 
 const briefing = new Set<string>();

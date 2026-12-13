@@ -460,6 +460,15 @@ struct LoginsPage: Codable, Equatable {
     var secrets: [LoginSecret]
     var broken: [LoginBroken]
     var at: String?
+    /// Connect a service: the most used services of the catalog, each with the connector that has it (nil: not
+    /// connected). Older servers: nil.
+    var catalog: [LoginCatalogItem]?
+}
+struct LoginCatalogItem: Codable, Equatable, Identifiable {
+    var id: String
+    var title: String
+    var about: String
+    var connected: String?
 }
 struct LoginConnector: Codable, Equatable, Identifiable {
     var name: String
@@ -1154,6 +1163,12 @@ struct API {
     }
     /// One attachment, saved where the agent can read it; the message then names `path`.
     // Logins: read, log in again (the provider's page; it ends on taskdesk://logins), check, replace a key.
+    /// The brief of the task that connects one service of the catalog (server/routes/connectors.ts), the web's too.
+    func connectPrompt(_ id: String) async throws -> String {
+        struct R: Decodable { var prompt: String }
+        let q = id.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? id
+        return try JSONDecoder().decode(R.self, from: await send("/api/connectors/prompt?id=\(q)")).prompt
+    }
     func logins() async throws -> LoginsPage { try JSONDecoder().decode(LoginsPage.self, from: await send("/api/logins", timeout: 60)) }
     func loginsBroken() async throws -> Int {
         struct S: Codable { var broken: Int }

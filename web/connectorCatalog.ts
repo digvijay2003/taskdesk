@@ -97,6 +97,30 @@ export const byAgent = (e: Pick<CatalogEntry, "how">) => e.how === "key" || e.ho
 // Parts of an address or registry name that say nothing about the service.
 const GENERIC = ["mcp", "com", "io", "net", "ai", "app", "dev", "api", "v1", "v2", "server", "github", "www"];
 
+/**
+ * Google: the open connector (workspace-mcp) needs a Google OAuth client, and a self-hosted install ships none
+ * (kit/docs/connectors.md "Google": Google's terms keep Taskdesk's own clients out of this repository; only Taskdesk
+ * Cloud servers have them). So the brief tries every way without a new Google Cloud project first, in this order:
+ * which account; a client already here (the key store, or Taskdesk Cloud's); on a person's own computer Claude's own
+ * Gmail/Calendar/Drive connectors (a shared server's Claude accounts are setup tokens everyone shares, which carry no
+ * one's claude.ai connectors); and only then a card that says why a project is needed and what it takes, the project
+ * itself only after a yes.
+ */
+function googleSteps({ shared, signIn }: { shared: boolean; signIn: (n: string) => string }): string[] {
+  const add = `\`taskdesk add google --account <short name> --email <address>\`, then sign it in: ${signIn("<the connector's name>")} Only a step only I can do goes on a card.`;
+  const kit = 'the kit is two folders up from `readlink -f "$(command -v taskdesk)"`';
+  return [
+    "Ask me on a card which Google account to connect (offer the addresses you know from my saved logins), unless only one fits.",
+    `Use a Google OAuth client that is already here: \`taskdesk secret list --all\` names GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET (someone of the team made one; never print a value), or this is a Taskdesk Cloud server and \`/etc/taskdesk/oauth/google.json\` has a \`desktop\` client (the kit takes it by itself). Then ${add}`,
+    ...(!shared
+      ? [
+          `No client here: on this computer of mine, offer Claude's own Gmail, Google Calendar and Google Drive connectors on a card, when Claude Code here is signed in with my claude.ai login (\`claude auth status\`; an API key or a long-lived setup token does not count). They need no Google Cloud project: I turn them on at claude.ai › Settings › Connectors and Claude sessions here get them by themselves (\`claude mcp list\` shows them as "claude.ai Gmail" and so on). Say on the card that they reach only Claude sessions, not Codex, Antigravity or other models, and have fewer tools than the open connector (no archive, labels or filters in Gmail). On my pick, wait until I turned them on, then check them.`,
+        ]
+      : []),
+    `Only when none of these fits${shared ? "" : " (or I want the open connector after all)"}: put up one card that says why a Google Cloud project is needed (Google gives no OAuth client without one, and this install has none yet) and what it takes (about 10 minutes in the Google Cloud console under my Google account: a project, the APIs, the consent screen published, a Desktop client; one client serves the whole team), with No as an option. Never start a project on your own. Only on my yes: make it yourself in ${shared ? "the server browser" : "the browser"} (sign in with \`login_fill\` where you can), following the kit's docs/connectors.md, section "Google" (${kit}). Import its JSON with \`taskdesk secret import <file>\` (never print it), delete the file, \`taskdesk apply\`, then ${add}`,
+  ];
+}
+
 /** Is an entry already connected? A connector named like the entry, or one whose name starts with it (google-work). */
 export function connectedAs(e: CatalogEntry, names: string[]): string | null {
   const id = e.id.toLowerCase();
@@ -158,7 +182,9 @@ export function connectPrompt(e: CatalogEntry, { shared = false, failed }: { sha
               `Then the sign-in: ${signIn(name)} Only a step only I can do (2FA, a consent only I may give) goes on a card, with the link.`,
               "When the service has no developer console for me, or another official way works without an own app (a personal access token), use that instead.",
             ]
-          : e.how === "account"
+          : e.id === "google"
+            ? googleSteps({ shared, signIn })
+            : e.how === "account"
             ? [
                 `Ask me on a card which ${e.title} account to connect (offer the addresses you know from my saved logins), unless only one fits.`,
                 `\`taskdesk add ${e.add} --account <short name> --email <address>\`, then sign it in: ${signIn("<the connector's name>")} Only a step only I can do goes on a card.`,

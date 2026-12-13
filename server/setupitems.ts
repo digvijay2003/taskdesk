@@ -256,12 +256,12 @@ export const SETUP_ITEMS: SetupItem[] = [
       open: 'connectors',
       label: 'Open connectors',
       steps: [
-        'Connectors › Google (or Microsoft 365) › Connect, and sign in.',
+        'Settings › Connectors › Connect a service › Google Workspace (or Microsoft 365) › Connect, also in the phone app. A task connects it with you.',
         'On a server: its level “Asks you” if each task should ask you first.',
       ],
     },
     agent: {
-      how: 'Ask which mail and calendar the person uses (Google or Microsoft, which addresses). Add each as a connector through the kit (`taskdesk search google` / `ms365`, `taskdesk add <name> --account <a>`); the person signs in (Google in the browser, Microsoft with a device code). Every sign-in stays on the server. On a shared server ask whether each task should ask first: then the person sets its level to "Asks you" in Connectors (only the person sets a level, never you). "Asks you" protects it against agents, not against root on the server.',
+      how: 'Ask which mail and calendar the person uses (Google or Microsoft, which addresses). Then follow the brief of `api` GET /api/connectors/prompt?id=google (or id=ms365): it adds each as a connector through the kit and the person signs in (Google in the browser, Microsoft with a device code); for Google it uses a client already here first and never starts a Google Cloud project without the person\'s yes on a card. Every sign-in stays on the server. On a shared server ask whether each task should ask first: then the person sets its level to "Asks you" in Connectors (only the person sets a level, never you). "Asks you" protects it against agents, not against root on the server.',
       you: 'Sign in to the mail account, and pick its level',
       check: '`GET /api/setup-items`: mail done (a Google or Microsoft connector); one read-only call (list the calendars) works',
     },

@@ -464,5 +464,15 @@
   "Website logins on request can now be approved on your computer too, with {check}.": "Website-Logins auf Anfrage lassen sich jetzt auch auf deinem Computer freigeben, mit {check}.",
   "This phone no longer approves. Requests now ask on the computer, with {check}.": "Dieses Handy gibt nicht mehr frei. Anfragen fragen jetzt auf dem Computer, mit {check}.",
   "Stopped here, but your computer did not take it ({error}). Linking this phone again replaces it.": "Hier beendet, aber dein Computer hat es nicht übernommen ({error}). Dieses Handy erneut zu verknüpfen ersetzt es.",
-  "Your computer: Run on my computer without asking, linking it with this phone, and on a Mac the Computer guard. Places: where agents run, and your computers and phones on the Taskdesk network.": "Dein Computer: „Ohne Nachfrage auf meinem Computer ausführen“, die Verknüpfung mit diesem Handy und auf einem Mac der Computerschutz. Orte: wo Agenten laufen, und deine Computer und Handys im Taskdesk-Netzwerk."
+  "Your computer: Run on my computer without asking, linking it with this phone, and on a Mac the Computer guard. Places: where agents run, and your computers and phones on the Taskdesk network.": "Dein Computer: „Ohne Nachfrage auf meinem Computer ausführen“, die Verknüpfung mit diesem Handy und auf einem Mac der Computerschutz. Orte: wo Agenten laufen, und deine Computer und Handys im Taskdesk-Netzwerk.",
+  "Connect a service": "Dienst verbinden",
+  "A Taskdesk task connects it with you and opens right away. Every other service: Settings › Connectors on the web or in the desktop app.": "Eine Taskdesk-Aufgabe verbindet ihn mit dir und öffnet sich sofort. Jeden anderen Dienst: Einstellungen › Konnektoren im Web oder in der Desktop-App.",
+  "Gmail, Calendar, Drive, Docs, Sheets": "Gmail, Kalender, Drive, Docs, Sheets",
+  "Outlook mail and calendar, OneDrive, To Do": "Outlook-Mail und -Kalender, OneDrive, To Do",
+  "Read, search and post messages as you": "Nachrichten als du lesen, durchsuchen und posten",
+  "Search, read and edit pages and databases": "Seiten und Datenbanken durchsuchen, lesen und bearbeiten",
+  "Repos, issues, pull requests and Actions": "Repos, Issues, Pull Requests und Actions",
+  "Issues, projects and cycles": "Issues, Projekte und Zyklen",
+  "Contacts, deals and companies": "Kontakte, Deals und Firmen",
+  "Connect": "Verbinden"
 }

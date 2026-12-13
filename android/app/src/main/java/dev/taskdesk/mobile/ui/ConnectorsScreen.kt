@@ -48,9 +48,11 @@ import dev.taskdesk.mobile.ConnectorRules
 import dev.taskdesk.mobile.ConnectorRules.Action
 import dev.taskdesk.mobile.Store
 import dev.taskdesk.mobile.api.Api
+import dev.taskdesk.mobile.api.LoginCatalogItem
 import dev.taskdesk.mobile.api.LoginConnector
 import dev.taskdesk.mobile.api.LoginSecret
 import dev.taskdesk.mobile.api.LoginsPage
+import dev.taskdesk.mobile.api.connectPrompt
 import dev.taskdesk.mobile.api.loginAgain
 import dev.taskdesk.mobile.api.logins
 import dev.taskdesk.mobile.api.replaceSecret
@@ -71,6 +73,7 @@ fun ConnectorsScreen(
     loginReturn: Store.LoginReturn?,
     offline: Boolean,
     onBroken: (Int) -> Unit,
+    onOpenTask: (String) -> Unit = {},
     onBack: () -> Unit,
 ) {
     val p = LocalPalette.current
@@ -101,6 +104,15 @@ fun ConnectorsScreen(
         runCatching { api.loginAgain(name) }
             .onSuccess { start -> if (start.url.isBlank()) note = Note(false, tr("{name}: no sign-in address", "name" to name)) else openInAppTab(ctx, start.url) }
             .onFailure { note = Note(false, "$name: ${it.message}") }
+        busy = null
+    }
+
+    // Connect a service: the same task as the web's Connect; it opens at once.
+    fun connect(e: LoginCatalogItem) = scope.launch {
+        busy = "connect:" + e.id
+        runCatching { api.newTask(api.connectPrompt(e.id), "~", null) }
+            .onSuccess { onOpenTask(it.id) }
+            .onFailure { note = Note(false, "${e.title}: ${it.message}") }
         busy = null
     }
 
@@ -137,6 +149,28 @@ fun ConnectorsScreen(
                     }
                 }
                 item { Foot(tr("Connectors give your agents access to services: mail, payments, code, files. Each signs in one of the ways below.")) }
+                if (pg.catalog.isNotEmpty()) {
+                    item { Head(tr("Connect a service")) }
+                    item {
+                        Panel {
+                            pg.catalog.forEachIndexed { i, e ->
+                                if (i > 0) HorizontalDivider(color = p.line)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(e.title, color = p.ink, fontWeight = FontWeight.SemiBold)
+                                        Text(tr(e.about), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+                                    }
+                                    when {
+                                        e.connected != null -> Text(tr("Connected"), color = p.live, style = MaterialTheme.typography.bodySmall)
+                                        busy == "connect:" + e.id -> Spinner()
+                                        else -> TextButton(onClick = { connect(e) }, enabled = !offline && busy == null) { Text(tr("Connect"), fontWeight = FontWeight.SemiBold) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    item { Foot(tr("A Taskdesk task connects it with you and opens right away. Every other service: Settings › Connectors on the web or in the desktop app.")) }
+                }
                 ConnectorRules.groups.forEach { g ->
                     val rows = pg.connectors.filter { it.group == g.id }
                     if (rows.isNotEmpty()) {
