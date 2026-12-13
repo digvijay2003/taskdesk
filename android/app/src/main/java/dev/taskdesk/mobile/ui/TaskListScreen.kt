@@ -72,6 +72,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -189,6 +191,14 @@ fun TaskListScreen(
     tailscaleNotice: String? = null,
     /** Two saved servers or more: the current one's name under the title, a tap lists them to switch (or add one). */
     servers: ServerChoice? = null,
+    /** The person's projects (Projects.kt): while they sort by projects, the rows go under a heading per project. */
+    projects: dev.taskdesk.mobile.ProjectsInfo? = null,
+    /** Folded project headings (this device) and a tap on one. */
+    foldedProjects: Set<String> = emptySet(),
+    onFoldProject: (String) -> Unit = {},
+    /** A project heading's menu: its page, and New task in it. */
+    onOpenProject: ((String) -> Unit)? = null,
+    onNewInProject: ((String) -> Unit)? = null,
 ) {
     val p = LocalPalette.current
     val segments = Segment.shown(workingChip)
@@ -277,11 +287,29 @@ fun TaskListScreen(
             val rows = listFor(shown, segment, workingChip = workingChip).filter { it.second.id !in hidden && found(it.second) }
             val pinWho = viewer.person ?: ""
             val sections = sectionsWithPins(rows, shown.filter { it.id !in hidden && found(it) }, segment, pinWho)
+            // Sorted by projects (web/projects.ts): Pinned stays on top, the other rows go under their project's heading.
+            val byProject = pick == null && dev.taskdesk.mobile.Projects.showsProjects(projects)
+            val pinned = if (byProject) sections.firstOrNull { it.head?.startsWith("Pinned") == true } else null
+            val projectRows = if (byProject) sections.filter { it !== pinned }.flatMap { it.rows } else emptyList()
+            val projectSections = if (byProject) dev.taskdesk.mobile.Projects.projectSections(projectRows.map { it.second }, projects, foldedProjects,
+                showEmpty = segment == Segment.ACTIVE && want.isEmpty()) else emptyList()
+            val projectRowOf = projectRows.associateBy { it.second.id }
             // The Bots section, under Active (the iPhone's): each Bot with its state; a tap opens its chat.
             val botRows = if (segment == Segment.ACTIVE) bots.filter { dev.taskdesk.mobile.ShareTargets.matches(it.bot.name.ifBlank { it.title }, null, want) } else emptyList()
             val botFolds = rememberBotFolds()
             PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
                 LazyColumn(Modifier.fillMaxSize()) {
+                    fun androidx.compose.foundation.lazy.LazyListScope.rowItems(list: List<Pair<View, TaskItem>>) = items(list, key = { it.second.id }) { (v, t) ->
+                        // Archive and remind are the owner's: a teammate's task has no swipes and no menu.
+                        val own = pick == null && onRowAction != null && TeamRule.isMine(t, viewer) && !offline
+                        val pin = if (pick != null || offline || t.status == "archived") null else onPin
+                        val unread = Unread.isUnread(t, pinWho)
+                        val seen = if (pick != null || offline || t.status == "archived") null else onSeen
+                        SwipeRow(t, if (own) onRowAction else null, Pins.isPinned(t, pinWho), pin, unread, seen) { menu ->
+                            TaskRow(t, v, unread = unread, owner = dev.taskdesk.mobile.PeopleRules.rowOwner(t, viewer, people, everyone), onClick = { onOpen(t.id) }, onLongClick = menu)
+                        }
+                        HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 16.dp))
+                    }
                     // First load (no list from Taskdesk yet): shadow rows in the shape of task rows.
                     if (!loaded && rows.isEmpty()) items(6, key = { "skeleton-$it" }) { i ->
                         TaskRowSkeleton(i)
@@ -301,7 +329,7 @@ fun TaskListScreen(
                             )
                         }
                     }
-                    sections.forEach { s ->
+                    (if (byProject) listOfNotNull(pinned) else sections).forEach { s ->
                         if (s.head != null) item(key = "head-" + s.head.substringBefore(" ·")) {
                             Text(sectionHead(s.head), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = p.inkMuted,
                                 modifier = Modifier.semantics { heading() }.padding(start = 16.dp, top = 14.dp, bottom = 4.dp))
@@ -310,17 +338,18 @@ fun TaskListScreen(
                             Text(if (everyone) tr("Nothing waits for anyone.") else tr("Nothing needs you."), color = p.inkFaint, style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         }
-                        items(s.rows, key = { it.second.id }) { (v, t) ->
-                            // Archive and remind are the owner's: a teammate's task has no swipes and no menu.
-                            val own = pick == null && onRowAction != null && TeamRule.isMine(t, viewer) && !offline
-                            val pin = if (pick != null || offline || t.status == "archived") null else onPin
-                            val unread = Unread.isUnread(t, pinWho)
-                            val seen = if (pick != null || offline || t.status == "archived") null else onSeen
-                            SwipeRow(t, if (own) onRowAction else null, Pins.isPinned(t, pinWho), pin, unread, seen) { menu ->
-                                TaskRow(t, v, unread = unread, owner = dev.taskdesk.mobile.PeopleRules.rowOwner(t, viewer, people, everyone), onClick = { onOpen(t.id) }, onLongClick = menu)
-                            }
-                            HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 16.dp))
+                        rowItems(s.rows)
+                    }
+                    // Sorted by projects: each project under its heading (chevron, name, count, its menu), then No project.
+                    projectSections.forEach { ps ->
+                        val pid = ps.projectId
+                        item(key = "project-" + (pid ?: "none")) {
+                            if (pid == null) Text(tr(dev.taskdesk.mobile.Projects.NO_PROJECT) + " · " + ps.count, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = p.inkMuted,
+                                modifier = Modifier.semantics { heading() }.padding(start = 16.dp, top = 14.dp, bottom = 4.dp))
+                            else ProjectHead(ps.name.orEmpty(), ps.count, pid in foldedProjects, onFold = { onFoldProject(pid) },
+                                onOpen = onOpenProject?.let { { it(pid) } }, onNew = onNewInProject?.takeIf { !offline }?.let { { it(pid) } })
                         }
+                        rowItems(ps.ids.mapNotNull { projectRowOf[it] })
                     }
                     // The archive's end while more pages wait: loads the next one when it scrolls into view (the first
                     // when the Archive opens). Its key changes with each page, so the next end loads again.
@@ -332,6 +361,34 @@ fun TaskListScreen(
                     }
                     botsSection(botRows, botFolds, onOpen)
                 }
+            }
+        }
+    }
+}
+
+/** A project's heading in the task list: a tap folds it (the chevron says which way), the count shows always; the
+ *  menu opens the project's page or starts a task in it. */
+@Composable
+private fun ProjectHead(name: String, count: Int, folded: Boolean, onFold: () -> Unit, onOpen: (() -> Unit)?, onNew: (() -> Unit)?) {
+    val p = LocalPalette.current
+    var menu by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().clickable(onClickLabel = if (folded) tr("Unfold") else tr("Fold"), onClick = onFold).semantics { heading() }
+            .padding(start = 12.dp, top = 10.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(if (folded) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.Filled.KeyboardArrowDown, null, tint = p.inkMuted, modifier = Modifier.size(18.dp))
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Text(name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false).padding(start = 4.dp))
+            Text("$count", style = MaterialTheme.typography.labelMedium, color = p.inkFaint, modifier = Modifier.padding(start = 6.dp))
+        }
+        if (onNew != null) IconButton(onClick = onNew) { Icon(Icons.Filled.Add, tr("New task in {project}", "project" to name), tint = p.inkMuted, modifier = Modifier.size(20.dp)) }
+        if (onOpen != null || onNew != null) Box {
+            IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, tr("More"), tint = p.inkMuted, modifier = Modifier.size(20.dp)) }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                if (onOpen != null) DropdownMenuItem(text = { Text(tr("Open project")) }, onClick = { menu = false; onOpen() })
+                if (onNew != null) DropdownMenuItem(text = { Text(tr("New task in {project}", "project" to name)) }, onClick = { menu = false; onNew() })
             }
         }
     }

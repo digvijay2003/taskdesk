@@ -27,9 +27,10 @@ object Cards {
     fun askIsOpen(e: ChatEvent): Boolean =
         e.kind == "ask" && e.answered != true && e.closed == null && e.hidden == null && e.deciding != true
 
-    /** A person's message that moves the work on: not a question only (wait), not an Explain, not one the agent only answered. */
+    /** A person's message that moves the work on: not a question only (wait), not an Explain, not one the agent only answered,
+     *  not a voice message in which nothing was said (the service gives it to nobody). */
     fun movesOn(e: ChatEvent): Boolean =
-        e.kind == "user" && e.hidden == null && (e.by == "person" || e.by == "coordinator" || e.handover == true) && e.explain != true && e.asks != true && e.mode != "wait"
+        e.kind == "user" && e.hidden == null && (e.by == "person" || e.by == "coordinator" || e.handover == true) && e.explain != true && e.asks != true && e.mode != "wait" && e.voice?.state != "empty"
 
     fun openDoneOf(events: List<ChatEvent>): ChatEvent? {
         for (e in events.asReversed()) {

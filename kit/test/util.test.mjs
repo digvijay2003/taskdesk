@@ -1,7 +1,26 @@
-// slug() in lib/util.mjs. Run: node --test test/*.test.mjs
+// The kit's small shared helpers (lib/util.mjs): slug, fill and placeholders, readJson's fallback and writeJson's
+// atomic write. HOME / TASKDESK_KIT_HOME are temp folders, set before the import (util.mjs reads them at import time).
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { test } from 'node:test'
-import { slug } from '../lib/util.mjs'
+
+const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ckutil-')))
+process.env.HOME = root
+process.env.TASKDESK_KIT_HOME = path.join(root, 'kit')
+const { CONFIG_DIR, HOME, fill, placeholders, readJson, slug, writeJson } = await import('../lib/util.mjs')
+
+test('HOME and the config folder come from the environment at import time', () => {
+  assert.equal(HOME, root)
+  assert.equal(CONFIG_DIR, path.join(root, 'kit'))
+})
+
+test('slug: lower case, words joined by one dash, no dashes at the ends', () => {
+  assert.equal(slug('Notion Work!'), 'notion-work')
+  assert.equal(slug('  Google -- Drive  '), 'google-drive')
+  assert.equal(slug('!!!'), '')
+})
 
 test('slug: plain titles', () => {
   assert.equal(slug('Hello World'), 'hello-world')
@@ -12,4 +31,44 @@ test('slug: accented letters lose the mark and keep the letter (#1157)', () => {
   assert.equal(slug('Café'), 'cafe')
   assert.equal(slug('Déjà Vu'), 'deja-vu')
   assert.equal(slug('José Müller'), 'jose-muller')
+})
+
+test('fill: ${HOME} and ${TASKDESK_KIT_HOME} are paths, other names come from the lookup', () => {
+  const keys = { API_KEY: 'k-123' }
+  const lookup = name => keys[name] ?? ''
+  assert.equal(fill('${HOME}/notes', lookup), `${root}/notes`)
+  assert.equal(fill('${TASKDESK_KIT_HOME}/google', lookup), `${root}/kit/google`)
+  assert.equal(fill('Bearer ${API_KEY}', lookup), 'Bearer k-123')
+  assert.equal(fill('${HOME}:${API_KEY}:${MISSING}', lookup), `${root}:k-123:`)
+  assert.equal(fill('no placeholders here', lookup), 'no placeholders here')
+})
+
+test('placeholders: the key names a value needs, never HOME or TASKDESK_KIT_HOME', () => {
+  assert.deepEqual(placeholders('${HOME}/x ${API_KEY} ${TASKDESK_KIT_HOME} ${OTHER_1}'), ['API_KEY', 'OTHER_1'])
+  assert.deepEqual(placeholders('${HOME}'), [])
+  assert.deepEqual(placeholders('plain'), [])
+  assert.deepEqual(placeholders(42), [])
+})
+
+test('readJson: the fallback for a missing file or bad JSON, other errors are thrown', () => {
+  const dir = fs.mkdtempSync(path.join(root, 'read-'))
+  assert.deepEqual(readJson(path.join(dir, 'missing.json'), { empty: true }), { empty: true })
+  fs.writeFileSync(path.join(dir, 'bad.json'), '{ not json')
+  assert.equal(readJson(path.join(dir, 'bad.json'), null), null)
+  fs.writeFileSync(path.join(dir, 'good.json'), '{"a":[1,2]}')
+  assert.deepEqual(readJson(path.join(dir, 'good.json'), null), { a: [1, 2] })
+  assert.throws(() => readJson(dir, null), { code: 'EISDIR' })
+})
+
+test('writeJson: makes the folders, writes mode 600 and leaves no temp file behind', () => {
+  const file = path.join(root, 'write', 'nested', 'data.json')
+  writeJson(file, { b: 1 })
+  assert.equal(fs.readFileSync(file, 'utf8'), '{\n  "b": 1\n}\n')
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600)
+  assert.deepEqual(fs.readdirSync(path.dirname(file)), ['data.json'])
+
+  writeJson(file, { b: 2 }, { indent: 0, mode: 0o644 })
+  assert.equal(fs.readFileSync(file, 'utf8'), '{"b":2}\n')
+  assert.deepEqual(readJson(file, null), { b: 2 })
+  assert.deepEqual(fs.readdirSync(path.dirname(file)), ['data.json'])
 })

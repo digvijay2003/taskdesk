@@ -302,6 +302,15 @@ function openFence(text: string): string | null {
   return open;
 }
 
+/** `at`, or one less when a cut there would split an emoji (a surrogate pair) in two. */
+export function pairSafe(text: string, at: number): number {
+  const c = text.charCodeAt(at - 1);
+  return at > 0 && at < text.length && c >= 0xd800 && c <= 0xdbff ? at - 1 : at;
+}
+
+/** The first `max` characters of `text`, without half an emoji at the end. */
+export const clip = (text: string, max: number) => text.slice(0, pairSafe(text, max));
+
 /** Long text in parts, cut at paragraph or line ends; a code block cut in two stays a code block in both. */
 export function chunks(text: string, max = 3500): string[] {
   const out: string[] = [];
@@ -310,7 +319,7 @@ export function chunks(text: string, max = 3500): string[] {
     let cut = rest.lastIndexOf('\n\n', max);
     if (cut < max / 2) cut = rest.lastIndexOf('\n', max);
     if (cut < max / 2) cut = rest.lastIndexOf(' ', max);
-    if (cut < max / 2) cut = max;
+    if (cut < max / 2) cut = pairSafe(rest, max);
     let part = rest.slice(0, cut).trim();
     rest = rest.slice(cut).trim();
     // A cut inside a code block: close it here and open it again in the next part, so both render as code.

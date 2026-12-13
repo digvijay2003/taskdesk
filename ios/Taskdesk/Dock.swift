@@ -769,6 +769,15 @@ enum CardFold {
     }
 }
 
+/// The open done card (web/dock.ts `movesOn`): a person's message after it moves the work on, unless it is a question
+/// only ("wait"), an Explain, one the agent only answered, or a voice message in which nothing was said (the service
+/// gives it to nobody). The phone's events leave out rewound ones.
+enum DockRules {
+    static func movesOn(_ e: ChatEvent) -> Bool {
+        e.kind == "user" && (e.handover == true || (e.by != "system" && e.by != "orchestrator")) && e.explain != true && e.asks != true && e.mode != "wait" && e.voice?.state != "empty"
+    }
+}
+
 /// A card's small form (ask_user `fields`): one field per value, one Send for all. The message says "label: value"
 /// per line (CardParts.fieldsReply), like the web's CardFields.
 struct CardForm: View {

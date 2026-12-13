@@ -12,7 +12,8 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DATA_DIR, broadcast, getEvents, getTask, listTasks, onChange, patchEvent, type ChatEvent, type Task } from './store.ts';
 import { isMultiplayer, listPeople } from './people.ts';
-import { cleanDue, cleanGroupName, cleanRemind, nextColor, pastFires } from '../web/todos.ts';
+import { dueZone, personZone } from './cronzone.ts';
+import { cleanDue, cleanGroupName, cleanRemind, nextColor, pastFires, type Zone } from '../web/todos.ts';
 import { cleanLabel, groupKeyFor, ISSUE_STATUSES, type IssueStatus } from '../web/issues.ts';
 
 export type { IssueStatus } from '../web/issues.ts';
@@ -68,6 +69,11 @@ let cache: File | null = null;
 
 /** A person's id in issues: their id, or 'me' on a single-person install. */
 export const meOf = (person: string | null) => person ?? 'me';
+
+/** Whom an issue reminds: the person who does it; one an agent does (or nobody yet) reminds the person who made it. */
+export const remindsWhom = (i: Pick<Issue, 'assignee' | 'creator'>): string => (i.assignee && i.assignee !== 'agent' ? i.assignee : i.creator);
+/** Its due date is that person's wall-clock time: their zone (Settings `timeZone`), else the server's. */
+export const issueZone = (i: Pick<Issue, 'assignee' | 'creator'>): Zone | undefined => dueZone(personZone(remindsWhom(i)));
 
 function load(): File {
   if (cache) return cache;
@@ -351,6 +357,7 @@ function apply(f: File, i: Issue, set: Partial<Issue>, by: string) {
     if (set.status === 'done') Object.assign(i, { done: true, doneAt: now });
     else delete i.done, delete i.doneAt;
   }
+  const previousRecipient = remindsWhom(i);
   if ('assignee' in set && (set.assignee ?? null) !== i.assignee) {
     i.assignee = set.assignee ?? null;
     log(i, by, i.assignee === 'agent' ? 'gave it to an agent' : i.assignee ? `gave it to ${personName(i.assignee)}` : 'took it off everyone');
@@ -371,7 +378,7 @@ function apply(f: File, i: Issue, set: Partial<Issue>, by: string) {
     if (v == null || (Array.isArray(v) && !v.length)) delete (i as Record<string, unknown>)[k];
     else (i as Record<string, unknown>)[k] = v;
   }
-  if (timing) i.fired = i.due ? pastFires(i.due, i.remind ?? [], now) : [];
+  if (timing || previousRecipient !== remindsWhom(i)) i.fired = i.due ? pastFires(i.due, i.remind ?? [], now, issueZone(i)) : [];
   i.updatedAt = now;
 }
 
@@ -792,7 +799,7 @@ export function syncCardTodos(taskId: string): boolean {
       n.key = nextKey(f, n.group);
       if (t.due) {
         n.due = t.due;
-        n.fired = t.fired ?? pastFires(t.due, t.remind ?? [], now);
+        n.fired = t.fired ?? pastFires(t.due, t.remind ?? [], now, issueZone(n));
       }
       if (t.remind?.length) n.remind = t.remind;
       if (t.agentTask) n.agentTask = t.agentTask;
@@ -916,7 +923,7 @@ export function importIssues(person: string | null, list: ImportedIssue[]): { ad
     if (x.due && cleanDue(x.due)) {
       i.due = x.due;
       // Already past: no late "due now" push for every imported issue.
-      i.fired = pastFires(x.due, [], now);
+      i.fired = pastFires(x.due, [], now, issueZone(i));
     }
     if (x.status === 'done') Object.assign(i, { done: true, doneAt: now });
     f.issues.push(i);

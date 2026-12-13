@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { chatUrl, loadSession, repair, runLoop, askOnce, runCommand, LoopHttpError, type LoopUsage, type Msg } from './agentloop.ts';
+import { chatUrl, loadSession, repair, runLoop, askOnce, runCommand, runBuiltin, LoopHttpError, type LoopUsage, type Msg } from './agentloop.ts';
 import { loopEndpoint, loopFunctionName, loopInstructions, ollamaWindow, OLLAMA_DEFAULT_WINDOW, INSTRUCTIONS_MAX } from './loopturn.ts';
 import { loopGuard, matches, preToolHooks } from './loophooks.ts';
 
@@ -400,4 +400,23 @@ test('engines: a custom endpoint runs on the loop only by its own setting; loop 
   assert.equal(foreignSession('3f2a-uuid', 'claude'), false);
   assert.equal(foreignSession('3f2a-uuid', 'loop'), true);
   assert.equal(foreignSession('loop-1', 'loop'), false);
+});
+
+test('a command cancelled before spawn does no work', async () => {
+  const r = await runCommand('bash', ['-c', 'echo started'], { cwd: dir, timeoutMs: 5000, signal: AbortSignal.abort() });
+  assert.equal(r.code, null);
+  assert.equal(r.out, '');
+  assert.equal(r.timedOut, false);
+});
+
+test('Bash reports a signal exit as a failed tool call, keeping partial output', async () => {
+  const r = await runBuiltin('Bash', { command: 'echo partial; kill -TERM $$' }, { cwd: dir });
+  assert.equal(r.isError, true);
+  assert.match(r.text, /partial.*SIGTERM/s);
+});
+
+test('a cancelled Grep is not an empty successful search', async () => {
+  const r = await runBuiltin('Grep', { pattern: 'example', path: dir }, { cwd: dir, signal: AbortSignal.abort() });
+  assert.equal(r.isError, true);
+  assert.match(r.text, /cancelled/);
 });

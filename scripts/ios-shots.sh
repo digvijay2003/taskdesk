@@ -21,6 +21,7 @@ OUT="$ROOT/ios-shots"; DATA="$(mktemp -d)"; IP="${SHOTS_IP:-100.64.0.11}"; PORT=
 # SHOTS_ONLY=store for the raw App Store screenshots: the in-app demo (Demo.swift, DemoLive.swift), the same story as
 # Android's. Named store-*; store/compose.py frames them.
 # SHOTS_ONLY=german for the app in German (the person's setting `language`), shots named de-*.
+# SHOTS_ONLY=projects for the list in projects and a project's page (on the in-app demo).
 mkdir -p "$OUT" "$DATA/events"
 [ "${SHOTS_ONLY:-}" = workingchip ] && echo '{"workingChip":true}' > "$DATA/settings.json"
 [ "${SHOTS_ONLY:-}" = german ] && echo '{"language":"de"}' > "$DATA/settings.json"
@@ -433,6 +434,13 @@ if [ "${SHOTS_ONLY:-}" = addbutton ]; then
   shot 91-add-bar-todos 8 -demoSection todos
   kill %1 2>/dev/null || true; exit 0
 fi
+# SHOTS_ONLY=projects: the list in the person's projects (Projects.swift) and a project's page (ProjectView.swift), on the
+# in-app demo with its projects (-demoProjects).
+projects_shots() {
+  shot 90-projects-list 10 -demoInApp 1 -demoProjects 1
+  shot 91-project-page 12 -demoInApp 1 -demoProjects 1 -demoProject p1
+}
+if [ "${SHOTS_ONLY:-}" = projects ]; then projects_shots; kill %1 2>/dev/null || true; exit 0; fi
 if [ "${SHOTS_ONLY:-}" = store ]; then
   # Apple's 9:41 and a full status bar; set again before every shot (a relaunch can drop it), the time as plain text
   # (an ISO date was ignored: the shots showed the runner's clock).

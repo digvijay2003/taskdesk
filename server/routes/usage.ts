@@ -35,9 +35,14 @@ function classifierKey(person: string | null): string | null {
  *  own), elsewhere the one Claude login. */
 function feeAccounts(ctx: Ctx, all: boolean): { id: string; label: string; owner?: string }[] {
   if (!isMultiplayer()) return [{ id: 'claude', label: 'Claude subscription' }];
-  return loadRegistry()
-    .accounts.filter((a) => all || (!!ctx.person && a.owner === ctx.person))
-    .map((a) => ({ id: a.id, label: accountName(a), owner: a.owner }));
+  try {
+    return loadRegistry()
+      .accounts.filter((a) => all || (!!ctx.person && a.owner === ctx.person))
+      .map((a) => ({ id: a.id, label: accountName(a), owner: a.owner }));
+  } catch {
+    // accounts.json does not read: no Claude subscriptions to count until it is fixed.
+    return [];
+  }
 }
 
 /** The ChatGPT and Google AI plans behind Codex and Antigravity: each person's own sign-in (admins: everyone's), only

@@ -1,0 +1,10 @@
+{
+  "No project": "Kein Projekt",
+  "New task in {project}": "Neue Aufgabe in {project}",
+  "Open project": "Projekt öffnen",
+  "Chats": "Chats",
+  "Project instructions": "Projektanweisungen",
+  "Default working folder": "Standard-Arbeitsordner",
+  "No chats in this project yet.": "Dieses Projekt hat noch keine Chats.",
+  "Starts in the project's folder: {path}": "Startet im Ordner des Projekts: {path}"
+}

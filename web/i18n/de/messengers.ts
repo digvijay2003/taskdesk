@@ -37,6 +37,7 @@ export const DE_MESSENGERS: Record<string, string> = {
   "P  (Taskdesk network)": "P  (Taskdesk-Netzwerk)",
   // Keyboard help: what each key does
   "New task": "Neue Aufgabe",
+  "New task in {project}": "Neue Aufgabe in {project}",
   "Search": "Suchen",
   "To-dos: board and list": "To-dos: Board und Liste",
   "New to-do": "Neues To-do",

@@ -18,6 +18,11 @@ test('relative times, also written out (like Superhuman)', () => {
   assert.equal(parseWhen('1 month', NOW), d(2026, 12, 20, 12, 8));
   assert.equal(parseWhen('2 days 9am', NOW), d(2026, 11, 22, 9));
   assert.equal(parseWhen('2 hours 9am', NOW), null);
+  // "couple" and "few" with the article people write before them.
+  for (const s of ['couple of days', 'a couple of days', 'in a couple of days', 'a couple days']) assert.equal(parseWhen(s, NOW), NOW + 48 * H, s);
+  for (const s of ['few hours', 'a few hours', 'in a few hours']) assert.equal(parseWhen(s, NOW), NOW + 3 * H, s);
+  assert.equal(parseWhen('a few days 9am', NOW), d(2026, 11, 23, 9));
+  assert.equal(suggestWhen('in a few days', NOW)[0]?.at, NOW + 72 * H);
 });
 
 test('a month later: a day the month lacks becomes its last day', () => {

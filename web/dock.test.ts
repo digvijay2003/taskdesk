@@ -202,6 +202,14 @@ test('a voice message on its way answers the card before it at once: it leaves t
   assert.deepEqual([...answeredBelow([a, user('', { explain: true, voice: { id: 'w', seconds: 1, state: 'pending' } })])], []);
 });
 
+test('a voice message in which nothing was said does not close the done card', () => {
+  const d = done();
+  assert.equal(dockOf([user('a'), d, user('', { voice: { id: 'v', seconds: 1, state: 'empty' } })], true).done?.id, d.id);
+  // A voice message on its way moves on, as it answers a question card before it.
+  assert.equal(dockOf([user('a'), d, user('', { voice: { id: 'v', seconds: 1, state: 'pending' } })], true).done, null);
+  assert.equal(dockOf([user('a'), d, user('more')], true).done, null);
+});
+
 test('any message of the person below an open card takes the card off the screen at once (also Q and side questions)', () => {
   const a = ask('Hosting: what next?', { options: [{ label: 'Hetzner' }, { label: 'OVH' }] });
   // Sent without the card's id (a question with Q, no focused card), the service has not marked it yet.

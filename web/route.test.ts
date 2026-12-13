@@ -13,6 +13,7 @@ test("every route survives a round trip through its address", () => {
     { page: "snippets" },
     { page: "later" },
     { page: "design" },
+    { page: "project", id: "project-abc" },
     { page: "workflows" },
     { page: "bots" },
     { page: "hire" },

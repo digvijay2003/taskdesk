@@ -365,6 +365,8 @@ function connect(server: string) {
   });
   sock.on('unexpected-response', (_req, res) => {
     status.error = `The server refused the channel (HTTP ${res.statusCode}).`;
+    // Handling this event takes over ws's default handshake cleanup. End the attempt so close schedules a retry.
+    sock.terminate();
   });
   sock.on('error', (e) => {
     status.error ??= e.message;

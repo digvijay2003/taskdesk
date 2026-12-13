@@ -125,8 +125,8 @@ export function parseWhen(text: string, nowMs = Date.now()): number | null {
   if (!s) return null;
   const now = new Date(nowMs);
 
-  // Relative: "2h", "30 min", "2 days", "a week", "3 months", "2 days 9am" (that day at 9).
-  const rel = s.match(/^(?:in )?(\d+(?:\.\d+)?|a|an|one|two|three|four|five|six|seven|eight|nine|ten|couple|few)(?: of)? ?(m|mins?|minutes?|minuten?|h|hrs?|hours?|stunden?|std|d|days?|tage?n?|w|wks?|weeks?|wochen?|mo|mos|months?|monate?n?)(?: (.+))?$/);
+  // Relative: "2h", "30 min", "2 days", "a week", "3 months", "2 days 9am" (that day at 9), "in a couple of days".
+  const rel = s.match(/^(?:in )?(?:a (?=couple |few ))?(\d+(?:\.\d+)?|a|an|one|two|three|four|five|six|seven|eight|nine|ten|couple|few)(?: of)? ?(m|mins?|minutes?|minuten?|h|hrs?|hours?|stunden?|std|d|days?|tage?n?|w|wks?|weeks?|wochen?|mo|mos|months?|monate?n?)(?: (.+))?$/);
   if (rel) {
     const n = NUMBERS[rel[1]] ?? Number(rel[1]);
     const u = rel[2];

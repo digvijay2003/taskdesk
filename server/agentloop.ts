@@ -331,7 +331,8 @@ const DRAIN_MS = 200;
  * a child started in the background keeps running and is not waited for. At the timeout or the abort the whole process
  * group ends (background children too, since the command did not finish).
  */
-export function runCommand(cmd: string, args: string[], o: { cwd: string; env?: Record<string, string>; timeoutMs: number; signal?: AbortSignal; shell?: boolean }): Promise<{ out: string; code: number | null; timedOut: boolean }> {
+export function runCommand(cmd: string, args: string[], o: { cwd: string; env?: Record<string, string>; timeoutMs: number; signal?: AbortSignal; shell?: boolean }): Promise<{ out: string; code: number | null; timedOut: boolean; signal?: NodeJS.Signals }> {
+  if (o.signal?.aborted) return Promise.resolve({ out: '', code: null, timedOut: false });
   return new Promise((resolve) => {
     let out = '';
     let timedOut = false;
@@ -354,12 +355,12 @@ export function runCommand(cmd: string, args: string[], o: { cwd: string; env?: 
     let drain: NodeJS.Timeout | null = null;
     child.on('error', (e) => ((out += String(e.message)), finish(127)));
     // 'close' comes when the pipes close too (no background child holds them); else 'exit' plus the drain.
-    child.on('close', (code) => finish(code));
-    child.on('exit', (code) => {
-      drain = setTimeout(() => finish(code), DRAIN_MS);
+    child.on('close', (code, signal) => finish(code, signal));
+    child.on('exit', (code, signal) => {
+      drain = setTimeout(() => finish(code, signal), DRAIN_MS);
     });
     let done = false;
-    function finish(code: number | null) {
+    function finish(code: number | null, signal?: NodeJS.Signals | null) {
       if (done) return;
       done = true;
       clearTimeout(timer);
@@ -373,7 +374,7 @@ export function runCommand(cmd: string, args: string[], o: { cwd: string; env?: 
         (p as unknown as { unref?: () => void }).unref?.();
       }
       child.unref();
-      resolve({ out, code, timedOut });
+      resolve({ out, code, timedOut, ...(signal ? { signal } : {}) });
     }
   });
 }
@@ -396,8 +397,8 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
       if (!command.trim()) return { text: 'command is missing.', isError: true };
       const timeoutMs = Math.min(Math.max(Number(a.timeout) || 120_000, 1000), 600_000);
       const r = await runCommand('bash', ['-c', command], { cwd: o.cwd, env: o.env, timeoutMs, signal: o.signal });
-      const tail = r.timedOut ? `\n[timed out after ${timeoutMs} ms]` : r.code ? `\n[exit code ${r.code}]` : '';
-      return { text: cut(r.out.trimEnd()) + tail || '(no output)', isError: r.timedOut || (r.code ?? 0) !== 0 };
+      const tail = r.timedOut ? `\n[timed out after ${timeoutMs} ms]` : r.code === null ? `\n[${r.signal ?? 'cancelled'}]` : r.code ? `\n[exit code ${r.code}]` : '';
+      return { text: cut(r.out.trimEnd()) + tail || '(no output)', isError: r.timedOut || r.code !== 0 };
     }
     case 'Read': {
       const file = abs(a.file_path);
@@ -439,8 +440,9 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
         ? ['-n', '--no-heading', '--max-columns', '400', ...(a.ignore_case ? ['-i'] : []), ...(a.glob ? ['--glob', str(a.glob)] : []), '-e', str(a.pattern), where]
         : ['-rnE', '--exclude-dir=node_modules', '--exclude-dir=.git', ...(a.ignore_case ? ['-i'] : []), ...(a.glob ? [`--include=${str(a.glob)}`] : []), '-e', str(a.pattern), where];
       const r = await runCommand(hasRg ? 'rg' : 'grep', args, { cwd: o.cwd, timeoutMs: 60_000, signal: o.signal });
+      if (r.timedOut || r.code === null) return { text: cut(r.out.trimEnd()) + `\n[${r.timedOut ? 'timed out' : r.signal ?? 'cancelled'}]`, isError: true };
       if (r.code === 1 && !r.out.trim()) return { text: 'No matches.' };
-      return { text: cut(r.out.trimEnd()) || 'No matches.', isError: (r.code ?? 0) > 1 };
+      return { text: cut(r.out.trimEnd()) || 'No matches.', isError: r.code > 1 };
     }
   }
   return { text: `Unknown tool ${name}.`, isError: true };

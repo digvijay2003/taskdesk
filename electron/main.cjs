@@ -4,6 +4,10 @@
 // start page. Windows has no local service and no AppleScript: the app shows a Taskdesk server (its address on the
 // start page or `--server=…`).
 const { app, autoUpdater, BrowserWindow, Menu, Notification, clipboard, dialog, ipcMain, nativeTheme, net, powerMonitor, protocol, safeStorage, screen, session, shell, systemPreferences } = require('electron');
+const updater = require('./updater.cjs');
+// Squirrel gives the shortcut hook 15 seconds. Handle it before loading the normal desktop startup modules.
+if (process.platform === 'win32' && updater.handleSquirrelEvent(app)) return;
+
 const { execFile, execFileSync, spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -22,7 +26,6 @@ const install = require('./install.cjs');
 const allowPanel = require('./allowpanel.cjs');
 const platform = require('./platform.cjs');
 const { externalAllowed } = require('./links.cjs');
-const updater = require('./updater.cjs');
 // The channel a server this app sets up installs and follows (#1104): the app's own, also on a new install before its
 // first update check (asked at the start, nothing written).
 const ownChannel = updater.ownChannel({ pointer: updater.releaseSource({ fetch: (u, o) => net.fetch(u, o) }).pointer, current: app.getVersion() });
@@ -75,9 +78,6 @@ function restart(opts) {
 }
 if (LINUX) for (const k of ['APPIMAGE', 'APPDIR', 'ARGV0', 'OWD']) delete process.env[k];
 
-// The Windows installer (Squirrel) starts the app with --squirrel-install / -updated / -uninstall: make or remove the
-// shortcuts and quit, before anything else (updater.cjs).
-if (WIN && updater.handleSquirrelEvent(app)) return;
 // Notifications and the taskbar button: the installed app claims the id of its Squirrel shortcuts
 // (com.squirrel.<name>.<exe>), the zip an id of its own; each window also names its icon and start command
 // (updater.windowsIdentity), so the taskbar never shows Windows' generic icon.

@@ -23,10 +23,12 @@ export const isOpenAsk = (e: ChatEvent): e is AskEv => e.kind === 'ask' && askIs
 export const askIsOpen = (e: AskEv): boolean => !e.answered && !e.closed && !e.hidden && !(e as { deciding?: boolean }).deciding;
 
 /** A person's message that moves the work on (the done card is then no longer open): not a question only (wait), not
- *  an Explain, and not a question the agent only answered. Taskdesk's note of a person's act (`handover`: a merge) counts as theirs (`asks`, stamped by the service when the turn ends: the task
- *  went back to its done card, server runner.ts). */
+ *  an Explain, not a question the agent only answered, and not a voice message in which nothing was said (the service
+ *  gives it to nobody, as for the open question card: `closesCard`). Taskdesk's note of a person's act (`handover`: a
+ *  merge) counts as theirs (`asks`, stamped by the service when the turn ends: the task went back to its done card,
+ *  server runner.ts). */
 export const movesOn = (e: ChatEvent): boolean =>
-  e.kind === 'user' && !e.hidden && (e.by === 'person' || e.by === 'coordinator' || !!e.handover) && !e.explain && !e.asks && e.mode !== 'wait';
+  e.kind === 'user' && !e.hidden && (e.by === 'person' || e.by === 'coordinator' || !!e.handover) && !e.explain && !e.asks && e.mode !== 'wait' && e.voice?.state !== 'empty';
 
 /** The newest done card when no person message moved on after it and none of its next steps was chosen. */
 export function openDoneOf(events: ChatEvent[]): DoneEv | null {

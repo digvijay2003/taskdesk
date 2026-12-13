@@ -1,6 +1,9 @@
 import SwiftUI
 
 struct NewTaskView: View {
+    /// New task in a project (Projects.swift): the head says so and the task goes into it (`projectId`); the project's
+    /// folder replaces Automatic on the server, a folder picked here wins.
+    var project: ProjectsInfo.Project? = nil
     let onCreated: (String) -> Void
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss
@@ -109,7 +112,9 @@ struct NewTaskView: View {
                     .pickerStyle(.navigationLink)
                     if !cwd.isEmpty && cwd != "auto" { Text(cwd).font(.caption).foregroundStyle(.secondary) }
                 } footer: {
-                    if cwd == "auto" { Text(tr("Taskdesk picks the folder from the task, or makes a new one.")) }
+                    if cwd == "auto", let f = project?.cwd, !f.isEmpty {
+                        Text(tr("Default working folder: {folder}", ["folder": f]))
+                    } else if cwd == "auto" { Text(tr("Taskdesk picks the folder from the task, or makes a new one.")) }
                 }
                 }
                 if !incognito { Section { modelField } }
@@ -141,7 +146,7 @@ struct NewTaskView: View {
                     }
                 }
             }
-            .navigationTitle(tr("New task"))
+            .navigationTitle(project.map { tr("New task in {project}", ["project": $0.name]) } ?? tr("New task"))
             .scrollDismissesKeyboard(.interactively)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -314,6 +319,9 @@ struct NewTaskView: View {
         let files = self.files
         let cwd = self.cwd, place = self.place, incognito = self.incognito
         let pick = incognito ? nil : model, picks = incognito ? [:] : traits
+        let projectId = project?.id
+        // The new task shows under its project at once (the projects are read again only every 20 s).
+        if let projectId, !incognito { store.projects?.taskProjects[id] = projectId }
         if let file {
             let st = store
             store.add(t)
@@ -322,7 +330,8 @@ struct NewTaskView: View {
             Task {
                 let full = await files.composeWhenReady(text)
                 VoiceOutbox.shared.send(taskId: id, file: file, typed: full, newTask: .init(cwd: cwd, place: place.isEmpty ? nil : place, incognito: incognito,
-                                                                                                provider: pick?.provider, model: pick?.model, traits: picks.isEmpty ? nil : picks), store: st,
+                                                                                                provider: pick?.provider, model: pick?.model, traits: picks.isEmpty ? nil : picks,
+                                                                                                projectId: incognito ? nil : projectId), store: st,
                                         asText: true, heard: rec?.heard ?? "", voiceId: rec?.voiceId)
             }
             return
@@ -335,7 +344,8 @@ struct NewTaskView: View {
             do {
                 let full = await files.composeWhenReady(text)
                 _ = try await api.newTask(prompt: full, cwd: incognito ? "" : cwd, place: place.isEmpty ? nil : place, id: id, incognito: incognito,
-                                       provider: pick?.provider, model: pick?.model, traits: picks)
+                                       provider: pick?.provider, model: pick?.model, traits: picks, projectId: projectId)
+                if projectId != nil { store.projectsDue() }
                 _ = await store.refresh()
             } catch {
                 // The answer may be what got lost: when the server knows the id, the task did start.

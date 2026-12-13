@@ -43,7 +43,7 @@ object VoiceOutbox {
     const val PREFIX = "local-voice-"
 
     /** The item starts a task (New task): how. `id` of the item's task is picked here, so a retry never starts it twice. */
-    @Serializable data class NewTask(val cwd: String, val place: String? = null, val provider: String? = null, val model: String? = null)
+    @Serializable data class NewTask(val cwd: String, val place: String? = null, val provider: String? = null, val model: String? = null, val projectId: String? = null)
 
     @Serializable data class Item(
         val id: String,
@@ -183,7 +183,7 @@ object VoiceOutbox {
         }
         val voiceId = it.voiceId ?: return
         val n = it.newTask
-        if (n != null) retrying { api.newTask(it.typed, n.cwd, n.place, provider = n.provider, model = n.model, voice = voiceId, id = it.taskId) }
+        if (n != null) retrying { api.newTask(it.typed, n.cwd, n.place, provider = n.provider, model = n.model, voice = voiceId, id = it.taskId, projectId = n.projectId) }
         else retrying { api.reply(it.taskId, it.typed, askId = it.askId, voice = voiceId) }
     }
 

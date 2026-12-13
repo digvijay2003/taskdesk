@@ -98,7 +98,7 @@ export function SessionMenu(p: SessionMenuProps) {
       {p.onFolder && (
         <DropdownMenuItem onSelect={(e) => (e.preventDefault(), p.onFolder?.(), onClose())}>
           <I.folder />
-          <span>{tr('Move to folder…')}</span>
+          <span>{tr('Move to project…')}</span>
         </DropdownMenuItem>
       )}
       <DropdownMenuSeparator />

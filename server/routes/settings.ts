@@ -1,9 +1,11 @@
+import { addProjectFile, projectFileList, PROJECT_FILE_BYTES, removeProjectFile } from '../projectfiles.ts';
+import { sidebarOf } from '../../web/sidesort.ts';
 // The person's settings: name, the welcome tour, keep awake.
 import { DONE_WINDOWS, doneWindowOf } from '../../web/issues.ts';
 import { featuresOf } from '../../web/features.ts';
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
-import { NAME_RULE, favoritesOf, getSettings, languageOf, memoryModeOf, saveSettings, setOwnName, sidebarOf, useMacOf, MAC_TASKS } from '../settings.ts';
+import { NAME_RULE, favoritesOf, getSettings, languageOf, memoryModeOf, saveSettings, setOwnName, useMacOf, MAC_TASKS } from '../settings.ts';
 import { broadcast } from '../store.ts';
 import { fallbackOf } from '../fallback.ts';
 import { awakeSettingChanged } from '../awake.ts';
@@ -18,6 +20,31 @@ import { STAR_REPO, isStarred, starRepo } from '../githubstar.ts';
 export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
     const { parts, method } = route(req, url);
+    // The person's projects and which chat is in which (web/projects.ts): what the phone apps group their list by.
+    if (parts[1] === 'projects' && parts.length === 2 && method === 'GET') return json(res, 200, getSettings(ctx.person).sidebar);
+    if (parts[1] === 'projects' && parts[3] === 'files' && parts.length === 4) {
+      const id = parts[2];
+      const exists = () => getSettings(ctx.person).sidebar.projects.some((p) => p.id === id);
+      if (!exists()) return json(res, 404, { error: 'This project no longer exists.' });
+      if (method === 'GET') return json(res, 200, projectFileList(ctx.person, id));
+      if (method === 'POST') {
+        const body = await readBody(req);
+        if (!exists()) return json(res, 404, { error: 'This project no longer exists.' });
+        if (typeof body.remove === 'string') {
+          removeProjectFile(ctx.person, id, body.remove);
+        } else {
+          // Only a label (the files live by hash in project-files/, never under this name): its last part, no folders.
+          const name = typeof body.name === 'string' ? (body.name.split(/[\\/]/).pop() ?? '').trim().slice(0, 120) : '';
+          if (!name || /[\x00-\x1f\x7f]/.test(name) || typeof body.text !== 'string' || !body.text.trim()
+            || body.text.includes('\0') || Buffer.byteLength(body.text) > PROJECT_FILE_BYTES) {
+            return json(res, 400, { error: 'Choose a non-empty text file under 24 KB.' });
+          }
+          if (!addProjectFile(ctx.person, id, name, body.text)) return json(res, 400, { error: 'A project can hold up to 10 text files.' });
+        }
+        broadcast(ctx.person ? { type: 'settings', person: ctx.person } : { type: 'settings' });
+        return json(res, 200, projectFileList(ctx.person, id));
+      }
+    }
     // The phone's switch for "Working as its own chip" (mobile.ts allows it): each person's own.
     if (parts[1] === 'settings' && parts[2] === 'working-chip' && parts.length === 3 && method === 'POST') {
       const body = await readBody(req);
@@ -159,6 +186,8 @@ export function register(router: Router) {
         // Compact at 400k or 1M (fullContext): each person's own default for their tasks.
         if (typeof body.fullContext === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ fullContext: body.fullContext }));
         // How the sidebar lists tasks (one list, groups, own folders): each person's own.
+        // Projects and which chat is in which (web/sidesort.ts). Agents may change it like every button of the app: the
+        // sibling tools only ever reach chats of the same owner (server/projectcontext.ts), so it widens nothing.
         if (body.sidebar && typeof body.sidebar === 'object' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ sidebar: sidebarOf(body.sidebar) }));
         // Which side products show (web/features.ts): each person's own.
         if (body.features && typeof body.features === 'object' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ features: featuresOf({ ...getSettings().features, ...(body.features as object) }) }));

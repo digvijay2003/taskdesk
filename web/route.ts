@@ -29,6 +29,7 @@ export type Route =
   | { page: "bots" }
   | { page: "hire"; template?: string }
   | { page: "bot"; id: string }
+  | { page: "project"; id: string }
   | { page: "design" };
 
 const HOME: Route = { page: "home" };
@@ -61,6 +62,7 @@ export function parseRoute(hash: string): Route {
   if (a === "inbox" && b === "snippets" && !c) return { page: "snippets" };
   if (a === "inbox" && !c) return b ? { page: "inbox", thread: b } : { page: "inbox" };
   if (a === "later" && !b) return { page: "later" };
+  if (a === "projects" && b && parts.length === 2) return { page: "project", id: b };
   if (a === "design" && !b) return { page: "design" };
   // The page was "Workflows" until 2026-12: its old address still opens it (links in chats and docs).
   if ((a === "scheduled" || a === "workflows") && !b) return { page: "workflows" };
@@ -90,6 +92,8 @@ export function routeHash(r: Route): string {
       return "#/later";
     case "design":
       return "#/design";
+    case "project":
+      return `#/projects/${r.id}`;
     case "workflows":
       return "#/scheduled";
     case "bots":
@@ -120,6 +124,8 @@ export function routeTitle(r: Route): string | null {
       return "Later";
     case "design":
       return "Design system";
+    case "project":
+      return "Project";
     case "workflows":
       return "Scheduled";
     case "bots":

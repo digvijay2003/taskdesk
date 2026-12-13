@@ -8,7 +8,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { check, published } from '../hooks/private-scan.mjs'
-import { candidates, cleanMessage, denyLine, loadConfig, parseDenylist, parseDiff, scanDiff, scanText } from '../lib/privatescan.mjs'
+import { candidates, cleanMessage, denyLine, harmlessIp, loadConfig, mask, parseDenylist, parseDiff, scanDiff, scanText } from '../lib/privatescan.mjs'
 
 const KIT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const CLI = path.join(KIT, 'lib', 'privatescan.mjs')
@@ -213,4 +213,23 @@ test('CLI staged: a merge reports only lines new against both parents', () => {
   assert.equal(r.status, 1)
   assert.match(r.stderr, /c\.txt:1/)
   assert.doesNotMatch(r.stderr, /a\.txt/)
+})
+
+test('harmlessIp: private, special and well-known addresses are harmless', () => {
+  for (const ip of ['10.0.0.5', '172.16.0.1', '172.31.255.1', '192.168.1.1', '127.0.0.1', '169.254.1.1', '192.0.2.1', '198.51.100.9', '203.0.113.7', '198.18.0.1', '198.19.0.1', '224.0.0.1', '255.255.255.255', '8.8.8.8', '1.1.1.1', '8.8.4.4'])
+    assert.equal(harmlessIp(ip), true, ip)
+})
+
+test('harmlessIp: public addresses and the CGNAT range are not', () => {
+  // Joined at run time, like FAKE_PUBLIC_IP above, so this file stays clean for the scanner.
+  for (const ip of [j('172.', '15.0.1'), j('172.', '32.0.1'), j('198.', '20.0.1'), j('223.', '0.0.1'), j('100.', '63.0.1'), j('100.', '64.0.1'), j('100.', '127.0.1'), j('100.', '128.0.1'), j('1.', '2.3.4')])
+    assert.equal(harmlessIp(ip), false, ip)
+})
+
+test('mask: short values hide fully, longer ones keep two characters', () => {
+  assert.equal(mask(''), '****')
+  assert.equal(mask('abcd'), '****')
+  assert.equal(mask('abcde'), 'ab***')
+  assert.equal(mask('abcdefghij'), 'ab********')
+  assert.equal(mask('abcdefghijklmno'), 'ab********')
 })

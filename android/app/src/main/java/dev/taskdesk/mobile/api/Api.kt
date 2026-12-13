@@ -251,6 +251,15 @@ class Api(private val pairing: Pairing) {
     /** One page of the archive, newest first (`before`: the last page's `next`). */
     suspend fun archive(before: String? = null): ArchivePage =
         json.decodeFromString(ArchivePage.serializer(), send("/api/tasks/archive" + (before?.let { "?before=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: "")))
+    /** The person's projects (GET /api/projects); null: an older server without projects (404), the list stays as it was. */
+    suspend fun projects(): dev.taskdesk.mobile.ProjectsInfo? = try {
+        json.decodeFromString(dev.taskdesk.mobile.ProjectsInfo.serializer(), send("/api/projects"))
+    } catch (e: ApiException) {
+        if (e.code == 404) null else throw e
+    }
+    /** A project's chats of mine, archived ones too (GET /api/tasks?project=<id>). */
+    suspend fun projectTasks(id: String): List<TaskItem> =
+        json.decodeFromString(ListSerializer(TaskItem.serializer()), send("/api/tasks?project=" + enc(id)))
     suspend fun events(id: String): List<ChatEvent> = json.decodeFromString(ListSerializer(ChatEvent.serializer()), send("/api/tasks/$id/events"))
     suspend fun me(): Me = json.decodeFromString(Me.serializer(), send("/api/me"))
 
@@ -391,10 +400,13 @@ class Api(private val pairing: Pairing) {
     /** `model`: a model of `provider`, or "auto" (Automatic); null: the person's default. `voice`: a recording as the task.
      *  `id`: picked by the app, so the task shows before Taskdesk answers (the same id again is the same request).
      *  `incognito`: the agent runs in a box of its own (no folder, place or model). `id` is also the send's
-     *  Idempotency-Key, so a try whose answer was lost never starts a second task (#984). */
-    suspend fun newTask(prompt: String, cwd: String, place: String?, provider: String? = null, model: String? = null, voice: String? = null, id: String? = null, incognito: Boolean = false, traits: Map<String, JsonPrimitive>? = null): TaskItem =
+     *  Idempotency-Key, so a try whose answer was lost never starts a second task (#984). `projectId`: the task goes
+     *  into that project (Projects.kt). */
+    suspend fun newTask(prompt: String, cwd: String, place: String?, provider: String? = null, model: String? = null, voice: String? = null, id: String? = null, incognito: Boolean = false, traits: Map<String, JsonPrimitive>? = null, projectId: String? = null): TaskItem =
         json.decodeFromString(TaskItem.serializer(), send("/api/tasks", "POST", buildMap {
             put("prompt", prompt); put("cwd", if (incognito) "" else cwd)
+            // A task in a project: the project's folder replaces Automatic (an explicit folder wins), its instructions go along.
+            if (projectId != null && !incognito) put("projectId", projectId)
             if (id != null) put("id", id)
             if (incognito) put("incognito", true)
             if (place != null && !incognito) put("place", place)

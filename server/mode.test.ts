@@ -472,6 +472,102 @@ test('multiplayer: tokens move into the store, owners from the env, loginFor per
   assert.equal(r.leak, 0);
 });
 
+test('multiplayer: a cut-off accounts.json is kept as it is, tasks still get the env account (#1639)', () => {
+  const secrets = fs.mkdtempSync(path.join(os.tmpdir(), 'td-mp-secrets-'));
+  const code = `
+const fs = await import('node:fs');
+const path = await import('node:path');
+const D = process.env.TASKDESK_DATA;
+fs.writeFileSync(path.join(D, 'people.json'), process.env.PEOPLE_JSON);
+const cut = '{"accounts":[{"id":"acme","label":"ACME","owner":"company","sharedWith":["*"]},{"id":"side","label":"SIDE","owner":"walt","sharedWith":["alice"]';
+fs.writeFileSync(path.join(D, 'accounts.json'), cut);
+const a = await import('./accounts.ts');
+const login = await a.loginFor('alice');
+// A turn's rate-limit event saves the registry: it must not write over the file.
+a.noteRateLimit({ status: 'allowed', rateLimitType: 'five_hour', utilization: 0.4 }, 'acme');
+console.log(JSON.stringify({ login, kept: fs.readFileSync(path.join(D, 'accounts.json'), 'utf8') === cut, files: fs.readdirSync(D).filter((f) => f.startsWith('accounts')) }));
+`;
+  const r = inMode(
+    { TASKDESK_MODE: 'server', TASKDESK_SECRETS_DIR: secrets, PEOPLE_JSON, TASKDESK_CLAUDE: '/usr/bin/false', TASKDESK_ACCOUNT_ACME_TOKEN: T('im'), TASKDESK_ACCOUNT_ACME_OWNER: 'company' },
+    code,
+  ) as Record<string, any>;
+  fs.rmSync(secrets, { recursive: true, force: true });
+  assert.deepEqual(r.login, { accountId: 'acme', secrets: { CLAUDE_CODE_OAUTH_TOKEN: T('im') } });
+  assert.equal(r.kept, true);
+  assert.deepEqual(r.files, ['accounts.json']);
+});
+
+test('multiplayer: while accounts.json does not read, changes to the accounts are refused; after the repair a removal holds over a restart (#1639)', () => {
+  const secrets = fs.mkdtempSync(path.join(os.tmpdir(), 'td-mp-secrets-'));
+  const code = `
+const fs = await import('node:fs');
+const path = await import('node:path');
+const { Readable } = await import('node:stream');
+const D = process.env.TASKDESK_DATA;
+fs.writeFileSync(path.join(D, 'people.json'), process.env.PEOPLE_JSON);
+const file = path.join(D, 'accounts.json');
+const cut = '{"accounts":[{"id":"acme","label":"ACME","owner":"company","sharedWith":["*"]},{"id":"side","label":"SIDE","owner":"walt","sharedWith":["alice"]';
+fs.writeFileSync(file, cut);
+const a = await import('./accounts.ts');
+const ts = await import('./tokenstore.ts');
+const { Router } = await import('./routes/router.ts');
+const routes = await import('./routes/accounts.ts');
+const router = new Router();
+routes.register(router);
+async function call(pathname, body) {
+  const req = Readable.from(body ? [JSON.stringify(body)] : []);
+  req.method = 'POST'; req.headers = {};
+  let status = 0, text = '';
+  const res = { writeHead: (s) => { status = s; }, end: (t) => { text = t ?? ''; } };
+  await router.handle({ person: 'alice', actor: { kind: 'person', person: 'alice' } }, req, res, new URL('http://x' + pathname));
+  return [status, JSON.parse(text).error ?? null];
+}
+const tokens = () => fs.readdirSync(path.join(process.env.TASKDESK_SECRETS_DIR, 'claude')).sort();
+const out = { login: (await a.loginFor('alice'))?.accountId };
+// Alice is an admin: each of these would only change memory, and a removal would delete the env account's token.
+out.refused = {
+  remove: await call('/api/accounts/acme/delete'),
+  sharing: await call('/api/accounts/acme/sharing', { sharedWith: ['walt'] }),
+  cap: await call('/api/accounts/acme/cap', { fiveHour: 50 }),
+  envRemoved: await call('/api/accounts/acme/env-removed'),
+  add: await call('/api/accounts/add', { email: 'new@example.com' }),
+  signInAgain: await call('/api/accounts/add', { account: 'acme' }),
+  relogin: await call('/api/accounts/acme/relogin'),
+  moved: await a.adoptMovedAccount('walt', { email: 'moved@example.com', token: process.env.MOVED_TOKEN }).then(() => [200, null], (e) => [400, e.message]),
+};
+// Trying an account again only clears a problem in memory: tasks may need it now.
+out.check = await call('/api/accounts/acme/check');
+out.tokens = tokens();
+out.kept = fs.readFileSync(file, 'utf8') === cut;
+// An admin repairs the file, the service starts again: acme is there with its token, and a removal now holds.
+fs.writeFileSync(file, cut + '}]}');
+a._resetRegistry();
+out.repaired = (await a.loginFor('alice'))?.accountId;
+out.remove = await call('/api/accounts/acme/delete');
+a._resetRegistry();
+await a.loginFor('alice');
+const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+out.afterRestart = { ids: saved.accounts.map((x) => x.id), removed: saved.removed, tokens: tokens() };
+console.log(JSON.stringify(out));
+`;
+  const r = inMode(
+    { TASKDESK_MODE: 'server', TASKDESK_SECRETS_DIR: secrets, PEOPLE_JSON, TASKDESK_CLAUDE: '/usr/bin/false', TASKDESK_ACCOUNT_ACME_TOKEN: T('im'), TASKDESK_ACCOUNT_ACME_OWNER: 'company', MOVED_TOKEN: T('moved') },
+    code,
+  ) as Record<string, any>;
+  fs.rmSync(secrets, { recursive: true, force: true });
+  assert.equal(r.login, 'acme');
+  for (const [what, [status, error]] of Object.entries(r.refused as Record<string, [number, string]>)) {
+    assert.equal(status, 400, what);
+    assert.match(error, /^The account registry \(accounts\.json\) does not read: .+\. Accounts cannot be added, removed or changed until the file is fixed and the service restarts; /, what);
+  }
+  assert.deepEqual(r.check, [200, null]);
+  assert.deepEqual(r.tokens, ['acme.token']);
+  assert.equal(r.kept, true);
+  assert.equal(r.repaired, 'acme');
+  assert.deepEqual(r.remove, [200, null]);
+  assert.deepEqual(r.afterRestart, { ids: ['side'], removed: ['acme'], tokens: [] });
+});
+
 test('loginFor without people.json is the login of today: the Mac has none, a single-user server the active account', () => {
   const code = `const a = await import('./accounts.ts'); console.log(JSON.stringify({ l: await a.loginFor(null), p: await a.loginFor('walt', { accountPin: 'b' }), s: a.sharedLogin() }));`;
   assert.deepEqual(inMode({}, code), { l: { accountId: '', secrets: {} }, p: { accountId: '', secrets: {} }, s: { accountId: '', secrets: {} } });

@@ -50,6 +50,13 @@ function instantOf(wall: number, from: number, tz: string | undefined): number |
   return at !== undefined && at > from ? at : null;
 }
 
+/** A to-do's due date in the person's zone (web/todos.ts `Zone`): turns its wall clock into the instant, a skipped time
+ *  into the time the clock skipped to, a doubled one into the first. Undefined without a known zone (the server's). */
+export function dueZone(tz: string | null | undefined): ((wall: number) => number) | undefined {
+  const zone = zoneOrNull(tz);
+  return zone ? (wall) => instantOf(wall, -Infinity, zone)! : undefined;
+}
+
 /** Next time (ms) a 5-field cron matches, after `from`, on the wall clock of `tz` (the server's zone when none or
  *  unknown). Null when the cron is invalid. */
 export function nextCron(expr: string, from: number, tz?: string | null): number | null {

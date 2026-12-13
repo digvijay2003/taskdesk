@@ -836,12 +836,22 @@ const mp = () => isServer() && isMultiplayer();
 export class Forbidden extends Error {}
 
 let reg: Registry | null = null;
+/** Why accounts.json does not read, when it does not: the registry is then only in memory and regSave writes nothing. */
+let regUnreadable: string | null = null;
 
 const envAccounts = () => parseServerAccounts(process.env);
 
 function registry(): Registry {
   if (reg) return regTidy(reg);
-  const r = loadRegistry();
+  let r: Registry;
+  try {
+    r = loadRegistry();
+  } catch (e) {
+    // The file stays as it is for an admin to repair. Tasks go on with the env accounts until then.
+    regUnreadable = (e as Error).message;
+    console.error(`taskdesk: ${regUnreadable}. Using the accounts of the environment and saving nothing to the file until it is fixed and the service restarts.`);
+    r = { accounts: [] };
+  }
   const { changed, imports } = syncFromEnv(r, envAccounts(), listPeople(), (id) => readToken(id) !== null);
   let dirty = changed;
   for (const i of imports) {
@@ -860,8 +870,22 @@ function registry(): Registry {
   return regTidy(reg);
 }
 
+/** Before a person's change to the accounts (add, sign in again, remove, owner and sharing, cap, env line removed, the
+ *  move from their computer): refused while accounts.json does not read, before anything reaches the token store. The
+ *  change would live only in memory and be gone at the next start, while a token written for it stays without its
+ *  account and a removed env account comes back. Turns' own notes (limits, problems, usage, check again) still apply
+ *  in memory, so tasks keep running on the accounts of the environment. */
+function regWritable() {
+  registry();
+  if (regUnreadable) throw new Error(`${regUnreadable}. Accounts cannot be added, removed or changed until the file is fixed and the service restarts; tasks go on with the accounts of the environment.`);
+}
+
 function regSave() {
   if (!reg) return;
+  if (regUnreadable) {
+    console.error(`taskdesk: did not save the account registry, because ${regUnreadable}`);
+    return;
+  }
   try {
     saveRegistry(reg);
   } catch (e) {
@@ -881,7 +905,13 @@ function tokenOf(a: RegAccount): string | null {
  *  Claude Code's current login while it is valid. Stays in the service; never logged or returned. */
 export function planTokenOf(id: string): string | null {
   if (isMultiplayer()) {
-    const a = loadRegistry().accounts.find((x) => x.id === id);
+    let a: RegAccount | undefined;
+    try {
+      a = loadRegistry().accounts.find((x) => x.id === id);
+    } catch {
+      // accounts.json does not read: no account, so no plan.
+      return null;
+    }
     return a ? tokenOf(a) : null;
   }
   const c = readItem(LIVE, user())?.claudeAiOauth as Creds | undefined;
@@ -1247,6 +1277,7 @@ const validOwner = (o: string) => o === COMPANY || !!getPerson(o);
 /** Admin: who owns an account and who else may use it ('*' = everyone). */
 export function setAccountSharing(ctx: Ctx, key: string, change: { owner?: unknown; sharedWith?: unknown }): AccountView['sharedWith'] {
   const p = me(ctx);
+  regWritable();
   const a = accountByKey(key);
   if (!mayManage(a, p, 'sharing')) throw new Forbidden('Only an admin can change who owns or shares an account.');
   if (change.owner !== undefined) {
@@ -1271,6 +1302,7 @@ export function setAccountSharing(ctx: Ctx, key: string, change: { owner?: unkno
  * next account; with every account past its cap they wait until a window resets. Returns the cap saved. */
 export function setAccountCap(ctx: Ctx, key: string, change: unknown): UsageCap | null {
   const p = me(ctx);
+  regWritable();
   const a = accountByKey(key);
   if (!mayManage(a, p, 'token')) throw new Forbidden('Only its owner or an admin can set the usage cap of this account.');
   a.cap = normalizeCap(change);
@@ -1318,6 +1350,7 @@ export function useAccountFirst(ctx: Ctx, key: string): { ok: boolean; message: 
 /** Admin: the env line of an imported token is removed; the store alone holds it from now on. */
 export function confirmEnvRemoved(ctx: Ctx, key: string) {
   const p = me(ctx);
+  regWritable();
   const a = accountByKey(key);
   if (!p.admin) throw new Forbidden('Only an admin can do this.');
   if (!readToken(a.id)) throw new Error('The token store has no token for this account yet; keep the env line.');
@@ -1329,6 +1362,7 @@ export function confirmEnvRemoved(ctx: Ctx, key: string) {
 /** Admin or owner: forget an account and its token. */
 export function removeAccountMp(ctx: Ctx, key: string) {
   const p = me(ctx);
+  regWritable();
   const a = accountByKey(key);
   if (!mayManage(a, p, 'token')) throw new Forbidden('Only its owner or an admin can remove an account.');
   deleteToken(a.id);
@@ -1352,6 +1386,7 @@ const EMAIL = /^[^\s@]{1,64}@[^\s@]+\.[^\s@]{2,}$/;
 export async function startAddAccount(ctx: Ctx, body: { account?: unknown; email?: unknown; plan?: unknown; owner?: unknown; sharedWith?: unknown }, opts: { own?: boolean } = {}): Promise<SetupView> {
   const p = me(ctx);
   if (!mp()) throw new Error('Adding accounts here works on a shared server only.');
+  regWritable();
   const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
   if (body.account !== undefined) {
     const a = accountByKey(String(body.account));
@@ -1436,6 +1471,8 @@ async function tokenEmail(token: string): Promise<string | null> {
  */
 export async function adoptMovedAccount(personId: string, a: { email: string; plan?: string; token: string }): Promise<'added' | 'known' | 'invalid' | 'mismatch'> {
   if (!mp() || !getPerson(personId)) return 'invalid';
+  // routes/joinhandover.ts lists the refusal with the account among what did not move.
+  regWritable();
   const email = String(a.email ?? '').trim().toLowerCase();
   if (!EMAIL.test(email) || !isClaudeToken(String(a.token ?? '').trim())) return 'invalid';
   const id = accountIdOf(email);
@@ -1491,7 +1528,7 @@ export const addAccountCode = (ctx: Ctx, id: string, code: string) => (myFlow(ct
 export const addAccountCancel = (ctx: Ctx, id: string) => (myFlow(ctx, id), cancelSetupFlow(id));
 
 /** For tests: forget the registry read from disk. */
-export const _resetRegistry = () => void (reg = null);
+export const _resetRegistry = () => void ((reg = null), (regUnreadable = null));
 
 /** An account of the registry by id, label or email (multiplayer), for relogin.ts. */
 export function accountByKeyMp(key: string): RegAccount | null {
@@ -1501,6 +1538,8 @@ export function accountByKeyMp(key: string): RegAccount | null {
 /** Owner or admin: sign an account in again by itself now (relogin.ts), also when a run started a short while ago. */
 export function reloginNow(ctx: Ctx, key: string): string {
   const p = me(ctx);
+  // Its run would end at POST /api/accounts/add, which is refused: say so now instead of starting it.
+  regWritable();
   const a = accountByKey(key);
   if (!mayManage(a, p, 'token')) throw new Forbidden('Only its owner or an admin can sign this account in again.');
   const id = reloginStarter?.({ id: a.id, email: a.email, owner: a.owner }, p.id, true) ?? null;

@@ -11,7 +11,7 @@ val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNu
 /** The parts of a task the phone needs (server/store.ts `Task`, ios `TaskItem`). */
 @Serializable
 data class TaskItem(
-    val id: String,
+    override val id: String,
     val title: String = "",
     val cwd: String = "",
     override val status: String = "input",
@@ -65,7 +65,9 @@ data class TaskItem(
     val limitNoModel: Boolean? = null,
     /** Multiplayer: a Bot offered to someone on its team (server handover.ts); theirs once they take it over. */
     val ownerOffer: OwnerOffer? = null,
-) : ViewTask, PeopleTask {
+    /** A side chat: its main chat's id (server Task.sideOf); a project holds it with its main chat (Projects.kt). */
+    override val sideOf: String? = null,
+) : ViewTask, PeopleTask, dev.taskdesk.mobile.ProjectChat {
     /** `to`: the person it is offered to; `from`: the owner who offered it; `at`: when (ms). */
     @Serializable data class OwnerOffer(val to: String = "", val from: String? = null, val at: Double? = null)
     @Serializable data class PriorityMark(val at: Double = 0.0, val until: Double? = null)

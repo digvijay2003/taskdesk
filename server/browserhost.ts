@@ -18,6 +18,7 @@
 // only a change to this file, browserproxy.ts (the one module it uses) or its unit restarts it, which ends the browsers.
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
+import { StringDecoder } from 'node:string_decoder';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -147,7 +148,8 @@ class Browser {
     out.on('error', () => {});
     const inp = proc.stdio[4] as NodeJS.ReadableStream;
     inp.on('error', () => {});
-    inp.on('data', (d: Buffer) => this.fromChrome(d));
+    inp.setEncoding('utf8');
+    inp.on('data', (d: string) => this.fromChrome(d));
     await new Promise<void>((resolve, reject) => {
       proc.once('spawn', () => resolve());
       proc.once('error', (e) => reject(e));
@@ -171,8 +173,8 @@ class Browser {
     out.write(s + '\0');
   }
 
-  private fromChrome(d: Buffer) {
-    this.buf += d.toString('utf8');
+  private fromChrome(d: string) {
+    this.buf += d;
     let i: number;
     while ((i = this.buf.indexOf('\0')) >= 0) {
       const s = this.buf.slice(0, i);
@@ -221,10 +223,11 @@ class Browser {
     this.detach();
     const gen = ++this.gen;
     this.client = sock;
+    const decoder = new StringDecoder('utf8');
     let buf = '';
     const onData = (d: Buffer) => {
       if (this.gen !== gen) return;
-      buf += d.toString('utf8');
+      buf += decoder.write(d);
       let i: number;
       while ((i = buf.indexOf('\0')) >= 0) {
         const s = buf.slice(0, i);

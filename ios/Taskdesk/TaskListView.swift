@@ -48,6 +48,12 @@ struct TaskListView: View {
     private static var reopenTried = false
     @State private var section: Section4 = .input
     @State private var showNew = false
+    /// New task in a project (a project's header menu or its page): New task opens preset to it.
+    @State private var newProject: ProjectsInfo.Project?
+    /// The project page open as a sheet (ProjectView.swift).
+    @State private var openProject: ProjectsInfo.Project?
+    /// Folded projects of the list (project ids, "|"-separated), on this device.
+    @AppStorage("foldedProjects") private var foldedProjects = ""
     /// "Share to…" (SharePicker.swift): something another app shared, for New task or one of my tasks.
     @State private var showShare = false
     /// What "Share to…" picked, done once its sheet is gone (New task is a sheet of its own).
@@ -188,7 +194,19 @@ struct TaskListView: View {
         .onChange(of: selected) { old, new in
             if new == nil { columns = .all } else if old == nil && chatFullscreen { columns = .detailOnly }
         }
-        .sheet(isPresented: $showNew) { NewTaskView { id in open(id) } }
+        .sheet(isPresented: $showNew, onDismiss: { newProject = nil }) { NewTaskView(project: newProject) { id in open(id) } }
+        .sheet(item: $openProject) { p in
+            ProjectView(project: p, open: { t in
+                openProject = nil
+                section = chipOf(store.task(t.id)?.view ?? t.view)
+                open(t.id)
+            }, newTask: {
+                openProject = nil
+                newProject = p
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { showNew = true }
+            })
+            .environmentObject(store)
+        }
         // Text, links or files shared from another app (TaskdeskShare): "Share to…" picks New task or one of my tasks,
         // like WhatsApp's chat picker (as on Android). A share while New task is open goes into it (NewTaskView).
         .onChange(of: store.shared, initial: true) { _, s in
@@ -583,7 +601,15 @@ struct TaskListView: View {
             .transition(.opacity)
         }
         if !pins.isEmpty { Section { ForEach(pins) { t in row(t) } } header: { listHead(tr("Pinned"), pins.count) } }
-        if section == .input && !workingChip {
+        if Projects.shows(store.projects) {
+            // Sorted by projects (the person's choice on the computer): one section per project, then the chats in none.
+            projectRows(section == .input && !workingChip ? unpinned(store.needsInput) + unpinned(store.working) : unpinned(store.list(section)))
+            if section == .input && !workingChip { botRows }
+            if section == .archived {
+                Color.clear.frame(height: 0).listRowBackground(Color.clear).listRowSeparator(.hidden)
+                    .task { await store.loadArchive(first: true) }
+            }
+        } else if section == .input && !workingChip {
             nowRows
         } else {
             let rest = unpinned(store.list(section))
@@ -596,6 +622,61 @@ struct TaskListView: View {
                 Color.clear.frame(height: 0).listRowBackground(Color.clear).listRowSeparator(.hidden)
                     .task { await store.loadArchive(first: true) }
             }
+        }
+    }
+
+    /// The list in the person's projects (Projects.swift, the rules of web/projects.ts): a head per project that folds it
+    /// (kept on this device) with its menu (Open project, New task in it), then the chats in no project. Active shows
+    /// empty projects too, so their New task stays in reach.
+    @ViewBuilder private func projectRows(_ chats: [TaskItem]) -> some View {
+        let byId = Dictionary(chats.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let folded = foldedProjects.split(separator: "|").map(String.init)
+        let sections = Projects.sections(chats, store.projects, folded: folded, showEmpty: section == .input)
+        ForEach(sections, id: \.projectId) { sec in
+            Section {
+                ForEach(sec.ids.compactMap { byId[$0] }) { t in row(t) }
+                if sec == sections.last { archiveMore }
+            } header: {
+                if let id = sec.projectId, let p = store.projects?.project(id) {
+                    projectHead(p, count: sec.count, folded: folded.contains(id))
+                } else {
+                    listHead(tr(Projects.noProject), sec.count)
+                }
+            }
+            .id("project-\(sec.projectId ?? "-")")
+        }
+    }
+
+    /// A project's head: a tap folds it or opens it again; the menu opens its page or starts a task in it.
+    private func projectHead(_ p: ProjectsInfo.Project, count: Int, folded: Bool) -> some View {
+        HStack(spacing: 6) {
+            Button {
+                Haptics.selection()
+                withAnimation(.snappy) {
+                    var set = Set(foldedProjects.split(separator: "|").map(String.init))
+                    if folded { set.remove(p.id) } else { set.insert(p.id) }
+                    foldedProjects = set.sorted().joined(separator: "|")
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).rotationEffect(.degrees(folded ? 0 : 90))
+                    listHead(p.name, count)
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(Palette.inkMuted)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(folded ? tr("{name}, {n}, folded", ["name": p.name, "n": count]) : tr("{name}, {n}", ["name": p.name, "n": count]))
+            .accessibilityHint(folded ? tr("Shows the group") : tr("Folds the group"))
+            Menu {
+                Button(tr("Open project"), systemImage: "folder") { openProject = p }
+                Button(tr("New task in {project}", ["project": p.name]), systemImage: "square.and.pencil") { newProject = p; showNew = true }
+            } label: {
+                Image(systemName: "ellipsis.circle").font(.body).foregroundStyle(Palette.inkMuted)
+                    .frame(width: 32, height: 28).contentShape(Rectangle())
+            }
+            .accessibilityLabel(tr("Project {name}", ["name": p.name]))
         }
     }
 
@@ -853,7 +934,7 @@ struct TaskListView: View {
             .scrollContentBackground(.hidden)
             .background(Palette.bg)
             .environment(\.defaultMinListRowHeight, 56)
-            .refreshable { await store.refresh() }
+            .refreshable { store.projectsDue(); await store.refresh() }
             .navigationTitle(tr("Tasks"))
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
@@ -960,6 +1041,13 @@ struct TaskListView: View {
             }
         }
         if d.bool(forKey: "demoNew") { showNew = true }
+        // `-demoProject <id>` (with `-demoProjects 1` on the in-app demo): that project's page once the projects are in.
+        if let pid = d.string(forKey: "demoProject") {
+            Task {
+                for _ in 0..<40 where store.projects?.project(pid) == nil { try? await Task.sleep(for: .milliseconds(250)) }
+                openProject = store.projects?.project(pid)
+            }
+        }
         if d.bool(forKey: "demoSettings") { tab = .settings }
         // `-demoInApp 1`: the in-app demo (Demo.swift) instead of the shots' server; `-demoTab issues`: the Issues tab
         // once the list is there (it shows only while the server has the tracker).

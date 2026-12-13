@@ -15,7 +15,7 @@ import path from 'node:path';
 import { MEDIA_MAX, readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
-import { botTaken, claimCode, dropCodes, inOrder, inbound, keyOf, linkCode, personOfKey, registerChannel, saveFile, say, store, type Channel } from './channels.ts';
+import { botTaken, claimCode, clip, dropCodes, inOrder, inbound, keyOf, linkCode, personOfKey, registerChannel, saveFile, say, store, type Channel } from './channels.ts';
 
 /** `names`: how each allowed user is called ("Ada Lovelace"), shown next to their id in Settings. */
 type Config = { allow: string[]; names?: Record<string, string>; chatId: string | null; bot: string | null; botUserId: string | null; team: string | null; teamName: string | null; appId: string | null };
@@ -385,7 +385,7 @@ export const slackChannel: Channel = {
       if (last && msg.choices?.length) {
         body.blocks = [
           { type: 'section', text: { type: 'mrkdwn', text: part.slice(0, 3000) } },
-          { type: 'actions', elements: msg.choices.slice(0, 25).map((c, n) => ({ type: 'button', action_id: `pick_${n + 1}`, value: msg.card ? `${msg.card}:${n + 1}` : String(n + 1), text: { type: 'plain_text', text: `${n + 1}. ${c.label}`.slice(0, 75), emoji: true } })) },
+          { type: 'actions', elements: msg.choices.slice(0, 25).map((c, n) => ({ type: 'button', action_id: `pick_${n + 1}`, value: msg.card ? `${msg.card}:${n + 1}` : String(n + 1), text: { type: 'plain_text', text: clip(`${n + 1}. ${c.label}`, 75), emoji: true } })) },
         ];
       }
       await call(sec.bot, 'chat.postMessage', body);

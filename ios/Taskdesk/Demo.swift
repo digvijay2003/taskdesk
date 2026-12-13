@@ -34,6 +34,11 @@ enum Demo {
         // is opened (askToPay), the same demo moment as Android's Demo.kt.
         var grants: [Obj] = []
         var n = 100
+        /// `-demoProjects 1` (simulator shots, SHOTS_ONLY=projects): the person sorts by projects (Projects.swift), two
+        /// projects with a folder and instructions, and an archived chat only the project page lists. Off in the demo
+        /// people try, so its list stays as it is.
+        var projects: Obj?
+        var projectArchive: [Obj] = []
 
         init(now: Double) {
             let day0 = (now / 86_400_000).rounded(.down) * 86_400_000
@@ -53,6 +58,16 @@ enum Demo {
             task("t6", "Nightly dependency check", "infra", 7 * 3_600_000, ["pins": ["": now - 86_400_000], "preview": "No updates needed tonight.", "workflow": ["jobs": [["cron": "0 3 * * *", "id": "j1"]]]])
             task("t7", "Rotate the staging keys", "infra", 3 * 3_600_000, ["preview": "Staging keys rotated. Production next week.", "pending": "done", "remindAt": at9(1)])
             task("t8", "Review the onboarding emails", "docs", 26 * 3_600_000, ["preview": "Five emails drafted, waiting for a read.", "pending": "done", "remindAt": at9(3)])
+            if UserDefaults.standard.bool(forKey: "demoProjects") {
+                projects = ["sort": "folders",
+                            "projects": [["id": "p1", "name": "Public API", "cwd": Demo.dir + "api",
+                                          "instructions": "Every change ships with a test. Keep the public API backwards compatible; deprecate before removing."],
+                                         ["id": "p2", "name": "Company admin", "cwd": Demo.dir + "admin"],
+                                         ["id": "p3", "name": "Website"]],
+                            "taskProjects": ["t1": "p1", "t5": "p1", "t4": "p1", "t2": "p2", "t12": "p2", "t7": "p2", "a1": "p1"]]
+                projectArchive = [["id": "a1", "title": "Document the v2 endpoints", "cwd": Demo.dir + "api", "status": "archived", "busy": false,
+                                   "updatedAt": now - 3 * 86_400_000, "archivedAt": now - 3 * 86_400_000]]
+            }
             func user(_ id: String, _ text: String) -> Obj { ["id": id, "at": 1, "kind": "user", "text": text, "by": "person", "mode": "continue"] }
             func said(_ id: String, _ text: String) -> Obj { ["id": id, "at": 2, "kind": "assistant", "text": text] }
             func option(_ label: String, _ extra: Obj = [:]) -> Obj { var o: Obj = ["label": label]; o.merge(extra) { _, b in b }; return o }
@@ -264,7 +279,16 @@ enum Demo {
         func q(_ name: String) -> String? { URLComponents(string: path)?.queryItems?.first { $0.name == name }?.value }
         if method == "GET" {
             switch url {
-            case "/api/tasks": return encode(s.tasks)
+            case "/api/tasks":
+                // A project's chats (the archived ones too): GET /api/tasks?project=<id>.
+                if let pid = q("project") {
+                    let member = (s.projects?["taskProjects"] as? [String: String]) ?? [:]
+                    return encode((s.tasks + s.projectArchive).filter { member[$0["id"] as? String ?? ""] == pid })
+                }
+                return encode(s.tasks)
+            case "/api/projects":
+                if let info = s.projects { return encode(info) }
+                throw Failure(code: 404, message: tr("Not in the demo"))
             case "/api/tasks/archive": return encode(["tasks": s.tasks.filter { $0["status"] as? String == "archived" }, "next": NSNull()] as [String: Any])
             case "/api/me": return encode(s.me)
             case "/api/models": return encode([["provider": "claude", "id": "claude-opus-5-5", "label": "Opus 5.5", "isDefault": true, "options": Self.opusOptions], ["provider": "claude", "id": "claude-sonnet-5-5", "label": "Sonnet 5.5"]])
@@ -326,7 +350,14 @@ enum Demo {
             if let todo = b["todo"] as? Obj, let id = todo["id"] as? String, let i = s.todos.firstIndex(where: { $0["id"] as? String == id }) {
                 return encode(newTask(s, now, s.todos[i]["text"] as? String ?? "New task", b["cwd"]))
             }
-            return encode(newTask(s, now, (b["prompt"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "New task", b["cwd"]))
+            let t = newTask(s, now, (b["prompt"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "New task", b["cwd"])
+            // New task in a project: it goes into it.
+            if let pid = b["projectId"] as? String, var info = s.projects, var member = info["taskProjects"] as? [String: String], let id = t["id"] as? String {
+                member[id] = pid
+                info["taskProjects"] = member
+                s.projects = info
+            }
+            return encode(t)
         default: break
         }
         // Issues: a new one goes into the backlog (or to the person); changes merge in, "title" is the text.

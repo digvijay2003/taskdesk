@@ -203,6 +203,12 @@ class MainActivity : ComponentActivity() {
                     else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
                 }
                 var newTask by rememberSaveable { mutableStateOf(false) }
+                // Projects (Projects.kt): the project New task starts in, and the project page that is open.
+                var newTaskProject by rememberSaveable { mutableStateOf<String?>(null) }
+                LaunchedEffect(newTask) { if (!newTask) newTaskProject = null }
+                var projectPage by rememberSaveable { mutableStateOf<String?>(null) }
+                val projectsInfo by store.projects.collectAsState()
+                val foldedProjects by store.foldedProjects.collectAsState()
                 // A page of a task's preview: beside the chat when the window has room (a foldable, two screens, a
                 // tablet: ui/Beside.kt), else full screen over the chat.
                 // Kept across folding and unfolding (the activity starts again), so the page stays open.
@@ -293,6 +299,9 @@ class MainActivity : ComponentActivity() {
                         tailscaleNotice = ServerInfo.tailscaleNotice(pairing?.overTailscale == true),
                         // Two servers or more: the current one's name in the top bar, with the others to switch to.
                         servers = if (pick == null && servers.size >= 2) dev.taskdesk.mobile.ui.ServerChoice.of(servers, serverKey, onSwitch = { store.switchServer(it) }, onAdd = { store.addingServer.value = true }) else null,
+                        projects = projectsInfo, foldedProjects = foldedProjects, onFoldProject = store::toggleProject,
+                        onOpenProject = { pid -> newTask = false; store.open(null); projectPage = pid },
+                        onNewInProject = { pid -> store.loadNewTask(); newTaskProject = pid; newTask = true },
                     )
                 }
                 val taskList: @Composable () -> Unit = { taskListFor(null) }
@@ -410,8 +419,9 @@ class MainActivity : ComponentActivity() {
                                 incognitoOn = me?.incognito == true,
                                 onBack = close,
                                 onDictate = store::dictate,
-                                onStart = { n -> store.newTask(n.prompt, n.cwd, n.place, n.provider, n.modelId, n.files, n.voice, n.incognito, n.traits) { newTask = false } },
+                                onStart = { n -> store.newTask(n.prompt, n.cwd, n.place, n.provider, n.modelId, n.files, n.voice, n.incognito, n.traits, n.projectId) { newTask = false } },
                                 onOpenTask = { tid -> close(); store.refresh(); store.open(tid) },
+                                project = newTaskProject?.let { pid -> projectsInfo?.projects?.firstOrNull { it.id == pid } },
                             )
                         }
                         open != null && (!frame || tab == Store.Tab.TASKS) -> {
@@ -491,6 +501,21 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             } else chat()
+                        }
+                        // A project's page (read only): its chats open like the list's, New task starts one in it.
+                        projectPage != null && pairing != null && (!frame || tab == Store.Tab.TASKS) && projectsInfo?.projects?.any { it.id == projectPage } == true -> {
+                            val pid = projectPage!!
+                            BackHandler { projectPage = null }
+                            val api = Api(pairing!!)
+                            dev.taskdesk.mobile.ui.ProjectScreen(
+                                projectsInfo!!.projects.first { it.id == pid },
+                                load = { api.projectTasks(pid) },
+                                offline = offline,
+                                person = Viewer.of(me).person ?: "",
+                                onBack = { projectPage = null },
+                                onOpen = { t -> store.openLoaded(t) },
+                                onNew = { store.loadNewTask(); newTaskProject = pid; newTask = true },
+                            )
                         }
                         else -> Scaffold(
                             containerColor = LocalPalette.current.bg,

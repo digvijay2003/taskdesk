@@ -2,7 +2,27 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { compileFunction } = require('node:vm');
 const { uninstallCleanup, windowsHomeFiles, wantsUpdateNow, squirrelEvent, pickRelease, newer, downloadedBytes, updateExe, loginItem, windowsIdentity, SQUIRREL_ID } = require('./updater.cjs');
+
+test('Windows installer hooks exit before loading normal desktop modules', () => {
+  const main = compileFunction(fs.readFileSync(path.join(__dirname, 'main.cjs'), 'utf8'), ['require', 'process']);
+  const app = {};
+  const argv = ['Taskdesk.exe', '--squirrel-install', '0.1.5'];
+  let handled = false;
+  main((id) => {
+    if (id === 'electron') return { app };
+    if (id === './updater.cjs') return {
+      handleSquirrelEvent(actualApp) {
+        assert.equal(actualApp, app);
+        handled = squirrelEvent(argv) === 'install';
+        return handled;
+      },
+    };
+    assert.fail(`Loaded ${id} during the installer hook`);
+  }, { platform: 'win32', argv });
+  assert.equal(handled, true);
+});
 
 test('squirrelEvent reads the installer’s start arguments', () => {
   assert.equal(squirrelEvent(['Taskdesk.exe', '--squirrel-install', '0.1.5']), 'install');

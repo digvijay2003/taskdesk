@@ -4,6 +4,7 @@
 // and sessions. Messages are routed by session id; ids are renumbered so clients never see each other's answers.
 // Agents can be paused (their messages wait until resume) and their activity per tab is tracked for the live view's
 // "agent is using this tab" bar. Message contents are never logged (typed text and pasted keys pass through here).
+import { StringDecoder } from 'node:string_decoder';
 import { EventEmitter } from 'node:events';
 
 export type Raw = { id?: number; method?: string; params?: any; result?: any; error?: { code: number; message: string }; sessionId?: string };
@@ -17,8 +18,9 @@ export class PipeTransport extends EventEmitter {
   constructor(out: NodeJS.WritableStream, inp: NodeJS.ReadableStream) {
     super();
     this.out = out;
-    inp.on('data', (d: Buffer) => {
-      this.buf += d.toString('utf8');
+    inp.setEncoding('utf8');
+    inp.on('data', (d: string) => {
+      this.buf += d;
       let i: number;
       while ((i = this.buf.indexOf('\0')) >= 0) {
         const s = this.buf.slice(0, i);
@@ -47,8 +49,11 @@ export class SocketTransport extends EventEmitter {
   constructor(sock: import('node:net').Socket, rest: Buffer = Buffer.alloc(0)) {
     super();
     this.sock = sock;
-    const onData = (d: Buffer) => {
-      this.buf += d.toString('utf8');
+    const decoder = new StringDecoder('utf8');
+    // Seed the decoder before the socket can deliver more data. Emit complete frames only
+    // after the caller has had a chance to subscribe.
+    this.buf = decoder.write(rest);
+    const flush = () => {
       let i: number;
       while ((i = this.buf.indexOf('\0')) >= 0) {
         const s = this.buf.slice(0, i);
@@ -56,7 +61,10 @@ export class SocketTransport extends EventEmitter {
         if (s) this.emit('message', s);
       }
     };
-    sock.on('data', onData);
+    sock.on('data', (d: Buffer) => {
+      this.buf += decoder.write(d);
+      flush();
+    });
     let closed = false;
     const close = () => {
       if (closed) return;
@@ -65,7 +73,7 @@ export class SocketTransport extends EventEmitter {
     };
     sock.on('close', close);
     sock.on('error', close);
-    if (rest.length) queueMicrotask(() => onData(rest));
+    if (rest.length) queueMicrotask(flush);
   }
   send(s: string) {
     if (this.sock.destroyed || this.sock.writableEnded) return;

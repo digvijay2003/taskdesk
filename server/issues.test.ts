@@ -366,3 +366,17 @@ test('addFieldsFor: direct + in each board lane and list section lands in the ri
   assert.deepEqual(rules.addFieldsFor({ kind: 'who', who: 'none' }, 'ann'), { status: 'backlog', assignee: null });
   assert.deepEqual(rules.addFieldsFor({ kind: 'who', who: 'bob' }, 'ann'), { status: 'todo', assignee: 'bob' });
 });
+
+test('changing only the assignee re-arms a reminder still ahead in their zone', async (t) => {
+  const { saveSettings } = await import('./settings.ts');
+  const { dueFires } = await import('../web/todos.ts');
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-12T09:00Z'));
+  saveSettings({ timeZone: 'Asia/Tokyo' }, 'ann');
+  saveSettings({ timeZone: 'America/Los_Angeles' }, 'bob');
+  const due = '2026-12-12T10:00';
+  const issue = issues.addIssue(ann, { title: 'Call', due });
+  assert.deepEqual(issue.fired, ['0@' + due]);
+  const moved = issues.updateIssue(ann, issue.id, { assignee: 'bob' });
+  const { send } = dueFires(due, [], moved.fired ?? [], Date.parse('2026-12-12T18:00Z'), issues.issueZone(moved));
+  assert.deepEqual(send.map((f) => f.before), [0]);
+});

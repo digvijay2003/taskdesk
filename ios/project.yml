@@ -248,6 +248,8 @@ targets:
         buildPhase: resources
       - path: ../web/servers.cases.json  # the saved servers (key, add, remove, labels), the same cases as web/servers.test.ts
         buildPhase: resources
+      - path: ../web/projects.cases.json  # the list in projects and a project page's chats, the same cases as web/projects.test.ts
+        buildPhase: resources
       - path: ../server/shown.cases.json  # signed approval texts and their lines (server/itemlogins.test.ts)
         buildPhase: resources
       - path: ../server/pushsid.cases.json  # a server's sid8 and a task's notification group (server/push.ts)

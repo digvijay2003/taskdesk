@@ -62,6 +62,14 @@ class DockTest {
         assertEquals(d.id, Cards.openDoneOf(listOf(user("a"), d, user("Why X?", asks = true), said("Because.")))?.id)
     }
 
+    @Test fun emptyVoiceDoesNotCloseDoneCard() {
+        val d = done()
+        assertEquals(d.id, Cards.openDoneOf(listOf(user("a"), d, user("", voice = "empty")))?.id)
+        // A voice message on its way moves on, as it answers a question card before it.
+        assertNull(Cards.openDoneOf(listOf(user("a"), d, user("", voice = "pending"))))
+        assertNull(Cards.openDoneOf(listOf(user("a"), d, user("more"))))
+    }
+
     @Test fun archiveUnderTheLastText() {
         val d = done()
         val s = said("Because.")

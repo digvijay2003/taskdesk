@@ -32,3 +32,5 @@ paths:
 Send login (⇧B on a Mac, `sendToServer`): to the address set there, else the server the desktop app shows (`sendTarget`, `linkedServer()` + `meshHeaders()` from the route; on the Taskdesk network its proxy). The Chrome extension's address over the Taskdesk network is the desktop app's relay (`bridgeUrlFor`, taskdesk-network-mesh note).
 
 See also (notes that name the same files; read them before you change shared rules): `http-server-routes`, `browser-host`, `computer-channel`, `website-logins`.
+
+CDP frames are NUL-delimited UTF-8. Decode per stream on both sides of the host connection, including bytes left after the handshake. Tests in `server/cdpmux.test.ts` use in-memory streams.

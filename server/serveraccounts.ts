@@ -643,8 +643,10 @@ const registryFile = () => path.join(dataDir(), 'accounts.json');
 export function loadRegistry(): Registry {
   try {
     return cleanRegistry(JSON.parse(fs.readFileSync(registryFile(), 'utf8')));
-  } catch {
-    return { accounts: [] };
+  } catch (e) {
+    // Only a missing file starts empty; a file that does not read must not be overwritten by the next save.
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return { accounts: [] };
+    throw new Error(`The account registry (accounts.json) does not read: ${(e as Error).message}`);
   }
 }
 
@@ -678,8 +680,9 @@ export function writePersonOrder(person: string, order: string[]) {
   let s: Record<string, unknown> = {};
   try {
     s = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
-  } catch {
-    // first setting of this person
+  } catch (e) {
+    // Only a missing file is the first setting of this person; a file that does not read must not be overwritten.
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error(`Your settings file does not read, so the order was not saved: ${(e as Error).message}`);
   }
   s.accountOrder = order;
   fs.mkdirSync(path.dirname(file), { recursive: true });

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
+import path from 'node:path'
 import { test } from 'node:test'
-import { grantOf, readOnlyTool } from '../lib/protected.mjs'
+import { grantDir, grantOf, readOnlyTool } from '../lib/protected.mjs'
 
 test('readOnlyTool: only an exact readOnlyHint of true passes', () => {
   const cache = { tools: [{ name: 'read_thing', annotations: { readOnlyHint: true } }, { name: 'write_thing', annotations: { readOnlyHint: false } }, { name: 'plain_thing' }] }
@@ -39,4 +40,14 @@ test('grantOf: short or missing id/token is no grant', () => {
   assert.equal(grantOf(req({ ...good, 'x-taskdesk-grant': 'abc' })), null)
   assert.equal(grantOf(req({ ...good, 'x-taskdesk-grant': 'abc!23' })), null)
   assert.equal(grantOf(req({ ...good, 'x-taskdesk-grant-token': 'short' })), null)
+})
+
+test('grantDir: the grant lives under the person folder', () => {
+  assert.ok(grantDir('alice', 'abc123').endsWith(path.join('alice', 'abc123')))
+  assert.ok(grantDir('bob-smith', 'grant-42').endsWith(path.join('bob-smith', 'grant-42')))
+})
+
+test('grantDir: characters outside a-z0-9_- never reach the path', () => {
+  assert.ok(grantDir('alice', '../etc/passwd').endsWith(path.join('alice', 'etcpasswd')))
+  assert.equal(path.basename(grantDir('alice', 'Ab_C-d9')), 'Ab_C-d9')
 })

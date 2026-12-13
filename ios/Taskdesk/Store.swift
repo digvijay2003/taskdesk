@@ -132,6 +132,10 @@ final class Store: ObservableObject {
     /// The issue tracker (server/issues.ts), loaded with the task list; nil while the server has none (an older
     /// server answers 404 or the phone listener refuses): then the Issues tab hides.
     @Published var issueList: IssueList?
+    /// The person's projects (Projects.swift, GET /api/projects), loaded with the to-dos at most every 20 s; nil while
+    /// the server has none (an older server answers 404): then the list shows no projects, as before.
+    @Published var projects: ProjectsInfo?
+    private var projectsAt: Date?
     /// A background call that failed after the screen already showed it (a new task that did not start).
     @Published var failure: String?
     /// The text of a new task that did not start: the New task sheet opens with it again.
@@ -307,6 +311,8 @@ final class Store: ObservableObject {
         if !ownTodos.isEmpty { ownTodos = [] }
         if !todoGroups.isEmpty { todoGroups = [] }
         if issueList != nil { issueList = nil }
+        if projects != nil { projects = nil }
+        projectsAt = nil
         if !places.isEmpty { places = [] }
         if brokenLogins != 0 { brokenLogins = 0 }
         if serverBrowser { serverBrowser = false }
@@ -635,8 +641,15 @@ final class Store: ObservableObject {
         async let todosR = Store.attempt { try await api.todos(etag: te) }
         async let issuesR = Store.attempt { try await api.issues(etag: ie) }
         async let botsR = Store.botsPoll(api, etag: be, on: wantsBots)
-        let (t, i, b) = await (todosR, issuesR, botsR)
+        // The projects change only on the computer (no ETag there): read again at most every 20 s, and after a pull.
+        let wantsProjects = projectsAt.map { Date().timeIntervalSince($0) > 20 } ?? true
+        async let projectsR = Store.projectsPoll(api, on: wantsProjects)
+        let (t, i, b, p) = await (todosR, issuesR, botsR, projectsR)
         guard pairing == api.pairing else { return }
+        if case .success(let info)? = p {
+            projectsAt = Date()
+            if info != projects { withAnimation(.snappy) { projects = info } }
+        }
         if case .success(let r) = t {
             todosEtag = r.etag
             if let page = r.value, page.todos != ownTodos || page.groups != todoGroups { ownTodos = page.todos; todoGroups = page.groups }
@@ -661,6 +674,15 @@ final class Store: ObservableObject {
     nonisolated private static func attempt<T>(_ f: () async throws -> T) async -> Result<T, Error> {
         do { return .success(try await f()) } catch { return .failure(error) }
     }
+
+    /// The projects (nil result: not asked this time; a nil value: the server has none, 404).
+    nonisolated private static func projectsPoll(_ api: API, on: Bool) async -> Result<ProjectsInfo?, Error>? {
+        guard on else { return nil }
+        return await attempt { try await api.projects() }
+    }
+
+    /// The person pulled the list: the projects come along now, not after their 20 s.
+    func projectsDue() { projectsAt = nil }
 
     /// The Bots (only while Bots are on for the person, `caps.bots`; nil otherwise).
     nonisolated private static func botsPoll(_ api: API, etag: String?, on: Bool) async -> Result<(value: [BotStats]?, etag: String?), Error>? {

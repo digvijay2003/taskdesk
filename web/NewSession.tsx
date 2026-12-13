@@ -3,7 +3,7 @@ import { modKey } from './keys.ts';
 import { RefChips, useAttachments } from './Attach.tsx';
 import { dropRef, goneRefs, insertRef, plainRefs, promptFirstLine } from './imagerefs.ts';
 import { type ReactElement, useEffect, useMemo, useRef, useState } from 'react';
-import { api, type GitInfo, type Task, type VoiceMeta } from './api.ts';
+import { api, type GitInfo, type SidebarProject, type Task, type VoiceMeta } from './api.ts';
 import { createModelFields, resolveSessionModel } from './defaultModel.ts';
 import { AUTO_PICK, isAutoPick, providerCan, syncDefaultModel, useModels, type Pick } from './Models.tsx';
 import { ModelPicker, optionsOf } from './ModelPicker.tsx';
@@ -161,17 +161,19 @@ export type NewTask = {
   voice?: VoiceMeta;
   /** Developer off: the project (a sidebar folder, sidesort.ts) the new task goes into; App files it there. */
   project?: string;
+  projectId?: string;
 };
 
 /** `developer` (web/features.ts): folders, branches and places show. Off: the agent picks the folder by itself and the
  *  chips are the person's projects (the sidebar's own folders) instead of folders on disk. */
-export function NewSession({ onCancel, onStart, error: startError, developer = true, projects = [] }: { onCancel: () => void; onStart: (n: NewTask) => void; error?: string | null; developer?: boolean; projects?: string[] }) {
+export function NewSession({ onCancel, onStart, error: startError, developer = true, projects = [], initialProject = null }: { onCancel: () => void; onStart: (n: NewTask) => void; error?: string | null; developer?: boolean; projects?: SidebarProject[]; initialProject?: string | null }) {
   const [prompt, setPrompt] = useState(() => read('new-draft') ?? '');
   // Every new task starts on "Automatic"; a folder picked here is for this task only.
   const [cwdPicked, setCwd] = useState(AUTO_FOLDER);
   // Developer off: always the automatic folder.
   const cwd = developer ? cwdPicked : AUTO_FOLDER;
-  const [project, setProject] = useState<string | null>(null);
+  const [project, setProject] = useState(initialProject);
+  useEffect(() => setProject(initialProject), [initialProject]);
   const [newProject, setNewProject] = useState<string | null>(null);
   // The folder picker (FolderRef.tsx): "@" puts @path/ into the text.
   const [folderPick, setFolderPick] = useState<{ from: number; to: number } | null>(null);
@@ -400,7 +402,8 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
     const pickedTraits = shownModel && !isAutoPick(shownModel) ? validTraits(optionsOf(models, providers, shownModel), traits ?? stickyTraits(shownModel)) : {};
     if (Object.keys(pickedTraits).length) Object.assign(modelFields, { traits: pickedTraits });
     const about = firstLine.length > 120 ? `${firstLine.slice(0, 117)}…` : firstLine;
-    const body = incognito ? { cwd: '', ...modelFields, incognito: true, id } : { cwd, ...modelFields, place: placeId, id, ...(cron ? { repeat: { cron, about }, tz: Intl.DateTimeFormat().resolvedOptions().timeZone } : {}) };
+    const projectId = projects.find((p) => p.name === project)?.id;
+    const body = incognito ? { cwd: '', ...modelFields, incognito: true, id } : { cwd, ...modelFields, place: placeId, id, ...(projectId ? { projectId } : {}), ...(cron ? { repeat: { cron, about }, tz: Intl.DateTimeFormat().resolvedOptions().timeZone } : {}) };
     setRepeat(REPEAT_OFF);
     files.clear();
     if (!incognito) {
@@ -412,7 +415,7 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
       onStart({
         task,
         text,
-        ...(project ? { project } : {}),
+        ...(project && !incognito ? { project, projectId } : {}),
         voice: { id: 'local', seconds: take?.seconds ?? 0, state: 'pending', asText: true },
         // With Taskdesk transcribing, the service waits for the text (voiceText); with Apple Speech here, the app does.
         create: async () => {
@@ -425,7 +428,7 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
       });
       return;
     }
-    onStart({ task, text, ...(project ? { project } : {}), create: async () => api.create({ ...body, prompt: await compose(text) }) });
+    onStart({ task, text, ...(project && !incognito ? { project, projectId } : {}), create: async () => api.create({ ...body, prompt: await compose(text) }) });
   };
 
   const submitRef = useRef(submit);
@@ -528,7 +531,7 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
     >
       {files.overlay}
       <div className="drag-strip" />
-      <div className="ns-head">{incognito ? tr('Incognito task') : privateOn ? tr('Private task') : tr('New task')}</div>
+      <div className="ns-head">{incognito ? tr('Incognito task') : privateOn ? tr('Private task') : project ? tr('New task in {project}', { project }) : tr('New task')}</div>
       <div className="ns-center">
         <div className="ns-stack">
           <h2 className="ns-title">{incognito ? tr('What should the incognito agent do?') : tr('What should the agent do?')}</h2>
@@ -539,7 +542,7 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
                 <I.tray />
                 <span>{tr('No project')}</span>
               </Chip>
-              {[...projects, ...(project && !projects.includes(project) ? [project] : [])].map((p) => (
+              {[...projects.map((p) => p.name), ...(project && !projects.some((p) => p.name === project) ? [project] : [])].map((p) => (
                 <Chip on={project === p} key={p} onClick={() => setProject(p)} data-tip={tr('Put the task into {project} in the sidebar', { project: p })}>
                   <I.folder />
                   <span>{p}</span>

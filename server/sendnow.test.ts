@@ -104,6 +104,8 @@ L='${log}'
 cmd=$1; shift
 if [ "$cmd" = stop ]; then exit 0; fi
 user=$1 mode=$2 unit=$3; shift 3
+# The orchestrator's judge starts as a turn ends, also right before the folder goes away: it must write nothing there.
+case "$unit" in td-judge-*) exit 0 ;; esac
 n=0
 while [ $# -gt 0 ] && [ "$1" != -- ]; do [ "$1" = --secrets ] && n=$2; shift; done
 for ((i = 0; i < n; i++)); do IFS= read -r line; done

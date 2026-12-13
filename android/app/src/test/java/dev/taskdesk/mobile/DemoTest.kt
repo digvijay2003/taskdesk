@@ -17,6 +17,15 @@ class DemoTest {
 
     @Before fun reset() = Demo.reset()
 
+    @Test fun projectsGroupTheList() {
+        val info = json.decodeFromString(ProjectsInfo.serializer(), Demo.handle("/api/projects", "GET", null))
+        org.junit.Assert.assertTrue(Projects.showsProjects(info))
+        val launch = json.decodeFromString(ListSerializer(TaskItem.serializer()), Demo.handle("/api/tasks?project=p-launch", "GET", null))
+        org.junit.Assert.assertTrue(launch.isNotEmpty() && launch.all { info.taskProjects[it.id] == "p-launch" })
+        val sections = Projects.projectSections(tasks(), info, emptyList(), true)
+        org.junit.Assert.assertEquals(listOf("p-launch", "p-company", null), sections.map { it.projectId })
+    }
+
     @Test fun samplesDecodeLikeTheServersJson() {
         val list = tasks()
         assertEquals(15, list.size)

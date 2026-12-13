@@ -368,7 +368,11 @@ export function allowed(method: string, parts: string[]): boolean {
   if (parts[1] === 'voice') return (method === 'POST' && parts.length === 2) || (method === 'GET' && parts.length === 4 && parts[3] === 'text');
   // GET: the person's dictation status with their languages (Apple Speech on the phone needs one).
   if (parts[1] === 'dictate') return (method === 'POST' || (method === 'GET' && parts.length === 2)) && (parts.length === 2 || (parts.length === 3 && parts[2] === 'cleanup'));
-  if (parts[1] === 'tasks' && parts.length === 2) return method === 'POST';
+  // GET: only a project's chats (`?project=`, the list itself is answered above); POST: a new task (in a project too).
+  if (parts[1] === 'tasks' && parts.length === 2) return method === 'POST' || method === 'GET';
+  // Projects (web/projects.ts): the person's projects and which chat is in which, read only (changing them stays on the
+  // computer's app).
+  if (parts[1] === 'projects' && parts.length === 2) return method === 'GET';
   // The phone can write specific personal settings through their dedicated routes.
   if (parts[1] === 'settings' && parts.length === 3 && (parts[2] === 'working-chip' || parts[2] === 'voice' || parts[2] === 'bug-offers' || parts[2] === 'language' || parts[2] === 'time-zone')) return method === 'POST';
   // The favourite models of the model picker (the same list on every device): read and save the whole list.
@@ -687,7 +691,8 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
         const listed = (t: Task) => { const s = slimTask(t); const preview = previewOf(t); return preview ? { ...s, preview } : s; };
         // Built once per change of a task (store.ts tasksVersion) for all phones: they poll every 4 s each. The
         // previews follow the task's changes too (push.ts previewOf, cached by updatedAt).
-        if (url.pathname === '/api/tasks' && method === 'GET') return void jsonCachedBy(req, res, `phone|${url.searchParams.get('archived') ?? ''}`, tasksVersion(), () => listOf(shownTasks().filter((t) => !quietAway(t, viewOf(t))), url).map(listed));
+        // A project's chats (`?project=`, Projects): the web's route below, scoped to the person's own chats there.
+        if (url.pathname === '/api/tasks' && method === 'GET' && !url.searchParams.has('project')) return void jsonCachedBy(req, res, `phone|${url.searchParams.get('archived') ?? ''}`, tasksVersion(), () => listOf(shownTasks().filter((t) => !quietAway(t, viewOf(t))), url).map(listed));
         if (url.pathname === '/api/tasks/archive' && method === 'GET') {
           const page = archivePage(shownTasks(), archiveQuery(url));
           return void jsonCached(req, res, { tasks: page.tasks.map(listed), next: page.next });

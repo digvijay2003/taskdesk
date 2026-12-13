@@ -1,0 +1,95 @@
+{
+  "sections": [
+    {
+      "name": "no projects: one section without a name",
+      "chats": [{ "id": "a" }, { "id": "b" }],
+      "info": { "sort": "folders", "projects": [], "taskProjects": {} },
+      "folded": [],
+      "showEmpty": true,
+      "expect": [{ "projectId": null, "name": null, "count": 2, "ids": ["a", "b"] }]
+    },
+    {
+      "name": "sorted as one list: no sections even with projects",
+      "chats": [{ "id": "a" }, { "id": "b" }],
+      "info": { "sort": "list", "projects": [{ "id": "p1", "name": "Launch" }], "taskProjects": { "a": "p1" } },
+      "folded": [],
+      "showEmpty": true,
+      "expect": [{ "projectId": null, "name": null, "count": 2, "ids": ["a", "b"] }]
+    },
+    {
+      "name": "no info yet (older server): one section",
+      "chats": [{ "id": "a" }],
+      "info": null,
+      "folded": [],
+      "showEmpty": false,
+      "expect": [{ "projectId": null, "name": null, "count": 1, "ids": ["a"] }]
+    },
+    {
+      "name": "projects in the person's order, the list's own order inside, the rest last",
+      "chats": [{ "id": "a" }, { "id": "b" }, { "id": "c" }, { "id": "d" }],
+      "info": { "sort": "folders", "projects": [{ "id": "p1", "name": "Launch" }, { "id": "p2", "name": "Home" }], "taskProjects": { "d": "p1", "a": "p2", "b": "p1" } },
+      "folded": [],
+      "showEmpty": false,
+      "expect": [
+        { "projectId": "p1", "name": "Launch", "count": 2, "ids": ["b", "d"] },
+        { "projectId": "p2", "name": "Home", "count": 1, "ids": ["a"] },
+        { "projectId": null, "name": "No project", "count": 1, "ids": ["c"] }
+      ]
+    },
+    {
+      "name": "a folded project keeps its count, shows no chats",
+      "chats": [{ "id": "a" }, { "id": "b" }],
+      "info": { "sort": "folders", "projects": [{ "id": "p1", "name": "Launch" }], "taskProjects": { "a": "p1", "b": "p1" } },
+      "folded": ["p1"],
+      "showEmpty": false,
+      "expect": [{ "projectId": "p1", "name": "Launch", "count": 2, "ids": [] }]
+    },
+    {
+      "name": "empty projects only with showEmpty",
+      "chats": [{ "id": "a" }],
+      "info": { "sort": "folders", "projects": [{ "id": "p1", "name": "Launch" }, { "id": "p2", "name": "Empty" }], "taskProjects": { "a": "p1" } },
+      "folded": [],
+      "showEmpty": true,
+      "expect": [
+        { "projectId": "p1", "name": "Launch", "count": 1, "ids": ["a"] },
+        { "projectId": "p2", "name": "Empty", "count": 0, "ids": [] }
+      ]
+    },
+    {
+      "name": "empty projects hidden without showEmpty",
+      "chats": [{ "id": "a" }],
+      "info": { "sort": "folders", "projects": [{ "id": "p1", "name": "Launch" }, { "id": "p2", "name": "Empty" }], "taskProjects": { "a": "p1" } },
+      "folded": [],
+      "showEmpty": false,
+      "expect": [{ "projectId": "p1", "name": "Launch", "count": 1, "ids": ["a"] }]
+    },
+    {
+      "name": "a side chat goes with its main chat; a membership of a removed project counts as none",
+      "chats": [{ "id": "main" }, { "id": "side", "sideOf": "main" }, { "id": "old" }],
+      "info": { "sort": "folders", "projects": [{ "id": "p1", "name": "Launch" }], "taskProjects": { "main": "p1", "old": "gone" } },
+      "folded": [],
+      "showEmpty": false,
+      "expect": [
+        { "projectId": "p1", "name": "Launch", "count": 2, "ids": ["main", "side"] },
+        { "projectId": null, "name": "No project", "count": 1, "ids": ["old"] }
+      ]
+    }
+  ],
+  "split": [
+    {
+      "name": "active first and archived apart, each newest first",
+      "chats": [
+        { "id": "a", "status": "archived", "updatedAt": 5 },
+        { "id": "b", "status": "idle", "updatedAt": 1 },
+        { "id": "c", "status": "working", "updatedAt": 9 },
+        { "id": "d", "status": "archived", "updatedAt": 7 }
+      ],
+      "expect": { "active": ["c", "b"], "archived": ["d", "a"] }
+    },
+    {
+      "name": "no chats",
+      "chats": [],
+      "expect": { "active": [], "archived": [] }
+    }
+  ]
+}

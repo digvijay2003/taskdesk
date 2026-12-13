@@ -82,6 +82,8 @@ fun NewTaskScreen(
     onStart: (NewTask) -> Unit,
     /** A voice task that went out after a retry here: open it. */
     onOpenTask: (String) -> Unit = {},
+    /** New task in a project (a project heading or page): the title names it and the task goes into it. */
+    project: dev.taskdesk.mobile.Project? = null,
 ) {
     val p = LocalPalette.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -106,7 +108,7 @@ fun NewTaskScreen(
         containerColor = p.bg,
         topBar = {
             TopAppBar(
-                title = { Text(tr("New task"), fontWeight = FontWeight.SemiBold) },
+                title = { Text(if (project != null) tr("New task in {project}", "project" to project.name) else tr("New task"), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back")) } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = p.bg),
             )
@@ -129,7 +131,7 @@ fun NewTaskScreen(
             if (r != null) {
                 RecordingBar(r, rec.level, onCancel = rec::done,
                     onText = { wav -> rec.done(); onDictate(wav) { t -> if (t.isNotBlank()) prompt = if (prompt.isBlank()) t else prompt.trimEnd() + " " + t } },
-                    onSend = { wav -> rec.done(); onStart(NewTask(prompt, cwd, place, model, files, wav, incognito && incognitoOn, traits)) }, live = rec.live)
+                    onSend = { wav -> rec.done(); onStart(NewTask(prompt, cwd, place, model, files, wav, incognito && incognitoOn && project == null, traits, project?.id)) }, live = rec.live)
             } else {
                 OutlinedTextField(
                     value = prompt,
@@ -143,7 +145,8 @@ fun NewTaskScreen(
                 }
                 FileChips(files) { files = it }
             }
-            if (incognitoOn) {
+            // A task in a project is never incognito (the project's instructions and chats go with it).
+            if (incognitoOn && project == null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(end = 12.dp)) {
                         Text(tr("Incognito"))
@@ -156,15 +159,19 @@ fun NewTaskScreen(
                     Switch(incognito, { incognito = it })
                 }
             }
-            if (!(incognito && incognitoOn)) {
+            if (!(incognito && incognitoOn && project == null)) {
                 Picker(tr("Folder"), listOf(NewTask.AUTO to tr("Automatic")) + sorted.map { it.path to it.name.ifBlank { it.path } }, cwd) { cwd = it }
-                if (cwd == NewTask.AUTO) Text(tr("Taskdesk picks the folder from the task, or makes a new one."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                val projectCwd = project?.cwd?.takeIf { it.isNotBlank() }
+                if (cwd == NewTask.AUTO) Text(
+                    if (projectCwd != null) tr("Starts in the project's folder: {path}", "path" to projectCwd) else tr("Taskdesk picks the folder from the task, or makes a new one."),
+                    style = MaterialTheme.typography.bodySmall, color = p.inkFaint,
+                )
                 if (places.isNotEmpty()) Picker(tr("Runs on"), places.map { it.id to it.name }, place ?: "") { place = it }
                 ModelField(model, traits, models, providers) { picking = true }
             }
             if (offline) Text(tr("Offline · view only"), color = p.inkFaint, style = MaterialTheme.typography.bodySmall)
             if (error != null) Text(error, color = p.danger, style = MaterialTheme.typography.bodySmall)
-            Button(onClick = { onStart(NewTask(prompt, cwd, place, model, files, null, incognito && incognitoOn, traits)) }, enabled = (prompt.isNotBlank() || files.isNotEmpty()) && cwd.isNotBlank() && !sending && !offline, modifier = Modifier.fillMaxWidth()) {
+            Button(onClick = { onStart(NewTask(prompt, cwd, place, model, files, null, incognito && incognitoOn && project == null, traits, project?.id)) }, enabled = (prompt.isNotBlank() || files.isNotEmpty()) && cwd.isNotBlank() && !sending && !offline, modifier = Modifier.fillMaxWidth()) {
                 Text(if (sending) tr("Starting…") else tr("Start##verb"))
             }
         }
@@ -215,7 +222,7 @@ private fun ModelField(model: String, traits: Map<String, JsonPrimitive>, models
 
 /** What New task starts: `model` "" (the default), "auto", or provider + NUL + model; `traits` the model's options;
  *  `cwd` "auto" lets Taskdesk pick the folder. An incognito task has no folder, place or model of its own. */
-data class NewTask(val prompt: String, val cwd: String, val place: String?, val model: String, val files: List<Uri>, val voice: ByteArray?, val incognito: Boolean = false, val traits: Map<String, JsonPrimitive> = emptyMap()) {
+data class NewTask(val prompt: String, val cwd: String, val place: String?, val model: String, val files: List<Uri>, val voice: ByteArray?, val incognito: Boolean = false, val traits: Map<String, JsonPrimitive> = emptyMap(), val projectId: String? = null) {
     companion object { const val AUTO = "auto" }
     val provider: String? get() = when (model) { "" -> null; "auto" -> "auto"; else -> model.substringBefore('\u0000') }
     val modelId: String? get() = when (model) { "" -> null; "auto" -> "auto"; else -> model.substringAfter('\u0000') }

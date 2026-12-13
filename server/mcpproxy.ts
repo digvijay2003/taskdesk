@@ -190,26 +190,36 @@ export class MacStdioTransport implements Transport {
   async start() {
     const p = spawnOnMac(this.o.person, { argv: this.o.argv, cwd: '~', taskId: 'mcp', label: this.o.label, kind: 'tool' });
     this.proc = p;
-    p.stdout.on('data', (d: Buffer) => {
-      this.buf.append(d);
-      for (;;) {
-        let m: JSONRPCMessage | null;
-        try {
-          m = this.buf.readMessage();
-        } catch (e) {
-          this.onerror?.(e as Error);
-          continue;
-        }
-        if (!m) break;
-        this.onmessage?.(m);
-      }
-    });
+    p.stdout.on('data', (d: Buffer) => this.onData(d));
     p.stderr.on('data', () => {});
     p.on('error', (e: Error) => this.onerror?.(e));
     p.once('exit', () => {
       this.proc = null;
       this.onclose?.();
     });
+  }
+  /** One chunk of the computer process's output: every complete message to `onmessage`. Over the read buffer's limit
+   *  (10 MiB unread, such as one huge tool result) `append` throws; the error goes to `onerror` and this process ends,
+   *  as the SDK's own stdio transport does, so one connector fails and the service keeps running (#1864). */
+  onData(d: Buffer) {
+    try {
+      this.buf.append(d);
+    } catch (e) {
+      this.onerror?.(e as Error);
+      this.close().catch(() => {});
+      return;
+    }
+    for (;;) {
+      let m: JSONRPCMessage | null;
+      try {
+        m = this.buf.readMessage();
+      } catch (e) {
+        this.onerror?.(e as Error);
+        continue;
+      }
+      if (!m) break;
+      this.onmessage?.(m);
+    }
   }
   async send(m: JSONRPCMessage) {
     const p = this.proc;

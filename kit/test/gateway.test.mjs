@@ -381,6 +381,16 @@ test('the port: --port, then TASKDESK_KIT_GATEWAY_PORT, then gateway.json, then 
   assert.equal(gw.envFilePort(path.join(root, 'none.env')), undefined)
 })
 
+test('validRedirect: https anywhere, http only on this machine', () => {
+  for (const u of ['https://taskdesk.example.com/oauth/cb/alice/oa', 'http://localhost:53682/callback', 'http://127.0.0.1:53682/callback', 'http://[::1]:53682/callback'])
+    assert.equal(gw.validRedirect(u), true, u)
+})
+
+test('validRedirect: public http, look-alike hosts, fragments, userinfo and other schemes are refused', () => {
+  for (const u of ['http://taskdesk.example.com/cb', 'http://localhost.evil.com/callback', 'https://example.com/callback#frag', 'https://user@example.com/callback', 'javascript:alert(1)', 'ftp://localhost/callback', '', 'not a url'])
+    assert.equal(gw.validRedirect(u), false, u)
+})
+
 test("one user per person: the gateway serves only that person, from the user's own folder", async () => {
   const dir = own({ a: { type: 'stdio' } })
   assert.throws(() => gw.serve({ hosts: ['127.0.0.1'], port: 0, log: () => {} }), /no person to serve/)

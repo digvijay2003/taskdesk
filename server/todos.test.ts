@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+process.env.TZ = 'UTC'; // the server runs in UTC; the person below is in Los Angeles
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-todos-'));
 fs.mkdirSync(path.join(dir, 'data', 'events'), { recursive: true });
 process.env.TASKDESK_DATA = path.join(dir, 'data');
@@ -18,6 +19,8 @@ const todos = await import('./todos.ts');
 const store = await import('./store.ts');
 const { callApi } = await import('./tools.ts');
 const { LOCAL_CTX } = await import('./ctx.ts');
+const { dueZone } = await import('./cronzone.ts');
+const { saveSettings } = await import('./settings.ts');
 
 const local = (y: number, mo: number, d: number, h = 0, mi = 0) => new Date(y, mo - 1, d, h, mi).getTime();
 
@@ -107,6 +110,54 @@ test('the timer: a reminder that is due goes out once, with the group in the tex
   todos.checkTodoReminders((n) => sent.push(`${n.title}|${n.body}`), later);
   todos.checkTodoReminders((n) => sent.push(`${n.title}|${n.body}`), later + 60_000);
   assert.deepEqual(sent, ['To-do due now|Cloudflare-Kosten prüfen · Examplecorp']);
+});
+
+test("due dates are the person's wall clock: in their zone on a server in UTC, across daylight saving time too", () => {
+  const LA = dueZone('America/Los_Angeles');
+  const iso = (t: number) => new Date(t).toISOString();
+  // 15:00 in Los Angeles is 23:00 UTC in winter (PST), not 15:00 UTC (07:00 there).
+  assert.equal(iso(rules.dueAt('2026-12-14T15:00', LA)), '2026-12-14T23:00:00.000Z');
+  // A day without a time: 09:00 there.
+  assert.equal(iso(rules.dueAt('2026-12-15', LA)), '2026-12-15T17:00:00.000Z');
+  // Spring forward on Sun 14 Mar 2027: 9:00 is 17:00 UTC on Saturday, 16:00 UTC on Sunday; 2:30 (skipped) is 3:30 PDT.
+  assert.equal(iso(rules.dueAt('2027-03-13T09:00', LA)), '2027-03-13T17:00:00.000Z');
+  assert.equal(iso(rules.dueAt('2027-03-14', LA)), '2027-03-14T16:00:00.000Z');
+  assert.equal(iso(rules.dueAt('2027-03-14T02:30', LA)), '2027-03-14T10:30:00.000Z');
+  // Fall back on Sun 7 Nov 2027: 9:00 is 16:00 UTC on Saturday, 17:00 UTC on Sunday.
+  assert.equal(iso(rules.dueAt('2027-11-06', LA)), '2027-11-06T16:00:00.000Z');
+  assert.equal(iso(rules.dueAt('2027-11-07', LA)), '2027-11-07T17:00:00.000Z');
+  // No zone known: the server's, as before.
+  assert.equal(dueZone(null), undefined);
+  assert.equal(iso(rules.dueAt('2026-12-14T15:00', dueZone('Not/AZone'))), '2026-12-14T15:00:00.000Z');
+  // The steps count back from the due time in that zone.
+  assert.deepEqual(rules.pastFires('2026-12-14T15:00', [60], Date.parse('2026-12-14T15:30:00Z'), LA), []);
+  assert.deepEqual(rules.dueFires('2026-12-14T15:00', [60], [], Date.parse('2026-12-14T22:00:30Z'), LA).send.map((f) => f.before), [60]);
+});
+
+test("the timer: a person in Los Angeles gets a 15:00 to-do at 15:00 there, not at the server's 15:00", () => {
+  saveSettings({ timeZone: 'America/Los_Angeles' });
+  try {
+    const sent: string[] = [];
+    const tick = (iso: string) => todos.checkTodoReminders((n) => sent.push(`${iso} ${n.title}|${n.body}`), Date.parse(iso));
+    todos.addTodo(null, { text: 'Call the dentist', due: '2099-12-14T15:00' });
+    todos.addTodo(null, { text: 'Renew the passport', due: '2099-12-15' });
+    tick('2099-12-14T15:00:30Z');
+    tick('2099-12-14T23:00:30Z');
+    tick('2099-12-15T09:00:30Z');
+    tick('2099-12-15T17:00:30Z');
+    assert.deepEqual(sent, ['2099-12-14T23:00:30Z To-do due now|Call the dentist', '2099-12-15T17:00:30Z To-do due now|Renew the passport']);
+
+    // Made now, due in two hours on their clock (already past on the server's): its due reminder stays armed.
+    const soon = Date.now() + 2 * 3600_000;
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(soon).map((x) => [x.type, x.value]));
+    const t = todos.addTodo(null, { text: 'Pick up the keys', due: `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}` });
+    assert.deepEqual(t.fired, []);
+    sent.length = 0;
+    todos.checkTodoReminders((n) => sent.push(n.body), soon + 60_000);
+    assert.deepEqual(sent, ['Pick up the keys']);
+  } finally {
+    saveSettings({ timeZone: null });
+  }
 });
 
 test('card to-dos: the todo action sets due, remind and group; the timer reminds; ticking still works', async () => {
