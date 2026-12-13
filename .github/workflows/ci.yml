@@ -23,7 +23,8 @@ jobs:
   # (typecheck/test/build, server mode, secret and private data).
   changes:
     name: Changed parts
-    runs-on: ${{ vars.RUNNERS != 'github' && 'depot-ubuntu-24.04' || 'ubuntu-24.04' }}
+    # A fork's PR runs on GitHub's runners (Depot takes no fork jobs: this job waited until it was cancelled).
+    runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-ubuntu-24.04' || 'ubuntu-24.04' }}
     timeout-minutes: 5
     permissions:
       contents: read
