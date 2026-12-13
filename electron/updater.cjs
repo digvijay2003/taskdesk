@@ -424,7 +424,11 @@ function uninstallCleanup({ execPath = process.execPath, exists = fs.existsSync,
   // the settings than a question nobody answers.
   const silentCheck = `$env:TASKDESK_UNINSTALL_SILENT = '1'; try { $cl = (Get-CimInstance Win32_Process -Filter 'ProcessId=${Number(parentPid) || 0}').CommandLine; if ($cl -and $cl -notmatch '(^|\\s)(-s|--silent)(\\s|$)') { $env:TASKDESK_UNINSTALL_SILENT = '0' } } catch {}`;
   const launcher = `${silentCheck}; Start-Process -FilePath powershell.exe -WindowStyle Hidden -WorkingDirectory $env:TEMP -ArgumentList '-NoProfile','-NonInteractive','-WindowStyle','Hidden','-EncodedCommand','${inner}'`;
-  return { file: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', enc(launcher)], root, script, scriptPath, launcher };
+  // The launcher goes in as plain text (-Command), not encoded: McAfee's Real Protect stops an encoded PowerShell that
+  // starts another hidden encoded one as malware (RealProtect.DecodedPowershell), CreateProcess fails (Node: spawn
+  // UNKNOWN), and the uninstall neither asked nor cleaned up. Plain, nothing in it needs quoting: no path, no double
+  // quote, only a pid and the inner command's base64.
+  return { file: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', launcher], root, script, scriptPath, launcher };
 }
 
 /** The app's own files in `%USERPROFILE%\.taskdesk` on Windows (no service runs there), for "delete my settings". */
