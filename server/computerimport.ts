@@ -61,6 +61,9 @@ export type RawScan = {
   /** Of these folders: the ones it could read, and the ones it could not (macOS: "Don't Allow"). */
   pwRead: string[];
   pwDenied: string[];
+  /** The scan ran to its last line (`end`). Without it the scan failed (a script error, a stop halfway): never shown as
+   *  "nothing found". */
+  complete: boolean;
 };
 
 /** The folders a password export is looked for in (in the home folder). */
@@ -115,15 +118,26 @@ for d in ${PW_DIRS.map((d) => `"$HOME/${d}"`).join(' ')}; do
 done | while IFS= read -r x; do printf 'pwfile\\t%s\\t%s\\n' "$(wc -c < "$x" | tr -d ' ')" "$x"; done
 `;
 
-/** The scan to run on a Mac or Linux computer: with the look into the three folders or without it. */
-export const scanSh = (lookPw: boolean) => `${SCAN_SH}${lookPw ? PW_SH : ''}exit 0\n`;
+/** The scan to run on a Mac or Linux computer: with the look into the three folders or without it. Its last line `end`
+ *  says it ran through (parseScan `complete`). */
+export const scanSh = (lookPw: boolean) => `${SCAN_SH}${lookPw ? PW_SH : ''}p end 1\nexit 0\n`;
 
 /** Whether a scan looks for a password export: on a Mac only when the person asked (each folder makes macOS ask), or
  *  when they had asked before on this computer (Scan again, the import's fresh scan); elsewhere always (no prompts). */
 export const looksForPasswords = (platform: ComputerPlatform, asked: boolean) => platform !== 'mac' || asked;
 
-/** The same scan on Windows (PowerShell, through the desktop app's `run`): no Taskdesk command line there. */
-export const SCAN_PS = `function P($k, $v) { Write-Output ("{0}\`t{1}" -f $k, (($v | Out-String) -replace '[\\r\\n\\t]+', ' ').Trim()) }
+/**
+ * Windows: the PATH the desktop app started with is old. A program installed after the app started (Claude Code's
+ * installer puts claude.exe into %USERPROFILE%\\.local\\bin and adds that to the user's PATH; git and gh add theirs) was
+ * not found, so the scan said "not on your computer". This prelude reads the PATH Windows has now (machine + user)
+ * and adds Claude Code's own folder. Elsewhere (pwsh on Linux or a Mac) it does nothing.
+ */
+export const PS_PATH = `if ($env:OS -eq 'Windows_NT') { $env:Path = (@([Environment]::GetEnvironmentVariable('Path', 'Machine'), [Environment]::GetEnvironmentVariable('Path', 'User'), (Join-Path $HOME '.local\\bin'), $env:Path) | Where-Object { $_ }) -join ';' }
+`;
+
+/** The same scan on Windows (PowerShell, through the desktop app's `run`): no Taskdesk command line there. Its last
+ *  line `end` says it ran through. */
+export const SCAN_PS = `${PS_PATH}function P($k, $v) { Write-Output ("{0}\`t{1}" -f $k, (($v | Out-String) -replace '[\\r\\n\\t]+', ' ').Trim()) }
 P host $env:COMPUTERNAME
 $f = Join-Path $HOME '.claude\\CLAUDE.md'; if (Test-Path $f) { P claudemd (Get-Item $f).Length }
 if (Get-Command git -ErrorAction SilentlyContinue) { P gitname (git config --global user.name); P gitemail (git config --global user.email) }
@@ -132,6 +146,7 @@ if (Get-Command claude -ErrorAction SilentlyContinue) { P claude ((claude auth s
 P kit none
 P pwlook 1
 foreach ($d in 'Downloads', 'Desktop', 'Documents') { $p = Join-Path $HOME $d; if (Test-Path $p) { P pwread $d; Get-ChildItem -LiteralPath $p -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt (Get-Date).AddDays(-120) -and $_.Name -match '${PW_FILE.source.replace(/'/g, "''")}' } | Select-Object -First 30 | ForEach-Object { Write-Output ("pwfile\`t{0}\`t{1}" -f $_.Length, $_.FullName) } } }
+P end 1
 `;
 
 const clean = (s: string | undefined, max = 200) => {
@@ -141,7 +156,7 @@ const clean = (s: string | undefined, max = 200) => {
 
 /** `gh auth status`: the login name, or null (not signed in, or another output). */
 export function ghLogin(out: string): string | null {
-  return out.match(/Logged in to github\.com (?:account|as) ([A-Za-z0-9-]{1,39})\b/)?.[1] ?? null;
+  return out.match(/Logged in to github\.com (?:account|as) ([A-Za-z0-9-]{1,39}(?:_[A-Za-z0-9]+)?)\b/)?.[1] ?? null;
 }
 
 /** `claude auth status` (JSON): signed in, and the account's email when it says. */
@@ -210,7 +225,7 @@ export function kitNamesOf(line: string): KitNames | 'none' | 'old' {
 
 /** The scan's lines (`key<TAB>value`) → what was found. Pure. */
 export function parseScan(out: string): RawScan {
-  const s: RawScan = { host: null, claudeMd: null, gitName: null, gitEmail: null, gh: { installed: false, login: null }, claude: { installed: false, loggedIn: null, email: null }, kit: 'none', pwFiles: [], pwLooked: false, pwRead: [], pwDenied: [] };
+  const s: RawScan = { host: null, claudeMd: null, gitName: null, gitEmail: null, gh: { installed: false, login: null }, claude: { installed: false, loggedIn: null, email: null }, kit: 'none', pwFiles: [], pwLooked: false, pwRead: [], pwDenied: [], complete: false };
   // Each key once: the first line wins (a later line, e.g. from a crafted file name, cannot replace it).
   const seen = new Set<string>();
   for (const line of out.split(/\r?\n/)) {
@@ -230,6 +245,7 @@ export function parseScan(out: string): RawScan {
     else if (k === 'claude') s.claude = { installed: true, ...claudeStatus(v.trim()) };
     else if (k === 'kit') s.kit = kitNamesOf(v);
     else if (k === 'pwlook') s.pwLooked = true;
+    else if (k === 'end') s.complete = true;
     else if (k === 'pwread' || k === 'pwdenied') {
       const d = v.trim();
       const list = k === 'pwread' ? s.pwRead : s.pwDenied;
@@ -279,6 +295,9 @@ export type FoundPart = {
   runs?: string[];
   /** Passwords: a "Look for an export file" button ('again': "Look again"), a scan with the look into the folders (PW_SH). */
   look?: 'first' | 'again';
+  /** The scan looked and found nothing of this part on the computer (the list says "Nothing found on …"). A part that
+   *  cannot come for another reason has `why` instead. */
+  none?: boolean;
 };
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -288,7 +307,7 @@ const kb = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round
 /** The list the person sees, from the scan and this server's state. Pure. */
 export function partsOf(raw: RawScan, here: HereState): FoundPart[] {
   const win = here.platform === 'windows';
-  const kitWhy = raw.kit === 'none' ? (win ? 'Needs Taskdesk’s command line, which runs on a Mac or Linux computer' : 'Taskdesk’s command line is not on this computer') : raw.kit === 'old' ? 'Update Taskdesk on your computer first, then scan again' : null;
+  const kitWhy = raw.kit === 'none' ? (win ? 'Not from Windows yet: needs Taskdesk’s command line, which runs on a Mac or Linux computer' : 'Taskdesk’s command line is not on this computer') : raw.kit === 'old' ? 'Update Taskdesk on your computer first, then scan again' : null;
   const kit = typeof raw.kit === 'object' ? raw.kit : null;
   const out: FoundPart[] = [];
 
@@ -310,21 +329,21 @@ export function partsOf(raw: RawScan, here: HereState): FoundPart[] {
     const bits = [few(c.names), c.keys.length ? plural(c.keys.length, 'key') : '', c.signIn.length ? `sign in again here: ${few(c.signIn, 3)}` : '', c.stay.length ? `stay on your computer: ${few(c.stay, 3)}` : ''].filter(Boolean);
     const runs = newCommands(c.run, c.stay);
     out.push({ id: 'connectors', title: 'Connectors and their keys', detail: bits.join(' · '), importable: true, tick: true, ...(runs.length ? { runs } : {}) });
-  } else out.push({ id: 'connectors', title: 'Connectors and their keys', detail: kitWhy ?? 'No connectors on your computer', importable: false, tick: false, ...(kitWhy ? { why: kitWhy } : {}) });
+  } else out.push({ id: 'connectors', title: 'Connectors and their keys', detail: kitWhy ?? 'No connectors on your computer', importable: false, tick: false, ...(kitWhy ? { why: kitWhy } : { none: true }) });
 
   const m = kit?.memory;
   if (!here.memory) out.push({ id: 'memory', title: 'Memory', detail: 'Memory is off for you here (Settings › Memory)', importable: false, tick: false, why: 'Memory is off here' });
   else if (m && m.notes) out.push({ id: 'memory', title: 'Memory', detail: `${plural(m.notes, 'note')}, merged with the ones here (the newer one wins), plus Claude Code’s own memory there`, importable: true, tick: true });
-  else out.push({ id: 'memory', title: 'Memory', detail: kitWhy ?? 'No notes on your computer', importable: false, tick: false, ...(kitWhy ? { why: kitWhy } : {}) });
+  else out.push({ id: 'memory', title: 'Memory', detail: kitWhy ?? 'No notes on your computer', importable: false, tick: false, ...(kitWhy ? { why: kitWhy } : { none: true }) });
 
   out.push(
     raw.claudeMd
       ? { id: 'claudeMd', title: 'Your rules (CLAUDE.md)', detail: `~/.claude/CLAUDE.md, ${kb(raw.claudeMd)}: added to yours here, nothing replaced`, importable: raw.claudeMd <= 190_000, tick: raw.claudeMd <= 190_000, ...(raw.claudeMd > 190_000 ? { why: 'Larger than 190 KB' } : {}) }
-      : { id: 'claudeMd', title: 'Your rules (CLAUDE.md)', detail: 'No ~/.claude/CLAUDE.md on your computer', importable: false, tick: false },
+      : { id: 'claudeMd', title: 'Your rules (CLAUDE.md)', detail: 'No ~/.claude/CLAUDE.md on your computer', importable: false, tick: false, none: true },
   );
 
   const who = [raw.gitName, raw.gitEmail ? `<${raw.gitEmail}>` : ''].filter(Boolean).join(' ');
-  out.push(who ? { id: 'git', title: 'Git name and email', detail: `${who}, where this server has none yet`, importable: true, tick: true } : { id: 'git', title: 'Git name and email', detail: 'Not set on your computer', importable: false, tick: false });
+  out.push(who ? { id: 'git', title: 'Git name and email', detail: `${who}, where this server has none yet`, importable: true, tick: true } : { id: 'git', title: 'Git name and email', detail: 'Not set on your computer', importable: false, tick: false, none: true });
 
   // GitHub: the `gh` token is not copied; the sign-in here is its own step.
   out.push({
@@ -344,7 +363,7 @@ export function partsOf(raw: RawScan, here: HereState): FoundPart[] {
     if (!raw.pwLooked) out.push({ id: 'passwords', title: 'Password export', detail: 'A password manager’s export file in Downloads, Desktop or Documents. To look, macOS asks once for each folder: click Allow.', importable: false, tick: false, look: 'first' });
     else if (!raw.pwFiles.length && raw.pwDenied.length && !raw.pwRead.length) out.push({ id: 'passwords', title: 'Password export', detail: 'Not allowed to look in Downloads, Desktop or Documents', importable: false, tick: false, look: 'again', ...allowHow });
     else if (!raw.pwFiles.length && raw.pwDenied.length) out.push({ id: 'passwords', title: 'Password export', detail: 'No export file in the folders Taskdesk was allowed to look in', importable: false, tick: false, look: 'again', ...allowHow });
-    else if (!raw.pwFiles.length) out.push({ id: 'passwords', title: 'Password export', detail: 'No export file of a password manager in Downloads, Desktop or Documents', importable: false, tick: false, ...(mac ? { look: 'again' as const } : {}) });
+    else if (!raw.pwFiles.length) out.push({ id: 'passwords', title: 'Password export', detail: 'No export file of a password manager in Downloads, Desktop or Documents', importable: false, tick: false, none: true, ...(mac ? { look: 'again' as const } : {}) });
     else if (win) out.push({ id: 'passwords', title: 'Password export', detail: few(raw.pwFiles.map((f) => f.name), 3), importable: false, tick: false, why: 'On Windows pick the file in Settings › Passwords', guide: { label: 'Open passwords', open: 'passwords' } });
     else if (!here.vaults.length) out.push({ id: 'passwords', title: 'Password export', detail: few(raw.pwFiles.map((f) => f.name), 3), importable: false, tick: false, why: 'Make a vault first', guide: { label: 'Open passwords', open: 'passwords' }, files: raw.pwFiles });
     else out.push({ id: 'passwords', title: 'Password export', detail: `${raw.pwFiles.length === 1 ? raw.pwFiles[0].name : plural(raw.pwFiles.length, 'file')}: into a vault you pick. Delete the file on your computer afterwards.`, importable: true, tick: false, files: raw.pwFiles, vaults: here.vaults });

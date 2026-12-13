@@ -93,6 +93,11 @@ test('resolveSessionModel and createModelFields never fall back to Automatic whi
   assert.deepEqual(createModelFields(null, neon, true), { provider: 'claude', model: 'opus' });
   assert.deepEqual(createModelFields(null, AUTO_PICK, true), { provider: 'auto', model: 'auto' });
   assert.deepEqual(createModelFields(sonnet, neon, true), { provider: 'claude', model: 'sonnet' });
+  // A provider whose engine has a box (caps.incognito) stays.
+  const boxed = (p: string) => p === 'claude' || p === 'antigravity';
+  assert.deepEqual(resolveSessionModel(null, neon, true, boxed), neon);
+  assert.deepEqual(createModelFields(null, neon, true, boxed), { provider: 'antigravity', model: 'gemini-4-neon' });
+  assert.deepEqual(createModelFields(null, { provider: 'openrouter', model: 'x' }, true, boxed), { provider: 'claude', model: 'opus' });
   assert.equal(isAutoPick(null), false);
 });
 

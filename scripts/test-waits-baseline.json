@@ -11,7 +11,6 @@
   "server/authz.test.ts": 2,
   "server/botdir.test.ts": 2,
   "server/browser.test.ts": 11,
-  "server/browserhost.test.ts": 4,
   "server/browserproxy.test.ts": 1,
   "server/browsertabs.test.ts": 4,
   "server/cardfill.test.ts": 7,

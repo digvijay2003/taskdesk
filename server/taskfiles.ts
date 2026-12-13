@@ -72,7 +72,7 @@ export function parseStatus(out: string): FileChange[] {
     if (r.length < 4) continue;
     const xy = r.slice(0, 2);
     files.push({ path: r.slice(3), status: xy === '??' ? '??' : xy.trim() || xy });
-    if (xy[0] === 'R' || xy[0] === 'C') i++; // the old path follows as its own record
+    if (/[RC]/.test(xy)) i++; // the old path follows as its own record; a rename git sees only in the work tree (mv, then git add -N) has its R second
   }
   return files;
 }

@@ -1,9 +1,29 @@
 // Helpers shared by the popup, the confirm page and the service worker. No remote code, no eval.
 
-/** A bridge address we accept: wss://<host>[:port]/chromebridge, or ws:// only on this computer (a local dev server). */
+/**
+ * A bridge address we accept: wss://<host>[:port]/chromebridge, ws:// only on this computer (a local dev server), or
+ * the Taskdesk desktop app's relay ws://127.0.0.1:<port>/chromebridge/v2 (the Taskdesk network: challenge, no token on
+ * the wire, isRelay).
+ */
 export function validServer(s) {
   const v = String(s || '').trim()
-  return /^wss:\/\/[A-Za-z0-9.\-[\]:]+\/chromebridge$/.test(v) || /^ws:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?\/chromebridge$/.test(v)
+  return /^wss:\/\/[A-Za-z0-9.\-[\]:]+\/chromebridge$/.test(v) || /^ws:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?\/chromebridge$/.test(v) || isRelay(v)
+}
+
+/** The desktop app's relay (v2): the extension never sends its token there, it answers the server's challenge. */
+export function isRelay(s) {
+  return /^ws:\/\/127\.0\.0\.1:\d{4,5}\/chromebridge\/v2$/.test(String(s || '').trim())
+}
+
+/**
+ * The answer to the server's challenge (server/chromebridge.ts bridgeProof): HMAC-SHA256 with the token over the nonce
+ * and the address connected to, as hex. Bound to that address, so a program on another port cannot pass it on.
+ */
+export async function bridgeProof(token, nonce, hostPort) {
+  const enc = new TextEncoder()
+  const key = await crypto.subtle.importKey('raw', enc.encode(String(token)), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+  const sig = await crypto.subtle.sign('HMAC', key, enc.encode(`taskdesk-bridge-v2|${nonce}|${hostPort}`))
+  return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, '0')).join('')
 }
 
 /** The host a person recognizes (no scheme, no path). */

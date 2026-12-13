@@ -1,7 +1,8 @@
 // "Run on your computer" for a Windows PC or a Linux desktop: the desktop app's end of the server's computer channel
 // (server/macchannel.ts), started by main.cjs while the app shows a Taskdesk server. A Mac does not use this file: its
-// local Taskdesk service runs server/macagent.ts, which has the Mac-only extras (Mac guard with Touch ID, website
-// logins, passkeys, the kit). The protocol is the same as the Mac's:
+// local Taskdesk service runs server/macagent.ts, which has the Mac-only extras (Computer guard with Touch ID,
+// passkeys, the kit). This computer's device key for the person's vaults is here too (devicekey.cjs, `onDevice`: the
+// Mac's logins messages and the phone pairing). The protocol is the same as the Mac's:
 //
 //   - the app opens a WebSocket to <server>/macchannel (through `tailscale serve`; the server checks the device with
 //     `tailscale whois`) and says hello: platform, host name, home folder, what it can do (caps), memory and disk;
@@ -16,7 +17,8 @@
 // Safety (no Touch ID here): the first job of a task asks on this computer itself, a dialog that names the task and
 // the exact command (`confirm`, main.cjs). Allowed, that task's jobs run for GRANT_MS; refused or unanswered, the job
 // fails and the agent hears why. Only when the person switched on "Run on my computer without asking" does the server
-// mark its jobs `auto`, and then nothing asks here (the server-side card is skipped too: the person's own choice).
+// mark its jobs `auto`, and then nothing asks here (the server-side card is skipped too: the person's own choice),
+// except on a computer that holds a key for the person's vaults (devicekey.cjs): it asks for every task regardless.
 // Plain Node (global WebSocket, Node 22+ / Electron), no dependencies: the app ships only electron/. Pure parts are
 // exported for electron/computeragent.test.cjs.
 'use strict';
@@ -27,6 +29,7 @@ const path = require('node:path');
 const { spawn, execFile } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const { t: L } = require('./i18n.cjs');
+const { DEVICE_CAPS } = require('./devicekey.cjs');
 
 const OUTPUT_MAX = 20_000;
 const FILE_MAX = 200_000;
@@ -125,11 +128,61 @@ function machine(home = os.homedir()) {
  *  POSIX scripts run as they are: Linux. Windows runs commands and file actions. `cua`: Cua Driver is here
  *  (cuadriver.cjs), so the server may start its MCP server (`cua-driver mcp`, and on Windows only that) for computer use. */
 // "chrome-extra": chrome-install writes the extension's extra files too (popup, confirm page, icons; server checks it).
-const capsFor = (platform, cua = false) => [...(platform === 'windows' ? ['resume'] : ['spawn', 'resume']), 'chrome-extra', ...(cua ? ['cua'] : [])];
+// `device`: this computer holds a key for the person's vaults (devicekey.cjs): it answers what the Mac's logins helper
+// answers (set up, link with the phone, give it vaults, approve a release).
+const capsFor = (platform, cua = false, device = false) => [...(platform === 'windows' ? ['resume'] : ['spawn', 'resume']), 'chrome-extra', ...(cua ? ['cua'] : []), ...(device ? DEVICE_CAPS : [])];
+
+/** Claude Code's config text → signed in (it names an account) and its email; no secret is read. The same rule as
+ *  server/claudethere.ts `claudeOfConfig` (the Mac's service), tested with the same cases. */
+function claudeOfConfig(text, cli) {
+  let signedIn = false;
+  let email = null;
+  if (text) {
+    try {
+      const a = JSON.parse(text)?.oauthAccount;
+      if (a && typeof a === 'object' && (typeof a.accountUuid === 'string' || typeof a.emailAddress === 'string')) {
+        signedIn = true;
+        email = typeof a.emailAddress === 'string' && /^[^\s@]{1,64}@[^\s@]{1,190}$/.test(a.emailAddress) ? a.emailAddress : null;
+      }
+    } catch {
+      // being written: not signed in as far as we know
+    }
+  }
+  return { cli, signedIn: cli && signedIn, email: cli && signedIn ? email : null };
+}
+
+let claudeCache = null;
+/** Claude Code on this computer for the hello and stats: installed (on the PATH or its own folder ~/.local/bin, where
+ *  its installer puts it on every platform) and signed in. The server offers "Use Claude from <computer>" only then. */
+function claudeHere(home = os.homedir(), env = process.env, platform = process.platform) {
+  const win = platform === 'win32';
+  const local = path.join(home, '.local', 'bin', win ? 'claude.exe' : 'claude');
+  const dirs = String(env.PATH || env.Path || '').split(win ? ';' : ':').filter(Boolean);
+  const names = win ? ['claude.exe', 'claude.cmd'] : ['claude'];
+  const cli = fs.existsSync(local) || dirs.some((d) => names.some((n) => fs.existsSync((win ? path.win32 : path.posix).join(d, n))));
+  const file = env.CLAUDE_CONFIG_DIR ? path.join(env.CLAUDE_CONFIG_DIR, '.claude.json') : path.join(home, '.claude.json');
+  let key = String(cli);
+  try {
+    const st = fs.statSync(file);
+    key += `:${st.mtimeMs}:${st.size}`;
+  } catch {
+    return { cli, signedIn: false, email: null };
+  }
+  if (claudeCache?.key === key) return claudeCache.v;
+  let text = null;
+  try {
+    text = fs.readFileSync(file, 'utf8');
+  } catch {
+    text = null;
+  }
+  const v = claudeOfConfig(text, cli);
+  claudeCache = { key, v };
+  return v;
+}
 
 /** The hello: who this computer is and what it can do. */
-function helloOf({ platform = platformName(), host = os.hostname(), version = '', agent, home = os.homedir(), cua = false } = {}) {
-  return { t: 'hello', platform, host: String(host).replace(/\.local$/, ''), version, agent, caps: capsFor(platform, cua), home, ...machine(home) };
+function helloOf({ platform = platformName(), host = os.hostname(), version = '', agent, home = os.homedir(), cua = false, device = null, claude } = {}) {
+  return { t: 'hello', platform, host: String(host).replace(/\.local$/, ''), version, agent, caps: capsFor(platform, cua, !!device), home, ...(device ? { guard: device.guardInfo() } : {}), ...machine(home), ...(claude ? { claude } : {}) };
 }
 
 /** The one process a computer without `spawn` (Windows) starts for the server: Cua Driver's MCP server, by the full
@@ -200,7 +253,7 @@ function killTree(p, signal = 'SIGTERM') {
  * The agent. `confirm({task, command, kind})` asks the person on this computer and resolves true (allowed for the
  * task) or false; `refused` are files file.read/file.write never touch (the app's own data).
  */
-function createAgent({ server, platform = platformName(), host = os.hostname(), version = '', home = os.homedir(), confirm = async () => false, refused = [], log = () => {}, WebSocketImpl = globalThis.WebSocket, onStatus = () => {}, headers = () => ({}), cua = () => null } = {}) {
+function createAgent({ server, platform = platformName(), host = os.hostname(), version = '', home = os.homedir(), confirm = async () => false, refused = [], log = () => {}, WebSocketImpl = globalThis.WebSocket, onStatus = () => {}, headers = () => ({}), cua = () => null, device = null } = {}) {
   const AGENT = randomUUID();
   const status = { state: 'off', server: server || null, error: null, since: null, runs: 0 };
   const jobs = new Map();
@@ -229,14 +282,17 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
   async function allowedHere(m) {
     // chrome-install too goes through the person's OK here: this app has no own copy of the extension, and its code
     // drives every tab of the person's Chrome, so the server must not write it unasked.
-    if (m.auto === true && m.t !== 'chrome-install') return { ok: true };
+    // A computer that holds a key for the person's vaults (devicekey.cjs) asks here for every task whatever the server
+    // says: `auto` is the server's word only, and a command that runs unasked could read that key as this user. So the
+    // rule that makes its approvals count is kept here, not on the server (docs/logins.md "Windows and Linux").
+    if (m.auto === true && m.t !== 'chrome-install' && !device?.hasKey?.()) return { ok: true };
     const task = taskOf(m);
     const key = task.id || '?';
     if (task.id && (grants.get(key) ?? 0) > Date.now()) return { ok: true };
     let q = asking.get(key);
     if (!q) {
       q = Promise.resolve()
-        .then(() => confirm({ task, command: jobText(m), kind: m.t, timeoutMs: ASK_MS }))
+        .then(() => confirm({ task, command: jobText(m), kind: m.t, purpose: m.purpose, timeoutMs: ASK_MS }))
         .catch(() => false)
         .finally(() => asking.delete(key));
       asking.set(key, q);
@@ -454,6 +510,27 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
     }
   }
 
+  const statsOf = () => ({ t: 'stats', caps: capsFor(platform, !!cua(), !!device), ...(device ? { guard: device.guardInfo() } : {}), ...machine(home), claude: claudeHere(home) });
+
+  /**
+   * This computer as a device for the person's vaults (devicekey.cjs): the Mac's messages (server/macagent.ts), the
+   * same answers. true when the message was one of them.
+   */
+  function onDevice(m, send) {
+    const id = typeof m.id === 'string' ? m.id : null;
+    const result = (r) => send({ t: 'guard-result', id, ...r });
+    const later = (p) => void Promise.resolve(p).then(result, (e) => result({ ok: false, error: String(e?.message || e) }));
+    if (m.t === 'logins-key' && id) return (later(device.register()), true);
+    if (m.t === 'logins-share' && id) return (later(device.share(m)), true);
+    if (m.t === 'guard-pair-begin' && id) return (result(device.pairBegin(m.commit)), true);
+    if (m.t === 'guard-pair' && id) return (later(device.pair(m.publicKey, m.nonce).then((r) => ({ ...r, guard: device.guardInfo() }))), true);
+    if (m.t === 'guard-unpair' && id) return (result({ ...device.unpair(m.text, m.signature), guard: device.guardInfo() }), true);
+    // The answer goes at once and nowhere else (no log): the opened tokens of an approval.
+    if (m.t === 'logins-ask') return (device.ask(m, (a) => sendNow({ t: 'logins-local', ...a })), true);
+    if (m.t === 'logins-dismiss') return (device.dismiss(m.id), true);
+    return false;
+  }
+
   function connect() {
     if (!WebSocketImpl) {
       status.error = 'This app has no WebSocket: update the desktop app.';
@@ -478,9 +555,9 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
     sock.addEventListener('open', () => {
       retry = 2_000;
       status.error = null;
-      send(helloOf({ platform, host, version, agent: AGENT, home, cua: !!cua() }));
+      send(helloOf({ platform, host, version, agent: AGENT, home, cua: !!cua(), device, claude: claudeHere(home) }));
       // The caps go along: Cua Driver may come (or go) while the app runs.
-      stats = setInterval(() => send({ t: 'stats', caps: capsFor(platform, !!cua()), ...machine(home) }), 60_000);
+      stats = setInterval(() => send(statsOf()), 60_000);
       beat = setInterval(() => {
         if (Date.now() - heard > 60_000) sock.close();
       }, 30_000);
@@ -509,7 +586,8 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
         if (jobs.get(m.id)?.state === 'done') jobs.delete(m.id);
         return;
       }
-      // The Mac's extras (guard, logins, passkeys, items) are not asked of a computer without those caps.
+      if (status.state === 'connected' && device && onDevice(m, send)) return;
+      // The Mac's other extras (Computer guard, passkeys, items) are not asked of a computer without those caps.
       if (status.state === 'connected' && typeof m.id === 'string' && ['spawn', 'stdin', 'stdin-end', 'kill'].includes(m.t)) onProc(m.id, m, send);
     });
     sock.addEventListener('error', (e) => {
@@ -563,7 +641,7 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
     status: () => ({ ...status }),
     /** Tell the server now what this computer can do (after Cua Driver was installed). */
     refresh() {
-      if (status.state === 'connected') sendNow({ t: 'stats', caps: capsFor(platform, !!cua()), ...machine(home) });
+      if (status.state === 'connected') sendNow(statsOf());
     },
     /** The local OKs that are live (task id → until), for the menu. */
     grants: () => new Map([...grants].filter(([, until]) => until > Date.now())),
@@ -591,14 +669,41 @@ function shouldRun({ platform = process.platform, url, env = process.env, mesh =
 }
 
 /** The local question's text (main.cjs shows it in a dialog). */
-function confirmText({ task, command, kind }) {
-  const message = kind === 'spawn'
+/** Taskdesk's own steps the server names (server/macchannel.ts `MacPurpose`): the question says what they are for in
+ *  plain words. A fixed list, so a server can never put its own text into the question. */
+const PURPOSES = {
+  'import-scan': 'Taskdesk wants to see what is on this computer for “Import from your computer”: only names and counts, nothing is copied yet.',
+  'import-copy': 'Taskdesk wants to copy what you ticked in “Import from your computer” to your server.',
+  'claude-key': 'Taskdesk wants to make a key for your server with Claude Code here (claude setup-token). Your browser opens Claude’s page: click Authorize there. Claude Code stays signed in here.',
+  'signin-chatgpt': 'Taskdesk wants to open ChatGPT’s sign-in page in your browser here, for your server. Enter the code your server shows. Nothing on this computer changes.',
+  'signin-google': 'Taskdesk wants to open Google’s sign-in page in your browser here, for your server. Nothing on this computer changes.',
+  'signin-openrouter': 'Taskdesk wants to open OpenRouter’s sign-in page in your browser here, for your server. Nothing on this computer changes.',
+};
+const PREVIEW_CHARS = 140;
+
+/** The command, short: its first line (cut at PREVIEW_CHARS) and how many lines follow. `cut`: there is more to show. */
+function commandPreview(command) {
+  const lines = String(command || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const first = lines[0] || '';
+  const head = first.length > PREVIEW_CHARS ? `${first.slice(0, PREVIEW_CHARS)}…` : first;
+  const more = lines.length - 1;
+  return { text: more > 0 ? `${head}\n${L(more === 1 ? '(1 more line)' : '({n} more lines)', { n: more })}` : head, cut: more > 0 || first.length > PREVIEW_CHARS };
+}
+
+/** The local question, kept short: what it is for (a sentence a person understands), the task, the start of the
+ *  command (the whole one behind "Show the command", `full`), and how long a yes counts. */
+function confirmText({ task, command, kind, purpose }) {
+  const own = typeof purpose === 'string' && Object.hasOwn(PURPOSES, purpose) ? L(PURPOSES[purpose]) : null;
+  const message = own ?? (kind === 'spawn'
     ? (/^claude\b/.test(command) ? L('A Taskdesk agent wants to start an agent session on this computer.') : command === 'cua-driver mcp' ? L('A Taskdesk agent wants to use the apps on this computer in the background (Cua Driver) on this computer.') : L('A Taskdesk agent wants to run a step on this computer.'))
-    : kind === 'action' ? L('A Taskdesk agent wants to use a file on this computer.') : L('A Taskdesk agent wants to run a command on this computer.');
+    : kind === 'action' ? L('A Taskdesk agent wants to use a file on this computer.') : L('A Taskdesk agent wants to run a command on this computer.'));
+  const p = commandPreview(command);
+  const who = own ? L('You started this in Taskdesk.') : L('Task: {title}', { title: task.title || task.id || L('unknown') });
   return {
     message,
-    detail: `${L('Task: {title}', { title: task.title || task.id || L('unknown') })}\n\n${command.length > 1500 ? `${command.slice(0, 1500)}…` : command}\n\n${L(`Allow lets this task's agent use this computer for the next {hours} hours. "Run on my computer without asking" in Settings › Your computer turns these questions off.`, { hours: GRANT_MS / 3_600_000 })}`,
+    detail: `${who}\n\n${p.text}\n\n${L('A yes counts for this task for {hours} hours.', { hours: GRANT_MS / 3_600_000 })}`,
+    full: p.cut ? (command.length > 20_000 ? `${command.slice(0, 20_000)}…` : command) : null,
   };
 }
 
-module.exports = { platformName, channelUrl, onPath, shellFor, expandPath, samePath, insideAny, machine, capsFor, helloOf, toolSpawn, checkFileAction, jobText, taskOf, createAgent, shouldRun, confirmText, GRANT_MS, ASK_MS };
+module.exports = { claudeOfConfig, claudeHere, commandPreview, PURPOSES, platformName, channelUrl, onPath, shellFor, expandPath, samePath, insideAny, machine, capsFor, helloOf, toolSpawn, checkFileAction, jobText, taskOf, createAgent, shouldRun, confirmText, GRANT_MS, ASK_MS };

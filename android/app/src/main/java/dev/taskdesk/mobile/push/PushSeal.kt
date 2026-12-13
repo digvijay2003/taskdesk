@@ -43,7 +43,10 @@ object PushSeal {
     fun dataOf(ctx: Context, data: Map<String, String>): Map<String, String>? {
         val e = data["e"] ?: return data
         val key = Key.read(ctx) ?: return null
-        return open(e, key)
+        // `sid` (which server sent it) stays outside the sealed part (docs/multi-server-push.md).
+        val opened = open(e, key) ?: return null
+        val sid = data["sid"]
+        return if (sid != null && opened["sid"] == null) opened + ("sid" to sid) else opened
     }
 
     /** This phone's key, base64 (made once; a new one after unpairing). */

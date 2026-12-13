@@ -3,7 +3,7 @@
 A Cloudflare Worker run by the Taskdesk team at `https://setup-relay.taskdesk.dev/api/taskdesk-setup/v1` (a Workers custom
 domain; the old address `https://linedesk.ai/api/taskdesk-setup/v1` reaches the same Worker and its data until
 2026-12-10, for servers and apps from before the move). A new Taskdesk server
-set up without SSH (docs/deploy.md, "Without SSH") reports its install's progress here and, at the end, a join code
+set up without SSH (docs/deploy.md, "Without SSH") reports its install's progress here and, at the end, an invite link
 for its first person. The person's desktop app or the website's `/setup/` page reads it and shows it. The relay cannot
 read any of it.
 
@@ -27,7 +27,7 @@ https://taskdesk.dev/privacy.html#setup-relay). Change both together.
    `setupclaim.cjs` in `electron/setupclaim.test.cjs`).
 
 The relay sees the id, the sealed blob and the request's network address (hashed, for the limits). Without the key
-nobody, the relay included, can read the steps or the join code, or put their own report in its place.
+nobody, the relay included, can read the steps or the invite link, or put their own report in its place.
 
 ## API (base `/api/taskdesk-setup/v1`)
 

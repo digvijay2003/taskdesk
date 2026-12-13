@@ -61,6 +61,10 @@ test('with a site list only those sites use the proxy (PAC), the rest goes direc
   assert.match(proxyPac('http://10.0.0.1:8080', ['a.com']), /"PROXY 10\.0\.0\.1:8080"/);
 });
 
+test('a site list with non-Latin domains: the punycode hosts, typed in either form; a bad xn-- label is left out', () => {
+  assert.deepEqual(proxySites({ TASKDESK_BROWSER_PROXY_SITES: 'сбербанк.рф, *.xn--c1aapkosapc.xn--p1ai gov.cn.xn--fiqs8s a.xn-- localhost рф' }), ['xn--80abap1arsf.xn--p1ai', 'xn--c1aapkosapc.xn--p1ai', 'gov.cn.xn--fiqs8s']);
+});
+
 test('an empty or invalid site list keeps the proxy for every site', () => {
   const a = browserNetworkArgs({ TASKDESK_BROWSER_PROXY: 'socks5://127.0.0.1:25344', TASKDESK_BROWSER_PROXY_SITES: ' ,bad_host' });
   assert.equal(a[0], '--proxy-server=socks5://127.0.0.1:25344');
@@ -118,6 +122,8 @@ test('named exits and sites moved to them at run time', () => {
   assert.match(pac, /return "SOCKS5 127\.0\.0\.1:25345";\n\}$/, 'the default exit stays');
   saveSiteRoute('example.org', null, env);
   assert.deepEqual(carefulSites(env), ['miles-and-more.com']);
+  saveSiteRoute('https://госуслуги.рф/', 'us', env);
+  assert.deepEqual(loadSiteRoutes(env), { 'miles-and-more.com': 'careful', 'xn--c1aapkosapc.xn--p1ai': 'us' });
   fs.rmSync(data, { recursive: true, force: true });
 });
 
@@ -126,6 +132,14 @@ test('sites from addresses', () => {
   assert.equal(normalSite('www.lufthansa.com'), 'lufthansa.com');
   assert.equal(normalSite('*.example.org'), 'example.org');
   assert.equal(normalSite('localhost'), null);
+  // Non-Latin domains (.рф, .中国, .भारत): the punycode host Chrome uses, typed with or without https://.
+  assert.equal(normalSite('https://www.сбербанк.рф/login'), 'xn--80abap1arsf.xn--p1ai');
+  assert.equal(normalSite('госуслуги.рф'), 'xn--c1aapkosapc.xn--p1ai');
+  assert.equal(normalSite('*.Сбербанк.РФ'), 'xn--80abap1arsf.xn--p1ai');
+  assert.equal(normalSite('www.gov.cn.xn--fiqs8s'), 'gov.cn.xn--fiqs8s');
+  assert.equal(normalSite('https://xn--h2brj9c.xn--h2brj9c:8443/'), 'xn--h2brj9c.xn--h2brj9c');
+  for (const bad of ['not a site', 'рф', 'xn--p1ai', 'a.xn--', 'a.xn--p1ai-', '10.0.0.1']) assert.equal(normalSite(bad), null, bad);
+  assert.equal(siteOfUrl('https://online.xn--80abap1arsf.xn--p1ai/', [normalSite('сбербанк.рф')!]), 'xn--80abap1arsf.xn--p1ai');
   assert.equal(siteOfUrl('https://account.miles-and-more.com/login', ['miles-and-more.com']), 'miles-and-more.com');
   assert.equal(siteOfUrl('https://evilmiles-and-more.com/', ['miles-and-more.com']), null);
   assert.equal(siteOfUrl('about:blank', ['miles-and-more.com']), null);

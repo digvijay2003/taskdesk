@@ -49,3 +49,10 @@ test("Scheduled has its own address; the old Workflows address still opens it", 
   assert.deepEqual(parseRoute("#/workflows"), { page: "workflows" });
   assert.equal(routeHash({ page: "workflows" }), "#/scheduled");
 });
+
+test("the old Settings › GitHub address opens the GitHub row's detail in Connectors (until 2027-06-30)", () => {
+  for (const h of ["#settings=github", "#/settings/github"]) assert.deepEqual(parseRoute(h), { page: "settings", section: "connector-github" }, h);
+  assert.equal(routeHash(parseRoute("#/settings/github")), "#/settings/connector-github");
+  // The old address is kept for a few releases only: remove it (and this test) after 2027-06-30.
+  assert.ok(Date.now() < Date.parse("2027-07-01"), "remove the github → connector-github alias in web/route.ts now");
+});

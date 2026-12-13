@@ -1,10 +1,10 @@
-// "Copy for my agent" in the tour (web/setupprompt.ts) and in the desktop app's separate setup window
+// "Copy for my agent" in the tour (web/setupprompt.ts) and in its old copy
 // (electron/setupprompt.cjs): the same prompt for the same setup, so the two can't drift apart (#1333).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { failurePrompt, fixPrompt, helpPrompt } from './setupprompt.ts';
-import type { SetupView } from './TourWhere.tsx';
+import type { SetupView } from './setupapp.ts';
 
 const require = createRequire(import.meta.url);
 const app = require('../electron/setupprompt.cjs');
@@ -41,7 +41,7 @@ test('a failed step: its cause, the log and that install.sh goes on where it sto
 test('a closed port: what to open at the provider, never an API token in the chat', () => {
   const p = app.agentPrompt(views['a port closed from outside']);
   assert.match(p, /Checked from my computer: 443\/tcp closed, 3478\/udp open\./);
-  assert.match(p, /The app's hint for Hetzner: open 443\/tcp, 3478\/udp and 41642\/udp\./);
+  assert.match(p, /The app's hint for Hetzner: open 443\/tcp, 8444\/tcp, 3478\/udp and 41642\/udp\./);
   assert.match(p, /Never ask me to paste an API token into the chat/);
 });
 

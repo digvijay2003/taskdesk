@@ -18,12 +18,32 @@ object Previews {
         ON_COMPUTER,
         /** Anything else (file:, a broken address). */
         NONE,
+        /** A share link (NetLinks `Share`): a page on the server shared with the phone, loaded through the app's
+         *  connection on its own origin (`<id>.share.taskdesk.invalid`, [shareOrigin]). */
+        SHARE,
+        /** Taskdesk network only: a page of the server on another port (NetLinks `Port`): the preview shares the port
+         *  first (`POST /api/mesh/shares`), then loads the share. */
+        PORT,
+        /** Taskdesk network only: any other page of the server (NetLinks `Server`): only the desktop app or a browser
+         *  on the server's network opens it ([NetLinks.SERVER_NOTE]). */
+        SERVER,
     }
 
     private val LOCAL = Regex("""^https?://(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(:\d+)?(/|$|\?|#)""", RegexOption.IGNORE_CASE)
 
-    fun kindOf(url: String): Kind = when {
+    /** `net`: the pairing's NetLinks context (on the Taskdesk network a tailnet page is the server's, NetLinks.kt). */
+    fun kindOf(url: String, net: NetLinks.Ctx = NetLinks.NO_CTX): Kind = when {
         url.startsWith("/preview/") -> Kind.TASK_FILE
+        else -> when (NetLinks.routeLink(url, net)) {
+            is NetLinks.Link.Share -> Kind.SHARE
+            is NetLinks.Link.Preview -> Kind.TASK_FILE
+            is NetLinks.Link.Port -> Kind.PORT
+            is NetLinks.Link.Server -> Kind.SERVER
+            NetLinks.Link.Web -> plainKindOf(url)
+        }
+    }
+
+    private fun plainKindOf(url: String): Kind = when {
         LOCAL.containsMatchIn(url) -> Kind.ON_COMPUTER
         Regex("^https?://[^/\\s]+", RegexOption.IGNORE_CASE).containsMatchIn(url) -> Kind.WEB
         else -> Kind.NONE
@@ -42,11 +62,49 @@ object Previews {
     /** What the preview says for a page on the person's computer (localhost), which the phone cannot reach. */
     const val ON_COMPUTER = "This page runs on your computer, which the phone cannot reach. Open it there."
 
-    /** The address the WebView loads: a task's file on the preview's own origin, a web page as it is, nothing for a page on the computer. */
-    fun resolve(url: String): String? = when (kindOf(url)) {
-        Kind.TASK_FILE -> ORIGIN + url
-        Kind.WEB -> url
-        else -> null
+    /**
+     * A share's own origin in the preview: one per share, so a shared app's cookies, storage and root-relative links
+     * (`/login`, `/assets/…`) stay its own. Like [ORIGIN] nothing goes there over the network: the preview answers
+     * each request through the app's connection (Api `shareFile`, the phone listener's `/s/<id>/…`).
+     */
+    const val SHARE_SUFFIX = ".share.taskdesk.invalid"
+    fun shareOrigin(id: String) = "https://$id$SHARE_SUFFIX"
+
+    /** The address the WebView loads: a task's file on the preview's own origin, a share on its own one, a web page as
+     *  it is, nothing for a page on the computer or one the preview must share first (PORT) or cannot open (SERVER). */
+    fun resolve(url: String, net: NetLinks.Ctx = NetLinks.NO_CTX): String? = when (val r = NetLinks.routeLink(url, net)) {
+        is NetLinks.Link.Share -> shareOrigin(r.id) + r.path
+        is NetLinks.Link.Preview -> ORIGIN + r.path
+        else -> when (kindOf(url, net)) {
+            Kind.TASK_FILE -> ORIGIN + url
+            Kind.WEB -> url
+            else -> null
+        }
+    }
+
+    /** The share's id of an address on a share's origin (https, no port), else null. */
+    fun shareIdOf(address: String): String? {
+        val u = runCatching { URI(address) }.getOrNull() ?: return null
+        val host = u.host?.lowercase() ?: return null
+        if (u.scheme != "https" || u.port != -1 || !host.endsWith(SHARE_SUFFIX)) return null
+        return host.removeSuffix(SHARE_SUFFIX).takeIf { NetLinks.SHARE_ID.matches(it) }
+    }
+
+    /**
+     * The phone listener's path for an address on a share's origin: `/s/<id>/<path>` with the query, only ever for
+     * that share. Null for anything else, and for a path with a `.` or `..` segment (raw or percent-encoded) or an
+     * encoded slash or backslash in a segment: nothing may leave the share.
+     */
+    fun sharePath(address: String): String? {
+        val id = shareIdOf(address) ?: return null
+        val u = runCatching { URI(address) }.getOrNull() ?: return null
+        val path = u.rawPath.orEmpty().ifEmpty { "/" }
+        if (!path.startsWith("/")) return null
+        for (seg in path.split('/')) {
+            val plain = runCatching { java.net.URLDecoder.decode(seg.replace("+", "%2B"), "UTF-8") }.getOrNull() ?: return null
+            if (plain == "." || plain == ".." || plain.contains('/') || plain.contains('\\')) return null
+        }
+        return "/s/$id$path" + (u.rawQuery?.let { "?$it" } ?: "")
     }
 
     /** The server's path (with the query) for an address on the preview's origin; null for anything but `/preview/…` there. */
@@ -64,7 +122,9 @@ object Previews {
      */
     fun redirectPage(location: String, from: String): String? {
         val next = runCatching { URI(from).resolve(location.trim()) }.getOrNull() ?: return null
-        if (serverPath(next.toString()) == null) return null
+        // A share's root-relative redirect (`Location: /login`) stays on its own origin; never to another share.
+        val inShare = sharePath(next.toString()) != null && shareIdOf(next.toString()) == shareIdOf(from)
+        if (serverPath(next.toString()) == null && !inShare) return null
         return "<!doctype html><meta http-equiv=\"refresh\" content=\"0;url=" + next.toString().replace("\"", "%22") + "\">"
     }
 
@@ -79,6 +139,13 @@ object Previews {
 
     /** Where the page is, short: the file's name of a task's file, else the host (with a port). */
     fun whereOf(address: String): String {
+        // A share (its link or its origin in the preview): "Shared page", or the page in it.
+        if (shareIdOf(address) != null || kindOf(address) == Kind.SHARE) {
+            val page = (NetLinks.routeLink(address, NetLinks.NO_CTX) as? NetLinks.Link.Share)?.path
+                ?: runCatching { URI(address).rawPath }.getOrNull().orEmpty()
+            val path = page.substringBefore('?').substringBefore('#')
+            return if (path.isEmpty() || path == "/") tr("Shared page") else path
+        }
         // A page of the task's files the person went on to: its file's name, like the agent's page.
         val url = if (address.startsWith("$ORIGIN/preview/")) address.removePrefix(ORIGIN) else address
         if (kindOf(url) == Kind.TASK_FILE) {
@@ -93,7 +160,7 @@ object Previews {
     /** What a row says (web/previews.ts `previewName`): the agent's label, else where the page is with its path. */
     fun nameOf(url: String, label: String): String {
         if (label.isNotBlank()) return label.trim()
-        if (kindOf(url) == Kind.TASK_FILE) return whereOf(url)
+        if (kindOf(url) == Kind.TASK_FILE || kindOf(url) == Kind.SHARE) return whereOf(url)
         val u = runCatching { URI(url) }.getOrNull() ?: return url
         val host = u.host ?: return url
         val path = u.rawPath.orEmpty()

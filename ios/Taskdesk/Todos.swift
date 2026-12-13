@@ -26,16 +26,34 @@ enum TodoRules {
     static func hasTime(_ due: String) -> Bool { due.contains("T") }
     static func date(_ due: String) -> Date? { parts(due).flatMap { Calendar.current.date(from: $0) } }
 
+    /// Date formatters by locale, time zone and format: making one is slow, and the to-do and issue lists ask for a
+    /// label per row on every redraw. Only used on the main thread (the views).
+    private static var formatters: [String: DateFormatter] = [:]
+    private static func formatter(_ format: String, _ locale: Locale) -> DateFormatter {
+        let zone = TimeZone.current
+        let key = "\(locale.identifier)|\(zone.identifier)|\(format)"
+        if let f = formatters[key] { return f }
+        let f = DateFormatter()
+        f.locale = locale
+        f.timeZone = zone
+        f.dateFormat = format
+        formatters[key] = f
+        return f
+    }
+
     static func label(_ due: String, now: Date = Date()) -> (text: String, tone: Tone) {
         guard let d = date(due) else { return (due, .later) }
+        return label(due, at: d, now: now)
+    }
+
+    /// The label of a due date already parsed (`d` = `date(due)`).
+    static func label(_ due: String, at d: Date, now: Date = Date()) -> (text: String, tone: Tone) {
         let cal = Calendar.current
         let days = cal.dateComponents([.day], from: cal.startOfDay(for: now), to: cal.startOfDay(for: d)).day ?? 0
-        let f = DateFormatter()
         // Day and month names in the app's language (English as before: en_US_POSIX, like the web and Android, TodoRules.kt).
         let german = L10n.shared.lang == .de
-        f.locale = german ? L10n.shared.locale : Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "HH:mm"
-        let time = hasTime(due) ? " \(f.string(from: d))" : ""
+        let locale = german ? L10n.shared.locale : Locale(identifier: "en_US_POSIX")
+        let time = hasTime(due) ? " \(formatter("HH:mm", locale).string(from: d))" : ""
         let overdue = hasTime(due) ? d < now : days < 0
         if overdue {
             if days < 0 { return (days == -1 ? tr("Yesterday") + time : tr("{n} days overdue", ["n": -days]), .overdue) }
@@ -43,14 +61,14 @@ enum TodoRules {
         }
         if days == 0 { return (tr("Today") + time, .today) }
         if days == 1 { return (tr("Tomorrow") + time, .soon) }
-        if days < 7 { f.dateFormat = "EEE"; return ("\(f.string(from: d))\(time)", days <= 3 ? .soon : .later) }
-        f.dateFormat = cal.component(.year, from: d) == cal.component(.year, from: now) ? (german ? "d. MMM" : "d MMM") : (german ? "d. MMM yyyy" : "d MMM yyyy")
-        return ("\(f.string(from: d))\(time)", .later)
+        if days < 7 { return ("\(formatter("EEE", locale).string(from: d))\(time)", days <= 3 ? .soon : .later) }
+        let format = cal.component(.year, from: d) == cal.component(.year, from: now) ? (german ? "d. MMM" : "d MMM") : (german ? "d. MMM yyyy" : "d MMM yyyy")
+        return ("\(formatter(format, locale).string(from: d))\(time)", .later)
     }
 
     static func bucket(_ due: String?, now: Date = Date()) -> String {
         guard let due, let d = date(due) else { return "No date" }
-        switch label(due, now: now).tone {
+        switch label(due, at: d, now: now).tone {
         case .overdue: return "Overdue"
         case .today: return "Today"
         default: return d.timeIntervalSince(now) < 7 * 86400 ? "Next 7 days" : "Later"
@@ -92,21 +110,23 @@ struct TodoEntry: Identifiable, Equatable {
 
 extension Store {
     /// My open to-dos, own and from done cards, earliest due first; the ones without a date after them, newest first.
-    var todoEntries: [TodoEntry] {
+    /// Read through `Store.todoEntries`, which keeps the result until the list or the to-dos change.
+    func makeTodoEntries() -> [TodoEntry] {
         var out = ownTodos.filter { $0.done != true }.map { TodoEntry(id: "own:\($0.id)", text: $0.text, notes: $0.notes, due: $0.due, remind: $0.remind ?? [], group: $0.group, at: $0.at, own: $0, task: $0.taskId.flatMap { task($0) }, agentTask: $0.agentTask, priority: $0.priority ?? 0) }
         for t in tasks where !isTeammates(t) {
             for td in t.openTodos ?? [] {
                 out.append(TodoEntry(id: "\(t.id)#\(td.i)", text: td.text, due: td.due, remind: td.remind ?? [], group: td.group, at: t.updatedAt, task: t, index: td.i, agentTask: td.agentTask))
             }
         }
-        return out.sorted { a, b in
-            switch (a.due.flatMap(TodoRules.date), b.due.flatMap(TodoRules.date)) {
-            case let (x?, y?): return x == y ? a.at > b.at : x < y
+        // Each due date parsed once, not on every comparison.
+        return out.map { (e: $0, d: $0.due.flatMap(TodoRules.date)) }.sorted { a, b in
+            switch (a.d, b.d) {
+            case let (x?, y?): return x == y ? a.e.at > b.e.at : x < y
             case (.some, nil): return true
             case (nil, .some): return false
-            default: return a.at > b.at
+            default: return a.e.at > b.e.at
             }
-        }
+        }.map(\.e)
     }
     var doneOwnTodos: [OwnTodo] { ownTodos.filter { $0.done == true }.sorted { ($0.doneAt ?? 0) > ($1.doneAt ?? 0) } }
     func todoGroup(_ id: String?) -> TodoGroup? { todoGroups.first { $0.id == id } }

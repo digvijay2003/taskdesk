@@ -1,0 +1,37 @@
+# The Taskdesk network's certificate for the server's own sign-in address (server/signinreturn.ts). Headscale keeps
+# its Let's Encrypt certificate (key and chain in one file) in /var/lib/headscale/cache, 0600 in a 0700 folder that
+# Headscale's StateDirectoryMode resets on every start, and writes a new file on each renewal: a permission change there
+# would not last. So this copies exactly that one file to /var/lib/taskdesk-signin/cert.pem, headscale:taskdesk 0640
+# (the service reads it and takes a new one without a restart). It runs as headscale, never follows a link
+# (scripts/server/signin-cert-copy.sh) and can write only its own folder. Started by taskdesk-signin-cert.path when
+# Headscale renews it and once a day by taskdesk-signin-cert.timer. Written by scripts/server/mesh.sh, which puts the
+# network's name into the paths.
+[Unit]
+Description=Taskdesk sign-in address: copy the network's certificate
+ConditionPathExists=/var/lib/headscale/cache/@HOST@
+
+[Service]
+Type=oneshot
+User=headscale
+Group=headscale
+UMask=0027
+ExecStart=/usr/local/libexec/taskdesk-signin-cert /var/lib/headscale/cache/@HOST@ /var/lib/taskdesk-signin/cert.pem
+ProtectSystem=strict
+ReadWritePaths=/var/lib/taskdesk-signin
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native

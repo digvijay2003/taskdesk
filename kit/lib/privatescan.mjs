@@ -10,7 +10,8 @@
 //   Private rules (outside the repo): our own names, hosts, addresses and domains. They are in a
 //   denylist file that is not in the repo ($TASKDESK_PRIVATE_DENYLIST, else
 //   ~/.config/taskdesk/private-denylist.txt; in CI the PRIVATE_DENYLIST secret). Each entry is the
-//   SHA-256 of a lowercased token (`sha256:<hex> <label>`), so the file itself names nothing;
+//   SHA-256 of a lowercased token or name of up to three words, in any script (`sha256:<hex> <label>`),
+//   so the file itself names nothing;
 //   `re:<regex>` lines are allowed for patterns. `node kit/lib/privatescan.mjs deny-add` adds one.
 //
 // A line with `private-scan: allow <reason>` is skipped. Used by the git hooks in .githooks/, the
@@ -142,7 +143,16 @@ export const RULES = [
 // ---- the private denylist ------------------------------------------------------------------------
 
 export const sha = s => createHash('sha256').update(s).digest('hex')
-export const normalize = s => String(s).trim().toLowerCase().replace(/\s+/g, ' ')
+// NFC, so a name typed as "é" matches the same name written as "e" + a combining accent (macOS file names).
+export const normalize = s => String(s).normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ')
+/** A name of up to this many words is found as a whole ("Anna Maria Quorn"); deny-add warns about longer ones. */
+export const DENY_WORDS = 3
+// Letters and digits of any script, with their combining marks: "José", "Jürgen", "müller-gmbh.de" stay one token.
+const TOKEN_RE = /[\p{L}\p{M}\p{N}._@:+/-]+/gu
+const WORD_RE = /[\p{L}\p{M}\p{N}]+/gu
+const ASCII = /^[\x00-\x7f]*$/
+/** Lowercase, and NFC for text that is not plain ASCII (the scan's hot path skips it for ASCII). */
+const fold = s => (ASCII.test(s) ? s : s.normalize('NFC')).toLowerCase()
 
 /** Where the private denylist lives. */
 export function denylistPath(env = process.env) {
@@ -186,7 +196,7 @@ export function candidates(token) {
     s = s.replace(/^[.:@_+-]+|[.:@_+-]+$/g, '')
     if (s.length >= 3) out.add(s)
   }
-  const t = token.toLowerCase()
+  const t = fold(token)
   add(t)
   for (const part of t.split(/[@/]/)) {
     add(part)
@@ -220,9 +230,14 @@ function denyHits(line, deny, cache) {
       const label = deny.hashes.get(h)
       if (label) hits.push({ rule: 'private-denylist', about: `private denylist (${label})`, value: cand, index })
     }
-    for (const m of line.matchAll(/[A-Za-z0-9._@:+/-]+/g)) for (const c of candidates(m[0])) look(c, m.index)
-    const words = [...line.matchAll(/[A-Za-z0-9]+/g)]
-    for (let i = 0; i + 1 < words.length; i++) look(`${words[i][0]} ${words[i + 1][0]}`.toLowerCase(), words[i].index)
+    for (const m of line.matchAll(TOKEN_RE)) for (const c of candidates(m[0])) look(c, m.index)
+    // Names of several words: every run of 2 to DENY_WORDS words.
+    const words = [...line.matchAll(WORD_RE)]
+    const folded = words.map(w => fold(w[0]))
+    for (let i = 0; i + 1 < words.length; i++) {
+      let name = folded[i]
+      for (let j = i + 1; j < Math.min(words.length, i + DENY_WORDS); j++) look((name += ` ${folded[j]}`), words[i].index)
+    }
   }
   for (const p of deny.patterns) {
     p.re.lastIndex = 0
@@ -296,6 +311,38 @@ export function scanText(text, opts = {}) {
   })
 }
 
+const C_ESCAPES = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '"': 34, '\\': 92 }
+
+/**
+ * A path as git writes it in a diff header. Git quotes a name with a non-ASCII letter, a tab, a quote or a
+ * backslash (core.quotePath): `"b/docs/caf\303\251.md"` is docs/café.md. The octal escapes are UTF-8 bytes.
+ */
+export function gitPath(raw) {
+  let s = raw
+  if (s.length > 1 && s.startsWith('"') && s.endsWith('"')) {
+    const bytes = []
+    const body = s.slice(1, -1)
+    for (let i = 0; i < body.length; i++) {
+      const ch = body[i]
+      if (ch !== '\\') {
+        bytes.push(...Buffer.from(ch, 'utf8'))
+        continue
+      }
+      const next = body[i + 1]
+      const oct = /^[0-7]{3}/.exec(body.slice(i + 1, i + 4))
+      if (oct) {
+        bytes.push(parseInt(oct[0], 8))
+        i += 3
+      } else if (next in C_ESCAPES) {
+        bytes.push(C_ESCAPES[next])
+        i += 1
+      } else bytes.push(92)
+    }
+    s = Buffer.from(bytes).toString('utf8')
+  }
+  return s === '/dev/null' ? s : s.replace(/^b\//, '')
+}
+
 /** Parses `git diff -U0` output into { file: { lines: Map<lineNo, text> } } (added lines only). */
 export function parseDiff(diff) {
   const files = new Map()
@@ -304,8 +351,9 @@ export function parseDiff(diff) {
   for (const line of String(diff).split('\n')) {
     let m
     if (line.startsWith('diff --git ')) file = null
-    else if ((m = /^\+\+\+ (?:b\/)?(.*)$/.exec(line))) {
-      file = m[1] === '/dev/null' ? null : m[1].replace(/^"|"$/g, '')
+    else if ((m = /^\+\+\+ (.*)$/.exec(line)) && file === null) {
+      const p = gitPath(m[1])
+      file = p === '/dev/null' ? null : p
       if (file && !files.has(file)) files.set(file, new Map())
     } else if ((m = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line))) n = +m[1]
     else if (file && line.startsWith('+')) files.get(file).set(n++, line.slice(1))
@@ -463,6 +511,9 @@ export function main(argv = process.argv.slice(2), env = process.env) {
       const file = denylistPath(env)
       fs.mkdirSync(path.dirname(file), { recursive: true })
       const have = new Set((loadDenylist(env)?.hashes ?? new Map()).keys())
+      for (const v of values)
+        if (normalize(v).split(' ').length > DENY_WORDS)
+          process.stderr.write(`private-scan: a value of more than ${DENY_WORDS} words is never found as a whole; add its parts instead\n`)
       const add = values.map(v => denyLine(v, label)).filter(l => !have.has(l.slice(7, 71)))
       if (add.length) fs.appendFileSync(file, `${add.join('\n')}\n`, { mode: 0o600 })
       process.stdout.write(`${add.length} entr${add.length === 1 ? 'y' : 'ies'} added to ${file}\n`)

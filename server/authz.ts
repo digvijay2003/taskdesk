@@ -11,6 +11,7 @@
 // any local user can connect there, so the request must carry the token of its task), the terminals' owners, and
 // which live messages a WebSocket client gets.
 import { randomBytes, timingSafeEqual } from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import type { Ctx } from './ctx.ts';
 import { getPerson, isMultiplayer, type Person } from './people.ts';
@@ -89,13 +90,43 @@ export function deniedMessage(task: { owner?: string }, action: Action): string 
 }
 
 /** The home folder of a person's Linux user (their code, worktrees and media live there). */
-export const personHome = (p: Pick<Person, 'linuxUser'>) => path.join(process.env.TASKDESK_PEOPLE_HOME ?? '/home', p.linuxUser);
+export const personHome = (p: Pick<Person, 'linuxUser'>) => path.resolve(process.env.TASKDESK_PEOPLE_HOME ?? '/home', p.linuxUser);
 
-/** A folder inside the person's home (where their tasks may run). */
-export function insideHome(p: Pick<Person, 'linuxUser'>, dir: string): boolean {
-  const home = personHome(p);
-  const resolved = path.resolve(dir);
-  return resolved === home || resolved.startsWith(home + path.sep);
+/** Where a path really is: symlinks followed as far as the path exists, the part that does not exist yet added on top
+ *  (it cannot be a link). Null for a dangling link, whose target could be made later. The raw path goes to the kernel
+ *  (`link/..` means the link target's parent there, not the link's folder), only the missing tail is joined. */
+export function realPlace(dir: string): string | null {
+  let cur = path.isAbsolute(dir) ? dir : path.join(process.cwd(), dir);
+  const tail: string[] = [];
+  for (;;) {
+    try {
+      return path.join(fs.realpathSync.native(cur), ...tail);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT' && (e as NodeJS.ErrnoException).code !== 'ENOTDIR') return null;
+      try {
+        fs.lstatSync(cur);
+        return null; // it exists as a link whose target does not
+      } catch {
+        /* missing: go up */
+      }
+      const up = path.dirname(cur);
+      if (up === cur) return null;
+      tail.unshift(path.basename(cur));
+      cur = up;
+    }
+  }
+}
+
+/** A folder inside the person's home (where their tasks may run), by where it really is: a symlink in the home that
+ *  points out of it (another home, Taskdesk's data) is outside. */
+export const insideHome = (p: Pick<Person, 'linuxUser'>, dir: string): boolean => insideReal(personHome(p), dir);
+
+/** `p` really is `root` or below it (both by realPlace). */
+export function insideReal(root: string, p: string): boolean {
+  const r = realPlace(root);
+  const real = realPlace(p);
+  if (!r || !real) return false;
+  return real === r || real.startsWith(r === path.sep ? r : r + path.sep);
 }
 
 // --- /mcp tokens --------------------------------------------------------------------------------------------------

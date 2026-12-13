@@ -320,3 +320,10 @@ test("the Mac's imports of the kit's profile rules point to the server's kit", a
   assert.match(out, /^@\/Users\/alice\/notes\.md$/m, 'other imports stay')
   assert.match(collect({ connectors: {}, secret: () => null, claudeMd: mac, addendum: '@x\n' }).bundle.claudeMd, /^@\/opt\/taskdesk\/kit\/profiles\/team\/CLAUDE\.md$/m)
 })
+
+test('hidden prompt: says how many characters arrived, never the value (#1827)', () => {
+  assert.equal(secrets.secretReceived('sk-abc'), '6 characters received.')
+  assert.equal(secrets.secretReceived('x'), '1 character received.')
+  assert.equal(secrets.secretReceived(''), 'Nothing received.')
+  assert.doesNotMatch(secrets.secretReceived('sk-abc'), /sk-abc/)
+})

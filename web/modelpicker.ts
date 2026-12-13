@@ -26,12 +26,12 @@ export function kindTags(ps: { id: string; kind: string; agent?: string }[]): Ma
 }
 
 /** The tab the picker opens on: the current provider when it is not ready (its setup notice shows), else Favorites when
- *  there are any (or Automatic is the current pick), else the current provider. */
-export function initialTab(o: { providers: Pick<ProviderStatus, 'id' | 'ready'>[]; favs: Fav[]; current: Fav; only?: string; auto?: boolean }): string {
+ *  there are favourites or recent picks (or Automatic is the current pick), else the current provider. */
+export function initialTab(o: { providers: Pick<ProviderStatus, 'id' | 'ready'>[]; favs: Fav[]; recents?: Fav[]; current: Fav; only?: string; auto?: boolean }): string {
   if (o.only) return o.only;
   const cur = o.providers.find((p) => p.id === o.current.provider);
   if (cur && cur.ready === false) return cur.id;
-  if (o.favs.length || (o.auto && o.current.provider === 'auto')) return FAV;
+  if (o.favs.length || o.recents?.length || (o.auto && o.current.provider === 'auto')) return FAV;
   return cur?.id ?? o.providers[0]?.id ?? FAV;
 }
 

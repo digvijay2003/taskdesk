@@ -68,6 +68,14 @@ test('aboutFolder reads package.json, else the README', () => {
   assert.equal(aboutFolder(dir), 'From package.json');
 });
 
+test('aboutFolder never follows a README link out of the folder', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-about-'));
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'td-outside-'));
+  fs.writeFileSync(path.join(outside, 'secret'), 'A secret line that must never reach a prompt.\n');
+  fs.symlinkSync(path.join(outside, 'secret'), path.join(dir, 'README.md'));
+  assert.equal(aboutFolder(dir), undefined);
+});
+
 test('makeRepo makes a git repository', async () => {
   const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'td-new-')), 'proj');
   assert.equal(await makeRepo(dir), true);

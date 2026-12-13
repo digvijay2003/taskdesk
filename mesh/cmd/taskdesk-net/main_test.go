@@ -110,7 +110,7 @@ func TestListensOnLoopbackOnly(t *testing.T) {
 	})
 	line, err := bufio.NewReader(codes).ReadString('\n')
 	if err != nil {
-		t.Fatalf("no join code: %v", err)
+		t.Fatalf("no invite link: %v", err)
 	}
 	u, err := url.Parse(strings.TrimSpace(line))
 	if err != nil {

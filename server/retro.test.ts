@@ -131,3 +131,24 @@ test('nightly care runs on Sonnet; a task on Opus moves once', () => {
   assert.equal(store.getTask(t.id)!.model, 'sonnet');
   assert.equal(sonnetFix(store.getTask(t.id)), false);
 });
+
+test('a retro.json that does not read stays as it is: no new care task, no lost off or sonnet flag', async () => {
+  const { setNightly, nightlyStatus } = await import('./retro.ts');
+  const file = path.join(dir, 'data', 'retro.json');
+  const good = fs.readFileSync(file, 'utf8');
+  const cases = [good.slice(0, -4), '{"_":{"taskId":"x","off":tr', '[]'];
+  for (const bad of cases) {
+    fs.writeFileSync(file, bad);
+    const before = retroTasks().length;
+    assert.throws(() => ensureRetro(), /retro\.json does not read/);
+    assert.throws(() => nightlyStatus(null), /retro\.json does not read/);
+    assert.throws(() => setNightly(null, true), /retro\.json does not read/);
+    assert.equal(retroTasks().length, before, 'no second Nightly care task');
+    assert.equal(fs.readFileSync(file, 'utf8'), bad, 'the file is not saved over');
+  }
+  assert.ok(!fs.existsSync(`${file}.tmp`), 'a save that did not happen leaves no temp file');
+  fs.rmSync(file);
+  assert.equal(nightlyStatus(null).on, false, 'a missing file is a first start, not an error');
+  fs.writeFileSync(file, good);
+  assert.deepEqual(ensureRetro(), [], 'reads again once the file is repaired');
+});

@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { until } from './testuntil.ts';
 import type { ServerBrowser as ServerBrowserT } from './browser.ts';
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'td-browserhost-test-'));
@@ -41,7 +42,7 @@ test('a service restart keeps Chrome, its tab and the page state', { skip, timeo
   await new Promise<void>((r) => site.listen(0, '127.0.0.1', () => r()));
   pageUrl = `http://127.0.0.1:${(site.address() as { port: number }).port}/`;
   host = startHost(SOCK);
-  await new Promise((r) => setTimeout(r, 200));
+  if (!host.server.listening) await new Promise<void>((r) => host!.server.once('listening', r));
   assert.equal(await hostUp(SOCK), true);
 
   // First "service": opens a page and leaves state in it (session storage is lost when Chrome restarts).
@@ -52,38 +53,33 @@ test('a service restart keeps Chrome, its tab and the page state', { skip, timeo
   const c1 = await m1.caller();
   const { targetId } = await c1.cdp.call<{ targetId: string }>('Target.createTarget', { url: pageUrl });
   const { sessionId } = await c1.cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true });
-  const deadline = Date.now() + 10_000;
-  let loaded = false;
-  while (Date.now() < deadline) {
-    try {
-      const check = await c1.cdp.call<{ result?: { value?: boolean } }>(
-        'Runtime.evaluate',
-        { expression: `location.href === ${JSON.stringify(pageUrl)} && document.readyState === 'complete'`, returnByValue: true },
-        sessionId,
-      );
-      if (check.result?.value === true) {
-        loaded = true;
-        break;
-      }
-    } catch {
-      // navigation still in flight
-    }
-    await new Promise((r) => setTimeout(r, 50));
-  }
-  assert.equal(loaded, true, 'page finished loading');
-  const set = await c1.cdp.call<{ result?: { value?: string }; exceptionDetails?: unknown }>(
+  // Wait until the navigation to pageUrl has committed and finished loading: a fixed sleep flakes on busy CI when
+  // Chrome is still on about:blank (sessionStorage throws or is wiped once pageUrl commits).
+  let lastState: unknown;
+  await until(
+    'page to finish loading',
+    async () => {
+      const ready = await c1.cdp
+        .call<{ result?: { value?: unknown } }>('Runtime.evaluate', { expression: 'location.href + "|" + document.readyState', returnByValue: true }, sessionId)
+        .catch(() => null);
+      lastState = ready?.result?.value;
+      return lastState === `${pageUrl}|complete`;
+    },
+    30_000,
+    { poll: 50, detail: () => `last state: ${String(lastState)}` },
+  );
+  const written = await c1.cdp.call<{ result?: { value?: string }; exceptionDetails?: unknown }>(
     'Runtime.evaluate',
     { expression: 'sessionStorage.setItem("code", "481516"); sessionStorage.getItem("code")', returnByValue: true },
     sessionId,
   );
-  assert.equal(set.exceptionDetails, undefined, 'sessionStorage.setItem succeeded');
-  assert.equal(set.result?.value, '481516', 'page state set');
+  assert.equal(written.exceptionDetails, undefined, 'setting sessionStorage must succeed');
+  assert.equal(written.result?.value, '481516', 'page state written before restart');
   const pid = host.browsers.get('kept')!.proc!.pid;
   // An answer still on its way when the service goes: it must not reach the next connection.
   void c1.cdp.call('Runtime.evaluate', { expression: 'new Promise(r => setTimeout(() => r(1), 1500))', awaitPromise: true }, sessionId).catch(() => {});
   await a.stop(); // the service restarts: only its connection ends
 
-  await new Promise((r) => setTimeout(r, 300));
   assert.equal(host.browsers.get('kept')!.alive(), true, 'Chrome must keep running');
 
   // Second "service": adopts the same Chrome.
@@ -99,6 +95,7 @@ test('a service restart keeps Chrome, its tab and the page state', { skip, timeo
   const r = await c2.cdp.call<{ result: { value: string } }>('Runtime.evaluate', { expression: 'sessionStorage.getItem("code")', returnByValue: true }, s2.sessionId);
   assert.equal(r.result.value, '481516', 'page state survives');
   // The old connection's late answer (1.5 s) comes and goes without confusing this one.
+  // allow: let the deliberately delayed CDP reply arrive after the service connection has closed
   await new Promise((r2) => setTimeout(r2, 1_800));
   const v = await c2.cdp.call<{ product: string }>('Browser.getVersion');
   assert.match(v.product, /Chrome|Chromium/);

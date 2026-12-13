@@ -97,9 +97,6 @@
   "web/NewSession.tsx": {
     "button-raw": 1
   },
-  "web/Onboarding.tsx": {
-    "svg-inline": 1
-  },
   "web/Panel.tsx": {
     "button-raw": 1
   },
@@ -214,12 +211,12 @@
     "svg-inline": 2
   },
   "web/styles.css": {
-    "color-raw": 138,
+    "color-raw": 136,
     "css-unset": 6,
     "font-size-raw": 23,
     "radius-raw": 123,
     "selector-dup": 10,
-    "styles-rule": 2547,
+    "styles-rule": 2544,
     "z-index-raw": 29
   }
 }

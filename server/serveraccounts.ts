@@ -515,7 +515,9 @@ export function checkResult(status: number, get: (name: string) => string | null
     // not JSON
   }
   message = message.replace(/\s+/g, ' ').trim().slice(0, 200);
-  if (status >= 200 && status < 300) return u.status === 'rejected' ? { kind: 'limited', usage: u.usage, resetsAt: u.resetsAt } : { kind: 'ok', usage: u.usage };
+  // A refused limit that extra usage pays for (overage allowed) is no limit: Claude Code goes on with it.
+  const extraPays = /^allowed/.test(get('anthropic-ratelimit-unified-overage-status') ?? '');
+  if (status >= 200 && status < 300) return u.status === 'rejected' && !extraPays ? { kind: 'limited', usage: u.usage, resetsAt: u.resetsAt } : { kind: 'ok', usage: u.usage };
   if (status === 429) return u.status === 'rejected' ? { kind: 'limited', usage: u.usage, resetsAt: u.resetsAt } : { kind: 'unknown' };
   if (status === 401) return { kind: 'problem', reason: message || 'Claude rejected the token (401).', auth: true };
   if (status === 403) return { kind: 'problem', reason: message || 'Claude refused this account (403).', auth: /oauth|token/i.test(message) && !/organi[sz]ation/i.test(message) };

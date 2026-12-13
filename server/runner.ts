@@ -20,16 +20,17 @@ import { loadRows, observeAntigravityTurn, observeUsage, recordCodexUsage, type 
 import { codexUsageRows, type CodexUsageRow } from '../kit/lib/codexusage.mjs';
 import { botChatNote, botTitle, botNote, budgetLine, familyOf, spentOf, statsOf, weekStart } from './bots.ts';
 import { nonBotScheduleNote } from './straycron.ts';
-import { agentAppend, cardNudge, careNightlyNote, careRepairPrompt, claudeMemoryNote, freshRunNote, inboxManagerNote, inboxThreadNote, memoryNote, openStepsNote, orchestratorSystem, otherEngineNote, privateNote, STEP_LIST_NOTE, whatsappNote } from './prompts.ts';
+import { agentAppend, engineWords, type EngineWords, cardNudge, careNightlyNote, careRepairPrompt, claudeMemoryNote, freshRunNote, inboxManagerNote, inboxThreadNote, memoryNote, openStepsNote, orchestratorSystem, otherEngineNote, privateNote, STEP_LIST_NOTE, whatsappNote } from './prompts.ts';
 import { planOf } from '../web/plan.ts';
 import { claudeMemoryEnv, claudeMemorySettings, memoryBrief, startMemoryImport, whoOf, type MemoryWho } from './memory.ts';
 import { markResearching, readInbox, threadOfTask } from './inbox.ts';
 import { isManagerTask, managerTurnEnded } from './inboxmanager.ts';
 import { combinePicks, earlyCheckDue, earlyPrompt, earlySystem, judgeModel, parseEarly, parsePickIn, pickText, routeCalls, routeModeOf, routePrompt, routeSystemFor, runModelOf, sessionOptions, upgradeReason, upText } from './modelroute.ts';
 import { logRoute } from './routelog.ts';
+import { streamedLine, type Streamed } from './streamed.ts';
 import { afterRun, doneBackToWorkflows, gateDecision, gateFailure, isFailedEnd, isQuietEnd, jobConnectors, quietLineToHide, limitServers, quietNote, runGate, statePath, legacyStatePath, workflowEnd } from './schedgate.ts';
 import { jobLast } from './worklist.ts';
-import { uploadCopyName, uploadPaths } from './uploadpaths.ts';
+import { downloadProfile, uploadCopyName, uploadPaths } from './uploadpaths.ts';
 import { isAgentCommand, shownCommands, type SessionCommand } from '../web/slash.ts';
 import { type AskEv, answerNote, cardBeforeAnswer, closedNote, asksQuestion, leftNote, stateBefore } from './asks.ts';
 import { asPerson, currentPerson, getSettings, macTasksOf, useMacOf, userName } from './settings.ts';
@@ -39,28 +40,31 @@ import { viewOf } from '../web/view.ts';
 import { isPriority } from '../web/priority.ts';
 import { getPerson, isMultiplayer, type Person } from './people.ts';
 import { CONFIG_DIR, chainParent, placeConfigDir, sessionGrepScript, uuidNeedle } from './sessionfile.ts';
-import { claudeSpawnerFor, engineRelay, freeUnit, runAs, stopRunAs, tmpKeyForTask, unitForTask, withRefusal, wrapperExit, wrapperHasEngineRelay, wrapperHasRelay, wrapperRefusal, type RelayStart } from './runas.ts';
+import { BARE_EXIT, stderrTail, withStderrTail, type StderrTail } from './stderrtail.ts';
+import { claudeSpawnerFor, engineRelay, freeUnit, wrapperHasAcpRelay, runAs, stopRunAs, tmpKeyForTask, unitForTask, withRefusal, wrapperHasEngineRelay, wrapperHasRelay, wrapperRefusal, type RelayStart } from './runas.ts';
 import type { RelayChild } from './relaychild.ts';
 import { ownerName, taskdeskTools } from './tools.ts';
 import { toolCallsOf } from './toolcalls.ts';
 import { PER_SESSION, personAllServers, personNamedServers, personSessionMcp, pickServers, sessionServers, type McpPick } from './mcp.ts';
 import { proxyServer } from './mcpproxy.ts';
 import { cardTexts, echoesCard } from './cardecho.ts';
-import { computerCua, computerPlatform, execOnMac, liveComputerPlatform, macAwayFor, macGraceMs, macCanSpawn, macConnected, macStatus, onMacReady } from './macchannel.ts';
+import { computerCua, computerPlatform, execOnMac, liveComputerPlatform, macAwayFor, macGraceMs, macCanSpawn, macConnected, macStatus, onMacReady, spawnOnMac } from './macchannel.ts';
 import { CUA_CONNECTORS, CUA_OFF_TOOLS, CUA_SERVER_NAMES, localCuaReady } from './computercua.ts';
 import { cuaPermissions } from './macperms.ts';
 import { computerUseOn } from '../web/features.ts';
 import { claudeRun, reasoningOf } from '../web/modeloptions.ts';
 import { CLOSE_WAIT_MS, clearClosing, closingNote, closingNow, continueNote, markClosing, parseWips, touchedOf, wipAllScript, wipLines, type WipAt } from './closing.ts';
-import { browserExpected, browserFor, browserReady, macOnline, onHandBack, profileFor, sensitiveAfterTurn, setCallingTask } from './browser.ts';
+import { BROWSER_DIR, browserExpected, browserFor, browserReady, macOnline, onHandBack, profileFor, sensitiveAfterTurn, setCallingTask, taskTab } from './browser.ts';
+import { checkWatches, COMMAND_TIMEOUT_MS, WATCH_POLL_MS, type WatchDeps } from './cardwatch.ts';
 import { MCP_TOKEN_HEADER, issuedMcpToken, mcpTokenFor, personHome, restoreMcpToken } from './authz.ts';
+import { openMcpForward } from './mcpforward.ts';
 import { afterTurnHandover } from './handover.ts';
 import { taskVaults } from './vaultmcp.ts';
 import { accountProblemHit, accountReadyFor, claudeRoomFor, accountWorked, checkCappedAccounts, claudeConfigured, claudeLogin, hasClaudeAccount, loginFor, placeClaudeToken, sharedLogin, placeGhToken, serverAccountReady, serverLimitHit, serverTokenRejected } from './accounts.ts';
 import { AUTH_ERROR, accountProblem, autoSwitchOn } from './serveraccounts.ts';
 import { NO_MODEL_TEXT, loginFailure } from './loginfail.ts';
 import { caps, hubName, isServer } from './mode.ts';
-import { boxFor, incognitoAvailable, INCOGNITO_CONTINUE, INCOGNITO_HOME, INCOGNITO_ONLY_HERE, INCOGNITO_UPLOADS } from './incognito.ts';
+import { boxFor, incognitoAvailable, incognitoEngineProblem, INCOGNITO_CONTINUE, INCOGNITO_HOME, INCOGNITO_ONLY_HERE, INCOGNITO_UPLOADS } from './incognito.ts';
 import { privateMacServers, privateMode, privateServers, privateSettings } from './private.ts';
 import { isServerAccount, privateServerLogin, reportServerAccount, serverAccountName } from './privatelogin.ts';
 import { CHAT_WINDOW, FULL_WINDOW, cleanEnv, compactEnv, taskCompactEnv } from './env.ts';
@@ -72,16 +76,16 @@ import { CALLER, dropEngineServers, handleEngineMcp, registerEngineServers, setT
 import { LoopHttpError, askOnce, runLoop, type ExternalTool, type LoopOptions, type LoopUsage } from './agentloop.ts';
 import { loopFunctionName, loopEndpoint, loopInstructions, loopWindow, LOOP_NOTE, loopIntro } from './loopturn.ts';
 import { loopGuard } from './loophooks.ts';
-import { limitIsAccountWide, noteRateLimit } from './accounts.ts';
-import { MAC, MIRROR, type Place, type PlaceSecrets, fetchFiles, getPlace, isMacPlace, isRemote, prepareFolder, remoteCwd, remoteHome, remoteSpawner, sshRun, syncMemory, syncMirror } from './places.ts';
+import { limitIsAccountWide, limitStops, noteRateLimit } from './accounts.ts';
+import { MAC, MIRROR, type Place, type PlaceSecrets, agentSocket, fetchFiles, getPlace, isMacPlace, isRemote, prepareFolder, remoteCwd, remoteHome, remoteAgent, remoteSpawner, sshRun, syncMemory, syncMirror } from './places.ts';
 import { MAC_PLACE, macCwd, macPlace, macSpawner, prepareMacFolder, sendUploadsToMac } from './macplace.ts';
 import { busyReason, decide, macRoom, placementDeps, serverNeed, startLoadSampler, waitText, type Decision as PlaceDecision } from './placement.ts';
 import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { Acp, Updates, agyBin, allowPermission, googleModels, bridgeServer, rejectPermission, type AcpChild, type AcpPromptResult } from './antigravity.ts';
-import { agentSpec, antigravityModel, fullAccessCalls, lowReasoningCalls, modelCall, readOnlyCalls, resumeWay, sessionModels, traitCalls, withConfig, withInstructions, type AcpAgentSpec, type AcpCall, type AcpSession } from './acpagents.ts';
+import { agentSpec, wrapperMode, antigravityModel, fullAccessCalls, lowReasoningCalls, modelCall, readOnlyCalls, resumeWay, sessionModels, traitCalls, withConfig, withInstructions, type AcpAgentSpec, type AcpCall, type AcpSession } from './acpagents.ts';
 import { acpSpawn, remember } from './acpprobe.ts';
-import { type Provider, KINDS, accountOf, agentKeyEnv, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor, sharedSourceUser } from './providers.ts';
+import { type Provider, KINDS, accountOf, agentKeyEnv, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, runsElsewhere, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor, sharedSourceUser } from './providers.ts';
 import { LimitBook, byRoom, quotaText, resetsIn, roomOf, sameKindFirst, signedOutError } from './fallback.ts';
 import { looksReady, smallAskProvider, subscriptionOf, subscriptionsFor } from './modelready.ts';
 import {
@@ -102,6 +106,7 @@ import {
   syncAsking,
   updateTask,
 } from './store.ts';
+import { uploadMayGo } from './routes/media.ts';
 import { STOPPED, cancelVoice, joinVoice, retriedForAgent, retryVoice, taskVoiceFiles, voiceForAgent, voiceGate, voiceMeta, type VoiceRef } from './voice.ts';
 import { approvedNote, checkApprovals, POLL_MS, type ApprovalDeps } from './approval.ts';
 import { resolveClaude } from './claudebin.ts';
@@ -139,7 +144,7 @@ type TurnOutcome = {
 
 const LIMIT_TEXT = /you['’]ve hit your .*limit|usage limit reached/i;
 /** Errors of other providers that mean "no more credits or quota": the task waits like at a usage limit. */
-const LIMIT_ERROR = /\b402\b|insufficient (credits|balance|quota)|quota exceeded|rate.?limit|too many requests|\b429\b|credit balance/i;
+const LIMIT_ERROR = /\b402\b|insufficient (credits|balance|quota)|quota exceeded|rate.?limit|too many requests|\b429\b|credit balance|credit.?limit/i;
 /** A short-lived "no credits" error: OpenRouter holds credits for requests still running ("Retry after in-flight requests
  * settle"). The task stays on its provider and tries again by itself instead of waiting for the person. */
 export const TRANSIENT_LIMIT = /in-flight requests|retry after in-flight/i;
@@ -181,7 +186,9 @@ async function pickSubscription(task: Task, except: string | null): Promise<Prov
   const away = isRemote(place) || isMacPlace(place);
   const ok = (p: Provider) => {
     if (p.id === except || providerLimits.limited(person, p.id)) return false;
-    if (away && elsewhereProblem(p, place.name, '')) return false;
+    // Another place: only a provider that runs there with this machine's own setup (Claude Code); another agent may
+    // not be installed or signed in there.
+    if (away && !runsElsewhere(p)) return false;
     if (isMultiplayer() && !can(engineOf(p), 'sharedServer')) return false;
     return p.kind === 'claude' ? claudeReadyFor(person) : looksReady(p, person);
   };
@@ -240,7 +247,9 @@ export function crashRetryDelay(error: string | undefined, tries: number, max = 
   if (!error || tries > max) return null;
   const e = error.trim();
   if (SESSION_LOST.test(e)) return tries === 1 ? 2 : 30 * tries;
-  if (/^Claude Code process (exited with code \d+|terminated by signal \w+)\.?$/.test(e) || TRANSIENT_ERROR.test(e)) return 30 * tries;
+  if (BARE_EXIT.test(e) || TRANSIENT_ERROR.test(e)) return 30 * tries;
+  // systemd-run found the unit's name still taken (ownerSpawner stops that unit): the next try starts in a free one.
+  if (/^Claude Code process exited with code \d+\. stderr: /.test(e) && UNIT_BUSY.test(e)) return 30 * tries;
   return null;
 }
 const crashTries = new Map<string, number>();
@@ -278,7 +287,8 @@ export { macGraceMs };
 export function macWentAway(error: string | null | undefined, connected: boolean): boolean {
   if (!error) return false;
   if (/The (Mac|computer) is not connected|Could not reach the Mac|The Mac went offline/i.test(error)) return true;
-  return !connected && /^Claude Code process (exited with code \d+|terminated by signal \w+)\.?$/.test(error.trim());
+  // The channel's own last words may come in as stderr (stderrtail.ts): still the Mac going away.
+  return !connected && /^Claude Code process (exited with code \d+|terminated by signal \w+)(\.?$|\. stderr: )/.test(error.trim());
 }
 /**
  * May a task on the person's Mac move to the server by itself when the Mac is gone? Only on a Taskdesk server (the
@@ -407,8 +417,10 @@ type Start = { text: string; mode: Mode; by: UserBy; askId?: string; who: string
 const placeStarts = new Map<string, Start>();
 /** Turns that already passed the placement (a wait that ended, Start now): runTurn runs them as they are. */
 const placeOk = new Set<string>();
-/** Turns whose placement is being decided now (it reads git): messages that come meanwhile, which go along. */
-const placing = new Map<string, Start[]>();
+/** Each placement owns its slot until the caller starts the turn or drops it. During a retry,
+ *  later messages still go to holdStart, so only a new turn collects them here. */
+type Placement = { more?: Start[]; reserved?: boolean };
+const placing = new Map<string, Placement>();
 /** A turn of the task waits for its place (being placed now, or waiting for room): it has not started yet. */
 export const isPlacing = (taskId: string): boolean => placing.has(taskId) || placeStarts.has(taskId) || !!getTask(taskId)?.placeWait;
 
@@ -424,10 +436,15 @@ export async function placeDecision(task: Task, text: string): Promise<PlaceDeci
   const busy = busyReason(placementDeps.load());
   if (mode === 'busy' && !busy && !task.placeWait) return { where: 'server', reason: 'the server has room' };
   const st = macStatus(person);
-  const there = listTasks().filter((t) => t.place === MAC_PLACE && (t.owner ?? null) === person && t.status !== 'archived' && (t.busy || running.has(t.id))).length;
+  const there = listTasks().filter((t) => (t.owner ?? null) === person && t.status !== 'archived' &&
+    (placing.get(t.id)?.reserved || (t.place === MAC_PLACE && (t.busy || running.has(t.id))))).length;
   const noRoom = closingNow(person) ? 'you are closing your computer' : macRoom({ paired: true, online: st.online, canSpawn: macCanSpawn(person), memAvailableMb: st.info?.memAvailableMb, memTotalMb: st.info?.memTotalMb, cpuPct: st.info?.cpuPct, load: st.info?.load, cpus: st.info?.cpus, tasks: there, maxTasks: macTasksOf(settings.macTasks) });
+  // Count this turn before the first await: two folder checks can overlap even with just one slot.
+  const attempt = placing.get(task.id);
+  if (attempt && !noRoom) attempt.reserved = true;
   const folder = await placementDeps.folder(person, task.cwd);
-  const need = serverNeed(task, folder, !elsewhereProblem(getProvider(task.provider), mac.name, hubName()), text);
+  if (placing.get(task.id) !== attempt) return null;
+  const need = serverNeed(task, folder, runsElsewhere(getProvider(task.provider)), text);
   const d = decide(mode, busy, noRoom, need, task.placeWait ? Date.now() - task.placeWait.since : 0);
   if (d.where !== 'mac') return d;
   // The folder first (a clone with the computer's own git login): when the computer cannot get it, the turn stays here
@@ -436,6 +453,7 @@ export async function placeDecision(task: Task, text: string): Promise<PlaceDeci
     () => null,
     (e: unknown) => (e instanceof Error ? e.message : String(e)),
   );
+  if (placing.get(task.id) !== attempt) return null;
   if (!failed) return d;
   addEvent(task.id, { kind: 'status', text: `Your computer could not take this task (${failed}), so it goes on on ${hubName()}.` });
   return { where: 'server', reason: `${mac.name} could not get the folder` };
@@ -469,6 +487,7 @@ const fromPlaceWait = (t: Task): Start | null => (t.placeWait ? { text: t.placeW
 export function startHeld(taskId: string, toMac: string | null = null, note?: string) {
   const t = getTask(taskId);
   if (!t?.placeWait || running.has(taskId)) return false;
+  placing.delete(taskId); // Start now supersedes an in-flight retry.
   const s = placeStarts.get(taskId) ?? fromPlaceWait(t)!;
   placeStarts.delete(taskId);
   updateTask(taskId, { placeWait: null });
@@ -497,7 +516,12 @@ export async function retryPlaceWaits() {
       .filter((t) => t.placeWait && t.status !== 'archived' && !running.has(t.id))
       .sort((a, b) => a.placeWait!.since - b.placeWait!.since);
     for (const t of waiting) {
-      const d = await placeDecision(t, t.placeWait!.text).catch(() => null);
+      if (!t.placeWait) continue;
+      const attempt: Placement = {};
+      placing.set(t.id, attempt);
+      const d = await placeDecision(t, t.placeWait.text).catch(() => null);
+      if (placing.get(t.id) !== attempt) continue;
+      placing.delete(t.id);
       if (!getTask(t.id)?.placeWait) continue;
       if (!d) startHeld(t.id, null, 'Starting on this server: the setting changed or no computer is paired any more.');
       else if (d.where === 'mac') startHeld(t.id, d.reason);
@@ -749,6 +773,8 @@ type Run = {
    *  stderr ended (the SDK may report the exit before the last stderr line came in). */
   refusal?: string | null;
   stderrEnd?: () => Promise<void>;
+  /** The session's stderr when Taskdesk spawned Claude Code itself (stderrtail.ts): the reason of a bare exit. */
+  stderrTail?: StderrTail;
   /** The task's state before the person's message that started this turn: a turn that only answered questions
    *  goes back to it. */
   before?: { status: Task['status']; pending: Task['pending'] };
@@ -768,6 +794,11 @@ type Run = {
   tools: Set<string>;
   /** The service stops (drain): the session was ended at a safe point and goes on after the restart (no afterTurn). */
   parked?: boolean;
+  /** This run attached again to a session that outlived a restart of the service (reattach). */
+  reattached?: boolean;
+  /** This turn's streamed output (stream_event): all events, and the main thread's text pieces sent on as `delta`.
+   *  Logged at the end of each turn, so a session whose text does not stream shows where it stops. */
+  streamed?: Streamed;
   /** Claude Code under the relay (multiplayer): the session outlives a restart of the service (detach, reattach). An
    *  Antigravity turn under the relay, and a Codex turn after a reattach, have one too. */
   relay?: RelayChild;
@@ -844,7 +875,7 @@ function chatHooks(task: Task, fresh: boolean): Options['hooks'] | undefined {
         matcher: 'compact',
         hooks: [
           async () => ({
-            hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: chatContext(task.owner ?? null, chatNotesDir(task.owner ?? null, homeOf(task)), ownerName(task), 'compact') },
+            hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: chatContext(task.owner ?? null, chatNotesDir(task.owner ?? null, homeOf(task)), ownerName(task), 'compact', Date.now(), isMultiplayer() ? homeOf(task) : undefined) },
           }),
         ],
       },
@@ -980,7 +1011,7 @@ export function sessionOn(p: Provider, model: string, owner: Pick<Person, 'id'> 
 /** A provider that is gone never falls back to Claude quietly. */
 function providerOf(task: Task): Provider {
   const p = getProvider(task.provider);
-  if (task.provider && p.id !== task.provider) throw new Error(`The provider "${task.provider}" of this task was removed. Pick another model: ⌘K → Change the model of this task.`);
+  if (task.provider && p.id !== task.provider) throw new Error(`The provider "${task.provider}" of this task was removed. Pick another model: ⌘⇧M (⌘K → Model…).`);
   return p;
 }
 
@@ -1011,6 +1042,24 @@ Your folder ${cwd} is this machine's copy of ${localCwd} on ${hubName()}: a sepa
 ## This place
 You run on ${place.name} (\`ssh ${place.ssh}\`), not on ${userName()}'s Mac, to save the Mac's memory. Everything else is the same: the same Claude account, instructions, skills, hooks and memory, and the same connectors with the same logins (they run on the Mac, so chrome-devtools drives ${userName()}'s Chrome on the Mac; it cannot open localhost of this machine). \`gh\` and \`git push\` use ${userName()}'s GitHub login.
 Your folder ${cwd} is this machine's copy of ${localCwd} on the Mac: a separate checkout, so share work through git (commit, push, PR), never by telling ${userName()} about a local file. Paths you put into \`media\` are copied to the Mac for the card. To check a web app you run here in ${userName()}'s Chrome, deploy a preview, or move this task to the Mac (\`use_place\` "mac", thisTask).
+`;
+}
+
+/** The same for an agent of another engine (Antigravity, an ACP agent) on an SSH place: it has that machine's own
+ *  sign-in and git login there, only its Taskdesk tools and connectors come from here. */
+function agentPlaceNote(place: Place, localCwd: string, cwd: string, agent: string, n: string) {
+  const hub = isServer() ? hubName() : 'the computer Taskdesk runs on';
+  if (isMacPlace(place))
+    return `
+## This place: ${n}'s computer
+This task runs on ${n}'s computer ${place.name}, not on ${hub}: ${n} put it here. Taskdesk there started you and passes this session to the server; the cards and tools stay the same. This overrides what the text above says about the server: here you have that computer's apps, files and localhost, and ${agent}'s own sign-in and setup there; \`run_on_mac\` is not needed here. \`git\` and \`gh\` use that computer's own logins.
+Your folder ${cwd} is that computer's copy of ${localCwd} on ${hub}: a separate checkout, so share work through git (commit, push, PR). Paths you put into \`media\` are copied to ${hub} for the card.
+${n} may be using the computer right now: do not quit apps, close windows, switch accounts or change system settings unless the task asks for it.
+`;
+  return `
+## This place
+You run on ${place.name} (\`ssh ${place.ssh}\`), not on ${hub}. Your Taskdesk tools and connectors are the same (they run on ${hub}). ${agent} here uses this machine's own sign-in, and \`git\` and \`gh\` use this machine's own logins.
+Your folder ${cwd} is this machine's copy of ${localCwd} on ${hub}: a separate checkout, so share work through git (commit, push, PR). Paths you put into \`media\` are copied to ${hub} for the card.
 `;
 }
 
@@ -1214,7 +1263,7 @@ async function deliver(task: Task, ev: ChatEvent, text: string, agentText: strin
       }
       // Multiplayer: files attached to a reply are copied to the owner, as at the start of a turn.
       const owner = isMultiplayer() && task.owner ? getPerson(task.owner) : undefined;
-      const text2 = await uploadsForSession(task, placeOf(task), owner ?? null, forAgent, incog);
+      const text2 = await uploadsForSession(task, placeOf(task), owner ?? null, forAgent, incog, [from]);
       // The turn ended while the files were copied: the message goes to the turn running now, or starts the next one.
       // Engines without live messages (Codex, Antigravity, ACP agents) close the inbox when their turn starts: there a
       // closed inbox is a working turn, and the message waits in it for the next turn (`late`). A second turn next to
@@ -1356,19 +1405,20 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   // A message (also a system one like a phone approval) that comes while a turn's placement is being decided goes along
   // with that turn instead of starting a second concurrent turn before `running.set`.
   if (!explain) {
-    const along = placing.get(task0.id);
+    const along = placing.get(task0.id)?.more;
     if (along) return void along.push({ text, mode, by, askId, who, evIds });
   }
   if (by === 'person' && !redelivered && !explain && !placeOk.delete(task0.id)) {
     if (placeStarts.has(task0.id) || task0.placeWait) return holdStart(task0, { text, mode, by, askId, who, evIds });
-    placing.set(task0.id, []);
+    const more: Start[] = [];
+    const attempt = { more };
+    placing.set(task0.id, attempt);
     // The decision can take seconds (a clone on the computer): the task shows at work meanwhile, as the turn will set
     // it, never still as the stop before (a "Done" row right after the person sent something).
     if (mode === 'continue' && task0.status !== 'archived' && !running.has(task0.id)) updateTask(task0.id, { status: 'working', pending: null });
     const d = await placeDecision(task0, text).catch((e) => (console.error(`[${task0.id}] placement: ${String(e)}`), null));
-    const more = placing.get(task0.id);
+    if (placing.get(task0.id) !== attempt) return; // stopped or restarted meanwhile
     placing.delete(task0.id);
-    if (!more) return; // stopped meanwhile (dropHeld)
     if (more.length) {
       text = [text, ...more.map((m) => m.text)].join('\n\n');
       evIds = [...evIds, ...more.flatMap((m) => m.evIds)];
@@ -1408,6 +1458,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     turnStartedAt: Date.now(),
     limitLogin: null,
     limitNoModel: null,
+    limitSignedOut: null,
     ...(explain || waitsWhileRun(task.id, by) ? {} : { status: mode === 'continue' ? 'working' : 'input', pending: mode === 'continue' ? null : 'reply', lastMode: mode }),
     ...(by === 'person' ? { autoTurns: 0 } : {}),
   });
@@ -1534,7 +1585,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   }
 
   // A new session of the WhatsApp chat starts with its open threads and the last two days of the chat.
-  if (isChat(task) && !fresh && !task.sessionId) message = `${chatContext(task.owner ?? null, chatNotesDir(task.owner ?? null, homeOf(task)), ownerName(task), 'new')}\n\n${message}`;
+  if (isChat(task) && !fresh && !task.sessionId) message = `${chatContext(task.owner ?? null, chatNotesDir(task.owner ?? null, homeOf(task)), ownerName(task), 'new', Date.now(), isMultiplayer() ? homeOf(task) : undefined)}\n\n${message}`;
 
   await driveTurn(task, run, provider, async () => {
     providerOf(task);
@@ -1544,6 +1595,8 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
       const noIncog = unsupported(engineOf(provider), 'incognito', provider.name);
       if (isRemote(place) || isMacPlace(place)) throw new Error(INCOGNITO_ONLY_HERE);
       if (noIncog) throw new Error(noIncog);
+      const old = incognitoEngineProblem(engineOf(provider), provider.name);
+      if (old) throw new Error(old);
     }
     if (isMultiplayer()) {
       // Multiplayer runs Claude Code as the owner's Linux user on this server, with the owner's Claude account.
@@ -1554,7 +1607,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
       if (no) throw new Error(no);
     }
     // Claude Code providers with an address on the internet run on other places too (portableSession).
-    const elsewhere = isRemote(place) || isMacPlace(place) ? elsewhereProblem(provider, place.name, isServer() ? hubName() : 'This Mac') : null;
+    const elsewhere = isRemote(place) || isMacPlace(place) ? elsewhereProblem(provider, place.name, isServer() ? hubName() : 'This Mac', isRemote(place)) : null;
     if (elsewhere) throw new Error(elsewhere);
     const engine = engineOf(provider);
     // Engines that read new messages only between turns got this one whole: it is no longer queued.
@@ -1565,7 +1618,8 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     }
     // Copy uploads to the owner's home (multiplayer) or Mac once for every engine, before the turn starts.
     const owner = isMultiplayer() ? taskOwner(task) : null;
-    const ready = await uploadsForSession(task, place, owner, message, !!task.incognito);
+    const writers = getEvents(task.id).flatMap((e) => (e.kind === 'user' && evIds.includes(e.id) ? [e.person] : []));
+    const ready = await uploadsForSession(task, place, owner, message, !!task.incognito, writers);
     if (run.abort.signal.aborted) throw new Error('aborted');
     await ENGINE_TURNS[engine](task, run, provider, ready, evIds);
   });
@@ -1582,9 +1636,10 @@ async function driveTurn(task: Task, run: Run, provider: Provider, go: () => Pro
     if (run.abort.signal.aborted) run.outcome.aborted = !run.sendNow;
     else {
       const error = err instanceof Error ? err.message : String(err);
-      // A refusal of the run-as wrapper (exit 2): its reason, so the error names the cause and is not retried.
-      if (run.stderrEnd && !run.refusal && wrapperExit(error)) await Promise.race([run.stderrEnd(), new Promise((r) => setTimeout(r, 1000).unref())]);
-      run.outcome.error = withRefusal(error, run.refusal ?? null);
+      // A refusal of the run-as wrapper (exit 2): its reason, so the error names the cause and is not retried. Any
+      // other bare exit gets the last stderr (the SDK adds it only to processes it spawned itself), so it names its cause.
+      if (run.stderrEnd && !run.refusal && BARE_EXIT.test(error.trim())) await Promise.race([run.stderrEnd(), new Promise((r) => setTimeout(r, 1000).unref())]);
+      run.outcome.error = withStderrTail(withRefusal(error, run.refusal ?? null), run.stderrTail?.text());
     }
   } finally {
     // Also after a stop or an error (no result came): the next message's parent is the session's last entry.
@@ -1683,21 +1738,32 @@ function serviceSession(sessionId: string): boolean {
  * Files dropped into a message, where the session can read them: on the person's Mac (a task that runs there), else
  * multiplayer: in the owner's home (shareUploads), else they stay where they are.
  */
-function uploadsForSession(task: Task, place: Place, owner: Person | null, message: string, incognito: boolean): Promise<string> {
-  if (isMacPlace(place)) return sendUploadsToMac(owner?.id ?? null, task.id, message);
-  return owner ? shareUploads(owner, task.cwd, task.id, message, incognito) : Promise.resolve(message);
+function uploadsForSession(task: Task, place: Place, owner: Person | null, message: string, incognito: boolean, writers: readonly (string | null | undefined)[]): Promise<string> {
+  const all = [task.owner, ...writers];
+  if (isMacPlace(place)) return sendUploadsToMac(owner?.id ?? null, task.id, message, all);
+  return owner ? shareUploads(owner, task.cwd, task.id, message, incognito, all) : Promise.resolve(message);
 }
 
 /**
  * Multiplayer: files dropped into a message live in the service's uploads folder (voice recordings in its voice
- * folder), which the owner's user cannot read. Copies each one the message names into the owner's
- * ~/tmp/taskdesk-uploads (through the wrapper, as them) and points the message there. A file that cannot be copied keeps its path (the agent then says it cannot read it).
+ * folder, server-browser downloads in its browser folder), which the owner's user cannot read. Copies each one the
+ * message names into the owner's ~/tmp/taskdesk-uploads (through the wrapper, as them) and points the message there.
+ * A file that cannot be copied keeps its path (the agent then says it cannot read it).
  */
-async function shareUploads(owner: Person, cwd: string, taskId: string, message: string, incognito = false): Promise<string> {
+async function shareUploads(owner: Person, cwd: string, taskId: string, message: string, incognito: boolean, writers: readonly (string | null | undefined)[]): Promise<string> {
   const root = path.join(DATA_DIR, 'uploads') + path.sep;
-  const isFile = (p: string) => { const real = path.resolve(p); return real.startsWith(root) && !!fs.statSync(real, { throwIfNoEntry: false })?.isFile(); };
+  const isFile = (p: string) => { const real = path.resolve(p); return real.startsWith(root) && !!fs.statSync(real, { throwIfNoEntry: false })?.isFile() && uploadMayGo(real, writers); };
+  // Files the server browser downloaded (the downloads chip's "Send to agent"): one folder per profile, the person's
+  // id in multiplayer, so only a download of the owner's or a writer's own profile goes.
+  const dlRoot = path.join(BROWSER_DIR, 'downloads') + path.sep;
+  const dlReal = fs.existsSync(dlRoot) ? fs.realpathSync(dlRoot) + path.sep : dlRoot;
+  const isDownload = (p: string) => {
+    const real = fs.realpathSync(p);
+    const profile = downloadProfile(real, dlReal);
+    return !!profile && writers.includes(profile) && fs.statSync(real).isFile();
+  };
   let out = message;
-  for (const from of [...uploadPaths(message, root, isFile), ...taskVoiceFiles(message, taskId)]) {
+  for (const from of [...uploadPaths(message, root, isFile), ...uploadPaths(message, dlRoot, isDownload), ...taskVoiceFiles(message, taskId)]) {
     const real = path.resolve(from);
     const name = uploadCopyName(real);
     // runAs throws on a bad person or folder: then the file keeps its path, as for a failed copy.
@@ -1840,7 +1906,9 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
   if (owner && !attach) updateTask(task.id, { account: login.account });
   // Multiplayer: the token goes to the session as a secret (stdin of the run-as wrapper), never in its env.
   // TASKDESK_TASK: everything the session starts carries it, so Taskdesk can end what the task leaves behind (cleanup.ts).
-  const env = { ...(owner ? sdkEnv() : providerEnv(provider, task.model, login.env)), ...taskCompactEnv(windowOf(task)), TASKDESK_TASK: task.id, ...botLevelEnv(task) };
+  // TASKDESK_TASK_KEY: the task's own key (authz.ts mcpTokenFor): an "Asks you" secret's approval holds only for a
+  // program that has it (secrets.ts readSecretFor), not for anyone who knows the task's id.
+  const env = { ...(owner ? sdkEnv() : providerEnv(provider, task.model, login.env)), ...taskCompactEnv(windowOf(task)), TASKDESK_TASK: task.id, TASKDESK_TASK_KEY: mcpTokenFor(task.id), ...botLevelEnv(task) };
   // Multiplayer on another provider: endpoint and models through the session's settings, the person's key as a secret.
   // On another place (an SSH machine, the person's Mac) the same, with a guard against that machine's own Claude login.
   const place = placeOf(task);
@@ -1885,7 +1953,10 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
   if (onMac) cwd = await prepareMacFolder(owner?.id ?? null, task.id, task.cwd, log);
   if (run.abort.signal.aborted) throw new Error('aborted');
   if (incog) cwd = INCOGNITO_HOME;
+  const tail = stderrTail();
+  run.stderrTail = tail;
   const spawner = owner && !onMac ? await ownerSpawner(owner, task.id, incog ? INCOGNITO_HOME : task.cwd, login.env, (d) => {
+    tail.add(d);
     run.refusal = wrapperRefusal(d) ?? run.refusal;
     if (/error|taskdesk-as:/i.test(d)) console.error(`[${task.id}@${owner.id}] ${d.trim()}`);
   }, undefined, incog ? boxFor(task.id) : undefined, relayStart(run, incog, attach)) : null;
@@ -1931,9 +2002,9 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
       // Server mode has no Chrome next to it: no --chrome (agents use headless Playwright there).
       extraArgs: !onMac && (remote || !caps.chromeLocal) ? { 'replay-user-messages': null } : { chrome: null, 'replay-user-messages': null },
       abortController: run.abort,
-      ...(remote ? { spawnClaudeCodeProcess: remoteSpawner(place, cwd, secrets, (d) => /error/i.test(d) && console.error(`[${task.id}@${place.id}] ${d.trim()}`)) } : {}),
+      ...(remote ? { spawnClaudeCodeProcess: remoteSpawner(place, cwd, secrets, (d) => (tail.add(d), /error/i.test(d) && console.error(`[${task.id}@${place.id}] ${d.trim()}`))) } : {}),
       ...(spawner ? { spawnClaudeCodeProcess: spawner.spawn } : {}),
-      ...(onMac ? { spawnClaudeCodeProcess: macSpawner(owner?.id ?? null, task.id, cwd, provider.kind === 'claude' ? (login.env.CLAUDE_CODE_OAUTH_TOKEN ?? null) : null, login.env.ANTHROPIC_API_KEY ?? null) } : {}),
+      ...(onMac ? { spawnClaudeCodeProcess: macSpawner(owner?.id ?? null, task.id, cwd, provider.kind === 'claude' ? (login.env.CLAUDE_CODE_OAUTH_TOKEN ?? null) : null, login.env.ANTHROPIC_API_KEY ?? null, tail.add) } : {}),
       includePartialMessages: true,
       agentProgressSummaries: true,
       ...(sessionHooks(task, !!run.fresh, !remote && !onMac && !incog) ? { hooks: sessionHooks(task, !!run.fresh, !remote && !onMac && !incog) } : {}),
@@ -1970,6 +2041,7 @@ async function readSession(task: Task, run: Run, provider: Provider, q: ReturnTy
       if (!run.fresh && getTask(task.id)?.resumeAt) updateTask(task.id, { resumeAt: null, lastUuid: m.uuid });
     } else if ((m.type === 'assistant' || m.type === 'user') && !m.parent_tool_use_id && m.uuid) run.lastUuid = m.uuid;
     if (m.type === 'result') saveSession(task.id, { lastUuid: run.lastUuid });
+    if (m.type === 'result' && provider.kind === 'claude') logStreamed(task.id, run);
     if (m.type === 'system' && (m as { subtype?: string }).subtype === 'commands_changed' && !run.fresh) {
       const c = (m as unknown as { commands?: SessionCommand[] }).commands;
       if (Array.isArray(c)) updateTask(task.id, { commands: shownCommands(c) });
@@ -2025,7 +2097,9 @@ async function readSession(task: Task, run: Run, provider: Provider, q: ReturnTy
 }
 
 const PORT = Number(process.env.TASKDESK_PORT ?? 5270);
-const CODEX_NOTE = otherEngineNote('OpenAI Codex', 'update_plan');
+const CODEX_NOTE = otherEngineNote('OpenAI Codex');
+const CODEX_WORDS = engineWords('OpenAI Codex', 'update_plan');
+const LOOP_WORDS = engineWords("Taskdesk's own agent", 'TodoWrite');
 
 /** The gateway's headers of a person's connector (`taskdesk headers <name>`, run as them), kept for 10 minutes. */
 const kitHeaders = new Map<string, { at: number; headers: Promise<Record<string, string>> }>();
@@ -2106,7 +2180,12 @@ function codexClient(task: Task, p: Provider, extra: Record<string, unknown> = {
   const owner = isMultiplayer() ? taskOwner(task) : null;
   const key = readSharedKeyFor(p, owner?.id ?? null).key;
   const env = codexEnv(!owner && !key);
-  if (owner) {
+  if (owner && task.incognito) {
+    // Incognito (incognito.ts): Codex in the task's box with only the provider's API key; its ChatGPT sign-in is never
+    // copied into a box (a refresh there would end the person's own). No connectors, so no token.
+    if (!key) throw new Error(`${p.name} runs in an incognito task only with an OpenAI API key (⇧A → ${p.name} → API key). Its ChatGPT sign-in stays out of the box.`);
+    Object.assign(env, { TASKDESK_CODEX_USER: owner.linuxUser, TASKDESK_CODEX_UNIT: unit, TASKDESK_CODEX_CWD: INCOGNITO_HOME, TASKDESK_CODEX_BOX: boxFor(task.id) });
+  } else if (owner) {
     if (!codexCli()) throw new Error('Codex is not installed on this server (scripts/install-codex.sh).');
     // TASKDESK_MCP_TOKEN: the task's token for its connectors (env_http_headers), a secret of the unit, never argv.
     Object.assign(env, { TASKDESK_CODEX_USER: owner.linuxUser, TASKDESK_CODEX_UNIT: unit, TASKDESK_CODEX_CWD: task.cwd, TASKDESK_MCP_TOKEN: mcpTokenFor(task.id) });
@@ -2117,7 +2196,9 @@ function codexClient(task: Task, p: Provider, extra: Record<string, unknown> = {
   }
   // Another Codex account (accountOf): its own folder. Shared server: the wrapper's --account (codexas.ts); here CODEX_HOME.
   const account = accountOf(p);
-  if (account && owner) env.TASKDESK_CODEX_ACCOUNT = account;
+  if (task.incognito) {
+    // The box has its own CODEX_HOME (its home); no account of the person goes in.
+  } else if (account && owner) env.TASKDESK_CODEX_ACCOUNT = account;
   else Object.assign(env, codexAccountEnv(account));
   const client = new Codex({
     codexPathOverride: owner ? CODEX_AS : (codexBin() ?? undefined),
@@ -2145,8 +2226,10 @@ const CODEX_AS = path.join(path.dirname(fileURLToPath(import.meta.url)), 'codexa
 
 async function codexTurn(task: Task, run: Run, provider: Provider, message: string) {
   run.inbox.close();
+  // Incognito (incognito.ts): no connectors, no taskdesk tools, no instructions; the box's home is the folder.
+  const incog = !!task.incognito;
   // The same connectors as a Claude Code session of this task, through Taskdesk's endpoint.
-  const names = await engineServers(task, run);
+  const names = incog ? [] : await engineServers(task, run);
   // The SDK hands its config to the CLI as `--config` arguments, which every local user can read (ps, the unit's
   // ExecStart). So nothing private goes there on a shared server: the task's token reaches Codex as an env variable
   // (env_http_headers; codexas.ts passes it to the unit as a secret on stdin), and the instructions go into the first
@@ -2156,9 +2239,9 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
   const headers = { 'x-taskdesk': '1' };
   const connectors = Object.fromEntries(names.map((n) => [n, { url: engineUrl(task.id, n), http_headers: headers, ...auth, tool_timeout_sec: 3600, startup_timeout_sec: 30, default_tools_approval_mode: 'approve' }]));
   run.unit = unitForTask(task.id);
-  const instructions = agentAppend(ownerName(task), agentDevices(task)) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : !run.fresh ? nonBotScheduleNote(task, ownerName(task)) : '') + inboxAppend(task) + (await memoryText(task, whoOf(task))) + CODEX_NOTE;
-  if (shared && !task.sessionId) message = `<developer_instructions>\n${instructions}\n</developer_instructions>\n\n${message}`;
-  const relayed = shared && engineRelayOn();
+  const instructions = agentAppend(ownerName(task), agentDevices(task), CODEX_WORDS) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : !run.fresh ? nonBotScheduleNote(task, ownerName(task)) : '') + inboxAppend(task) + (await memoryText(task, whoOf(task))) + CODEX_NOTE;
+  if (shared && !task.sessionId && !incog) message = `<developer_instructions>\n${instructions}\n</developer_instructions>\n\n${message}`;
+  const relayed = shared && engineRelayOn() && !incog;
   // The person's picks of the model's options (web/modeloptions.ts codexOptions): reasoning level and service tier.
   // Plain words only: the SDK puts the level into a `--config` argument as it is.
   const pick = (v: unknown) => (typeof v === 'string' && /^[a-z][a-z0-9_-]{0,39}$/i.test(v) ? v : undefined);
@@ -2172,14 +2255,14 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
   const { client: codex, metered } = codexClient(task, provider, {
     ...(shared ? {} : { developer_instructions: instructions }),
     ...(serviceTier && serviceTier !== 'default' ? { service_tier: serviceTier } : {}),
-    mcp_servers: {
+    mcp_servers: incog ? {} : {
       ...connectors,
       taskdesk: { url: `http://127.0.0.1:${PORT}/mcp/${task.id}`, http_headers: headers, ...auth, tool_timeout_sec: 3600, startup_timeout_sec: 20, default_tools_approval_mode: 'approve' },
     },
   }, run.unit, relayed);
   const opts: ThreadOptions = {
     model: task.model || undefined,
-    workingDirectory: task.cwd,
+    workingDirectory: incog ? INCOGNITO_HOME : task.cwd,
     skipGitRepoCheck: true,
     sandboxMode: 'danger-full-access',
     approvalPolicy: 'never',
@@ -2236,6 +2319,8 @@ function codexAppServer(task: Task, provider: Provider, operation = 'context') {
   const owner = isMultiplayer() ? taskOwner(task) : null;
   const key = readKeyFor(provider.key, owner?.id ?? null);
   const credentials: Record<string, string> = key ? { CODEX_API_KEY: key } : {};
+  // Incognito: in the task's box, where its threads are (incognito.ts).
+  if (owner && task.incognito) return runAs(owner, 'incognito', args, { cwd: INCOGNITO_HOME, unit: unitForTask(`${operation}-${task.id}`), secrets: credentials, box: boxFor(task.id), engine: 'codex' });
   return owner
     ? runAs(owner, 'codex', args, { cwd: task.cwd, unit: unitForTask(`${operation}-${task.id}`), secrets: credentials, tmp: tmpKeyForTask(task.id) })
     : spawn(bin, args, { cwd: task.cwd, env: { ...codexEnv(!key), ...credentials }, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -2459,7 +2544,7 @@ async function loopTools(task: Task, run: Run): Promise<ExternalTool[]> {
 /** The loop's environment for its commands: the service's, without provider keys, plus the task's mark. */
 function loopEnv(task: Task): Record<string, string> {
   const env = Object.fromEntries(Object.entries(cleanEnv()).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^OPENAI_API_KEY$|^CODEX_API_KEY$|^CLAUDE_CODE_OAUTH/.test(k)));
-  return { ...env, TASKDESK_SESSION: '1', TASKDESK_TASK: task.id, ...botLevelEnv(task) };
+  return { ...env, TASKDESK_SESSION: '1', TASKDESK_TASK: task.id, TASKDESK_TASK_KEY: mcpTokenFor(task.id), ...botLevelEnv(task) };
 }
 
 /** Where the loop calls the provider (address, key, headers, model). Throws a message for the person when it cannot. */
@@ -2467,7 +2552,7 @@ function loopTarget(task: Task, provider: Provider, model = task.model || provid
   const ep = loopEndpoint(provider, readKeyFor(provider.key, isMultiplayer() ? task.owner ?? null : null));
   if (!ep.baseUrl) throw new Error(`${provider.name} has no address. Set it in Settings › Models.`);
   if (provider.key && !ep.apiKey && needsKey(provider)) throw new Error(`${provider.name}: the key ${provider.key} is missing. Add it in Settings › Models.`);
-  if (!model) throw new Error(`${provider.name} has no model for this task. Pick one: ⌘K → Change the model of this task.`);
+  if (!model) throw new Error(`${provider.name} has no model for this task. Pick one: ⌘⇧M (⌘K → Model…).`);
   // OpenRouter: the cost of each call in its usage. Only there: other servers may refuse a field they do not know.
   return { ...ep, model, ...(provider.kind === 'openrouter' ? { extraBody: { usage: { include: true } } } : {}) };
 }
@@ -2497,12 +2582,12 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
       // The same provider ran on Claude Code before (the setting changed): the new session hears the conversation.
       if (task.sessionId) message = `[Taskdesk: this task now runs on Taskdesk's own agent loop. This is a new session; the conversation so far (oldest first, long parts cut):\n${transcript(task.id, HANDOVER_CHARS)}\n]\n\n${message}`;
       if (run.fresh) saveSession(task.id, { sessionId });
-      else updateTask(task.id, { sessionId, sessionProvider: provider.id, reportedContext: undefined });
+      else updateTask(task.id, { sessionId, sessionProvider: provider.id, sessionPlace: placeOf(task).id, reportedContext: undefined });
     }
     const tools = await loopTools(task, run);
     const toolEvents = new Map<string, string>();
     run.toolEvents = toolEvents;
-    const system = loopIntro(task.cwd, ownerName(task)) + agentAppend(ownerName(task), agentDevices(task)) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : !run.fresh ? nonBotScheduleNote(task, ownerName(task)) : '') + inboxAppend(task) + (await memoryText(task, whoOf(task))) + LOOP_NOTE + loopInstructions(task.cwd);
+    const system = loopIntro(task.cwd, ownerName(task)) + agentAppend(ownerName(task), agentDevices(task), LOOP_WORDS) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : !run.fresh ? nonBotScheduleNote(task, ownerName(task)) : '') + inboxAppend(task) + (await memoryText(task, whoOf(task))) + LOOP_NOTE + loopInstructions(task.cwd);
     const rawWindow = await loopWindow(provider, target.model, target.apiKey);
     const window = task.contextWindow ? Math.min(rawWindow, task.contextWindow) : rawWindow;
     const env = loopEnv(task);
@@ -2585,7 +2670,7 @@ function handleCodexEvent(taskId: string, provider: Provider, e: ThreadEvent, ou
       return;
     }
     const newSession = getTask(taskId)?.sessionId !== e.thread_id;
-    updateTask(taskId, { sessionId: e.thread_id, sessionProvider: provider.id, ...(newSession && { reportedContext: undefined }) });
+    updateTask(taskId, { sessionId: e.thread_id, sessionProvider: provider.id, ...(getTask(taskId) ? { sessionPlace: placeOf(getTask(taskId)!).id } : {}), ...(newSession && { reportedContext: undefined }) });
     return;
   }
   if (e.type === 'turn.failed' || e.type === 'error') {
@@ -2670,7 +2755,7 @@ function handleCodexEvent(taskId: string, provider: Provider, e: ThreadEvent, ou
 /** systemd-run's refusal when a unit of that name still exists. */
 export const UNIT_BUSY = /already loaded or has a fragment file/i;
 
-const AGY_NOTE = otherEngineNote('Google Antigravity', 'update_steps');
+const AGY_NOTE = otherEngineNote('Google Antigravity');
 
 type AcpProc = AcpChild & { exitCode: number | null; signalCode: NodeJS.Signals | null; kill: (s?: NodeJS.Signals) => boolean };
 
@@ -2687,12 +2772,15 @@ type AcpFlavor = {
   /** Its process for a task (`run`: a turn; null: a one-shot question), in `unit` on a shared server. */
   process: (task: Task, run: Run | null, unit?: string) => AcpProc;
   note: string;
+  /** The engine's own words in the agent prompt (agentAppend). */
+  words: EngineWords;
 };
 
 /** agy acp for this task: as the owner through the run-as wrapper (their own Google sign-in), else as this user. A
  *  turn's agy (`run`) runs under the relay where the server has it: the turn outlives a restart of the service. */
 function agyProcess(task: Task, run: Run | null, unit = unitForTask(task.id)): AcpProc {
   const args = ['acp', '--dangerously-skip-permissions'];
+  if (task.incognito) return incognitoAgent(task, run, unit, 'agy', args);
   if (isMultiplayer()) {
     const owner = taskOwner(task);
     if (run) run.unit = unit;
@@ -2719,20 +2807,84 @@ function agyProcess(task: Task, run: Run | null, unit = unitForTask(task.id)): A
   return spawn(bin, args, { cwd: task.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
 }
 
-const AGY: AcpFlavor = { name: 'Antigravity', spec: null, process: agyProcess, note: AGY_NOTE };
+/**
+ * An ACP agent of an incognito task (incognito.ts): in the task's box through the wrapper's `--engine`, as the box's
+ * user, with only the provider's own key (and, for Antigravity, the copy of the person's Google sign-in the wrapper
+ * puts in the box). Never under the relay: an incognito turn keeps the old drain.
+ */
+function incognitoAgent(task: Task, run: Run | null, unit: string, engine: 'agy' | `acp-${string}`, args: string[]): AcpProc {
+  const owner = taskOwner(task);
+  if (run) run.unit = unit;
+  const provider = getProvider(task.provider);
+  const secrets = agentKeyEnv(provider, task.owner ?? null);
+  const account = engine === 'agy' ? accountOf(provider) : undefined;
+  return runAs(owner, 'incognito', args, { cwd: INCOGNITO_HOME, unit, box: boxFor(task.id), engine, ...(secrets ? { secrets } : {}), ...(account ? { account } : {}) });
+}
+
+const AGY: AcpFlavor = { name: 'Antigravity', spec: null, process: agyProcess, note: AGY_NOTE, words: engineWords('Google Antigravity', 'update_steps') };
 
 /** An agent of the acp kind: as the owner through the wrapper's mode acp-<id> (their own sign-in), else as this user.
- *  No relay yet: a restart of the service ends its turn, and the next one goes on in the same session. */
+ *  A turn's agent (`run`) runs under the relay where the server's wrapper has it for acp-* (`wrapperHasAcpRelay`): the
+ *  turn outlives a restart of the service, like agy's (`acpReattach`). */
 function acpFlavor(spec: AcpAgentSpec): AcpFlavor {
   return {
     name: spec.label,
     spec,
     process: (task, run, unit = unitForTask(task.id)) => {
+      if (task.incognito) return incognitoAgent(task, run, unit, wrapperMode(spec.id) as `acp-${string}`, spec.args);
       if (isMultiplayer() && run) run.unit = unit;
       const env = agentKeyEnv(getProvider(task.provider), task.owner ?? null);
-      return acpSpawn(spec, task.owner ?? null, { cwd: task.cwd, ...(isMultiplayer() ? { unit } : {}), ...(env ? { env } : {}) });
+      const relay = !!run && engineRelayOn() && wrapperHasAcpRelay();
+      const child = acpSpawn(spec, task.owner ?? null, { cwd: task.cwd, ...(isMultiplayer() ? { unit } : {}), ...(env ? { env } : {}), ...(relay ? { relay } : {}) });
+      if (relay && run) run.relay = child as unknown as RelayChild;
+      return child;
     },
-    note: otherEngineNote(spec.label, 'its plan tool'),
+    note: otherEngineNote(spec.label),
+    words: engineWords(spec.label, 'its plan tool'),
+  };
+}
+
+/**
+ * An ACP turn on an SSH place: the task's folder there (cloned when missing, prepareFolder), the forward's socket, and
+ * how to start the agent there: agy, or the agent's own command (its `bin`, as on a computer), with the provider's key.
+ * Never under the relay (the turn ends with the service, and the next one resumes the agent's session there).
+ */
+async function remoteAcp(task: Task, place: Place, flavor: AcpFlavor, provider: Provider) {
+  const log = (text: string) => addEvent(task.id, { kind: 'status', text });
+  const [cwd, sock] = await Promise.all([prepareFolder(place, task.cwd, log), agentSocket(place, task.id)]);
+  const cmd = agentCommand(task, flavor, provider);
+  const fwd = await openMcpForward(task.id);
+  return { cwd, sock, node: 'node', url: undefined as ((n?: string) => string) | undefined, close: fwd.close, spawn: () => remoteAgent(place, { cwd, sock, local: fwd.path, ...cmd }) as unknown as AcpProc };
+}
+
+/** How an ACP agent starts on another machine: agy, or the agent's own command (its `bin`), with the provider's key. */
+function agentCommand(task: Task, flavor: AcpFlavor, provider: Provider) {
+  const key = agentKeyEnv(provider, task.owner ?? null) ?? {};
+  const spec = flavor.spec;
+  return spec ? { bin: spec.bin, args: spec.args, env: { ...(spec.env ?? {}), ...key } } : { bin: 'agy', args: ['acp', '--dangerously-skip-permissions'], env: key };
+}
+
+/**
+ * An ACP turn on the person's own computer (the "my computer" place, macplace.ts): its folder there (prepareMacFolder),
+ * the agent started through the channel in the person's login shell (its own install and sign-in there), and its
+ * Taskdesk tools through that computer's service, which passes them over the channel (/servermcp/, cap `mcp-relay`).
+ */
+async function computerAcp(task: Task, place: Place, flavor: AcpFlavor, provider: Provider) {
+  const person = task.owner ?? null;
+  const info = macStatus(person).info;
+  if (!info) throw new Error(`${place.name} is not connected.`);
+  if (!info.caps.includes('mcp-relay') || !info.port) throw new Error(`Update Taskdesk on ${place.name}: its version cannot pass ${flavor.name}'s Taskdesk tools to the server yet.`);
+  const log = (text: string) => addEvent(task.id, { kind: 'status', text });
+  const cwd = await prepareMacFolder(person, task.id, task.cwd, log);
+  const cmd = agentCommand(task, flavor, provider);
+  const base = `http://127.0.0.1:${info.port}/servermcp/${task.id}`;
+  return {
+    cwd,
+    sock: undefined as string | undefined,
+    close: () => {},
+    node: info.node ?? 'node',
+    url: (n?: string) => (n ? `${base}/${encodeURIComponent(n)}` : base),
+    spawn: () => spawnOnMac(person, { argv: [cmd.bin, ...cmd.args], cwd, env: cmd.env, taskId: task.id, label: `${flavor.name} session`, kind: 'agent' }) as unknown as AcpProc,
   };
 }
 
@@ -2809,7 +2961,11 @@ async function acpTurnEnd(task: Task, run: Run, provider: Provider, flavor: AcpF
     }
     const acp = t.acp();
     const text = `${(e as Error).message}${acp.stderr ? ` ${acp.stderr.slice(-300)}` : ''}`;
-    if (ACP_TURN_SIGNED_OUT.test(text)) run.outcome.error = agySignedOut(provider, ownerName(task));
+    if (ACP_TURN_SIGNED_OUT.test(text)) {
+      // An incognito box holds no sign-in of the person (only Antigravity's copy): an agent there needs its API key.
+      const keyOnly = task.incognito && flavor.spec?.keyEnv;
+      run.outcome.error = keyOnly ? `${provider.name} is not signed in for this incognito task: its sign-in stays out of the box, so it runs there only with an API key (⇧A → ${provider.name} → API key).` : agySignedOut(provider, ownerName(task));
+    }
     else if (LIMIT_TEXT.test(text) || LIMIT_ERROR.test(text) || /quota|limit (reached|exceeded)|RESOURCE_EXHAUSTED/i.test(text)) {
       const ms = resetsIn(text);
       run.outcome.limit = { text: text.slice(0, 300), resetsAt: ms ? Date.now() + ms : null };
@@ -2865,7 +3021,8 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
     run.outcome.error = 'Send a message to Antigravity before compacting this conversation.';
     return;
   }
-  if (compact) {
+  // On another place agy is that machine's own install: its version is not known here, so /compact goes as it is.
+  if (compact && !isRemote(placeOf(task)) && !isMacPlace(placeOf(task))) {
     // Resumed ACP sessions only advertise commands after a prompt. Check the installed version before
     // sending /compact, so older versions don't process it as an ordinary model prompt.
     const version = await agyRun(['--version'], task.owner, 5000);
@@ -2879,9 +3036,22 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
   const compactBefore = compact
     ? task.reportedContext?.provider === provider.id ? task.reportedContext.used : 0
     : undefined;
+  // Incognito (incognito.ts): no connectors, no taskdesk tools, no instructions; the box's home is the folder.
+  const incog = !!task.incognito;
   // The same connectors as a Claude Code session of this task, through Taskdesk's endpoint (stdio bridges).
-  const names = await engineServers(task, run);
-  let child = flavor.process(task, run);
+  const names = incog ? [] : await engineServers(task, run);
+  // Another place (an SSH machine): the agent runs there in the task's folder, its tools come back through SSH.
+  const place = placeOf(task);
+  const away = incog ? null : isRemote(place) ? await remoteAcp(task, place, flavor, provider) : isMacPlace(place) ? await computerAcp(task, place, flavor, provider) : null;
+  const cwd = incog ? INCOGNITO_HOME : (away?.cwd ?? task.cwd);
+  const start = (): AcpProc => (away ? away.spawn() : flavor.process(task, run));
+  let child: AcpProc;
+  try {
+    child = start();
+  } catch (e) {
+    away?.close();
+    throw e;
+  }
   const toolEvents = new Map<string, string>();
   run.toolEvents = toolEvents;
   const updates = acpUpdates(task, names, toolEvents, run.outcome);
@@ -2890,8 +3060,9 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
   let sessionId: string | null = null;
   // Under the relay the turn can be let go once its prompt is out (detach): what the next service needs to go on.
   let promptId: number | null = null;
-  if (run.relay) run.engine = { snap: () => (promptId === null || !sessionId ? null : { kind: 'antigravity', sessionId, promptId, nextId: acp.lastId, text: updates.held, servers: names, compactBefore }) };
-  await acpTurnEnd(task, run, provider, flavor, { child: () => child, acp: () => acp, updates, sessionId: () => sessionId, compactBefore }, async () => {
+  if (run.relay) run.engine = { snap: () => (promptId === null || !sessionId ? null : { kind: flavor.spec ? 'acp' : 'antigravity', sessionId, promptId, nextId: acp.lastId, text: updates.held, servers: names, compactBefore, ...(flavor.spec ? { agent: flavor.spec.id } : {}) }) };
+  try {
+    await acpTurnEnd(task, run, provider, flavor, { child: () => child, acp: () => acp, updates, sessionId: () => sessionId, compactBefore }, async () => {
     const init = () => acp.request('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false } });
     let initRes: unknown;
     try {
@@ -2901,24 +3072,29 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
       // stop it, wait, and start once more.
       if (!(isMultiplayer() && run.unit && UNIT_BUSY.test((e as Error).message))) throw e;
       await stopRunAs(run.unit).catch(() => {});
-      child = flavor.process(task, run);
+      child = start();
       acp = acpClient(child, updates, flavor.name, () => loading);
       initRes = await init();
     }
-    const token = isMultiplayer() ? mcpTokenFor(task.id) : null;
+    const token = isMultiplayer() && !incog ? mcpTokenFor(task.id) : null;
     // connectors first, then the taskdesk tools, then the task's connectors (agy shows only part of the tools, in order).
-    const bridge = (n: string) => bridgeServer(process.execPath, engineUrl(task.id, n), token, n);
-    const mcpServers = [...names.filter((n) => n === CALLER).map(bridge), bridgeServer(process.execPath, `http://127.0.0.1:${PORT}/mcp/${task.id}`, token), ...names.filter((n) => n !== CALLER).map(bridge)];
-    const append = agentAppend(ownerName(task), agentDevices(task)) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : !run.fresh ? nonBotScheduleNote(task, ownerName(task)) : '') + inboxAppend(task) + (await memoryText(task, whoOf(task))) + flavor.note;
-    // agy takes a system prompt through `_meta`; other agents get the instructions in the first message of a session.
-    const meta = spec ? {} : { _meta: { antigravity: { systemPrompt: { append } } } };
+    // On another place: `node` there, and the address goes through its socket (always with the task's token).
+    const node = away?.node ?? process.execPath;
+    const tok = away ? mcpTokenFor(task.id) : token;
+    const url = (n?: string) => (away?.url ? away.url(n) : n ? engineUrl(task.id, n) : `http://127.0.0.1:${PORT}/mcp/${task.id}`);
+    const bridge = (n: string) => bridgeServer(node, url(n), tok, n, away?.sock);
+    const mcpServers = incog ? [] : [...names.filter((n) => n === CALLER).map(bridge), bridgeServer(node, url(), tok, 'taskdesk', away?.sock), ...names.filter((n) => n !== CALLER).map(bridge)];
+    const append = incog ? '' : agentAppend(ownerName(task), agentDevices(task), flavor.words) + (away ? agentPlaceNote(place, task.cwd, cwd, flavor.name, ownerName(task)) : '') + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : !run.fresh ? nonBotScheduleNote(task, ownerName(task)) : '') + inboxAppend(task) + (await memoryText(task, whoOf(task))) + flavor.note;
+    // agy takes a system prompt through `_meta`; other agents get the instructions in the first message of a session,
+    // and their own turn settings there (Grok's yoloMode: full access).
+    const meta = spec ? (spec.turnMeta ? { _meta: spec.turnMeta } : {}) : incog ? {} : { _meta: { antigravity: { systemPrompt: { append } } } };
     let sess: AcpSession = {};
     let resumed = false;
     const way = spec ? resumeWay(initRes) : 'resume';
     if (task.sessionId && (task.sessionProvider ?? '') === provider.id && way) {
       try {
         loading = way === 'load';
-        sess = (await acp.request<AcpSession>(`session/${way}`, { sessionId: task.sessionId, cwd: task.cwd, mcpServers, ...meta })) ?? {};
+        sess = (await acp.request<AcpSession>(`session/${way}`, { sessionId: task.sessionId, cwd, mcpServers, ...meta })) ?? {};
         sessionId = task.sessionId;
         resumed = true;
       } catch (e) {
@@ -2933,12 +3109,12 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
       message = `[Taskdesk: ${flavor.name} cannot go back to an earlier session, so this is a new session; the conversation so far (oldest first, long parts cut):\n${transcript(task.id, HANDOVER_CHARS)}\n]\n\n${message}`;
     }
     if (!resumed) {
-      sess = await acp.request<AcpSession>('session/new', { cwd: task.cwd, mcpServers, ...meta });
+      sess = await acp.request<AcpSession>('session/new', { cwd, mcpServers, ...meta });
       sessionId = sess.sessionId ?? null;
       if (!sessionId) throw new Error(`${flavor.name} started no session.`);
       if (run.fresh) saveSession(task.id, { sessionId });
-      else updateTask(task.id, { sessionId, sessionProvider: provider.id, reportedContext: undefined });
-      if (spec) message = withInstructions(append, message);
+      else updateTask(task.id, { sessionId, sessionProvider: provider.id, sessionPlace: placeOf(task).id, reportedContext: undefined });
+      if (spec && !incog) message = withInstructions(append, message);
     }
     const sid = sessionId!;
     const call = async (c: AcpCall) => {
@@ -2967,18 +3143,23 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
           addEvent(task.id, { kind: 'status', text: `${provider.name} offered no ${task.model} for this account. Using ${replacement}.` });
         }
       } catch (e) {
-        throw new Error(`${provider.name} has no model "${task.model}"${spec ? '' : ' for this Google account'} (${(e as Error).message}). Pick another one: ⌘K → Change the model of this task.`);
+        throw new Error(`${provider.name} has no model "${task.model}"${spec ? '' : ' for this Google account'} (${(e as Error).message}). Pick another one: ⌘⇧M (⌘K → Model…).`);
       }
     }
     // The person's picks of the model's options: only values this live session lists.
     for (const c of traitCalls(sess, sid, traits, spec ?? undefined)) await call(c).catch((e) => console.error(`${spec?.id ?? 'antigravity'} option ${task.id}: ${(e as Error).message}`));
     // What this session offers for its model: the picker shows it next time (acpprobe.ts).
-    if (spec) remember(spec, sess, task.model ?? '', task.owner);
+    // Only what this machine's install offers: another machine's sign-in may offer other models.
+    if (spec && !away) remember(spec, sess, task.model ?? '', task.owner);
     if (run.abort.signal.aborted) throw new Error('stopped');
     const prompt = acp.request<AcpPromptResult>('session/prompt', { sessionId: sid, prompt: [{ type: 'text', text: message }] });
     promptId = acp.lastId;
     return prompt;
   });
+  } finally {
+    // The SSH place's forward lives as long as the turn (its agent is gone by now).
+    away?.close();
+  }
 }
 
 /** Antigravity engine: an ACP turn of agy. */
@@ -2999,17 +3180,21 @@ async function runAcp(task: Task, run: Run, provider: Provider, message: string)
 }
 
 /**
- * The second half of an agy turn a restart interrupted: agy went on under the relay; a new client attaches from the
- * offset, answers the agent's requests the old service had not answered, and waits for the same prompt's answer.
+ * The second half of an ACP turn (agy or an agent of the acp kind) a restart interrupted: the agent went on under the
+ * relay; a new client attaches from the offset, answers the agent's requests the old service had not answered, and
+ * waits for the same prompt's answer.
  */
-async function agyReattach(task: Task, run: Run, provider: Provider, snap: RelaySnap) {
-  const eng = snap.engine as Extract<EngineSnap, { kind: 'antigravity' }>;
+async function acpReattach(task: Task, run: Run, provider: Provider, snap: RelaySnap) {
+  const eng = snap.engine as Extract<EngineSnap, { sessionId: string }>;
+  const spec = eng.agent ? agentSpec(eng.agent) : undefined;
+  if (eng.agent && !spec) throw new Error(`No ACP agent "${eng.agent}" any more.`);
+  const flavor = spec ? acpFlavor(spec) : AGY;
   run.inbox.close();
   try {
     // The connectors at /mcp/<task>/<name> again: agy's bridges still call them.
     const names = await engineServers(task, run);
     run.unit = snap.unit;
-    const child = engineRelay(taskOwner(task), 'agy', [], { cwd: task.cwd, unit: snap.unit, attach: { from: snap.offset, replay: snap.pending } });
+    const child = engineRelay(taskOwner(task), spec ? wrapperMode(spec.id) : 'agy', [], { cwd: task.cwd, unit: snap.unit, attach: { from: snap.offset, replay: snap.pending } });
     run.relay = child;
     // Only bytes that came from the live relay count (replayed snap.pending lines keep child.offset at snap.offset).
     child.stdout.on('data', () => {
@@ -3019,10 +3204,10 @@ async function agyReattach(task: Task, run: Run, provider: Provider, snap: Relay
     run.toolEvents = toolEvents;
     const updates = acpUpdates(task, names.length ? names : eng.servers.filter((n) => n !== 'taskdesk'), toolEvents, run.outcome);
     updates.restore(eng.text);
-    const acp = acpClient(child, updates, AGY.name);
+    const acp = acpClient(child, updates, flavor.name);
     const prompt = acp.adopt<AcpPromptResult>(eng.promptId, eng.nextId);
     run.engine = { snap: () => ({ ...eng, nextId: acp.lastId, text: updates.held }) };
-    await acpTurnEnd(task, run, provider, AGY, { child: () => child, acp: () => acp, updates, sessionId: () => eng.sessionId, compactBefore: eng.compactBefore }, () => prompt);
+    await acpTurnEnd(task, run, provider, flavor, { child: () => child, acp: () => acp, updates, sessionId: () => eng.sessionId, compactBefore: eng.compactBefore }, () => prompt);
   } finally {
     if (!run.parked) endEngineTurn(task, run);
   }
@@ -3040,7 +3225,7 @@ async function acpOneShot(task: Task, prompt: string, flavor: AcpFlavor, signal?
   signal?.addEventListener('abort', kill, { once: true });
   try {
     await acp.request('initialize', { protocolVersion: 1, clientCapabilities: {} });
-    const s = await acp.request<AcpSession & { sessionId: string }>('session/new', { cwd: task.cwd, mcpServers: [] });
+    const s = await acp.request<AcpSession & { sessionId: string }>('session/new', { cwd: task.incognito ? INCOGNITO_HOME : task.cwd, mcpServers: [] });
     // Read only: a read-only mode when the session has one, and every permission request is rejected (above).
     if (flavor !== AGY) for (const c of readOnlyCalls(s, s.sessionId)) await acp.request(c.method, c.params).catch(() => null);
     const want = opts.model ?? task.model;
@@ -3238,6 +3423,11 @@ function endSubagents(taskId: string) {
   updateTask(taskId, { subagents: list.map((a) => (a.status === 'running' ? { ...a, status: 'stopped', endedAt: Date.now() } : a)) });
 }
 
+function logStreamed(taskId: string, run: Run) {
+  console.log(streamedLine(taskId, run));
+  run.streamed = undefined;
+}
+
 function handleMessage(taskId: string, m: SDKMessage, run: Run, toolEvents: Map<string, string>, ownAccount = true, account: string | null = null) {
   const outcome = run.outcome;
   if (m.type === 'system' && m.subtype === 'init') {
@@ -3257,15 +3447,23 @@ function handleMessage(taskId: string, m: SDKMessage, run: Run, toolEvents: Map<
   if (m.type === 'rate_limit_event') {
     const info = m.rate_limit_info;
     if (ownAccount) noteRateLimit(info, account);
-    if (info.status === 'rejected') {
+    // Extra usage pays (isUsingOverage): Claude Code goes on, so the turn does too.
+    if (limitStops(info)) {
       const at = typeof info.resetsAt === 'number' ? (info.resetsAt < 1e12 ? info.resetsAt * 1000 : info.resetsAt) : null;
       outcome.limit = { text: outcome.limit?.text ?? 'Usage limit reached.', resetsAt: at, ...(limitIsAccountWide(info.rateLimitType) ? {} : { partial: true }) };
     }
     return;
   }
-  if (m.type === 'stream_event' && !m.parent_tool_use_id) {
+  if (m.type === 'stream_event') {
+    const seen = (run.streamed ??= { events: 0, pieces: 0, chars: 0 });
+    seen.events++;
+    if (m.parent_tool_use_id) return;
     const ev = m.event as { type: string; delta?: { type: string; text?: string } };
-    if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta' && ev.delta.text) broadcast({ type: 'delta', taskId, text: ev.delta.text });
+    if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta' && ev.delta.text) {
+      seen.pieces++;
+      seen.chars += ev.delta.text.length;
+      broadcast({ type: 'delta', taskId, text: ev.delta.text });
+    }
     return;
   }
   if (m.type === 'assistant' && !m.parent_tool_use_id) {
@@ -3647,7 +3845,7 @@ async function settleTurn(taskId: string, run: Run) {
     }
     const noModel = noAccount || !!failure?.noModel;
     addEvent(taskId, { kind: 'status', text: noModel ? outcome.limit.text : `${outcome.limit.text} Switch the account or provider (⇧A) to go on.` });
-    updateTask(taskId, { status: 'input', pending: 'limit', limitResetsAt: outcome.limit.resetsAt, limitLogin: loginFailed && !noModel, limitNoModel: noModel });
+    updateTask(taskId, { status: 'input', pending: 'limit', limitResetsAt: outcome.limit.resetsAt, limitLogin: loginFailed && !noModel, limitNoModel: noModel, limitSignedOut: !!outcome.limit.signedOut && !noModel });
     run.keepFresh = true;
     if (onServerClaude && !outcome.limit.partial) resumeOnServerAccount();
     return;
@@ -3865,7 +4063,7 @@ async function oneShot(task: Task, o: { system: string; prompt: string; readFile
   if (engineOf(p) === 'loop') return loopOneShot(o.model ? { ...task, model: o.model } : task, p, o);
   if (engineOf(p) === 'codex') {
     const model = (o.model ?? (await fastModel()) ?? task.model) || undefined;
-    const thread = codexClient(task, p, {}, `td-judge-${randomUUID().replace(/-/g, '').slice(0, 16)}`).client.startThread({ model, workingDirectory: task.cwd, skipGitRepoCheck: true, sandboxMode: 'read-only', approvalPolicy: 'never' });
+    const thread = codexClient(task, p, {}, `td-judge-${randomUUID().replace(/-/g, '').slice(0, 16)}`).client.startThread({ model, workingDirectory: task.incognito ? INCOGNITO_HOME : task.cwd, skipGitRepoCheck: true, sandboxMode: 'read-only', approvalPolicy: 'never' });
     const r = await thread.run(`${o.system}\n\n${o.prompt}`, { signal: o.abort?.signal });
     return r.finalResponse;
   }
@@ -4347,7 +4545,7 @@ async function withSession<T>(task: Task, fn: (q: ReturnType<typeof query>) => P
       settingSources: [],
       strictMcpConfig: true,
       mcpServers: {},
-      env: { ...(owner ? sdkEnv() : providerEnv(provider, task.model, login.env)), ...taskCompactEnv(windowOf(task)), TASKDESK_TASK: task.id, ...botLevelEnv(task) },
+      env: { ...(owner ? sdkEnv() : providerEnv(provider, task.model, login.env)), ...taskCompactEnv(windowOf(task)), TASKDESK_TASK: task.id, TASKDESK_TASK_KEY: mcpTokenFor(task.id), ...botLevelEnv(task) },
       ...(settings ? { settings } : {}),
       ...(remote ? { spawnClaudeCodeProcess: remoteSpawner(place, cwd, secrets, (d) => /error/i.test(d) && console.error(`[${task.id}@${place.id}] ${d.trim()}`)) } : {}),
       ...(onMac ? { spawnClaudeCodeProcess: macSpawner(owner?.id ?? null, task.id, cwd, provider.kind === 'claude' ? (login.env.CLAUDE_CODE_OAUTH_TOKEN ?? null) : null, login.env.ANTHROPIC_API_KEY ?? null) } : {}),
@@ -4887,7 +5085,7 @@ type RunSnap = {
  *  its prompt request, the next request id, the text not in the chat yet, and its connectors. */
 type EngineSnap =
   | { kind: 'codex'; lines: number; metered?: boolean }
-  | { kind: 'antigravity'; sessionId: string; promptId: number; nextId: number; text: string; servers: string[]; compactBefore?: number };
+  | { kind: 'antigravity' | 'acp'; sessionId: string; promptId: number; nextId: number; text: string; servers: string[]; compactBefore?: number; /** An ACP agent's id (acp kind); unset: agy */ agent?: string };
 type RelaySnap = Omit<NonNullable<Task['relay']>, 'run' | 'engine'> & { run: RunSnap; engine?: EngineSnap };
 
 /** The state of a run for after the restart (all plain data). */
@@ -5114,6 +5312,8 @@ function settleCut(t: Task) {
 function reattachable(t: Task, snap: RelaySnap): boolean {
   if (!isMultiplayer() || !t.owner || t.incognito || t.status === 'archived') return false;
   if (engineOf(getProvider(t.provider)) !== (snap.engine?.kind ?? 'claude') || snap.unit !== unitForTask(t.id)) return false;
+  // A generic ACP agent: only the same agent the provider still names (it may have changed while the service was down).
+  if (snap.engine?.kind === 'acp' && snap.engine.agent !== getProvider(t.provider)?.agent) return false;
   return Date.now() - snap.at < 30 * 60_000 && Number.isSafeInteger(snap.offset);
 }
 
@@ -5142,6 +5342,7 @@ function resumeAfterRestart(t: Task, queued: string[], asked: boolean) {
  */
 async function reattach(t: Task, snap: RelaySnap, queued: string[], asked: boolean) {
   const run = runFromSnap(t.id, snap.run);
+  run.reattached = true;
   if (snap.run.scheduled) scheduledRuns.add(t.id);
   running.set(t.id, run);
   updateTask(t.id, { busy: true });
@@ -5153,7 +5354,7 @@ async function reattach(t: Task, snap: RelaySnap, queued: string[], asked: boole
     try {
       const task = getTask(t.id) ?? t;
       if (snap.engine?.kind === 'codex') await codexReattach(task, run, provider, snap);
-      else if (snap.engine?.kind === 'antigravity') await agyReattach(task, run, provider, snap);
+      else if (snap.engine?.kind === 'antigravity' || snap.engine?.kind === 'acp') await acpReattach(task, run, provider, snap);
       else await runClaude(task, run, provider, '', [], snap);
     } catch (e) {
       if (!run.lastMsgAt && !run.abort.signal.aborted) {
@@ -5556,8 +5757,9 @@ function startRun(taskId: string, job: WorkflowJob, gateNote: string) {
     const connectors = t.bot ? null : jobConnectors(job.connectors);
     const input = [gateNote.trim(), t.bot ? budgetLine(t.bot) : ''].filter(Boolean).join('\n\n');
     updateTask(taskId, { freshRun: { jobId: job.id, sessionId: null, lastUuid: null, ...(model ? { model } : {}), startedAt: Date.now(), ...(input ? { input } : {}), ...(connectors ? { connectors } : {}) }, freshSince: t.freshSince ?? Date.now() });
-    const kept = t.bot && fs.existsSync(stateFileOf(t, job.id)) ? `This routine also has its own state file from before it joined you: ${statePathOf(t, job.id)}. Read it first and keep it current.\n\n` : '';
-    prompt = (t.bot ? botNote({ id: t.id, title: t.title, bot: t.bot }, ownerName(t), connectors, botNames(t), botPeers(t)) + kept : freshRunNote(t.title, statePathOf(t, job.id), ownerName(t), connectors)) + job.prompt + quietNote(ownerName(t), getSettings(t.owner ?? null).quietFyi) + care;
+    const state = statePathOf(t, job.id, job.stateTaskId);
+    const kept = t.bot && fs.existsSync(stateFileOf(t, job.id, job.stateTaskId)) ? `This routine also has its own state file from before it joined you: ${state}. Read it first and keep it current.\n\n` : '';
+    prompt = (t.bot ? botNote({ id: t.id, title: t.title, bot: t.bot }, ownerName(t), connectors, botNames(t), botPeers(t)) + kept : freshRunNote(t.title, state, ownerName(t), connectors)) + job.prompt + quietNote(ownerName(t), getSettings(t.owner ?? null).quietFyi) + care;
   } else if (runModelOf(job, !!t.route)) runModels.set(taskId, runModelOf(job, !!t.route)!);
   void send(taskId, prompt, 'continue', 'system');
 }
@@ -5580,6 +5782,8 @@ export function startTimers() {
   tick();
   timer = setInterval(tick, 30_000);
   setInterval(() => void checkApprovals(approvalDeps), POLL_MS).unref();
+  // Cards that close by themselves once the sign-in or step they wait for worked (cardwatch.ts).
+  setInterval(() => void checkWatches(watchDeps), WATCH_POLL_MS).unref();
   // Server first, then the person's computer (placement.ts): the server's load, and turns that wait for room.
   if (isServer()) {
     startLoadSampler();
@@ -5626,6 +5830,33 @@ async function rankTick() {
 }
 
 /** Approval cards (approval.ts): Taskdesk asks each open card's `check`; a yes answers the card and the agent goes on. */
+export const watchDeps: WatchDeps = {
+  tasks: listTasks,
+  events: getEvents,
+  run: async (taskId, cmd) => {
+    const t = getTask(taskId);
+    // Only for tasks on this machine (the tool refuses the rest); a person who is gone gets no run as someone else.
+    if (!t || t.place) return { code: null, out: '' };
+    const owner = isMultiplayer() && t.owner ? (getPerson(t.owner) ?? null) : null;
+    if (isMultiplayer() && !owner) return { code: null, out: '' };
+    const r = await runGate(cmd, t.cwd, owner, t.id, COMMAND_TIMEOUT_MS);
+    return { code: r.timedOut ? null : r.code, out: r.out };
+  },
+  tab: async (taskId, host) => {
+    if (!isServer()) return null;
+    const owner = getTask(taskId)?.owner ?? null;
+    // The tab on the sign-in's site first; after a redirect to another site, the tab the agent used last.
+    const tab = (await taskTab(owner, taskId, host).catch(() => null)) ?? (await taskTab(owner, taskId).catch(() => null));
+    return tab ? { url: tab.url, title: tab.title } : null;
+  },
+  owner: (taskId) => getTask(taskId)?.owner ?? null,
+  through: (taskId, ask, note) => {
+    patchEvent(taskId, ask.id, { watch: { ...ask.watch, done: Date.now() } });
+    void send(taskId, note, 'continue', 'system', ask.id);
+  },
+  who: (taskId) => ownerName(getTask(taskId)),
+};
+
 export const approvalDeps: ApprovalDeps = {
   tasks: listTasks,
   events: getEvents,
@@ -5646,17 +5877,17 @@ const JOB_TITLE_SYSTEM = 'You name scheduled jobs. Answer with only a short name
 /** A short title for each scheduled job that has none (shown in the app instead of the prompt). One small-model
  *  call per job; a job that fails keeps no title and the app shows the prompt's start. */
 /** The absolute path of a job's state file (statePath) in the task owner's home. */
-export function stateFileOf(t: Pick<Task, 'id' | 'owner'>, jobId: string): string {
+export function stateFileOf(t: Pick<Task, 'id' | 'owner'>, jobId: string, stateTaskId = t.id): string {
   const p = t.owner ? getPerson(t.owner) : null;
-  return statePathOf(t, jobId).replace(/^~/, p ? personHome(p) : os.homedir());
+  return statePathOf(t, jobId, stateTaskId).replace(/^~/, p ? personHome(p) : os.homedir());
 }
 
 /** A job's state file as the agent sees it ("~/..."): the old `~/.claude/workflow-state` file while only that one
  *  exists, else the provider-agnostic `~/.taskdesk/workflow-state` one. */
-export function statePathOf(t: Pick<Task, 'id' | 'owner'>, jobId: string): string {
+export function statePathOf(t: Pick<Task, 'id' | 'owner'>, jobId: string, stateTaskId = t.id): string {
   const p = t.owner ? getPerson(t.owner) : null;
   const home = p ? personHome(p) : os.homedir();
-  const now = statePath(t.id, jobId), old = legacyStatePath(t.id, jobId);
+  const now = statePath(stateTaskId, jobId), old = legacyStatePath(stateTaskId, jobId);
   return !fs.existsSync(now.replace(/^~/, home)) && fs.existsSync(old.replace(/^~/, home)) ? old : now;
 }
 

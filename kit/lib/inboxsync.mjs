@@ -397,7 +397,9 @@ export async function syncGmail(src, c, { fetcher = fetch, dir = CONFIG_DIR, now
   // only when every thread it read is history (applyResults starts no session for `catchup` or `history`).
   const isCatchup = catchup && threads.every(t => t.history)
   const base = { cursor, threads, ...(pending.length ? { pending } : {}), ...(isCatchup ? { catchup: true } : {}) }
-  if (limited) return { ...base, pending, limited: true, note: limited.message }
+  // Quota hit before the queue drained: the cursor stays where the last full run left it, so the threads it did not
+  // read come again (a first run has nothing to defer to and keeps the history id it read).
+  if (limited) return { ...base, ...(src.cursor ? { cursor: src.cursor } : {}), pending, limited: true, note: limited.message }
   // The mirror: which threads are in the Gmail inbox now, which of them unread, and the ones in it the Inbox does not
   // know yet (`src.known`: the conversations it has), read as history (no sessions). `inboxComplete`: the whole inbox
   // was listed, so a known thread missing from it was archived in Gmail. Limited here, the run ends without the mirror

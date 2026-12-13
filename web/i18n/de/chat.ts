@@ -79,6 +79,7 @@ export const DE_CHAT: Record<string, string> = {
   'No longer needed': 'Nicht mehr nötig',
   'Approved with your passkey': 'Mit deinem Passkey freigegeben',
   'You replied below': 'Du hast unten geantwortet',
+  'Answered by Taskdesk': 'Von Taskdesk beantwortet',
   'Show the whole card': 'Ganze Karte zeigen',
   'Answered by {name}': 'Beantwortet von {name}',
   'Fold the card': 'Karte einklappen',
@@ -223,6 +224,8 @@ export const DE_CHAT: Record<string, string> = {
     'Die Claude-Anmeldung ist abgelaufen. Melde dich wieder an (oder wechsle das Konto) und antworte dann, um weiterzumachen.',
   'Usage limit reached on all resetting providers. Continue with a credit-based provider or switch account.':
     'Nutzungslimit bei allen sich zurücksetzenden Anbietern erreicht. Mach mit einem Anbieter mit Guthaben weiter oder wechsle das Konto.',
+  '{provider} is not signed in here. Sign in (⇧A → {provider}) or switch the provider, then reply to go on.':
+    '{provider} ist hier nicht angemeldet. Melde dich an (⇧A → {provider}) oder wechsle den Anbieter, dann antworte, um weiterzumachen.',
   '{provider} hit its usage limit. Switch the account or provider and the task goes on.':
     '{provider} hat sein Nutzungslimit erreicht. Wechsle Konto oder Anbieter, dann geht die Aufgabe weiter.',
   'The Claude account hit its usage limit. Switch the account and the task goes on.':
@@ -285,6 +288,7 @@ export const DE_CHAT: Record<string, string> = {
   'Sends this option with your text from the reply box as a note': 'Sendet diese Option mit deinem Text aus dem Antwortfeld als Notiz',
   'Recommended': 'Empfohlen',
   'Write your answer': 'Antwort schreiben',
+  'The buttons below send what you typed here too': 'Die Buttons darunter senden auch, was du hier eingetragen hast',
   'Previous question': 'Vorherige Frage',
   'Next question': 'Nächste Frage',
   '{n} of {count}': '{n} von {count}',

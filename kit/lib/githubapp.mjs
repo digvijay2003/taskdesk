@@ -1,5 +1,5 @@
 // Which GitHub App the GitHub sign-in uses (lib/github.mjs): Taskdesk Agents by default, or a person's own app (slug +
-// client ID, device flow on, no secret). Pure, no imports: the kit, the service and the web's Settings › GitHub check
+// client ID, device flow on, no secret). Pure, no imports: the kit, the service and the web's Settings › Connectors › GitHub check
 // a slug and a client ID with the same rule.
 
 /** Taskdesk's own GitHub App, the default. */

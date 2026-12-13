@@ -231,7 +231,9 @@ struct LoginGrantItem: Codable, Identifiable {
 }
 struct LoginVaultInfo: Codable, Identifiable { var slug: String; var name: String; var account: String?; var tier: String; var items: Int?; var indexedAt: Double?; var sealedTo: String?; var id: String { slug } }
 struct LoginKeyInfo: Codable { var publicKey: String; var code: String }
-struct LoginMacInfo: Codable { var publicKey: String; var host: String; var code: String }
+/// A computer set up for passwords: `platform` mac, windows or linux and `presence` touchid, hello or dialog (how it
+/// asks; ComputerCheck in MacGuard.swift). Older servers send neither: a Mac with Touch ID.
+struct LoginMacInfo: Codable { var publicKey: String; var host: String; var code: String; var platform: String?; var presence: String? }
 /// The pairing covered a Mac logins key the server does not have yet (MacView.swift adds it with Face ID).
 struct LoginMacToAdd: Codable { var host: String }
 struct WebLoginsPage: Codable {
@@ -239,6 +241,8 @@ struct WebLoginsPage: Codable {
     var minutes: Int
     var key: LoginKeyInfo?
     var mac: LoginMacInfo?
+    /// Every computer set up for passwords (several Macs, PCs, Linux desktops); older servers send only `mac`.
+    var computers: [LoginMacInfo]?
     var macToAdd: LoginMacToAdd?
     /// This iPhone's own sealed copy of each on-request token, to seal to the paired Mac's logins key (MacView.swift).
     var macSeal: [String: SealedToken?]?
@@ -542,6 +546,7 @@ struct WebLoginsSections: View {
         busy = g.id
         defer { busy = nil }
         guard let n = await ApproveActions.login(api: api, g, page) else { return }
+        Haptics.decided(ok: n.ok)
         note = n
         await reload()
     }

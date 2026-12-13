@@ -1,97 +1,18 @@
-// The side pane right of the chat (like Claude's desktop app): tabs for the task folder's Changes, its Files and the
-// files opened from them, and a "+" menu that also opens the preview, the browser and the terminal. A markdown file
-// shows rendered or as source; Edit saves by itself while typing. The rules are in sidepane.ts.
+// The task folder's Changes, its Files and the files opened from them: tabs of the right panel (RightPanel.tsx). A
+// markdown file shows rendered or as source; Edit saves by itself while typing. The rules are in sidepane.ts.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Changes, type FileList, type FileText } from "./api.ts";
 import { I } from "./icons.tsx";
 import { Md } from "./md.tsx";
 import { useT } from "./i18n.ts";
-import { baseName, closeTab, crumbs, humanSize, isMarkdown, joinPath, openTab, splitDiff, statusWord, tabKey, tabLabel, type FileDiff, type Pane, type PaneTab } from "./sidepane.ts";
-import { Button, CloseX, IconButton, Segmented, Kbd, SkeletonRows } from "./ui.tsx";
+import { baseName, crumbs, humanSize, isMarkdown, joinPath, splitDiff, statusWord, type FileDiff } from "./sidepane.ts";
+import { Button, IconButton, Segmented, SkeletonRows } from "./ui.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./components/ui/dropdown-menu.tsx";
 
-type Props = {
-  taskId: string;
-  folder: string;
-  pane: Pane;
-  setPane: (p: Pane | null) => void;
-  onPreview?: () => void;
-  onBrowser?: () => void;
-  onTerminal?: () => void;
-};
-
-export function SidePane({ taskId, folder, pane, setPane, onPreview, onBrowser, onTerminal }: Props) {
-  const tr = useT();
-  const tab = pane.tabs[pane.active];
-  const label = (t: PaneTab) => (t.kind === "file" ? tabLabel(t) : tr(tabLabel(t)));
-  const open = (t: PaneTab) => setPane(openTab(pane, t));
-
-  return (
-    <aside className="preview sp-pane">
-      <div className="preview-head sp-tabs" role="tablist">
-        {pane.tabs.map((t, i) => (
-          <span key={tabKey(t)} className={`sp-tab${i === pane.active ? " on" : ""}`} role="tab" aria-selected={i === pane.active}>
-            <Button variant="ghost" size="sm" className="sp-tab-name" onClick={() => setPane({ ...pane, active: i })} title={t.kind === "file" ? t.path : undefined}>
-              {t.kind === "changes" ? <I.branch /> : t.kind === "files" ? <I.folder /> : <I.code />}
-              <span>{label(t)}</span>
-            </Button>
-            <CloseX label={tr("Close {name}", { name: label(t) })} className="sp-tab-x" onClick={() => setPane(closeTab(pane, i))} />
-          </span>
-        ))}
-        <div className="sp-add">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <IconButton tip={tr("Open a view")} label={tr("Open a view")}>
-                <I.plus />
-              </IconButton>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="sp-menu" aria-label={tr("Open a view")}>
-              <DropdownMenuItem onSelect={() => open({ kind: "changes" })}>
-                <I.branch /> {tr("Changes")} <Kbd>D</Kbd>
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => open({ kind: "files" })}>
-                <I.folder /> {tr("Files")} <Kbd>F</Kbd>
-              </DropdownMenuItem>
-              {onPreview && (
-                <DropdownMenuItem onSelect={onPreview}>
-                  <I.artifact /> {tr("Preview")} <Kbd>V</Kbd>
-                </DropdownMenuItem>
-              )}
-              {onBrowser && (
-                <DropdownMenuItem onSelect={onBrowser}>
-                  <I.globe /> Browser <Kbd>⇧B</Kbd>
-                </DropdownMenuItem>
-              )}
-              {onTerminal && (
-                <DropdownMenuItem onSelect={onTerminal}>
-                  <I.terminal /> Terminal <Kbd>T</Kbd>
-                </DropdownMenuItem>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-        <span className="sp-fill" />
-        <IconButton onClick={() => setPane(null)} tip={tr("Close the side pane")} label={tr("Close the side pane")}>
-          <I.close />
-        </IconButton>
-      </div>
-      <div className="sp-body">
-        {tab.kind === "changes" && <ChangesView taskId={taskId} onOpen={(path) => open({ kind: "file", path })} />}
-        {tab.kind === "files" && <FilesView taskId={taskId} folder={folder} onOpen={(path) => open({ kind: "file", path })} />}
-        {tab.kind === "file" && <FileView key={tab.path} taskId={taskId} folder={folder} path={tab.path} onFolder={(path) => {
-          setDir(taskId, path);
-          open({ kind: "files" });
-        }} />}
-      </div>
-    </aside>
-  );
-}
-
-// The Files tab keeps its folder per task while the pane is open (a breadcrumb in a file view can set it).
+// The Files tab keeps its folder per task while it is open (a breadcrumb in a file tab can set it).
 const dirs = new Map<string, string>();
 const dirListeners = new Set<() => void>();
-function setDir(taskId: string, path: string) {
+export function setDir(taskId: string, path: string) {
   dirs.set(taskId, path);
   dirListeners.forEach((f) => f());
 }
@@ -133,7 +54,7 @@ function Crumbs({ folder, path, onDir }: { folder: string; path: string; onDir: 
   );
 }
 
-function ChangesView({ taskId, onOpen }: { taskId: string; onOpen: (path: string) => void }) {
+export function ChangesView({ taskId, onOpen }: { taskId: string; onOpen: (path: string) => void }) {
   const tr = useT();
   const { data, error, reload } = useLoad<Changes>(() => api.changes(taskId), [taskId]);
   // While it shows: again every 10 s, so the agent's edits come in.
@@ -214,7 +135,7 @@ function ChangesView({ taskId, onOpen }: { taskId: string; onOpen: (path: string
   );
 }
 
-function FilesView({ taskId, folder, onOpen }: { taskId: string; folder: string; onOpen: (path: string) => void }) {
+export function FilesView({ taskId, folder, onOpen }: { taskId: string; folder: string; onOpen: (path: string) => void }) {
   const tr = useT();
   const [dir, setDirState] = useState(dirs.get(taskId) ?? "");
   useEffect(() => {
@@ -257,7 +178,7 @@ function FilesView({ taskId, folder, onOpen }: { taskId: string; folder: string;
 
 type Save = "idle" | "saving" | "saved" | "error";
 
-function FileView({ taskId, folder, path, onFolder }: { taskId: string; folder: string; path: string; onFolder: (p: string) => void }) {
+export function FileView({ taskId, folder, path, onFolder }: { taskId: string; folder: string; path: string; onFolder: (p: string) => void }) {
   const tr = useT();
   const { data, error, reload } = useLoad<FileList | FileText>(() => api.files(taskId, path), [taskId, path]);
   const file = data?.kind === "file" ? data : null;

@@ -1,5 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { runInNewContext } = require('node:vm');
 const c = require('./connect.cjs');
 
 test('backoff doubles from 1 s and stops at 15 s', () => {
@@ -59,8 +62,8 @@ test('outside the Mac: no local service to wait for, the page asks for the serve
   assert.equal(s.kind, 'noservice');
   assert.equal(s.ask, true);
   assert.match(s.title, /server/);
-  // The join link the server's setup gave is the way in (docs/deploy.md); no tailnet address as the example.
-  assert.match(s.body, /join link/);
+  // The invite link the server's setup gave is the way in (docs/deploy.md); no tailnet address as the example.
+  assert.match(s.body, /invite link/);
   assert.doesNotMatch(s.body, /ts\.net|Tailscale|https:\/\//);
   const page = decodeURIComponent(c.offlinePage(s).split(',')[1]);
   assert.ok(page.includes(JSON.stringify(c.SERVER_URL)));
@@ -73,7 +76,7 @@ test('outside the Mac: no local service to wait for, the page asks for the serve
   assert.equal(c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind: 'starting' } }).ask, false);
 });
 
-test('Change Server…: every computer, the Mac too, gets the address field and a Cancel', () => {
+test('Add Server…: every computer, the Mac too, gets the address field and a Cancel', () => {
   for (const mac of [true, false]) {
     const s = c.pageState({ url: 'https://taskdesk.example.com', reason: { kind: 'starting' }, mac, changing: true });
     assert.equal(s.kind, 'noservice');
@@ -114,7 +117,7 @@ test('a server on the Taskdesk network: never "starting", names the server, not 
   assert.equal(s.host, 'taskdesk.mesh.internal');
   assert.equal(s.local, false);
   assert.equal(s.mesh, true);
-  // The Mac shows the field only when asked (Change Server…, a join link).
+  // The Mac shows the field only when asked (Add Server…, an invite link).
   assert.equal(c.pageState({ url, reason: { kind: 'starting' }, mac: true }).ask, false);
   assert.equal(c.pageState({ url, reason: { kind: 'starting' }, mac: true, ask: true }).ask, true);
   assert.match(c.offlinePage(s), /join%20code|taskdesk%3A%2F%2Fjoin/);
@@ -150,7 +153,7 @@ test('the network check turns a Wi-Fi without internet into offline, and names t
   assert.equal(c.pageState({ url: 'https://x.example.com', reason: { kind: 'offline', net: up } }).kind, 'unreachable');
 });
 
-test('Change Server…: Cancel loads the server again although no retry waits', () => {
+test('Add Server…: Cancel loads the server again although no retry waits', () => {
   assert.equal(c.mayRetry({ loading: false, waiting: false, changing: true }), true);
   assert.equal(c.mayRetry({ loading: false, waiting: true, changing: false }), true);
   assert.equal(c.mayRetry({ loading: false, waiting: false, changing: false }), false);
@@ -167,7 +170,7 @@ test('the app’s own service: Linux waits for it and offers a server as the sec
   assert.equal(client.kind, 'noservice');
   assert.equal(client.ask, true);
   assert.equal(client.server2, false);
-  // Change Server… still asks, with its Cancel.
+  // Add Server… still asks, with its Cancel.
   const changing = c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind: 'starting' }, mac: true, selfService: true, changing: true });
   assert.equal(changing.kind, 'noservice');
   assert.equal(changing.server2, false);
@@ -183,7 +186,7 @@ test('the app\'s own service starting: a calm start screen first, help and the s
   assert.equal(late.calm, false);
   assert.equal(late.server2, true);
   assert.match(late.body, /not up yet/);
-  // Change Server… and a Mac's install.sh service (no selfService) keep the old page.
+  // Add Server… and a Mac's install.sh service (no selfService) keep the old page.
   assert.equal(c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind: 'starting' }, selfService: true, changing: true, attempt: 1 }).calm, false);
   assert.equal(c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind: 'starting' }, attempt: 1 }).calm, false);
   const page = decodeURIComponent(c.offlinePage(early).split(',')[1]);
@@ -193,6 +196,69 @@ test('the app\'s own service starting: a calm start screen first, help and the s
 test('a load that hangs gives the start page back after 10 s, later tries wait longer, at most 30 s', () => {
   assert.deepEqual([0, 1, 2, 3, 5, 9].map(c.loadTimeout), [10_000, 10_000, 15_000, 20_000, 30_000, 30_000]);
   assert.equal(c.MESH_WAIT_MS, 10_000);
+});
+
+test('the start page recovers after a service swap, even after a manual retry (#1423)', async (t) => {
+  // Exercise the main-process retry loop without launching Electron or touching launchd.
+  const main = fs.readFileSync(path.join(__dirname, 'main.cjs'), 'utf8');
+  const retryLoop = ['scheduleRetry', 'stopWatchStart', 'withTimeout', 'load', 'retryNow'].map((name) => {
+    const fn = main.match(new RegExp(`^(?:async )?function ${name}\\([\\s\\S]*?^}`, 'm'));
+    assert.ok(fn, `main.cjs defines ${name}`);
+    return fn[0];
+  }).join('\n');
+
+  for (const manual of [false, true]) {
+    await t.test(manual ? 'manual retry while the service is down' : 'automatic recovery', async () => {
+      const url = 'http://127.0.0.1:5270';
+      const pages = [];
+      const timers = new Set();
+      const watchers = new Set();
+      let up = false;
+      let requests = 0;
+      const loop = runInNewContext(`
+        let attempt = 0, retryTimer = null, startWatch = null, lastKickstart = 0;
+        let loading = false, changingServer = false, showingOffline = false;
+        ${retryLoop}
+        ({ load, retryNow, waiting: () => Boolean(retryTimer) })
+      `, {
+        connect: c, URL: url, MAC: true, SELF_SERVICE: true, PRIVATE_URL: null, MESH: null,
+        PROBE_MS: 6000, setupOpen: false, joining: false, meshNode: null, local: null,
+        process: { platform: 'darwin' }, AbortSignal, net: { isOnline: () => true },
+        win: { loadURL: async (address) => pages.push(address) }, showOffline: (page) => pages.push(page.title),
+        ensureMesh: async () => {}, verifyLocalOwner: () => true, meshHeaders: () => ({}),
+        takeOpen: () => null, watch: { withTask: (address) => address },
+        fetch: async () => {
+          requests++;
+          if (!up) throw new Error('service is down');
+          return { ok: true };
+        },
+        checkServiceVersion: async () => {},
+        setTimeout: (fn) => (timers.add(fn), fn), clearTimeout: (fn) => timers.delete(fn),
+        setInterval: (fn) => (watchers.add(fn), fn), clearInterval: (fn) => watchers.delete(fn),
+      });
+      const settle = () => new Promise((resolve) => setImmediate(resolve));
+      await loop.load();
+      assert.deepEqual(pages, ['Starting Taskdesk…']);
+      assert.equal(watchers.size, 1);
+      await [...watchers][0]();
+      assert.deepEqual(pages, ['Starting Taskdesk…'], 'a failed background probe keeps the start page');
+      if (manual) {
+        const before = requests;
+        loop.retryNow();
+        await settle();
+        assert.equal(requests, before + 1);
+        assert.deepEqual(pages, ['Starting Taskdesk…', 'Starting Taskdesk…']);
+        assert.equal(watchers.size, 1, 'manual retry re-arms the background probe');
+      }
+      up = true;
+      await [...watchers][0]();
+      await settle();
+      assert.equal(pages.at(-1), url, 'the background probe opens the service page');
+      assert.equal(watchers.size, 0);
+      assert.equal(timers.size, 0);
+      assert.equal(loop.waiting(), false);
+    });
+  }
 });
 
 test('after the page loaded: blank → load again, never reached the server → start page, live → done', () => {
@@ -240,7 +306,7 @@ test('a 502 of the Taskdesk network proxy with no internet says offline, not "th
 test('a join does not warn about a macOS local network alert: nothing in the join asks for it any more (#1307)', () => {
   for (const mac of [true, false]) {
     const s = c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind: 'joining' }, mac });
-    assert.match(s.body, /^This computer is joining/);
+    assert.match(s.body, /^This computer is connecting/);
     assert.ok(!s.body.includes('local network'));
   }
   assert.equal(c.LAN_NOTE, undefined);

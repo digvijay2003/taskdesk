@@ -186,6 +186,8 @@ function giveToGh(token) {
 
 const GH_ENV = () => ({ ...process.env, GH_PROMPT_DISABLED: '1' })
 
+export const ghAccounts = out => [...new Set([...String(out).matchAll(/github\.com account ([A-Za-z0-9-]+(?:_[A-Za-z0-9]+)?)/g)].map(m => m[1]))]
+
 /** The GitHub CLI's state on github.com: its active token and the accounts signed in there. */
 export const ghCli = {
   token() {
@@ -194,7 +196,7 @@ export const ghCli = {
   },
   accounts() {
     const r = spawnSync('gh', ['auth', 'status', '--hostname', 'github.com'], { encoding: 'utf8', env: GH_ENV() })
-    return [...new Set([...`${r.stdout}\n${r.stderr}`.matchAll(/github\.com account ([A-Za-z0-9-]+)/g)].map(m => m[1]))]
+    return ghAccounts(`${r.stdout}\n${r.stderr}`)
   },
   logout(user) {
     spawnSync('gh', ['auth', 'logout', '--hostname', 'github.com', '--user', user], { stdio: 'ignore', env: GH_ENV() })

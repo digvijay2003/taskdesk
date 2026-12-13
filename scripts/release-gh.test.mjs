@@ -244,3 +244,29 @@ test('hotfix from release/X.Y: beta ignores newer-minor master betas and pre-sta
   assert.equal(stable.warnings.length, 0)
   assert.match(planText(stable, true), /leaving master's version unchanged/)
 })
+
+test('a master beta after a hotfix beta: the hotfix beta (release/0.4, not on master) is not master\'s last beta', async () => {
+  // v0.4.0 stable on A; the hotfix v0.4.1-beta.1 on H (release/0.4, not on master); master at M on 0.5.0 with its desktop build.
+  const fx = {
+    [`${R}/git/matching-refs/tags/?per_page=100`]: [
+      { ref: 'refs/tags/v0.4.0', sha: sha('a'), type: 'commit' },
+      { ref: 'refs/tags/v0.4.1-beta.1', sha: sha('h'), type: 'commit' },
+      { ref: 'refs/tags/desktop-v0.5.300', sha: sha('m'), type: 'commit' },
+    ],
+    [`${R}/commits/master`]: [{ sha: sha('m'), date: hoursAgo(1), subject: 'M' }],
+    [`${R}/commits/${sha('m')}`]: [{ sha: sha('m'), date: hoursAgo(1), subject: 'M' }],
+    [`${R}/commits/${sha('m')}/check-runs?per_page=100`]: green,
+    [`${R}/commits/${sha('m')}/pulls`]: [],
+    [`${R}/compare/${sha('h')}...${sha('m')}?per_page=1`]: [{ status: 'diverged' }],
+    [`${R}/compare/${sha('a')}...${sha('m')}?per_page=1`]: [{ status: 'ahead' }],
+    [`${R}/compare/${sha('a')}...${sha('m')}?per_page=100`]: [{ sha: sha('m'), subject: 'M' }],
+    [`${R}/releases/tags/v0.4.0`]: { body: 'iPhone build: 2150. Android: 0.4.0 (250).' },
+    [`${R}/releases/tags/desktop-v0.5.300`]: { published_at: hoursAgo(1), assets: [{ name: 'Taskdesk-arm64.dmg' }] },
+    [`${R}/contents/package.json?ref=${sha('m')}`]: pkg('0.5.0'),
+  }
+  writeFileSync(fixture, JSON.stringify(fx))
+  const p = await planBeta({ commit: sha('m') })
+  assert.equal(p.tag, 'v0.5.0-beta.1')
+  assert.equal(p.since, 'v0.4.0')
+  assert.equal(p.desktop.tag, 'desktop-v0.5.300')
+})

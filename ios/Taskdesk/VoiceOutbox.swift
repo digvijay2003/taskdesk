@@ -62,6 +62,9 @@ final class VoiceOutbox: ObservableObject {
         /// text, which tells the language.
         var onDevice: Bool?
         var heard: String?
+        /// The saved server it was recorded for (Servers.swift); it goes only there, also after a switch. nil: an
+        /// older build's item (the current server).
+        var sid: String?
 
         struct NewTask: Codable, Equatable {
             var cwd: String
@@ -123,6 +126,7 @@ final class VoiceOutbox: ObservableObject {
             item.heard = heard
             if !SpeechToText.onDevice { item.voiceId = voiceId }
         }
+        item.sid = store.pairing?.id
         items.append(item)
         Task { await run(item.id, store: store, onFail: onFail) }
     }
@@ -144,11 +148,22 @@ final class VoiceOutbox: ObservableObject {
     func settle(taskId: String, events: [ChatEvent]) {
         let shown = Set(events.compactMap { $0.kind == "user" ? $0.voice?.id : nil })
         guard !shown.isEmpty else { return }
-        items.removeAll { $0.taskId == taskId && $0.voiceId.map(shown.contains) == true }
+        // Only when one went: `items` is @Published, and the chat calls this on every poll.
+        let gone: (Item) -> Bool = { $0.taskId == taskId && $0.voiceId.map(shown.contains) == true }
+        if items.contains(where: gone) { items.removeAll(where: gone) }
     }
 
     private func run(_ id: String, store: Store, onFail: (@MainActor (String) -> Void)?) async {
-        guard let api = store.api else { fail(id, APIError.notPaired.errorDescription ?? tr("Not connected yet."), store: store, onFail: onFail); return }
+        guard var api = store.api else { fail(id, APIError.notPaired.errorDescription ?? tr("Not connected yet."), store: store, onFail: onFail); return }
+        // Recorded for another saved server than the one the app is on now: it goes there, with that server's token.
+        // A server on the Taskdesk network is reached only while the app is on it (one node at a time): it waits.
+        if let sid = items.first(where: { $0.id == id })?.sid, sid != api.pairing.id {
+            guard let p = Pairing.load(id: sid), p.mesh == nil else {
+                fail(id, tr("Not sent: switch to its server to send it."), store: store, onFail: onFail)
+                return
+            }
+            api = API(pairing: p)
+        }
         do {
             guard let first = items.first(where: { $0.id == id }) else { return }
             // In the task's send order: a message typed after this one waits for its upload (SendOrder).

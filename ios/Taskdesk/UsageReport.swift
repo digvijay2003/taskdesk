@@ -20,7 +20,8 @@ struct UsageSummary: Codable {
         var monthly: Double?
         var inPeriod: Double
     }
-    struct PlanList: Codable { var source: String; var fetched: Double?; var error: String? }
+    /// `stale`: the list is older than 3 days (every refresh failed); its last prices still count, with a note.
+    struct PlanList: Codable { var source: String; var fetched: Double?; var error: String?; var stale: Bool? }
     struct Prices: Codable { var fetched: Double; var source: String? }
     struct Day: Codable, Identifiable { var day: String; var cost: Double; var paid: Double; var byPerson: [String: Double]; var id: String { day } }
     struct Top: Codable, Identifiable { var id: String; var title: String; var person: String?; var category: String; var cost: Double; var calls: Double; var model: String?; var avgContext: Double; var cacheHit: Double; var why: String }
@@ -62,15 +63,29 @@ enum UsageReport {
         return h < 1 ? tr("less than an hour ago") : h < 48 ? tr("{n} h ago", ["n": Int(h.rounded())]) : tr("{n} days ago", ["n": Int((h / 24).rounded())])
     }
 
-    /// The note under "actually paid": plan prices that can't be read, or plans nobody knows.
+    /// A day in the app's language, like the web's `toLocaleDateString(uiLocale())`.
+    static func dateText(_ ms: Double) -> String {
+        Date(timeIntervalSince1970: ms / 1000).formatted(Date.FormatStyle(date: .numeric, time: .omitted).locale(L10n.shared.locale))
+    }
+
+    /// The oldest out-of-date price list a subscription counts with (web `staleDate`), else nil.
+    static func staleDate(_ s: UsageSummary) -> Double? {
+        (s.fees ?? []).compactMap { f -> Double? in
+            guard let p = s.plans?[f.vendor ?? "claude"], p.stale == true else { return nil }
+            return p.fetched
+        }.min()
+    }
+
+    /// The note under "actually paid": plan prices that can't be read or are out of date, or plans nobody knows.
     static func paidNote(_ s: UsageSummary) -> String {
         let fees = s.fees ?? []
         if fees.contains(where: { s.plans?[$0.vendor ?? "claude"]?.error != nil }) { return tr("actually paid · plan prices unavailable") }
+        if let at = staleDate(s) { return tr("actually paid · plan prices from {date}", ["date": dateText(at)]) }
         if fees.contains(where: { $0.plan == nil }) { return tr("actually paid · some plans unknown") }
         return tr("actually paid")
     }
 
-    /// The Subscriptions group's note (web `Subscriptions`): broken price sources, unknown Claude plans, else the total.
+    /// The Subscriptions group's note (web `Subscriptions`): broken or out-of-date price sources, unknown Claude plans, else the total.
     static func subscriptionNotes(_ s: UsageSummary) -> String {
         let fees = s.fees ?? []
         var used: [String] = []
@@ -79,6 +94,10 @@ enum UsageReport {
         let unknown = fees.contains { ($0.vendor ?? "claude") == "claude" && $0.plan == nil && s.plans?["claude"]?.error == nil }
         var notes = broken.map { v in
             tr("Plan prices can't be read from {source} right now ({error}). {vendor} subscriptions don't count until an update fixes it.", ["source": s.plans?[v]?.source ?? v, "error": s.plans?[v]?.error ?? "", "vendor": vendorName[v] ?? v])
+        }
+        for v in used {
+            guard let p = s.plans?[v], p.stale == true, let at = p.fetched else { continue }
+            notes.append(tr("Prices from {date}, the pricing page could not be read ({source}). {vendor} subscriptions count at the last known prices.", ["date": dateText(at), "source": p.source, "vendor": vendorName[v] ?? v]))
         }
         if unknown {
             notes.append(s.feesEditable == true

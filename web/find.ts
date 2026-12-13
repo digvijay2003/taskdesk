@@ -3,21 +3,17 @@
 /** The event App sends on ⌘F (or Ctrl+F) while a task is open. */
 export const OPEN_FIND = "taskdesk:find";
 
+/** Lower case with the same length, so offsets stay right: "İ" would become two characters. The Turkish İ and ı count
+ *  as i, in every locale (toLocaleLowerCase makes "I" an "ı" in Turkish, and "file" would not find "FILE"). */
+const fold = (s: string) => s.replace(/[İı]/g, "i").toLowerCase();
+
 /** Where `query` occurs in `text`: start offsets, case-insensitive, no overlaps. An empty query finds nothing. */
 export function matchesIn(text: string, query: string): number[] {
-  const q = query.toLocaleLowerCase();
+  const q = fold(query);
   if (!q.trim()) return [];
-  const t = text.toLocaleLowerCase();
-  // Lower-casing can change the length of some characters (e.g. "İ"); then offsets would point to the wrong place.
-  if (t.length !== text.length) return plainMatches(text, query);
+  const t = fold(text);
   const out: number[] = [];
   for (let i = t.indexOf(q); i >= 0; i = t.indexOf(q, i + q.length)) out.push(i);
-  return out;
-}
-
-function plainMatches(text: string, query: string): number[] {
-  const out: number[] = [];
-  for (let i = text.indexOf(query); i >= 0; i = text.indexOf(query, i + query.length)) out.push(i);
   return out;
 }
 

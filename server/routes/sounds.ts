@@ -4,6 +4,7 @@
 //   POST   /api/sounds?name=…     the file as the body (at most 1 MB) → the sound
 //   DELETE /api/sounds/:id        the one who added it, or an admin
 import fs from 'node:fs';
+import { pipeline } from 'node:stream';
 import type { Router } from './router.ts';
 import { json, route } from './router.ts';
 import { isAdmin } from '../authz.ts';
@@ -30,7 +31,8 @@ export function register(router: Router) {
         const f = soundFile(parts[2]);
         if (!f) return json(res, 404, { error: 'No such sound.' });
         res.writeHead(200, { 'content-type': f.type, 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff' });
-        fs.createReadStream(f.file).pipe(res);
+        // pipeline: a read error (the file became unreadable) ends this response instead of an unhandled 'error' event.
+        pipeline(fs.createReadStream(f.file), res, () => {});
         return true;
       }
       if (parts.length === 3 && method === 'DELETE') {

@@ -3,7 +3,7 @@ import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import { listTasks } from '../store.ts';
 import { getSettings, saveSettings } from '../settings.ts';
-import { getPlace, listPlaces, placeStatus, removePlace, savePlace } from '../places.ts';
+import { getPlace, listPlaces, PlacesStoreError, placeStatus, removePlace, savePlace } from '../places.ts';
 import { AUTO } from '../auto.ts';
 import { isServer } from '../mode.ts';
 import { MAC_PLACE } from '../macplace.ts';
@@ -31,7 +31,7 @@ export function register(router: Router) {
           const p = savePlace({ id: body.id ? String(body.id) : undefined, name: String(body.name ?? ''), ssh: String(body.ssh ?? ''), home: body.home ? String(body.home) : undefined, claude: body.claude ? String(body.claude) : undefined });
           return json(res, 200, { ...p, status: await placeStatus(p, true) });
         } catch (e) {
-          return json(res, 400, { error: (e as Error).message });
+          return json(res, e instanceof PlacesStoreError ? 500 : 400, { error: (e as Error).message });
         }
       }
       if (method === 'POST' && parts[2] === 'default') {
@@ -47,7 +47,12 @@ export function register(router: Router) {
         if (parts[2] === 'mac') return json(res, 400, { error: isServer() ? 'This server stays.' : 'This Mac stays.' });
         if (parts[2] === MAC_PLACE) return json(res, 400, { error: 'Unpair the computer in ⇧D instead.' });
         if (listTasks().some((t) => t.status !== 'archived' && t.place === parts[2])) return json(res, 400, { error: 'Tasks still run there. Move them first.' });
-        removePlace(parts[2]);
+        try {
+          removePlace(parts[2]);
+        } catch (e) {
+          if (e instanceof PlacesStoreError) return json(res, 500, { error: e.message });
+          throw e;
+        }
         if (getSettings().place === parts[2]) saveSettings({ place: null });
         return json(res, 200, { ok: true });
       }

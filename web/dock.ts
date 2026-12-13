@@ -218,7 +218,7 @@ export function cardAnswers(events: ChatEvent[]): Record<string, CardAnswer> {
   let waiting: AskEv[] = [];
   for (const e of events) {
     if (e.hidden) continue;
-    if (e.kind === 'ask' && e.answered && !e.closed && !e.proposal) waiting.push(e);
+    if (e.kind === 'ask' && e.answered && !e.byOrchestrator && !e.closed && !e.proposal) waiting.push(e);
     else if (e.kind === 'user' && (e.by === 'person' || e.by === 'coordinator') && !e.explain && waiting.length) {
       // A side question the card stayed open for (stamped `asks`) answers no card: the pick after it does.
       const left: AskEv[] = [];

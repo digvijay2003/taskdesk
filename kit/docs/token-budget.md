@@ -65,7 +65,7 @@ Effects are estimates for this setup. "Quality" is the effect on the result, not
 
 ### `taskdesk handoff --brief`
 
-Prints the first message for a fresh coordinator session, the same text every time: coordinator mode, the handoff file, `taskdesk status`, `taskdesk agents`, the working folder and the repos from the status page. `--command` prints it as one shell line (`cd … && claude '…'`), `--open` runs that in a new Terminal window.
+Prints the first message for a fresh coordinator session, the same text every time: coordinator mode, the handoff file, `taskdesk status`, `taskdesk agents`, the working folder and the repos from the status page. `--command` prints it as one shell line (`cd … && claude '…'`). On macOS, `--open` runs that command in a new Terminal window. On other platforms, `--open` prints the command with instructions to run it manually and exits with an error.
 
 ### A coordinator preset
 

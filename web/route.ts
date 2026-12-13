@@ -14,7 +14,8 @@
 //   #/bots/<task id>         a Bot's settings (⇧G)
 //   #/design                 the design system: tokens and shared parts (G D, docs/design-system.md)
 //
-// Old links (#settings=iphone) still open their section; renamed sections (iphone → phone) keep their old address.
+// Old links (#settings=iphone) still open their section; renamed sections (iphone → phone, github → connector-github)
+// keep their old address.
 
 export type Route =
   | { page: "home" }
@@ -32,7 +33,12 @@ export type Route =
 
 const HOME: Route = { page: "home" };
 /** Settings sections that got a new id: the old one still opens them (links in docs, chats and older servers). */
-const RENAMED: Record<string, string> = { iphone: "phone" };
+const RENAMED: Record<string, string> = {
+  iphone: "phone",
+  // Settings › GitHub became the GitHub row's detail inside Connectors (2026-12). Its old address goes after 2027-06-30
+  // (CLAUDE.md "Renames keep the old name working"; tested in route.test.ts).
+  github: "connector-github",
+};
 const section = (s: string) => RENAMED[s] ?? s;
 const word = /^[A-Za-z0-9_-]+$/;
 

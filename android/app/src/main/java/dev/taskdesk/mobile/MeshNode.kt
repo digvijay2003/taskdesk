@@ -108,7 +108,7 @@ object MeshNode {
     /** The secret of the running node for this link (null when it is not running). */
     fun secretFor(link: MeshLink): String? = running?.takeIf { runningFor == link }?.secret
 
-    /** The node did not start. `left`: it never can without a new join code (its keys are gone), so a request does
+    /** The node did not start. `left`: it never can without a new invite link (its keys are gone), so a request does
      *  not wait for it; else a request waits and asks again (ConnectionRules, failure "start"). */
     class StartException(message: String, val left: Boolean = false) : IOException(message)
 
@@ -162,7 +162,7 @@ object MeshNode {
             engine.start(link.control, key.orEmpty(), dir.path, hostname(), link.target)
         } catch (e: Exception) {
             // gomobile turns a Go error into an Exception; its text names no secret.
-            throw StartException(tr("Cannot join the Taskdesk network: {error}", "error" to e.message))
+            throw StartException(tr("Cannot connect to the Taskdesk network: {error}", "error" to e.message))
         }
         parseAnswer(text).also { running = it; runningFor = link; failingSince = 0L }
     }
@@ -210,9 +210,9 @@ object MeshNode {
         true
     }
 
-    /** Unpair: the node stops and its keys go. */
+    /** Unpair or remove a server: its node stops (another server's keeps running) and its keys go. */
     suspend fun forget(link: MeshLink) {
-        stop()
+        lock.withLock { withContext(Dispatchers.IO) { if (runningFor == null || runningFor == link) stopLocked() } }
         root?.let { stateDir(it, link).deleteRecursively() }
     }
 

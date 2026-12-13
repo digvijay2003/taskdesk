@@ -11,7 +11,7 @@ export type Inline =
   | { k: "user"; id: string; label?: string }
   | { k: "channel"; id: string; name?: string }
   | { k: "special"; label: string }
-  | { k: "emoji"; name: string; skin?: number };
+  | { k: "emoji"; name: string; skin?: number; /** as written, shown when no emoji has the name */ text: string };
 export type Block = { k: "p"; kids: Inline[] } | { k: "pre"; text: string } | { k: "quote"; kids: Block[] };
 
 const unescape = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
@@ -20,7 +20,8 @@ const SAFE_LINK = /^(https?:|mailto:)/i;
 /** One <…> entity of Slack's format. */
 export function entity(body: string): Inline {
   const [head, ...rest] = body.split("|");
-  const label = rest.length ? unescape(rest.join("|")) : undefined;
+  const rawLabel = rest.length ? rest.join("|") : undefined;
+  const label = rawLabel !== undefined ? unescape(rawLabel) : undefined;
   if (head.startsWith("@")) return { k: "user", id: head.slice(1), ...(label ? { label: label.replace(/^@/, "") } : {}) };
   if (head.startsWith("#")) return { k: "channel", id: head.slice(1), ...(label ? { name: label } : {}) };
   if (head.startsWith("!")) {
@@ -31,7 +32,7 @@ export function entity(body: string): Inline {
     return { k: "text", text: label ?? `@${what}` };
   }
   const href = unescape(head);
-  if (SAFE_LINK.test(href)) return { k: "link", href, kids: label ? inline(label, true) : [{ k: "text", text: href.replace(/^mailto:/i, "") }] };
+  if (SAFE_LINK.test(href)) return { k: "link", href, kids: rawLabel ? inline(rawLabel, true) : [{ k: "text", text: href.replace(/^mailto:/i, "") }] };
   return { k: "text", text: label ?? href };
 }
 
@@ -49,12 +50,14 @@ const TOKENS: [Inline["k"] | "ent", RegExp][] = [
 /** Inline text → nodes. `escaped`: the text is still in Slack's escaped form (it always is, except link labels). */
 export function inline(text: string, escaped = true): Inline[] {
   const out: Inline[] = [];
-  const push = (t: string) => {
-    if (!t) return;
-    const s = escaped ? unescape(t) : t;
+  const pushRaw = (s: string) => {
+    if (!s) return;
     const last = out.at(-1);
     if (last?.k === "text") last.text += s;
     else out.push({ k: "text", text: s });
+  };
+  const push = (t: string) => {
+    if (t) pushRaw(escaped ? unescape(t) : t);
   };
   let rest = text;
   for (let guard = 0; rest && guard < 5000; guard++) {
@@ -68,10 +71,10 @@ export function inline(text: string, escaped = true): Inline[] {
     push(rest.slice(0, m.index));
     if (k === "ent") {
       const e = entity(m[1]);
-      if (e.k === "text") push(e.text);
+      if (e.k === "text") pushRaw(e.text);
       else out.push(e);
     } else if (k === "code") out.push({ k: "code", text: codeText(m[1]) });
-    else if (k === "emoji") out.push({ k: "emoji", name: m[1].toLowerCase(), ...(m[2] ? { skin: Number(m[2]) } : {}) });
+    else if (k === "emoji") out.push({ k: "emoji", name: m[1].toLowerCase(), ...(m[2] ? { skin: Number(m[2]) } : {}), text: m[0] });
     else out.push({ k: k as "b" | "i" | "s", kids: inline(m[1], escaped) });
     rest = rest.slice(m.index + m[0].length);
   }

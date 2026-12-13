@@ -20,7 +20,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.text.style.TextOverflow
 import dev.taskdesk.mobile.Pairing
+import dev.taskdesk.mobile.ServerEntry
+import dev.taskdesk.mobile.Servers
 import dev.taskdesk.mobile.ServerInfo
 import dev.taskdesk.mobile.vault.Note
 import dev.taskdesk.mobile.api.Api
@@ -64,20 +78,53 @@ fun appBuild(context: android.content.Context): Long = runCatching {
     if (android.os.Build.VERSION.SDK_INT >= 28) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong() // i18n-ignore: annotation
 }.getOrDefault(0L)
 
+/** The saved servers for a switcher (Settings › Server, the task list's top bar): their labels (Servers.labels), the
+ *  current one and what a pick does. */
+class ServerChoice(val entries: List<Entry>, val current: String?, val onSwitch: (String) -> Unit, val onAdd: () -> Unit) {
+    class Entry(val id: String, val label: String, val host: String)
+    val currentLabel: String? get() = entries.firstOrNull { it.id == current }?.label
+
+    companion object {
+        fun of(list: List<ServerEntry>, current: String?, onSwitch: (String) -> Unit, onAdd: () -> Unit) =
+            ServerChoice(list.zip(Servers.labels(list.map { it.saved })).map { (e, l) -> Entry(e.id, l, e.host) }, current, onSwitch, onAdd)
+    }
+}
+
+/** One saved server: a check on the current one, a tap switches to it, the cross removes it (after asking). */
+@Composable
+private fun ServerRow(e: ServerChoice.Entry, current: Boolean, onSwitch: () -> Unit, onRemove: () -> Unit) {
+    val p = LocalPalette.current
+    Row(
+        Modifier.fillMaxWidth().clickable(enabled = !current, onClick = onSwitch).padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (current) Icon(Icons.Filled.Check, tr("Current"), tint = p.ink, modifier = Modifier.size(20.dp)) else Spacer(Modifier.size(20.dp))
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text(e.label, color = p.ink, fontWeight = if (current) FontWeight.SemiBold else null, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (e.label != e.host) Text(e.host, style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        IconButton(onClick = onRemove) { Icon(Icons.Filled.Close, tr("Remove {name}", "name" to e.label), tint = p.inkFaint, modifier = Modifier.size(20.dp)) }
+    }
+}
+
 /**
  * Settings › Server (the iPhone's ServerView): the Taskdesk this phone is connected to, in one place. How the app
  * reaches it (Tailscale or the Taskdesk network), who is signed in, the version and how far it is behind, the server's
- * updates (Update now, and for an admin automatic updates and the channel), and Disconnect, which is also how to switch
- * to another server. The words come from ServerInfo (web/serverinfo.ts).
+ * updates (Update now, and for an admin automatic updates and the channel), the saved servers (switch, add, remove; web/servers.ts)
+ * and Disconnect (the current one is removed, the next saved one takes over). The words come from ServerInfo (web/serverinfo.ts).
  */
 @Composable
-fun ServerPage(api: Api, pairing: Pairing, me: Me?, offline: Boolean, onDisconnect: () -> Unit, onBack: () -> Unit) {
+fun ServerPage(
+    api: Api, pairing: Pairing, me: Me?, offline: Boolean, onDisconnect: () -> Unit,
+    servers: ServerChoice? = null, onRemove: (String) -> Unit = {}, onBack: () -> Unit,
+) {
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf<ServerState?>(null) }
     var busy by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<Note?>(null) }
     var disconnecting by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf<ServerChoice.Entry?>(null) }
     var channelOpen by remember { mutableStateOf(false) }
 
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -110,7 +157,17 @@ fun ServerPage(api: Api, pairing: Pairing, me: Me?, offline: Boolean, onDisconne
     val s = state
     val isServer = s?.isServer ?: (me?.multiplayer == true)
     Page(if (isServer) tr("Server") else "Taskdesk", onBack) {
+        // Transition banner while the pairing is over Tailscale; remove with the Tailscale code (TAS-298).
+        ServerInfo.tailscaleNotice(pairing.overTailscale)?.let { t -> item { TailscaleNote(t) } }
         note?.let { n -> item { NoteRow(n) } }
+
+        // The servers this phone is connected to: tap one to switch, add another, remove one.
+        if (servers != null) {
+            item { Head(tr("Servers")) }
+            servers.entries.forEach { e -> item(key = "server:" + e.id) { ServerRow(e, e.id == servers.current, onSwitch = { servers.onSwitch(e.id) }, onRemove = { removing = e }) } }
+            item { SettingsRow(tr("Add server")) { servers.onAdd() } }
+            item { SetFoot(tr("Tap a server to switch to it. Notifications come from every saved server.")) }
+        }
 
         // SERVER = DESKTOP = MOBILE: this app is not on the server's channel.
         s?.track?.takeIf { it.mismatch }?.let { t ->
@@ -209,9 +266,33 @@ fun ServerPage(api: Api, pairing: Pairing, me: Me?, offline: Boolean, onDisconne
             }
         }
 
-        item { Head(tr("Switch or disconnect")) }
+        val more = (servers?.entries?.size ?: 0) > 1
+        item { Head(tr("Disconnect")) }
         item { SettingsRow(if (isServer) tr("Disconnect from the server") else tr("Disconnect from Taskdesk"), danger = true, chevron = false) { disconnecting = true } }
-        item { SetFoot(if (isServer) tr("This phone forgets the server. To switch to another server, disconnect and connect to it: press ⇧I in Taskdesk on your computer and scan the code, or open a join code of the Taskdesk network.") else tr("This phone forgets Taskdesk. To switch to another server, disconnect and connect to it: press ⇧I in Taskdesk on your computer and scan the code, or open a join code of the Taskdesk network.")) }
+        item {
+            SetFoot(
+                if (more) tr("This phone forgets this server and goes on with the next one in the list. Your tasks stay where they are.")
+                else if (isServer) tr("This phone forgets the server. To use another server as well, add it above with a code of the Taskdesk network.")
+                else tr("This phone forgets Taskdesk. To use another server as well, add it above with a code of the Taskdesk network."),
+            )
+        }
+    }
+
+    removing?.let { e ->
+        val last = (servers?.entries?.size ?: 1) <= 1
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            title = { Text(tr("Remove {name}?", "name" to e.label)) },
+            text = {
+                Text(
+                    if (last) tr("Your tasks stay on the server. This phone forgets it and shows the connect screen; connect again any time.")
+                    else if (e.id == servers?.current) tr("Your tasks stay on the server. This phone forgets it and switches to the next server in the list.")
+                    else tr("Your tasks stay on the server. This phone forgets it; connect again any time."),
+                )
+            },
+            confirmButton = { TextButton(onClick = { removing = null; if (last) onDisconnect() else onRemove(e.id) }) { Text(tr("Remove"), color = p.danger) } },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text(tr("Cancel")) } },
+        )
     }
 
     if (disconnecting) AlertDialog(

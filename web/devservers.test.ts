@@ -42,3 +42,14 @@ test('devFixAsk names the server, the error and the log', () => {
   assert.match(t, /```\nError: no such file\n```/);
   assert.doesNotMatch(devFixAsk({ name: 'web', url: 'x', error: 'e', log: '' }), /```/);
 });
+
+test("devServerFor: a share link matches the dev server whose url is the same share, in any form", () => {
+  const servers = [
+    { name: "web", port: 5173, url: "taskdesk://netshare/0123456789abcdef", running: true, startedAt: 1, configured: true },
+    { name: "api", port: 8080, url: "taskdesk://netshare/fedcba9876543210", running: true, startedAt: 1, configured: true },
+  ];
+  assert.equal(devServerFor("http://0123456789abcdef.share.localhost:23456/x", servers)?.name, "web");
+  assert.equal(devServerFor("https://box.tailxxxx.ts.net/s/fedcba9876543210/", servers)?.name, "api");
+  assert.equal(devServerFor("taskdesk://netshare/0123456789abcdef", servers)?.name, "web");
+  assert.equal(devServerFor("taskdesk://netshare/aaaaaaaaaaaaaaaa", servers), null);
+});

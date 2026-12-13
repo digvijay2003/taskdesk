@@ -71,8 +71,8 @@ export function learnWords(said: string, now: string): string[] {
   const starts = new Set<number>();
   let k = 0;
   for (const m of now.matchAll(WORD)) {
-    const before = now.slice(0, m.index).trimEnd();
-    if (!before || /[.!?:\n]$/.test(before)) starts.add(k);
+    // Not trimmed first: that would drop the new line itself, and a capital at the start of a line was learned.
+    if (/(?:^|[.!?:\n])\s*$/.test(now.slice(0, m.index))) starts.add(k);
     k++;
   }
   const out: string[] = [];

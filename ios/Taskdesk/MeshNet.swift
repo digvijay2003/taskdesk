@@ -55,6 +55,9 @@ enum MeshNet {
     /// The running node's proxy, nil while it is stopped.
     static var current: Endpoint? { lock.withLock { running } }
 
+    /// The node runs, and it is this server's (requests of another server's pairing must not go through it).
+    static func isRunning(for server: MeshServer) -> Bool { lock.withLock { running != nil && runningFor == server } }
+
     /// Tests only: a node "running" at this address.
     static func setCurrentForTests(_ e: Endpoint?, server: MeshServer? = nil) { lock.withLock { running = e; runningFor = e == nil ? nil : server } }
 
@@ -130,7 +133,7 @@ enum MeshNet {
                 // The phone's network is watched from the first start on, before it: the start below names its
                 // current interface.
                 watchNetwork()
-                let key = readKey() ?? ""
+                let key = readKey(server) ?? ""
                 let dir = stateDir(server)
                 try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
                 // The interface the node binds to is the process's (tailscale's netmon), not the node's: name the
@@ -149,7 +152,7 @@ enum MeshNet {
                     if s { running = nil; runningFor = nil }
                     return s
                 }
-                if !key.isEmpty { deleteKey() }
+                if !key.isEmpty { deleteKey(server) }
                 if stopNow { MobileStop() }
                 done(.success(e))
             }
@@ -318,19 +321,41 @@ enum MeshNet {
         }
     }
 
-    /// Leaves the server for good (unpair, or a new pairing): the node, its keys and a join key not used yet.
-    /// `after`: a last request that must still go out over the node (Push.forget), at most 5 s.
+    /// Leaves the server for good (it was removed from the saved servers, or joins again with a new code): the node,
+    /// its keys and a join key not used yet. `after`: a last request that must still go out over the node
+    /// (Push.unregister), at most 5 s.
     static func forget(_ server: MeshServer, after: Task<Void, Never>? = nil) {
-        deleteKey()
+        deleteKey(server)
+        end(server, removeState: true, after: after)
+    }
+
+    /// Another saved server became the current one: this server's node ends (its keys stay for a switch back), after
+    /// `after` (Push.unregister) went out over it, at most 5 s. Nothing ends when the server is current again by then.
+    static func leave(_ server: MeshServer, after: Task<Void, Never>? = nil) {
+        end(server, removeState: false, after: after)
+    }
+
+    /// Ends the node when it is this server's (another server's node keeps running) and, `removeState`, deletes its
+    /// state folder.
+    private static func end(_ server: MeshServer, removeState: Bool, after: Task<Void, Never>?) {
         let end = {
-            lock.withLock { running = nil; runningFor = nil }
+            let was = lock.withLock { () -> Bool in
+                guard runningFor == server, running != nil else { return false }
+                running = nil; runningFor = nil; failingSince = nil
+                return true
+            }
             queue.async {
-                MobileStop()
-                try? FileManager.default.removeItem(at: stateDir(server))
+                // A start of this server's node that was under way has finished by now (same queue).
+                let now = lock.withLock { () -> Bool in
+                    guard runningFor == server, running != nil else { return false }
+                    running = nil; runningFor = nil; failingSince = nil
+                    return true
+                }
+                if was || now { MobileStop() }
+                if removeState { try? FileManager.default.removeItem(at: stateDir(server)) }
             }
         }
         guard let after else { return end() }
-        let gen = lock.withLock { forgetting += 1; return forgetting }
         Task {
             _ = await withTaskGroup(of: Void.self) { g in
                 g.addTask { await after.value }
@@ -338,11 +363,15 @@ enum MeshNet {
                 await g.next()
                 g.cancelAll()
             }
-            // A pairing since then (a new node) is not ended by the old unpair.
-            if lock.withLock({ forgetting == gen }) && UserDefaults.standard.data(forKey: "mesh") == nil { end() }
+            // The person switched back to this server meanwhile (or joined it again): its node stays.
+            if currentServer() != server || (removeState && !Servers.all.contains { $0.id == server.serverId }) { end() }
         }
     }
-    nonisolated(unsafe) private static var forgetting = 0
+
+    /// The server on the Taskdesk network the app is on now (nil: a Tailscale pairing, or none).
+    private static func currentServer() -> MeshServer? {
+        UserDefaults.standard.data(forKey: "mesh").flatMap { try? JSONDecoder().decode(MeshServer.self, from: $0) }
+    }
 
     /// One state folder per server, in Application Support (not backed up: a restored phone pairs again).
     static func stateDir(_ server: MeshServer) -> URL {
@@ -367,26 +396,36 @@ enum MeshNet {
         return model.hasPrefix("iPad") ? "ipad" : "iphone"
     }()
 
-    // The join key until the first start: the Keychain, this device only.
+    // The join key until the first start: the Keychain, this device only, one per server (account = its id;
+    // older builds kept one item without an account, `adoptLegacyKey`).
     private static let keyService = "dev.taskdesk.mesh.joinkey"
 
-    static func saveKey(_ key: String) {
-        deleteKey()
+    static func saveKey(_ key: String, for server: MeshServer) {
+        deleteKey(server)
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: keyService,
+                                kSecAttrAccount as String: server.serverId,
                                 kSecValueData as String: Data(key.utf8),
                                 kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
         SecItemAdd(q as CFDictionary, nil)
     }
 
-    private static func readKey() -> String? {
+    private static func readKey(_ server: MeshServer) -> String? {
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: keyService,
+                                kSecAttrAccount as String: server.serverId,
                                 kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
         var out: AnyObject?
         guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
         return String(data: d, encoding: .utf8)
     }
 
-    private static func deleteKey() {
-        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: keyService] as CFDictionary)
+    private static func deleteKey(_ server: MeshServer) {
+        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: keyService,
+                       kSecAttrAccount as String: server.serverId] as CFDictionary)
+    }
+
+    /// Servers.migrate: the join key of older builds (one item without an account) becomes this server's.
+    static func adoptLegacyKey(for server: MeshServer) {
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: keyService]
+        SecItemUpdate(q as CFDictionary, [kSecAttrAccount as String: server.serverId] as CFDictionary)
     }
 }

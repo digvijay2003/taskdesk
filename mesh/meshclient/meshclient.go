@@ -55,7 +55,7 @@ const DialTimeout = 8 * time.Second
 // Config of one node.
 type Config struct {
 	ControlURL string // https://<server's public mesh host> (the Headscale it runs)
-	AuthKey    string // a one-time join key from the join code; empty once the node is registered (StateDir keeps it)
+	AuthKey    string // a one-time join key from the invite link; empty once the node is registered (StateDir keeps it)
 	StateDir   string // where the node keeps its keys; one folder per server
 	Hostname   string // the device's name on the mesh, e.g. "janiks-macbook"
 	Target     string // the server on the mesh, "taskdesk.mesh.internal:80"

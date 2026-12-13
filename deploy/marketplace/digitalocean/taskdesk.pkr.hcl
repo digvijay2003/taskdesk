@@ -7,7 +7,7 @@
 #
 # The image has everything installed (Taskdesk, Claude Code, Chrome, Docker, the Tailscale client) but sets up no
 # network and holds no person, key or data. The first root SSH login (files/taskdesk-first-login.sh) finishes the server
-# with scripts/server/mesh-first.sh (the Taskdesk network and a join code). A droplet made with user data from
+# with scripts/server/mesh-first.sh (the Taskdesk network and an invite link). A droplet made with user data from
 # deploy/cloud-init.yaml finishes by itself instead. README.md in this folder has the steps to submit it.
 
 packer {

@@ -138,7 +138,7 @@ test("the main Install leaves Apple's tools out; the item says it is optional", 
   assert.equal(clt.optional, true);
   // Not a Mac here: never "present" (xcode-select is only asked on macOS).
   assert.equal(clt.state, 'missing');
-  assert.match(clt.about, /^Optional: git for agents/);
+  assert.match(clt.about, /^Optional\. Agents need git/);
   assert.deepEqual(inst.installStatus('darwin').items.filter((i) => i.optional).map((i) => i.id), ['cua', 'clt']);
 });
 

@@ -1,7 +1,8 @@
 // Network-only share links for the Taskdesk network (#1240):
 // Publishes a local TCP port on the server (127.0.0.1:<port>) behind Taskdesk's authenticated network surface on its
 // own per-share origin (`<id>.share.localhost:<port>` / `<id>.share.<meshname>`, with deep link
-// `taskdesk://share/<id>`). Giving each share its own origin keeps untrusted page scripts isolated from Taskdesk's
+// `taskdesk://netshare/<id>`; the older `taskdesk://share/<id>` is still read, and never collides with the iPhone share
+// extension's `taskdesk://share?id=…`, which has no id in its path). Giving each share its own origin keeps untrusted page scripts isolated from Taskdesk's
 // `/api` and `/ws` and lets apps that expect to live at `/` (Vite, HMR, root redirects) work unchanged.
 // Only devices on the server's network with an allowed person's identity can open it; unauthenticated or outside
 // callers never reach it.
@@ -26,6 +27,9 @@ export type MeshShare = {
   /** Empty = owner only; otherwise the named people on this server who may also open the link. */
   people: string[];
   task?: string;
+  /** The same page on the server's tailnet (`https://<host>.ts.net:<port>`), when the server also runs Tailscale: a
+   *  device on Tailscale opens that instead of the sandboxed `/s/<id>/` (dev servers, devservers.ts). */
+  tailnet?: string;
   createdAt: number;
 };
 
@@ -97,7 +101,8 @@ export function canManageShare(share: MeshShare, person: string | null | undefin
 }
 
 export const sharePath = (id: string) => `${SHARE_PREFIX}${id}/`;
-export const shareDeepLink = (id: string) => `taskdesk://share/${id}`;
+/** The share's link in every app (web/netlinks.ts `shareLink`): the desktop and phone apps open it in their preview. */
+export const shareDeepLink = (id: string) => `taskdesk://netshare/${id}`;
 
 /** Parses `/s/<id>` or `/s/<id>/rest...` into `{ id, rest }`, or null. */
 export function parseSharePath(pathname: string): { id: string; rest: string } | null {
@@ -147,11 +152,11 @@ export function shareOriginUrl(id: string, rawHost: string | undefined, mesh: st
   return null;
 }
 
-/** Parses `taskdesk://share/<id>` and returns the share id, or null. */
+/** Parses `taskdesk://netshare/<id>` (or the older `taskdesk://share/<id>`) and returns the share id, or null. */
 export function parseShareDeepLink(raw: string): string | null {
   try {
     const u = new URL(raw.trim());
-    if (u.protocol !== 'taskdesk:' || u.hostname !== 'share') return null;
+    if (u.protocol !== 'taskdesk:' || (u.hostname !== 'netshare' && u.hostname !== 'share')) return null;
     const id = u.pathname.replace(/^\/+/, '').split('/')[0] || '';
     return SHARE_ID_RE.test(id) ? id : null;
   } catch {
@@ -248,6 +253,7 @@ export function createShare(opts: {
   owner: string;
   people?: string[];
   task?: string;
+  tailnet?: string;
   blockedPorts?: number[];
   multi?: boolean;
   now?: number;
@@ -263,6 +269,7 @@ export function createShare(opts: {
   }
   const cleanPeople = [...new Set((opts.people ?? []).map((p) => String(p).trim()).filter((p) => p && p !== opts.owner))];
   const label = String(opts.label ?? '').trim().slice(0, 120) || `Port ${opts.port}`;
+  const tailnet = opts.tailnet && /^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.ts\.net(:\d+)?\/?$/i.test(opts.tailnet) ? opts.tailnet.replace(/\/$/, '') : undefined;
   const list = load();
   // Reuse an existing share by the same owner on the same port (updating label/people) to avoid duplicate links.
   const existing = list.find((s) => s.owner === opts.owner && s.port === opts.port);
@@ -272,6 +279,7 @@ export function createShare(opts: {
       label,
       people: cleanPeople,
       ...(opts.task ? { task: opts.task } : {}),
+      ...(tailnet ? { tailnet } : {}),
     };
     save(list.map((s) => (s.id === existing.id ? updated : s)));
     return updated;
@@ -283,6 +291,7 @@ export function createShare(opts: {
     owner: opts.owner,
     people: cleanPeople,
     ...(opts.task ? { task: opts.task } : {}),
+    ...(tailnet ? { tailnet } : {}),
     createdAt: opts.now ?? Date.now(),
   };
   save([...list, share]);
@@ -426,4 +435,33 @@ export function proxyShareUpgrade(
   socket.on('error', () => up.destroy());
   socket.on('close', () => up.destroy());
   up.on('close', () => socket.destroy());
+}
+
+/** Where `/s/<id>/<rest>` sends a device that reached the server on its tailnet name (`*.ts.net`): the share's own
+ *  tailnet address (kept by devservers.ts), or null (another host, or a share without one: the sandboxed fallback). */
+export function shareTailnetRedirect(share: MeshShare, rawHost: string | undefined, rest: string, search = ''): string | null {
+  if (!share.tailnet || !rawHost) return null;
+  const host = rawHost.trim().toLowerCase().replace(/:\d+$/, '');
+  if (!host.endsWith('.ts.net')) return null;
+  return `${share.tailnet}${rest.startsWith('/') ? rest : `/${rest}`}${search}`;
+}
+
+/**
+ * A share in the phone app's preview, through the phone listener (mobile.ts): the app's loader (iOS `taskdesk-share://`,
+ * Android `https://<id>.share.taskdesk.invalid`) gives each share an origin of its own and asks for `/s/<id>/<page>`
+ * with the phone's bearer token. The page is served at its root (no prefix, no sandbox: it never runs on Taskdesk's
+ * origin), only to the people who may open the share.
+ */
+export function servePhoneShare(req: http.IncomingMessage, res: http.ServerResponse, url: URL, person: string | null, multi: boolean) {
+  const parsed = parseSharePath(url.pathname);
+  const share = parsed ? getShare(parsed.id) : undefined;
+  if (!parsed || !share) {
+    res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('Share link not found.');
+    return;
+  }
+  if (!canAccessShare(share, person, multi)) {
+    res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' }).end('Forbidden');
+    return;
+  }
+  proxyShare(req, res, share, parsed.rest, url.search, { prefix: false, multi });
 }

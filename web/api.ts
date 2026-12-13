@@ -21,6 +21,14 @@ import type { CareReports, CareStatus } from './care.ts';
 export type ProfilePicture = { mode: 'sso' | 'upload' | 'initials'; sso: boolean; url?: string };
 export type PublishedPage = { key: string; title: string; at: number; url: string; versions: { n: number; at: number; event: string; url: string }[] };
 
+/** Settings › People: who is on this server, how they sign in and how far adding the last person got. */
+export type PeopleAdmin = {
+  people: { id: string; name: string; admin: boolean; login: string }[];
+  /** A Taskdesk network server: no login to type, the new person joins with a code. */
+  mesh: boolean;
+  status: { installed: boolean; rid?: string; state?: 'running' | 'done' | 'failed'; id?: string; name?: string; code?: string; message?: string; at?: number };
+};
+
 /** One of my devices on the Taskdesk network (server/mesh.ts). */
 export type MeshDevice = { id: string; name: string; ip: string | null; online: boolean; lastSeen: string | null };
 /** A network-only share link for a local port on the server (server/meshshare.ts, #1240). */
@@ -117,6 +125,8 @@ export type Task = {
   limitLogin?: boolean | null;
   /** The wait is for a model: none was ever connected (server/loginfail.ts). */
   limitNoModel?: boolean | null;
+  /** The wait is for another provider's sign-in: signed out, not out of quota. */
+  limitSignedOut?: boolean | null;
   /** Hidden until this time, then back in Needs you. */
   remindAt?: number | null;
   /** When the reminder is due the agent goes on with this reply (a "remind" step or option of a card). */
@@ -171,22 +181,28 @@ export type Changes = { repo: boolean; files: { path: string; status: string }[]
 
 export type GitInfo = { branch: string | null; changed: number; ahead: number };
 export type Link = { label: string; url: string };
-export type SiteLoginRequest = { id: string; taskId: string; taskTitle: string; reason: string; sites: string[]; items: string[]; createdAt: number; kind?: 'card' | 'change'; amount?: string; onMac?: boolean; /** Why the computer could not show its Touch ID dialog (a 1Password rate limit, most often). */ macError?: string };
+export type SiteLoginRequest = { id: string; taskId: string; taskTitle: string; reason: string; sites: string[]; items: string[]; createdAt: number; kind?: 'card' | 'change' | 'secret'; amount?: string; onMac?: boolean; /** Why the computer could not show its Touch ID dialog (a 1Password rate limit, most often). */ macError?: string };
 /** An open approval only the iPhone can give (a protected account, an SMS code). */
-export type PhoneOnlyRequest = { id: string; kind: 'protected' | 'sms'; taskId: string; taskTitle: string; reason: string; what: string; createdAt: number };
+export type PhoneOnlyRequest = { id: string; kind: 'protected' | 'connector' | 'sms'; taskId: string; taskTitle: string; reason: string; what: string; createdAt: number };
 export type SiteLoginsPage =
   | { available: false }
-  | { available: true; minutes: number; key: { code: string } | null; mac: { code: string; host: string; at: number | null } | null; macToAdd: { host: string } | null; vaults: { slug: string; name: string; tier: 'free' | 'request'; items: number | null; sealedMac: boolean; manager?: 'onepassword' | 'bitwarden' | 'keepassxc' | 'taskdesk' }[]; requests: SiteLoginRequest[]; phoneOnly?: PhoneOnlyRequest[] };
+  | { available: true; minutes: number; key: { code: string } | null; mac: { code: string; host: string; at: number | null; publicKey?: string } | null; macToAdd: { host: string } | null; vaults: { slug: string; name: string; tier: 'free' | 'request'; items: number | null; sealedMac: boolean; manager?: 'onepassword' | 'bitwarden' | 'keepassxc' | 'taskdesk' }[]; requests: SiteLoginRequest[]; phoneOnly?: PhoneOnlyRequest[] };
 /** Taskdesk's own password manager (server/routes/passwords.ts). */
 export type PwLevel = 'free' | 'approval' | 'never';
-export type PwVault = { slug: string; name: string; level: PwLevel; logins: number; cards: number; notes: number; passkeys?: number; archived: number; onPhone: boolean; onComputer?: boolean; from: { vault: string; sync: boolean; at?: number; error?: string; count?: number } | null; createdAt: number };
+export type PwVault = { slug: string; name: string; level: PwLevel; logins: number; cards: number; notes: number; passkeys?: number; secrets?: number; archived: number; onPhone: boolean; onComputer?: boolean; from: { vault: string; sync: boolean; at?: number; error?: string; count?: number } | null; createdAt: number };
 export type PwSplitSuggestion = { id: string; title: string; host?: string; category: 'card' | 'banking' | 'shopping' };
 export type PwItem = { id: string; archived: boolean; versions: number; kind: 'login' | 'card' | 'note' | 'passkey'; title: string; urls: string[]; hosts: string[]; folder: string | null; last4: string | null; exp: string | null; has: string[]; updatedAt: number; user?: string };
 export type PwSecrets = { username?: string; password?: string; otp?: string; notes?: string; card?: { name?: string; number: string; expMonth?: string; expYear?: string; cvc?: string; zip?: string } };
 /** The person's computer as a device of its own for the vaults (server/computerkey.ts): set up, linked with the phone,
  *  and how many of its vaults the phone has no copy of yet. */
-export type PwComputer = { host: string; linked: boolean; toShare: number; bound?: boolean; onlyHere?: number };
-export type PwPage = { available: false } | { available: true; vaults: PwVault[]; formats: { id: string; label: string; how: string }[]; phone: boolean; computer?: PwComputer | null; computerCan?: boolean; computerCanBind?: boolean; connected: { slug: string; name: string; manager: string; tier: string; items: number | null }[] };
+/** The computer's device key: a Mac (Secure Enclave, Touch ID) or a Windows PC / Linux desktop (the desktop app's key:
+ *  `store` where it is kept, `presence` how it asks; electron/devicekey.cjs). `trusted`: its approvals count now. */
+/** One of the person's computers set up for their vaults (any number; server/routes/passwords.ts). `mac`: its computer
+ *  channel id (null for a key the server cannot place). */
+export type PwComputer = { publicKey: string; host: string; mac: string | null; online: boolean; linked: boolean; toShare: number; bound?: boolean; onlyHere?: number; platform?: "mac" | "windows" | "linux"; store?: "dpapi" | "keyring" | "file" | null; presence?: "hello" | "dialog" | null; trusted?: boolean; canBind?: boolean };
+/** A connected computer that can be set up now. */
+export type PwToSetUp = { mac: string; name: string; platform: "mac" | "windows" | "linux" };
+export type PwPage = { available: false } | { available: true; vaults: PwVault[]; formats: { id: string; label: string; how: string }[]; phone: boolean; computers?: PwComputer[]; toSetUp?: PwToSetUp[]; anyComputer?: boolean; connected: { slug: string; name: string; manager: string; tier: string; items: number | null }[] };
 export type PwPreview = { format: string; label: string; logins: number; cards: number; notes: number; skipped: number; warnings: string[]; folders: string[] };
 /** `where: 'mac'`: runs on the person's Mac over the Mac channel after their click (server mode). */
 export type Command = { label: string; command: string; cwd?: string; secret?: boolean; where?: 'mac'; action?: { name: string; args?: Record<string, string> } };
@@ -236,7 +252,7 @@ export type ServerAccount = { id: string; name: string; plan: string; usage: Acc
 /** `options`: what the model lets the person set besides itself (reasoning, speed, …; web/modeloptions.ts). */
 export type Model = { provider: string; id: string; label: string; isDefault?: boolean; options?: OptionDescriptor[] };
 /** What an agent engine can do: the same shape as server/engines.ts `EngineCaps`. */
-export type EngineCaps = { label: string; rewind: boolean; forkSession: boolean; compact: boolean; liveMessages: boolean; incognito: boolean; elsewhere: boolean; sharedServer: boolean; contextSize: boolean };
+export type EngineCaps = { label: string; rewind: boolean; forkSession: boolean; compact: boolean; liveMessages: boolean; incognito: boolean; elsewhere: boolean; ssh: boolean; sharedServer: boolean; contextSize: boolean };
 export type ProviderKind = 'claude' | 'openrouter' | 'codex' | 'antigravity' | 'acp' | 'ollama' | 'lmstudio' | 'anthropic';
 /** One hit of a channel's own search of the whole mailbox (server/routes/inbox.ts `search`); `known`: the Inbox has it. */
 export type InboxRemoteHit = { source: string; ext: string; subject: string; from: string; at: number; snippet: string; url: string; count?: number; unread?: boolean; starred?: boolean; inbox?: boolean; known?: string };
@@ -337,7 +353,7 @@ export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelle
   | ({ kind: 'user'; text: string; codexPosition?: { threadId: string; parentId?: string; turnId?: string }; by: UserBy; mode: 'wait' | 'continue'; person?: string; fromTask?: string; fromOwner?: string; hop?: number; explain?: boolean; /** the turn it started only answered a question (server runner.ts): the done card stays open */ asks?: boolean; /** Taskdesk's note of a person's act that hands this task new work (a merge): moves on like the person's own message (dock.ts movesOn) */ handover?: boolean; /** a voice message (server/voice.ts): text is the typed part plus the transcript once ready */ voice?: VoiceMeta } & SessionRef)
   | { kind: 'assistant'; text: string }
   | { kind: 'tool'; name: string; summary: string; input: string; result?: string; isError?: boolean; file?: string; added?: number; removed?: number }
-  | { kind: 'ask'; question: string; context?: string; options: Option[]; /** the person may tick several options (else one choice) */ multi?: boolean; /** more questions on the same card, one page each (multiask.ts) */ more?: { question: string; options: Option[]; multi?: boolean }[]; /** a small next-step box: one action and Not now (ask_user `offer`) */ offer?: boolean; /** the card asks for a written answer: a text field first, options below */ input?: { placeholder?: string }; /** a small form in the card: values only the person has (ask_user `fields`) */ fields?: CardField[]; links: Link[]; commands: Command[]; media?: string[]; answered?: boolean; /** server mode: a sign-in page for the server browser */ browser?: string; /** a passkey OK on a page of another site (server/approval.ts): opens in-app, closes by itself */ approval?: { url: string; label?: string; check?: string; done?: number; /** when the site's request ends (ms) */ expires?: number; /** when Taskdesk saw it end: the page has nothing to approve any more */ expired?: number }; /** a merge or split card: only its buttons answer it */ proposal?: { kind: 'merge' | 'split' | 'move' | 'mac' | 'budget' | 'bug' | 'takeover'; report?: string; /** split: the new task's title and brief */ title?: string; brief?: string; /** takeover: the person the Bot is offered to, and its owner (web/takeover.ts) */ to?: string; from?: string }; /** the agent closed it (close_question, a done report): why */ closed?: string; /** Mac commands approved but not done yet (by index) */ mac?: Record<number, { state: 'queued' | 'running'; by: string }> }
+  | { kind: 'ask'; question: string; context?: string; options: Option[]; /** the person may tick several options (else one choice) */ multi?: boolean; /** more questions on the same card, one page each (multiask.ts) */ more?: { question: string; options: Option[]; multi?: boolean }[]; /** a small next-step box: one action and Not now (ask_user `offer`) */ offer?: boolean; /** the card asks for a written answer: a text field first, options below */ input?: { placeholder?: string }; /** a small form in the card: values only the person has (ask_user `fields`) */ fields?: CardField[]; links: Link[]; commands: Command[]; media?: string[]; answered?: boolean; /** the orchestrator answered it, not the person: shows "Answered by Taskdesk" */ byOrchestrator?: boolean; /** server mode: a sign-in page for the server browser */ browser?: string; /** a passkey OK on a page of another site (server/approval.ts): opens in-app, closes by itself */ approval?: { url: string; label?: string; check?: string; done?: number; /** when the site's request ends (ms) */ expires?: number; /** when Taskdesk saw it end: the page has nothing to approve any more */ expired?: number }; /** a merge or split card: only its buttons answer it */ proposal?: { kind: 'merge' | 'split' | 'move' | 'mac' | 'budget' | 'bug' | 'takeover'; report?: string; /** split: the new task's title and brief */ title?: string; brief?: string; /** takeover: the person the Bot is offered to, and its owner (web/takeover.ts) */ to?: string; from?: string }; /** the agent closed it (close_question, a done report): why */ closed?: string; /** Mac commands approved but not done yet (by index) */ mac?: Record<number, { state: 'queued' | 'running'; by: string }> }
   | { kind: 'done'; summary: string; links: Link[]; media?: string[]; nextSteps?: NextStep[]; todos?: Todo[]; chosen?: number; chosenMany?: number[]; newTaskIds?: string[]; newTaskId?: string }
   | { kind: 'orchestrator'; action: 'continue' | 'answer' | 'escalate'; text: string; reason?: string }
   | { kind: 'command'; label: string; command: string; exitCode: number | null; secret?: boolean; output?: string; askId?: string; index?: number; where?: 'mac'; approvedBy?: string }
@@ -632,7 +648,7 @@ const rawApi = {
   /** Single computer: forget an account added with setup-token, with its token (a saved login of the kit stays). */
   removeAccount: (email: string) => call('POST', `/api/accounts/${encodeURIComponent(email)}/delete`, {}),
   loginAccount: (email = '', method?: 'subscription' | 'console' | 'sso') => call<{ terminalId: string }>('POST', '/api/accounts/login', { email, method }),
-  /** Computer: "Install what Taskdesk needs" (server/installer.ts): its state, and the start of what is missing. */
+  /** Computer: what Taskdesk installs (server/installer.ts; Claude Code on the AI account step, the GitHub CLI on the GitHub step): its state, and the start of what is missing. */
   installStatus: () => call<InstallStatus>('GET', '/api/install'),
   install: (only?: InstallItem['id'][]) => call<InstallStatus>('POST', '/api/install', only ? { only } : {}),
   models: () => list<Model>('/api/models', 'model list'),
@@ -843,6 +859,15 @@ const rawApi = {
   siteLoginsRemove: (slug: string) => call<{ ok: boolean }>('POST', '/api/site-logins/remove', { slug }),
   /** Taskdesk's own vaults (Settings › Passwords). */
   passwords: () => call<PwPage>('GET', '/api/passwords'),
+  // Settings › Secrets (server/routes/secrets.ts, docs/secrets.md): never a value but from reveal.
+  secrets: () => call<SecretsPage>('GET', '/api/secrets'),
+  secretsNeeds: () => call<SecretsNeeds>('GET', '/api/secrets/needs'),
+  secretSet: (name: string, value: string, opts: { service?: string; title?: string; level?: SecretLevel } = {}) => call<{ ok: true; created: boolean; vault: string; level: SecretLevel }>('POST', '/api/secrets/set', { name, value, ...opts }),
+  secretDelete: (name: string, service?: string) => call<{ ok: true }>('POST', '/api/secrets/delete', { name, service }),
+  secretLevel: (name: string, level: SecretLevel, service?: string) => call<{ ok: true; vault: string; level: SecretLevel }>('POST', '/api/secrets/level', { name, service, level }),
+  secretReveal: (name: string, service?: string) => call<{ value: string }>('POST', '/api/secrets/reveal', { name, service }),
+  secretCheck: (name: string, service?: string) => call<{ ok: boolean | null; detail?: string }>('POST', '/api/secrets/check', { name, service }),
+  secretTitle: (name: string, title: string, service?: string) => call<{ ok: true }>('POST', '/api/secrets/title', { name, service, title }),
   passwordItems: (slug: string) => call<{ items: PwItem[]; suggestions?: PwSplitSuggestion[] }>('GET', `/api/passwords/${encodeURIComponent(slug)}/items`),
   passwordVault: (name: string, level: PwLevel) => call<{ vault: { slug: string; name: string; level: PwLevel } }>('POST', '/api/passwords/vault', { name, level }),
   passwordLevel: (slug: string, level: PwLevel) => call<{ vault: { slug: string; level: PwLevel } }>('POST', '/api/passwords/level', { slug, level }),
@@ -866,6 +891,14 @@ const rawApi = {
   passwordImportFromComputer: (slug: string, macPath: string, mac?: string, format?: string) => call<{ added: number; updated: number; failed: number; skipped: number }>('POST', '/api/passwords/import', { slug, macPath, mac, format }),
   /** Import from your computer (server/routes/computerimport.ts): the person's own click only (403 for agents). */
   importComputer: () => call<ImportComputerState>('GET', '/api/import-computer'),
+  claudeFromComputer: () => call<{ offer: ClaudeOffer | null; flow: ClaudeKeyView | null }>('GET', '/api/import-computer/claude'),
+  claudeFromComputerStart: (mac?: string) => call<ClaudeKeyView>('POST', '/api/import-computer/claude', { mac }),
+  claudeFromComputerCode: (id: string, code: string) => call<ClaudeKeyView>('POST', '/api/import-computer/claude/code', { id, code }),
+  claudeFromComputerCancel: (id: string) => call<ClaudeKeyView>('POST', '/api/import-computer/claude/cancel', { id }),
+  /** "Sign in on <computer>" (server/signinoncomputer.ts): the paired computer while it is online, else null. Server only. */
+  signInComputer: () => call<{ computer: SignInComputer | null }>('GET', '/api/import-computer/signin'),
+  /** Opens the sign-in page of Codex's or Antigravity's login terminal, or a new OpenRouter sign-in, in the computer's default browser. */
+  signInOnComputer: (body: { provider: 'codex' | 'antigravity' | 'openrouter'; terminalId?: string; providerId?: string; mac?: string }) => call<{ computer: string; code: string | null }>('POST', '/api/import-computer/signin', body),
   importComputerScan: (mac?: string, passwords?: boolean) => call<ImportScan>('POST', '/api/import-computer/scan', { mac, ...(passwords ? { passwords: true } : {}) }),
   importComputerRun: (parts: ImportPartId[], passwords?: { path: string; vault: string }, mac?: string) => call<{ results: ImportResult[]; summary: string; computer: ImportComputerInfo }>('POST', '/api/import-computer/run', { parts, passwords, mac }),
   /** Opens the import list (Settings › Import from your computer) in the person's open windows. Agents may call it (the setup checklist's `import` item); the import itself stays the person's click. Server only. */
@@ -881,15 +914,16 @@ const rawApi = {
     if (openInBrowser && typeof window !== 'undefined') window.open('https://github.com/login/device', '_blank', 'noopener');
     return call<{ terminalId: string }>('POST', '/api/github/login', { star });
   },
-  /** The GitHub App the sign-in uses: Taskdesk Agents, or the person's own (Settings › GitHub). */
+  /** The GitHub App the sign-in uses: Taskdesk Agents, or the person's own (Settings › Connectors › GitHub). */
   githubApp: () => call<GithubAppState>('GET', '/api/github/app'),
   /** Uses the person's own GitHub App (`null`: back to Taskdesk Agents); another app signs them out (`signedOut`). */
   setGithubApp: (app: { slug: string; clientId: string } | null) => call<GithubAppState>('POST', '/api/github/app', app ?? { reset: true }),
-  siteLoginsRemoveMac: () => call<{ ok: boolean }>('POST', '/api/site-logins/mac/remove', {}),
-  /** Sets up this computer for the vaults (its Secure Enclave key); the person's own click. */
-  computerSetUp: (replace = false) => call<{ ok: boolean; host: string }>('POST', '/api/site-logins/computer', { replace }),
-  /** Gives the linked phone this computer's vaults now (Touch ID on the computer). */
-  computerShare: () => call<{ ok: boolean; shared: number; error?: string }>('POST', '/api/site-logins/computer/share', {}),
+  /** Removes one computer (its key; none: the one of the phone's pairing): its copies go, the other devices keep theirs. */
+  siteLoginsRemoveMac: (publicKey?: string) => call<{ ok: boolean }>('POST', '/api/site-logins/mac/remove', publicKey ? { publicKey } : {}),
+  /** Sets up a computer for the vaults (`mac`: which one; its own key); the person's own click. */
+  computerSetUp: (replace = false, mac?: string | null) => call<{ ok: boolean; host: string }>('POST', '/api/site-logins/computer', { replace, ...(mac ? { mac } : {}) }),
+  /** Gives the linked phone a computer's vaults now (the person says yes on that computer). */
+  computerShare: (mac?: string | null) => call<{ ok: boolean; shared: number; error?: string }>('POST', '/api/site-logins/computer/share', mac ? { mac } : {}),
   /** Shows an open login request in the Mac's Touch ID dialog again. */
   siteLoginsAskMac: (id: string) => call<{ ok: boolean }>('POST', '/api/site-logins/ask-mac', { id }),
   /** Asks the Mac to read its item vaults' lists now (a login added in 1Password since its last sync). */
@@ -1026,10 +1060,14 @@ const rawApi = {
   setKey: (name: string, value: string) => call<KitKeys & { ok: boolean }>('POST', '/api/connectors/keys', { name, value }),
   deleteKey: (name: string) => call<KitKeys & { ok: boolean }>('DELETE', `/api/connectors/keys/${encodeURIComponent(name)}`),
   // The phone app's pairing link (iPhone and Android) for me (my own token): a QR code in ⇧I. Never stored or logged.
-  mobilePair: () => call<{ url: string; host: string; port: number }>('GET', '/api/mobile/pair'),
-  // The Taskdesk network (server/mesh.ts): my devices, and a one-time join code for a new one (the person only).
+  // `mesh`: the server runs the Taskdesk network; then `url` is there only when Tailscale runs too (PairPhone.tsx).
+  mobilePair: () => call<{ url?: string; host?: string; port?: number; mesh?: boolean }>('GET', '/api/mobile/pair'),
+  // The Taskdesk network (server/mesh.ts): my devices, and a one-time invite link for a new one (the person only).
   mesh: () => call<{ on: boolean; control: string | null; devices: MeshDevice[] }>('GET', '/api/mesh'),
   meshJoin: (kind: 'desktop' | 'phone') => call<{ code: string; control: string; target: string; expires: string }>('POST', '/api/mesh/join', { kind }),
+  // Adding people to a shared server (server/addperson.ts): an admin's own click; root does it (scripts/server/people-request.sh).
+  peopleAdmin: () => call<PeopleAdmin>('GET', '/api/people-admin'),
+  addPerson: (body: { name: string; login?: string; admin?: boolean }) => call<{ rid: string; id: string }>('POST', '/api/people-admin', body),
   meshRemove: (id: string) => call<{ ok: boolean }>('DELETE', `/api/mesh/devices/${encodeURIComponent(id)}`),
   meshShares: () => call<{ shares: MeshShare[] }>('GET', '/api/mesh/shares'),
   createMeshShare: (body: { port: number; label?: string; people?: string[] }) => call<{ share: MeshShare; path: string; link: string }>('POST', '/api/mesh/shares', body),
@@ -1045,7 +1083,9 @@ const rawApi = {
   loginAgain: (name: string, redirect?: string) => call<{ url: string; expiresAt?: string; loopback?: boolean }>('POST', '/api/logins/login', { name, ...(redirect ? { redirect } : {}) }),
   checkLogin: (target: { connector: string } | { service: string; name: string }) => call<LoginsPage & { result: { ok: boolean | null; error?: string; detail?: string } }>('POST', '/api/logins/check', target),
   replaceSecret: (service: string, name: string, value: string) => call<LoginsPage & { ok: boolean; result?: { ok: boolean | null; detail: string } }>('POST', '/api/logins/secret', { service, name, value }),
-  setVaultClient: (provider: 'google' | 'microsoft', clientId: string | null) => call<LoginsPage & { ok: boolean }>('POST', '/api/logins/vault-client', { provider, clientId }),
+  /** A Microsoft account's sign-in on the server: a device code in an app terminal (a phone-held one moves first). */
+  loginDevice: (name: string) => call<{ terminalId: string }>('POST', '/api/logins/device', { name }),
+  setConnectorLevel: (name: string, level: ConnectorLevel) => call<LoginsPage & { ok: boolean; pending?: boolean }>('POST', '/api/logins/level', { name, level }),
   // Multiplayer: Claude accounts with owners and sharing.
   teamAccounts: (refresh = false) => list<TeamAccount>(refresh ? '/api/accounts?refresh=1' : '/api/accounts', 'account list'),
   accountOrder: (order: string[]) => call<{ ok: boolean; order: string[] }>('POST', '/api/accounts/order', { order }),
@@ -1060,8 +1100,8 @@ const rawApi = {
   addAccountCode: (id: string, code: string) => call<AddFlow>('POST', `/api/accounts/add/${encodeURIComponent(id)}/code`, { code }),
   addAccountCancel: (id: string) => call<unknown>('POST', `/api/accounts/add/${encodeURIComponent(id)}/cancel`, {}),
   // Incoming webhooks (server/routes/webhooks.ts): per-person secret URLs that start or reply to tasks.
-  webhooks: () => call<{ webhooks: WebhookItem[]; baseUrl: string }>('GET', '/api/webhooks'),
-  createWebhook: (body: { name: string; cwd?: string; allowReply?: boolean }) => call<{ webhook: WebhookItem; token: string; url: string }>('POST', '/api/webhooks', body),
+  webhooks: () => call<{ webhooks: WebhookItem[]; baseUrl: string; basePublic?: boolean }>('GET', '/api/webhooks'),
+  createWebhook: (body: { name: string; cwd?: string; allowReply?: boolean }) => call<{ webhook: WebhookItem; token: string; url: string; public?: boolean }>('POST', '/api/webhooks', body),
   updateWebhook: (id: string, body: { allowReply: boolean }) => call<{ webhook: WebhookItem }>('PATCH', `/api/webhooks/${encodeURIComponent(id)}`, body),
   revokeWebhook: (id: string) => call<{ ok: boolean }>('DELETE', `/api/webhooks/${encodeURIComponent(id)}`),
 };
@@ -1080,6 +1120,10 @@ export type KitConnector = {
   describe?: string;
   email?: string;
   protected?: boolean;
+  /** Level "Never for agents" (server/kit.ts). */
+  off?: boolean;
+  /** Level "Asks you": tasks get it only after the person approves on the phone (server/kit.ts). */
+  asks?: boolean;
   signedIn?: boolean;
   expiresAt?: string;
   renews?: boolean;
@@ -1088,13 +1132,40 @@ export type KitConnector = {
 export type KitSearchHit = { id: string; trust: string; how: string; title: string; description: string };
 export type KitKeys = { backend: string; names: string[] };
 export type LoginState = 'ok' | 'error' | 'expired' | 'needs-login';
-export type LoginConnector = { name: string; kind: string; state: LoginState; error?: string; errorAt?: string; expiresAt?: string; refreshedAt?: string; canLogin: boolean; group?: LoginGroup; keys?: string[]; email?: string; maxAgeDays?: number };
+export type LoginConnector = { name: string; kind: string; state: LoginState; error?: string; errorAt?: string; expiresAt?: string; refreshedAt?: string; canLogin: boolean; group?: LoginGroup; keys?: string[]; email?: string; maxAgeDays?: number; provider?: string; level?: ConnectorLevel; levels?: ConnectorLevel[]; /** why a level is not offered (no device for “Asks you”) */ levelWhy?: string; /** its sign-in is sealed to your devices (server/connseal.ts) */ sealed?: boolean; /** back to “Fills at once” waits for your approval on a device */ unsealing?: boolean };
+/** A connector's level, the same three as passwords and secrets (server/logins.ts `levelOf`). */
+export type ConnectorLevel = 'free' | 'approval' | 'never';
 /** How a connector signs in (server/logins.ts `groupOf`). */
 export type LoginGroup = 'login' | 'key' | 'account' | 'protected' | 'server';
-export type LoginSecret = { service: string; name: string; updatedAt?: string; checkable?: boolean; check?: { ok: boolean | null; at: string; detail?: string } };
-export type VaultClientInfo = { configured: boolean; source: 'env' | 'saved' | 'cloud' | 'off' | null; clientId?: string; bundleId: string };
-export type VaultClients = { canEdit: boolean; google: VaultClientInfo; microsoft: VaultClientInfo };
-export type LoginsPage = { available: boolean; connectors: LoginConnector[]; secrets: LoginSecret[]; broken: { kind: 'connector' | 'secret'; id: string; name: string; reason: string }[]; at?: string; vaultClients?: VaultClients };
+export type SecretLevel = 'free' | 'approval' | 'never';
+/** What uses a secret (server/secretusage.ts): `to` is the Settings section that uses it. */
+export type SecretUse = { kind: 'connector' | 'provider' | 'voice' | 'messenger' | 'agent'; label: string; to: string; id?: string };
+/** One secret of Settings › Secrets (server/routes/secrets.ts SecretRow); `missing`: a connector waits for it. */
+export type SecretRow = {
+  id: string;
+  name: string;
+  service: string;
+  title: string;
+  level: SecretLevel | null;
+  vault: string | null;
+  vaultName: string | null;
+  missing?: true;
+  updatedAt?: number;
+  createdAt?: number;
+  check?: { ok: boolean | null; at: number; detail?: string };
+  lastUse?: { at: number; by: string; task?: string; taskTitle?: string };
+  usedBy: SecretUse[];
+  checkable: boolean;
+  /** The move found another value for it in an older store (`from`): the person picks one; a new value settles it. */
+  conflict?: { at: number; from: string };
+  serverCannot?: true;
+  from?: string;
+};
+export type SecretsPage = { secrets: SecretRow[]; vaults: { slug: string; name: string; level: SecretLevel }[]; devices: boolean; move: { at: number; done: boolean; added: number; kept: number; failed: { name: string; error: string }[]; error?: string } | null };
+/** `secrets`: the Secrets page's own "Needs you"; `total`: the shared count, a connector's missing key once. */
+export type SecretsNeeds = { secrets: number; connectors: number; total: number };
+export type LoginSecret = { service: string; name: string; level?: SecretLevel; updatedAt?: string; checkable?: boolean; check?: { ok: boolean | null; at: string; detail?: string } };
+export type LoginsPage = { available: boolean; connectors: LoginConnector[]; secrets: LoginSecret[]; broken: { kind: 'connector' | 'secret'; id: string; name: string; reason: string }[]; at?: string; signinAddress?: { url: string | null; reachedAt: number | null; problem: string | null } };
 export type UsageShare = { id: string; label: string; cost: number; share: number; calls: number };
 /** Update channels (server/serverupdate.ts `Channel`): releases, betas and releases, every merge. */
 export type UpdateChannel = 'stable' | 'beta' | 'edge';
@@ -1203,7 +1274,7 @@ export type BrowserStatus = {
   mac: { online: boolean; version: string };
 };
 export type SiteInfo = { site: string; cookies: number; blocked: string | null };
-export type MacBrowserStatus = { profile: string; running: boolean; server: string; ssh: string; passkeyProfile: string; passkeySites: string[]; passkeyRelayPort: number; share: { on: boolean; until: number | null; target: string | null; error: string | null } };
+export type MacBrowserStatus = { profile: string; running: boolean; server: string; /** The desktop app shows a server: an empty address sends there. */ appServer?: boolean; ssh: string; passkeyProfile: string; passkeySites: string[]; passkeyRelayPort: number; share: { on: boolean; until: number | null; target: string | null; error: string | null } };
 export type ChromeBridgeClaim = { tabId?: number; targetId?: string; title?: string; url?: string; cid: number; label: string; since: number };
 export type ChromeBridgeStatus = { connected: boolean; version: string; extensionVersion: string; connectedAt: number | null; tabCount: number | null; clients: number; claims: ChromeBridgeClaim[]; hasToken: boolean; macOnline: boolean; dir: string; serverUrl: string; storeUrl?: string };
 /** A one-time connect code for the Chrome extension (10 minutes, single use); connectUrl only once the store id is known. */
@@ -1281,9 +1352,17 @@ export type ImportPart = {
   runs?: string[];
   /** Passwords: a "Look for an export file" button ('again': "Look again"); on a Mac macOS asks for each folder then. */
   look?: 'first' | 'again';
+  /** The scan looked and found nothing of this part on the computer. */
+  none?: boolean;
 };
 export type ImportScan = { computer: ImportComputerInfo; at: number; parts: ImportPart[] };
 export type ImportResult = { id: ImportPartId; state: 'done' | 'skipped' | 'failed'; detail: string };
+/** "Use Claude from <computer>" (server/claudefromcomputer.ts): offered when the computer is signed in to Claude Code. */
+export type SignInComputer = { id: string; name: string; platform: 'mac' | 'windows' | 'linux' };
+export type ClaudeOffer = { computer: { id: string; name: string; platform: 'mac' | 'windows' | 'linux' }; email: string | null };
+export type ClaudeKeyLine = 'waiting' | 'codeSent' | 'saving' | 'done' | 'noClaude' | 'ended' | 'refused' | 'slow' | 'cancelled' | 'saveFailed';
+/** The key being made on the computer: never the token. */
+export type ClaudeKeyView = { id: string; state: 'waiting' | 'code-sent' | 'saving' | 'done' | 'failed' | 'cancelled'; computer: string; platform: 'mac' | 'windows' | 'linux'; url: string | null; email: string | null; line: ClaudeKeyLine; message: string; detail: string | null; at: number };
 export type ImportComputerState = { available: boolean; computer: ImportComputerInfo | null; scan: ImportScan | null; result: { at: number; computer: string; results: ImportResult[] } | null };
 
 export type SetupInfo = {

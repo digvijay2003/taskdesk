@@ -220,18 +220,21 @@ export function VoicePage({ flash, server }: { flash: (text: string) => void; se
   };
   const pick = (v: string) => {
     if (v === "mac:apple") return void setOnMac(true);
-    // Another choice: this Mac follows the server's again.
-    if (mac?.on) void setOnMac(false);
-    if (v === serverValue) return;
-    if (v.startsWith("local:")) return void useModel(v.slice(6));
     if (v.startsWith("cloud:")) {
       const provider = v.slice(6) as SpeechCloudId;
       // A service without a key cannot transcribe: the key popup comes first, and the switch happens only once the key
       // works (Cancel keeps the earlier choice). A custom address may need no key, so it switches at once.
       const c = s.cloud.find((x) => x.id === provider);
       if (c && !c.hasKey && s.keysHere && provider !== "custom") return void setAskKey(provider);
+      // Another choice: this Mac follows the server's again.
+      if (mac?.on) void setOnMac(false);
+      if (v === serverValue) return;
       return void save({ engine: "cloud", cloud: { provider, ...(p.cloud?.provider === provider ? { model: p.cloud.model, url: p.cloud.url } : {}) } });
     }
+    // Another choice: this Mac follows the server's again.
+    if (mac?.on) void setOnMac(false);
+    if (v === serverValue) return;
+    if (v.startsWith("local:")) return void useModel(v.slice(6));
     void save({ engine: v as SpeechPrefs["engine"] });
   };
   const loading = s.models.find((m) => m.active && (m.state === "downloading" || m.state === "verifying"));
@@ -282,6 +285,7 @@ export function VoicePage({ flash, server }: { flash: (text: string) => void; se
           onClose={() => setAskKey(null)}
           onDone={async (text) => {
             setAskKey(null);
+            if (mac?.on) await setOnMac(false);
             await save({ engine: "cloud", cloud: { provider: askFor.id } });
             await load();
             window.dispatchEvent(new Event(VOICE_SETTING));

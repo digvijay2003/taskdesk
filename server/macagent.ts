@@ -12,6 +12,7 @@
 // A command that restarts this service (scripts/install.sh, pnpm restart) would cut the channel it runs on and lose
 // its result. Run here, those scripts only leave a mark ($TASKDESK_RESTART_MARK); the restart follows once the server
 // acknowledged the result, in a one-shot launchd job of its own (scripts/restart-service.sh --detached).
+import { claudeHere } from './claudethere.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -69,7 +70,7 @@ const AGENT = randomUUID();
 const sendNow = (m: unknown) => ws?.readyState === WebSocket.OPEN && ws.send(JSON.stringify(m));
 
 /** Questions to the server (askServer) waiting for its `answer`. */
-const waiting = new Map<string, (m: Record<string, unknown>) => void>();
+const waiting = new Map<string, (m: Record<string, unknown> | null) => void>();
 
 /** Asks the server over the channel (a `t` of its own) and waits for its answer; null without a connection or after `ms`. */
 export function askServer(m: { t: string } & Record<string, unknown>, ms = 8_000): Promise<Record<string, unknown> | null> {
@@ -88,6 +89,23 @@ export function askServer(m: { t: string } & Record<string, unknown>, ms = 8_000
     sendNow({ ...m, id });
   });
 }
+
+/** An MCP message of a task's agent that runs here for the server (index.ts /servermcp/): passed to the server, which
+ *  checks the task's owner and token. Null without a connection or an answer (2 min: a tool call can take a while). */
+export async function serverMcp(task: string, connector: string, token: string, body: unknown): Promise<Record<string, unknown> | null> {
+  // A local process must not pile up waiting calls: the agents of a few tasks make far fewer at once.
+  if (openMcp >= MAX_OPEN_MCP) return { error: 'Too many Taskdesk tool calls at once on this computer.', busy: true };
+  openMcp++;
+  try {
+    // A tool can run for a long time (a card the person answers later, a login approval): the answer waits until the
+    // channel closes (then null: the caller must not repeat the call, the server may have run it).
+    return await askServer({ t: 'mcp', task, connector, token, body }, 12 * 3600_000);
+  } finally {
+    openMcp--;
+  }
+}
+const MAX_OPEN_MCP = 64;
+let openMcp = 0;
 
 /** Tells the server something on the channel, without an answer; false without a connection. */
 export function tellServer(m: { t: string } & Record<string, unknown>): boolean {
@@ -253,8 +271,8 @@ function connect(server: string) {
     status.error = null;
     // caps "spawn": this Mac runs whole task sessions for the server (procs below). "logins-bind": the logins helper
     // here is the signed bundle (asked first, at most 3 s).
-    void Promise.race([refreshBind().catch(() => false), new Promise((r) => setTimeout(r, 3_000))]).then(() => send({ t: 'hello', host: process.env.TASKDESK_MAC_NAME || os.hostname().replace(/\.local$/, ''), version: process.env.npm_package_version || pkgVersion() || '', commit: running()?.commit.slice(0, 7), channel: computerChannel() ?? 'edge', agent: AGENT, platform: process.platform, caps: ['spawn', 'resume', 'passkey', 'guard', 'guard-ask', 'guard-pair2', 'logins-ask', 'items', ...(hasHelper() ? ['guard-set'] : []), ...(hasLoginsHelper() ? ['logins-key', 'logins-share'] : []), ...(canBindHere() ? ['logins-bind'] : [])], guard: guardInfo(), home: os.homedir(), ...machine() }));
-    stats = setInterval(() => send({ t: 'stats', ...machine() }), 60_000);
+    void Promise.race([refreshBind().catch(() => false), new Promise((r) => setTimeout(r, 3_000))]).then(() => send({ t: 'hello', host: process.env.TASKDESK_MAC_NAME || os.hostname().replace(/\.local$/, ''), version: process.env.npm_package_version || pkgVersion() || '', commit: running()?.commit.slice(0, 7), channel: computerChannel() ?? 'edge', agent: AGENT, platform: process.platform, caps: ['spawn', 'resume', 'mcp-relay', 'passkey', 'guard', 'guard-ask', 'guard-pair2', 'logins-ask', 'items', ...(hasHelper() ? ['guard-set'] : []), ...(hasLoginsHelper() ? ['logins-key', 'logins-share'] : []), ...(canBindHere() ? ['logins-bind'] : [])], guard: guardInfo(), home: os.homedir(), port: Number(process.env.TASKDESK_PORT ?? 5270), node: process.execPath, ...machine(), claude: claudeHere() }));
+    stats = setInterval(() => send({ t: 'stats', ...machine(), claude: claudeHere() }), 60_000);
     stats.unref();
   });
   sock.on('message', (raw) => {
@@ -357,6 +375,8 @@ function connect(server: string) {
     // Nothing runs on without the server: every process it started ends (the session can be resumed later).
     endProcs();
     if (ws !== sock) return;
+    // Questions to the server get no answer on this socket any more.
+    for (const done of [...waiting.values()]) done(null);
     ws = null;
     status.state = 'offline';
     status.since = null;
@@ -567,6 +587,11 @@ const procs = new Map<string, ChildProcess>();
 const DROP = /^(ANTHROPIC_[A-Z_]+|CLAUDE_CONFIG_DIR|CLAUDECODE|CLAUDE_CODE_OAUTH_TOKEN|CLAUDE_CODE_ENTRYPOINT|TASKDESK_[A-Z_]+|npm_[a-z_]+|NODE_OPTIONS)$/;
 /** What the server may set (ANTHROPIC_API_KEY: another provider's key for one session, like the Claude token). */
 const ENV_OK = /^(ANTHROPIC_MODEL|ANTHROPIC_API_KEY|CLAUDE_CODE_[A-Z_]+|CLAUDE_AGENT_SDK_VERSION|CLAUDE_AUTOCOMPACT_PCT_OVERRIDE|MAX_THINKING_TOKENS|TASKDESK_SESSION|TASKDESK_TASK|TASKDESK_BOT_LEVEL)$/;
+/** Another agent's session (kind `agent`: Antigravity, an ACP agent; runner.ts computerAcp) also gets its own key and
+ *  fixed settings (GEMINI_API_KEY, GOOSE_MODE, …), never what decides which programs run or how. */
+const AGENT_ENV_OK = /^[A-Z][A-Z0-9_]{0,63}$/;
+const AGENT_ENV_NO = /^(PATH|HOME|SHELL|USER|LOGNAME|TMPDIR|NODE_OPTIONS|NODE_PATH|LD_[A-Z_]+|DYLD_[A-Z_]+|BASH_ENV|ENV|ZDOTDIR|IFS|PS4)$/;
+export const agentEnvOk = (k: string) => AGENT_ENV_OK.test(k) && !AGENT_ENV_NO.test(k) && !DROP.test(k);
 
 /** Memory, CPU and disk for the server's sidebar line. With the 5 s samples (system.ts) the same numbers as this
  *  Mac's own footer: memory from the kernel's pressure level, CPU over the last minute, free disk of the home volume. */
@@ -635,7 +660,8 @@ export function onProc(id: string, m: { t?: string; kind?: unknown; argv?: unkno
     const env: Record<string, string> = {};
     for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !DROP.test(k)) env[k] = v;
     env.PATH = [KIT_BIN, path.join(os.homedir(), '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', process.env.PATH ?? '/usr/bin:/bin'].join(':');
-    if (m.env && typeof m.env === 'object') for (const [k, v] of Object.entries(m.env as Record<string, unknown>)) if (typeof v === 'string' && ENV_OK.test(k)) env[k] = v;
+    const agent = m.kind === 'agent';
+    if (m.env && typeof m.env === 'object') for (const [k, v] of Object.entries(m.env as Record<string, unknown>)) if (typeof v === 'string' && (ENV_OK.test(k) || (agent && agentEnvOk(k)))) env[k] = v;
     const shell = process.env.SHELL || '/bin/zsh';
     // A login shell finds `claude` (and the person's own PATH); "$@" keeps every argument as it is.
     const args = script ? ['-lc', script] : ['-lc', 'c=$(command -v "$1" 2>/dev/null) || c="$HOME/.local/bin/$1"; shift; exec "$c" "$@"', 'taskdesk', ...argv];

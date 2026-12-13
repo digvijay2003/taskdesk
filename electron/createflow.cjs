@@ -1,5 +1,5 @@
-// "Create my server": the flow behind the page (createpage.cjs), no Electron. main.cjs gives it the page's actions and
-// draws every model it emits; this file keeps the provider token in memory only (never in the model, a file or a log),
+// "Create my server": the flow behind the welcome tour's server wizard (web/ServerWizard.tsx), no Electron. main.cjs hands
+// it the page's actions over IPC (create:*) and sends every model it emits to the page (create:state); this file keeps the provider token in memory only (never in the model, a file or a log),
 // asks the provider (cloudcreate.cjs) and, once the machine exists, hands over to the setup watcher (onCreated).
 // Tested in createflow.test.cjs with a fake provider.
 'use strict';
@@ -8,6 +8,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const cc = require('./cloudcreate.cjs');
 const { memoryList } = require('./createdlist.cjs');
+
+/** A Hostinger VPS's size line, a key with {placeholders} like the busy and error texts. */
+const SPEC = '{cpus} vCPU · {mem} GB · {disk} GB disk';
+const specVars = (v) => ({ cpus: v.vcpus, mem: v.memGb, disk: v.diskGb });
 
 /** After a create call without an answer, no new create for this long: the provider may list its server late. */
 const COOLDOWN_MS = 5 * 60_000;
@@ -65,7 +69,7 @@ const NOTES = {
  *  once it exists it becomes a provider of its own in cloudcreate.cjs and leaves this list. */
 const SOON = [{ id: 'taskdesk', name: 'Taskdesk Cloud', note: 'Coming soon: a server Taskdesk runs for you, no cloud account needed.' }];
 
-/** A preset from the app (`openCreateServer`, POST /api/setup/create-server): a known provider and a size tier
+/** A preset from the app (`createServerStart`, `openCreateServer`, POST /api/setup/create-server): a known provider and a size tier
  *  ('small' | 'rec' | 'team'), else nothing. Anything else is dropped, never shown. */
 function presetOf(raw) {
   const r = raw && typeof raw === 'object' ? raw : {};
@@ -108,10 +112,17 @@ function createFlow(deps) {
     };
   }
   const emit = () => deps.emit(view());
+  // `busy` and `error` in `m` are keys (English with {placeholders}), `busyVars`/`errorVars` their values: a patch that
+  // sets one without its values clears the old values. view() gives the page the filled English plus key and values.
   const set = (patch) => {
-    m = { ...m, ...patch };
+    const next = { ...patch };
+    if ('busy' in next && !('busyVars' in next)) next.busyVars = {};
+    if ('error' in next && !('errorVars' in next)) next.errorVars = {};
+    m = { ...m, ...next };
     emit();
   };
+  /** An error the page shows: a ProviderError carries its key and values, any other error its message as the key. */
+  const errorOf = (err) => (err && err.key ? { error: err.key, errorVars: err.vars || {} } : { error: err?.message || String(err), errorVars: {} });
   const p = () => cc.PROVIDERS[m.provider];
 
   /** The pending record as the page shows it (no claim), or null. */
@@ -121,10 +132,18 @@ function createFlow(deps) {
     return { provider: rec.provider, providerName: cc.PROVIDERS[rec.provider].name, at: rec.at, sent: !!rec.sent, server: rec.server ? { id: rec.server.id, name: rec.server.name } : null, same: rec.provider === m.provider, blocked: rec.blocked || '', consoleUrl: cc.PROVIDERS[rec.provider].consoleUrl(rec.server?.id || '') };
   }
 
+  /** `busy`/`error` as the page reads them: `busy` the English text (the desktop page and older phone apps show it),
+   *  `busyKey` + `busyVars` for `tr(key, vars)` (same for `error`). */
+  function said(field) {
+    const key = m[field] || '';
+    const vars = m[field + 'Vars'] || {};
+    return { [field]: cc.fill(key, vars), [field + 'Key']: key, [field + 'Vars']: vars };
+  }
+
   /** The model the page draws (no token: only its masked form). */
   function view() {
     const prov = p();
-    const out = { ...m, providerName: prov.name, kind: prov.kind, tokenUrl: prov.tokenUrl, tokenHelp: prov.tokenHelp, buyUrl: prov.buyUrl || '', creating: running, pending: pendingView() };
+    const out = { ...m, ...said('busy'), ...said('error'), providerName: prov.name, kind: prov.kind, tokenUrl: prov.tokenUrl, tokenHelp: prov.tokenHelp, buyUrl: prov.buyUrl || '', creating: running, pending: pendingView() };
     if (m.step === 'plan' && catalog) {
       out.regions = catalog.regions.map((r) => ({ id: r.id, label: r.label }));
       out.tiers = cc.tiersIn(catalog.sizes, m.region).map((t) => ({ id: t.id, label: t.label, note: t.note, available: !!t.size, price: t.price == null ? '' : cc.formatPrice(t.price, catalog.currency), size: t.size ? t.size.id : '' }));
@@ -149,18 +168,18 @@ function createFlow(deps) {
     const my = ++gen;
     secret = t;
     http = makeHttp(m.provider, secret);
-    set({ tokenMasked: cc.maskToken(t), busy: `Reading your ${p().name} account…`, error: '' });
+    set({ tokenMasked: cc.maskToken(t), busy: 'Reading your {provider} account…', busyVars: { provider: p().name }, error: '' });
     try {
       const key = sshKey();
       if (p().kind === 'setup') {
         const vps = await p().waiting(http);
         if (my !== gen) return;
         vpsRaw = vps;
-        return set({ step: 'plan', busy: '', vps: vps.map((v) => ({ id: v.id, hostname: v.hostname, plan: v.plan, spec: `${v.vcpus} vCPU · ${v.memGb} GB · ${v.diskGb} GB disk`, ip: v.ip })), vpsId: vps[0]?.id || '', sshKey: key ? { file: key.file, md5: key.md5 } : null, useKey: !!key });
+        return set({ step: 'plan', busy: '', vps: vps.map((v) => ({ id: v.id, hostname: v.hostname, plan: v.plan, spec: cc.fill(SPEC, specVars(v)), specKey: SPEC, specVars: specVars(v), ip: v.ip })), vpsId: vps[0]?.id || '', sshKey: key ? { file: key.file, md5: key.md5 } : null, useKey: !!key });
       }
       catalog = await p().catalog(http);
       if (my !== gen) return;
-      if (!catalog.regions.length) throw new cc.ProviderError('stock', `${p().name} offers no region with a fitting size to this account right now.`);
+      if (!catalog.regions.length) throw new cc.ProviderError('stock', '{provider} offers no region with a fitting size to this account right now.', 0, { provider: p().name });
       const region = cc.pickRegion(catalog.regions, catalog.sizes, deps.tz);
       const want = preset.size && cc.pickSize(catalog.sizes, region, preset.size) ? preset.size : '';
       const tier = want || (cc.pickSize(catalog.sizes, region, 'rec') ? 'rec' : 'small');
@@ -169,7 +188,7 @@ function createFlow(deps) {
       if (my !== gen) return;
       secret = '';
       http = null;
-      set({ busy: '', error: err?.message || String(err), tokenMasked: '' });
+      set({ busy: '', ...errorOf(err), tokenMasked: '' });
     }
   }
 
@@ -199,11 +218,10 @@ function createFlow(deps) {
     }
     let rec = store.read();
     if (rec && rec.provider !== m.provider) {
-      const other = cc.PROVIDERS[rec.provider].name;
-      return set({ error: `A server creation at ${other} did not finish, and it may have made a server. Check your ${other} console, then choose Forget it, or go back and create it at ${other}: Taskdesk finds that server instead of making a second one.` });
+      return set({ error: 'A server creation at {provider} did not finish, and it may have made a server. Check your {provider} console, then choose Forget it, or go back and create it at {provider}: Taskdesk finds that server instead of making a second one.', errorVars: { provider: cc.PROVIDERS[rec.provider].name } });
     }
     if (rec && rec.blocked) {
-      return set({ error: `${cc.PROVIDERS[rec.provider].name} does not show the server of the try before. Check its console (delete the server there if it is still listed), then choose Forget it.` });
+      return set({ error: '{provider} does not show the server of the try before. Check its console (delete the server there if it is still listed), then choose Forget it.', errorVars: { provider: cc.PROVIDERS[rec.provider].name } });
     }
     if (rec && vps && rec.vpsId && rec.vpsId !== vps.id) {
       return set({ error: 'The setup of another VPS did not finish. Pick that VPS again, or check hPanel and choose Forget it.' });
@@ -251,7 +269,7 @@ function createFlow(deps) {
           // Listed until this computer joins it or the person deleted it (createdlist.cjs).
           created.add({ provider, id: String(made.id), name: made.name || '', consoleUrl: cc.PROVIDERS[provider].consoleUrl(String(made.id)), at: now(), ...(made.scriptId ? { scriptId: made.scriptId } : {}) });
         },
-        onStep: (s) => set({ busy: s, progress: [...new Set([...(m.progress || []), s])] }),
+        onStep: (key, vars = {}) => set({ busy: key, busyVars: vars, progress: [...new Set([...(m.progress || []), cc.fill(key, vars)])] }),
         wait: deps.wait,
         ...(deps.lookupFor != null ? { lookupFor: deps.lookupFor } : {}),
       });
@@ -261,8 +279,10 @@ function createFlow(deps) {
       // Surely nothing made (the provider refused, or the call never went out): the next Create starts fresh.
       // A server id the provider gave (an error while waiting for its IP) always stays.
       else if (rec && !rec.server && (!rec.sent || (!err.maybeMade && !cc.mayHaveMade(err)))) store.clear();
-      const maybe = err && err.maybeMade ? ` It may have made the server anyway. Taskdesk checks for it again before it makes anything; wait a few minutes, then press Create.` : '';
-      return set({ step: 'plan', busy: '', error: (err?.message || String(err)) + maybe });
+      // The note goes around the error as one key ({error} the provider's English, already filled), so it reads as a sentence.
+      const said = errorOf(err);
+      if (err && err.maybeMade) return set({ step: 'plan', busy: '', error: '{error} It may have made the server anyway. Taskdesk checks for it again before it makes anything; wait a few minutes, then press Create.', errorVars: { error: cc.fill(said.error, said.errorVars) } });
+      return set({ step: 'plan', busy: '', ...said });
     }
     // The server exists. The provider token goes now; only Hostinger's script janitor keeps it, for at most 30 min.
     secret = '';
@@ -278,7 +298,7 @@ function createFlow(deps) {
       await deps.onCreated({ claim: rec.claim, server: { ...server, price: v.price || '', region: m.region || '', size: v.size || '' }, dropScript: server.scriptId ? () => dropScripts() : null });
     } catch (err) {
       // Not handed over: the record stays (the next Create picks the same server up) and the server stays listed.
-      return set({ step: 'failed', busy: '', error: `The server exists at ${cc.PROVIDERS[provider].name} (${server.name || server.id}), but Taskdesk could not open its setup: ${err?.message || err}. Open Create my server again to go on with it, or delete it in the provider’s console (File menu).` });
+      return set({ step: 'failed', busy: '', error: 'The server exists at {provider} ({name}), but Taskdesk could not open its setup: {error}. Open Create my server again to go on with it, or delete it in the provider’s console (File menu).', errorVars: { provider: cc.PROVIDERS[provider].name, name: server.name || server.id, error: err?.message || String(err) } });
     }
     // Handed over: setup.json has the server, created-servers.json keeps it until the join.
     store.clear();
@@ -324,6 +344,9 @@ function createFlow(deps) {
       }
       if (action === 'next' && m.step === 'provider') return set({ step: 'token', error: '', tokenMasked: '' });
       if (action === 'token' && m.step === 'token') return useToken(await readToken());
+      // The wizard's key screen waits for a view with step 'plan' or an error: a key that comes while the flow is not
+      // at its token step (started over, the hosting list again) never ends silently. A key on the plan step keeps it.
+      if (action === 'token' && !running && m.step !== 'plan' && m.step !== 'creating') return set({ error: 'Pick the hosting company again, then paste the key.', busy: '' });
       if (action === 'region' && m.step === 'plan' && catalog && catalog.regions.some((r) => r.id === params.get('id'))) return set({ region: params.get('id'), error: '' });
       if (action === 'tier' && m.step === 'plan' && cc.TIERS.some((t) => t.id === params.get('id'))) return set({ tier: params.get('id'), error: '' });
       if (action === 'vps' && m.step === 'plan' && (m.vps || []).some((v) => v.id === params.get('id'))) return set({ vpsId: params.get('id'), error: '' });

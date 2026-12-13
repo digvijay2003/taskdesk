@@ -175,8 +175,9 @@ test('handoff brief: one standard text, and a shell line that survives quoting',
   assert.equal(claudeCommand('go', "/a b/c'd"), `cd '/a b/c'\\''d' && claude 'go'`)
 })
 
-test('taskdesk handoff --brief / --command / --open', () => {
+test('taskdesk handoff --brief / --command / --open', t => {
   const root = tmp()
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   const kitHome = path.join(root, 'kit')
   const coord = path.join(root, 'coord')
   const bin = path.join(root, 'bin')
@@ -187,22 +188,30 @@ test('taskdesk handoff --brief / --command / --open', () => {
   fs.writeFileSync(path.join(coord, 'HANDOFF.md'), '# Handoff\n')
   fs.writeFileSync(path.join(coord, 'STATUS.json'), JSON.stringify({ handoff: path.join(coord, 'HANDOFF.md'), repos: ['owner/app'] }))
   fs.writeFileSync(path.join(bin, 'osascript'), `#!/bin/sh\nprintf '%s\\n' "$@" > '${path.join(root, 'osa.log')}'\n`, { mode: 0o755 })
-  const env = { ...process.env, HOME: root, TASKDESK_KIT_HOME: kitHome, PATH: `${bin}:${process.env.PATH}` }
+  const env = { ...process.env, HOME: root, USERPROFILE: root, TASKDESK_KIT_HOME: kitHome, PATH: `${bin}${path.delimiter}${process.env.PATH}` }
   const kit = (...a) => spawnSync(process.execPath, [path.join(KIT, 'bin', 'taskdesk'), ...a], { cwd: root, env, encoding: 'utf8' })
   let r = kit('handoff', '--brief')
   assert.equal(r.status, 0, r.stderr)
   assert.match(r.stdout, new RegExp(`handoff file ${path.join(coord, 'HANDOFF.md').replace(/[.\\/]/g, '\\$&')}`))
   assert.match(r.stdout, /Repos: owner\/app\./)
   r = kit('handoff', '--brief', '--command')
-  assert.match(r.stdout, /^cd '.*' && claude 'Coordinator mode: /)
-  r = kit('handoff', '--brief', '--open')
   assert.equal(r.status, 0, r.stderr)
-  assert.match(fs.readFileSync(path.join(root, 'osa.log'), 'utf8'), /tell application "Terminal" to do script "cd .* && claude 'Coordinator mode: /)
+  assert.match(r.stdout, /^cd '.*' && claude 'Coordinator mode: /)
+  const command = r.stdout.trimEnd()
+  r = kit('handoff', '--brief', '--open')
+  if (process.platform === 'darwin') {
+    assert.equal(r.status, 0, r.stderr)
+    assert.match(fs.readFileSync(path.join(root, 'osa.log'), 'utf8'), /tell application "Terminal" to do script "cd .* && claude 'Coordinator mode: /)
+  } else {
+    assert.equal(r.status, 1)
+    assert.match(r.stderr, /--open requires macOS Terminal\.app/)
+    assert.equal(r.stderr.trimEnd().split(/\r?\n/).at(-1), command)
+    assert.equal(fs.existsSync(path.join(root, 'osa.log')), false)
+  }
   assert.notEqual(kit('handoff').status, 0, 'needs --brief')
   fs.rmSync(path.join(coord, 'HANDOFF.md'))
   r = kit('handoff', '--brief')
   assert.match(r.stderr, /does not exist yet/)
-  fs.rmSync(root, { recursive: true, force: true })
 })
 
 test('pre-compact: local snapshot (never in a git tree), compact instructions, only in coordinator sessions', () => {

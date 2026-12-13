@@ -29,9 +29,11 @@ import { isMultiplayer } from '../people.ts';
 import { isServer } from '../mode.ts';
 import { fromThisMachine } from '../identity.ts';
 import { broadcast } from '../store.ts';
-import { computerPlatform, execOnMac, macAutoRuns, resolveMac } from '../macchannel.ts';
-import { macKeyOf, macLinked, phoneKeyOf, vaultsOf } from '../sitelogins.ts';
+import { computerPlatform, execOnMac, macAutoRuns, pairedComputers, resolveMac } from '../macchannel.ts';
+import { computersOf, macLinked, phoneKeyOf, vaultsOf } from '../sitelogins.ts';
+import { keyCode } from '../sealed.ts';
 import { macHasCap } from '../macchannel.ts';
+import { computerTrusted } from '../loginsonmac.ts';
 import { FORMATS, type ImportFormat, parseImport } from '../pwimport.ts';
 import { checkMoveItems, copyConnected, createVault, deleteItem, deleteVault, generatePassword, importItems, itemsOf, moveItem, moveItems, overviewOf, putItem, renameVault, restoreItem, revealItem, itemCode, setLevel, splitSuggestionsOf, stopSync, storedVaults, syncDue, macShareNeeds } from '../pwstore.ts';
 
@@ -117,20 +119,45 @@ export function register(router: Router) {
           vaults: overviewOf(p),
           formats: FORMATS,
           phone: !!phoneKeyOf(p),
-          // This computer as a device of its own (computerkey.ts): set up, linked with the phone, and whether its
-          // Taskdesk can set it up now (connected, with the Touch ID helper).
-          // `bound`: the key lives with Taskdesk's signed helper (its approvals count without the Computer guard);
-          // `onlyHere`: vaults only this computer holds (a new key would lose them, so "Bind" waits until the phone
-          // has them too).
-          computer: (() => {
-            const m = macKeyOf(p);
-            if (!m?.at) return null;
-            const onlyHere = overviewOf(p).filter((v) => v.onComputer && !v.onPhone).length;
-            return { host: m.host, linked: macLinked(p), toShare: macShareNeeds(p).length, bound: m.bound === true, onlyHere };
+          // The person's computers as devices of their own (computerkey.ts; any number, Mac, Windows, Linux, mixed): each
+          // with its key, linked with the phone or not, what it could give the phone, and how it keeps its key and asks.
+          // `onlyHere`: vaults only that computer holds (no other device: a new key or its removal would lose them, so
+          // "Bind" waits until the phone has them too); `bound`: its key lives with Taskdesk's signed helper (a Mac);
+          // `trusted`: its approvals count now (loginsonmac.ts computerTrusted).
+          computers: (() => {
+            const vaults = overviewOf(p);
+            const paired = isServer() ? pairedComputers(p || null) : [];
+            return computersOf(p).map((m) => {
+              const code = keyCode(m.publicKey);
+              const node = paired.find((x) => x.id === m.node) ?? (!m.node ? paired.find((x) => x.primary) : undefined);
+              return {
+                publicKey: m.publicKey,
+                host: m.host,
+                mac: node?.id ?? m.node ?? null,
+                online: !!node?.online,
+                linked: macLinked(p, m.publicKey),
+                toShare: macShareNeeds(p, m).length,
+                bound: m.bound === true,
+                onlyHere: vaults.filter((v) => !v.onPhone && v.onComputers.length === 1 && v.onComputers[0] === code).length,
+                platform: m.platform ?? 'mac',
+                store: m.store ?? null,
+                presence: m.presence ?? null,
+                trusted: computerTrusted(p, m),
+                canBind: !!node?.caps.includes('logins-bind'),
+              };
+            });
           })(),
-          computerCan: isServer() && macHasCap(p || null, 'logins-key'),
-          // The computer runs the signed helper now: "Bind" can swap a key of before for a bound one.
-          computerCanBind: isServer() && macHasCap(p || null, 'logins-bind'),
+          // Connected computers that can be set up now (not set up yet): each with its own "Set up" button.
+          toSetUp: (() => {
+            if (!isServer()) return [];
+            const set = computersOf(p);
+            const legacy = set.some((m) => !m.node);
+            return pairedComputers(p || null)
+              .filter((x) => x.online && x.caps.includes('logins-key') && !set.some((m) => m.node === x.id) && !(legacy && x.primary))
+              .map((x) => ({ mac: x.id, name: x.name, platform: x.platform }));
+          })(),
+          // Whether any computer is paired at all (the hint says how to connect one).
+          anyComputer: isServer() && pairedComputers(p || null).length > 0,
           connected: vaultsOf(p)
             .filter((v) => v.manager !== 'taskdesk')
             .map((v) => ({ slug: v.slug, name: v.name, manager: v.manager ?? 'onepassword', tier: v.tier, items: v.index?.length ?? null })),

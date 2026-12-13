@@ -12,6 +12,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import android.content.ClipData
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.content.contentReceiver
 import androidx.compose.foundation.content.hasMediaType
@@ -49,17 +50,24 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import dev.taskdesk.mobile.Recorder
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -108,7 +116,7 @@ private fun cameraUri(ctx: Context): Uri {
 /** A picked or shared file's name (FileNames.kt: the provider's display name, never a gallery's bare id). */
 fun displayName(ctx: Context, uri: Uri): String = dev.taskdesk.mobile.FileNames.of(ctx, uri)
 
-/** The picked files, each with a remove button. */
+/** The picked files, each with an optional image thumbnail and a remove button. */
 @Composable
 fun FileChips(files: List<Uri>, onFiles: (List<Uri>) -> Unit) {
     if (files.isEmpty()) return
@@ -116,8 +124,19 @@ fun FileChips(files: List<Uri>, onFiles: (List<Uri>) -> Unit) {
     val ctx = LocalContext.current
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         files.forEach { u ->
-            Row(Modifier.background(p.surfaceStrong, RoundedCornerShape(8.dp)).padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(displayName(ctx, u), style = MaterialTheme.typography.labelMedium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(140.dp))
+            val label = remember(u) { displayName(ctx, u) }
+            val thumb by produceState<ImageBitmap?>(null, u) {
+                value = withContext(Dispatchers.IO) { dev.taskdesk.mobile.FileNames.thumbnail(ctx, u, 96)?.asImageBitmap() }
+            }
+            Row(
+                Modifier.background(p.surfaceStrong, RoundedCornerShape(8.dp)).padding(start = if (thumb != null) 4.dp else 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (thumb != null) {
+                    Image(thumb!!, null, Modifier.size(24.dp).clip(RoundedCornerShape(4.dp)), contentScale = ContentScale.Crop)
+                }
+                Text(label, style = MaterialTheme.typography.labelMedium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(140.dp))
                 IconButton(onClick = { onFiles(files - u) }, modifier = Modifier.size(32.dp)) { Icon(Icons.Filled.Close, tr("Remove"), Modifier.size(16.dp)) }
             }
         }

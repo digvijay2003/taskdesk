@@ -57,12 +57,26 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="taskdesk" android:host="pair" />
             </intent-filter>
-            <!-- A join code of the Taskdesk network (Settings › Taskdesk network › Add a phone, docs/mesh.md). -->
+            <!-- An invite link of the Taskdesk network (Settings › Places › Taskdesk network › Add a phone, docs/mesh.md). -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="taskdesk" android:host="join" />
+            </intent-filter>
+            <!-- A share link of a page on the server (docs/mesh.md "Pages and links", NetLinks.kt): taskdesk://netshare/<id>,
+                 and the older taskdesk://share/<id>; it opens in the app's preview. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="taskdesk" android:host="netshare" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="taskdesk" android:host="share" />
             </intent-filter>
             <!-- A connector's sign-in in the in-app browser tab ends here (Settings › Access › Connectors, server logins.ts APP_RETURN). -->
             <intent-filter>
@@ -98,27 +112,6 @@
             </intent-filter>
         </activity>
 
-        <!-- A protected account's sign-in comes back here (PKCE, vault/OAuth.kt) and goes on in MainActivity. -->
-        <activity
-            android:name=".vault.OAuthRedirect"
-            android:exported="true"
-            android:launchMode="singleTask"
-            android:noHistory="true"
-            android:excludeFromRecents="true"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar">
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="msauth.${applicationId}" android:host="auth" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="${googleRedirectScheme}" />
-            </intent-filter>
-        </activity>
 
         <!-- Taskdesk's own vaults fill other apps and browsers (docs/passwords.md, "On the phone"): the autofill service,
              the Credential Manager provider (Android 14+) and the one screen both open, which asks for the approval. -->

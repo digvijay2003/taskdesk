@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { APP, APP_CONFIG, APP_TOKEN_KEY, DEFAULT_APP, INSTALL_URL, appFor, appProblem, appTokenAt, installUrl, isGithubMcp, login, needsRenewal, onlyAppLogin, record, refresh, setApp, tokenClientId } from '../lib/github.mjs'
+import { APP, APP_CONFIG, APP_TOKEN_KEY, DEFAULT_APP, INSTALL_URL, appFor, appProblem, appTokenAt, ghAccounts, installUrl, isGithubMcp, login, needsRenewal, onlyAppLogin, record, refresh, setApp, tokenClientId } from '../lib/github.mjs'
 
 const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'td-gh-')), 'github-app.json')
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -103,6 +103,28 @@ test('refresh: nothing to do without a file or with a fresh token; a revoked one
   assert.equal(await refresh({ file, now, force: true, fetchImpl, gh: () => assert.fail('no gh') }), 'expired')
 })
 
+test('gh auth status: every account on github.com by its whole login, a managed user\'s short code included', () => {
+  const status = [
+    'github.com',
+    '  ✓ Logged in to github.com account alex_acme (keyring)',
+    '  - Active account: true',
+    '  ✓ Logged in to github.com account octo-cat (keyring)',
+    '  - Active account: false',
+  ].join('\n')
+  assert.deepEqual(ghAccounts(status), ['alex_acme', 'octo-cat'])
+  assert.deepEqual(ghAccounts(`${status}\n${status}`), ['alex_acme', 'octo-cat'])
+  assert.deepEqual(ghAccounts('You are not logged into any GitHub hosts.'), [])
+})
+
+test('one way only: a managed user signed in through the app keeps the login', () => {
+  const file = tmp()
+  fs.writeFileSync(file, JSON.stringify(record({ access_token: 'ghu_app', expires_in: 28800 }, Date.now(), 'alex_acme')))
+  const out = []
+  const cli = { token: () => 'ghu_app', accounts: () => ghAccounts('  ✓ Logged in to github.com account alex_acme (keyring)'), logout: (u) => out.push(u) }
+  assert.equal(onlyAppLogin({ file, cli, gh: () => assert.fail('the token is already there') }), 'ok')
+  assert.deepEqual(out, [])
+})
+
 /** A fake GitHub CLI: its active token, its accounts and what was signed out. */
 function fakeCli(token, accounts) {
   const out = []
@@ -173,6 +195,11 @@ test('adoptGithubConnector: one github connector, old ones and their own keys go
   // A second run changes nothing.
   const again = adoptGithubConnector(io)
   assert.deepEqual(again, { added: false, updated: false, removed: [], keys: [] })
+  assert.equal(regs.length, 1)
+  // Its level is the person's: a refresh keeps "Asks you" (and "Never for agents").
+  all.github.level = 'approval'
+  assert.deepEqual(adoptGithubConnector(io), { added: false, updated: false, removed: [], keys: [] })
+  assert.equal(all.github.level, 'approval')
   assert.equal(regs.length, 1)
 })
 

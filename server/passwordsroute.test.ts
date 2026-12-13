@@ -60,7 +60,9 @@ test('the setup step lets the person pick the level, asks for a small export and
   assert.match(how, /GET \/api\/passwords`: `phone`/);
   assert.match(how, /"Asks you each time \(Recommended\)" \(level "approval"/);
   assert.match(how, /"Fills at once" \(level "free"/);
-  assert.match(how, /never free without their pick/);
+  assert.match(how, /never level free without their pick/);
+  assert.match(how, /Why the phone app comes up/);
+  assert.match(how, /Each option gets a `description` of one whole sentence/);
   assert.match(how, /only the logins agents need/);
   assert.match(how, /POST \/api\/settings` with `\{features: \{passwords: true\}\}/);
   assert.match(how, /POST \/api\/passwords\/vault/);

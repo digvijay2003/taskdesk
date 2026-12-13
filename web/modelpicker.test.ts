@@ -94,3 +94,11 @@ test('Favorites: then per ready provider its last used model and its recommended
   // No recents: only the recommended ones.
   assert.deepEqual(ids(rowsFor({ ...base, models: withDefaults, tab: FAV })), ['claude/opus', 'codex/gpt-5.5']);
 });
+
+test('every case of modelpicker.cases.json (the iPhone and Android apps run the same cases)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const d = JSON.parse(readFileSync(new URL('./modelpicker.cases.json', import.meta.url), 'utf8'));
+  for (const c of d.rows) assert.deepEqual(rowsFor({ ...c.input, open: new Set(c.input.open) }), c.rows, c.name);
+  for (const c of d.initialTab) assert.equal(initialTab(c.input), c.tab, c.name);
+  assert.deepEqual(Object.fromEntries(kindTags(d.kindTags.input)), d.kindTags.tags);
+});

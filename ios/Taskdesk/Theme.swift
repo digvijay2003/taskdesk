@@ -46,10 +46,15 @@ extension UIColor {
 
 extension View {
     /// The raised card of the Mac app: white, 12 pt corners, soft shadow.
+    /// The shadow is the shape's own, not the whole card's: on the card it was drawn from everything inside (each line
+    /// of text), in an extra pass on every frame while a list or the chat scrolled. The card is opaque, so it looks the same.
     func raisedCard(radius: CGFloat = 12) -> some View {
-        background(Palette.surface, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Palette.line.opacity(0.7), lineWidth: 0.5))
-            .shadow(color: .black.opacity(0.06), radius: 6, y: 2)
+        background {
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(Palette.surface)
+                .shadow(color: .black.opacity(0.06), radius: 6, y: 2)
+        }
+        .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Palette.line.opacity(0.7), lineWidth: 0.5))
     }
 }
 
@@ -159,9 +164,25 @@ enum Readable {
     static let width: CGFloat = 820
 }
 
-struct PressStyle: ButtonStyle {
+/// The app's motion for what follows a tap or a finger: a short spring without overshoot.
+enum Motion {
+    static let tap = Animation.spring(duration: 0.25, bounce: 0)
+}
+
+/// The name before the feel pack. Branches made before it still write `PressStyle()`; this keeps them building.
+typealias PressStyle = PressableStyle
+
+/// The pressed look of every tappable card, card button, dock chip and tile: a touch smaller and a little dimmer
+/// while the finger is down, springing back on release. Reduce Motion: only the dim, no size change.
+struct PressableStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.opacity(configuration.isPressed ? 0.7 : 1).scaleEffect(configuration.isPressed ? 0.99 : 1)
+        let down = configuration.isPressed
+        configuration.label
+            .opacity(down ? 0.75 : 1)
+            .scaleEffect(down && !reduceMotion ? 0.97 : 1)
+            .animation(reduceMotion ? nil : Motion.tap, value: down)
             // iPad with a pointer: a soft highlight under it.
             .hoverEffect(.highlight)
     }
@@ -290,6 +311,20 @@ struct OfflineNote: View {
     var body: some View {
         Label(since.map { tr("Offline · view only. Showing the list from {time}; sending works again when {host} is reachable.", ["time": listTime($0), "host": Host.name]) }
               ?? tr("Offline · view only. Showing the last copy; sending works again when {host} is reachable.", ["host": Host.name]), systemImage: "wifi.slash")
+            .font(.footnote).foregroundStyle(Palette.inkMuted)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(Palette.surfaceStrong, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+
+/// Transition banner: this phone reaches the server over Tailscale, which the next release drops; says to join the
+/// Taskdesk network (ServerInfo.tailscaleNotice). In a box like OfflineNote, at the top of the task list and of
+/// Settings › Server. Remove with the Tailscale code (TAS-298).
+struct TailscaleNote: View {
+    var text: String
+    var body: some View {
+        Label(text, systemImage: "exclamationmark.triangle")
             .font(.footnote).foregroundStyle(Palette.inkMuted)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12).padding(.vertical, 8)
@@ -455,7 +490,7 @@ struct Chip<Label: View>: View {
                 .overlay(Capsule().strokeBorder(PartColor.of(on ? onc.fill : off.border) ?? Palette.line, lineWidth: 1))
                 .contentShape(Capsule())
         }
-        .buttonStyle(PressStyle())
+        .buttonStyle(PressableStyle())
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }

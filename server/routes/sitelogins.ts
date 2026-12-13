@@ -23,13 +23,13 @@ import { json, readBody, route } from './router.ts';
 import type { Ctx } from '../ctx.ts';
 import { isMultiplayer } from '../people.ts';
 import { isServer } from '../mode.ts';
-import { checkFreeToken, denyLogin, getLoginGrant, macAskOf, setIndex, setPhoneToken, loginGrantsOf, onLoginGrantChange, overview, putVault, removeMacKey, removeVault } from '../sitelogins.ts';
+import { checkFreeToken, computerByKey, denyLogin, getLoginGrant, macAskOf, setIndex, setPhoneToken, loginGrantsOf, onLoginGrantChange, overview, putVault, removeMacKey, removeVault } from '../sitelogins.ts';
 import { isOwnVault } from '../pwstore.ts';
 import { slugOf } from '../sitelogins.ts';
 import { askOnMac, dismissAllOnMac, macTrusted } from '../loginsonmac.ts';
 import { setUpComputer, shareToPhone } from '../computerkey.ts';
 import { askItemsOnMac, forgetOnMac, macCanAnswer, macNoteOf, onMacNote, syncItemVaultsNow } from '../itemsonmac.ts';
-import { accountsOf, deny as denyVault, getGrant as getVaultGrant, grantsOf as vaultGrantsOf, onGrantChange as onVaultGrantChange } from '../vault.ts';
+import { accountLabel, allAccountsOf, deny as denyVault, getGrant as getVaultGrant, grantsOf as vaultGrantsOf, onGrantChange as onVaultGrantChange } from '../vault.ts';
 import { denySms, getSms, onSmsChange, smsView } from '../smscode.ts';
 import { notifyVault } from '../push.ts';
 import { broadcast } from '../store.ts';
@@ -44,8 +44,14 @@ const openRequests = (p: string) =>
  *  (protected_access, vault.ts) and SMS codes (sms_code, smscode.ts). */
 const phoneOnly = (p: string) => [
   ...vaultGrantsOf(p)
-    .filter((g) => g.state === 'pending')
-    .map((g) => ({ id: g.id, kind: 'protected' as const, taskId: g.taskId, taskTitle: g.taskTitle, reason: g.reason, what: `${accountsOf(p).find((a) => a.id === g.account)?.email ?? 'Protected account'} (${g.mode === 'write' ? 'read and write' : 'read only'})`, createdAt: g.createdAt })),
+    // A sealed connector's request is approved as its key request (connseal.ts), on any device: listed there.
+    .filter((g) => g.state === 'pending' && !g.linked)
+    .map((g) => {
+      const a = allAccountsOf(p).find((x) => x.id === g.account);
+      // kind connector: a kit connector at "Asks you" (its key or sign-in on the server; the phone only approves).
+      const kind = a?.kind === 'connector' ? ('connector' as const) : ('protected' as const);
+      return { id: g.id, kind, taskId: g.taskId, taskTitle: g.taskTitle, reason: g.reason, what: `${a ? accountLabel(a) : 'A connector that asks you'} (${g.mode === 'write' ? 'read and write' : 'read only'})`, createdAt: g.createdAt };
+    }),
   ...smsView(p)
     .filter((r) => r.state === 'pending')
     .map((r) => ({ id: r.id, kind: 'sms' as const, taskId: r.taskId, taskTitle: r.taskTitle, reason: r.reason, what: `SMS code for ${r.site}`, createdAt: r.createdAt })),
@@ -71,7 +77,7 @@ function personOf(ctx: Ctx, _own?: boolean): string | null {
 export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
     const { parts, method } = route(req, url);
-    if (parts[0] !== 'api' || parts[1] !== 'site-logins' || parts.length > 4 || (parts.length === 4 && parts[2] !== 'mac')) return false;
+    if (parts[0] !== 'api' || parts[1] !== 'site-logins' || parts.length > 4 || (parts.length === 4 && parts[2] !== 'mac' && parts[2] !== 'computer')) return false;
     if (!isServer()) return json(res, 200, { available: false });
     const what = parts[2];
     if (!what && method === 'GET') {
@@ -135,22 +141,25 @@ export function register(router: Router) {
       // This computer as a device of its own (computerkey.ts): its logins key, made there in the Secure Enclave.
       if (what === 'computer' && parts.length === 3) {
         if (!isServer()) return json(res, 400, { error: 'This computer is the server here: its vaults need the phone app for now.' });
-        const mac = await setUpComputer(p, body.replace === true);
+        // `mac`: which computer (its channel id; Your devices lists each); none: the default computer.
+        const mac = await setUpComputer(p, body.replace === true, typeof body.mac === 'string' ? body.mac : null);
         console.log(`[logins] ${p || 'single'}: ${mac.host} set up for passwords`);
         changed(p);
         return json(res, 200, { ok: true, host: mac.host });
       }
       // Linking: give the linked phone this computer's vaults now (one Touch ID there).
       if (what === 'computer' && parts[3] === 'share') {
-        const r = await shareToPhone(p, true);
+        const r = await shareToPhone(p, true, typeof body.mac === 'string' ? body.mac : undefined);
         changed(p);
         return json(res, r.error ? 400 : 200, { ok: !r.error, ...r });
       }
       if (what === 'mac' && parts[3] === 'remove') {
-        const ok = removeMacKey(p);
-        dismissAllOnMac(p);
+        // `publicKey`: which computer (each is removed on its own; the others keep their copies and keep approving).
+        const m = typeof body.publicKey === 'string' ? computerByKey(p, body.publicKey) : undefined;
+        const gone = removeMacKey(p, typeof body.publicKey === 'string' ? { publicKey: body.publicKey } : {});
+        dismissAllOnMac(p, m?.node ?? null, gone);
         changed(p);
-        return json(res, 200, { ok });
+        return json(res, 200, { ok: !!gone });
       }
       if (what === 'ask-mac') {
         const g = typeof body.id === 'string' ? getLoginGrant(body.id) : undefined;
@@ -176,7 +185,7 @@ export function register(router: Router) {
         const r = g || v ? undefined : getSms(id);
         const it = g ?? v ?? r;
         if (!it || it.person !== p || it.state !== 'pending') return json(res, 404, { error: 'No such open request.' });
-        const title = g ? (g.kind === 'change' ? 'Change in 1Password?' : g.kind === 'card' ? `Pay on ${g.sites.join(', ')}?` : `Login for ${g.sites.join(', ')}?`) : v ? 'Protected account access?' : 'SMS code?';
+        const title = g ? (g.kind === 'change' ? 'Change in 1Password?' : g.kind === 'card' ? `Pay on ${g.sites.join(', ')}?` : `Login for ${g.sites.join(', ')}?`) : v ? 'Connector access?' : 'SMS code?';
         const sent = await notifyVault(isMultiplayer() ? p : null, title, `${it.taskTitle}: ${it.reason}`.slice(0, 220), it.id);
         return json(res, 200, { ok: sent > 0, sent });
       }

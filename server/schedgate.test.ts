@@ -20,6 +20,10 @@ test('gate skip marker takes precedence over timeout', () => {
     gateFailure(r(null, 'TASKDESK_SKIP nothing', '', true)),
     null
   );
+  // The run decision agrees with the log: a gate that said skip and then hung starts no run.
+  assert.deepEqual(gateDecision(r(null, 'checked\nTASKDESK_SKIP nothing\n', '', true)), { run: false });
+  // Without the marker a timeout still starts the run, so a broken gate never hides one.
+  assert.equal(gateDecision(r(null, 'checking…', '', true)).run, true);
 });
 
 test('exit 1 or a TASKDESK_SKIP line skips; exit 0 runs with the output; other exits run with a note', () => {
@@ -228,4 +232,12 @@ test('a quiet scheduled end hides its own chat line, and nothing else', () => {
   assert.equal(quietLineToHide(evs, 'Quiet: nothing new.'), 'c');
   assert.equal(quietLineToHide(evs, 'Found a new mail.'), null);
   assert.equal(quietLineToHide(evs, ''), null);
+});
+
+test('runGate: a timed-out pipeline ends as a whole and does not keep the caller waiting', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-pipe-'));
+  const t0 = Date.now();
+  const r = await runGate('sleep 30 | cat', dir, null, 't1', 300);
+  assert.equal(r.timedOut, true);
+  assert.ok(Date.now() - t0 < 5_000);
 });

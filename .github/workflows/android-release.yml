@@ -53,6 +53,9 @@ jobs:
     runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-ubuntu-24.04' || 'ubuntu-24.04' }}
     timeout-minutes: 30
     environment: play
+    env:
+      # The Play track: a run by hand picks it, release/* branches feed alpha, everything else internal testing (edge).
+      PLAY_TRACK: ${{ inputs.track || (startsWith(github.ref_name, 'release/') && 'alpha' || 'internal') }}
     defaults:
       run:
         working-directory: android
@@ -171,17 +174,41 @@ jobs:
           workload_identity_provider: ${{ vars.PLAY_WIF_PROVIDER }}
           service_account: ${{ vars.PLAY_SERVICE_ACCOUNT }}
       - name: Upload to Google Play
+        # Internal testing needs no Play review, and nothing in this edit may send the Console's waiting changes (a saved
+        # store listing, a release for review) on to review. So internal uploads first commit with
+        # changesNotSentForReview=true: Play then never sends anything for review. Play only accepts that while it holds
+        # changes back (after a rejected submission or with changes not yet sent): otherwise it answers "Changes are
+        # sent for review automatically. The query parameter changesNotSentForReview must not be set." and the next step
+        # commits the same upload without it. Play only takes that commit when nothing waits to be sent (else it answers
+        # "Changes cannot be sent for review automatically"), so neither try sends a draft or restarts an open review.
+        # Other tracks need the review and commit without it.
+        id: upload
         if: steps.play.outputs.upload == 'true'
+        continue-on-error: ${{ env.PLAY_TRACK == 'internal' }}
         uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
         with:
           serviceAccountJson: ${{ steps.gauth.outputs.credentials_file_path }}
           packageName: dev.taskdesk.mobile
           releaseFiles: android/app/build/outputs/bundle/release/app-release.aab
           mappingFile: android/app/build/outputs/mapping/release/mapping.txt
-          track: ${{ inputs.track || (startsWith(github.ref_name, 'release/') && 'alpha' || 'internal') }}
+          track: ${{ env.PLAY_TRACK }}
           status: ${{ inputs.status || 'completed' }}
-          # Internal track needs no Play review; false fails or risks interfering when a production review is open.
-          changesNotSentForReview: ${{ (inputs.track || (startsWith(github.ref_name, 'release/') && 'alpha' || 'internal')) == 'internal' }}
+          changesNotSentForReview: ${{ env.PLAY_TRACK == 'internal' }}
+          releaseName: ${{ env.VERSION_NAME }} (build ${{ env.VERSION_CODE }})
+          whatsNewDirectory: ${{ runner.temp }}/whatsnew
+      - name: Upload to Google Play (Play sends changes on its own)
+        # Only after the internal try above failed (see there). A failure here fails the run.
+        id: upload-auto
+        if: steps.play.outputs.upload == 'true' && steps.upload.outcome == 'failure'
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
+        with:
+          serviceAccountJson: ${{ steps.gauth.outputs.credentials_file_path }}
+          packageName: dev.taskdesk.mobile
+          releaseFiles: android/app/build/outputs/bundle/release/app-release.aab
+          mappingFile: android/app/build/outputs/mapping/release/mapping.txt
+          track: ${{ env.PLAY_TRACK }}
+          status: ${{ inputs.status || 'completed' }}
+          changesNotSentForReview: false
           releaseName: ${{ env.VERSION_NAME }} (build ${{ env.VERSION_CODE }})
           whatsNewDirectory: ${{ runner.temp }}/whatsnew
       - name: Release app token

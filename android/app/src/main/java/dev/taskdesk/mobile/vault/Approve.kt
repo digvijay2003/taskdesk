@@ -40,6 +40,20 @@ object Approve {
     suspend fun connector(api: Api, ctx: Context, g: VaultGrant, page: VaultPage): Note? {
         val path = "/api/vault/grants/${g.id}"
         val acc = page.accounts.firstOrNull { it.id == g.account }
+        // A connector whose key or sign-in stays on the server: the lock screen, then the approval alone (nothing to mint).
+        if (acc != null && acc.isServerConnector) {
+            val name = acc.connector ?: g.account
+            return try {
+                val ok = Auth.confirm(if (g.mode == "write") tr("Read and write access to {name}", "name" to name) else tr("Read access to {name}", "name" to name), tr("{n} min for {task}: {reason}", "n" to g.minutes, "task" to g.taskTitle, "reason" to g.reason))
+                if (!ok) return null
+                api.call("$path/approve", "POST", emptyMap<String, Any?>())
+                Note(true, tr("Approved until {time}.", "time" to time(g.minutes)))
+            } catch (e: Cancelled) {
+                null
+            } catch (e: Exception) {
+                failed(api, path, e.message ?: tr("Failed."))
+            }
+        }
         val p = acc?.let { a -> page.providers.firstOrNull { it.id == a.provider } }
         if (acc == null || p == null) return failed(api, path, tr("This account is not set up on this phone."))
         val write = g.mode == "write"
@@ -115,6 +129,7 @@ object Approve {
             s.card?.let { c -> return tr("Pay on {sites} with {card}: {reason}", "sites" to s.sites.orEmpty().joinToString(", ") + (if (c.amount.isEmpty()) "" else " (${c.amount})"), "card" to (s.items?.firstOrNull()?.label ?: tr("a card")), "reason" to s.reason) }
             return tr("Login for {sites} ({vaults}): {reason}", "sites" to s.sites.orEmpty().joinToString(", "), "vaults" to s.items.orEmpty().map { s.vaultName(it.vault) }.toSortedSet().joinToString(", ") + (if (g.opens.isEmpty()) "" else "; " + tr("opens {vaults}", "vaults" to g.opens.joinToString(", "))), "reason" to s.reason)
         }
+        if (g.kind == "secret") return tr("Use {sites}?", "sites" to g.sites.joinToString(", ")) + " " + g.reason
         return if (g.kind == "card") tr("Pay on {sites} with {card}: {reason}", "sites" to g.sites.joinToString(", ") + (g.amount?.let { " ($it)" } ?: ""), "card" to (g.items.firstOrNull()?.title ?: tr("a card")), "reason" to g.reason)
         else tr("Login for {sites} ({vaults}): {reason}", "sites" to g.sites.joinToString(", "), "vaults" to tr("opens {vaults}", "vaults" to g.opens.joinToString(", ")), "reason" to g.reason)
     }

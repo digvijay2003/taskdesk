@@ -5,7 +5,7 @@ import { dropRef, goneRefs, insertRef, plainRefs, promptFirstLine } from './imag
 import { type ReactElement, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type GitInfo, type Task, type VoiceMeta } from './api.ts';
 import { createModelFields, resolveSessionModel } from './defaultModel.ts';
-import { AUTO_PICK, isAutoPick, syncDefaultModel, useModels, type Pick } from './Models.tsx';
+import { AUTO_PICK, isAutoPick, providerCan, syncDefaultModel, useModels, type Pick } from './Models.tsx';
 import { ModelPicker, optionsOf } from './ModelPicker.tsx';
 import { triggerDetail, validTraits, type Traits } from './modeloptions.ts';
 import { stickyTraits } from './modelpicker.ts';
@@ -33,8 +33,10 @@ import { chipClass } from "./ui/classes.ts";
  * Private (⇧⌘I): the Mac app showing a server can start the task in the Mac's own Taskdesk instead, a private session
  * that never reaches the server (server/private.ts). The app does it (electron/main.cjs, taskdesk://private-task).
  * Incognito (⇧⌘U, a server that has the box): the agent runs in an empty box and knows nothing of the person, their
- * files or the server (server/incognito.ts). No folder and no place to pick; a Claude model only.
+ * files or the server (server/incognito.ts). No folder and no place to pick; a provider whose engine has a box.
  */
+/** A provider an incognito task can run on: its engine has a box (caps.incognito). */
+const incognitoOk = (provider: string) => providerCan(provider, 'incognito');
 const canPrivate = () => navigator.userAgent.includes('Electron') && navigator.userAgent.includes('Macintosh') && isServerMode();
 
 type Folder = { path: string; recent: boolean };
@@ -368,8 +370,8 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
     const cron = !incognito ? toCron(repeat) : null;
     if (cron && said) return setPrivateError(tr('A task that repeats needs written words: wait for the dictated text, or turn Repeat off.'));
     const take = takeWorking('new');
-    // Incognito runs on a Claude model only.
-    const useModel = resolveSessionModel(picked, defaultModel, incognito);
+    // Incognito runs on a provider whose engine has a box (caps.incognito).
+    const useModel = resolveSessionModel(picked, defaultModel, incognito, incognitoOk);
     const id = newTaskId();
     const compose = files.settled();
     const now = Date.now();
@@ -394,7 +396,7 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
       updatedAt: now,
       queue: [],
     };
-    const modelFields = createModelFields(picked, defaultModel, incognito);
+    const modelFields = createModelFields(picked, defaultModel, incognito, incognitoOk);
     const pickedTraits = shownModel && !isAutoPick(shownModel) ? validTraits(optionsOf(models, providers, shownModel), traits ?? stickyTraits(shownModel)) : {};
     if (Object.keys(pickedTraits).length) Object.assign(modelFields, { traits: pickedTraits });
     const about = firstLine.length > 120 ? `${firstLine.slice(0, 117)}…` : firstLine;
@@ -452,7 +454,7 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
     ...(getCaps().bots && !incognito && !privateOn ? [{ id: 'bot', icon: I.user, title: tr('Hire a Bot'), sub: tr('A teammate with a job and its own schedule · ⇧N'), run: () => { location.hash = '#/bots/new'; } }] : []),
   ];
 
-  const shownModel = resolveSessionModel(picked, defaultModel, incognito);
+  const shownModel = resolveSessionModel(picked, defaultModel, incognito, incognitoOk);
   const shownTraits = shownModel && !isAutoPick(shownModel) ? traits ?? stickyTraits(shownModel) : {};
   const shownDetail = shownModel ? triggerDetail(optionsOf(models, providers, shownModel), shownTraits) : '';
   const modelLabel = shownModel ? `${modelLabelOf(shownModel)}${shownDetail ? ` · ${tr(shownDetail)}` : ''}` : tr('Model');
@@ -721,7 +723,7 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
                         className=""
                         models={models}
                         providers={providers}
-                        only={incognito ? 'claude' : undefined}
+                        incognito={incognito}
                         current={shownModel ?? AUTO_PICK}
                         auto
                         docked

@@ -1,8 +1,7 @@
-// The setup watch's "Copy for my agent" (the tour's watch screen, web/TourWhere.tsx): the problem as a prompt for a
-// coding agent, in English like every prompt. The desktop app's separate "Set up a new server" window has the same
-// button (electron/setuppage.cjs), with a copy of these builders in electron/setupprompt.cjs, as it cannot load web
-// code: web/setupprompt.test.ts runs both on the same views, so change them together (#1333).
-import type { SetupView } from './TourWhere.tsx';
+// The setup progress' "Copy the problem for my coding agent" (the wizard's S5, web/ServerWizard.tsx): the problem as a
+// prompt for a coding agent, in English like every prompt. electron/setupprompt.cjs keeps a copy of these builders;
+// web/setupprompt.test.ts runs both on the same views, so change them together (#1333).
+import type { SetupView } from './setupapp.ts';
 
 /** For a coding agent: the failed step and the server's log, to find out what went wrong. */
 export function failurePrompt(v: SetupView): string {
@@ -32,7 +31,7 @@ export function fixPrompt(v: SetupView): string {
     v.checks.tcp || v.checks.udp ? `Checked from my computer: 443/tcp ${port(v.checks.tcp)}, 3478/udp ${port(v.checks.udp)}.` : null,
     v.fix ? `The app's hint for ${v.fix.name}: open ${v.fix.ports}. ${v.fix.text}` : null,
     '',
-    'The server must accept 443/tcp, 3478/udp and 41642/udp inbound from anywhere. Open them in the firewall in front of it (the provider\'s cloud firewall or security group) with the provider\'s CLI or API and my existing login, or tell me exactly where to click in its console. Never ask me to paste an API token into the chat. Do not reinstall the server: the install goes on by itself once the ports are open, and the app joins it when it is ready.',
+    'The server must accept 443/tcp, 8444/tcp, 3478/udp and 41642/udp inbound from anywhere. Open them in the firewall in front of it (the provider\'s cloud firewall or security group) with the provider\'s CLI or API and my existing login, or tell me exactly where to click in its console. Never ask me to paste an API token into the chat. Do not reinstall the server: the install goes on by itself once the ports are open, and the app joins it when it is ready.',
     ...(v.log.length ? ['', 'What the server logged:', '```', ...v.log, '```'] : []),
     '',
   ]

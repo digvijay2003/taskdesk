@@ -3,7 +3,7 @@
 Your own Taskdesk server works around the clock: agents keep going while your laptop sleeps, and you answer them from
 the desktop app or your phone. It runs on any cloud machine with Ubuntu 24.04 and brings its own private network,
 the Taskdesk network ([docs/mesh.md](mesh.md)): no Tailscale account and no VPN app to set up (it is a WireGuard network run by Headscale on
-the server). Your devices join it with a one-time code; the web UI and the API are never on the public internet.
+the server). Your devices connect to it with a one-time invite link; the web UI and the API are never on the public internet.
 The setup takes about 15 minutes, mostly waiting.
 
 You need:
@@ -11,21 +11,23 @@ You need:
 - A cloud account (DigitalOcean, AWS, Google Cloud, Vultr, Akamai (Linode), ... any provider with Ubuntu 24.04).
 - The Taskdesk desktop app (Mac, Windows or Linux: the downloads in the [README](../README.md), all on the release
   [desktop](https://github.com/taskdeskdev/taskdesk/releases/tag/desktop)) or the phone app, on the device you open
-  Taskdesk on. Joining the server from the desktop app also connects that computer to it as yours: nothing to install
+  Taskdesk on. Connecting to the server from the desktop app also sets that computer up as yours: nothing to install
   or allow on top.
 - A model account for the agents: a Claude subscription (recommended), or Codex, OpenRouter, ... The welcome tour
   connects it after the install.
 
 About 15 minutes, most of it waiting.
 
-**The easy way, no SSH:** start in the desktop app. On a fresh computer its welcome tour asks "Where should your
-agents live?": Self-hosted › **Set one up now** picks the provider right in the tour, opens its create page with the
-user data on your clipboard (or copies one prompt for your coding agent to do it) and shows the install live. Later:
+**The easy way, no SSH:** start in the desktop app. On a fresh computer its welcome tour asks "Do you already
+have a Taskdesk server?": **No, set one up for me** shows the providers. At Hetzner, DigitalOcean, Vultr and Akamai
+the app creates the server for you with an API key from that provider (**Create it for me**, the same Create my server
+as below); at the others it opens their create page with the user data on your clipboard (or copies one prompt for
+your coding agent to do it). Either way it shows the install live and connects by itself. Later:
 the start page › **Set up a new server** (File › Set Up a New Server… on every computer, or
 [taskdesk.dev/setup/](https://taskdesk.dev/setup/)). It gives you the user data for step 1
-with a setup token inside, shows the install live and ends with your **join link** (`taskdesk://join?…`), which the app
-joins by itself ([Without SSH](#without-ssh)). That link is all your other devices need too: no `root@`, host name or
-Tailscale address to type anywhere. The plain user data below works as well; then you fetch the join link over SSH
+with a setup token inside, shows the install live and ends with your **invite link** (`taskdesk://join?…`), which the app
+connects by itself ([Without SSH](#without-ssh)). That link is all your other devices need too: no `root@`, host name or
+Tailscale address to type anywhere. The plain user data below works as well; then you fetch the invite link over SSH
 (step 2).
 
 ## 1. The machine
@@ -54,33 +56,35 @@ runcmd:
 | Akamai (Linode) | [Create Linode](https://cloud.linode.com/linodes/create) → Add user data | Linode 8 GB | $48 / month |
 
 Prices change; check the provider. 2 vCPU and 4 GB work too, from about $24 a month. A provider firewall in front of
-the machine (AWS security groups, Google Cloud's VPC firewall) must let in 22/tcp, 443/tcp, 3478/udp and 41642/udp.
+the machine (AWS security groups, Google Cloud's VPC firewall) must let in 22/tcp, 443/tcp, 3478/udp, 41642/udp and
+8444/tcp (where connector sign-ins come back to, from every device: [mesh.md](mesh.md#sign-ins)).
 
-## 2. Your join link
+## 2. Your invite link
 
-With a setup token (the easy way above) the link shows on your setup page and the desktop app joins with it: nothing
-to do here. With the plain user data: after 10 to 15 minutes, `ssh root@<the machine's IP>`. The login message shows a join code (`taskdesk://join?…`) and
+With a setup token (the easy way above) the link shows on your setup page and the desktop app connects with it: nothing
+to do here. With the plain user data: after 10 to 15 minutes, `ssh root@<the machine's IP>`. The login message shows an invite link (`taskdesk://join?…`) and
 a QR code. The code is for a computer: paste it into the desktop app's start page (Windows, Linux; on a Mac File ›
-Change Server…, or open the link). The phone app needs a phone code: once the computer is in, Settings › Taskdesk
+Server › Add Server…, or open the link). The phone app needs a phone code: once the computer is in, Settings › Taskdesk
 network › Add a phone there (the phone apps answer the computer code with that hint). You are in as the
 server's first person and its admin. The welcome tour connects your model account and walks you through the rest:
 GitHub for your repos, the server browser for sign-ins, passwords, the phone app. GitHub goes through Taskdesk's GitHub
-App by default; for production, register your own app first and set it in Settings › GitHub
+App by default; for production, register your own app first and set it in Settings › Connectors › GitHub
 ([github-app.md](github-app.md)).
 
-A code is good for one device for 30 minutes. Every SSH login shows a fresh one until your first device joined, and
+A code is good for one device for 30 minutes. Every SSH login shows a fresh one until your first device is connected, and
 `sudo taskdesk-join` makes one any time. Your next devices: Settings › Places › Taskdesk network in the app (C a computer, P a
-phone). Someone else joins as their own person:
+phone). Someone else connects as their own person:
 `sudo /srv/taskdesk/app/scripts/add-person.sh <id> --login <id>@taskdesk.invalid`, then `sudo taskdesk-join <id>`
-([SETUP.md](../SETUP.md), "Several people").
+([SETUP.md](../SETUP.md), "Several people"). An admin can also do this in the app: Settings › People (name, and on a
+Tailscale server their login) shows the invite link at the end.
 
 Watching the install: the same SSH, `tail -f /var/log/taskdesk-bootstrap.log`.
 
 ## Without SSH
 
-The recommended way: no SSH at all. You watch the install live and join from a page on your side.
+The recommended way: no SSH at all. You watch the install live and connect from a page on your side.
 
-1. Make a setup token: the desktop app's welcome tour (Self-hosted › Set one up now: it makes the token by itself and
+1. Make a setup token: the desktop app's welcome tour (No, set one up for me › a provider with steps: it makes the token by itself and
    copies the user data for the provider you pick, with that provider's steps; the list is `CREATE` in
    [electron/setupclaim.cjs](../electron/setupclaim.cjs)), its start page › **Set up a new server** › Make a setup
    token (also File › Set Up a New Server…), or [taskdesk.dev/setup/](https://taskdesk.dev/setup/) › Make a setup token (a page with no
@@ -109,10 +113,10 @@ The recommended way: no SSH at all. You watch the install live and join from a p
    device that 443/tcp and 3478/udp reach the server, and when they do not, says what to open in your provider's
    firewall (Hostinger, AWS, Lightsail, Google Cloud, Azure, Hetzner, Contabo, OVHcloud, Scaleway, IONOS, UpCloud,
    Vultr, DigitalOcean, Akamai).
-3. At the end the join code appears there. The desktop app asks once, naming the server's address and network name
-   ("Join h.example.com?"); the website's page (`https://taskdesk.dev/setup/#tdc1_…`, the token only after `#`) shows
+3. At the end the invite link appears there. The desktop app asks once, naming the server's address and network name
+   ("Connect to h.example.com?"); the website's page (`https://taskdesk.dev/setup/#tdc1_…`, the token only after `#`) shows
    it as text, a QR code and an "Open in the desktop app" link; the code is for a computer (a phone gets its own code
-   there afterwards: Settings › Taskdesk network › Add a phone). Until your first device joined, the
+   there afterwards: Settings › Taskdesk network › Add a phone). Until your first device is connected, the
    server puts a fresh code there before the last one runs out (`taskdesk-claim.timer`, every 2 minutes).
 
 How it works and what it keeps:
@@ -126,14 +130,14 @@ How it works and what it keeps:
   ([setup-relay/](../setup-relay/README.md), `https://setup-relay.taskdesk.dev/api/taskdesk-setup/v1`); your page reads and opens it.
   The relay sees only the token's id and the sealed blob, keeps the newest one only, and deletes it after 48 hours.
   What is in it: the steps, the server's public address and network name, a guess of its provider, the log's last lines
-  when a step fails (keys and codes removed), and the join code.
+  when a step fails (keys and codes removed), and the invite link.
 - Your page trusts what the first report says: the server's address and network name are pinned from it, a later
-  report must have a higher number, and a join code shows only when its control host is that network name. A report
+  report must have a higher number, and an invite link shows only when its control host is that network name. A report
   that names another server ends the watch.
-- Once a device of yours joined, the server expires every unused join code of that person, deletes the report from the
+- Once a device of yours is connected, the server expires every unused invite link of that person, deletes the report from the
   relay (which keeps the id as deleted for 30 days and refuses it from then on) and removes the claim; a used token
-  never gives another code. Your page stops at the join, at the end of the 48 hours, or when the report is gone after
-  it saw one, and forgets the token. After 48 hours a token runs out without a join (then `ssh` in and
+  never gives another code. Your page stops once you connect, at the end of the 48 hours, or when the report is gone after
+  it saw one, and forgets the token. After 48 hours a token runs out unused (then `ssh` in and
   `sudo taskdesk-join`).
 - The user data stays readable on the machine (`/var/lib/cloud`, the provider's metadata service). From the install
   on, only root may ask the metadata service (169.254.169.254, `fd00:ec2::254`): an nftables table of its own,
@@ -171,10 +175,10 @@ a new server** (N) › **Create my server** (C).
 4. The button says the provider's exact monthly price: "Create server for €8.49/month". Only a click on it, or ↵ while
    it has the focus (Tab), creates the server. It is named `taskdesk`, runs Ubuntu 24.04 and has the user data with a
    setup token made on this computer (the cloud-config of "Without SSH" above).
-5. Then the setup page above takes over: it watches the install, and when the join code is there it asks once
-   ("Join <host>?") and joins this computer.
+5. Then the setup page above takes over: it watches the install, and when the invite link is there it asks once
+   ("Connect to <host>?") and connects this computer.
    The app knows the server's IPv4 address from the provider, so a report that names another address is refused from
-   the first one on, and the join dialog names the provider and that address.
+   the first one on, and the connect dialog names the provider and that address.
    The app remembers the provider and the server's id (never the token) with the server, so the app's menu has
    **Delete This Server at …**: it opens that server in the provider's console, where you delete it (the app deletes
    nothing itself).
@@ -185,8 +189,8 @@ server or the setup relay. Errors come in plain words: a refused token, a token 
 server limit, a size sold out in a region, a missing payment method.
 
 The **setup token** (not the API token) is in the server's user data, so the provider and anyone with access to
-your cloud account can read it there, as with "Without SSH". It only reads the install's progress and the join code
-from the setup relay, and it stops working once the first device joined. This computer keeps it in `setup.json` and
+your cloud account can read it there, as with "Without SSH". It only reads the install's progress and the invite link
+from the setup relay, and it stops working once the first device is connected. This computer keeps it in `setup.json` and
 `create-pending.json` (mode 600) until then. At Hostinger it is also in the post-install script in your account: the
 app deletes that script at the server's first report, at the latest 30 minutes after the setup (the only time the app
 keeps the Hostinger token in memory after the create); if it could not, the start notice asks you to delete it in
@@ -210,7 +214,7 @@ makes the tag before the droplet and stops when it may not).
 - An unfinished try at another provider shows at the top of the page, and Create stays off there until you create at
   that provider again or choose **Forget it** and confirm.
 - Every server the app created is listed in `created-servers.json` (provider, id, console address; mode 600) until
-  this computer joined it or you say you deleted it. Going back from the setup page, a setup that ended, or a crash
+  this computer connected to it or you say you deleted it. Going back from the setup page, a setup that ended, or a crash
   do not lose it: at start the app says which server waits, and the File menu has one item per server (open its
   console, or "I deleted it").
 
@@ -245,7 +249,7 @@ On a fresh Ubuntu 24.04 machine, over SSH:
 curl -fsSL https://taskdesk.dev/install.sh | sudo bash
 ```
 
-It asks nothing, installs, and prints your join code with a QR code at the end.
+It asks nothing, installs, and prints your invite link with a QR code at the end.
 
 Before you run a script from the internet as root, read it:
 [scripts/bootstrap.sh](../scripts/bootstrap.sh) (it clones this repository to `/opt/taskdesk-deploy` and runs
@@ -278,12 +282,13 @@ server keeps the network it was set up with; both can run side by side
    days before a release, `TASKDESK_UPDATE_CHANNEL=edge` every merge).
 2. Runs [scripts/install-server.sh](../scripts/install-server.sh): Node, Claude Code, Google Chrome for the server
    browser, Docker, the systemd units, each person's agents as their own Linux user; and the base hardening
-   (automatic security updates; a firewall that lets in only SSH and the network's ports 443/tcp, 3478/udp and
-   41642/udp; SSH with keys only when root has an authorized key, which cloud providers put there, root keeping its
+   (automatic security updates; a firewall that lets in only SSH and the network's ports 443/tcp, 3478/udp,
+   41642/udp and the sign-in port 8444/tcp; SSH with keys only when root has an authorized key, which cloud providers put there, root keeping its
    key login; with no key at all SSH stays as it was and the install says so).
 3. Runs [scripts/server/mesh-first.sh](../scripts/server/mesh-first.sh): Headscale (the network's coordination server
-   and relay, public on 443/tcp and 3478/udp), the server's own node that serves the web UI to the network only, you
-   as the first person (id `admin`; `TASKDESK_OWNER_ID` picks another), the login message and your join code.
+   and relay, public on 443/tcp and 3478/udp), the server's own sign-in address (8444/tcp, the same certificate; only
+   connector sign-ins coming back), the server's own node that serves the web UI to the network only, you
+   as the first person (id `admin`; `TASKDESK_OWNER_ID` picks another), the login message and your invite link.
 
 Afterwards:
 
@@ -313,12 +318,15 @@ the timer off.
 
 ## When something is off
 
-- **No join code in the login message:** the install is still running or stopped. `tail /var/log/taskdesk-bootstrap.log`;
+- **No invite link in the login message:** the install is still running or stopped. `tail /var/log/taskdesk-bootstrap.log`;
   running the one-liner again is safe, it goes on where it stopped. `sudo /opt/taskdesk-deploy/scripts/server/mesh-first.sh`
   repeats only the network part.
 - **The app says the code does not work:** it was used or is older than 30 minutes: `sudo taskdesk-join` for a new one.
   It cannot reach the server: 443/tcp and 3478/udp must be open (a provider firewall), and `<ip>.sslip.io` must get its
   certificate (`journalctl -u taskdesk-headscale -n 50`).
+- **A connector's sign-in ends on a page that does not load** (on `https://<name>:8444/oauth/cb/…`): 8444/tcp is
+  blocked by a firewall in front of the server; open it there. `sudo /srv/taskdesk/app/scripts/doctor-server.sh`
+  checks the rest (certificate copy, listener, ufw).
 - **Install errors:** `/var/log/taskdesk-bootstrap.log`. Running the one-liner again is safe.
 - **Tailscale:** the machine is not in your tailnet after 15 minutes: the key was used, expired or needs approval (device
   approval or Tailnet Lock). SSH in with the public address and run `sudo /opt/taskdesk-deploy/scripts/server/tailnet.sh`:

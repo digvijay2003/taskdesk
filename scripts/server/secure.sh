@@ -63,6 +63,8 @@ flock -w 600 9 || die "another run did not end within 10 minutes"
 network() {
   if [ "$(head -1 /etc/taskdesk/network 2>/dev/null)" = mesh ]; then echo mesh
   elif have tailscale && tailscale ip -4 >/dev/null 2>&1; then echo tailscale
+  # The Taskdesk network set up (mesh.sh) on a server without Tailscale up: its node is the private way in.
+  elif grep -q '^TASKDESK_MESH_CONTROL=' /etc/taskdesk/env 2>/dev/null; then echo mesh
   else echo none; fi
 }
 locked() { [ -f /etc/taskdesk/harden/locked-down ]; }

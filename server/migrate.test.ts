@@ -91,6 +91,21 @@ test('a task added later without an owner is finished without a new backup', asy
   assert.equal(store.getTask(t.id)?.owner, 'sam');
 });
 
+test('a migrations.json that does not read is kept: nothing moves and no second backup is made', async () => {
+  const file = path.join(dir, 'migrations.json');
+  const good = fs.readFileSync(file, 'utf8');
+  const t = store.createTask({ prompt: 'later', cwd: '/tmp', model: 'm' }); // something is left to migrate
+  for (const bad of [good.slice(0, -3), '[]']) {
+    fs.writeFileSync(file, bad);
+    await assert.rejects(runMigrations(), /migrations\.json does not read/);
+    assert.equal(fs.readFileSync(file, 'utf8'), bad, 'the file is not replaced');
+    assert.equal(backups().length, 1, 'no second backup');
+    assert.equal(store.getTask(t.id)?.owner, undefined, 'nothing moved');
+  }
+  fs.writeFileSync(file, good);
+  assert.deepEqual([(await runMigrations()).owned, backups().length], [1, 1], 'runs once the file reads again');
+});
+
 test('createTask keeps the multiplayer fields it gets; mail events', () => {
   const t = store.createTask({ prompt: 'x', cwd: '/tmp', model: 'm', owner: 'kim', createdBy: { kind: 'agent', taskId: 'a1' }, parentTaskId: 'a1', mailHop: 1, accountPin: null });
   assert.deepEqual([t.owner, t.createdBy, t.parentTaskId, t.mailHop, t.accountPin, 'account' in t], ['kim', { kind: 'agent', taskId: 'a1' }, 'a1', 1, null, false]);

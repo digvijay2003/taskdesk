@@ -12,7 +12,7 @@ import path from 'node:path';
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-pair-'));
 process.env.TASKDESK_DATA = data;
 delete process.env.TASKDESK_MOBILE;
-const { pairLink, mobileToken, mobileTokenFor, mobileHandler, MOBILE_PORT } = await import('./mobile.ts');
+const { pairLink, pairReply, mobileToken, mobileTokenFor, mobileHandler, MOBILE_PORT } = await import('./mobile.ts');
 const { LOCAL_CTX } = await import('./ctx.ts');
 const { reloadPeople } = await import('./people.ts');
 const { Router } = await import('./routes/router.ts');
@@ -127,7 +127,7 @@ describe('pairing link', () => {
       });
       assert.equal(ann?.status, 200);
       assert.equal(ann?.cache, 'no-store');
-      assert.deepEqual(ann?.body, { url: `taskdesk://pair?host=${HOST}&port=${MOBILE_PORT}&token=${mobileTokenFor('ann')}`, host: HOST, port: MOBILE_PORT });
+      assert.deepEqual(ann?.body, { url: `taskdesk://pair?host=${HOST}&port=${MOBILE_PORT}&token=${mobileTokenFor('ann')}`, host: HOST, port: MOBILE_PORT, mesh: false });
       assert.equal(nobody?.status, 403);
       assert.deepEqual(nobody?.body, { error: 'Forbidden' });
       for (const t of [mobileTokenFor('ann'), mobileTokenFor('bob'), mobileToken()]) assert.ok(!log.includes(t), 'a token in the log');
@@ -136,6 +136,39 @@ describe('pairing link', () => {
       assert.equal((await viaRoute(ctxOf('ann'), 'GET', '/api/mobile/pair/x')).status, 404);
     } finally {
       delete process.env.TASKDESK_MOBILE_HOST;
+      setPeople(false);
+    }
+  });
+
+  test('pairReply: the Taskdesk network pairs without Tailscale; refusals stay refusals', () => {
+    const link = { ok: true as const, url: 'taskdesk://pair?host=100.64.0.1&port=5272&token=t', host: '100.64.0.1', port: 5272 };
+    const noTs = { ok: false as const, status: 503, error: 'Tailscale is not running on this machine, so the phone cannot reach it.' };
+    const forbidden = { ok: false as const, status: 403, error: 'Forbidden' };
+    const off = { ok: false as const, status: 409, error: 'off' };
+    assert.deepEqual(pairReply(link, false), { status: 200, body: { url: link.url, host: link.host, port: 5272, mesh: false } });
+    // Both networks: the link stays, and the web offers the phone invite link first.
+    assert.deepEqual(pairReply(link, true), { status: 200, body: { url: link.url, host: link.host, port: 5272, mesh: true } });
+    // Taskdesk network only: no 503, no link and no token.
+    assert.deepEqual(pairReply(noTs, true), { status: 200, body: { mesh: true } });
+    assert.deepEqual(pairReply(noTs, false), { status: 503, body: { error: noTs.error } });
+    assert.deepEqual(pairReply(forbidden, true), { status: 403, body: { error: 'Forbidden' } });
+    assert.deepEqual(pairReply(off, true), { status: 409, body: { error: 'off' } });
+  });
+
+  test('the route on a Taskdesk network server without Tailscale: mesh, no token', async () => {
+    process.env.TASKDESK_MOBILE_HOST = 'not-tailscale';
+    process.env.TASKDESK_MESH_CONTROL = 'https://mesh.example.com';
+    process.env.TASKDESK_MESH_NAME = 'taskdesk.mesh.internal';
+    setPeople(true);
+    try {
+      const ann = await viaRoute(ctxOf('ann'));
+      assert.equal(ann.status, 200);
+      assert.deepEqual(ann.body, { mesh: true });
+      assert.equal((await viaRoute(LOCAL_CTX)).status, 403);
+    } finally {
+      delete process.env.TASKDESK_MOBILE_HOST;
+      delete process.env.TASKDESK_MESH_CONTROL;
+      delete process.env.TASKDESK_MESH_NAME;
       setPeople(false);
     }
   });
@@ -161,6 +194,58 @@ describe('pairing link', () => {
     } finally {
       s.close();
       setPeople(false);
+    }
+  });
+});
+
+// TAS-291: a phone that joined the Taskdesk network with a computer's join code (a new server's setup code) asks for its
+// own phone-listener token on the web port, POST /api/mobile/token.
+describe('POST /api/mobile/token (a phone that joined with a computer code)', async () => {
+  const { phoneTokenReply } = await import('./mobile.ts');
+  test('single-user: the shared token and the phone listener on the network; an agent or a task call gets nothing', () => {
+    setPeople(false);
+    const r = phoneTokenReply(LOCAL_CTX, 'taskdesk:5272');
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body, { token: mobileToken(), target: 'taskdesk:5272' });
+    assert.equal(phoneTokenReply({ person: null, actor: { kind: 'agent', taskId: 't1' } } as never, 'taskdesk:5272').status, 403);
+    assert.equal(phoneTokenReply({ ...LOCAL_CTX, via: 't1' }, 'taskdesk:5272').status, 403);
+  });
+  test('multiplayer: only the person, only their own token', () => {
+    setPeople(true);
+    try {
+      const r = phoneTokenReply(ctxOf('ann'), 'taskdesk:5272');
+      assert.equal(r.status, 200);
+      assert.equal(r.body.token, mobileTokenFor('ann'));
+      assert.notEqual(r.body.token, mobileTokenFor('bob'));
+      assert.equal(phoneTokenReply({ person: null, actor: { kind: 'system' } }, 'taskdesk:5272').status, 403);
+      assert.equal(phoneTokenReply({ person: 'ann', actor: { kind: 'agent', taskId: 't1' } } as never, 'taskdesk:5272').status, 403);
+    } finally {
+      setPeople(false);
+    }
+  });
+  test('no Taskdesk network here: refused with the QR code way', () => {
+    const r = phoneTokenReply(LOCAL_CTX, null);
+    assert.equal(r.status, 409);
+    assert.match(String(r.body.error), /⇧I/);
+  });
+  test('the route: POST only, no-store, never on the phone listener', async () => {
+    setPeople(false);
+    const r = await viaRoute(LOCAL_CTX, 'POST', '/api/mobile/token');
+    assert.equal(r.status, 409); // this test has no Taskdesk network
+    assert.equal(r.cache, 'no-store');
+    const { allowed } = await import('./mobile.ts');
+    assert.equal(allowed('POST', ['api', 'mobile', 'token']), false);
+  });
+});
+
+describe('the phone listener allows the setup (TAS-291)', async () => {
+  const { allowed } = await import('./mobile.ts');
+  test('tour, checklist and the GitHub device sign-in; not the terminal or the install', () => {
+    for (const [m, p] of [['GET', 'onboarding'], ['POST', 'onboarding'], ['GET', 'setup-items'], ['POST', 'setup-items/agent'], ['POST', 'setup-items/github'], ['POST', 'github/login'], ['GET', 'github/login/ab12cd34'], ['GET', 'github/app']] as const) {
+      assert.equal(allowed(m, ['api', ...p.split('/')]), true, `${m} ${p}`);
+    }
+    for (const [m, p] of [['POST', 'github/app'], ['POST', 'install'], ['GET', 'install'], ['POST', 'terminals'], ['DELETE', 'setup-items'], ['POST', 'setup/create-server']] as const) {
+      assert.equal(allowed(m, ['api', ...p.split('/')]), false, `${m} ${p}`);
     }
   });
 });

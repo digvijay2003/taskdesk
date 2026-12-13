@@ -3,7 +3,7 @@
 //
 //   node hosted/provision.mjs create <customer> [--plan cloud|team] [--provider contabo|hetzner] [--reuse <id>]
 //                                   [--owner-name "Ada"] [--channel stable] [--ssh-key ~/.ssh/id.pub]
-//   node hosted/provision.mjs watch <customer>      the install's steps, then the join code for the customer
+//   node hosted/provision.mjs watch <customer>      the install's steps, then the invite link for the customer
 //   node hosted/provision.mjs list                  every customer this operator made
 //   node hosted/provision.mjs destroy <customer> --yes [--pool]
 //
@@ -218,12 +218,12 @@ async function watch(slug, o = {}) {
     }
     if (v.phase === 'ready') {
       writeRecord({ ...readRecord(slug), ip: v.server.ip || ip, meshHost: v.server.meshHost, readyAt: readRecord(slug).readyAt || new Date().toISOString() });
-      say(`\nReady. Send the customer this join code (works once, for one device, until ${new Date(v.join.until).toISOString()}):\n\n${v.join.code}\n`);
-      say('They paste it on the Taskdesk desktop app’s start page (or File › Change Server…), or scan it as a QR code in the phone app.');
+      say(`\nReady. Send the customer this invite link (works once, for one device, until ${new Date(v.join.until).toISOString()}):\n\n${v.join.code}\n`);
+      say('They paste it on the Taskdesk desktop app’s start page (or File › Server › Add Server…), or scan it as a QR code in the phone app.');
       if (o.once !== false) return v.join.code;
     }
     if (tracker.ended) {
-      say(`    setup ended: ${tracker.ended}${tracker.ended === 'joined' || tracker.ended === 'gone' ? ' (the customer joined; the server made its report and token unusable)' : ''}`);
+      say(`    setup ended: ${tracker.ended}${tracker.ended === 'joined' || tracker.ended === 'gone' ? ' (the customer connected; the server made its report and token unusable)' : ''}`);
       if (tracker.ended === 'joined' || tracker.ended === 'gone') writeRecord({ ...readRecord(slug), joinedAt: readRecord(slug).joinedAt || new Date().toISOString() });
       return null;
     }

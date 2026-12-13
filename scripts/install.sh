@@ -285,7 +285,25 @@ fi
 # the permission then follows the identifier and that certificate. Untrusted is fine for codesign by its hash.
 LOCAL_SIGN="Taskdesk Local Signing"
 local_sign_id() { security find-identity -p codesigning 2>/dev/null | awk -v n="\"$LOCAL_SIGN\"" 'index($0, n) {print $2; exit}'; }
-SIGN_ID=$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development|Developer ID Application/ {print $2; exit}' || true)
+# An Apple certificate counts only while Apple has not revoked it: macOS moves an app signed with a revoked one to
+# the Trash as malware ("Malware removed and moved to the Trash"). `find-identity -v` still lists a revoked one as
+# valid, so each is checked with OCSP (offline the check passes, as before). "Apple Development: Created via API" are
+# the throwaway certificates of Xcode's cloud signing, which the TestFlight workflow revokes within the hour
+# (scripts/asc-dev-certs.mjs): never used here. SIGN_ID is the certificate's SHA-1 hash, so a renewed certificate of
+# the same name also rebuilds the app (the hash is in APP_STAMP).
+apple_sign_id() {
+  local hash name pem
+  pem=$(mktemp)
+  security find-identity -v -p codesigning 2>/dev/null \
+    | awk -F'"' '/Apple Development|Developer ID Application/ && !/Created via API/ {split($1, a, " "); print a[2] "\t" $2}' \
+    | while IFS=$'\t' read -r hash name; do
+        security find-certificate -a -Z -p -c "$name" 2>/dev/null \
+          | awk -v h="$hash" '/^SHA-1 hash:/ {on = ($3 == h); next} on && /BEGIN CERT/ {p = 1} p {print} p && /END CERT/ {exit}' > "$pem"
+        [ -s "$pem" ] && security verify-cert -c "$pem" -p codeSign -R ocsp -L -q >/dev/null 2>&1 && { echo "$hash"; break; }
+      done
+  rm -f "$pem"
+}
+SIGN_ID=$(apple_sign_id || true)
 if [ -z "$SIGN_ID" ] && [ "${TASKDESK_ADHOC_SIGN:-0}" != 1 ]; then
   SIGN_ID=$(local_sign_id || true)
   if [ -z "$SIGN_ID" ]; then
@@ -338,11 +356,11 @@ else
   # The drag helper next to System Settings for the permissions (electron/allowpanel.cjs); without it the Allow buttons
   # open the pane alone.
   swiftc -O native/allowpanel.swift -o "$STAGE/Contents/Resources/app/taskdesk-allow" 2>/dev/null || echo "Permissions: swiftc missing, no drag helper"
-  # The Taskdesk network's helper: join a server with a join code, without Tailscale.
+  # The Taskdesk network's helper: join a server with an invite link, without Tailscale.
   if [ "$HAS_GO" = 1 ]; then
-    (cd mesh && CGO_ENABLED=0 "$GO_BIN" build -trimpath -tags "$(cat cmd/taskdesk-net/build-tags)" -ldflags='-s -w' -o "$STAGE/Contents/Resources/app/taskdesk-net" ./cmd/taskdesk-net) || echo "Taskdesk network: the helper did not build, join codes off"
+    (cd mesh && CGO_ENABLED=0 "$GO_BIN" build -trimpath -tags "$(cat cmd/taskdesk-net/build-tags)" -ldflags='-s -w' -o "$STAGE/Contents/Resources/app/taskdesk-net" ./cmd/taskdesk-net) || echo "Taskdesk network: the helper did not build, invite links off"
   else
-    echo "Taskdesk network: Go could not be installed (scripts/mesh-go.sh), join codes off"
+    echo "Taskdesk network: Go could not be installed (scripts/mesh-go.sh), invite links off"
   fi
   printf '{"name":"taskdesk","productName":"Taskdesk","version":"%s","main":"main.cjs"}\n' "$APP_VERSION" > "$STAGE/Contents/Resources/app/package.json"
   printf '%s\n' "$APP_STAMP" > "$STAGE/Contents/Resources/app/.build"
@@ -350,7 +368,7 @@ else
   P="$STAGE/Contents/Info.plist"
   /usr/libexec/PlistBuddy -c "Set :CFBundleName Taskdesk" -c "Set :CFBundleDisplayName Taskdesk" -c "Set :CFBundleIdentifier dev.taskdesk.app" \
     -c "Set :CFBundleShortVersionString $APP_VERSION" -c "Set :CFBundleVersion $APP_VERSION" "$P"
-  # taskdesk:// links (join codes from Settings › Taskdesk network) open with this app (main.cjs, open-url).
+  # taskdesk:// links (invite links from Settings › Taskdesk network) open with this app (main.cjs, open-url).
   /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" -c "Add :CFBundleURLTypes:0 dict" -c "Add :CFBundleURLTypes:0:CFBundleURLName string Taskdesk" \
     -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string taskdesk" "$P" 2>/dev/null || true
   [ -n "$SIGN_ID" ] && codesign --force --sign "$SIGN_ID" -i dev.taskdesk.fn "$STAGE/Contents/Resources/app/taskdesk-fn" 2>/dev/null || true
@@ -431,9 +449,9 @@ if [ -f "$HOME/.taskdesk/chrome-extension/config.js" ] && [ -d "$ROOT/chrome-ext
     && ok "Chrome extension: updated" || warn "Chrome extension: could not update files"
 fi
 if [ "${RESTART_AT_END:-0}" = 1 ]; then "$ROOT/scripts/restart-service.sh" --detached; fi
-# A Taskdesk server's join link (taskdesk://join?…: the end of its setup, Settings › Taskdesk network, or
+# A Taskdesk server's invite link (taskdesk://join?…: the end of its setup, Settings › Taskdesk network, or
 # `sudo taskdesk-join` on it): the app joins that server's network and opens on it. It asks once, naming the server
-# (open-url in electron/main.cjs), the same as pasting the link with File › Change Server….
+# (open-url in electron/main.cjs), the same as pasting the link with File › Server › Add Server….
 JOINING=0
 if [ -n "${TASKDESK_JOIN:-}" ]; then
   case "$TASKDESK_JOIN" in
@@ -441,14 +459,14 @@ if [ -n "${TASKDESK_JOIN:-}" ]; then
       if [ -d "$APP" ] && open -a "$APP" "$TASKDESK_JOIN" 2>/dev/null; then
         JOINING=1; ok "App: joining your server (click Join in the app)"
       else
-        warn "App: could not open the join link; open Taskdesk and paste it with File › Change Server…"
+        warn "App: could not open the invite link; open Taskdesk and paste it with File › Server › Add Server…"
       fi ;;
-    *) warn "TASKDESK_JOIN is not a join link (taskdesk://join?…); open Taskdesk and paste the link with File › Change Server…" ;;
+    *) warn "TASKDESK_JOIN is not an invite link (taskdesk://join?…); open Taskdesk and paste the link with File › Server › Add Server…" ;;
   esac
 fi
 echo
 echo "Done. Open Taskdesk:  open \"$APP\""
 echo "Log: ~/.taskdesk/service.log. The welcome tour starts on the first open."
 if [ "$JOINING" = 0 ]; then
-  echo "Have a Taskdesk server? Paste its join link (taskdesk://join?…) in the app: the welcome tour's Join your server, or File › Change Server…"
+  echo "Have a Taskdesk server? Paste its invite link (taskdesk://join?…) in the app: the welcome tour's "Taskdesk is already on my server", or File › Server › Add Server…"
 fi

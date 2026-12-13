@@ -1,0 +1,23 @@
+// German for Settings › People (web/People.tsx, see web/i18n/de.ts). Keys are the English source strings.
+export const DE_PEOPLE: Record<string, string> = {
+  'Add a person': 'Person hinzufügen',
+  'Add a person to this server…': 'Person zu diesem Server hinzufügen…',
+  'Add person': 'Person hinzufügen',
+  'Admin': 'Admin',
+  'Everyone who can sign in to this server. Each person has their own tasks, keys and connectors.': 'Alle, die sich an diesem Server anmelden können. Jede Person hat eigene Aufgaben, Schlüssel und Connectors.',
+  'May add people, manage accounts and see other people\'s tasks': 'Darf Personen hinzufügen, Konten verwalten und die Aufgaben anderer sehen',
+  'People on this server': 'Personen auf diesem Server',
+  'Send this invite link to {name} (valid once, for 30 minutes). They paste it into the Taskdesk desktop app on their computer. Keep it private: whoever uses it acts as {name}.': 'Schick diesen Einladungslink an {name} (einmal gültig, 30 Minuten). Die Person fügt ihn in der Taskdesk-Desktop-App auf dem eigenen Computer ein. Halte ihn privat: Wer ihn benutzt, handelt als {name}.',
+  'Setting up {name}… this takes a minute, and Taskdesk restarts once.': '{name} wird eingerichtet… das dauert eine Minute, und Taskdesk startet einmal neu.',
+  'Settings › People: a new person gets their own tasks, keys and connectors': 'Einstellungen › Personen: Eine neue Person bekommt eigene Aufgaben, Schlüssel und Connectors',
+  'Tailscale login': 'Tailscale-Login',
+  'the person': 'die Person',
+  'They connect with a one-time invite link. No account of theirs is needed.': 'Sie verbinden sich mit einem einmaligen Einladungslink. Ein eigenes Konto ist nicht nötig.',
+  'They open this server with their Tailscale login and see their own Taskdesk.': 'Sie öffnen diesen Server mit ihrem Tailscale-Login und sehen ihr eigenes Taskdesk.',
+  'They sign in with their own Tailscale login.': 'Sie melden sich mit ihrem eigenen Tailscale-Login an.',
+  'This server cannot add people from the app yet. An admin runs scripts/install-server.sh once, with TASKDESK_MULTIPLAYER=1.': 'Dieser Server kann noch keine Personen aus der App hinzufügen. Ein Admin führt einmal scripts/install-server.sh mit TASKDESK_MULTIPLAYER=1 aus.',
+  '{name} added': '{name} hinzugefügt',
+  '{name} can sign in now.': '{name} kann sich jetzt anmelden.',
+  '{name} could not be added.': '{name} konnte nicht hinzugefügt werden.',
+  '{name} is on this server': '{name} ist auf diesem Server',
+};

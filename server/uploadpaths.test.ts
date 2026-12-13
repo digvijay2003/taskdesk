@@ -1,7 +1,7 @@
 // The upload paths a message names, also with spaces in the file name (a macOS screenshot).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { uploadPaths } from './uploadpaths.ts';
+import { downloadProfile, uploadPaths } from './uploadpaths.ts';
 
 const root = '/srv/taskdesk/data/uploads/';
 const files = new Set([
@@ -45,4 +45,14 @@ test('a long sentence after the path is no error (ENAMETOOLONG, ENOTDIR from sta
   // A path through a file (ENOTDIR) is no upload, and no error either.
   assert.deepEqual(uploadPaths(`Look at ${file}/more`, dir, realIsFile), []);
   fs.rmSync(dir, { recursive: true });
+});
+
+test('a server-browser download names its profile', () => {
+  const dl = '/srv/taskdesk/data/browser/downloads/';
+  assert.equal(downloadProfile(`${dl}alex/client_secret.json`, dl), 'alex');
+  assert.equal(downloadProfile(`${dl}alex/client (2).json`, dl), 'alex');
+  assert.equal(downloadProfile(`${dl}alex`, dl), null);
+  assert.equal(downloadProfile(`${dl}alex/sub/x.json`, dl), null);
+  assert.equal(downloadProfile('/srv/taskdesk/data/uploads/2026-11-20/x.png', dl), null);
+  assert.equal(downloadProfile(`${dl}/x.json`, dl), null);
 });

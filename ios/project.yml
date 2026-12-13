@@ -33,7 +33,12 @@ targets:
     type: application
     platform: iOS
     sources:
-      - Taskdesk
+      - path: Taskdesk
+        excludes: [phonesetup.bundle.js]
+      # Create my server on the phone (CreateServer.swift): the desktop app's flow as one script for the hidden web
+      # view, made by scripts/phonesetup-bundle.mjs. A resource, never compiled (Xcode would put a .js into Compile Sources).
+      - path: Taskdesk/phonesetup.bundle.js
+        buildPhase: resources
       # The official 1Password SDK + server/vaultops.cjs (OnePassword.swift), fetched by scripts/onepassword-sdk-ios.sh.
       - path: OnePasswordSDK
         type: folder
@@ -58,7 +63,7 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"  # iPhone: portrait, landscape only in the media viewer (Orientation in MediaViewer.swift)
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
-        INFOPLIST_KEY_NSLocalNetworkUsageDescription: The app connects to Taskdesk over Tailscale or the Taskdesk network.
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: The app connects to your Taskdesk server over the Taskdesk network.
         INFOPLIST_KEY_NSFaceIDUsageDescription: Face ID unlocks a protected account or a website login when you approve an agent's request.
         INFOPLIST_KEY_NSCameraUsageDescription: Scan the pairing QR code from Taskdesk, and take photos to attach to a task.
         INFOPLIST_KEY_NSMicrophoneUsageDescription: Dictation records your voice and turns it into text, on this device or in Taskdesk.
@@ -86,6 +91,7 @@ targets:
         UIBackgroundModes: [remote-notification, fetch]  # silent pushes (push.ts retractTask) and notifications wake the app to load the list; fetch: BackgroundRefresh
         BGTaskSchedulerPermittedIdentifiers: [dev.taskdesk.refresh]  # BackgroundRefresh.id (TaskdeskApp.swift)
         ITSAppUsesNonExemptEncryption: false  # only HTTPS/TLS: TestFlight then asks no export-compliance question per build
+        CADisableMinimumFrameDurationOnPhone: true  # ProMotion iPhones: scrolls and animations at up to 120 Hz, not capped at 60
   TaskdeskNotify:
     # Notification service extension: opens notifications that came sealed through the Taskdesk push relay
     # (server/pushrelay.ts, push-relay/README.md) and puts in the real text, buttons and task.
@@ -212,6 +218,10 @@ targets:
       - path: ../web/plan.cases.json  # the step list's cases (web/plan.test.ts)
       - path: ../web/quote.cases.json  # reply quotes, the same cases as web/quote.test.ts
         buildPhase: resources
+      - path: ../web/modelpicker.cases.json  # the model picker's rows, the same cases as web/modelpicker.test.ts
+        buildPhase: resources
+      - path: ../web/modeloptions.cases.json  # a model's options (reasoning, speed), the same cases as web/modeloptions.test.ts
+        buildPhase: resources
       - path: ../web/voicebubble.cases.json  # a voice bubble's line and Cancel / Transcribe again, the same cases as web/voice.test.ts
         buildPhase: resources
       - path: ../web/copyline.cases.json  # copy lines in markdown, the same cases as web/copyline.test.ts
@@ -234,7 +244,13 @@ targets:
         buildPhase: resources
       - path: ../web/takeover.cases.json  # who sees a Bot takeover card, the same cases as web/takeover.test.ts
         buildPhase: resources
+      - path: ../web/netlinks.cases.json  # where a link opens on the Taskdesk network, the same cases as web/netlinks.test.ts
+        buildPhase: resources
+      - path: ../web/servers.cases.json  # the saved servers (key, add, remove, labels), the same cases as web/servers.test.ts
+        buildPhase: resources
       - path: ../server/shown.cases.json  # signed approval texts and their lines (server/itemlogins.test.ts)
+        buildPhase: resources
+      - path: ../server/pushsid.cases.json  # a server's sid8 and a task's notification group (server/push.ts)
         buildPhase: resources
       - path: ../server/pushseal.cases.json  # a notification sealed by server/pushrelay.ts (server/pushrelay.test.ts)
         buildPhase: resources

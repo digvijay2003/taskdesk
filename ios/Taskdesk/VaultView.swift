@@ -5,13 +5,13 @@ import LocalAuthentication
 import Security
 import SwiftUI
 
-/// Protected connectors (server/vault.ts): private accounts (Gmail, Drive, Outlook, OneDrive, …) that work like any
-/// other connector, but whose sign-in lives only here, in this iPhone's Keychain behind Face ID. A task asks for one;
-/// this screen shows the request, and only "Approve" with Face ID mints a short-lived access token at the provider
-/// (read only, or read and write) and hands it to Taskdesk. Every tool call is listed, and "End now" stops it at once.
+/// Connectors that ask you (server/vault.ts): a task asks for one; this screen shows the request, and "Approve" with
+/// Face ID lets that task use it. Every tool call is listed, and "End now" stops it at once. Google and Microsoft
+/// accounts are signed in on the server now (Taskdesk › Connectors); an account whose sign-in an older version kept on
+/// this phone still mints its access here until PHONE_ACCOUNTS_UNTIL in server/vault.ts (2027-06-30), and its row says
+/// to sign it in again on the server. Nothing new is added here.
 struct VaultView: View {
     @EnvironmentObject var store: Store
-    @Environment(\.webAuthenticationSession) private var webAuth
     @State private var page: VaultPage?
     /// Website logins from 1Password (WebLogins.swift), when the server has them.
     @State private var logins: WebLoginsPage?
@@ -19,12 +19,8 @@ struct VaultView: View {
     @State private var busy: String?
     @State private var note: (ok: Bool, text: String)?
     @State private var confirmRemove: VaultAccount?
-    @State private var adding: VaultProvider?
-    @State private var addWrite = false
-    @State private var addLabel = ""
-    /// The sign-in waits until the add sheet is gone: iOS does not show the provider's page while a sheet closes.
-    @State private var pendingAdd: (provider: VaultProvider, write: Bool, label: String)?
-    private let timer = Timer.publish(every: 3, on: .main, in: .common).autoconnect()
+    /// A load is under way: the 3-second poll skips its turn instead of piling up requests behind a slow one.
+    @State private var loading = false
     /// Reload only while this page is on screen: under Passwords (pushed from here) the 3 s reload kept re-drawing
     /// the navigation stack the person was tapping in.
     @State private var onScreen = false
@@ -57,28 +53,17 @@ struct VaultView: View {
                     if page.accounts.isEmpty { Text(tr("None yet")).foregroundStyle(.secondary) }
                     ForEach(page.accounts) { a in
                         HStack {
-                            Image(systemName: VaultKeychain.has(a) && a.connector != nil ? "lock.fill" : "lock.slash").foregroundStyle(VaultKeychain.has(a) && a.connector != nil ? Color.green : Color.red)
+                            let ok = a.isServerConnector || (VaultKeychain.has(a) && a.connector != nil)
+                            Image(systemName: ok ? "lock.fill" : "lock.slash").foregroundStyle(ok ? Color.green : Color.red)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(a.connector ?? a.email).font(.subheadline.weight(.medium))
                                 Text(accountLine(a)).font(.caption).foregroundStyle(.secondary)
                             }
                         }
-                        .swipeActions { Button(tr("Remove"), role: .destructive) { confirmRemove = a } }
+                        .swipeActions { if !a.isServerConnector { Button(tr("Remove"), role: .destructive) { confirmRemove = a } } }
                     }
-                    ForEach(page.providers) { p in
-                        Button {
-                            addWrite = false
-                            addLabel = ""
-                            adding = p
-                        } label: {
-                            if busy == p.id { ProgressView() } else { Label(tr("Add {name}", ["name": p.name]), systemImage: "plus") }
-                        }
-                        .disabled(busy != nil)
-                    }
-                } header: { Text(tr("Protected accounts")) } footer: {
-                    Text(page.providers.isEmpty
-                        ? tr("Taskdesk on the server has no sign-in set up for protected accounts yet. An admin can add a Google client in Taskdesk › Connectors.")
-                        : tr("Each one is a connector like the others, with all its tools. The sign-in stays on this phone, behind {biometry}; every task needs your approval here first.", ["biometry": Biometry.name]))
+                } header: { Text(tr("Connectors that ask you")) } footer: {
+                    Text(tr("Connectors at the level “Asks you”: every task needs your approval here first ({biometry}). Add Google, Microsoft and the others in Taskdesk › Connectors; their sign-in stays on the server.", ["biometry": Biometry.name]))
                 }
                 let past = page.grants.filter { $0.state != "pending" && $0.state != "active" }.prefix(10)
                 if !past.isEmpty {
@@ -91,45 +76,29 @@ struct VaultView: View {
         .navigationTitle(tr("Protected"))
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
-        .task { await load() }
+        // Reads again every 3 s while the page is open: a loop in .task (ends with the page), not a Timer.publish kept in
+        // the view, which started over each time the parent drew it again.
+        .task {
+            await load()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(3))
+                if onScreen && !loading { await load(quiet: true) }
+            }
+        }
         .onAppear { onScreen = true }
         .onDisappear { onScreen = false }
-        .onReceive(timer) { _ in if onScreen { Task { await load(quiet: true) } } }
         .confirmationDialog(tr("Remove {name}?", ["name": confirmRemove?.email ?? ""]), isPresented: Binding(get: { confirmRemove != nil }, set: { if !$0 { confirmRemove = nil } }), titleVisibility: .visible) {
             Button(tr("Remove"), role: .destructive) { if let a = confirmRemove { Task { await remove(a) } } }
         } message: { Text(tr("The sign-in is deleted from this phone and agents can no longer ask for it. To revoke it at the provider too, remove Taskdesk in the account's app permissions.")) }
-        .sheet(item: $adding, onDismiss: {
-            guard let a = pendingAdd else { return }
-            pendingAdd = nil
-            Task { await add(a.provider, write: a.write, label: a.label) }
-        }) { p in addSheet(p) }
     }
 
-    private func addSheet(_ p: VaultProvider) -> some View {
-        NavigationStack {
-            Form {
-                Section {
-                    Toggle(tr("Allow writing"), isOn: $addWrite)
-                        .tint(Palette.live) // the global tint (ink) is near white in dark mode: the white knob would vanish
-                } footer: { Text(addWrite ? tr("Tasks can then ask to send mail, edit files or calendars, too. You still approve each task, and you see read and write apart.") : tr("Tasks can only read. You can add it again later with writing.")) }
-                Section {
-                    TextField(tr("e.g. private"), text: $addLabel).textInputAutocapitalization(.never).autocorrectionDisabled()
-                } header: { Text(tr("Name (optional)")) } footer: { Text(tr("The connector's name is {id}-<name>; empty: from the address.", ["id": p.id])) }
-            }
-            .navigationTitle(tr("Add {name}", ["name": p.name]))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(tr("Cancel")) { adding = nil } }
-                ToolbarItem(placement: .confirmationAction) { Button(tr("Sign in")) { pendingAdd = (p, addWrite, addLabel); adding = nil } }
-            }
-        }
-        .presentationDetents([.medium])
-    }
 
     private func accountLine(_ a: VaultAccount) -> String {
-        if a.connector == nil { return "\(a.email) · " + tr("from before connectors: add it again") }
-        if !VaultKeychain.has(a) { return "\(a.email) · " + tr("sign-in not on this phone: add it again") }
-        return "\(a.email) · " + (a.write == true ? tr("read and write") : tr("read only"))
+        // A connector whose key or sign-in stays on the server: only the approval happens here.
+        if a.isServerConnector { return tr("Key or sign-in on the server · asks you here") }
+        // Its sign-in on this phone works until 2027-06-30 (server/vault.ts PHONE_ACCOUNTS_UNTIL); then only the server's.
+        // One without a connector (from before connector names) has no row in Connectors to move it from.
+        return a.connector == nil ? a.email : "\(a.email) · " + tr("sign in again on the server: Taskdesk › Connectors")
     }
 
     // MARK: - Rows
@@ -212,6 +181,8 @@ struct VaultView: View {
 
     private func load(quiet: Bool = false) async {
         guard let api = store.api else { return }
+        loading = true
+        defer { loading = false }
         do {
             let data = try await api.send("/api/vault", timeout: 20)
             page = try JSONDecoder().decode(VaultPage.self, from: data)
@@ -226,46 +197,6 @@ struct VaultView: View {
         } catch { if !quiet { self.error = error.localizedDescription } }
     }
 
-    /// Sign in once at the provider (PKCE, public client), keep the refresh token in the Keychain, tell Taskdesk only
-    /// the provider and the address.
-    private func add(_ p: VaultProvider, write: Bool, label: String) async {
-        guard let api = store.api else { return }
-        busy = p.id
-        defer { busy = nil }
-        do {
-            let verifier = VaultOAuth.verifier()
-            let state = VaultOAuth.verifier()
-            var c = URLComponents(string: try VaultOAuth.endpoints(p.id).authorize)!
-            let scope = p.signIn?[write ? "write" : "read"] ?? p.signInScope
-            c.queryItems = [
-                .init(name: "client_id", value: p.clientId),
-                .init(name: "response_type", value: "code"),
-                .init(name: "redirect_uri", value: p.redirectUri),
-                .init(name: "scope", value: scope),
-                .init(name: "code_challenge", value: VaultOAuth.challenge(verifier)),
-                .init(name: "code_challenge_method", value: "S256"),
-                .init(name: "state", value: state),
-            ] + p.authorizeExtra.map { .init(name: $0.key, value: $0.value) }
-            let scheme = String(p.redirectUri.prefix { $0 != ":" })
-            let back = try await webAuth.authenticate(using: c.url!, callbackURLScheme: scheme, preferredBrowserSession: .ephemeral)
-            let q = URLComponents(url: back, resolvingAgainstBaseURL: false)?.queryItems ?? []
-            guard q.first(where: { $0.name == "state" })?.value == state, let code = q.first(where: { $0.name == "code" })?.value else {
-                throw APIError.http(0, q.first(where: { $0.name == "error_description" })?.value ?? tr("The sign-in did not finish."))
-            }
-            let t = try await VaultOAuth.token(p, ["grant_type": "authorization_code", "code": code, "redirect_uri": p.redirectUri, "code_verifier": verifier, "scope": scope])
-            // A read-only account must stay read-only: the provider may hand out what the account granted before.
-            if !write && !VaultOAuth.onlyReads(p.id, t.scope) { throw APIError.http(0, VaultOAuth.moreThanRead(p)) }
-            guard let refresh = t.refresh_token else { throw APIError.http(0, tr("The provider gave no lasting sign-in (refresh token).")) }
-            guard let email = t.email else { throw APIError.http(0, tr("The provider did not say which address this is.")) }
-            let data = try await api.send("/api/vault/accounts", method: "POST", body: ["provider": p.id, "email": email, "write": write, "label": label], timeout: 60)
-            let acc = try JSONDecoder().decode(VaultAdded.self, from: data).account
-            try VaultKeychain.save(refresh, for: acc)
-            note = (true, tr("{name} is ready. Tasks ask here before they use it.", ["name": acc.connector ?? acc.email]))
-        } catch let e as ASWebAuthenticationSessionError where e.code == .canceledLogin {
-            return
-        } catch { note = (false, error.localizedDescription) }
-        await load()
-    }
 
     /// Face ID reads the sign-in; it mints an access token at the provider (ApproveActions.connector).
     private func approve(_ g: VaultGrant, _ page: VaultPage) async {
@@ -273,6 +204,7 @@ struct VaultView: View {
         busy = g.id
         defer { busy = nil }
         guard let n = await ApproveActions.connector(api: api, g, page) else { return }
+        Haptics.decided(ok: n.ok)
         note = n
         await load()
     }
@@ -319,6 +251,11 @@ struct VaultAccount: Codable, Identifiable {
     var email: String
     var connector: String?
     var write: Bool?
+    /// Level "Never for agents" (set in Taskdesk › Connectors): no task gets it.
+    var off: Bool?
+    /// "connector": a connector at "Asks you" whose key or sign-in stays on the server; approving needs no sign-in here.
+    var kind: String?
+    var isServerConnector: Bool { kind == "connector" }
 }
 
 struct VaultCall: Codable {
@@ -367,7 +304,6 @@ struct VaultPage: Codable {
     func name(_ account: String) -> String { accounts.first { $0.id == account }.map { $0.connector ?? $0.email } ?? tr("Removed connector") }
 }
 
-private struct VaultAdded: Codable { var account: VaultAccount }
 
 // MARK: - OAuth
 

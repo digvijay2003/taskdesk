@@ -15,6 +15,15 @@ test("commandOf drops prompts and console output", () => {
   assert.equal(commandOf("only output", "console"), "only output");
 });
 
+test("commandOf keeps a prompted command's continuation lines and heredoc", () => {
+  assert.equal(commandOf("$ docker run --rm \\\n    -p 8080:80 \\\n    nginx\n", "console"), "docker run --rm \\\n    -p 8080:80 \\\n    nginx");
+  assert.equal(commandOf("$ curl -s https://example.com \\\n  -H 'a: b'\n{\"ok\":true}", "console"), "curl -s https://example.com \\\n  -H 'a: b'");
+  assert.equal(commandOf("$ cat > a.txt <<'EOF'\nhello\n$ not a prompt\nEOF\n$ wc -l a.txt\n1 a.txt", "console"), "cat > a.txt <<'EOF'\nhello\n$ not a prompt\nEOF\nwc -l a.txt");
+  // An escaped backslash ends the command; a here-string and a shift start no heredoc.
+  assert.equal(commandOf("$ echo a\\\\\nout", "console"), "echo a\\\\");
+  assert.equal(commandOf("$ cat <<< hi\nhi\n$ echo $((1<<2))\n4", "console"), "cat <<< hi\necho $((1<<2))");
+});
+
 test("shellTokens colors program, sudo, flags, strings, operators and comments", () => {
   const k = (l: string) => shellTokens(l).filter((t) => t.k).map((t) => `${t.k}:${t.t}`);
   assert.deepEqual(k("sudo xcode-select -s /Applications/Xcode.app"), ["sudo:sudo", "cmd:xcode-select", "flag:-s"]);

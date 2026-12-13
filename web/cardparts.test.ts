@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { calloutOf, extraLinks, fieldsReply, linkLine, linkPlace, linkRowUrls, siteOf } from './cardparts.ts';
+import { calloutOf, extraLinks, fieldsReply, linkLine, linkPlace, linkRowUrls, replyWithFields, siteOf } from './cardparts.ts';
 
 const cases = JSON.parse(fs.readFileSync(new URL('./cardparts.cases.json', import.meta.url), 'utf8'));
 
@@ -29,4 +29,11 @@ test('extraLinks drops links shown as rows', () => {
     { label: 'B', url: 'https://example.com/b' },
   ];
   assert.deepEqual(extraLinks(links, 'Open:\nhttps://example.com/a/'), [{ label: 'B', url: 'https://example.com/b' }]);
+});
+
+test('replyWithFields: filled fields go in front of an option reply, empty ones are left out', () => {
+  const f = [{ label: 'Number' }, { label: 'Note' }];
+  assert.equal(replyWithFields(f, ['123', ''], 'Done'), 'Number: 123\nDone');
+  assert.equal(replyWithFields(f, ['', '  '], 'Done'), 'Done');
+  assert.equal(replyWithFields(undefined, [], 'Done'), 'Done');
 });

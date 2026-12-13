@@ -64,6 +64,10 @@ test('previewName and previewAgo', () => {
   assert.equal(previewName({ url: 'https://x', label: ' Pricing ' }), 'Pricing');
   assert.equal(previewName({ url: 'https://host.tailXXXX.ts.net:5701/ui/', label: '' }), 'host:5701/ui/');
   assert.equal(previewName({ url: 'not a url', label: '' }), 'not a url');
+  assert.equal(previewName({ url: 'http://127.0.0.1:5173/', label: '' }), '127.0.0.1:5173');
+  assert.equal(previewName({ url: 'http://192.168.1.20:3000/app', label: '' }), '192.168.1.20:3000/app');
+  assert.equal(previewName({ url: 'http://[::1]:8080/', label: '' }), '[::1]:8080');
+  assert.equal(previewName({ url: 'http://localhost:3000/', label: '' }), 'localhost:3000');
   const now = 10 * 86_400_000;
   assert.equal(previewAgo(now - 10_000, now), 'now');
   assert.equal(previewAgo(now - 5 * 60_000, now), '5 min');

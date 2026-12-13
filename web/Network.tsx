@@ -131,7 +131,7 @@ export function NetworkPage({ flash }: { flash: (text: string) => void }) {
         <Button size="sm" onClick={() => void add("phone")} tip={tr("A QR code for the phone app on another phone · P")}>
           {tr("Add a phone")}
         </Button>
-        <Button variant="primary" size="sm" onClick={() => void add("desktop")} tip={tr("A code for the desktop app on another computer · C")}>
+        <Button variant="primary" size="sm" onClick={() => void add("desktop")} tip={tr("An invite link for the desktop app on another computer · C")}>
           {tr("Add a computer")}
         </Button>
       </SetTitle>
@@ -139,20 +139,20 @@ export function NetworkPage({ flash }: { flash: (text: string) => void }) {
       {join && (
         <SetGroup
           title={join.kind === "phone" ? tr("Add a phone") : tr("Paste it into the desktop app on the other computer")}
-          tip={tr("The device joins this server's own network with it; no Tailscale or other account")}
+          tip={tr("The device connects to this server's own network with it; no account needed")}
           note={tr("Valid once, until {time}. Keep it private: whoever uses it acts as you.", { time: new Date(join.expires).toLocaleTimeString(uiLocale(), { hour: "2-digit", minute: "2-digit" }) })}
         >
           {join.qr ? (
             <div className="mrow qr-tiles">
               <GetAppTile step={tr("1. Get the phone app")} />
-              <QrTile step={tr("2. Scan this in the app")} img={join.qr} alt={tr("Join code for the Taskdesk network")}>
-                <span>{tr("On the app's start screen: one scan joins and pairs.")}</span>
+              <QrTile step={tr("2. Scan this in the app")} img={join.qr} alt={tr("Invite link for the Taskdesk network")}>
+                <span>{tr("On the app's start screen: one scan connects and pairs.")}</span>
               </QrTile>
             </div>
           ) : (
             <div className="mrow join-code">
               <code className="mono">{join.code}</code>
-              <Button size="sm" onClick={() => void copy()} tip={tr("Paste it on the desktop app's start page, or in its menu: File › Change Server…")}>
+              <Button size="sm" onClick={() => void copy()} tip={tr("Paste it on the desktop app's start page, or in its menu: File › Server › Add Server…")}>
                 {tr("Copy")}
               </Button>
             </div>

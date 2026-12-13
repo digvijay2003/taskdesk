@@ -56,9 +56,18 @@ for (const [name, [eve]] of Object.entries(JSON.parse(process.env.EVES))) {
     card: local(w.cardPresets(late).find((c) => c.label === 'Tomorrow 9:00').at),
     tomorrow: ['tomorrow', 'in 3 days'].map((s) => w.whenText(w.parseWhen(s, late), late).startsWith('tomorrow ')),
     hours: (w.parseWhen('1 day', t(10)) - t(10)) / 3600000,
+    // A day count with a time is that calendar day, typed at 23:30 and at 0:30 after midnight.
+    withTime: local(w.parseWhen('1 day 9am', late)),
+    early: local(w.parseWhen('1 day 9am', t(24, 30))),
   };
 }
 console.log(JSON.stringify(out));`;
+
+/** The calendar day after `ymd` ("2027-03-28" → "2027-03-29"). */
+const dayAfter = (ymd: string) => {
+  const [y, m, day] = ymd.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, day + 1)).toISOString().slice(0, 10);
+};
 
 test('tomorrow is the next calendar day at that time, also when the clocks change that night', () => {
   for (const [tz, eves] of Object.entries(EVES)) {
@@ -69,8 +78,9 @@ test('tomorrow is the next calendar day at that time, also when the clocks chang
       assert.deepEqual(
         got[name],
         // "9am" after 9: tomorrow 9:00, before 9: today; "tomorrow 9am" and the next day's name at 23:30; the card's
-        // Tomorrow 9:00; that night the next day reads "tomorrow", three days on does not; "1 day" stays 24 hours.
-        { passed: `${next} 09:00`, ahead: `${today} 09:00`, named: [`${next} 09:00`, `${next} 09:00`], card: `${next} 09:00`, tomorrow: [true, false], hours: 24 },
+        // Tomorrow 9:00; that night the next day reads "tomorrow", three days on does not; "1 day" stays 24 hours;
+        // "1 day 9am" is the next day at 9:00, typed at 0:30 the day after that.
+        { passed: `${next} 09:00`, ahead: `${today} 09:00`, named: [`${next} 09:00`, `${next} 09:00`], card: `${next} 09:00`, tomorrow: [true, false], hours: 24, withTime: `${next} 09:00`, early: `${dayAfter(next)} 09:00` },
         `${tz} ${name}`,
       );
     }
@@ -93,6 +103,18 @@ test('days and parts of the day', () => {
   assert.equal(parseWhen('next month', NOW), d(2026, 12, 1));
   assert.equal(parseWhen('day after tomorrow', NOW), d(2026, 11, 22));
   assert.equal(parseWhen('übermorgen 10', NOW), d(2026, 11, 22, 10));
+});
+
+test('explicit times override the default for this part of the day', () => {
+  for (const [query, time] of [
+    ['this evening at 8pm', d(2026, 11, 20, 20)],
+    ['this afternoon at 3:30pm', d(2026, 11, 20, 15, 30)],
+  ] as const) {
+    assert.equal(parseWhen(query, NOW), time);
+    assert.equal(suggestWhen(query, NOW)[0]?.at, time);
+  }
+  assert.equal(parseWhen('this evening at 25:00', NOW), null);
+  assert.deepEqual(suggestWhen('this evening at 25:00', NOW), []);
 });
 
 test('times and dates', () => {
@@ -127,4 +149,16 @@ test('autocomplete: short forms complete, unclear input lists every reading', ()
   assert.deepEqual(labels('3pm'), ['3 PM']);
   assert.deepEqual(labels('dec 24'), ['Dec 24']);
   assert.deepEqual(labels('banana'), []);
+});
+
+test('every suggestion label names the time it sets', () => {
+  // "this week" listed "This weekend" twice: the fuzzy row on Saturday, then the exact reading on Monday, whose label
+  // was borrowed from the phrase "This weekend" although that phrase means another day.
+  const rows = suggestWhen('this week', NOW);
+  assert.deepEqual(rows.map((s) => s.label), ['This weekend', 'This week']);
+  assert.deepEqual(rows.map((s) => s.at), [d(2026, 11, 21), d(2026, 11, 23)]);
+  // A label that parseWhen cannot read back as the same time is a label that lies about the row.
+  for (const q of ['this week', 'this we', 'next week', 'tomorrow', 'tom eve', 'fri 3', 'dec 24', '2', 'tonight', 'next fr', 'in 2 hours', '3pm']) {
+    for (const s of suggestWhen(q, NOW)) assert.equal(parseWhen(s.label, NOW), s.at, `${q} → ${s.label}`);
+  }
 });

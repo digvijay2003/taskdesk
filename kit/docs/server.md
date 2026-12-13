@@ -37,7 +37,7 @@ taskdesk gateway login <name> --finish '<the address the browser was sent to>'
 # {"connector":"…","ok":true}    on failure: {"ok":false,"error":"…"} and exit 1
 ```
 
-`--start` registers a client for that redirect when needed (dynamic client registration; reused for the same redirect), keeps the PKCE verifier in `gateway-pending.json` (600, 15 minutes, by `state`) and prints only what the browser needs. `--redirect` must be `https`, or `http` on `localhost`/`127.0.0.1`; without it the redirect is `http://localhost:53682/callback`. The app sends the browser to `url`, receives the redirect, and passes its full address to `--finish`, which checks the state, exchanges the code and saves the login for the gateway. No token or verifier is ever printed.
+`--start` registers a client for that redirect when needed (dynamic client registration; reused for the same redirect), keeps the PKCE verifier and the token endpoint it found in `gateway-pending.json` (600, 15 minutes, by `state`) and prints only what the browser needs. `--redirect` must be `https`, or `http` on `localhost`/`127.0.0.1`; without it the redirect is `http://localhost:53682/callback`. The app sends the browser to `url`, receives the redirect, and passes its full address to `--finish`, which checks the state, exchanges the code at that token endpoint and saves the login for the gateway. No token or verifier is ever printed.
 
 ### JSON for tools
 
@@ -62,7 +62,8 @@ The agents on the server write memory all day, so the server's Taskdesk memory (
 - **Per file, the newer one wins** (mtime; a tie goes to the server). The one it replaces is copied first to `~/.claude/backups/memory-sync/<time>/` on its side (last 30 runs kept). A file is only written while it is still what the sync saw (sha1), so a note an agent writes at that moment is left for the next run.
 - **`MEMORY.md` is merged**, not copied: the server's lines in the server's order (for a file whose line differs, the newer side's line), then the lines only the Mac has, appended. No line twice for the same file.
 - **A forgotten note goes on both sides.** A note forgotten in Taskdesk (Settings › Memory, `memory_forget`, the nightly run) leaves a tombstone; the sync moves the other side's copy to its trash too, unless that copy changed after the forget (then it is copied back, so no edit is lost). A file deleted by hand without a tombstone is only logged once (`deleted on the Mac, NOT deleted on the other side …`) and stays on the other side.
-- **Server not reachable** (no network, Tailscale off): skipped quietly; the next run catches up.
+- **Server not reachable** (no network, Tailscale off, the desktop app not running on the Taskdesk network): skipped quietly; the next run catches up.
+- **On the Taskdesk network** (no Tailscale, [docs/mesh.md](../../docs/mesh.md)): give the server's name on that network as the host (Settings › Places › Taskdesk network shows it, e.g. `td-alice@taskdesk.mesh.internal`). While the desktop app runs, ssh goes through its loopback SSH forward (`lib/meshlive.mjs` reads the app's `mesh-live.json` and trusts it only while that app still runs; the forward's port changes per start, so the name is the known_hosts alias). The server's own host keys come with it and are pinned in `~/.config/taskdesk/mesh-known-hosts` (`StrictHostKeyChecking=yes`, never on first use). A Host block of yours for that name that sends it elsewhere (HostName, ProxyJump, ProxyCommand) wins; otherwise your User, IdentityFile … still apply. The person needs an SSH key on the server, as over Tailscale.
 - The server side needs no kit update: memsync sends [`lib/memory-io.mjs`](../lib/memory-io.mjs) to `node -e` over ssh, as the server user (`sudo -u`).
 - State (known files, last sync, deletions already logged) in `~/.config/taskdesk/memory-sync-state.json` on the Mac; the log is the sync job's (`~/Library/Logs/taskdesk-sync.log`, lines `memory: …`).
 
@@ -82,7 +83,7 @@ Each person is set up with `sudo scripts/person-gateway.sh td-<person>` (`add-pe
 
 - settings from an older layout move to `~/.config/taskdesk` (`taskdesk _migrate`);
 - `~/.local/bin/taskdesk` points to the kit;
-- `taskdesk-gateway@td-<person>` is on once the person has a `gateway.json` (from `export-to`). A gateway waits up to 5 minutes for a Tailscale address before it listens; while it runs and waits (a fresh server without Tailscale), the script says it is starting instead of failing.
+- `taskdesk-gateway@td-<person>` is on once the person has a `gateway.json` (from `export-to`). A gateway on a server with Tailscale waits up to 5 minutes for a Tailscale address before it listens (while it runs and waits, the script says it is starting instead of failing); a server without Tailscale (only the Taskdesk network) listens on `127.0.0.1` at once (`hasTailscale`).
 
 On a single-person server the agents run as the service's own user `taskdesk` and use its gateway. Once `/home/taskdesk/.config/taskdesk/gateway.json` exists, every deploy runs the same script for that user, so `taskdesk-gateway@taskdesk` is enabled and comes back after a restart or a reboot.
 
@@ -98,11 +99,11 @@ On a single-person server the agents run as the service's own user `taskdesk` an
 
 **Port:** `--port`, else `TASKDESK_KIT_GATEWAY_PORT` (e.g. in `~/.config/taskdesk/gateway.env`, which the template unit reads), else `port` in `~/.config/taskdesk/gateway.json`, else 7391.
 
-**Access:** it listens on `127.0.0.1` and the Tailscale address (100.64.0.0/10) only, never on a public address; check with `ss -ltn 'sport = :<port>'`. Every request needs `Authorization: Bearer <that person's TASKDESK_KIT_GATEWAY_TOKEN>`; a wrong key, an unknown person and a wrong path all get the same 403. `/health` answers without a key and says nothing else.
+**Access:** it listens on `127.0.0.1` and the Tailscale address (100.64.0.0/10) only, never on a public address; check with `ss -ltn 'sport = :<port>'`. On the Taskdesk network the computer reaches it through Taskdesk itself: `http://127.0.0.1:<the desktop app's proxy port>/gateway/u/<person>/…` (`server/gatewayroute.ts` forwards only `/u/<person>/connectors` and `/u/<person>/mcp/<name>`, only for the person the request comes from, to their port in `people.json`, or `TASKDESK_KIT_GATEWAY_PORT`/7391 on a server of one person). Every request needs `Authorization: Bearer <that person's TASKDESK_KIT_GATEWAY_TOKEN>`; a wrong key, an unknown person and a wrong path all get the same 403. `/health` answers without a key and says nothing else.
 
 ## The Mac in server mode
 
-`taskdesk use-server myserver [--person p] [--port n]` (or `export-to … --use-server`) checks that the gateway answers with this Mac's key, then registers every connector in Claude Code as `http` to the gateway, with `taskdesk headers <name>` as `headersHelper` (it prints the bearer key from the Keychain). `~/.config/taskdesk/server.json` remembers it, so `apply` and setup keep it that way. This covers the terminal, the desktop app's Code sessions and Taskdesk on the Mac: they all read `~/.claude.json`. Restart open sessions and the desktop app after the switch; a session that was already running keeps its old connection until then.
+`taskdesk use-server myserver [--person p] [--port n]` (or `export-to … --use-server`) checks that the gateway answers with this computer's key, then registers every connector in Claude Code as `http` to the gateway, with `taskdesk headers <name>` as `headersHelper` (it prints the bearer key from the Keychain). On the Taskdesk network (`use-server td-alice@taskdesk.mesh.internal`, the server's name on it) the gateway stays the server's Tailscale address when this computer reaches it over Tailscale too (it then works with the app closed); otherwise it is the desktop app's proxy, `http://127.0.0.1:<port>/gateway/u/<person>`, and `taskdesk headers` adds the proxy's secret (`X-Taskdesk-Net`) from the running app at each connect; the connectors work while the desktop app runs, and with the app closed `taskdesk headers` fails rather than send the key to that loopback port. `~/.config/taskdesk/server.json` remembers it, so `apply` and setup keep it that way. This covers the terminal, the desktop app's Code sessions and Taskdesk on the Mac: they all read `~/.claude.json`. Restart open sessions and the desktop app after the switch; a session that was already running keeps its old connection until then.
 
 Connectors that drive the Mac itself (`chrome-devtools` to the Mac's Chrome, `cua-driver` to its apps; recipe field `thisMachine`) never switch: they stay local on the Mac, also in server mode.
 
@@ -136,7 +137,7 @@ Taskdesk multiplayer: each person has a Linux user `td-<person>` on the server, 
 
 ## Keys on Linux
 
-On Linux (or with `TASKDESK_KIT_SECRETS=file`) every `secret` command uses the file store instead of the Keychain: `secrets.json` (600) in the kit's folder; `taskdesk headers`, `run` and `apply` read it the same way.
+With Taskdesk running, every `secret` command reads and stores keys in the person's vaults (Settings › Secrets, [docs/secrets.md](../../docs/secrets.md)) over the kit's link to the service, at the key's level. The kit's own store holds the link, the gateway key and the keys from before the move (read only until 2027-06-30): on Linux (or with `TASKDESK_KIT_SECRETS=file`) `secrets.json` (600) in the kit's folder instead of the Keychain; `taskdesk headers`, `run` and `apply` read through the same function.
 
 ```bash
 taskdesk secret where                     # where the keys are

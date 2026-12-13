@@ -11,6 +11,7 @@ final class ServerInfoTests: XCTestCase {
         var behind: [BehindCase]
         var summary: [Summary]
         var connection: [Connection]
+        var tailscaleNotice: [TailscaleNotice]
         var appVersion: [AppVersion]
         var serverVersion: [ServerVersion]
         struct AppVersion: Decodable { struct In: Decodable { var version: String?; var build: String? }; var name: String; var `in`: In; var out: String? }
@@ -22,6 +23,7 @@ final class ServerInfoTests: XCTestCase {
             var name: String; var `in`: In; var out: String
         }
         struct Connection: Decodable { var name: String; var `in`: Bool; var out: String }
+        struct TailscaleNotice: Decodable { var name: String; var `in`: Bool; var out: String? }
     }
 
     private func cases() throws -> Cases {
@@ -50,6 +52,10 @@ final class ServerInfoTests: XCTestCase {
 
     func testConnectionCases() throws {
         for c in try cases().connection { XCTAssertEqual(ServerInfo.connectionWord(mesh: c.in), c.out, c.name) }
+    }
+
+    func testTailscaleNoticeCases() throws {
+        for c in try cases().tailscaleNotice { XCTAssertEqual(ServerInfo.tailscaleNotice(tailscale: c.in), c.out, c.name) }
     }
 
     func testVersionCases() throws {

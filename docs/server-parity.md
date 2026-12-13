@@ -31,7 +31,7 @@ after the parity work. Mac-only items are hidden in server mode, with no dead bu
 | Terminal | Terminal in the task folder | works | works |
 | Terminal | "Open in Claude Code" (the task's session in a terminal), `claude` in a terminal | broken (no Claude login in terminals) | terminals get the active account's token |
 | Notifications | Title count of Needs you | works | works |
-| Notifications | System notification when a task needs you | missing (the desktop app has none either) | browser notifications (⌘K → "Notifications in this browser"; HTTPS through the Taskdesk network or `tailscale serve`) |
+| Notifications | System notification when a task needs you | missing (the desktop app has none either) | browser notifications (⌘K → "Browser notifications: on"; HTTPS through the Taskdesk network or `tailscale serve`) |
 | Phone app | Phone app, iPhone and Android (listener on the Taskdesk network or the Tailscale address, token) | works | works |
 | Phone app | Pairing | Mac-only script (Swift QR image) | web UI: `⇧I` / ⌘K "Connect phone" (Settings › Phone app) shows the person's own QR code (`GET /api/mobile/pair`), no SSH; or `sudo -u taskdesk -H …/scripts/mobile-pair.sh` prints it in the terminal (qrencode) |
 | Phone | Dictation and voice messages from the phone app (the server transcribes) | same | Apple Speech on the phone by default; on the server a cloud key or a local model that fits (`WITH_DICTATION=1` builds whisper.cpp) |

@@ -1,5 +1,5 @@
-// "Copy for my agent" of the separate "Set up a new server" window (setuppage.cjs; main.cjs copies it on
-// taskdesk-setup://copy?what=agent): the setup's problem as a prompt for a coding agent, in English like every prompt.
+// "Copy for my agent" once of the separate "Set up a new server" window (now gone: the tour's wizard uses web/setupprompt.ts;
+// this copy stays only for web/setupprompt.test.ts): the setup's problem as a prompt for a coding agent, in English like every prompt.
 // A copy of web/setupprompt.ts, which the tour's watch screen uses: the app's files cannot load web code.
 // web/setupprompt.test.ts runs both on the same views, so change them together (#1333).
 
@@ -34,7 +34,7 @@ function fixPrompt(v) {
     v.checks.tcp || v.checks.udp ? `Checked from my computer: 443/tcp ${port(v.checks.tcp)}, 3478/udp ${port(v.checks.udp)}.` : null,
     v.fix ? `The app's hint for ${v.fix.name}: open ${v.fix.ports}. ${v.fix.text}` : null,
     '',
-    'The server must accept 443/tcp, 3478/udp and 41642/udp inbound from anywhere. Open them in the firewall in front of it (the provider\'s cloud firewall or security group) with the provider\'s CLI or API and my existing login, or tell me exactly where to click in its console. Never ask me to paste an API token into the chat. Do not reinstall the server: the install goes on by itself once the ports are open, and the app joins it when it is ready.',
+    'The server must accept 443/tcp, 8444/tcp, 3478/udp and 41642/udp inbound from anywhere. Open them in the firewall in front of it (the provider\'s cloud firewall or security group) with the provider\'s CLI or API and my existing login, or tell me exactly where to click in its console. Never ask me to paste an API token into the chat. Do not reinstall the server: the install goes on by itself once the ports are open, and the app joins it when it is ready.',
     ...(v.log.length ? ['', 'What the server logged:', '```', ...v.log, '```'] : []),
     '',
   ]
@@ -50,7 +50,7 @@ function helpPrompt(v) {
   return '';
 }
 
-/** What the window's button copies: nothing once the watch is over (as the tour, web/TourWhere.tsx). */
+/** What the window's button copies: nothing once the watch is over (as the tour, web/ServerWizard.tsx). */
 function agentPrompt(v) {
   return v && !ENDED.includes(v.phase) ? helpPrompt(v) : '';
 }

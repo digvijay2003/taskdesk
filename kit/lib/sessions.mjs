@@ -24,7 +24,8 @@ const MAX_MESSAGES = 80
 const MAX_TEXT = 6000
 
 /** Text Taskdesk itself writes as the first message of its own agy calls and sessions. */
-const OWN_PREFIX = /^\s*(You are the Taskdesk|\[Taskdesk|You name and summari[sz]e|\{"action")/
+// Also Taskdesk's Antigravity sign-in check (`agyLoginArgs` in server/antigravity.ts), an older one-sentence summary call and the folder pick (server/folderpick.ts).
+const OWN_PREFIX = /^\s*(You are the Taskdesk|\[Taskdesk|You name and summari[sz]e|You summari[sz]e task requests|You pick the working folder for a new task|\{"action"|Reply with exactly: Signed in to Antigravity)/
 
 /** A Codex user message that is context the CLI adds, not what the person typed. */
 const CODEX_CONTEXT = /^\s*(<environment_context>|<user_instructions>|<permissions|<user_shell_command>|<turn_aborted>|# AGENTS\.md|<INSTRUCTIONS>)/
@@ -222,13 +223,16 @@ async function openAgy(home) {
 
 /** Splits one fts chunk's body into its steps by the byte offsets agy keeps ([[step, offset], …]). Pure. */
 export function splitSteps(body, offsets) {
+  // node:sqlite returns these columns as text or as bytes (a BLOB holding the same JSON text), depending on how agy wrote them.
+  const asText = (v) => (v instanceof Uint8Array ? Buffer.from(v).toString('utf8') : v)
   let list = []
   try {
-    list = JSON.parse(offsets || '[]')
+    list = JSON.parse(asText(offsets) || '[]')
   } catch {
     return []
   }
-  const buf = Buffer.from(body ?? '', 'utf8')
+  const raw = asText(body) ?? ''
+  const buf = Buffer.from(raw, 'utf8')
   const out = []
   for (let i = 0; i < list.length; i++) {
     const [step, start] = list[i]

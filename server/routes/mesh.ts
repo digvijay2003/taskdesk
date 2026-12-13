@@ -3,12 +3,13 @@
 //   POST   /api/mesh/join {kind}     → { code, control, target, expires }: a one-time code for a new device (the person
 //                                       only, never an agent)
 //   DELETE /api/mesh/devices/:id     → the person's own device leaves the network
+//   GET    /api/mesh/hostkeys        → { keys }: the server's public SSH host keys, for the desktop app (meshlive.mjs pins them)
 //   GET    /api/mesh/shares          → { shares }: network-only share links visible to the caller (#1240)
 //   POST   /api/mesh/shares          → { share, path, link }: publish a local port on the server's network
 //   DELETE /api/mesh/shares/:id      → stop sharing a port (owner or admin)
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
-import { joinCode, meshConfig, meshDevices, removeDevice } from '../mesh.ts';
+import { joinCode, meshConfig, meshDevices, removeDevice, sshHostKeys } from '../mesh.ts';
 import { createShare, deleteShare, listShares, shareDeepLink, sharePath } from '../meshshare.ts';
 import { isAdmin } from '../authz.ts';
 import { isMultiplayer } from '../people.ts';
@@ -34,6 +35,9 @@ export function register(router: Router) {
         // The phone app also needs the person's phone-listener token (as in /api/mobile/pair): one scan does both.
         const code = phone ? `${r.code}&token=${encodeURIComponent(isMultiplayer() && ctx.person ? mobileTokenFor(ctx.person) : mobileToken())}` : r.code;
         return json(res, 200, { code, control: r.control, target: r.target, expires: r.expires });
+      }
+      if (method === 'GET' && parts[2] === 'hostkeys' && parts.length === 3) {
+        return json(res, 200, { keys: cfg ? sshHostKeys() : [] });
       }
       if (method === 'DELETE' && parts[2] === 'devices' && parts.length === 4) {
         return (await removeDevice(ctx, parts[3])) ? json(res, 200, { ok: true }) : json(res, 404, { error: 'No such device of yours.' });

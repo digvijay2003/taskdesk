@@ -2,16 +2,25 @@ import SwiftUI
 
 /// The agent's step list above the reply box, like the web's (web/Steps.tsx): one line "Step 2 of 4 · Writing the
 /// README · 1 done" while a step is open; a tap shows every step (kept on this device). Only from two steps on.
+/// `compact` (the keyboard is up): only that one line, so the reply box stays above the keyboard; a tap then puts the
+/// keyboard away (`expand`) and shows the steps.
 struct StepStrip: View {
     let plan: [PlanItem]
-    @AppStorage("stepsOpen") private var open = false
+    var compact = false
+    var expand: (() -> Void)? = nil
+    @AppStorage("stepsOpen") private var stored = false
 
     var body: some View {
         let h = Plan.head(plan)
+        let open = stored && !compact
         if h.index >= 0 {
             let current = plan[h.index]
             VStack(alignment: .leading, spacing: 0) {
-                Button { withAnimation(.snappy) { open.toggle() } } label: {
+                Button {
+                    withAnimation(.snappy) {
+                        if compact { expand?(); stored = true } else { stored.toggle() }
+                    }
+                } label: {
                     HStack(spacing: 8) {
                         StepMark(status: current.status)
                         Text(tr("Step {n} of {of}", ["n": h.index + 1, "of": h.of])).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted).fixedSize()

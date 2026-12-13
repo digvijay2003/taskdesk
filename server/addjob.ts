@@ -61,7 +61,7 @@ export function addJob(taskId: string, args: JobArgs) {
   const fresh = args.fresh !== false;
   const connectors = fresh && args.connectors ? args.connectors : null;
   // The same cron again: the same job (its id names its state file), resumed if it was paused.
-  jobs.push({ id: old?.id ?? randomUUID().slice(0, 8), cron: args.cron, prompt: args.prompt, ...(title ? { title } : {}), ...(about ? { about } : {}), ...(old?.last ? { last: old.last } : {}), nextRunAt: next, ...(tz ? { tz } : {}), ...(args.ranNow ? { lastRunAt: Date.now() } : {}), ...(gate ? { gate } : {}), ...(fresh ? { fresh: true } : {}), ...(model ? { model } : {}), ...(connectors ? { connectors } : {}) });
+  jobs.push({ id: old?.id ?? randomUUID().slice(0, 8), ...(old?.stateTaskId ? { stateTaskId: old.stateTaskId } : {}), cron: args.cron, prompt: args.prompt, ...(title ? { title } : {}), ...(about ? { about } : {}), ...(old?.last ? { last: old.last } : {}), nextRunAt: next, ...(tz ? { tz } : {}), ...(args.ranNow ? { lastRunAt: Date.now() } : {}), ...(gate ? { gate } : {}), ...(fresh ? { fresh: true } : {}), ...(model ? { model } : {}), ...(connectors ? { connectors } : {}) });
   updateTask(taskId, { workflow: { jobs } });
   if (!title) void nameJobs(taskId).catch(() => {});
   const extras = [gate && 'with a gate', fresh && 'fresh sessions', connectors && (connectors.length ? `connectors: ${connectors.join(', ')}` : 'no connectors'), model].filter(Boolean).join(', ');

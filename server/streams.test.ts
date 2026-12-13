@@ -41,7 +41,7 @@ const { taskdeskTools } = await import('./tools.ts');
 const { register } = await import('./routes/tasks.ts');
 const { Router } = await import('./routes/router.ts');
 const { Readable } = await import('node:stream');
-const { send } = await import('./runner.ts');
+const { send, stateFileOf } = await import('./runner.ts');
 
 type AskEv = Extract<ChatEvent, { kind: 'ask' }>;
 const settle = () => new Promise((r) => setTimeout(r, 80));
@@ -167,6 +167,56 @@ test('Merge: the state goes to the other task, this one is archived with its cha
     assert.ok(handover.text.includes(part), `handover has "${part}"`);
   }
   assert.equal((await reply(gone.id, 'merge', card.id)).status, 409, 'answered once');
+});
+
+test('Merge keeps both schedules, paused jobs and the original state file', async () => {
+  const into = work('Weekly report');
+  const gone = work('Daily checks');
+  const nextRunAt = Date.now() + 3_600_000;
+  const weekly = { id: '11111111', cron: '0 17 * * 1', prompt: 'Weekly report', nextRunAt };
+  const daily = { id: '22222222', cron: '0 9 * * *', prompt: 'Daily check', nextRunAt, fresh: true, tz: 'Europe/Berlin' };
+  const paused = { id: '33333333', cron: '0 11 * * *', prompt: 'Paused check', nextRunAt, paused: Date.now(), failures: 3, stateTaskId: 'aaaaaaaa' };
+  const file = stateFileOf(gone, daily.id);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, 'last report 42');
+  // The paused job went through an earlier merge, and its file is still in the old ~/.claude folder.
+  const legacy = path.join(path.dirname(file), '../../.claude/workflow-state', `${paused.stateTaskId}-${paused.id}.md`);
+  fs.mkdirSync(path.dirname(legacy), { recursive: true });
+  fs.writeFileSync(legacy, 'paused at 7');
+  store.updateTask(into.id, { workflow: { jobs: [weekly] } });
+  store.updateTask(gone.id, { workflow: { jobs: [daily, paused] } });
+  s.proposeMerge(gone, into, 'same branch');
+  const card = cards(gone.id)[0];
+  assert.equal((await reply(gone.id, 'merge', card.id)).status, 200);
+  assert.equal(store.getTask(gone.id)?.workflow, null);
+  assert.equal((await reply(gone.id, 'merge', card.id)).status, 409);
+  const jobs = store.getTask(into.id)!.workflow!.jobs;
+  assert.deepEqual(jobs, [weekly, { ...daily, stateTaskId: gone.id }, paused]);
+  const moved = jobs[1];
+  assert.equal(fs.readFileSync(stateFileOf(into, moved.id, moved.stateTaskId), 'utf8'), 'last report 42');
+  assert.equal(stateFileOf(into, jobs[2].id, jobs[2].stateTaskId), legacy);
+});
+
+test('Merge refuses a schedule conflict before answering the card or archiving the task', async () => {
+  const into = work('Morning report');
+  const gone = work('Morning checks');
+  const report = { id: '11111111', cron: '0 9 * * *', prompt: 'Report', nextRunAt: Date.now() + 3_600_000 };
+  const check = { ...report, id: '22222222', prompt: 'Check' };
+  store.updateTask(into.id, { workflow: { jobs: [report] } });
+  store.updateTask(gone.id, { workflow: { jobs: [check] } });
+  s.proposeMerge(gone, into, 'same branch');
+  const card = cards(gone.id)[0];
+  assert.equal((await reply(gone.id, 'merge', card.id)).status, 409);
+  assert.ok(!cards(gone.id)[0].answered);
+  assert.notEqual(store.getTask(gone.id)?.status, 'archived');
+  assert.deepEqual(store.getTask(gone.id)?.workflow?.jobs, [check]);
+  assert.deepEqual(store.getTask(into.id)?.workflow?.jobs, [report]);
+
+  const sameId = { ...check, id: report.id, cron: '0 11 * * *' };
+  store.updateTask(gone.id, { workflow: { jobs: [sameId] } });
+  assert.equal((await reply(gone.id, 'merge', card.id)).status, 409);
+  assert.ok(!cards(gone.id)[0].answered);
+  assert.deepEqual(store.getTask(gone.id)?.workflow?.jobs, [sameId]);
 });
 
 test('Keep separate: that pair never gets a card again', async () => {

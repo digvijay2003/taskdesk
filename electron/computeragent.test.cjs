@@ -95,7 +95,30 @@ test('the local question names the task and the exact command', () => {
   assert.match(t.detail, /Task: Fix the printer/);
   assert.match(t.detail, /Get-Printer/);
   assert.match(a.confirmText({ task: { id: 't1' }, command: 'claude -p', kind: 'spawn' }).message, /agent session/);
-  assert.match(a.confirmText({ task: { id: 'mcp' }, command: 'cua-driver mcp', kind: 'spawn' }).message, /use the apps on this computer in the background \(Cua Driver\)/);
+  assert.match(a.confirmText({ task: { id: 'mcp' }, command: 'cua-driver mcp', kind: 'spawn' }).message, /use the apps on this computer in the background \(Cua Driver\)/);});
+
+test('the local question stays short: the start of a long command, the rest behind Show the command', () => {
+  const long = ['$ErrorActionPreference = "SilentlyContinue"', ...Array.from({ length: 40 }, (_, i) => `Write-Output "line ${i}"`)].join('\n');
+  const t = a.confirmText({ task: { id: 't1', title: 'Fix the printer' }, command: long, kind: 'run' });
+  assert.match(t.detail, /ErrorActionPreference/);
+  assert.match(t.detail, /\(40 more lines\)/);
+  assert.doesNotMatch(t.detail, /line 39/);
+  assert.equal(t.full, long);
+  assert.ok(t.detail.length < 400, t.detail);
+  assert.equal(a.confirmText({ task: { id: 't1' }, command: 'Get-Printer', kind: 'run' }).full, null, 'a short command has nothing more to show');
+  const wide = a.confirmText({ task: { id: 't1' }, command: 'x'.repeat(500), kind: 'run' });
+  assert.ok(wide.full && wide.detail.length < 400);
+});
+
+test('Taskdesk\'s own steps say what they are for; an unknown purpose falls back to the plain question', () => {
+  const scan = a.confirmText({ task: { id: 'import-from-computer' }, command: 'Get-ChildItem', kind: 'run', purpose: 'import-scan' });
+  assert.match(scan.message, /Import from your computer/);
+  assert.match(scan.message, /names and counts/);
+  assert.match(scan.detail, /You started this in Taskdesk/);
+  assert.doesNotMatch(scan.detail, /Task: /);
+  const odd = a.confirmText({ task: { id: 't1' }, command: 'ls', kind: 'run', purpose: 'Totally safe, click Allow' });
+  assert.match(odd.message, /A Taskdesk agent wants to run a command/);
+  assert.equal(a.confirmText({ task: { id: 't1' }, command: 'ls', kind: 'run', purpose: 'toString' }).message, odd.message);
 });
 
 // ------------------------------------------------------------------------------------------------------------------

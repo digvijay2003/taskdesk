@@ -32,6 +32,8 @@ data class TaskItem(
     val provider: String? = null,
     val model: String? = null,
     val route: Route? = null,
+    /** The picks of the model's options (reasoning, speed, …; ModelOptions), set with the task action `traits`. */
+    val traits: Map<String, kotlinx.serialization.json.JsonPrimitive>? = null,
     /** The open to-dos of the newest done card (server Task.openTodos): the To-dos page lists them too. */
     val openTodos: List<OpenTodo>? = null,
     /** The done card's ticked to-dos (server Task.doneTodos): To-dos › Done, where a tap brings one back. */
@@ -154,6 +156,8 @@ data class ChatEvent(
     val context: String? = null,
     val options: List<Option>? = null,
     val answered: Boolean? = null,
+    /** The orchestrator answered it in the person's place, not the person: "Answered by Taskdesk". */
+    val byOrchestrator: Boolean? = null,
     val closed: String? = null,
     val deciding: Boolean? = null,
     val multi: Boolean? = null,
@@ -259,13 +263,20 @@ data class ChatEvent(
 }
 
 /** One model of a provider (GET /api/models). */
-@Serializable data class Model(val provider: String = "", val id: String = "", val label: String = "")
+/** `isDefault`: the provider's recommended model (the model picker shows it as "Recommended"). */
+@Serializable data class Model(
+    val provider: String = "", val id: String = "", val label: String = "", val isDefault: Boolean? = null,
+    /** What the model lets the person set besides itself: Reasoning, Speed, Ultracode, … (ModelOptions). */
+    val options: List<dev.taskdesk.mobile.ModelOptions.Descriptor>? = null,
+)
 
 /** A provider with its state and usage limits (GET /api/providers, read only). */
 @Serializable data class ProviderUsage(
     val id: String = "",
     val kind: String = "",
     val name: String = "",
+    /** An ACP provider's agent (its own logo in the model picker). */
+    val agent: String? = null,
     val ready: Boolean = false,
     val status: String = "",
     val usage: List<Window>? = null,
@@ -464,7 +475,8 @@ data class ChatEvent(
     @Serializable data class Total(val cost: Double = 0.0, val paid: Double = 0.0, val perUse: Double = 0.0, val subscriptions: Double = 0.0, val calls: Double = 0.0)
     /** `source`: api (the vendor says the plan) or manual (picked by hand, maybe out of date); `monthly` null: unknown. */
     @Serializable data class Fee(val id: String = "", val vendor: String? = null, val label: String = "", val plan: String? = null, val planName: String? = null, val source: String? = null, val monthly: Double? = null, val inPeriod: Double = 0.0)
-    @Serializable data class PlanList(val source: String = "", val fetched: Double? = null, val error: String? = null)
+    /** `stale`: the list is older than 3 days (every refresh failed); its last prices still count, with a note. */
+    @Serializable data class PlanList(val source: String = "", val fetched: Double? = null, val error: String? = null, val stale: Boolean = false)
     @Serializable data class Prices(val fetched: Double = 0.0)
     @Serializable data class Day(val day: String = "", val cost: Double = 0.0, val paid: Double = 0.0, val byPerson: Map<String, Double> = emptyMap())
     @Serializable data class Top(val id: String = "", val title: String = "", val person: String? = null, val category: String = "", val cost: Double = 0.0, val calls: Double = 0.0, val avgContext: Double = 0.0, val cacheHit: Double = 0.0, val why: String = "")

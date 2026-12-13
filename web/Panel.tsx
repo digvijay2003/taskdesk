@@ -18,7 +18,7 @@ import { planOf, showPlan } from './plan.ts';
 import { StepsPanel } from './Steps.tsx';
 import { t, uiLocale, useT } from './i18n.ts';
 import { contextPct, loadFolded, loadOrder, moveBy, moveTo, saveFolded, saveOrder, type SectionId, toggleFold } from './panelorder.ts';
-import { Dot, Progress, Segmented, Badge, Button, IconButton, Skeleton } from "./ui.tsx";
+import { Dot, Empty, Progress, Segmented, Badge, Button, IconButton, Skeleton } from "./ui.tsx";
 
 const URL_RE = /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s)<>"'`\]]+)/g;
 const MEDIA_RE = /\.(mp4|webm|mov|png|jpe?g|gif|webp)$/i;
@@ -505,6 +505,18 @@ function Movable({ sections }: { sections: Record<SectionId, ReactNode> }) {
         </div>
       ))}
     </>
+  );
+}
+
+/** The right panel's Background jobs tab: the subagents this task runs (and the finished ones behind a toggle). The
+ *  session's background shells are not in the task's data, so they are not listed here. */
+export function JobsPanel({ task }: { task: Task }) {
+  const tr = useT();
+  const list = task.subagents ?? [];
+  return (
+    <div className="rp-jobs">
+      {list.length ? <RunningCard key={`j${task.id}`} list={list} /> : <Empty size="sm" center icon={<I.orchestrator />} title={tr('No background jobs')}>{tr('Subagents the agent starts show here while they run.')}</Empty>}
+    </div>
   );
 }
 

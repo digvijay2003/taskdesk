@@ -125,7 +125,7 @@ export function includeFile(rel) {
  * SDK carries (about 430 MB per platform), and Codex's CLI (about 390 MB) stays out of the app for its size: Codex is
  * then not offered there.
  */
-export const PRUNE = [/^@anthropic-ai\/claude-agent-sdk-/, /^@openai\/codex$/, /^@openai\/codex-(darwin|linux|win32)-/];
+export const PRUNE = [/^@anthropic-ai\/claude-agent-sdk-/, /^@napi-rs\/canvas/, /^@openai\/codex$/, /^@openai\/codex-(darwin|linux|win32)-/];
 
 /** Which top-level package folders of node_modules (`@scope/name` or `name`) go. Pure. */
 export function prunable(names) {

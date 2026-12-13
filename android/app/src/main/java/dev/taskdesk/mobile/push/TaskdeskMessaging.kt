@@ -22,8 +22,14 @@ class TaskdeskMessaging : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         // Through the push relay the data comes sealed (`e`, PushSeal): opened here with this phone's key.
         val d = PushSeal.dataOf(this, message.data) ?: return
+        // Which saved server sent it (docs/multi-server-push.md); one this phone no longer has is ignored.
+        val sid = d["sid"]?.takeIf { it.isNotEmpty() }
+        val saved = dev.taskdesk.mobile.SavedServers.list(this)
+        val entry = sid?.let { s -> saved.firstOrNull { it.id == s } }
+        if (sid != null && entry == null && saved.isNotEmpty()) return
         val nm = NotificationManagerCompat.from(this)
-        d["clear"]?.split(',')?.filter { it.isNotBlank() }?.forEach { nm.cancel(it, 1) }
+        // A retraction clears only that server's notifications.
+        d["clear"]?.split(',')?.filter { it.isNotBlank() }?.forEach { nm.cancel(Push.tag(sid, it), 1) }
         val title = d["title"] ?: return
         val taskId = d["taskId"]
         val open = Intent(this, MainActivity::class.java)
@@ -31,7 +37,8 @@ class TaskdeskMessaging : FirebaseMessagingService() {
             .putExtra(MainActivity.EXTRA_TASK, taskId)
             .putExtra(MainActivity.EXTRA_OPEN, d["open"])
             .putExtra(MainActivity.EXTRA_GRANT, d["grant"])
-        val tag = taskId ?: d["open"] ?: "taskdesk"
+            .putExtra(MainActivity.EXTRA_SID, sid)
+        val tag = Push.tag(sid, taskId ?: d["open"] ?: "taskdesk")
         val pi = PendingIntent.getActivity(this, tag.hashCode(), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         // A priority task's card (push.ts `priority: "true"`): its own high-importance channel, shown as heads-up.
         val priority = taskId != null && d["priority"] == "true"
@@ -53,12 +60,26 @@ class TaskdeskMessaging : FirebaseMessagingService() {
         // The card's buttons (server push.ts categoryOf, the iPhone's categories): the recommended option for a question,
         // Reply typed in the notification and Remind in 1 hour for every task's card, Archive for a done card.
         if (taskId != null) {
-            fun action(name: String, mutable: Boolean = false, extra: Intent.() -> Unit): PendingIntent = PendingIntent.getBroadcast(
-                this, (taskId + name).hashCode(),
-                Intent(this, NotificationActions::class.java).setAction(name).putExtra(NotificationActions.TASK, taskId).apply(extra),
+            // A Taskdesk-network server that is not the current one: its node would stop the current server's, so its
+            // buttons open the app, which switches to it and does it there (an activity: Android does not let a
+            // receiver open one after a notification's button).
+            val inApp = entry?.mesh != null && entry.id != dev.taskdesk.mobile.SavedServers.current(this)
+            fun action(name: String, mutable: Boolean = false, extra: Intent.() -> Unit): PendingIntent {
                 // Reply's text is filled in by the system, so its intent must stay changeable.
-                (if (mutable) PendingIntent.FLAG_MUTABLE else PendingIntent.FLAG_IMMUTABLE) or PendingIntent.FLAG_UPDATE_CURRENT,
-            )
+                val flags = (if (mutable) PendingIntent.FLAG_MUTABLE else PendingIntent.FLAG_IMMUTABLE) or PendingIntent.FLAG_UPDATE_CURRENT
+                val code = (tag + name).hashCode()
+                return if (inApp) PendingIntent.getActivity(
+                    this, code,
+                    Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                        .putExtra(MainActivity.EXTRA_ACTION, name).putExtra(MainActivity.EXTRA_TASK, taskId).putExtra(MainActivity.EXTRA_SID, sid)
+                        .putExtra(NotificationActions.TASK, taskId).apply(extra),
+                    flags,
+                ) else PendingIntent.getBroadcast(
+                    this, code,
+                    Intent(this, NotificationActions::class.java).setAction(name).putExtra(NotificationActions.TASK, taskId).putExtra(NotificationActions.SID, sid).apply(extra),
+                    flags,
+                )
+            }
             val answer = d["answer"]
             if (d["category"] == "td-ask-option" && answer != null) {
                 b.addAction(0, recommended(answer).first.take(40), action(NotificationActions.ANSWER) { putExtra(NotificationActions.ASK, d["askId"]); putExtra(NotificationActions.TEXT, answer) })

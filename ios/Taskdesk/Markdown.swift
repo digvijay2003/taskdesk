@@ -25,12 +25,26 @@ struct Markdown: View {
     }
 
     var body: some View {
-        BlocksView(blocks: Self.parse(text))
+        BlocksView(blocks: Self.blocks(text))
             .frame(maxWidth: .infinity, alignment: .leading)
             .environment(\.cardParts, card)
     }
 
     // MARK: Parser
+
+    /// Parsed once per text: a chat redraws its messages on every poll, every key typed into the reply box and every
+    /// scroll that changes what is in sight, and parsing each message again then cost a hitch each time.
+    private final class Box<T> { let value: T; init(_ v: T) { value = v } }
+    nonisolated(unsafe) private static let parsed: NSCache<NSString, Box<[Block]>> = { let c = NSCache<NSString, Box<[Block]>>(); c.countLimit = 400; return c }()
+    nonisolated(unsafe) private static let inlined: NSCache<NSString, Box<AttributedString>> = { let c = NSCache<NSString, Box<AttributedString>>(); c.countLimit = 2000; return c }()
+
+    static func blocks(_ text: String) -> [Block] {
+        let key = text as NSString
+        if let hit = parsed.object(forKey: key) { return hit.value }
+        let b = Perf.interval("markdown") { parse(text) }
+        parsed.setObject(Box(b), forKey: key)
+        return b
+    }
 
     static func parse(_ text: String) -> [Block] {
         let lines = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\t", with: "    ").components(separatedBy: "\n")
@@ -150,6 +164,14 @@ struct Markdown: View {
 
     /// Bold, italic, code (with a soft background), links (underlined).
     static func inline(_ s: String) -> AttributedString {
+        let key = s as NSString
+        if let hit = inlined.object(forKey: key) { return hit.value }
+        let a = Perf.interval("markdown inline") { renderInline(s) }
+        inlined.setObject(Box(a), forKey: key)
+        return a
+    }
+
+    private static func renderInline(_ s: String) -> AttributedString {
         var a = (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)
         for run in a.runs {
             if run.link != nil { a[run.range].underlineStyle = .single }
@@ -276,7 +298,7 @@ private struct CopyLineView: View {
 
     private func copy() {
         UIPasteboard.general.string = line.code
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Haptics.light()
         copied = true
         Task { try? await Task.sleep(for: .seconds(1.2)); copied = false }
     }
@@ -312,7 +334,7 @@ private struct CodeBlock: View {
 
     private func copy() {
         UIPasteboard.general.string = text
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Haptics.light()
         copied = true
         Task { try? await Task.sleep(for: .seconds(1.2)); copied = false }
     }
@@ -591,7 +613,7 @@ private struct CardQuote: View {
                 BlocksView(blocks: blocks).foregroundStyle(Palette.ink)
                 Button {
                     UIPasteboard.general.string = plain
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    Haptics.light()
                     copied = true
                     Task { try? await Task.sleep(for: .seconds(1.2)); copied = false }
                 } label: {

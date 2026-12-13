@@ -134,6 +134,13 @@ type Chunk = { id?: string; model?: string; choices?: { delta?: Delta; message?:
 
 type Answer = { content: string; toolCalls: ToolCall[]; usage: LoopUsage | null; finish: string | null; reasoningDetails: unknown[] };
 
+/** For the request body: a string cut through an emoji (a long command output or file line cut to size) ends in half
+ *  of a surrogate pair, which JSON.stringify writes as a lone `\ud83c`. That is not valid JSON for every API (the
+ *  Anthropic API refuses the request: "no low surrogate in string"), and the saved session would send it every turn.
+ *  The half becomes U+FFFD. */
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+const wellFormed = (_key: string, v: unknown) => (typeof v === 'string' ? v.replace(LONE_SURROGATE, '\uFFFD') : v);
+
 /** One streamed chat completion. Network errors and 5xx are tried again (3 times); other errors throw. */
 export async function complete(o: Pick<LoopOptions, 'baseUrl' | 'apiKey' | 'headers' | 'model' | 'signal' | 'maxTokens' | 'fetch' | 'extraBody'>, messages: Msg[], tools: { type: 'function'; function: { name: string; description: string; parameters: Record<string, unknown> } }[]): Promise<Answer> {
   const f = o.fetch ?? fetch;
@@ -145,7 +152,7 @@ export async function complete(o: Pick<LoopOptions, 'baseUrl' | 'apiKey' | 'head
     stream_options: { include_usage: true },
     ...(o.maxTokens ? { max_tokens: o.maxTokens } : {}),
     ...(o.extraBody ?? {}),
-  });
+  }, wellFormed);
   for (let attempt = 0; ; attempt++) {
     let res: Response;
     try {

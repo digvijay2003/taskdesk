@@ -97,12 +97,13 @@ test('the view: waiting, running, failed with the fix of the provider, ready, jo
   assert.equal(c.viewOf({ ...base, server: { provider: 'unknown-cloud' } }, { now, checks: { tcp: 'fail' } }).fix.name, 'your provider');
 });
 
-test('every provider has a name and a fix that names all three ports', () => {
+test('every provider has a name and a fix that names all four ports', () => {
   for (const [id, p] of Object.entries(c.PROVIDERS)) {
     assert.ok(p.name, id);
     assert.match(p.fix, /443/, id);
     assert.match(p.fix, /3478/, id);
     assert.match(p.fix, /41642/, id);
+    assert.match(p.fix, /8444/, id);
   }
 });
 
@@ -142,7 +143,7 @@ test('the id comes from the key: a token with another id is refused', async () =
   assert.equal(await c.makeToken(fixed), await c.makeToken(fixed));
 });
 
-test('joinHost: only the https control host of a join code', () => {
+test('joinHost: only the https control host of an invite link', () => {
   assert.equal(c.joinHost('taskdesk://join?control=https%3A%2F%2FH.Example.com&target=t&key=k'), 'h.example.com');
   assert.equal(c.joinHost('taskdesk://join?control=http%3A%2F%2Fh.example.com&key=k'), '');
   assert.equal(c.joinHost('taskdesk://join?key=k'), '');
@@ -173,7 +174,7 @@ test('tracker: seq must grow, host and address are pinned, a 404 after a report 
   const v = tr.view({ now });
   assert.equal(v.phase, 'ready');
   assert.equal(v.join.host, 'h.example.com');
-  // A join code for another control host never shows.
+  // An invite link for another control host never shows.
   assert.equal(tr.report(s(4, { join: { code: code('evil.example.com'), until: now + 60_000 } })), true);
   assert.equal(tr.view({ now }).join, null);
   // Another server host: the setup ends as tampered, later reports are refused.
@@ -240,7 +241,7 @@ test('the prompt for an agent: self-contained, the user data whole, no token ask
     const text = c.agentPrompt(p.id, data);
     assert.ok(text.includes(data.trimEnd()), `${p.id}: the user data is in it`);
     assert.match(text, /Ubuntu 24\.04/);
-    assert.match(text, /joins the server by itself/);
+    assert.match(text, /connects to the server by itself/);
     assert.match(text, /Never ask me to paste an API token/);
     if (p.id !== 'other') assert.ok(text.includes(p.name), p.id);
   }
@@ -254,7 +255,7 @@ test('the prompt for any agent: a server I have (the line) or a new one (the use
   assert.ok(text.includes(c.pasteFor(token, 'other', 'beta').trimEnd()), 'the cloud-config for a new server');
   assert.match(text, /already have a server/);
   assert.match(text, /No server yet/);
-  assert.match(text, /443\/tcp, 3478\/udp and 41642\/udp/);
+  assert.match(text, /443\/tcp, 8444\/tcp, 3478\/udp and 41642\/udp/);
   assert.match(text, /Never ask me to paste an API token/);
   assert.match(text, /wait for my OK/);
   assert.match(text, /bootstrap\.log/);

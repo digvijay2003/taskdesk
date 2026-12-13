@@ -58,8 +58,38 @@ new file mode 100644
   assert.equal(f[1].lines[0].kind, 'meta');
 });
 
+test('splitDiff uses the same paths as git status for quoted names', () => {
+  const diff = String.raw`diff --git "a/caf\303\251.txt" "b/caf\303\251.txt"
+--- "a/caf\303\251.txt"
++++ "b/caf\303\251.txt"
+@@ -1 +1 @@
+-before
++++ b/not-a-path.txt
+diff --git "a/logo \303\251.png" "b/logo \303\251.png"
+Binary files "a/logo \303\251.png" and "b/logo \303\251.png" differ
+diff --git a/old.txt "b/a\t\"b\\c.txt"
+similarity index 100%
+rename from old.txt
+rename to "a\t\"b\\c.txt"
+`;
+  assert.deepEqual(splitDiff(diff).map((f) => [f.path, f.adds, f.dels]), [
+    ['café.txt', 1, 1],
+    ['logo é.png', 0, 0],
+    ['a\t"b\\c.txt', 0, 0],
+  ]);
+  assert.deepEqual(splitDiff(diff)[0].lines.at(-1), { kind: 'add', text: '++ b/not-a-path.txt' });
+});
+
 test('statusWord', () => {
   assert.equal(statusWord('??'), 'New');
   assert.equal(statusWord('M'), 'Changed');
   assert.equal(statusWord('D'), 'Deleted');
+});
+
+test('unmerged paths show Conflict, including both-added and both-deleted paths', () => {
+  for (const status of ['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU']) {
+    assert.equal(statusWord(status), 'Conflict', status);
+  }
+  assert.equal(statusWord('AM'), 'Added');
+  assert.equal(statusWord('MD'), 'Deleted');
 });

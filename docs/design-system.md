@@ -36,7 +36,13 @@ what checks them.
    to the gallery (`web/DesignGallery.tsx`). A part the phones draw too: its tones, sizes and colour tokens go into
    `web/ui/parts.cases.json`, and Theme.swift and Theme.kt get it under the same name. Add its class to the lint's `part-class` rule (`scripts/design-lint.mjs`), so new code
    uses the component instead of the class.
-6. Something that truly cannot follow a rule (a brand color of another product, a canvas drawing): put
+6. Status dots and loading marks follow the state, never a brand colour: ink (black in light, white in dark) while
+   something loads or connects, `live` green only once it is really live or connected, `danger` red on an error. A
+   green dot while it still connects would say "all fine" too early. This holds outside the web too: the desktop
+   app's own pages (`electron/connect.cjs`, `install.cjs`, `setuppage.cjs`, `createpage.cjs`, their `:root` copies
+   the tokens), the window's colour before its page draws (`windowBackground` in `electron/window.cjs`), the disk
+   image's background and the Windows install animation. Claude's orange belongs only to Claude's own logo.
+7. Something that truly cannot follow a rule (a brand color of another product, a canvas drawing): put
    `design-lint: allow <reason>` on that line.
 
 ## The checks

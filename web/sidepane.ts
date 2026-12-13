@@ -41,28 +41,50 @@ export const isMarkdown = (p: string) => /\.(md|markdown|mdx)$/i.test(p);
 export type DiffLine = { kind: 'add' | 'del' | 'ctx' | 'hunk' | 'meta'; text: string };
 export type FileDiff = { path: string; adds: number; dels: number; lines: DiffLine[] };
 
+const pathEscapes: Record<string, string> = { a: '\x07', b: '\b', t: '\t', n: '\n', v: '\v', f: '\f', r: '\r', '"': '"', '\\': '\\' };
+const pathDecoder = new TextDecoder('utf-8', { ignoreBOM: true });
+
+/** Git quotes paths with C escapes and writes non-ASCII UTF-8 bytes in octal. */
+function unquoteGitPath(path: string): string {
+  if (!path.startsWith('"') || !path.endsWith('"')) return path;
+  return path.slice(1, -1).replace(/(?:\\[0-3][0-7]{2})+|\\([abtnvfr"\\])/g, (escaped, char: string | undefined) => {
+    if (char !== undefined) return pathEscapes[char];
+    const bytes = escaped.match(/[0-3][0-7]{2}/g) ?? [];
+    return pathDecoder.decode(Uint8Array.from(bytes, (byte) => parseInt(byte, 8)));
+  });
+}
+
 /** `git diff` output split per file, with + and − counts. */
 export function splitDiff(diff: string): FileDiff[] {
   const files: FileDiff[] = [];
   let cur: FileDiff | null = null;
+  let inHunk = false;
   for (const line of diff.split('\n')) {
     if (line.startsWith('diff --git ')) {
-      const m = / b\/(.+)$/.exec(line);
-      cur = { path: m ? m[1] : line.slice(11), adds: 0, dels: 0, lines: [] };
+      const destination = / ("b\/(?:[^"\\]|\\.)*")$/.exec(line)?.[1] ?? / (b\/.+)$/.exec(line)?.[1];
+      cur = { path: destination ? unquoteGitPath(destination).slice(2) : line.slice(11), adds: 0, dels: 0, lines: [] };
       files.push(cur);
+      inHunk = false;
       continue;
     }
     if (!cur) continue;
-    if (line.startsWith('+++ ') || line.startsWith('--- ')) {
-      const m = /^\+\+\+ b\/(.+)$/.exec(line);
-      if (m) cur.path = m[1];
+    if (!inHunk && (line.startsWith('+++ ') || line.startsWith('--- '))) {
+      const path = unquoteGitPath(line.slice(4).split('\t', 1)[0]);
+      if (line.startsWith('+++ ') && path.startsWith('b/')) cur.path = path.slice(2);
       continue;
     }
-    if (/^(index |new file mode|deleted file mode|similarity index|rename from|rename to|old mode|new mode|Binary files)/.test(line)) {
+    if (!inHunk && line.startsWith('rename to ')) {
+      cur.path = unquoteGitPath(line.slice('rename to '.length));
+      continue;
+    }
+    if (!inHunk && /^(index |new file mode|deleted file mode|similarity index|rename from|old mode|new mode|Binary files)/.test(line)) {
       if (line.startsWith('Binary files')) cur.lines.push({ kind: 'meta', text: 'Binary file' }); // i18n-ignore: translated where shown (SidePane.tsx)
       continue;
     }
-    if (line.startsWith('@@')) cur.lines.push({ kind: 'hunk', text: line });
+    if (line.startsWith('@@')) {
+      inHunk = true;
+      cur.lines.push({ kind: 'hunk', text: line });
+    }
     else if (line.startsWith('+')) {
       cur.adds++;
       cur.lines.push({ kind: 'add', text: line.slice(1) });
@@ -79,10 +101,10 @@ export function splitDiff(diff: string): FileDiff[] {
 /** The word for a git status code. */
 export function statusWord(s: string): string {
   if (s === '??') return 'New';
+  if (s.includes('U') || s === 'AA' || s === 'DD') return 'Conflict';
   if (s.includes('A')) return 'Added';
   if (s.includes('D')) return 'Deleted';
   if (s.includes('R')) return 'Renamed';
-  if (s.includes('U')) return 'Conflict';
   return 'Changed';
 }
 

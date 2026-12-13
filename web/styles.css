@@ -666,12 +666,13 @@ textarea.polishing, input.polishing { color: var(--ink-faint); transition: color
 @keyframes preview-note-out { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
 .preview-view { flex: 1; min-height: 0; width: 100%; display: flex; background: #fff; }
 .preview-frame { border: 0; display: block; }
-/* The server browser docked right of the chat: its own width (drag the left edge), like a browser's side panel. */
-.app.with-preview.with-browser { grid-template-columns: min(var(--side-w, 304px), 40vw) minmax(360px, 1fr) minmax(0, var(--pane-w, 1.25fr)); }
-/* Details panel and docked browser together: chat · panel · browser (the panel is placed before the browser). */
-.app.with-preview.with-browser.with-panel { grid-template-columns: min(var(--side-w, 304px), 40vw) minmax(320px, 1fr) min(var(--panel-w, 260px), 30vw) minmax(0, var(--pane-w, 1.25fr)); }
-.app.with-browser.with-panel > .panel { grid-column: 3; grid-row: 1; }
-.app.with-browser.with-panel > .browser-dock { grid-column: 4; grid-row: 1; }
+/* The server browser docked right of the chat: its own width (drag the left edge), like a browser's side panel.
+   It never gets narrower than 320px (#1822: squeezed below that, its bar lost Full screen and the drag had no room
+   either way). Its column starts at the dragged width (--pane-w) or 320px, capped by what the window has once every
+   other column is at its minimum; the sidebar (200px) and the details panel (220px) give way first, then the chat.
+   Without a dragged width it shares the room with the chat (fr) after the sidebar and panel have theirs, as before.
+   The minimums here match PANES and giveFor in Dividers.tsx. */
+.app.with-preview.with-browser { grid-template-columns: minmax(200px, min(var(--side-w, 304px), 40vw)) minmax(360px, 1fr) minmax(max(320px, min(var(--pane-w, 0px), 100vw - 560px)), var(--pane-w, 1.25fr)); }
 /* Connect a service (web/ConnectorCatalog.tsx): the common services, grouped, one Connect button each. */
 .cc { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 12px; }
 .cc-head { display: flex; align-items: center; gap: 10px; }
@@ -713,17 +714,12 @@ textarea.polishing, input.polishing { color: var(--ink-faint); transition: color
    After the wide rules above: same selectors, so the later rule wins. */
 @media (max-width: 1180px) {
   .app.with-preview { grid-template-columns: 0 minmax(0, 1fr) minmax(0, var(--pane-w, 1.15fr)); }
-  .app.with-preview.with-browser { grid-template-columns: 0 minmax(320px, 1fr) minmax(0, var(--pane-w, 1.15fr)); }
-  .app.with-preview.with-browser.with-panel { grid-template-columns: 0 minmax(300px, 1fr) min(var(--panel-w, 240px), 30vw) minmax(0, var(--pane-w, 1.15fr)); }
+  .app.with-preview.with-browser { grid-template-columns: 0 minmax(320px, 1fr) minmax(max(320px, min(var(--pane-w, 0px), 100vw - 320px)), var(--pane-w, 1.15fr)); }
   .app.with-preview > .side { visibility: hidden; overflow: hidden; }
   /* Room for the window buttons, which now sit over the chat header. */
   .app.with-preview .chat-head { padding-left: max(16px, var(--mac-buttons)); }
 }
-/* Narrower still: the details panel is hidden (see "Narrow windows"), so it takes no column next to the browser. */
-@media (max-width: 980px) {
-  .app.with-preview.with-browser.with-panel { grid-template-columns: 0 minmax(300px, 1fr) 0 minmax(0, var(--pane-w, 1.15fr)); }
-}
-.browser-dock { position: relative; background: var(--bg); }
+.browser-dock { position: relative; background: var(--bg); container: dock / inline-size; }
 .browser-dock .bp-bar { height: var(--bar-h); flex: none; padding: 0 8px 0 10px; gap: 4px; -webkit-app-region: drag; }
 .browser-dock .bp-bar > * { -webkit-app-region: no-drag; }
 .browser-dock .bp-address { font-size: var(--fs-sm); height: 28px; }
@@ -732,14 +728,15 @@ textarea.polishing, input.polishing { color: var(--ink-faint); transition: color
 .browser-dock .bp-stage img, .browser-dock .bp-stage .bp-video { margin: 0 auto auto; }
 .browser-dock .bp-status { padding: 3px 10px; }
 /* The column dividers (web/Dividers.tsx): an 8px grab strip over each edge, a 2px line on hover, focus or drag. */
-.col-divider { position: fixed; width: 8px; margin-left: -4px; cursor: col-resize; z-index: 20; touch-action: none; outline: none; }
+/* no-drag: in the desktop app a header's window-drag area under the strip would take its pointer (#1822). */
+.col-divider { position: fixed; width: 8px; margin-left: -4px; cursor: col-resize; z-index: 20; touch-action: none; outline: none; -webkit-app-region: no-drag; }
 .col-divider::before { content: ""; position: absolute; left: 3px; top: 0; bottom: 0; width: 2px; background: var(--action); opacity: 0; transition: opacity .12s .08s; }
 .col-divider:hover::before, .col-divider:focus-visible::before, .col-divider.dragging::before { opacity: .55; }
 body.pane-dragging { cursor: col-resize; user-select: none; }
 /* Pages in the panes would swallow the pointer while it crosses them. */
 body.pane-dragging iframe, body.pane-dragging webview, body.pane-dragging .bp-stage { pointer-events: none; }
 /* A pane in full screen (its expand button, ⇧V): over the whole window until Esc or the button again. */
-.app > .preview.full { position: fixed; inset: 0; z-index: 40; border-left: 0; }
+.preview.full { position: fixed; inset: 0; z-index: 40; border-left: 0; }
 @media (pointer: fine) { .hide-fine { display: none; } }
 /* Very narrow: the preview takes the chat's place until it is closed (V). */
 @media (max-width: 700px) {
@@ -1393,9 +1390,10 @@ body.has-netbar .app { height: calc(100% - var(--netbar-h)); }
 .netbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 95; height: var(--netbar-h); box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 0 8px 0 14px; background: var(--surface); border-top: 1px solid var(--line); font-size: var(--fs-xs); color: var(--ink-muted); white-space: nowrap; overflow: hidden; animation: netbar-in 0.25s ease-out; }
 @keyframes netbar-in { from { transform: translateY(100%); } to { transform: none; } }
 .netbar strong { font-weight: 600; color: var(--ink); }
-.netbar-dot { position: relative; flex: none; width: 7px; height: 7px; border-radius: 50%; background: #d97757; }
+/* The dot follows the state, never a brand color: ink while it reconnects, faint when offline (green means live only). */
+.netbar-dot { position: relative; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ink); }
 .netbar.off .netbar-dot { background: var(--ink-faint); }
-.netbar-dot::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 1.5px solid currentColor; color: #d97757; opacity: 0; animation: netbar-ring 2s cubic-bezier(0.2, 0.6, 0.3, 1) infinite; }
+.netbar-dot::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 1.5px solid currentColor; color: var(--ink); opacity: 0; animation: netbar-ring 2s cubic-bezier(0.2, 0.6, 0.3, 1) infinite; }
 .netbar.off .netbar-dot::after { color: var(--ink-faint); animation-duration: 3s; }
 @keyframes netbar-ring { 0% { transform: scale(0.6); opacity: 0.6; } 100% { transform: scale(1.6); opacity: 0; } }
 .netbar-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -1714,6 +1712,10 @@ label.set-row { cursor: pointer; }
   .settings-item-label { flex: none; overflow: visible; }
   .settings-item-keys, .settings-item-state { display: none; }
   .settings-pane-inner { padding: 16px; }
+  /* While searching, the box and the hits fill the strip's width; the hits scroll in a capped height so the open section stays in view below. */
+  .settings-nav:has(.settings-hits) { flex-wrap: wrap; overflow-y: auto; max-height: 45%; scrollbar-width: auto; }
+  .settings-nav:has(.settings-hits) .settings-search { flex: 1 0 100%; margin: 0 0 4px; }
+  .settings-nav:has(.settings-hits) .settings-hits { flex: 1 0 100%; }
 }
 /* Phone reading size: chat text one step above the desktop's, like the list titles; no key hints on buttons. */
 @media (max-width: 700px) {
@@ -1772,6 +1774,22 @@ label.set-row { cursor: pointer; }
 .electron .settings-top > button,
 .electron .wdg-full-head > *,
 .electron .browser-pane .bp-bar > * { -webkit-app-region: no-drag; }
+
+/* Narrow Mac app window (< 700px) uses the phone layout without .frame-nav; keep room for the window buttons. */
+@media (max-width: 700px) {
+  .electron.mac-app .phone .phone-head,
+  .electron.mac-app .phone .chat-head,
+  .electron.mac-app .phone .phone-new-head,
+  .electron.mac-app .phone .page-top,
+  .electron.mac-app .phone .issues-pg .is-top,
+  .electron.mac-app .phone .ib-head,
+  .electron.mac-app .phone .ib-thread-head,
+  .electron.mac-app .phone .preview-head { padding-left: var(--mac-buttons); -webkit-app-region: drag; }
+  .electron.mac-app .phone .phone-head > *,
+  .electron.mac-app .phone .phone-new-head > *,
+  .electron.mac-app .phone .issues-pg .is-top > * { -webkit-app-region: no-drag; }
+  .electron.mac-app .phone .bots-board-head { margin-top: 28px; }
+}
 
 /* A past question card, folded: the question in one line, below it what the person picked (and their note) or wrote. */
 .card.ask.folded, .card.done.folded { padding: 10px 14px; gap: 6px; margin-bottom: 8px; }
@@ -2303,7 +2321,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .page-back:hover { background: var(--surface-hover); color: var(--ink); }
 .page-back svg { width: 16px; height: 16px; }
 /* Settings: a page inside another section (a messenger in Chat apps) links back to it above its title. */
-.page-back.set-parent { margin: 0 0 -4px -6px; }
+.page-back.set-parent { margin: 0 0 -4px -6px; align-self: flex-start; }
 .page-back:has(> svg:only-child) { width: 28px; padding: 0; justify-content: center; }
 .page-scroll { flex: 1; min-height: 0; overflow-y: auto; }
 .page-col { width: min(720px, 100%); margin: 0 auto; padding: 4px 24px 48px; display: flex; flex-direction: column; gap: 16px; }

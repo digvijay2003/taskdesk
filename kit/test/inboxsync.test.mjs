@@ -35,6 +35,24 @@ test('bodyOf: text/plain first, html as text', () => {
   assert.equal(s.bodyOf({ mimeType: 'text/html', body: { data: enc('<p>Hi &amp; bye</p><br>x') } }).trim(), 'Hi & bye\n\nx')
 })
 
+test('decodeEntities: named, decimal and hex references', () => {
+  assert.equal(s.decodeEntities('&amp; &lt; &gt; &quot; &apos;'), '& < > " \'')
+  assert.equal(s.decodeEntities('&eacute;'), 'é')
+  assert.equal(s.decodeEntities('&#65;&#x1F600;'), 'A😀')
+  assert.equal(s.decodeEntities('&unknown; &#0;'), '&unknown; &#0;')
+})
+
+test('tidyText: invisible characters and blank runs go', () => {
+  assert.equal(s.tidyText('  a\u200d b  \n\n\n\n c\u00a0d '), 'a b\n\nc d')
+  assert.equal(s.tidyText('\ufeffhello\u200bworld'), 'helloworld')
+})
+
+test('splitAddresses: quoted commas stay in one entry', () => {
+  assert.deepEqual(s.splitAddresses('"Doe, John" <john@example.com>, jane@example.com, "Şirket, A.Ş." <info@sirket.example>'), ['"Doe, John" <john@example.com>', 'jane@example.com', '"Şirket, A.Ş." <info@sirket.example>'])
+  assert.deepEqual(s.splitAddresses('a@example.com,, b@example.com,'), ['a@example.com', 'b@example.com'])
+  assert.deepEqual(s.splitAddresses(''), [])
+})
+
 test('gmailThread: the whole thread, own mail marked, the whole Gmail inbox mirrored (promotions as automatic mail), automatic mail flagged', () => {
   const th = { id: 't1', messages: [msg('m1', 'Jane <jane@example.com>', 'Can we talk price?'), msg('m2', 'Me <me@example.com>', 'Sure', ['SENT']), msg('m3', 'Jane <jane@example.com>', 'Great, Friday?')] }
   const t = s.gmailThread(th, 'me@example.com')
@@ -521,6 +539,120 @@ test('Gmail quota: Retry-After is waited for exactly, a limit before anything wa
   const r3 = (await s.runSync({ sources: [{ ...src, cursor: '800' }] }, { fetcher: slow.fetcher, dir, clock: tm.clock, sleep: tm.sleep })).results[0]
   assert.equal(r3.limited, true)
   assert.ok(tm.t - t0 <= s.RUN_MS, 'within the run time')
+})
+
+/** A history answer that adds these thread ids since the cursor (a non-catch-up read). */
+const historyOf = ids => new Response(JSON.stringify({ history: [{ messagesAdded: ids.map(id => ({ message: { id, threadId: id } })) }] }), { status: 200 })
+
+test('Gmail quota with a queue past PENDING_MAX: the cursor defers, so no id is lost even beyond the pending cap', async () => {
+  const src = gmailSetup()
+  const tm = fakeTime()
+  const waiting = Array.from({ length: 190 }, (_, i) => ({ id: `w${i + 1}` }))
+  const fresh = Array.from({ length: 20 }, (_, i) => `n${i + 1}`)
+  // 190 waiting + 20 new is past PENDING_MAX (200), and the quota hits the very first thread read.
+  const limit = p => {
+    if (p.endsWith('/history')) return historyOf(fresh)
+    if (p.includes('/threads/')) return quota403()
+    return null
+  }
+  const { fetcher } = quotaGmail({ limit })
+  const r = (await s.runSync({ sources: [{ ...src, cursor: '800', pending: waiting }] }, { fetcher, dir, clock: tm.clock, sleep: tm.sleep })).results[0]
+  assert.equal(r.limited, true)
+  assert.equal(r.cursor, '800', 'the queue did not drain: the cursor stays at the pre-run value')
+  assert.equal(r.pending.length, s.PENDING_MAX)
+  assert.ok(!r.pending.some(x => x.id === 'n20'), 'pending alone cannot hold every id')
+  // Nothing is lost: the next run reads from the same cursor and the new ids come again.
+  const ok = quotaGmail({ limit: p => (p.endsWith('/history') ? historyOf(fresh) : null) })
+  const r2 = (await s.runSync({ sources: [{ ...src, cursor: r.cursor, pending: r.pending }] }, { fetcher: ok.fetcher, dir, clock: tm.clock, sleep: tm.sleep })).results[0]
+  assert.equal(r2.limited, undefined)
+  const seen = new Set([...r2.threads.map(t => t.ext), ...(r2.pending ?? []).map(x => x.id)])
+  for (const id of fresh) assert.ok(seen.has(id), `${id} survives the capped pending`)
+})
+
+test('Gmail quota after some threads were read: the cursor defers, what was read stays read', async () => {
+  const src = gmailSetup()
+  const tm = fakeTime()
+  const { fetcher } = quotaGmail({
+    limit: p => {
+      if (p.endsWith('/history')) return historyOf(['h1', 'h2', 'h3', 'h4', 'h5'])
+      if (/\/threads\/h[3-5]$/.test(p)) return quota403()
+      return null
+    },
+  })
+  const r = (await s.runSync({ sources: [{ ...src, cursor: '800' }] }, { fetcher, dir, clock: tm.clock, sleep: tm.sleep })).results[0]
+  assert.deepEqual([r.ok, r.limited, r.cursor], [true, true, '800'], 'the cursor defers to the pre-run value')
+  assert.deepEqual(r.threads.map(x => x.ext), ['h1', 'h2'], 'only the cursor goes back, not what was read')
+  assert.deepEqual(r.pending, ['h3', 'h4', 'h5'].map(id => ({ id })))
+})
+
+test('Gmail drain after a deferred cursor: the backlog drains and the cursor advances past it', async () => {
+  const src = gmailSetup()
+  const tm = fakeTime()
+  const limit = p => {
+    if (p.endsWith('/history')) return historyOf(['h1', 'h2', 'h3', 'h4', 'h5'])
+    if (/\/threads\/h[2-5]$/.test(p)) return quota403()
+    return null
+  }
+  const { fetcher } = quotaGmail({ limit })
+  const r = (await s.runSync({ sources: [{ ...src, cursor: '800' }] }, { fetcher, dir, clock: tm.clock, sleep: tm.sleep })).results[0]
+  assert.deepEqual([r.limited, r.cursor, r.pending.map(x => x.id)], [true, '800', ['h2', 'h3', 'h4', 'h5']])
+  // The quota is back: the waiting threads go first, then the run catches up, and the cursor moves on.
+  const ok = quotaGmail({ limit: p => (p.endsWith('/history') ? historyOf(['h1', 'h2', 'h3', 'h4', 'h5']) : null) })
+  const r2 = (await s.runSync({ sources: [{ ...src, cursor: r.cursor, pending: r.pending }] }, { fetcher: ok.fetcher, dir, clock: tm.clock, sleep: tm.sleep })).results[0]
+  assert.deepEqual([r2.limited, r2.cursor, r2.pending], [undefined, '900', undefined], 'drained: the cursor advances, nothing waits')
+  assert.deepEqual(r2.threads.map(x => x.ext), ['h2', 'h3', 'h4', 'h5', 'h1'])
+})
+
+test('Gmail re-delivery after a deferred cursor: the same threads come again, the kit does not double-apply them', async () => {
+  const src = gmailSetup()
+  const tm = fakeTime()
+  const limit = p => {
+    if (p.endsWith('/history')) return historyOf(['h1', 'h2', 'h3'])
+    if (/\/threads\/h[2-3]$/.test(p)) return quota403()
+    return null
+  }
+  const { fetcher } = quotaGmail({ limit })
+  const r = (await s.runSync({ sources: [{ ...src, cursor: '800' }] }, { fetcher, dir, clock: tm.clock, sleep: tm.sleep })).results[0]
+  assert.deepEqual(r.threads.map(x => x.ext), ['h1'])
+  // The restored cursor re-delivers h1, which the last run already brought. The kit's job is faithful re-delivery
+  // under the same ext id; the server applies a conversation once (applyResults — proven in the server's own
+  // inboxsync tests, validation run R-002), so the same thread arriving twice is not applied twice.
+  const ok = quotaGmail({ limit: p => (p.endsWith('/history') ? historyOf(['h1', 'h2', 'h3']) : null) })
+  const r2 = (await s.runSync({ sources: [{ ...src, cursor: r.cursor, pending: r.pending }] }, { fetcher: ok.fetcher, dir, clock: tm.clock, sleep: tm.sleep })).results[0]
+  assert.deepEqual(r2.threads.map(x => x.ext), ['h2', 'h3', 'h1'], 'h1 again, same ext id')
+  assert.equal(r2.threads[2].subject, r.threads[0].subject, 'the same conversation, not a copy')
+})
+
+test('Gmail drain under a quota cap below MAX_THREADS: pending shrinks run over run, no starvation', async () => {
+  // The quota answers after the first 10 thread reads of a run, so each run's capacity (10) is below
+  // MAX_THREADS (25). Even then every run drains part of the waiting queue: 45 → 35 → 25 → 0. Production
+  // capacity is far above this boundary (148 reads per run, validation run R-002).
+  const src = gmailSetup()
+  const tm = fakeTime()
+  const waiting = Array.from({ length: 45 }, (_, i) => ({ id: `w${i + 1}` }))
+  const capped = () => {
+    let reads = 0
+    return quotaGmail({ limit: p => (/\/threads\/w\d+$/.test(p) && ++reads > 10 ? quota403() : null) })
+  }
+  const first = capped()
+  const r1 = (await s.runSync({ sources: [{ ...src, cursor: '800', pending: waiting }] }, { fetcher: first.fetcher, dir, clock: tm.clock, sleep: tm.sleep })).results[0]
+  assert.deepEqual([r1.limited, r1.cursor, r1.threads.length, r1.pending.length], [true, '800', 10, 35])
+  const second = capped()
+  const r2 = (await s.runSync({ sources: [{ ...src, cursor: r1.cursor, pending: r1.pending }] }, { fetcher: second.fetcher, dir, clock: tm.clock, sleep: tm.sleep })).results[0]
+  assert.deepEqual([r2.limited, r2.cursor, r2.threads.length, r2.pending.length], [true, '800', 10, 25])
+  const third = quotaGmail()
+  const r3 = (await s.runSync({ sources: [{ ...src, cursor: r2.cursor, pending: r2.pending }] }, { fetcher: third.fetcher, dir, clock: tm.clock, sleep: tm.sleep })).results[0]
+  assert.deepEqual([r3.limited, r3.cursor, r3.threads.length, r3.pending], [undefined, '900', 25, undefined], 'the rest drains in one run')
+})
+
+test('Gmail first run interrupted by quota: no prior cursor, so the history id it read stands (no deferral)', async () => {
+  const src = gmailSetup()
+  const tm = fakeTime()
+  const { fetcher } = quotaGmail({ recent: ['a1', 'a2', 'a3', 'a4'], limit: p => (/\/threads\/a[3-4]$/.test(p) ? quota403() : null) })
+  const r = (await s.runSync({ sources: [src] }, { fetcher, dir, now: 1796690100_000, clock: tm.clock, sleep: tm.sleep })).results[0]
+  assert.deepEqual([r.ok, r.limited, r.catchup], [true, true, true])
+  assert.equal(r.cursor, '900', 'a first run has nothing to defer to: the cursor it read is kept')
+  assert.deepEqual(r.pending, ['a3', 'a4'].map(id => ({ id, history: true })))
 })
 
 test('Gmail first run: only MIRROR_FETCH_FIRST unknown inbox threads; mirror label changes wait on a quota answer', async () => {

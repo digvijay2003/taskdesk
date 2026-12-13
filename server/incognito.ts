@@ -1,5 +1,7 @@
-// Incognito tasks: a Claude Code session that knows nothing of the person and nothing of this server, as on a new
-// computer with a new Claude Code. Shared server (multiplayer) only: the root wrapper `taskdesk-as` runs the session
+// Incognito tasks: an agent session that knows nothing of the person and nothing of this server, as on a new
+// computer with a freshly installed agent (Claude Code; or Antigravity, Codex or an ACP agent where the wrapper has
+// `--engine`, wrapperHasIncognitoEngines: the pinned install bound read-only into the box; Antigravity with a copy of
+// the person's Google sign-in token in the box's home, Codex and the ACP agents only with the provider's API key). Shared server (multiplayer) only: the root wrapper `taskdesk-as` runs the session
 // in a box of its own (mode `incognito`: an empty home /home/user, a user of its own, no /home, /opt, /var or /run of
 // the server, no localhost and no tailnet; the internet stays).
 //
@@ -12,7 +14,7 @@
 //     restart, an account switch, a crash) becomes INCOGNITO_CONTINUE.
 // The chat itself is stored like every task's. Deleting the task deletes the box.
 import { isMultiplayer } from './people.ts';
-import { unitForTask, wrapperHasIncognito } from './runas.ts';
+import { unitForTask, wrapperHasIncognito, wrapperHasIncognitoEngines } from './runas.ts';
 
 /** The home and work folder inside every box. */
 export const INCOGNITO_HOME = '/home/user';
@@ -31,4 +33,10 @@ export function incognitoAvailable(): boolean {
   return cached.on;
 }
 
-export const INCOGNITO_ONLY_HERE = 'An incognito task runs only in its box on this server, with a Claude model.';
+export const INCOGNITO_ONLY_HERE = 'An incognito task runs only in its box on this server.';
+
+/** Why this server cannot run an incognito task on an agent other than Claude Code (its wrapper is older), or null. */
+export function incognitoEngineProblem(engine: string, name: string): string | null {
+  if (engine === 'claude' || wrapperHasIncognitoEngines()) return null;
+  return `This server cannot run ${name} in an incognito box yet: an admin updates its Taskdesk (install-server.sh).`;
+}

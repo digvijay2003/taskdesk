@@ -6,6 +6,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { wsUrl } from './api.ts';
 import { linksIn, signInFrom, type SignIn } from './termlinks.ts';
+import { isPasteKey } from './termkeys.ts';
 import { useT } from './i18n.ts';
 import { Button } from './ui.tsx';
 
@@ -14,7 +15,9 @@ const openUrl = (url: string) => window.open(url, '_blank', 'noopener');
 /** id "": the service is still starting it (the pane shows at once). token: which start this pane waits for. */
 export type TermSpec = { id: string; label: string; autoClose?: boolean; token?: string };
 
-export function TerminalPane({ spec, onClose }: { spec: TermSpec; onClose: () => void }) {
+/** `docked`: a tab of the right panel (a task's shell, T), else the sheet along the bottom of the chat (sign-ins).
+ *  `hidden`: another tab shows; the session and its output stay. */
+export function TerminalPane({ spec, onClose, docked = false, hidden = false }: { spec: TermSpec; onClose: () => void; docked?: boolean; hidden?: boolean }) {
   const tr = useT();
   const ref = useRef<HTMLDivElement>(null);
   const [exit, setExit] = useState<number | null>(null);
@@ -37,6 +40,19 @@ export function TerminalPane({ spec, onClose }: { spec: TermSpec; onClose: () =>
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(ref.current!);
+    // Paste keys go to the browser's paste (web/termkeys.ts): xterm.js would send ^V outside the Mac (#1827).
+    term.attachCustomKeyEventHandler((e) => !isPasteKey(e));
+    // Right click: copies the selection, else pastes (as in Windows Terminal); the desktop app has no context menu here.
+    const onMenu = (e: MouseEvent) => {
+      e.preventDefault();
+      if (term.hasSelection()) {
+        void navigator.clipboard?.writeText(term.getSelection());
+        term.clearSelection();
+        return;
+      }
+      void navigator.clipboard?.readText().then((text) => text && term.paste(text), () => {});
+    };
+    ref.current!.addEventListener('contextmenu', onMenu);
     // Links in the output open with a click (in the desktop app: in the browser), like a terminal app's ⌘-click.
     const links = term.registerLinkProvider({
       provideLinks(y, done) {
@@ -73,9 +89,11 @@ export function TerminalPane({ spec, onClose }: { spec: TermSpec; onClose: () =>
       if (msg.type === 'exit') setExit(msg.code);
     };
     const sub = term.onData((d) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: 'input', data: d })));
+    const el = ref.current!;
     const ro = new ResizeObserver(sendSize);
-    ro.observe(ref.current!);
+    ro.observe(el);
     return () => {
+      el.removeEventListener('contextmenu', onMenu);
       ro.disconnect();
       sub.dispose();
       links.dispose();
@@ -92,7 +110,7 @@ export function TerminalPane({ spec, onClose }: { spec: TermSpec; onClose: () =>
   }, [exit, spec.autoClose, onClose]);
 
   return (
-    <div className="term">
+    <div className={docked ? "term docked" : "term"} hidden={hidden}>
       <div className="term-head">
         <span className="term-title">{spec.label}</span>
         {!spec.id && <span className="term-starting">{tr("Starting…")}</span>}

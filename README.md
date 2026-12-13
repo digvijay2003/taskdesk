@@ -74,8 +74,7 @@ Do every step yourself; stop only for my clicks, my sign-ins and my passwords. N
 Agents keep working around the clock, also while your computer sleeps. You need an Ubuntu 24.04 machine (4 vCPU and
 8 GB RAM is a good start; Hetzner, DigitalOcean, Vultr, AWS, Google Cloud or your own box), nothing else: no account anywhere. The
 server brings its own private network ([docs/mesh.md](docs/mesh.md)); you open it with the desktop app or the phone app
-and the join code it shows at the end (and on every SSH login until your first device joined). The web UI is never on the public internet. Already on Tailscale? It can use
-your tailnet instead ([docs/deploy.md](docs/deploy.md)). The setup session of a desktop-app install offers the same
+and the invite link it shows at the end (and on every SSH login until your first device joined). The web UI is never on the public internet. The setup session of a desktop-app install offers the same
 step by step, and the desktop app can create the machine for you (File › Set Up a New Server…).
 
 On a fresh server, as root:
@@ -88,7 +87,7 @@ That installs the newest stable release. To start on the beta instead:
 `curl -fsSL https://taskdesk.dev/install.sh | sudo env TASKDESK_UPDATE_CHANNEL=beta bash`.
 
 Or paste [deploy/cloud-init.yaml](deploy/cloud-init.yaml) into the "user data" field when you create the server, and
-it sets itself up on first boot. Then join with that code; the same welcome tour and setup session follow. Step by step, per hosting provider: [docs/deploy.md](docs/deploy.md).
+it sets itself up on first boot. Then connect with the invite link it gives you; the same welcome tour and setup session follow. Step by step, per hosting provider: [docs/deploy.md](docs/deploy.md).
 
 From source on a Mac: `git clone https://github.com/taskdeskdev/taskdesk.git && cd taskdesk && ./scripts/install.sh`
 (macOS, Node 22.18+, pnpm, Claude Code). Every step and option: [SETUP.md](SETUP.md).
@@ -148,7 +147,7 @@ local model at no cost. Several at once work too: tasks move between them when o
 **Does it need a Mac?** No. A Linux server with the web app, the Windows or Linux desktop app or the phones works on its own. A Mac
 adds the macOS app, computer use and Touch ID approvals.
 
-**Can my team use it?** Yes: one server, each person with their own join code (or their own Tailscale login). See "Several people" in
+**Can my team use it?** Yes: one server, each person with their own invite link. See "Several people" in
 [SETUP.md](SETUP.md#several-people).
 
 **Where does my data go?** Tasks, chats and keys stay on your machine. Taskdesk talks only to the model providers and

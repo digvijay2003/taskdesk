@@ -11,18 +11,23 @@
  * until Alt is pressed, like most Windows apps without a menu of their own in sight. The page leaves no room for
  * macOS' buttons there (`--mac-buttons` is 0 outside the Mac app, web/styles.css).
  */
-function mainWindowOptions(bounds, preload, platform = process.platform, icon = defaultIcon(platform)) {
+function mainWindowOptions(bounds, preload, platform = process.platform, icon = defaultIcon(platform), dark = false) {
   const mac = platform === 'darwin';
   return {
     ...bounds,
     minWidth: 560,
     minHeight: 400,
     ...(mac ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 16 } } : { autoHideMenuBar: true, ...(icon ? { icon } : {}) }),
-    backgroundColor: '#fafaf8',
+    backgroundColor: windowBackground(dark),
     show: false,
     acceptFirstMouse: true,
     webPreferences: { contextIsolation: true, sandbox: true, webviewTag: true, preload },
   };
+}
+
+/** The window's color before its page draws: the `bg` token of design/tokens.json, light or dark as the system. */
+function windowBackground(dark) {
+  return dark ? '#09090b' : '#ffffff';
 }
 
 /** The window and taskbar icon outside the Mac (the Mac app has it in its bundle): assets/ next to electron/. */
@@ -31,4 +36,4 @@ function defaultIcon(platform) {
   return require('node:path').join(__dirname, '..', 'assets', platform === 'win32' ? 'Taskdesk.ico' : 'Taskdesk.png');
 }
 
-module.exports = { mainWindowOptions };
+module.exports = { mainWindowOptions, windowBackground };

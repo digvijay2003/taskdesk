@@ -13,10 +13,13 @@ export type FillValues = { username?: string; password?: string; otp?: string };
  *  page uses the item's hosts (the same host or a subdomain of one). */
 /** `sites`: the registrable domains the form may send to besides `tabHost` and `hosts` (sitelogins.ts `siteOf`, made
  *  on the server: the page has no Public Suffix List). */
-export type FillRequest = FillValues & { hosts: string[]; tabHost?: string; sites?: string[]; submit: boolean };
+/** `frameHosts`: exact hosts of a sign-in widget the site at `tabHost` embeds in a frame (sitelogins.ts `frameHostsFor`,
+ *  a fixed list); such a frame fills only as a child frame of a top page on `tabHost`. */
+export type FillRequest = FillValues & { hosts: string[]; tabHost?: string; sites?: string[]; frameHosts?: string[]; submit: boolean };
 /** `notSent`: the fields were filled but the form was not sent, because it sends to this address (another site, or
- *  not https). */
-export type FillResult = { ok: boolean; host: string; filled: ('username' | 'password' | 'otp')[]; fields: { username: boolean; password: boolean; otp: boolean }; submitted: boolean; error?: 'host' | 'nofields'; notSent?: string };
+ *  not https). `frame`: the answer of a child frame. `blocked`: no frame filled, and a frame of this host has login
+ *  fields but may not get this item (fillTab). */
+export type FillResult = { ok: boolean; host: string; filled: ('username' | 'password' | 'otp')[]; fields: { username: boolean; password: boolean; otp: boolean }; submitted: boolean; error?: 'host' | 'nofields'; notSent?: string; frame?: boolean; blocked?: string };
 
 /** Runs in the page's isolated world. Exported for the tests (they run it on a fake document). */
 export const FILL_FN = `function (req) {
@@ -28,10 +31,21 @@ export const FILL_FN = `function (req) {
     const i = String(h || '').toLowerCase().replace(/\\.$/, '');
     return i && (i === r || norm(i) === norm(r) || (!i.startsWith('www.') && r.endsWith('.' + i)));
   });
-  const okHost = !local && (req.tabHost ? raw === String(req.tabHost).toLowerCase().replace(/\\.$/, '') : itemHost(raw));
+  const tabRaw = req.tabHost ? String(req.tabHost).toLowerCase().replace(/\\.$/, '') : '';
+  // A child frame (not the tab's page itself). No window (the tests' fake page): the top frame.
+  let child = false;
+  try { child = typeof window !== 'undefined' && window.top !== window; } catch (e) { child = true; }
+  // A sign-in widget the site embeds from another host (idmsa.apple.com on appstoreconnect.apple.com): only a child
+  // frame on one of the server's exact frameHosts, and only while the tab's top page is still https on tabHost.
+  // The top origin's scheme and host, like the server's check (fillAllowed): an origin carries a port only when it is
+  // not 443.
+  const anc = location.ancestorOrigins ? [...location.ancestorOrigins] : [];
+  let topOk = false;
+  try { const t = new URL(anc[anc.length - 1]); topOk = t.protocol === 'https:' && t.hostname.toLowerCase().replace(/\\.$/, '') === tabRaw; } catch (e) { topOk = false; }
+  const frameOk = child && !!tabRaw && (req.frameHosts || []).some((h) => String(h || '').toLowerCase() === raw) && topOk;
+  const okHost = !local && (frameOk || (tabRaw ? raw === tabRaw : itemHost(raw)));
   const okProto = location.protocol === 'https:';
   const out = { ok: false, host, filled: [], fields: { username: false, password: false, otp: false }, submitted: false };
-  if (!okHost || !okProto) return Object.assign(out, { error: 'host' });
   const vis = (e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && !e.disabled && !e.readOnly; };
   const inputs = [...document.querySelectorAll('input')].filter(vis);
   const text = (e) => [e.name, e.id, e.getAttribute('aria-label'), e.placeholder, e.getAttribute('autocomplete'), ...[...(e.labels || [])].map((l) => l.textContent)].join(' ');
@@ -46,6 +60,9 @@ export const FILL_FN = `function (req) {
   const users = inputs.filter(isUser);
   const otps = inputs.filter(isOtp);
   out.fields = { username: users.length > 0, password: pws.length > 0, otp: otps.length > 0 };
+  // Not this item's place: nothing is typed. A child frame says whether it has fields (never a value), so the agent
+  // hears that the form sits in a frame of another host instead of "open the sign-in form".
+  if (!okHost || !okProto) return Object.assign(out, { error: 'host' }, child ? { frame: true } : {});
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
   const put = (e, v) => {
     e.focus();
@@ -97,6 +114,10 @@ export const FILL_FN = `function (req) {
 }`;
 
 type FrameTree = { frame: { id: string }; childFrames?: FrameTree[] };
+
+/** The host of a child frame that has login fields but was refused for this item, else undefined. */
+const blockedHost = (r: FillResult | null): string | undefined =>
+  r && r.error === 'host' && r.frame && (r.fields.username || r.fields.password || r.fields.otp) ? r.host : undefined;
 const NONE: FillResult = { ok: false, host: '', filled: [], fields: { username: false, password: false, otp: false }, submitted: false, error: 'nofields' };
 
 /** The frames of the tab, main frame first, then its child frames breadth-first (a code field in a dialog's iframe,
@@ -138,6 +159,7 @@ async function fillTarget(cdp: CdpCaller, targetId: string, req: FillRequest): P
   try {
     const tree = await cdp.call<{ frameTree: FrameTree }>('Page.getFrameTree', {}, sessionId);
     let first: FillResult | null = null;
+    let blocked: string | undefined;
     for (const frameId of framesOf(tree.frameTree)) {
       let r: FillResult;
       try {
@@ -155,8 +177,9 @@ async function fillTarget(cdp: CdpCaller, targetId: string, req: FillRequest): P
       }
       if (r.ok) return r;
       first ??= r;
+      blocked ??= blockedHost(r);
     }
-    return first;
+    return first && blocked ? { ...first, blocked } : first;
   } finally {
     await cdp.call('Target.detachFromTarget', { sessionId }).catch(() => {});
   }
@@ -175,6 +198,7 @@ export async function fillTab(cdp: CdpCaller, targetId: string, req: FillRequest
   } catch {
     // No list: the tab's own frames answered.
   }
+  let blocked = main?.blocked;
   for (const child of children) {
     let r: FillResult | null = null;
     try {
@@ -184,9 +208,11 @@ export async function fillTab(cdp: CdpCaller, targetId: string, req: FillRequest
       continue;
     }
     if (r?.ok) return r;
+    blocked ??= r?.blocked ?? blockedHost(r);
   }
-  // The main frame's answer counts when no frame fills (its host, or "no fields").
-  return main ?? NONE;
+  // The main frame's answer counts when no frame fills (its host, or "no fields"), with a refused frame if any.
+  const out = main ?? NONE;
+  return blocked ? { ...out, blocked } : out;
 }
 
 /** Which tab a login fill goes to: the one asked for (`want`), else of the server browser's and the computer's the one

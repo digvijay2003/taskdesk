@@ -128,8 +128,10 @@ object Md {
 @Composable
 fun Markdown(text: String, modifier: Modifier = Modifier, muted: Boolean = false, card: Boolean = false) {
     val p = LocalPalette.current
+    // Parsed once per text, not again each time the row scrolls back into the chat (iOS caches the same way).
+    val blocks = remember(text) { Md.blocks(text) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (b in Md.blocks(text)) when (b) {
+        for (b in blocks) when (b) {
             is MdBlock.Text -> {
                 // Lines that are copy lines get their own row; the other lines stay one text, as before.
                 val style = if (muted) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge

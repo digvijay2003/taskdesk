@@ -23,7 +23,7 @@
 // (WINDOWS_CERT_FILE, WINDOWS_CERT_PASSWORD) every .exe and .dll of the app, Squirrel's own and TaskdeskSetup.exe are
 // signed (signtool, timestamped); without them it is unsigned and SmartScreen warns on the first start.
 // The Taskdesk network's helper (electron/mesh.cjs, mesh/cmd/taskdesk-net) is built with Go next to the app's files;
-// --require-net fails without Go (the release and CI do), else a build without Go only has no join codes.
+// --require-net fails without Go (the release and CI do), else a build without Go only has no invite links.
 // --linux (Linux): Taskdesk-<arch>.AppImage, taskdesk_<arch>.deb, taskdesk-<arch>.rpm (when rpmbuild is installed)
 // and SHA256SUMS-linux in <out>; --smoke then also starts the AppImage once.
 // --mac (macOS, scripts/desktop-mac.mjs): <out>/Taskdesk-darwin-<arch>/Taskdesk.app, ad hoc signed, for one
@@ -38,6 +38,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { createSigner, peFiles } from './windows-sign.mjs';
+import { buildSetup } from './windows-setup.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(path.join(root, 'package.json'));
@@ -86,6 +87,10 @@ if (args.includes('--fingerprint')) {
     // What the .deb/.rpm carry of our package repository.
     ...fs.readdirSync(path.join(root, 'deploy', 'linux')).sort().map((f) => `deploy/linux/${f}`),
     'scripts/windows-sign.mjs',
+    // The Windows download's starter around Squirrel's setup.
+    'scripts/windows-setup.mjs',
+    'scripts/windows-setup/TaskdeskSetup.cs',
+    'assets/windows-install.gif',
     // The Taskdesk network's helper (Go), built into the app.
     ...meshSources(),
     // The service the macOS and Linux apps carry.
@@ -260,7 +265,7 @@ copyApp(app);
 try {
   if (buildNet(path.join(app, 'electron'))) console.log('Built the Taskdesk network helper (taskdesk-net).');
   else if (args.includes('--require-net')) throw new Error('No Go here: the Taskdesk network helper needs it (--require-net). Install Go (mesh/go.mod names the version).');
-  else console.log('No Go here: this build has no Taskdesk network helper (join codes do not work).');
+  else console.log('No Go here: this build has no Taskdesk network helper (invite links do not work).');
 } catch (err) {
   console.error(err.message);
   process.exit(1);
@@ -275,6 +280,19 @@ if (WITH_SERVICE) {
     await S.stageService({ dest: path.join(out, 'resources', 'service'), platform, cpus: [process.arch], version, root, node: (dir) => S.fetchNode(dir, platform, process.arch) });
   } catch (err) {
     console.error(err.message);
+    process.exit(1);
+  }
+}
+
+// 2a3. Windows: the web UI for the app's own first screen, the welcome tour's "Where should your agents work?"
+// (web/where.tsx, electron/apppage.cjs), since this app has no service to serve it.
+if (platform === 'win32') {
+  const web = path.join(out, 'resources', 'web');
+  // Vite's own bin with this Node: no pnpm.cmd, which Node runs only through a shell on Windows.
+  const vite = path.join(root, 'node_modules', 'vite', 'bin', 'vite.js');
+  const r = spawnSync(process.execPath, [vite, 'build', '--logLevel', 'warn', '--outDir', web, '--emptyOutDir'], { cwd: root, stdio: 'inherit' });
+  if (r.status !== 0 || !fs.existsSync(path.join(web, 'where.html'))) {
+    console.error('Could not build the web UI for the first screen (vite build).');
     process.exit(1);
   }
 }
@@ -384,11 +402,26 @@ if (args.includes('--installer')) {
     description: 'Taskdesk: background Claude Code agents',
     setupExe: 'TaskdeskSetup.exe',
     setupIcon: path.join(root, 'assets', 'Taskdesk.ico'),
+    // The window while Squirrel installs: our pulsing dot instead of Squirrel's own animation (scripts/windows-setup/install-gif.py).
+    loadingGif: path.join(root, 'assets', 'windows-install.gif'),
     // Apps & features shows this icon; Squirrel fetches it at install time (an https address, no file).
     iconUrl: 'https://raw.githubusercontent.com/taskdeskdev/taskdesk/master/assets/Taskdesk.ico',
     noMsi: true,
     noDelta: true, // every update is the full package: simpler, and no older package needed at build time
   });
+  // The download is our starter around Squirrel's setup (scripts/windows-setup.mjs): a second run while one installs
+  // says so, and a run over an installed Taskdesk starts it with --update-now instead of installing it again.
+  const squirrelSetup = path.join(outRoot, 'SquirrelSetup.exe');
+  fs.renameSync(path.join(installer, 'TaskdeskSetup.exe'), squirrelSetup);
+  try {
+    buildSetup({ out: path.join(installer, 'TaskdeskSetup.exe'), squirrelSetup, version, icon: path.join(root, 'assets', 'Taskdesk.ico') });
+    if (signer) signer.sign([path.join(installer, 'TaskdeskSetup.exe')]);
+  } catch (err) {
+    console.error(`The setup starter failed: ${err.message}`);
+    process.exit(1);
+  } finally {
+    fs.rmSync(squirrelSetup, { force: true });
+  }
   for (const f of fs.readdirSync(installer)) console.log(`Installer: ${path.relative(root, path.join(installer, f))}`);
   if (!signer) console.log('Not signed (no AZURE_SIGNING_* or WINDOWS_CERT_FILE): SmartScreen warns on the first start.');
 }

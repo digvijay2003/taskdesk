@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn as spawnChild } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -96,4 +97,84 @@ test('readLaunch prefers .taskdesk/launch.json and falls back to .claude/launch.
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test('a detached dev-server spawn failure is reported without crashing the caller', async () => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-devservers-data-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'td-devservers-project-'));
+  const ready = path.join(root, '.ready');
+  const launch = {
+    configurations: [{
+      name: 'web',
+      runtimeExecutable: '/bin/bash',
+      runtimeArgs: ['-c', `trap 'rm -rf -- "$PWD"; exit 0' TERM; : > .ready; while :; do sleep 0.05; done`],
+    }],
+  };
+  fs.mkdirSync(path.join(root, '.claude'));
+  fs.writeFileSync(path.join(root, '.claude', 'launch.json'), JSON.stringify(launch));
+
+  const script = `
+    import fs from 'node:fs';
+    import { startDevServer, stopDevServer } from ${JSON.stringify(new URL('./devservers.ts', import.meta.url).href)};
+    import { until } from ${JSON.stringify(new URL('./testuntil.ts', import.meta.url).href)};
+    const task = { id: 'spawn-failure-test', cwd: ${JSON.stringify(root)} };
+    try {
+      const first = await startDevServer(task, 'web');
+      if (!first.ok) throw new Error(first.error);
+      await until('dev server trap ready', () => fs.existsSync(${JSON.stringify(ready)}), 5000);
+      const restarted = await startDevServer(task, 'web');
+      console.log(JSON.stringify({ first, restarted }));
+    } finally {
+      await stopDevServer(task, 'web');
+      fs.rmSync(${JSON.stringify(root)}, { recursive: true, force: true });
+    }
+  `;
+  const child = spawnChild(process.execPath, ['--input-type=module', '-e', script], {
+    env: { PATH: process.env.PATH, HOME: process.env.HOME, TASKDESK_DATA: data },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let stdout = '';
+  let stderr = '';
+  child.stdout?.on('data', (data: Buffer) => (stdout += data.toString()));
+  child.stderr?.on('data', (data: Buffer) => (stderr += data.toString()));
+
+  try {
+    const [code] = await once(child, 'close') as [number | null];
+    assert.equal(code, 0, stderr);
+    const result = JSON.parse(stdout.trim().split('\n').at(-1)!);
+    assert.equal(result.first.ok, true);
+    assert.equal(result.restarted.ok, false);
+    assert.equal(result.restarted.error, 'The server could not be started.');
+    assert.match(result.restarted.log, /ENOENT/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(data, { recursive: true, force: true });
+  }
+});
+
+test('devShare: on the Taskdesk network a dev server gets one share link (the same across restarts) with its tailnet address', async () => {
+  const { devShare } = await import('./devservers.ts');
+  const { getShare, deleteShare, listShares } = await import('./meshshare.ts');
+  const mesh = { TASKDESK_MESH_CONTROL: 'https://mesh.example.com', TASKDESK_MESH_NAME: 'taskdesk.mesh.internal' } as NodeJS.ProcessEnv;
+  const task = { id: 'devshare-test', owner: undefined };
+  assert.equal(devShare(task, 'web', 5199, null, { create: true, env: {} }), null, 'no Taskdesk network: no share');
+  assert.equal(devShare(task, 'web', undefined, null, { create: true, env: mesh }), null, 'no port: no share');
+  const a = devShare(task, 'web', 5199, 'box.tailxxxx.ts.net', { create: true, env: mesh });
+  assert.match(a ?? '', /^taskdesk:\/\/netshare\/[a-f0-9]{16}$/);
+  const b = devShare(task, 'web', 5199, 'box.tailxxxx.ts.net', { create: true, env: mesh });
+  assert.equal(b, a, 'a restart keeps the link');
+  assert.equal(devShare(task, 'web', 5199, null, { env: mesh }), a, 'the list finds it without making one');
+  const id = a!.split('/').pop()!;
+  assert.equal(getShare(id)?.tailnet, 'https://box.tailxxxx.ts.net:5199');
+  for (const s of listShares(null, false)) if (s.task === task.id) deleteShare(s.id, null, false, true);
+});
+
+test('agent texts: the Taskdesk network gets share links, a tailnet server the tailnet', async () => {
+  const { pagesByUrl, serverPagesNote } = await import('./prompts.ts');
+  const mesh = { TASKDESK_MESH_CONTROL: 'https://mesh.example.com', TASKDESK_MESH_NAME: 'taskdesk.mesh.internal' } as NodeJS.ProcessEnv;
+  assert.match(serverPagesNote(mesh), /share_port/);
+  assert.doesNotMatch(serverPagesNote(mesh), /tailscale serve/);
+  assert.match(pagesByUrl('Alex', mesh), /taskdesk:\/\/netshare/);
+  assert.match(serverPagesNote({}), /tailscale serve/);
+  assert.match(pagesByUrl('Alex', {}), /ts\.net/);
 });

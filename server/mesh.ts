@@ -7,7 +7,7 @@
 // that name as Tailscale-User-Login, and personByLogin (people.ts) maps it to the person. Only Taskdesk makes these
 // users (through Headscale's unix socket, which only root and the service may open), so the name is a fact, not a claim.
 //
-// A join code carries the control URL, the server's name on the mesh and a one-time key of the person's own user,
+// An invite link carries the control URL, the server's name on the mesh and a one-time key of the person's own user,
 // valid for 30 minutes. Only the person may get one (never an agent: an agent could add a machine it controls as the
 // person's device). The key never goes into a log or a task event.
 import { execFile } from 'node:child_process';
@@ -27,6 +27,16 @@ export function meshConfig(env = process.env): { control: string; target: string
   const name = env.TASKDESK_MESH_NAME?.trim();
   if (!control || !name || !/^https:\/\/[a-z0-9.-]+(:\d+)?$/i.test(control) || !/^[a-z0-9.-]+$/i.test(name)) return null;
   return { control, target: `${name}:80`, mobileTarget: `${name}:${Number(env.TASKDESK_MOBILE_PORT ?? 5272)}` };
+}
+
+/** Why a request that names no person of this server is refused (index.ts): on a server with the Taskdesk network the
+ *  way in is an invite link, not a Tailscale login (`api`: the JSON error, else the page's text). Pure. */
+export function notAPersonText(api: boolean, mesh: boolean): string {
+  if (mesh)
+    return api
+      ? 'Forbidden: this device is not on this server\'s Taskdesk network as one of its people. Connect to it with an invite link from Settings › Places › Taskdesk network on a device that is in already (or sign in with a Tailscale login of this server).'
+      : 'Forbidden: open Taskdesk in the desktop app or the phone app after connecting to this server\'s Taskdesk network with an invite link from Settings › Places › Taskdesk network on a device that is in already (or through its Tailscale name with a login of this server).';
+  return api ? 'Forbidden: sign in with a Tailscale login of this server.' : 'Forbidden: open Taskdesk through its Tailscale name with a login of this server.';
 }
 
 /** The login the mesh node names for a person's devices. */
@@ -81,7 +91,7 @@ async function userId(name: string, create: boolean): Promise<string | null> {
 
 export type JoinResult = { ok: true; code: string; control: string; target: string; expires: string } | { ok: false; status: number; error: string };
 
-/** A join code for one new device of the person. `kind`: which server address the device needs (the phone apps
+/** An invite link for one new device of the person. `kind`: which server address the device needs (the phone apps
  *  talk to the phone listener). */
 export async function joinCode(ctx: Ctx, kind: 'desktop' | 'phone' = 'desktop', now = Date.now()): Promise<JoinResult> {
   const cfg = meshConfig();
@@ -177,4 +187,24 @@ export async function removeDevice(ctx: Ctx, id: string): Promise<boolean> {
   if (!mine.some((d) => d.id === id)) return false;
   await headscale(['nodes', 'delete', '--identifier', id]);
   return true;
+}
+
+/** A public SSH host key line we pass on: "<type> <base64>", nothing else (no comment, no options). */
+const HOST_KEY = /^(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|ssh-rsa) [A-Za-z0-9+/]+={0,3}$/;
+
+/**
+ * This server's public SSH host keys (/etc/ssh/ssh_host_*_key.pub; TASKDESK_SSH_HOSTKEY_DIR in tests), for the desktop
+ * app: it writes them into mesh-live.json and the kit pins them for the server's network name (kit/lib/meshlive.mjs), so
+ * ssh through the app's loopback forward never trusts a key on first use. Public keys, read over the network itself.
+ */
+export function sshHostKeys(dir = process.env.TASKDESK_SSH_HOSTKEY_DIR || '/etc/ssh'): string[] {
+  const out: string[] = [];
+  for (const kind of ['ed25519', 'ecdsa', 'rsa']) {
+    try {
+      const [type, b64] = fs.readFileSync(path.join(dir, `ssh_host_${kind}_key.pub`), 'utf8').trim().split(/\s+/);
+      const line = `${type} ${b64}`;
+      if (HOST_KEY.test(line)) out.push(line);
+    } catch {}
+  }
+  return out;
 }

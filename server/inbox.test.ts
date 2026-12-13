@@ -158,9 +158,9 @@ test('Slack sub-threads show under the message they answer', () => {
 test('snoozed threads come back when their time is up', async () => {
   const src = inbox.readInbox(null).sources[0];
   const t = (await api('POST', '/api/inbox/threads', { source: src.id, ext: 't3', state: 'fyi', messages: [{ id: 'z', from: 'C', at: 1, text: 'hi' }] }, agentCtx)).body;
-  await api('POST', `/api/inbox/threads/${t.id}`, { snoozeUntil: Date.now() + 1000, unread: false });
+  await api('POST', `/api/inbox/threads/${t.id}`, { snoozeUntil: Date.now() + 60_000, unread: false });
   assert.equal(inbox.wakeSnoozed(null, Date.now()).length, 0);
-  assert.equal(inbox.wakeSnoozed(null, Date.now() + 5000).length, 1);
+  assert.equal(inbox.wakeSnoozed(null, Date.now() + 120_000).length, 1);
   const full = inbox.findThread(null, t.id)!;
   assert.equal(full.state, 'needs');
   assert.equal(full.unread, true);

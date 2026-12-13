@@ -1,9 +1,9 @@
 // The providers on the Models page and ⇧A, grouped by who makes the models: Claude (its own list of accounts),
-// Google, OpenAI, the makers of the ACP agents (Amazon, Meta, Cursor, GitHub, Alibaba) and open source; Claude first,
+// Google, OpenAI, the makers of the ACP agents (Amazon, Meta, Cursor, GitHub, xAI, Alibaba) and open source; Claude first,
 // then the rest as equals (`vendorOrder`). One rule for both lists; pure, tested in vendors.test.ts.
 import type { ProviderKind, ProviderStatus } from './api.ts';
 
-export type Vendor = 'google' | 'openai' | 'amazon' | 'meta' | 'cursor' | 'github' | 'alibaba' | 'open';
+export type Vendor = 'google' | 'openai' | 'amazon' | 'meta' | 'cursor' | 'github' | 'xai' | 'alibaba' | 'open';
 
 export const VENDORS: { id: Vendor; label: string }[] = [
   { id: 'google', label: 'Google' },
@@ -12,6 +12,7 @@ export const VENDORS: { id: Vendor; label: string }[] = [
   { id: 'meta', label: 'Meta' }, // i18n-ignore: a brand name
   { id: 'cursor', label: 'Cursor' }, // i18n-ignore: a brand name
   { id: 'github', label: 'GitHub' },
+  { id: 'xai', label: 'xAI' }, // i18n-ignore: a brand name
   { id: 'alibaba', label: 'Alibaba' }, // i18n-ignore: a brand name
   { id: 'open', label: 'Open source' }, // i18n-ignore: translated where shown
 ];
@@ -27,6 +28,7 @@ export const AGENT_VENDOR: Record<string, Vendor> = {
   'muse-code': 'meta',
   goose: 'open',
   'qwen-code': 'alibaba',
+  'grok-build': 'xai',
 };
 
 /** `agent`: an ACP agent's id (kind `acp`); an unknown agent counts as open source. */

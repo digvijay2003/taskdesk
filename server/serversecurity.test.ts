@@ -98,3 +98,18 @@ test('the setup item: n/a without the root side, open until hardened, done after
   fs.writeFileSync(STATUS, JSON.stringify({ state: 'done', hardened: true, firewall: true, updates: true }));
   assert.equal((await items())!.state, 'done');
 });
+
+test('a card answered yes before the root side is set up stays open (409), nothing asked of root', async () => {
+  const store = await import('./store.ts');
+  fs.rmSync(STATUS, { force: true });
+  fs.rmSync(path.join(data, 'security', 'request'), { force: true });
+  const t = store.createTask({ prompt: 'Harden', cwd: dir, model: 'opus', owner: 'ann' } as never);
+  const agent = { person: 'ann', actor: { kind: 'agent' as const, taskId: t.id, person: 'ann' } };
+  assert.equal((await callApi(agent, 'POST', '/api/server-security', { action: 'apply', closeSsh: true })).status, 202);
+  const card = store.getEvents(t.id).find((e) => e.kind === 'ask' && (e as { proposal?: { kind: string } }).proposal?.kind === 'security') as { id: string; answered?: boolean };
+  const yes = await callApi(ctx('ann'), 'POST', `/api/tasks/${t.id}/reply`, { text: 'security-yes', askId: card.id });
+  assert.equal(yes.status, 409, JSON.stringify(yes.body));
+  assert.ok(!fs.existsSync(path.join(data, 'security', 'request')));
+  const after = store.getEvents(t.id).find((e) => e.id === card.id) as { answered?: boolean };
+  assert.ok(!after.answered, 'the card stays open');
+});

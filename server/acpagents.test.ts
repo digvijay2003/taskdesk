@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { AGENTS, AGENTS_ROOT, AGENT_ID, WRAPPER_MODES, agentEnv, agentSpec, antigravityModel, fullAccessCalls, learn, learnedOptions, lowReasoningCalls, modelCall, readOnlyCalls, resumeWay, sessionModels, sessionOptions, traitCalls, withConfig, withInstructions, type AcpSession } from './acpagents.ts';
+import { AGENTS, AGENTS_ROOT, AGENT_ID, WRAPPER_MODES, agentEnv, agentSpec, antigravityModel, fullAccessCalls, learn, learnedOptions, lowReasoningCalls, modelCall, readOnlyCalls, readPlan, resumeWay, sessionModels, sessionOptions, traitCalls, withConfig, withInstructions, type AcpSession } from './acpagents.ts';
 import { ENGINES, can } from './engines.ts';
 import { runAsCommand } from './runas.ts';
 import { AGENT_VENDOR, vendorOf } from '../web/vendors.ts';
@@ -98,13 +98,15 @@ test('runAsCommand: the acp modes of the table, nothing else', () => {
   const cmd = runAsCommand(p, 'acp-kiro', ['acp'], { cwd: '/home/td-alice/x', unit: 'td-task-a' });
   assert.deepEqual(cmd.args.slice(2, 6), ['start', 'td-alice', 'acp-kiro', 'td-task-a']);
   assert.throws(() => runAsCommand(p, 'acp-unknown', [], { cwd: '/home/td-alice' }), /unknown mode/);
-  assert.throws(() => runAsCommand(p, 'acp-kiro', [], { cwd: '/home/td-alice', relay: true }), /no relay/);
+  // ACP agents run under the relay too (a turn outlives a restart of the service; acpreattach.test.ts).
+  assert.ok(runAsCommand(p, 'acp-kiro', [], { cwd: '/home/td-alice', relay: true }).args.includes('--relay'));
+  assert.throws(() => runAsCommand(p, 'pty', [], { cwd: '/home/td-alice', relay: true }), /no relay/);
 });
 
-test('the acp engine: runs as the owner on a shared server, supports rewind and manual compaction', () => {
+test('the acp engine: runs as the owner on a shared server, on other places and in an incognito box, supports rewind and manual compaction', () => {
   assert.equal(can('acp', 'sharedServer'), true);
-  for (const c of ['rewind', 'compact', 'contextSize'] as const) assert.equal(ENGINES.acp[c], true, c);
-  for (const c of ['forkSession', 'liveMessages', 'incognito', 'elsewhere'] as const) assert.equal(ENGINES.acp[c], false, c);
+  for (const c of ['rewind', 'compact', 'contextSize', 'elsewhere', 'ssh', 'incognito'] as const) assert.equal(ENGINES.acp[c], true, c);
+  for (const c of ['forkSession', 'liveMessages'] as const) assert.equal(ENGINES.acp[c], false, c);
 });
 
 test('agentEnv: fixed env and PATH folders first', () => {
@@ -280,4 +282,40 @@ test('lowReasoningCalls: sets a session thought_level to low for short one-shot 
     { method: 'session/set_config_option', params: { sessionId: 's1', configId: 'thought_level', value: 'low' } },
   ]);
   assert.deepEqual(lowReasoningCalls({ configOptions: [] }, 's1'), []);
+});
+
+test('Grok Build: xAI\'s agent, full access only in turns (one-shots stay read only), found in ~/.grok/bin', async () => {
+  const spec = agentSpec('grok-build')!;
+  assert.equal(spec.vendor, 'xai');
+  assert.equal(vendorOf('acp', 'grok-build'), 'xai');
+  assert.deepEqual(spec.args, ['agent', 'stdio']);
+  assert.ok(!spec.args.includes('--always-approve'), 'a one-shot must not run tools without asking');
+  assert.deepEqual(spec.turnMeta, { yoloMode: true });
+  assert.equal(spec.keyEnv, 'XAI_API_KEY');
+  assert.equal(pins.agents['grok-build'].cmd, 'grok');
+  // Its own installer puts it in ~/.grok/bin (not always on the service's PATH).
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'td-grok-'));
+  const was = { HOME: process.env.HOME, PATH: process.env.PATH };
+  try {
+    fs.mkdirSync(path.join(home, '.grok/bin'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.grok/bin/grok'), '#!/bin/sh\n', { mode: 0o755 });
+    process.env.HOME = home;
+    process.env.PATH = '/usr/bin:/bin';
+    const { acpBin } = await import('./acpprobe.ts');
+    assert.equal(acpBin(spec), path.join(home, '.grok/bin/grok'));
+  } finally {
+    process.env.HOME = was.HOME;
+    process.env.PATH = was.PATH;
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('readPlan: Grok Build\'s _x.ai/billing gives the plan and its weekly usage', () => {
+  const raw = { config: { creditUsagePercent: 37, currentPeriod: { type: 'USAGE_PERIOD_TYPE_WEEKLY', start: '2026-12-12T14:33:16.225+00:00', end: '2026-12-19T14:33:16.225+00:00' }, prepaidBalance: { val: 0 } }, subscription_tier: 'SuperGrok' };
+  assert.deepEqual(readPlan('xai-billing', raw), { tier: 'SuperGrok', usage: [{ group: 'SuperGrok', window: 'week', pct: 37, resetsAt: Date.parse('2026-12-19T14:33:16.225Z') }] });
+  assert.equal(readPlan('xai-billing', { config: { currentPeriod: { type: 'USAGE_PERIOD_TYPE_DAILY' }, creditUsagePercent: 140 } })?.usage[0]?.pct, 100);
+  assert.equal(readPlan('xai-billing', { config: { currentPeriod: { type: 'USAGE_PERIOD_TYPE_DAILY' }, creditUsagePercent: 5 } })?.usage[0]?.window, 'day');
+  assert.equal(readPlan('xai-billing', null), null);
+  assert.equal(readPlan('xai-billing', { config: {} }), null);
+  assert.equal(agentSpec('grok-build')?.plan?.method, '_x.ai/billing');
 });

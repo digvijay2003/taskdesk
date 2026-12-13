@@ -1,0 +1,59 @@
+/* right-panel: loaded after styles.css (main.tsx imports every file in web/css). */
+/* The right panel beside the chat (RightPanel.tsx): a strip of tabs (one per open tool) as tall as the preview's head,
+   the tools' bodies below it. With nothing to show it takes no column (display: contents), so its children stay
+   mounted: hidden previews and shells, the parked browser, or the browser in full screen (fixed, over the window). */
+.rpanel { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--line); background: var(--surface); }
+.rpanel.off { display: contents; }
+.rpanel.off > .rp-strip { display: none; }
+.rpanel.off > .rp-body { display: contents; }
+
+/* The strip: tabs scroll sideways (never wrap), "+" and the panel's × stay at the right. */
+.rp-strip { gap: 2px; padding: 0 6px; }
+/* The sidebar hidden: the top bars at the window's left make room for its buttons (sidebar-toggle.css); the panel's
+   strip is at the right, so it keeps its own padding. */
+.app.side-off .rpanel > .rp-strip { padding-left: 6px; }
+/* The tabs take only their width, so + sits right after the last tab (like a browser); they shrink and scroll when full. */
+.rp-tabs { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 2px; height: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.rp-tabs::-webkit-scrollbar { display: none; }
+.rp-tab { display: inline-flex; align-items: center; flex: none; height: 30px; border-radius: var(--radius-sm); color: var(--ink-muted); -webkit-app-region: no-drag; }
+.rp-tab:hover { background: var(--surface-hover); }
+.rp-tab.on { background: var(--sidebar-sel); color: var(--ink); }
+.rp-tab-name { display: inline-flex; align-items: center; gap: 6px; height: 30px; max-width: 180px; padding: 0 4px 0 9px; border: 0; background: none; color: inherit; font: inherit; font-size: var(--fs-sm); font-weight: 400; }
+.rp-tab-name:hover { background: none; }
+.rp-tab-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-tab-name svg { flex: none; width: 14px; height: 14px; }
+.rp-tab-x { margin-right: 3px; opacity: 0; }
+.rp-tab:hover .rp-tab-x, .rp-tab.on .rp-tab-x, .rp-tab-x:focus-visible { opacity: 1; }
+/* The details width: tabs not on screen show only their icon (the name is their tooltip), so more fit. */
+.rpanel.narrow .rp-tab:not(.on) .rp-tab-name span, .rpanel.narrow .rp-tab:not(.on) .rp-tab-x { display: none; }
+.rpanel.narrow .rp-tab:not(.on) .rp-tab-name { padding: 0 8px; }
+.rp-add, .rp-hide { flex: none; -webkit-app-region: no-drag; }
+.rp-hide { margin-left: auto; }
+.rp-menu { min-width: 250px; }
+.rp-extra { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-xs); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+
+/* The body: one tool shows, the others wait hidden. */
+.rp-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.rp-body > .preview, .rp-body > .rp-pane, .rp-body > .term.docked { flex: 1; min-height: 0; border-left: 0; }
+.app .rpanel .rp-body > .preview:not(.full) .preview-head { padding-left: 12px; }
+.rp-pane { overflow: auto; }
+.rp-pane[hidden] { display: none; }
+.rp-pane > .panel { min-height: 100%; padding-top: var(--space-3); border-left: 0; overflow: visible; }
+.rp-jobs { padding: var(--space-3) var(--space-4); }
+
+/* The task's shell as a tab: the whole body, not the sheet over the chat (Terminal.tsx). */
+.term[hidden] { display: none; }
+.term.docked { position: static; height: auto; min-height: 0; box-shadow: none; z-index: auto; }
+
+/* No tab yet: the launcher in the middle of the panel. */
+.rp-empty { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 2px; width: min(320px, calc(100% - var(--space-6))); margin: 0 auto; padding: var(--space-6) 0; }
+.rp-empty-title { margin: 0 0 var(--space-2) 10px; font-size: var(--fs-sm); font-weight: 600; color: var(--ink-muted); }
+.rp-launch { justify-content: flex-start; gap: 10px; width: 100%; font-weight: 400; }
+.rp-launch svg { flex: none; width: 15px; height: 15px; color: var(--ink-muted); }
+.rp-launch-label { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The phone: the panel takes the chat's place (as the preview did). */
+@media (max-width: 700px) {
+  .app.phone > .rpanel:not(.off) { flex: 1; min-height: 0; width: 100%; border-left: 0; }
+  .app.phone.with-preview > .center { display: none; }
+}

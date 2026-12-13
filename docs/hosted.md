@@ -1,8 +1,8 @@
 # Hosted Taskdesk (pilot)
 
 The Taskdesk team runs a private Taskdesk server for a customer, so they need not set up their own. This page is the
-operator's guide for the pilot: one script creates the customer's server, installs Taskdesk and gives back the join
-code. Sign-up and billing come later (a small control plane); in the pilot the operator runs the script by hand.
+operator's guide for the pilot: one script creates the customer's server, installs Taskdesk and gives back the invite
+link. Sign-up and billing come later (a small control plane); in the pilot the operator runs the script by hand.
 
 ## What a hosted server is
 
@@ -12,8 +12,8 @@ code. Sign-up and billing come later (a small control plane); in the pilot the o
   no Tailscale account), several-people mode and hardening, the update timer on the **stable** channel, and memory
   limits (`WITH_LIMITS=1`). No fork, no hosted-only code.
 - **The customer owns their data.** The operator keeps no key, password, backup or copy of anything on the server.
-  The script never SSHes in and puts no SSH key on the server: the join code comes back sealed through the setup
-  relay (docs/deploy.md, "Without SSH"), and after the customer's first device joined, the server deletes its report
+  The script never SSHes in and puts no SSH key on the server: the invite link comes back sealed through the setup
+  relay (docs/deploy.md, "Without SSH"), and after the customer's first device is connected, the server deletes its report
   and makes no more codes for that token. The customer is the server's only admin.
 - **The customer brings their own model account** (Claude, Codex, OpenRouter, …) and connects it in the welcome tour.
 - **Backups are the customer's own**: the server has no backups until the customer points it at a bucket of their own
@@ -48,21 +48,21 @@ The script needs Node 22.
 ## A customer's server
 
 ```bash
-node hosted/provision.mjs create acme --plan cloud            # new server; prints the join code at the end
+node hosted/provision.mjs create acme --plan cloud            # new server; prints the invite link at the end
 node hosted/provision.mjs create acme --reuse <instance id>    # Contabo: reinstall a pooled server instead
-node hosted/provision.mjs watch acme                           # the install's steps, then the join code
+node hosted/provision.mjs watch acme                           # the install's steps, then the invite link
 ```
 
 `create` makes a setup token (`tdc1_…`, kept as `HOSTED_ACME_CLAIM` in the key store), creates the server with the
 token, `WITH_LIMITS=1` and the stable channel in its user data, and watches the setup relay until the server reports
-its join code (about 15 to 25 minutes after the server starts; Contabo's own first boot upgrades its packages first).
+its invite link (about 15 to 25 minutes after the server starts; Contabo's own first boot upgrades its packages first).
 The provider's metadata service, where the user data stays, answers only root on the server
 (`taskdesk-metadata-guard`).
 
-Send the customer the join code (`taskdesk://join?…`) through a private channel. It works once, for one device, and
+Send the customer the invite link (`taskdesk://join?…`) through a private channel. It works once, for one device, and
 runs out after 30 minutes. `watch` stops at the first one; `watch acme --no-once` keeps going and shows each newer
-code until the first device joined. The customer pastes it on the
-desktop app's start page (or File › Change Server…), and is the server's admin. The code is for a computer: the phone
+code until the first device is connected. The customer pastes it on the
+desktop app's start page (or File › Server › Add Server…), and is the server's admin. The code is for a computer: the phone
 app gets its own code on that computer afterwards (Settings › Taskdesk network › Add a phone).
 
 `node hosted/provision.mjs list` shows every customer, its state (installing, ready, joined, destroyed), the server
@@ -91,7 +91,7 @@ keeps a cancelled server until the end of its paid month, waits until that reins
 - The provider key can reinstall every customer's server: keep it in the key store of the operator's own machine,
   with 2FA on the provider account, never in CI or the app.
 - The user data holds the setup token, the update channel and the owner's name (no other secret). Only root on the
-  server can read it. The token ends when the first device joins (or after 48 hours).
+  server can read it. The token ends when the first device connects (or after 48 hours).
 - `--ssh-key` puts an SSH key on the server for debugging a test server only (`destroy` removes it at the provider
   too). Never use it for a customer.
 
@@ -118,8 +118,8 @@ root's password and password SSH are off before the install), the cap and both p
 
 A real run on Contabo (December 2026, a pooled Cloud VPS 4, `create --reuse`; the #916 fix was applied by hand on the
 server, since no release had it yet): Contabo's first boot with its own
-package upgrade took about 11 minutes, the Taskdesk install about 13, the network, first person and join code about 2
-more. The join code came back through the setup relay; a device joined with it over the Taskdesk network and was the
+package upgrade took about 11 minutes, the Taskdesk install about 13, the network, first person and invite link about 2
+more. The invite link came back through the setup relay; a device connected with it over the Taskdesk network and was the
 server's admin on the stable channel; 10 minutes later the server deleted its report and marked the token used.
 `destroy` wiped the server (no Taskdesk data, no way in) and kept it cancelled. Creating a brand-new Contabo server
 (the `POST` path) is covered by the fake-API test only.

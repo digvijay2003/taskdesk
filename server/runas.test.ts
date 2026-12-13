@@ -202,6 +202,21 @@ test('incognito: the box goes to the wrapper; a box only with the incognito mode
   assert.equal(read('td-task-box2.secrets'), 'CLAUDE_CODE_OAUTH_TOKEN=tok\n');
 });
 
+test('incognito with another agent: --engine for the box, its own key as a secret, an account only for agy', () => {
+  const agy = runAsCommand(person, 'incognito', ['acp'], { cwd: '/home/user', unit: 'td-task-box3', box: 'task-box3', engine: 'agy', account: 'antigravity-2', secrets: { GEMINI_API_KEY: 'g' } });
+  assert.deepEqual(agy.args.slice(2), ['start', 'td-alice', 'incognito', 'td-task-box3', '--cwd', '/home/user', '--box', 'task-box3', '--engine', 'agy', '--secrets', '1', '--account', 'antigravity-2', '--', 'acp']);
+  assert.equal(agy.stdinPrefix, 'GEMINI_API_KEY=g\n');
+  const kiro = runAsCommand(person, 'incognito', ['acp'], { cwd: '/home/user', unit: 'td-task-box4', box: 'task-box4', engine: 'acp-kiro', secrets: { KIRO_API_KEY: 'k' } });
+  assert.ok(kiro.args.includes('acp-kiro'));
+  assert.ok(runAsCommand(person, 'incognito', [], { cwd: '/home/user', box: 'b', engine: 'codex', secrets: { CODEX_API_KEY: 'c' } }).args.includes('codex'));
+  // Claude in the box takes no agent key; an unknown engine, an engine outside the box and another agent's account are refused.
+  assert.throws(() => runAsCommand(person, 'incognito', [], { cwd: '/home/user', box: 'b', secrets: { GEMINI_API_KEY: 'g' } }), /secret key not allowed/);
+  assert.throws(() => runAsCommand(person, 'incognito', [], { cwd: '/home/user', box: 'b', engine: 'acp-nope' as 'agy' }), /bad engine/);
+  assert.throws(() => runAsCommand(person, 'agy', [], { cwd: '/home/td-alice', engine: 'agy' }), /bad engine/);
+  assert.throws(() => runAsCommand(person, 'incognito', [], { cwd: '/home/user', box: 'b', engine: 'codex', account: 'codex-2' }), /bad account/);
+  assert.equal(runAsCommand(person, 'incognito', [], { cwd: '/home/user', box: 'b', engine: 'claude' }).args.includes('--engine'), false);
+});
+
 test('a refusal of the wrapper (exit 2) keeps its reason, and the turn error names it', async () => {
   let err = '';
   const spawn = claudeSpawnerFor(person, { cwd: '/home/td-alice', unit: 'td-task-refused', secrets: {}, onStderr: (d) => (err += d) });

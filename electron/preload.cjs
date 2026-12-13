@@ -81,16 +81,27 @@ const calls = {
   // The channel this app updates on (stable, beta, edge) and its switch. The page keeps it equal to the server's (web/App.tsx).
   updateChannel: () => ipcRenderer.invoke('update:channel'),
   setUpdateChannel: (channel) => ipcRenderer.invoke('update:set-channel', String(channel)),
-  // Settings › General › Server › Change server… (also File › Change Server…): the start page with the address field.
-  changeServer: () => ipcRenderer.invoke('server:change'),
+  // The saved servers (servers.cjs; Settings › General › Server, ⌘K, the sidebar's switcher, File › Server): the list
+  // {list: [{id, name, host, current}], current}, switch to one (the app starts again on it), remove one (the app asks
+  // first), add one (the start page with Cancel), and the current server's own name (GET /api/setup's hub).
+  servers: () => ipcRenderer.invoke('servers:list'),
+  switchServer: (id) => ipcRenderer.invoke('servers:switch', String(id)),
+  removeServer: (id) => ipcRenderer.invoke('servers:remove', String(id)),
+  addServer: () => ipcRenderer.invoke('server:change'),
+  nameServer: (name) => ipcRenderer.invoke('servers:name', String(name)),
+  onServersChanged: (cb) => {
+    const on = () => cb();
+    ipcRenderer.on('servers:changed', on);
+    return () => ipcRenderer.removeListener('servers:changed', on);
+  },
   // New task › Private: start the task in this computer's own Taskdesk and open the private window (main.cjs).
   privateTask: (task) => ipcRenderer.invoke('private:task', { prompt: String(task?.prompt ?? ''), cwd: String(task?.cwd ?? ''), model: String(task?.model ?? '') }),
   // The welcome tour's "Where should your agents run?": join a server with the pasted code ({ok, error}), or open the
-  // setup page of a new server.
+  // tour's server wizard (older pages; main.cjs openWizard).
   joinServer: (code) => ipcRenderer.invoke('server:join', String(code)),
   setupServer: () => ipcRenderer.invoke('server:setup'),
-  // The tour's "Set one up now" in the tour itself (web/TourWhere.tsx): start or go on with the setup ({active, cloud,
-  // bash, providers, view, …}), read it again, follow its changes, join with the code it got, or forget it.
+  // The tour's server wizard (web/ServerWizard.tsx): start or go on with the setup ({active, cloud, bash, line, providers,
+  // view, made, create, …}), read it again, follow its changes, join with the code it got, or forget it.
   serverSetupStart: () => ipcRenderer.invoke('setup:start'),
   serverSetupState: () => ipcRenderer.invoke('setup:state'),
   onServerSetup: (cb) => {
@@ -100,7 +111,24 @@ const calls = {
   },
   serverSetupJoin: () => ipcRenderer.invoke('setup:join'),
   serverSetupForget: () => ipcRenderer.invoke('setup:forget'),
-  // Create my server (createpage.cjs) with an optional preset {provider, size}: the setup agent's call opens it here.
+  // The wizard opened with cancel=1 (where.html?at=…&cancel=1): Cancel/Back on its first screen goes back to the server.
+  leaveSetup: () => ipcRenderer.invoke('setup:leave'),
+  // Create my server in the tour (electron/createflow.cjs): start it (a running Create keeps its state; never navigates)
+  // and get its view, read the view (or null), follow every change ('create:state'), act on it (returns the view or
+  // 'leave'), hand it the provider's API token (memory only in the app; the view has only `tokenMasked`), and open the
+  // provider's token, buy or console page in the browser.
+  createServerStart: (preset) => ipcRenderer.invoke('create:start', preset && typeof preset === 'object' ? { provider: String(preset.provider || ''), size: String(preset.size || '') } : {}),
+  createServerState: () => ipcRenderer.invoke('create:get'),
+  onCreateServer: (cb) => {
+    const on = (_e, m) => cb(m);
+    ipcRenderer.on('create:state', on);
+    return () => ipcRenderer.removeListener('create:state', on);
+  },
+  createServerAct: (action, params) => ipcRenderer.invoke('create:act', String(action), params && typeof params === 'object' ? Object.fromEntries(Object.entries(params).map(([k, v]) => [String(k), String(v)])) : {}),
+  createServerToken: (token) => ipcRenderer.invoke('create:token', String(token ?? '')),
+  createServerOpenUrl: (which) => ipcRenderer.invoke('create:open-url', { which: String(which) }),
+  // The setup agent's Create my server (web/App.tsx on `create-server`): the tour's server wizard at the hosting list,
+  // preset to {provider, size}.
   openCreateServer: (preset) => ipcRenderer.invoke('create:open', preset && typeof preset === 'object' ? { provider: String(preset.provider || ''), size: String(preset.size || '') } : {}),
   // A task newly needs the person: the window comes to the front (main.cjs 'window:front'); true when it did.
   bringToFront: () => ipcRenderer.invoke('window:front'),

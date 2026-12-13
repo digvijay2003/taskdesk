@@ -92,3 +92,100 @@ enum PushSeal {
         content.userInfo = info
     }
 }
+
+/// Notifications from every saved server (docs/multi-server-push.md): each push names its server (`sid`, the phone's
+/// own id of it, Servers.swift). Each server sends its own badge count; the shown badge is their sum. The last count of
+/// each server is kept in the Keychain group the app and the notification service extension share (no App Group in
+/// the extension), next to the sealing key.
+enum PushBadges {
+    private static let service = "dev.taskdesk.push"
+    private static let badgesAccount = "badges"
+
+    private static func query(_ account: String = badgesAccount) -> [String: Any] {
+        var q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
+        if let g = PushSeal.group { q[kSecAttrAccessGroup as String] = g }
+        return q
+    }
+
+    /// The last count of each server.
+    static func all() -> [String: Int] {
+        var q = query()
+        q[kSecReturnData as String] = true
+        var out: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data,
+              let d = try? JSONDecoder().decode([String: Int].self, from: data) else { return [:] }
+        return d
+    }
+
+    private static func write(_ d: [String: Int]) {
+        guard let data = try? JSONEncoder().encode(d) else { return }
+        let attrs: [String: Any] = [kSecValueData as String: data, kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
+        if SecItemUpdate(query() as CFDictionary, attrs as CFDictionary) == errSecItemNotFound {
+            SecItemAdd(query().merging(attrs) { $1 } as CFDictionary, nil)
+        }
+    }
+
+    /// Notes one server's count and returns the badge to show: the sum over every server.
+    @discardableResult
+    static func set(_ sid: String, _ count: Int) -> Int {
+        var d = all()
+        d[sid] = max(0, count)
+        write(d)
+        return d.values.reduce(0, +)
+    }
+
+    /// A server was removed: its count goes. Returns the new sum.
+    @discardableResult
+    static func remove(_ sid: String) -> Int {
+        var d = all()
+        d[sid] = nil
+        write(d)
+        return d.values.reduce(0, +)
+    }
+
+    /// The last server was removed (the list of saved servers stays: empty, so a push of a removed one is dropped).
+    static func clear() { SecItemDelete(query() as CFDictionary) }
+
+    // The saved servers' ids (Servers.save writes them), so the extension, which cannot read the app's list, drops a
+    // push of a server that is no longer saved.
+    private static let knownAccount = "servers"
+
+    static func setKnown(_ ids: [String]) {
+        guard let data = try? JSONEncoder().encode(ids) else { return }
+        let attrs: [String: Any] = [kSecValueData as String: data, kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
+        if SecItemUpdate(query(knownAccount) as CFDictionary, attrs as CFDictionary) == errSecItemNotFound {
+            SecItemAdd(query(knownAccount).merging(attrs) { $1 } as CFDictionary, nil)
+        }
+    }
+
+    /// May a push of this server show? A push without `sid` (an older server), or before the app wrote the list once
+    /// (an older build), always may.
+    static func known(_ sid: String?) -> Bool {
+        guard let sid, !sid.isEmpty else { return true }
+        var q = query(knownAccount)
+        q[kSecReturnData as String] = true
+        var out: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data,
+              let ids = try? JSONDecoder().decode([String].self, from: data) else { return true }
+        return ids.contains(sid)
+    }
+
+    /// The first 8 hex digits of SHA-256(sid): the prefix of a notification's thread and collapse id
+    /// (`<sid8>:<taskId>`, server/push.ts). Empty sid: no prefix.
+    static func sid8(_ sid: String) -> String {
+        String(SHA256.hash(data: Data(sid.utf8)).map { String(format: "%02x", $0) }.joined().prefix(8))
+    }
+
+    /// The thread of a task's notifications: `<sid8>:<taskId>` (taskId alone without a sid).
+    static func thread(sid: String?, taskId: String) -> String {
+        guard let sid, !sid.isEmpty else { return taskId }
+        return "\(sid8(sid)):\(taskId)"
+    }
+
+    /// Does a delivered notification belong to this server? A notification of an older server without `sid` counts
+    /// for every server (as before).
+    static func same(_ info: [AnyHashable: Any], sid: String?) -> Bool {
+        guard let sid, !sid.isEmpty, let has = info["sid"] as? String, !has.isEmpty else { return true }
+        return has == sid
+    }
+}

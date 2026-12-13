@@ -230,7 +230,7 @@ func TestEndToEnd(t *testing.T) {
 	}
 }
 
-// A computer that joined as one person and then gets another person's join code (File › Change Server…, #1112): the
+// A computer that joined as one person and then gets another person's invite link (File › Change Server…, #1112): the
 // old node leaves the network (Logout) and the new join starts in a fresh state folder, so the server gets a second,
 // separate node that comes up as the new person, never two nodes with the same machine key.
 func TestRejoinAsAnotherPerson(t *testing.T) {

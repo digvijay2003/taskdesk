@@ -140,8 +140,10 @@ fun PreviewPending(preview: TaskItem.PreviewRef, modifier: Modifier = Modifier, 
 /**
  * One page of the preview (web/Artifact.tsx on the desktop), full screen or beside the chat (`beside`: a foldable
  * open, a tablet; MainActivity): a task's file through the app's own connection (`fileResponse`: Tailscale or the
- * Taskdesk network alike), a tailnet page or claude.ai in the WebView as it is; a page on the person's computer
- * (localhost) only says so. Back goes back in the page first.
+ * Taskdesk network alike), a share link on its own origin through the same connection (`shareResponse`), a tailnet
+ * page or claude.ai in the WebView as it is; a page on the person's computer (localhost) only says so. On the
+ * Taskdesk network (NetLinks.kt) a page of the server on another port is shared first (`Api.sharePort`), and any other
+ * page of the server says that the desktop app opens it. Back goes back in the page first.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @OptIn(ExperimentalMaterial3Api::class)
@@ -149,10 +151,23 @@ fun PreviewPending(preview: TaskItem.PreviewRef, modifier: Modifier = Modifier, 
 fun PreviewScreen(preview: TaskItem.PreviewRef, api: Api?, demo: Boolean, beside: Boolean = false, onClose: () -> Unit) {
     val p = LocalPalette.current
     val ctx = LocalContext.current
-    val kind = Previews.kindOf(preview.url)
+    val net = api?.netCtx ?: dev.taskdesk.mobile.NetLinks.NO_CTX
+    val kind = Previews.kindOf(preview.url, net)
     // The demo has no server: its task files are pages of the app itself.
     val demoHtml = if (demo && kind == Previews.Kind.TASK_FILE) Demo.previewHtml(preview.url) else null
-    val start = if (demoHtml != null) Demo.PREVIEW_BASE + preview.url else Previews.resolve(preview.url)
+    // A page on another port of the server (Taskdesk network): no address until the server shared it with the phone.
+    var startState by remember(preview.url) { mutableStateOf(if (demoHtml != null) Demo.PREVIEW_BASE + preview.url else Previews.resolve(preview.url, net)) }
+    var portError by remember(preview.url) { mutableStateOf<String?>(null) }
+    androidx.compose.runtime.LaunchedEffect(preview.url) {
+        val port = dev.taskdesk.mobile.NetLinks.routeLink(preview.url, net) as? dev.taskdesk.mobile.NetLinks.Link.Port ?: return@LaunchedEffect
+        if (api == null) { portError = tr("not connected"); return@LaunchedEffect }
+        try {
+            startState = Previews.shareOrigin(api.sharePort(port.port)) + port.path
+        } catch (e: Exception) {
+            portError = e.message ?: e.javaClass.simpleName
+        }
+    }
+    val start = startState
     var title by remember(preview.url) { mutableStateOf("") }
     var current by remember(preview.url) { mutableStateOf(start) }
     var canBack by remember { mutableStateOf(false) }
@@ -161,7 +176,7 @@ fun PreviewScreen(preview: TaskItem.PreviewRef, api: Api?, demo: Boolean, beside
     var failed by remember { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf(false) }
 
-    val web = remember(preview.url) {
+    val web = remember(preview.url, start) {
         if (start == null) null else WebView(ctx).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -182,9 +197,14 @@ fun PreviewScreen(preview: TaskItem.PreviewRef, api: Api?, demo: Boolean, beside
                     runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, r.url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                     return true
                 }
-                // A task's files: answered here through the app's connection, never from the network.
+                // A task's files and shared pages: answered here through the app's connection, never from the network.
                 override fun shouldInterceptRequest(view: WebView, r: WebResourceRequest): WebResourceResponse? {
                     val address = r.url.toString()
+                    if (r.url.host?.lowercase()?.endsWith(Previews.SHARE_SUFFIX) == true) {
+                        val res = shareResponse(api, address, r.method ?: "GET", r.requestHeaders.orEmpty(), r.isForMainFrame)
+                        if (r.isForMainFrame && res.responseHeaders?.containsKey(OWN_ERROR) == true) view.post { failed = res.reasonPhrase; loading = false }
+                        return res
+                    }
                     if (!address.startsWith(Previews.ORIGIN + "/")) return null
                     val res = fileResponse(api, address, r.requestHeaders.orEmpty(), r.isForMainFrame)
                     if (r.isForMainFrame && res.statusCode >= 500) view.post { failed = res.reasonPhrase; loading = false }
@@ -209,7 +229,11 @@ fun PreviewScreen(preview: TaskItem.PreviewRef, api: Api?, demo: Boolean, beside
 
     // What "Open in browser" and Share give: the page shown now (the agent's page for one on the computer).
     // A task's file has no address outside the app: Share gives its path, Open in browser is not offered.
+    // A shared page (and any page of the server on the Taskdesk network) has none a browser could reach: neither is
+    // offered, only Copy link with its `taskdesk://netshare/<id>` link, which opens it in the phone and desktop apps.
     val shareUrl = if (kind == Previews.Kind.TASK_FILE) preview.url else (current?.takeUnless { demoHtml != null } ?: start ?: preview.url)
+    val shownShare = (current ?: start)?.let { Previews.shareIdOf(it) }
+    val appOnly = shownShare != null || kind == Previews.Kind.SHARE || kind == Previews.Kind.PORT || kind == Previews.Kind.SERVER
     val heading = title.takeIf { it.isNotBlank() && it != current && !it.startsWith("http") } ?: Previews.nameOf(preview.url, preview.label)
 
     Scaffold(
@@ -228,16 +252,24 @@ fun PreviewScreen(preview: TaskItem.PreviewRef, api: Api?, demo: Boolean, beside
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, tr("More")) }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            if (demoHtml == null && kind == Previews.Kind.WEB) {
+                            if (demoHtml == null && kind == Previews.Kind.WEB && !appOnly) {
                                 DropdownMenuItem(text = { Text(tr("Open in browser")) }, onClick = {
                                     menu = false
                                     runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(shareUrl))) }
                                 })
                             }
-                            DropdownMenuItem(text = { Text(tr("Share")) }, onClick = {
+                            if (!appOnly) DropdownMenuItem(text = { Text(tr("Share")) }, onClick = {
                                 menu = false
                                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, shareUrl).putExtra(Intent.EXTRA_SUBJECT, heading)
                                 runCatching { ctx.startActivity(Intent.createChooser(send, null)) }
+                            })
+                            val linkId = shownShare ?: (dev.taskdesk.mobile.NetLinks.routeLink(preview.url, net) as? dev.taskdesk.mobile.NetLinks.Link.Share)?.id
+                            if (linkId != null) DropdownMenuItem(text = { Text(tr("Copy link")) }, onClick = {
+                                menu = false
+                                val page = current?.let { c -> runCatching { java.net.URI(c) }.getOrNull()?.takeIf { Previews.shareIdOf(c) == linkId }?.let { u -> u.rawPath.orEmpty() + (u.rawQuery?.let { q -> "?$q" } ?: "") } } ?: "/"
+                                val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                cm.setPrimaryClip(android.content.ClipData.newPlainText(heading, dev.taskdesk.mobile.NetLinks.shareLink(linkId, page)))
+                                android.widget.Toast.makeText(ctx, tr("Link copied. It opens in the Taskdesk apps."), android.widget.Toast.LENGTH_SHORT).show()
                             })
                         }
                     }
@@ -264,7 +296,13 @@ fun PreviewScreen(preview: TaskItem.PreviewRef, api: Api?, demo: Boolean, beside
         Box(Modifier.padding(pad).fillMaxSize()) {
             if (web == null) {
                 Note(
-                    if (kind == Previews.Kind.ON_COMPUTER) tr(Previews.ON_COMPUTER) else tr("This page can't be shown here."),
+                    when {
+                        kind == Previews.Kind.ON_COMPUTER -> tr(Previews.ON_COMPUTER)
+                        kind == Previews.Kind.SERVER -> tr(dev.taskdesk.mobile.NetLinks.SERVER_NOTE)
+                        kind == Previews.Kind.PORT && portError != null -> tr("This page could not be shared with your phone ({why}).", "why" to portError!!)
+                        kind == Previews.Kind.PORT -> tr("Sharing this page with your phone…")
+                        else -> tr("This page can't be shown here.")
+                    },
                     preview.url,
                 )
             } else {
@@ -304,6 +342,48 @@ private fun fileResponse(api: Api?, address: String, headers: Map<String, String
             val charset = Regex("charset=\"?([^;\"]+)", RegexOption.IGNORE_CASE).find(type)?.groupValues?.get(1)?.trim()
             // OkHttp has already unpacked a compressed body; the length is what the WebView gets.
             val skip = setOf("content-encoding", "content-length", "transfer-encoding", "connection")
+            val out = resp.headers.names().filter { it.lowercase() !in skip }.associateWith { resp.headers.values(it).joinToString(", ") }
+            WebResourceResponse(type.substringBefore(';').trim(), charset, resp.code, resp.message.ifBlank { "OK" }, out, body.inputStream())
+        }
+    } catch (e: Exception) {
+        page(502, (e.message ?: e.javaClass.simpleName).ifBlank { "no connection" }, "")
+    }
+}
+
+/** A header on the error pages the preview makes itself (not the shared page's own errors): the page then says it did not load. */
+private const val OWN_ERROR = "X-Taskdesk-Preview-Error"
+
+/**
+ * The answer to one request of a shared page (`https://<id>.share.taskdesk.invalid/…`): the phone listener's
+ * `/s/<id>/…` through `api` (only that share; Previews.sharePath refuses `.`/`..` segments), a redirect within the
+ * share as a page that goes on (a WebView takes no 3xx here; `Location: /login` stays on the share's origin), the
+ * WebView's cookies of that origin both ways (it does not read Set-Cookie from an intercepted answer itself), an error
+ * as a page of our own. `shouldInterceptRequest` gives no request body: only GET and HEAD go out; a form that posts
+ * gets a short page that says so.
+ */
+private fun shareResponse(api: Api?, address: String, method: String, headers: Map<String, String>, mainFrame: Boolean): WebResourceResponse {
+    fun page(code: Int, reason: String, html: String) =
+        WebResourceResponse("text/html", "utf-8", code, reason, mapOf("Cache-Control" to "no-store", OWN_ERROR to "1"), html.byteInputStream()) // i18n-ignore
+    val path = Previews.sharePath(address) ?: return page(404, "Not found", "")
+    if (api == null) return page(502, "not connected", "")
+    val m = method.uppercase()
+    if (m != "GET" && m != "HEAD") return page(405, "Not supported", "<p>" + tr("The preview in the phone app can only load pages, not send forms.") + "</p>")
+    val cookies = android.webkit.CookieManager.getInstance()
+    val ask = LinkedHashMap(Previews.forwarded(headers, mainFrame))
+    headers.entries.firstOrNull { it.key.equals("Accept-Language", ignoreCase = true) }?.let { ask["Accept-Language"] = it.value }
+    cookies.getCookie(address)?.takeIf { it.isNotBlank() }?.let { ask["Cookie"] = it }
+    return try {
+        api.shareFile(path, m, ask).use { resp ->
+            resp.headers("Set-Cookie").forEach { cookies.setCookie(address, it) }
+            val body = resp.body?.bytes() ?: ByteArray(0)
+            if (resp.code in 300..399 && resp.code != 304) {
+                val next = Previews.redirectPage(resp.header("Location").orEmpty(), address)
+                return@use if (next != null) WebResourceResponse("text/html", "utf-8", 200, "OK", mapOf("Cache-Control" to "no-store"), next.byteInputStream()) // i18n-ignore
+                else page(502, "redirect out of the shared page", "")
+            }
+            val type = resp.header("Content-Type") ?: "application/octet-stream"
+            val charset = Regex("charset=\"?([^;\"]+)", RegexOption.IGNORE_CASE).find(type)?.groupValues?.get(1)?.trim()
+            val skip = setOf("content-encoding", "content-length", "transfer-encoding", "connection", "set-cookie")
             val out = resp.headers.names().filter { it.lowercase() !in skip }.associateWith { resp.headers.values(it).joinToString(", ") }
             WebResourceResponse(type.substringBefore(';').trim(), charset, resp.code, resp.message.ifBlank { "OK" }, out, body.inputStream())
         }

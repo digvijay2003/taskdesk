@@ -9,9 +9,8 @@
 //
 // Data per person: <data>/channels/telegram/<person>/config.json (allowlist, the chat id, the bot's name) and
 // secret.json (the bot token), 0600 in a 0700 folder. Routes: routes/channels.ts. Plain fetch, no library.
-import fs from 'node:fs';
 import path from 'node:path';
-import { mediaServable } from './routes/media.ts';
+import { MEDIA_MAX, readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
 import { claimCode, inOrder, inbound, keyOf, linkCode, personOfKey, registerChannel, saveFile, say, store, type Channel } from './channels.ts';
@@ -301,12 +300,13 @@ export const telegramChannel: Channel = {
       }
     }
     for (const f of msg.media) {
-      if (!mediaServable(f)) continue;
+      const data = readMediaFor(person, f, MEDIA_MAX);
+      if (!data) continue;
       const ext = path.extname(f).toLowerCase();
       const kind = IMAGE.has(ext) ? 'photo' : ext === '.mp4' ? 'video' : 'document';
       const form = new FormData();
       form.set('chat_id', chat);
-      form.set(kind, new Blob([fs.readFileSync(f)]), path.basename(f));
+      form.set(kind, new Blob([data]), path.basename(f));
       await call(sec.token, kind === 'photo' ? 'sendPhoto' : kind === 'video' ? 'sendVideo' : 'sendDocument', form);
     }
   },

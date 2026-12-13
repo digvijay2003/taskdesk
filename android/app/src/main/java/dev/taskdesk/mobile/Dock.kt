@@ -144,7 +144,7 @@ object Cards {
         val waiting = mutableListOf<ChatEvent>()
         for (e in events) {
             if (e.hidden != null) continue
-            if (e.kind == "ask" && e.answered == true && e.closed == null && e.proposal == null) waiting += e
+            if (e.kind == "ask" && e.answered == true && e.byOrchestrator != true && e.closed == null && e.proposal == null) waiting += e
             else if (byPerson(e) && waiting.isNotEmpty()) {
                 // A side question the card stayed open for (stamped `asks`) answers no card: the pick after it does.
                 val left = mutableListOf<ChatEvent>()

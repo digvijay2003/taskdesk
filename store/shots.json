@@ -1,0 +1,111 @@
+{
+ "about": "Order and captions of the store screenshots (store/compose.py). ios/android: the raw shot's file name (ipad: the iPad's own, false: not on the iPad); iosText/androidText: a caption only for that store; duoSlide: the open iPhone Duo in the iPhone series. duo: the iPhone Duo series (raw: the Duo lane's shot of the inner screen).",
+ "shots": [
+  {
+   "id": "answer",
+   "ios": "store-01-ask.png",
+   "android": "01-ask.png",
+   "title": "Answer in one tap",
+   "sub": "Your agent asks only what it can't decide. Its pick comes first."
+  },
+  {
+   "id": "approve",
+   "ios": "store-02-pay.png",
+   "android": "02-pay.png",
+   "title": "Nothing gets paid without you",
+   "sub": "Payments and logins wait for Face ID.",
+   "androidText": {
+    "sub": "Payments and logins wait for your fingerprint."
+   }
+  },
+  {
+   "id": "sign-in",
+   "ios": "store-07-live.png",
+   "android": "07-browser.png",
+   "title": "Sign in for your agent",
+   "sub": "When a site wants a person, open the agent's browser live."
+  },
+  {
+   "id": "duo",
+   "duoSlide": "store-01-ask.png",
+   "title": "Made for iPhone Duo",
+   "sub": "Unfold it: your tasks on one page, the chat on the other."
+  },
+  {
+   "id": "list",
+   "ios": "store-03-list.png",
+   "android": "03-list.png",
+   "title": "See what waits and what runs",
+   "sub": "Every task on your own server, in one list.",
+   "ipad": "store-06-working.png"
+  },
+  {
+   "id": "done",
+   "ios": "store-04-done.png",
+   "android": "04-done.png",
+   "title": "Done, with the next step",
+   "sub": "What changed, what's left for you, one tap to go on."
+  },
+  {
+   "id": "choose",
+   "ios": "store-05-multi.png",
+   "android": "05-multi.png",
+   "title": "Pick several at once",
+   "sub": "Tick what you want. The agent does all of it."
+  },
+  {
+   "id": "bots",
+   "ios": "store-08-bots.png",
+   "title": "Give a Bot the whole job",
+   "sub": "It wakes up on its own and tells you only what's new.",
+   "ipad": false
+  },
+  {
+   "id": "private",
+   "ios": "store-21-dark-ask.png",
+   "android": "21-dark-ask.png",
+   "dark": true,
+   "title": "Your server. Your data.",
+   "sub": "No account with us. No ads, no tracking."
+  }
+ ],
+ "duo": [
+  {
+   "id": "duo-split",
+   "raw": "store-01-ask.png",
+   "title": "Made for iPhone Duo",
+   "sub": "Your tasks on one page, the conversation on the other."
+  },
+  {
+   "id": "duo-live",
+   "raw": "store-07-live.png",
+   "title": "Sign in for your agent",
+   "sub": "The agent's browser, live and full size."
+  },
+  {
+   "id": "duo-pay",
+   "raw": "store-02-pay.png",
+   "title": "Nothing gets paid without you",
+   "sub": "Payments and logins wait for Touch ID."
+  },
+  {
+   "id": "duo-done",
+   "raw": "store-04-done.png",
+   "title": "Done, with the next step",
+   "sub": "What changed, what's left for you, one tap to go on."
+  },
+  {
+   "id": "duo-bots",
+   "raw": "store-09-bot.png",
+   "title": "Give a Bot the whole job",
+   "sub": "It wakes up on its own and tells you only what's new."
+  },
+  {
+   "id": "duo-private",
+   "raw": "store-21-dark-ask.png",
+   "dark": true,
+   "title": "Your server. Your data.",
+   "sub": "No account with us. No ads, no tracking."
+  }
+ ]
+}

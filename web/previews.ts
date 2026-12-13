@@ -1,11 +1,13 @@
 // Pure parts of the Previews rows (web/artifacts.ts, the Artifacts tab), tested in server/previews.test.ts.
 
-/** What a preview row says: the agent's label, else the page's host and path. */
+/** What a preview row says: the agent's label, else the page's host and path. A host name is cut to its first label
+ *  (host.tailXXXX.ts.net: host); an IP address stays whole, or 127.0.0.1 would show as "127". */
 export function previewName(p: { url: string; label: string }): string {
   if (p.label.trim()) return p.label.trim();
   try {
     const u = new URL(p.url);
-    return `${u.hostname.split('.')[0]}${u.port ? `:${u.port}` : ''}${u.pathname === '/' ? '' : u.pathname}`;
+    const ip = /^\d{1,3}(\.\d{1,3}){3}$/.test(u.hostname) || u.hostname.startsWith('[');
+    return `${ip ? u.hostname : u.hostname.split('.')[0]}${u.port ? `:${u.port}` : ''}${u.pathname === '/' ? '' : u.pathname}`;
   } catch {
     return p.url;
   }

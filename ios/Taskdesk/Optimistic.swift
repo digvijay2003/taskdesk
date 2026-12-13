@@ -1,7 +1,9 @@
 import Foundation
 
 /// Instant UI: an action changes the task on screen at once; the Mac gets it in the background.
-/// The local change stays on top of the Mac's list until the Mac shows it (or after 15 s, or when the call fails).
+/// The local change stays on top of the Mac's list until the Mac shows it (or after 15 s, or when the call fails). The
+/// 15 s run out on every list poll, also an unchanged one (Store.refresh); a change that moves the task into another
+/// list gives it the newest place there at once (`viewAt`, Store.publish).
 /// The same rules as web/optimistic.ts and the actions in server/index.ts.
 struct TaskPatch {
     var status: String?
@@ -99,6 +101,9 @@ struct TaskPatch {
         if p.endWorkflow { o.endWorkflow = true }
         if p.deleted { o.deleted = true }
         if p.setPriority { o.setPriority = true; o.priority = p.priority }
+        // A pin or a read mark on top of an earlier change (archive, then pin) must not drop either one.
+        if p.setPins { o.setPins = true; o.pins = p.pins; o.pinWho = p.pinWho }
+        if p.setSeen { o.setSeen = true; o.seen = p.seen; o.seenWho = p.seenWho }
         return o
     }
 }

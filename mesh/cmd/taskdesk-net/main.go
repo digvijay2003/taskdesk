@@ -79,7 +79,7 @@ func main() {
 	}
 
 	if *logout {
-		// The app's Change Server / a new join code: the node this computer had on that network leaves it before the
+		// The app's Change Server / a new invite link: the node this computer had on that network leaves it before the
 		// new one joins in a fresh folder (meshclient.Logout, #1112). Prints "logged out" on success.
 		logf := func(string, ...any) {}
 		if *verbose {

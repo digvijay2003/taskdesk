@@ -27,6 +27,8 @@ SECRETS_DIR="${TASKDESK_SECRETS_DIR:-/srv/taskdesk/secrets}"
 LAST_OK="${BACKUP_LAST_OK:-/var/lib/taskdesk-backup.last-ok}"
 [ -n "${RESTIC_REPOSITORY:-}" ] || { echo "RESTIC_REPOSITORY is empty in $ENV" >&2; exit 78; }
 repo_exists() { restic cat config >/dev/null 2>&1; }
+# restic's errors (its stderr in $1) are all files that were gone by the time it read them, and there is one.
+gone_only() { awk '/^error: / { if (/: no such file or directory$/) gone = 1; else other = 1 } END { exit !(gone && !other) }' "$1"; }
 
 cmd="${1:-run}"
 [ $# -gt 0 ] && shift
@@ -41,7 +43,20 @@ case "$cmd" in
       set -- /srv/taskdesk/data /etc/taskdesk /home
       [ -d "$SECRETS_DIR" ] && set -- "$@" "$SECRETS_DIR"
     fi
-    restic backup --one-file-system --exclude-caches --exclude-file "$EXCLUDES" --tag "$TAG" "$@"
+    errs="$(mktemp)"
+    trap 'rm -f "$errs"' EXIT
+    rc=0
+    restic backup --one-file-system --exclude-caches --exclude-file "$EXCLUDES" --tag "$TAG" "$@" 2>"$errs" || rc=$?
+    cat "$errs" >&2
+    # restic before 0.18 (Ubuntu 24.04 has 0.16) ends with 3 when a file was deleted while it ran ("error: lstat …: no
+    # such file or directory"), though the snapshot is saved: an agent's or the server browser's short-lived files, the
+    # service's *.tmp. Such a file is gone, not missing from the backup (restic 0.18 skips it quietly), so the run
+    # counts as done and old snapshots are forgotten; any other file restic could not read still fails it.
+    if [ "$rc" = 3 ] && gone_only "$errs"; then
+      echo "taskdesk-backup: files deleted while the backup ran were left out (the backup itself is fine)" >&2
+      rc=0
+    fi
+    [ "$rc" = 0 ] || exit "$rc"
     date -Is >"$LAST_OK"
     # With an object lock on the bucket (BACKUP_LOCK_DAYS): keep every snapshot younger than the lock (forget never
     # touches a locked one) and prune only whole unused packs, no repack. The backup counts as done even if cleaning

@@ -9,6 +9,11 @@ Code: `server/pwstore.ts` (vaults, sealing, levels, the manager for the website 
 `server/pwimport.ts` (the importers), `server/routes/passwords.ts` (API), `web/PasswordVaults.tsx` (Settings ›
 Passwords). Tests: `server/pwstore.test.ts`, `server/pwimport.test.ts`.
 
+Keys for programs and agents (API keys, tokens, OAuth clients, bot tokens) are items of kind `secret` in the same
+vaults, shown on Settings › Secrets: [secrets.md](secrets.md). They never reach website AutoFill or the phones' vault
+lists. Vaults also run on a computer now (the vault tokens in `<data>/secrets`, on a Mac in the Keychain service
+`taskdesk-vault`).
+
 ## Levels
 
 Every vault has a P-256 key pair. Each secret field of an item (username, password, one-time-code secret, notes, a
@@ -20,23 +25,45 @@ vault's token (`tdv_…`). The level decides where that token is:
 | Level | Where the key is | Agents |
 | --- | --- | --- |
 | Fills at once (`free`) | the service-only store (`tokenstore.ts`), like a free 1Password vault | fill at once |
-| Asks you (`approval`) | only sealed to the person's devices (phone, computer) for `release`, like an on-request vault | after Face ID / Touch ID, for that task and site |
+| Asks you (`approval`) | only sealed to the person's devices (phone, computer) for `release`, like an on-request vault | after the person's approval on a device (Face ID, Touch ID, Windows Hello, the desktop app's confirmation), for that task and site |
 | Never for agents (`never`) | only sealed to the person's devices for `keep` | never; agents can still save new logins into it |
+
+The same sealing keeps a connector's sign-in at "Asks you" (Connectors, `server/connseal.ts`): an item of the person's vault that asks, opened by one of their devices per task (docs/security-model.md).
 
 Each device also gets a `keep` copy of every vault's key (`StoredVault.keep` for the phone, `keepMac` for the
 computer), so it can read all of its person's vaults itself. A vault that asks or never fills needs at least one
 device: the phone app, or this computer set up in Settings › Passwords › Your devices. Linking the two gives each the
 other's vaults (docs/logins.md "Devices").
 
+### Devices
+
+Every computer counts as a device, the same way as the phones: a Mac (its Secure Enclave, Touch ID), a Windows PC and a
+Linux desktop (the desktop app's key: Windows keeps it with its data protection and asks Windows Hello where it is set
+up, else a confirmation; Linux keeps it in the keyring, or a file only that user can read, and asks with a
+confirmation, since Linux has no Touch ID equivalent). A person can set up any number of computers, mixed. Each is set
+up under Settings › Passwords › Your devices (its own row, C), links with the phone through the same pairing, keeps its
+own `keep` copies, approves releases of vaults and of "Asks you" connectors (a request goes to every device, any one
+decides), and is removed on its own: only its copies go, the phone and the other computers keep theirs. docs/logins.md
+"Devices" and "Windows and Linux" have the details and where Windows and Linux are weaker than the Mac.
+
 Free and approval vaults are website-login vaults of `sitelogins.ts` with manager `taskdesk` (`pwmanagers.ts`).
-Because the token is just a token there, `login_fill`, `login_otp`, `login_list`, `card_fill` and both approvals (Face
-ID on the phone, Touch ID on the Mac) work for them unchanged. An approval hands the server the vault's key for the
+Because the token is just a token there, `login_fill`, `login_otp`, `login_list`, `card_fill` and the approvals (Face
+ID on the phone, Touch ID on a Mac, Windows Hello or the desktop app's confirmation on Windows and Linux) work for them
+unchanged. An approval hands the server the vault's key for the
 seconds it reads the approved items, exactly like an on-request 1Password vault.
 
 Moving up (free → approval → never) works on the server: it seals the key to the person's devices and forgets its own copy.
 Moving down needs the key, which only the phone holds: the phone app opens its `keep` copy after the person's
 approval and hands it over for that one change (`setLevel` with the token, see "On the phone"). A free vault can be shown and edited in the web app; protected vaults show titles and
 websites only, and their secret fields can be replaced but not read there.
+
+## The page
+
+Settings › Passwords (G P) starts with the person's vaults: what they use every day comes first. Below them: "Keys for
+agents and programs" (one row that opens Settings › Secrets; the key vaults are not listed here), Your devices, and
+"Connected password managers" (1Password, Bitwarden, KeePassXC). A manager is added with Connect there; the setup
+choices show only while connecting, never as boxes before the first vault. Keys and tokens are on Settings › Secrets
+([secrets.md](secrets.md)).
 
 ## Names
 

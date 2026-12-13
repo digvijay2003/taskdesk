@@ -35,7 +35,7 @@ type Ctx = { view: SlackView; emoji: Record<string, string> | null; big?: boolea
 /** A person's name in this workspace (their display name, as Slack shows it). */
 export const slackName = (view: SlackView, id: string) => view.people?.[id]?.name ?? id;
 
-function Emoji({ name, skin, ctx }: { name: string; skin?: number; ctx: Ctx }) {
+function Emoji({ name, skin, text = `:${name}:`, ctx }: { name: string; skin?: number; text?: string; ctx: Ctx }) {
   const ch = emojiChar(ctx.emoji, name, skin);
   if (ch)
     return (
@@ -44,14 +44,15 @@ function Emoji({ name, skin, ctx }: { name: string; skin?: number; ctx: Ctx }) {
       </span>
     );
   const custom = ctx.view.emoji?.[name];
-  if (custom) return <CustomEmoji name={name} src={custom} />;
-  return <>{`:${name}:`}</>;
+  if (custom) return <CustomEmoji name={name} src={custom} text={text} />;
+  // Not an emoji ("Foo::Bar::Baz", "Config:Prod:EU"): the text as written, case and all.
+  return <>{text}</>;
 }
 
-/** A workspace's own emoji; its name as text when the picture does not load. */
-function CustomEmoji({ name, src }: { name: string; src: string }) {
+/** A workspace's own emoji; the text as written when the picture does not load. */
+function CustomEmoji({ name, src, text }: { name: string; src: string; text: string }) {
   const [broken, setBroken] = useState(false);
-  if (broken) return <>{`:${name}:`}</>;
+  if (broken) return <>{text}</>;
   return <img className="sl-emoji-img" src={src} alt={`:${name}:`} title={`:${name}:`} loading="lazy" onError={() => setBroken(true)} />;
 }
 
@@ -109,7 +110,7 @@ function Inlines({ kids, ctx }: { kids: Inline[]; ctx: Ctx }): ReactNode {
           </span>
         );
       case "emoji":
-        return <Emoji key={i} name={x.name} skin={x.skin} ctx={ctx} />;
+        return <Emoji key={i} name={x.name} skin={x.skin} text={x.text} ctx={ctx} />;
     }
   });
 }

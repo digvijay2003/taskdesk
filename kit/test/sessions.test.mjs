@@ -69,6 +69,15 @@ test('agy steps split by byte offsets (UTF-8) and own calls recognised', () => {
   assert.equal(ownAgy('Plan a trip'), false)
 })
 
+test('agy offsets and bodies stored as bytes (BLOB) split the same; more own calls recognised', () => {
+  const b = (t) => new Uint8Array(Buffer.from(t, 'utf8'))
+  assert.deepEqual(splitSteps(b('aöb'), b(j([[0, 0], [2, 3]]))), [{ step: 0, text: 'aö' }, { step: 2, text: 'b' }])
+  assert.equal(ownAgy('You summarize task requests in one plain sentence.'), true)
+  assert.equal(ownAgy('Reply with exactly: Signed in to Antigravity.'), true)
+  assert.equal(ownAgy('You pick the working folder for a new task of a coding agent.'), true)
+  assert.equal(ownAgy('You summarized my notes wrong'), false)
+})
+
 test('list and show across all three stores', async () => {
   const home = fakeHome()
   await addAgy(home)

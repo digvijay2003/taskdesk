@@ -4,8 +4,14 @@
 // Taskdesk's own repository, so agents open issues there as the person); coding is the optional second level: the
 // login only reaches the person's repositories they pick on GitHub (R, "Pick repositories", after the sign-in). Skippable: "Skip for now" marks the item Later on the checklist. A working `gh` login ticks
 // the item by itself (the checklist's own check, server/routes/setup.ts); the step checks again every 3 s.
+// On the person's own computer (`here`) the sign-in needs the GitHub CLI: the device flow itself is plain HTTP, but the
+// kit hands the token to `gh` (its token store and git's credential helper), and the checklist reads the login with
+// `gh api user`. So a missing `gh` installs right here, at once, before Sign in turns on (the welcome tour installs
+// nothing up front); on a Mac Apple's Command Line Tools (git for agents) are an optional line with their own Install
+// (T; G signs in here). On a server its admin installs what it needs.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api } from './api.ts';
+import { api, type InstallItem, type InstallStatus } from './api.ts';
+import { InstallList } from './TourInstall.tsx';
 import { DEFAULT_APP, installUrl } from '../kit/lib/githubapp.mjs';
 import { I } from './icons.tsx';
 import { StarTick } from './StarPrompt.tsx';
@@ -17,12 +23,42 @@ import { reserveLoginTab } from './tourSignIn.ts';
 import { useT } from './i18n.ts';
 
 /** GitHub's page to install Taskdesk's GitHub App and pick the repositories (or change them later). A person's own app
- *  (Settings › GitHub) has its own page: `GET /api/github/app` `installUrl`. */
+ *  (Settings › Connectors › GitHub) has its own page: `GET /api/github/app` `installUrl`. */
 export const GITHUB_REPOS_URL = installUrl(DEFAULT_APP);
 
-/** `onKeys`: true while the terminal has the keys (the tour's own keys rest). `onLogin`: the GitHub login once known. */
-export function ConnectGithub({ onKeys, onLogin }: { onKeys: (on: boolean) => void; onLogin: (login: string | null) => void }) {
+const there = (i: InstallItem) => i.state === 'present' || i.state === 'done';
+/** The tools this step installs on the person's own computer: the GitHub CLI, and on a Mac (optional) Apple's tools. */
+const TOOLS: InstallItem['id'][] = ['gh', 'clt'];
+
+/** `onKeys`: true while the terminal has the keys (the tour's own keys rest). `onLogin`: the GitHub login once known.
+ *  `here`: agents run on this computer (not a server): a missing GitHub CLI is installed on this step. */
+export function ConnectGithub({ onKeys, onLogin, here = false }: { onKeys: (on: boolean) => void; onLogin: (login: string | null) => void; here?: boolean }) {
   const tr = useT();
+  // The tools missing when the step opened (kept, so their ticks stay in view once installed); null: still checking.
+  const [tools, setTools] = useState<InstallItem['id'][] | null>(here ? null : []);
+  const [ghReady, setGhReady] = useState(!here);
+  useEffect(() => {
+    if (!here) return;
+    api
+      .installStatus()
+      .then((s) => {
+        const missing = s.items.filter((i) => TOOLS.includes(i.id) && !there(i)).map((i) => i.id);
+        setTools(missing);
+        setGhReady(!missing.includes('gh'));
+      })
+      // An older service without the install list: sign in as before.
+      .catch(() => {
+        setTools([]);
+        setGhReady(true);
+      });
+  }, [here]);
+  const onTools = useCallback((s: InstallStatus) => setGhReady(s.items.every((i) => i.id !== 'gh' || there(i))), []);
+  const toolList = tools?.length ? (
+    <div className="tg-tools">
+      {tools.includes('gh') && !ghReady && <p className="tm-note">{tr('The sign-in needs the GitHub CLI on this computer. Taskdesk installs it for you.')}</p>}
+      <InstallList only={tools} onStatus={onTools} autoStart quiet extraKey="t" />
+    </div>
+  ) : null;
   const [reposUrl, setReposUrl] = useState(GITHUB_REPOS_URL);
   useEffect(() => void api.githubApp().then((a) => setReposUrl(a.installUrl)).catch(() => {}), []);
   const openRepos = () => window.open(reposUrl, '_blank', 'noopener');
@@ -80,7 +116,7 @@ export function ConnectGithub({ onKeys, onLogin }: { onKeys: (on: boolean) => vo
 
   // G signs in, like the button (the tour's own keys still go to Back, Skip and Continue).
   useEffect(() => {
-    if (term || login || !checked) return;
+    if (term || login || !checked || !ghReady) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key.toLowerCase() !== 'g' || e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement | null)?.tagName === 'INPUT') return;
       e.preventDefault();
@@ -113,9 +149,10 @@ export function ConnectGithub({ onKeys, onLogin }: { onKeys: (on: boolean) => vo
     setShowTerminal(false);
   };
 
-  if (!checked) return <Shimmer>{tr('Checking…')}</Shimmer>;
+  if (!checked || !tools) return <Shimmer>{tr('Checking…')}</Shimmer>;
   if (login)
     return (
+      <>
       <ul className="tour-checks">
         <li className="tour-check ok">
           <span className="tour-check-mark">
@@ -139,12 +176,16 @@ export function ConnectGithub({ onKeys, onLogin }: { onKeys: (on: boolean) => vo
           </Button>
         </li>
       </ul>
+      {toolList}
+      </>
     );
   return (
     <div className="tm-step">
+      {/* The GitHub CLI first (Sign in waits for it); once it is there, Apple's optional tools stay below. */}
+      {!ghReady && toolList}
       {!term ? (
         <div className="tm-actions">
-          <Button variant="primary" kbd="G" onClick={() => signIn()} tip={tr('Sign in to GitHub (G)')}>
+          <Button variant="primary" kbd="G" disabled={!ghReady} onClick={() => signIn()} tip={ghReady ? tr('Sign in to GitHub (G)') : tr('Install the GitHub CLI first')}>
             {tr('Sign in to GitHub')}
           </Button>
         </div>
@@ -153,11 +194,12 @@ export function ConnectGithub({ onKeys, onLogin }: { onKeys: (on: boolean) => vo
       )}
       {!term && <StarTick on={star} onChange={setStar} />}
       <TourMore summary={tr('Other ways to sign in')}>
-        <Button size="sm" disabled={showTerminal} onClick={() => (term ? setShowTerminal(true) : signIn(true))}>
+        <Button size="sm" disabled={showTerminal || !ghReady} onClick={() => (term ? setShowTerminal(true) : signIn(true))}>
           {tr('Use a terminal')}
         </Button>
       </TourMore>
       {note && <p className="tm-note">{note}</p>}
+      {ghReady && toolList}
     </div>
   );
 }

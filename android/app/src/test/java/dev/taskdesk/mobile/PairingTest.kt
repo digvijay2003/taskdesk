@@ -41,7 +41,7 @@ class PairingTest {
         assertEquals("Taskdesk network · taskdesk", j.pairing.baseUrl)
         // The key never shows in a log line.
         assertFalse(j.toString().contains("abc123def456"))
-        // Not a pairing link, and a pairing link is no join code.
+        // Not a pairing link, and a pairing link is no invite link.
         assertNull(Pairing.parse(link))
         assertNull(Pairing.parseJoin("taskdesk://pair?host=100.64.0.7&token=$token"))
     }
@@ -65,21 +65,37 @@ class PairingTest {
     }
 
     @Test
-    fun knowsAComputerCode() {
-        // As scripts/server/mesh.sh --join prints it (a new server's setup, sudo taskdesk-join): no token (#1075).
+    fun aComputerCodeNeedsAToken() {
+        // As scripts/server/mesh.sh --join prints it (a new server's setup, sudo taskdesk-join, Add a computer): no token.
+        // The phone joins the web UI on :80 and asks for its own token (Store.join, docs/phone-setup.md).
         val computer = "taskdesk://join?control=https%3A%2F%2F192-0-2-10.sslip.io&target=taskdesk%3A80&key=abc123def456" // gitleaks:allow test value, no real key
-        assertNull(Pairing.parseJoin(computer))
-        assertTrue(Pairing.isComputerJoin(computer))
-        assertTrue(Pairing.isComputerJoin("  $computer\n"))
-        assertTrue(Pairing.isComputerJoin("$computer&token="))
-        // A phone code, a pairing link or a broken code is none.
-        assertFalse(Pairing.isComputerJoin("$computer&token=$token"))
-        assertFalse(Pairing.isComputerJoin("taskdesk://pair?host=100.64.0.7&token=$token"))
-        assertFalse(Pairing.isComputerJoin("taskdesk://join?control=https%3A%2F%2Fmesh.example.com&target=taskdesk%3A80"))
-        assertFalse(Pairing.isComputerJoin("https://join?control=https%3A%2F%2Fmesh.example.com&target=taskdesk%3A80&key=k"))
-        assertFalse(Pairing.isComputerJoin("not a link"))
-        // Deep-link error text (#1358): full computer-code hint for a computer join link, generic message otherwise.
-        assertEquals(Pairing.computerCodeHint(), Pairing.joinLinkError(computer))
-        assertEquals("Not a Taskdesk network join code.", Pairing.joinLinkError("taskdesk://join?control=https%3A%2F%2Fmesh.example.com"))
+        val j = Pairing.parseJoin(computer)!!
+        assertTrue(j.needsToken)
+        assertEquals(Pairing("taskdesk", 80, "", MeshLink("https://192-0-2-10.sslip.io", "taskdesk:80")), j.pairing)
+        assertEquals("abc123def456", j.key)
+        assertTrue(Pairing.parseJoin("  $computer\n")!!.needsToken)
+        assertTrue(Pairing.parseJoin("$computer&token=")!!.needsToken)
+        // A phone code still pairs at once, and a broken token is still refused.
+        val phone = Pairing.parseJoin("$computer&token=$token")!!
+        assertFalse(phone.needsToken)
+        assertEquals(token, phone.pairing.token)
+        assertNull(Pairing.parseJoin("$computer&token=short"))
+        assertNull(Pairing.parseJoin("taskdesk://join?control=https%3A%2F%2Fmesh.example.com&target=taskdesk%3A80"))
+        assertNull(Pairing.parseJoin("https://join?control=https%3A%2F%2Fmesh.example.com&target=taskdesk%3A80&key=k"))
+        assertEquals("Not a Taskdesk network invite link.", Pairing.joinLinkError("taskdesk://join?control=https%3A%2F%2Fmesh.example.com"))
+    }
+
+    @Test
+    fun theTokenReplyMakesThePairing() {
+        val control = "https://mesh.example.com"
+        val p = Pairing.fromTokenReply(control, 200, """{"token":"$token","target":"taskdesk:5272"}""")
+        assertEquals(Pairing("taskdesk", 5272, token, MeshLink(control, "taskdesk:5272")), p)
+        // The server's words on a refusal; a reply without a usable token or target is refused too.
+        val refused = runCatching { Pairing.fromTokenReply(control, 409, """{"error":"This server is not on the Taskdesk network."}""") }.exceptionOrNull()
+        assertEquals("This server is not on the Taskdesk network.", refused?.message)
+        assertEquals("Error 403", runCatching { Pairing.fromTokenReply(control, 403, "") }.exceptionOrNull()?.message)
+        assertTrue(runCatching { Pairing.fromTokenReply(control, 200, """{"token":"short","target":"taskdesk:5272"}""") }.isFailure)
+        assertTrue(runCatching { Pairing.fromTokenReply(control, 200, """{"token":"$token","target":"evil/x:5272"}""") }.isFailure)
+        assertTrue(runCatching { Pairing.fromTokenReply(control, 200, """{"token":"$token"}""") }.isFailure)
     }
 }

@@ -498,6 +498,15 @@ object Passwords {
         withContext(Dispatchers.IO) { writePending(ctx, left) }
     }
 
+    /** Another server is current: the copy in memory goes (its file moved with the server, ServerFiles) and loads again. */
+    fun reset() {
+        lock()
+        list.value = null
+        items.value = emptyMap()
+        users = emptyMap()
+        loaded = false
+    }
+
     /** Unpair: the copy and the keys go. */
     fun forget(ctx: Context) {
         lock()

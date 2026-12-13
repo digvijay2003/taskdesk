@@ -25,7 +25,8 @@ export type SettingsId =
   | "behavior"
   | "logins"
   | "passwords"
-  | "github"
+  | "secrets"
+  | "connector-github"
   | "connectors"
   | "webhooks"
   | "folders"
@@ -48,6 +49,7 @@ export type SettingsId =
   | "browser"
   | "reports"
   | "care"
+  | "people"
   | "general"
   | "features";
 
