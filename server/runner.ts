@@ -5750,8 +5750,10 @@ function quietNight(t: Task, job: WorkflowJob, lastRun: number | undefined, now:
 }
 
 /** Busy, or stopped on something only the person can fix (limit, error, stop, a reminder): no run now. A question
- *  card does not stop it: the run goes on in the background and the card stays (waitsWhileRun). */
-const freeForRun = (t: Task) => !running.has(t.id) && !t.busy && !t.remindAt && (t.pending === null || t.pending === 'reply' || t.pending === 'done' || t.pending === 'ask');
+ *  card does not stop it: the run goes on in the background and the card stays (waitsWhileRun). A person's turn that
+ *  is being placed or waits for room (placeWait) or for their computer (macWait) is not busy yet, but it holds the
+ *  task: a scheduled run started then would take its place and its turn would never come. */
+const freeForRun = (t: Task) => !running.has(t.id) && !t.busy && !t.remindAt && !isPlacing(t.id) && !t.macWait && (t.pending === null || t.pending === 'reply' || t.pending === 'done' || t.pending === 'ask');
 
 export async function gated(t: Task, job: WorkflowJob, check = runGate, launch = startRun) {
   const owner = isMultiplayer() && t.owner ? (getPerson(t.owner) ?? null) : null;
@@ -5835,7 +5837,7 @@ export function startRepairs(now = Date.now()) {
       setRepair(person, f.id, 'dropped', 'the task was not free in time');
       continue;
     }
-    if (running.has(t.id) || t.busy || gating.has(t.id) || scheduledRuns.has(t.id) || t.pending === 'limit' || t.remindAt || t.placeWait) continue;
+    if (running.has(t.id) || t.busy || gating.has(t.id) || scheduledRuns.has(t.id) || t.pending === 'limit' || t.remindAt || isPlacing(t.id) || t.macWait) continue;
     const job = t.workflow?.jobs.find((j) => j.id === f.job);
     setRepair(person, f.id, 'started');
     activity(t.id, 'schedule', `Care: repairing ${job?.title ?? f.cron ?? 'the job'} after a failure`);
