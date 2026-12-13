@@ -454,7 +454,7 @@ function handleSquirrelEvent(app, argv = process.argv) {
   };
   if (event === 'install' || event === 'updated') run([`--createShortcut=${exe}`, '--shortcut-locations=StartMenu,Desktop']);
   else if (event === 'uninstall') {
-    // Taskdesk no longer starts at sign-in, then the shortcuts go.
+    // Taskdesk no longer starts at sign-in, then the shortcuts go (and below, the taskdesk:// handler).
     try {
       app.setLoginItemSettings(loginItem(false));
     } catch {}
@@ -477,6 +477,14 @@ function handleSquirrelEvent(app, argv = process.argv) {
       } catch {}
     };
     note(`uninstall hook ${process.execPath} parent ${process.ppid}`);
+    // taskdesk:// links: every start names its own exe in HKCU\Software\Classes\taskdesk (main.cjs). Left behind, the
+    // entry names a deleted exe, and Windows answers an invite link with "Application not found" instead of offering
+    // the browser or the next install. Electron removes the entry only while it names this exe.
+    try {
+      note(`taskdesk:// handler removed: ${app.removeAsDefaultProtocolClient('taskdesk')}`);
+    } catch (err) {
+      note(`taskdesk:// handler not removed: ${err && err.message}`);
+    }
     try {
       const h = windowsHomeFiles();
       const c = uninstallCleanup({ settings: app.getPath('userData'), homeFiles: h.files, homeDir: h.dir });

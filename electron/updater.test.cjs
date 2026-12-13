@@ -593,6 +593,53 @@ test('uninstallCleanup: the install folder goes after Update.exe ended; settings
   assert.doesNotMatch(uninstallCleanup({ execPath: odd, exists: () => true }).launcher, /Neil|"/);
 });
 
+// updater.cjs as Squirrel's uninstall hook runs it: Update.exe faked (it ends at once), the hook's log in a temp
+// folder.
+async function uninstallHook(app) {
+  const { EventEmitter } = require('node:events');
+  const os = require('node:os');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'td-uninstall-'));
+  const spawn = () => {
+    const child = new EventEmitter();
+    setImmediate(() => child.emit('close', 0));
+    return child;
+  };
+  const file = path.join(__dirname, 'updater.cjs');
+  const mod = { exports: {} };
+  const fakes = { 'node:child_process': { spawn }, 'node:os': { ...os, tmpdir: () => tmp } };
+  const own = (id) => fakes[id] || require(id);
+  const params = ['require', 'module', 'exports', '__dirname', '__filename'];
+  compileFunction(fs.readFileSync(file, 'utf8'), params)(own, mod, mod.exports, __dirname, file);
+  const quit = new Promise((resolve) => (app.quit = resolve));
+  app.getPath = () => path.join(tmp, 'userData');
+  assert.equal(mod.exports.handleSquirrelEvent(app, ['Taskdesk.exe', '--squirrel-uninstall']), true);
+  await quit;
+  const log = fs.readFileSync(path.join(tmp, 'taskdesk-uninstall-hook.log'), 'utf8');
+  fs.rmSync(tmp, { recursive: true, force: true });
+  return log;
+}
+
+test('the uninstall hook takes the taskdesk:// handler back, like the sign-in entry', async () => {
+  // Left behind, HKCU\Software\Classes\taskdesk named the deleted app-<version>\Taskdesk.exe: a taskdesk:// link
+  // then got "Application not found" from Windows.
+  const calls = [];
+  const app = {
+    setLoginItemSettings: (s) => calls.push(['sign-in', s.openAtLogin]),
+    removeAsDefaultProtocolClient: (scheme) => (calls.push(['link', scheme]), true),
+  };
+  const log = await uninstallHook(app);
+  assert.deepEqual(calls, [['sign-in', false], ['link', 'taskdesk']]);
+  assert.match(log, /taskdesk:\/\/ handler removed: true/);
+  // It fails: written down, and the uninstall goes on (the app still quits).
+  const failing = await uninstallHook({
+    setLoginItemSettings: () => {},
+    removeAsDefaultProtocolClient: () => {
+      throw new Error('registry busy');
+    },
+  });
+  assert.match(failing, /taskdesk:\/\/ handler not removed: registry busy/);
+});
+
 test('setup: a failed Update Now does not force-restart on a later background download', async () => {
   const { EventEmitter } = require('node:events');
   const { setup } = require('./updater.cjs');
