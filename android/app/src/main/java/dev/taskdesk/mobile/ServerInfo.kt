@@ -44,6 +44,11 @@ object ServerInfo {
 
     fun connectionWord(mesh: Boolean): String = if (mesh) tr("Taskdesk network") else "Tailscale"
 
+    /** Transition banner (web/serverinfo.ts tailscaleNotice): a pairing over Tailscale works one more release; remove
+     *  with the Tailscale code (TAS-298). */
+    fun tailscaleNotice(tailscale: Boolean): String? =
+        if (tailscale) tr("Taskdesk stops supporting Tailscale with the next release. Join this server's Taskdesk network now: on a device that is in already, make a code in Settings › Places › Taskdesk network.") else null
+
     /** An app's version as every app shows it (web/serverinfo.ts appVersionLabel): the Taskdesk version, the same on
      *  every platform, and the build that counts up: "0.3.3 (build 195)". */
     fun appVersion(version: String?, build: String?): String? {
@@ -59,10 +64,20 @@ object ServerInfo {
         return if (c.isEmpty()) version else "$version · $c"
     }
 
+    /** Canonical channel id (`stable` | `beta` | `edge`); `trunk` is edge's old name. */
+    fun channelId(c: String?): String = when (c) {
+        "beta" -> "beta"
+        "edge", "trunk" -> "edge"
+        else -> "stable"
+    }
+
+    /** Whether the signed-in person can switch this server's update channel from the app. */
+    fun canSwitchChannel(u: ServerUpdate?): Boolean = u?.admin == true && u.installed
+
     /** The channel's name, as the web's channelName (web/care.ts); `trunk` is edge's old name. */
-    fun channelName(c: String?): String = when (c) {
+    fun channelName(c: String?): String = when (channelId(c)) {
         "beta" -> "Beta"
-        "edge", "trunk" -> "Edge"
+        "edge" -> "Edge"
         else -> "Stable"
     }
 

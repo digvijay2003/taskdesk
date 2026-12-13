@@ -2,6 +2,7 @@
 // service lets go of it, and the next attach gets exactly what the last one had not read. Real processes, no root.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { until } from './testuntil.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -50,13 +51,6 @@ function lines(child: RelayChild) {
   });
   return got;
 }
-const until = async (f: () => boolean, ms = 5000) => {
-  const end = Date.now() + ms;
-  while (!f()) {
-    if (Date.now() > end) throw new Error('timed out');
-    await new Promise((r) => setTimeout(r, 20));
-  }
-};
 const exited = (c: RelayChild) => new Promise<number | null>((r) => c.once('exit', (code: number | null) => r(code)));
 
 test('Spool: lines with offsets, the oldest go past the limit, only line ends attach', () => {
@@ -93,9 +87,9 @@ test('relay: detach and attach again from the offset; stderr, eof, exit code', a
   const a = attach(sock, 0);
   const gotA = lines(a.child);
   a.child.stdin.write('{"n":1,"err":1}\n');
-  await until(() => gotA.length === 1);
+  await until('gotA.length === 1', () => gotA.length === 1, 5000);
   assert.equal(gotA[0], '{"echo":{"n":1,"err":1}}');
-  await until(() => a.errs.join('').includes('oops'));
+  await until('a.errs.join(\'\').includes(\'oops\')', () => a.errs.join('').includes('oops'), 5000);
   const first = a.child.offset;
   assert.equal(first, Buffer.byteLength(`${gotA[0]}\n`));
   // The service stops: hold, the session goes on (its output waits in the relay), let go.
@@ -111,13 +105,13 @@ test('relay: detach and attach again from the offset; stderr, eof, exit code', a
   // The next service attaches from where the old one was.
   const b = attach(sock, first);
   const gotB = lines(b.child);
-  await until(() => gotB.length === 1);
+  await until('gotB.length === 1', () => gotB.length === 1, 5000);
   assert.equal(gotB[0], '{"echo":{"n":2}}');
   const end = exited(b.child);
   b.child.stdin.end(); // "\0eof": the session's stdin ends
   assert.equal(await end, 3);
   assert.deepEqual(gotB, ['{"echo":{"n":2}}', '{"bye":1}']);
-  await until(() => relay.exitCode !== null);
+  await until('relay.exitCode !== null', () => relay.exitCode !== null, 5000);
 });
 
 test('relay: an offset it no longer has, or no relay, is "gone" (exit 75)', async () => {
@@ -128,16 +122,35 @@ test('relay: an offset it no longer has, or no relay, is "gone" (exit 75)', asyn
   const a = attach(sock, 0);
   const gotA = lines(a.child);
   for (let i = 0; i < 5; i++) a.child.stdin.write(`{"n":${i}}\n`);
-  await until(() => gotA.length === 5);
+  await until('gotA.length === 5', () => gotA.length === 5, 5000);
   a.child.hold();
   a.child.detach();
   const b = attach(sock, 0);
   assert.equal(await exited(b.child), RELAY_GONE);
   assert.equal(b.child.gone, true);
   relay.kill('SIGTERM');
-  await until(() => relay.exitCode !== null || relay.signalCode !== null);
+  await until('relay.exitCode !== null || relay.signalCode !== null', () => relay.exitCode !== null || relay.signalCode !== null, 5000);
   const c = attach(path.join(dir, 'none.sock'), 0);
-  assert.notEqual(await exited(c.child), 0);
+  assert.equal(await exited(c.child), RELAY_GONE);
+  assert.equal(c.child.gone, true, 'missing relay marks gone');
+});
+
+test('RelayChild: attach exit 75 sets gone, while a relayed child exiting 75 does not', async () => {
+  const p1 = fakeProc();
+  const c1 = new RelayChild(p1 as never, { from: 42, proto: 'jsonrpc', stopUnit: () => {} });
+  const end1 = exited(c1);
+  p1.stderr.write('taskdesk-relay: the session is gone\n');
+  p1.emit('exit', RELAY_GONE, null);
+  assert.equal(await end1, RELAY_GONE);
+  assert.equal(c1.gone, true);
+
+  const p2 = fakeProc();
+  const c2 = new RelayChild(p2 as never, { from: 42, proto: 'jsonrpc', stopUnit: () => {} });
+  const end2 = exited(c2);
+  p2.stdout.write(`\0x ${RELAY_GONE}\n`);
+  p2.emit('exit', 0, null);
+  assert.equal(await end2, RELAY_GONE);
+  assert.equal(c2.gone, false, 'exit 75 from the relayed child itself is not a gone relay');
 });
 
 /** A fake attach process: the SDK side of RelayChild without any process. */
@@ -161,20 +174,20 @@ test('RelayChild: open control requests, replay first without moving the offset,
   const got = lines(c);
   const written: string[] = [];
   p.stdin.on('data', (d: Buffer) => written.push(d.toString()));
-  await until(() => got.length === 1);
+  await until('got.length === 1', () => got.length === 1, 5000);
   assert.equal(got[0], replayed);
   assert.equal(c.offset, 100);
   assert.deepEqual(c.openRequests(), [`${replayed}\n`]);
   p.stdout.write('{"type":"control_request","request_id":"r1","request":{}}\n{"type":"assistant"}\n\0e "warn"\n');
-  await until(() => got.length === 3);
+  await until('got.length === 3', () => got.length === 3, 5000);
   assert.equal(c.openRequests().length, 2);
   c.stdin.write('{"type":"control_response","response":{"request_id":"r0","subtype":"success"}}\n');
-  await until(() => c.openRequests().length === 1);
+  await until('c.openRequests().length === 1', () => c.openRequests().length === 1, 5000);
   p.stdout.write('{"type":"control_cancel_request","request_id":"r1"}\n');
-  await until(() => c.openRequests().length === 0);
+  await until('c.openRequests().length === 0', () => c.openRequests().length === 0, 5000);
   // The SDK's end of stdin ends the session's stdin through the relay.
   c.stdin.end();
-  await until(() => written.join('').endsWith('\0eof\n'));
+  await until('written.join(\'\').endsWith(\'\0eof\n\')', () => written.join('').endsWith('\0eof\n'), 5000);
   c.kill('SIGTERM');
   assert.equal(stops, 1);
   const end = exited(c);
@@ -190,7 +203,7 @@ test('RelayChild: a detach neither ends the unit nor sends eof; held lines are n
   const written: string[] = [];
   p.stdin.on('data', (d: Buffer) => written.push(d.toString()));
   p.stdout.write('{"a":1}\n');
-  await until(() => c.offset === 8);
+  await until('c.offset === 8', () => c.offset === 8, 5000);
   c.hold();
   p.stdout.write('{"b":2}\n');
   await new Promise((r) => setTimeout(r, 50));
@@ -220,7 +233,7 @@ test('RelayChild: while held, a hook call and the answer to initialize still rea
   const before = '{"type":"system","subtype":"status"}\n';
   const init = '{"type":"control_response","response":{"subtype":"success","request_id":"i1","response":{"commands":[]}}}\n';
   p.stdout.write(before + init);
-  await until(() => got.length === 2);
+  await until('got.length === 2', () => got.length === 2, 5000);
   assert.deepEqual(c.initResponse, { commands: [] }, 'kept for the reattach');
   assert.equal(c.offset, before.length + init.length, 'the lines before it go too, so the offset stays right');
   const msg = '{"type":"assistant","x":1}\n';
@@ -229,12 +242,12 @@ test('RelayChild: while held, a hook call and the answer to initialize still rea
   assert.equal(got.length, 2, 'a plain line waits');
   const hook = '{"type":"control_request","request_id":"h1","request":{"subtype":"hook_callback","callback_id":"hook_0"}}\n';
   p.stdout.write(hook);
-  await until(() => got.length === 4);
+  await until('got.length === 4', () => got.length === 4, 5000);
   assert.equal(got[2], msg.trim());
   assert.equal(got[3], hook.trim());
   assert.equal(c.openRequests().length, 1, 'the detach waits for its answer');
   c.stdin.write('{"type":"control_response","response":{"subtype":"success","request_id":"h1","response":{}}}\n');
-  await until(() => c.openRequests().length === 0);
+  await until('c.openRequests().length === 0', () => c.openRequests().length === 0, 5000);
   // After the detach nothing more goes to the SDK: the snapshot already has the offset.
   c.detach();
   const offset = c.offset;
@@ -252,9 +265,9 @@ test('RelayChild: keeps the answer to initialize; a reattach answers its own ini
   const sent: string[] = [];
   p.stdin.on('data', (d: Buffer) => sent.push(d.toString()));
   c.stdin.write('{"type":"control_request","request_id":"i1","request":{"subtype":"initialize","hooks":{}}}\n');
-  await until(() => sent.join('').includes('"i1"'));
+  await until('sent.join(\'\').includes(\'"i1"\')', () => sent.join('').includes('"i1"'), 5000);
   p.stdout.write('{"type":"control_response","response":{"subtype":"success","request_id":"i1","response":{"commands":[1]}}}\n');
-  await until(() => c.initResponse !== undefined);
+  await until('c.initResponse !== undefined', () => c.initResponse !== undefined, 5000);
   assert.deepEqual(c.initResponse, { commands: [1] });
 
   // Reattach: Claude Code never sees the new initialize (it would deny a hook that waits), the SDK gets the old answer.
@@ -264,13 +277,13 @@ test('RelayChild: keeps the answer to initialize; a reattach answers its own ini
   const sent2: string[] = [];
   q.stdin.on('data', (d: Buffer) => sent2.push(d.toString()));
   r.stdin.write('{"type":"control_request","request_id":"i2","request":{"subtype":"initialize"}}\n{"type":"user","x":1}\n');
-  await until(() => got.length === 1 && sent2.length > 0);
+  await until('got.length === 1 && sent2.length > 0', () => got.length === 1 && sent2.length > 0, 5000);
   assert.deepEqual(JSON.parse(got[0]), { type: 'control_response', response: { subtype: 'success', request_id: 'i2', response: { commands: [1] } } });
   assert.equal(sent2.join(''), '{"type":"user","x":1}\n');
   assert.equal(r.offset, 50, 'the made-up answer is not counted');
   // Only the first one: a later initialize (none expected) goes through.
   r.stdin.write('{"type":"control_request","request_id":"i3","request":{"subtype":"initialize"}}\n');
-  await until(() => sent2.join('').includes('"i3"'));
+  await until('sent2.join(\'\').includes(\'"i3"\')', () => sent2.join('').includes('"i3"'), 5000);
   assert.deepEqual(r.initResponse, { commands: [1] });
 });
 
@@ -282,17 +295,17 @@ test('RelayChild jsonrpc (agy): requests of the agent stay open until the client
   p.stdin.on('data', (d: Buffer) => sent.push(d.toString()));
   p.stdout.write('{"jsonrpc":"2.0","id":7,"method":"session/request_permission","params":{}}\n');
   p.stdout.write('{"jsonrpc":"2.0","method":"session/update","params":{}}\n{"jsonrpc":"2.0","id":3,"result":{}}\n');
-  await until(() => got.length === 3);
+  await until('got.length === 3', () => got.length === 3, 5000);
   assert.equal(c.openRequests().length, 1, 'a notification and a response to the client are not open');
   // A client request with the same id is not an answer.
   c.stdin.write('{"jsonrpc":"2.0","id":7,"method":"session/prompt","params":{}}\n');
-  await until(() => sent.length === 1);
+  await until('sent.length === 1', () => sent.length === 1, 5000);
   assert.equal(c.openRequests().length, 1);
   c.stdin.write('{"jsonrpc":"2.0","id":7,"result":{"outcome":{}}}\n');
-  await until(() => c.openRequests().length === 0);
+  await until('c.openRequests().length === 0', () => c.openRequests().length === 0, 5000);
   // An "initialize" goes through: only Claude Code's is answered locally.
   c.stdin.write('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}\n');
-  await until(() => sent.join('').includes('"initialize"'));
+  await until('sent.join(\'\').includes(\'"initialize"\')', () => sent.join('').includes('"initialize"'), 5000);
 });
 
 test('RelayChild lines (Codex): no acks, so a later attach can read again from 0', async () => {
@@ -304,7 +317,7 @@ test('RelayChild lines (Codex): no acks, so a later attach can read again from 0
   const big = `{"type":"item.completed","x":"${'a'.repeat(1 << 20)}"}\n`;
   p.stdout.write(big);
   p.stdout.write(big);
-  await until(() => got.length === 2);
+  await until('got.length === 2', () => got.length === 2, 5000);
   assert.ok(!sent.join('').includes('\0k'), 'no ack');
   const q = fakeProc();
   const d = new RelayChild(q as never, { from: 0, stopUnit: () => {} });
@@ -313,7 +326,7 @@ test('RelayChild lines (Codex): no acks, so a later attach can read again from 0
   lines(d);
   q.stdout.write(big);
   q.stdout.write(big);
-  await until(() => sent2.join('').includes('\0k'));
+  await until('sent2.join(\'\').includes(\'\0k\')', () => sent2.join('').includes('\0k'), 5000);
 });
 
 test('relay with plain lines: a Codex-like child reads its prompt to eof; a new attach from 0 replays all and the exit', async () => {
@@ -325,7 +338,7 @@ test('relay with plain lines: a Codex-like child reads its prompt to eof; a new 
   const a = new RelayChild(proc, { from: 0, proto: 'lines', stopUnit: () => {} });
   const gotA = lines(a);
   a.stdin.end('the prompt\n');
-  await until(() => gotA.length >= 1);
+  await until('gotA.length >= 1', () => gotA.length >= 1, 5000);
   a.hold();
   a.detach();
   const proc2 = spawn(...attachCmd(['attach', sock, '0']), { stdio: ['pipe', 'pipe', 'pipe'], env });
@@ -335,5 +348,5 @@ test('relay with plain lines: a Codex-like child reads its prompt to eof; a new 
   assert.equal(gotB.length, 5, 'everything from the start');
   assert.deepEqual(JSON.parse(gotB[0]), { type: 'item', n: 0, p: 'the prompt' });
   assert.equal(gotB[4], '{"type":"turn.completed"}');
-  await until(() => relay.exitCode !== null);
+  await until('relay.exitCode !== null', () => relay.exitCode !== null, 5000);
 });

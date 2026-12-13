@@ -18,6 +18,14 @@
 //   selector-dup    a CSS selector given a rule again in another place (outside @media/@supports): one definition each
 //   styles-rule     a rule in web/styles.css: new CSS goes into its own file in web/css/ (the count only falls)
 //   token-unknown   var(--name) of a custom property no file defines (a typo or a token that never existed)
+//   select-in-label a <Select> inside a <label>: a click anywhere on the label's row would open it (a label forwards
+//                   clicks to its control); put the text next to it and name it with ariaLabel
+//   control-raw     a native <input> (text-like), <textarea>, <select>, <details> or a hand-made scrim outside the
+//                   shared parts: use Input, Textarea, Select, Collapsible, Dialog (web/ui.tsx, web/components/ui/)
+//   spinner         a turning spinner (a keyframe to rotate(360deg), a `spin` class): waiting is a shimmer
+//                   (Skeleton, Shimmer, <Button busy>; web/css/motion.css)
+//   toggle-hover    a :hover rule on a toggle (.chip-btn, [aria-pressed]) that does not leave the pressed one out
+//                   (:not(.on) / :not([aria-pressed=true])): the hover face must never make an off toggle look on
 //
 // Today's findings are counted per file and rule in design/lint-baseline.json. The check fails when a count goes
 // up (new drift) and when it goes down without the baseline being updated (a ratchet: the numbers only fall).
@@ -42,6 +50,7 @@ export const EXEMPT = {
   'menu-raw': [/^web\/ui\.tsx$/, /^web\/ui\//],
   'btn-class': [/^web\/ui\.tsx$/, /^web\/ui\//],
   'button-raw': [/^web\/ui\.tsx$/, /^web\/ui\//, /^web\/surface\.tsx$/],
+  'control-raw': [/^web\/ui\.tsx$/, /^web\/ui\//, /^web\/surface\.tsx$/, /^web\/components\/ui\//],
   'part-class': [/^web\/ui\.tsx$/, /^web\/ui\//, /^web\/DesignGallery\.tsx$/],
 }
 
@@ -114,10 +123,11 @@ export function lintText(file, text, defined = null) {
   const lines = stripComments(text, kind).split('\n')
   const roots = kind === 'css' ? rootLines(lines) : new Set()
   const out = []
+  let labelOpen = false
   const hit = (rule, i) => { if (!exempt(rule, file) && !allowed(raw, i)) out.push({ rule, line: i + 1, text: raw[i].trim().slice(0, 160) }) }
   lines.forEach((l, i) => {
     if (defined && (kind === 'css' || kind === 'tsx')) {
-      for (const m of l.matchAll(/var\(\s*(--[\w-]+)/g)) if (!defined.has(m[1])) { hit('token-unknown', i); break }
+      for (const m of l.matchAll(/(?:var\(\s*|[\w\]]-\()(--[\w-]+)/g)) if (!m[1].startsWith('--radix-') && !m[1].startsWith('--tw-') && !defined.has(m[1])) { hit('token-unknown', i); break }
     }
     if (kind === 'css') {
       if (roots.has(i)) return
@@ -133,11 +143,22 @@ export function lintText(file, text, defined = null) {
       const z = /(?:^|[;{\s])z-index\s*:\s*(-?\d+)/.exec(l)
       if (z && Math.abs(Number(z[1])) >= 10) hit('z-index-raw', i)
       if (/(?:^|[;{\s])all\s*:\s*unset/.test(l)) hit('css-unset', i)
+      if (/rotate\(\s*(?:360deg|1turn)\s*\)/.test(l)) hit('spinner', i)
+      // Every selector of the rule on this line that hovers a toggle must leave the pressed state out.
+      const sel = /^([^{}]*)\{/.exec(l)?.[1]
+      if (sel && sel.split(',').some((x) => /(?:\.chip-btn|\[aria-pressed\])[^\s,>+~]*:hover/.test(x) && !/:not\((?:\.on|\[aria-pressed=["']?true["']?\]|\[data-state=["']?on["']?\])\)/.test(x) && !/(?:\.on|\[aria-pressed=["']?true["']?\]|\[data-state=["']?on["']?\])(?![\w-])/.test(x.replace(/:not\([^)]*\)/g, '')))) hit('toggle-hover', i)
     } else if (kind === 'tsx') {
+      // Inside an open <label …> (up to its </label>), a <Select is a dropdown the whole row opens.
+      if (/<label[\s>]/.test(l) && !/<\/label>/.test(l.slice(l.search(/<label[\s>]/)))) labelOpen = true
+      if (labelOpen && /<Select[\s>/]/.test(l)) hit('select-in-label', i)
+      if (/<\/label>/.test(l)) labelOpen = /<label[\s>]/.test(l.slice(l.lastIndexOf('</label>')))
       if (HEX.test(l.replace(/href=["'][^"']*["']|#\/[\w/-]+|url\(#[^)]*\)/g, '')) || CSS_FN_COLOR.test(l)) hit('color-raw', i)
       if (/style=\{\{/.test(l) && INLINE_STYLE.test(l.slice(l.indexOf('style={{')))) hit('inline-style', i)
       if (/<svg[\s>]/.test(l)) hit('svg-inline', i)
       if (/role=["']dialog["']/.test(l)) hit('dialog-raw', i)
+      if (/className=["'`{][^"'`}]*\bspin\b/.test(l) || /<Spinner\b/.test(l)) hit('spinner', i)
+      // File pickers, sliders, colour wells and hidden fields have no shadcn part: they may stay native.
+      if (/<(?:textarea|select|details)[\s>]/.test(l) || (/<input\b/.test(l) && !/type=["'](?:file|range|color|hidden)["']/.test(l)) || /className=["'`]scrim[\s"'`]/.test(l)) hit('control-raw', i)
       if (/role=["']menu["']/.test(l)) hit('menu-raw', i)
       if (/className=(?:["']|\{\s*`|\{\s*["'])(?:[^"'`]*\s)?(?:btn|icon-btn)(?=[\s"'`$])/.test(l)) hit('btn-class', i)
       if (/<button\b/.test(l)) {

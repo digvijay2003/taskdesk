@@ -1,0 +1,16 @@
+---
+paths:
+  - "server/sessionimport.ts"
+  - "server/sessionimport.test.ts"
+  - "server/routes/sessionimport.ts"
+  - "kit/lib/sessions.mjs"
+  - "kit/test/sessions.test.mjs"
+  - "web/ImportSessions.tsx"
+  - "web/sessionpick.ts"
+  - "web/sessionpick.test.ts"
+  - "web/css/import-sessions.css"
+---
+
+Bring in sessions (`server/sessionimport.ts`, `routes/sessionimport.ts`, `GET`/`POST /api/session-import`): the person's own Claude Code, Codex and Antigravity sessions from outside Taskdesk become tasks. The scanner is the kit's `taskdesk sessions list|show` (`kit/lib/sessions.mjs`: `~/.claude/projects` without Agent SDK sessions (`entrypoint: sdk-*`), `~/.codex/sessions` without `codex exec`/SDK runs, the agy CLI's `conversation_summaries.db` via node:sqlite without Taskdesk's own calls; the list reads only each file's head and tail), run in process on a single-user install, as the person through `kitJson` on a shared server, and on a paired Mac through the named actions `sessions.list`/`sessions.show` (`server/macactions.ts`, under the Mac guard like any job). Every session id a task ever had is in `<data>/own-sessions.json` (`ownSessionIds` in `store.ts`) and is never offered. A task gets the title, folder (`localFolder`: a computer's path mapped below the person's home here, else home), the last 80 messages as its chat, an `import` activity row and `imported`; a session of this machine whose engine is set up keeps `sessionId` + `sessionProvider` and resumes as it is, every other one keeps its id with a differing place or provider, so the runner's handover gives a new session the conversation. UI `web/ImportSessions.tsx` (rules `web/sessionpick.ts`, tested): first a choice of one-line `TourChoice` cards, Bring in all (A, default), Pick which (P), Skip (N, tour only); only Pick shows the list, grouped by day (`grouped`, `dayGroup`; `ago` counts calendar days the same way; its words, its date and the engine list follow the UI language), Space/X ticks, A all or none, ↵ brings in, Esc back. Shown in the first-start tour after the model (`sessions`, this app's own screen like `import`, not a step of `server/onboarding.ts`; its keys pass through `bindKeys` first) and in Settings › General (⌘K "Bring in sessions"). Web chats (claude.ai, ChatGPT, Gemini) have no export API and are not offered. Tests `server/sessionimport.test.ts`, `kit/test/sessions.test.mjs`, `web/sessionpick.test.ts`.
+
+See also: `first-start-tour`, `computer-channel`, `providers-engines`.

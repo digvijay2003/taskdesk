@@ -61,7 +61,7 @@ export const githubAppProblem = (app: { slug?: unknown; clientId?: unknown }): s
 /** The login name from `gh api user --jq .login` output; null for anything that is not one. */
 export function parseLogin(out: string): string | null {
   const l = out.trim().split('\n').pop()?.trim() ?? '';
-  return /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(l) ? l : null;
+  return /^(?=.{1,39}$)[A-Za-z0-9][A-Za-z0-9-]*(?:_[A-Za-z0-9]+)?$/.test(l) ? l : null;
 }
 
 /** Runs `gh api user` as the person (or the service's user); the login, or null (no gh, no login, offline). */

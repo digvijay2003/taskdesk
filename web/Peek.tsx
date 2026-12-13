@@ -6,6 +6,8 @@ import { api, type ChatEvent, type Task } from "./api.ts";
 import { isPriority } from "./priority.ts";
 import { viewOf } from "./view.ts";
 import { getLang, translate, useT } from "./i18n.ts";
+import { Button } from "./ui.tsx";
+import { Input } from "./components/ui/input.tsx";
 
 /** The priority tasks that need the person now, newest first, without the one open and the ones put away. */
 export function waiting(tasks: Task[], selected: string | null, away: Set<string>, now = Date.now()): Task[] {
@@ -95,11 +97,11 @@ export function Peek({ tasks, selected, now, onOpen, flash }: { tasks: Task[]; s
         </div>
         <div className="peek-body">{question}</div>
         <div className="peek-acts">
-          <button type="button" className="btn sm primary" onClick={open} data-tip={tr("Open the task · ⌘J")}>
-            {tr("Open")} <kbd>⌘J</kbd>
-          </button>
+          <Button variant="primary" size="sm" onClick={open} tip={tr("Open the task · ⌘J")} kbd="⌘J">
+            {tr("Open")}
+          </Button>
           {card?.askId && (
-            <input
+            <Input
               ref={input}
               value={text}
               placeholder={tr("Quick answer… (⌘⌥J)")}
@@ -113,9 +115,9 @@ export function Peek({ tasks, selected, now, onOpen, flash }: { tasks: Task[]; s
               }}
             />
           )}
-          <button type="button" className="btn sm" onClick={later} data-tip={tr("Put it away until it needs you again · ⌘⇧J")} style={{ marginLeft: card?.askId ? 0 : "auto" }}>
-            {tr("Later")} <kbd>⌘⇧J</kbd>
-          </button>
+          <Button size="sm" className={card?.askId ? undefined : "peek-later-end"} onClick={later} tip={tr("Put it away until it needs you again · ⌘⇧J")} kbd="⌘⇧J">
+            {tr("Later")}
+          </Button>
         </div>
       </div>
       {list.length > 1 && <div className="peek-stack" />}

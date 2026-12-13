@@ -1,0 +1,7 @@
+/* The tour's "Other ways to sign in" and "Details" (TourMore in web/TourChoice.tsx): a quiet line with a chevron that
+   opens the rest below it (shadcn's Collapsible). */
+.tm-alt-head { display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px 2px 0; border: 0; border-radius: var(--radius-xs); background: none; color: inherit; font: inherit; cursor: pointer; }
+.tm-alt-head:hover { color: var(--ink); }
+.tm-alt-head svg { opacity: 0.7; transition: transform 0.15s; }
+.tm-alt-head[data-state="open"] svg { transform: rotate(90deg); }
+.tm-alt-body { padding-top: 8px; }

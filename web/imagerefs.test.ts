@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as R from './imagerefs.ts';
-import { dropSpot, fileLine, goneRefs, parseFileLine, plainRefs, snapSelection } from './imagerefs.ts';
+import { dropSpot, fileLine, goneRefs, parseFileLine, plainRefs, promptFirstLine, snapSelection } from './imagerefs.ts';
 
 // The reply box writes labels with a no-break space (imageRef); the cases below read them with a plain one.
 const norm = <T>(v: T): T =>
@@ -135,4 +135,11 @@ test('labels in the box never wrap: a no-break space there, a plain one when sen
   assert.deepEqual(R.refParts('a [image #1] b [image\u00A0#2]'), ['a ', { n: 1, raw: '[image #1]' }, ' b ', { n: 2, raw: '[image\u00A0#2]' }]);
   assert.equal(R.dropRef('a [image #1] b [image\u00A0#2]', 1), 'a b [image\u00A0#1]');
   assert.deepEqual(R.deleteRef('x [image\u00A0#3]', 14, true), { text: 'x ', caret: 2 });
+});
+
+test('promptFirstLine strips [image #n] chips and skips image-only lines', () => {
+  assert.equal(promptFirstLine('[image #1] [image #2] Fix the bug'), 'Fix the bug');
+  assert.equal(promptFirstLine('[image\u00A0#1]\n\nFix the bug'), 'Fix the bug');
+  assert.equal(promptFirstLine('Check [image #1] here'), 'Check here');
+  assert.equal(promptFirstLine('[image #1]'), '');
 });

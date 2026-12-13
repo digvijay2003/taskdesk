@@ -1,6 +1,6 @@
 // Places: where an agent runs. This computer, another machine over SSH (same account, connectors and logins), or Auto (⇧P).
-// A Taskdesk server is not a place: a computer joins it with its join link (electron/connect.cjs, docs/deploy.md).
-import { useEffect, useRef, useState } from 'react';
+// A Taskdesk server is not a place: a computer joins it with its invite link (electron/connect.cjs, docs/deploy.md).
+import { useEffect, useId, useRef, useState } from 'react';
 import { record } from './undo.ts';
 import { api, type Place, type Task } from './api.ts';
 import { I } from './icons.tsx';
@@ -8,7 +8,10 @@ import { amAdmin } from './team.ts';
 import { here, hubLabel, isServerMode, theHub } from './mode.ts';
 import { CloseButton, Surface } from './surface.tsx';
 import { RowMenu, type Item } from './RowMenu.tsx';
-import { Notice, Badge } from "./ui.tsx";
+import { Notice, Badge, Button, Kbd, SkeletonRows } from "./ui.tsx";
+import { Input } from "./components/ui/input.tsx";
+import { Label } from "./components/ui/label.tsx";
+import { inOverlay } from "./typing.ts";
 import { serverText, t, useT } from './i18n.ts';
 
 const gb = (mb?: number) => (mb == null ? '?' : (mb / 1024).toFixed(1));
@@ -54,7 +57,7 @@ export function PlacePicker({ places, current, onPick, onClose }: { places: Plac
   return (
     <div
       className="pick right place-pick"
-      role="dialog"
+      role="group"
       aria-label={tr("Where the agent runs")}
       tabIndex={-1}
       ref={ref}
@@ -84,7 +87,7 @@ export function PlacePicker({ places, current, onPick, onClose }: { places: Plac
                 <I.check />
               </span>
             ) : (
-              <kbd>{i + 1}</kbd>
+              <Kbd>{i + 1}</Kbd>
             )}
           </button>
         ))}
@@ -108,6 +111,7 @@ export function PlacesDialog({ task, onClose, onDone }: { task?: Task | null; on
   const [ssh, setSsh] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const uid = useId();
   const boxRef = useRef<HTMLDivElement>(null);
   const current = task ? task.place || 'mac' : places?.find((p) => p.default)?.id ?? 'mac';
   const list = places ?? [];
@@ -175,6 +179,8 @@ export function PlacesDialog({ task, onClose, onDone }: { task?: Task | null; on
         ref={boxRef}
         tabIndex={-1}
         onKeyDown={(e) => {
+          // Keys inside an open menu of a row (a portal, but React passes its keys up here) are the menu's own.
+          if (inOverlay(e.nativeEvent)) return;
           if (e.key === 'Escape') {
             e.preventDefault();
             e.stopPropagation();
@@ -204,13 +210,13 @@ export function PlacesDialog({ task, onClose, onDone }: { task?: Task | null; on
         <div className="mpage-head">
           <h2>{task ? tr('Where this task runs') : tr('Places')}</h2>
           <span className="mrow-fill" />
-          <button type="button" className="btn sm ghost" onClick={() => void reload(true)} data-tip={tr("Check the places again · R")}>
+          <Button variant="ghost" size="sm" onClick={() => void reload(true)} tip={tr("Check the places again · R")}>
             <I.refresh /> {tr("Refresh")}
-          </button>
+          </Button>
           {admin && !adding && (
-            <button type="button" className="btn sm primary" onClick={() => setAdding(true)} data-tip={tr("A machine you reach with SSH (key login), with Claude Code installed and signed in · A")}>
+            <Button variant="primary" size="sm" onClick={() => setAdding(true)} tip={tr("A machine you reach with SSH (key login), with an AI CLI installed and signed in · A")}>
               <I.plus /> {tr("Add")}
-            </button>
+            </Button>
           )}
         </div>
         <div className="mgroup places-list" data-tip={task ? undefined : tr("Where new tasks run")}>
@@ -219,11 +225,7 @@ export function PlacesDialog({ task, onClose, onDone }: { task?: Task | null; on
               {tr("A move starts a new session with a handover of the chat")}
             </div>
           )}
-          {places === null && (
-            <div className="mrow muted">
-              <span className="spin sm" /> {tr("Checking the places…")}
-            </div>
-          )}
+          {places === null && <SkeletonRows rows={2} label={tr("Checking the places…")} className="set-skel" />}
           {list.map((p, i) => {
             const items: Item[] = [
               ...(task && !p.default && !p.mac && admin ? [{ label: tr('Default for new tasks'), keys: 'D', run: () => void makeDefault(p) }] : []),
@@ -259,24 +261,24 @@ export function PlacesDialog({ task, onClose, onDone }: { task?: Task | null; on
           {adding && (
             <div className="mrow">
               <div className="mrow-form models-edit place-add">
-                <label>
+                <Label htmlFor={`${uid}-name`}>
                   {tr("Name")}
-                  <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder={tr("Agent host")} spellCheck={false} />
-                </label>
+                  <Input id={`${uid}-name`} autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder={tr("Agent host")} spellCheck={false} />
+                </Label>
                 {!isServerMode() && (
-                  <p className="muted">{tr("A place is one more machine for agents. A Taskdesk server is not added here: join it with the link its setup gave you (File › Change Server…).")}</p>
+                  <p className="muted">{tr("A place is one more machine for agents. A Taskdesk server is not added here: connect to it with the invite link its setup gave you (File › Server › Add Server…).")}</p>
                 )}
-                <label>
+                <Label htmlFor={`${uid}-ssh`}>
                   {tr("SSH host (alias from ~/.ssh/config or user@host)")}
-                  <input value={ssh} onChange={(e) => setSsh(e.target.value)} placeholder="my-server" spellCheck={false} />
-                </label>
+                  <Input id={`${uid}-ssh`} value={ssh} onChange={(e) => setSsh(e.target.value)} placeholder="my-server" spellCheck={false} />
+                </Label>
                 <div className="mrow-actions">
-                  <button type="button" className="btn sm ghost" onClick={() => setAdding(false)}>
-                    {tr("Cancel")} <kbd>esc</kbd>
-                  </button>
-                  <button type="button" className="btn sm primary" disabled={busy || !name.trim() || !ssh.trim()} onClick={() => void add()}>
-                    {busy ? <span className="spin sm light" /> : tr('Add and check')} <kbd>↵</kbd>
-                  </button>
+                  <Button variant="ghost" size="sm" onClick={() => setAdding(false)}>
+                    {tr("Cancel")} <Kbd>esc</Kbd>
+                  </Button>
+                  <Button variant="primary" size="sm" busy={busy} disabled={!busy && (!name.trim() || !ssh.trim())} onClick={() => void add()} kbd="↵">
+                    {busy ? tr('Checking…') : tr('Add and check')}
+                  </Button>
                 </div>
               </div>
             </div>
@@ -285,10 +287,10 @@ export function PlacesDialog({ task, onClose, onDone }: { task?: Task | null; on
         {error && <Notice tone="danger" inline>{error}</Notice>}
         <div className="dialog-bar">
           <span className="composer-hint">
-            <span className="hint-item"><kbd>1</kbd>–<kbd>9</kbd> {task ? tr('move') : tr('pick')}</span>
-            {task && admin && <span className="hint-item"><kbd>D</kbd> {tr('default')}</span>}
-            {admin && <span className="hint-item"><kbd>A</kbd> {tr('add')}</span>}
-            <span className="hint-item"><kbd>R</kbd> {tr('check again')}</span>
+            <span className="hint-item"><Kbd>1</Kbd>–<Kbd>9</Kbd> {task ? tr('move') : tr('pick')}</span>
+            {task && admin && <span className="hint-item"><Kbd>D</Kbd> {tr('default')}</span>}
+            {admin && <span className="hint-item"><Kbd>A</Kbd> {tr('add')}</span>}
+            <span className="hint-item"><Kbd>R</Kbd> {tr('check again')}</span>
           </span>
           <CloseButton onClose={onClose} />
         </div>

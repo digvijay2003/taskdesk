@@ -3,9 +3,22 @@
 // (scripts/design-audit.mjs) and the screenshot check run on first, and the place to look before building new UI:
 // docs/design-system.md.
 import { useEffect, useState } from "react";
+import { inOverlay } from "./typing.ts";
 import { Page } from "./Page.tsx";
 import { I } from "./icons.tsx";
-import { Badge, Button, Card, CloseX, Chip, Dialog, Dot, Empty, Icon, IconButton, Kbd, Menu, MenuSep, Notice, Progress, Segmented, Select, Spinner, Switch, type IconName } from "./ui.tsx";
+import { Badge, Button, Card, CloseX, Chip, Dialog, Dot, Empty, Icon, IconButton, Kbd, Notice, Progress, Segmented, Select, Shimmer, Skeleton, SkeletonRows, Switch, type IconName } from "./ui.tsx";
+import { Card as UiCard, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "./components/ui/card.tsx";
+import { Checkbox } from "./components/ui/checkbox.tsx";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuSeparator, ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger, ContextMenuTrigger } from "./components/ui/context-menu.tsx";
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "./components/ui/dropdown-menu.tsx";
+import { Input } from "./components/ui/input.tsx";
+import { Label } from "./components/ui/label.tsx";
+import { Popover, PopoverContent, PopoverTrigger } from "./components/ui/popover.tsx";
+import { RadioGroup, RadioGroupItem } from "./components/ui/radio-group.tsx";
+import { Separator } from "./components/ui/separator.tsx";
+import { Textarea } from "./components/ui/textarea.tsx";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./components/ui/tooltip.tsx";
 import { BADGE_TONES, BUTTON_SIZES, BUTTON_VARIANTS, DOT_TONES, NOTICE_TONES, PROGRESS_SIZES, PROGRESS_TONES } from "./ui/classes.ts";
 import { groupTokens, type TokenRow } from "./designsystem.ts";
 import { SetupRail } from "./SetupChecklist.tsx";
@@ -49,6 +62,189 @@ function SegDemo() {
   );
 }
 
+function MenuDemo() {
+  const tr = useT();
+  const [shown, setShown] = useState(true);
+  const [sort, setSort] = useState("new");
+  return (
+    <div className="dg-line">
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button icon={<I.more />}>{tr("Actions")}</Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" aria-label={tr("Actions")}>
+          <DropdownMenuLabel>{tr("Show")}</DropdownMenuLabel>
+          <DropdownMenuItem><Icon name="pin" /> {tr("Pin")}</DropdownMenuItem>
+          <DropdownMenuItem><Icon name="pencil" /> {tr("Rename")} <DropdownMenuShortcut>R</DropdownMenuShortcut></DropdownMenuItem>
+          <DropdownMenuItem disabled><Icon name="folder" /> {tr("Move to folder…")}</DropdownMenuItem>
+          <DropdownMenuCheckboxItem checked={shown} onCheckedChange={setShown}>{tr("Show archived")}</DropdownMenuCheckboxItem>
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>{tr("Sort by")}</DropdownMenuSubTrigger>
+            <DropdownMenuSubContent>
+              <DropdownMenuRadioGroup value={sort} onValueChange={setSort}>
+                <DropdownMenuRadioItem value="new">{tr("Newest first")}</DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="old">{tr("Oldest first")}</DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem variant="destructive"><Icon name="trash" /> {tr("Delete…")}</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <ContextMenu>
+        <ContextMenuTrigger asChild>
+          {/* Focusable, so the menu key (or ⇧F10) opens it from the keyboard too. */}
+          <div className="dg-context" tabIndex={0} aria-label={tr("Right-click here")}>
+            {tr("Right-click here")}
+          </div>
+        </ContextMenuTrigger>
+        <ContextMenuContent aria-label={tr("Context menu")}>
+          <ContextMenuLabel>{tr("Task")}</ContextMenuLabel>
+          <ContextMenuItem><Icon name="pin" /> {tr("Pin")}</ContextMenuItem>
+          <ContextMenuItem><Icon name="archive" /> {tr("Archive##verb")} <Kbd>E</Kbd></ContextMenuItem>
+          <ContextMenuSub>
+            <ContextMenuSubTrigger>{tr("Move to folder…")}</ContextMenuSubTrigger>
+            <ContextMenuSubContent>
+              <ContextMenuItem>taskdesk</ContextMenuItem>
+              <ContextMenuItem>website</ContextMenuItem>
+            </ContextMenuSubContent>
+          </ContextMenuSub>
+          <ContextMenuSeparator />
+          <ContextMenuItem variant="destructive"><Icon name="trash" /> {tr("Delete…")}</ContextMenuItem>
+        </ContextMenuContent>
+      </ContextMenu>
+    </div>
+  );
+}
+
+function PopoverDemo() {
+  const tr = useT();
+  const [name, setName] = useState("");
+  return (
+    <div className="dg-line">
+      <Popover>
+        <PopoverTrigger asChild>
+          <Button>{tr("Rename…")}</Button>
+        </PopoverTrigger>
+        <PopoverContent aria-label={tr("Rename")} className="dg-popover">
+          <Label htmlFor="dg-pop-name">{tr("New name")}</Label>
+          <Input id="dg-pop-name" autoFocus value={name} placeholder={tr("What needs doing")} onChange={(e) => setName(e.target.value)} />
+          <Button variant="primary" size="sm">{tr("Save")}</Button>
+        </PopoverContent>
+      </Popover>
+      <TooltipProvider>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button variant="ghost">{tr("Hover or focus me")}</Button>
+          </TooltipTrigger>
+          <TooltipContent>
+            {tr("A rich tip")} <Kbd>⌘K</Kbd>
+          </TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
+      <Button variant="ghost" tip={tr("A plain tip from data-tip · T")}>
+        data-tip
+      </Button>
+    </div>
+  );
+}
+
+function CollapsibleDemo() {
+  const tr = useT();
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="dg-stack">
+      <Collapsible open={open} onOpenChange={setOpen} className="dg-collapsible">
+        <CollapsibleTrigger asChild>
+          <Button variant="ghost" size="sm" icon={<span className={`dg-chev${open ? " open" : ""}`}><I.chevron /></span>}>
+            {tr("Other ways to sign in")}
+          </Button>
+        </CollapsibleTrigger>
+        <CollapsibleContent className="dg-line">
+          <Button size="sm">{tr("Use a terminal")}</Button>
+          <Button size="sm">{tr("Use an API key")}</Button>
+        </CollapsibleContent>
+      </Collapsible>
+      <Separator />
+      <div className="dg-line dg-seps">
+        <span>{tr("Light")}</span>
+        <Separator orientation="vertical" />
+        <span>{tr("Dark")}</span>
+        <Separator orientation="vertical" />
+        <span>{tr("System")}</span>
+      </div>
+    </div>
+  );
+}
+
+function FormDemo() {
+  const tr = useT();
+  const [on, setOn] = useState(true);
+  const [pick, setPick] = useState("b");
+  const [checked, setChecked] = useState<boolean | "indeterminate">(true);
+  const [radio, setRadio] = useState("balanced");
+  return (
+    <>
+      <div className="dg-form">
+        <div className="dg-field">
+          <Label htmlFor="dg-text">{tr("Text")}</Label>
+          <Input id="dg-text" placeholder={tr("What needs doing")} />
+        </div>
+        <div className="dg-field">
+          <Label htmlFor="dg-bad">{tr("Invalid")}</Label>
+          <Input id="dg-bad" aria-invalid defaultValue="sk-…" />
+        </div>
+        <div className="dg-field">
+          <Label htmlFor="dg-notes">{tr("Notes")}</Label>
+          <Textarea id="dg-notes" rows={2} placeholder={tr("Optional")} />
+        </div>
+        <div className="dg-field">
+          <span>{tr("Select")}</span>
+          <Select ariaLabel={tr("Example choice")} value={pick} onChange={setPick} options={[{ value: "a", label: "Opus" }, { value: "b", label: "Sonnet" }, { value: "c", label: "Haiku", disabled: true }]} />
+        </div>
+        <div className="dg-field">
+          <Label htmlFor="dg-bare">{tr("Bare")}</Label>
+          <Input id="dg-bare" bare placeholder={tr("A field without a box (search, titles)")} />
+        </div>
+        <div className="dg-field">
+          <Label htmlFor="dg-off">{tr("Disabled")}</Label>
+          <Input id="dg-off" disabled placeholder={tr("Disabled")} />
+        </div>
+      </div>
+      <div className="dg-line">
+        <span className="dg-check">
+          <Switch id="dg-switch" checked={on} onCheckedChange={setOn} />
+          <Label htmlFor="dg-switch">{tr("Switch")}</Label>
+        </span>
+        <span className="dg-check">
+          <Checkbox id="dg-cb" checked={checked} onCheckedChange={setChecked} />
+          <Label htmlFor="dg-cb">{tr("Checkbox")}</Label>
+        </span>
+        <span className="dg-check">
+          <Checkbox id="dg-cb-mixed" checked="indeterminate" />
+          <Label htmlFor="dg-cb-mixed">{tr("Some")}</Label>
+        </span>
+        <span className="dg-check">
+          <Checkbox id="dg-cb-off" disabled />
+          <Label htmlFor="dg-cb-off">{tr("Disabled")}</Label>
+        </span>
+      </div>
+      <RadioGroup value={radio} onValueChange={setRadio} aria-label={tr("Automatic leans to")} className="dg-line">
+        {(["economy", "balanced", "quality"] as const).map((v) => (
+          <span key={v} className="dg-check">
+            <RadioGroupItem id={`dg-r-${v}`} value={v} />
+            <Label htmlFor={`dg-r-${v}`}>{tr(v === "economy" ? "Economy" : v === "balanced" ? "Balanced" : "Quality")}</Label>
+          </span>
+        ))}
+        <span className="dg-check">
+          <RadioGroupItem id="dg-r-off" value="off" disabled />
+          <Label htmlFor="dg-r-off">{tr("Disabled")}</Label>
+        </span>
+      </RadioGroup>
+    </>
+  );
+}
+
 function Section({ id, title, note, children }: { id: string; title: string; note?: string; children: React.ReactNode }) {
   return (
     <section className="dg-sec" id={`dg-${id}`} data-design-section={id}>
@@ -73,15 +269,13 @@ function Name({ r }: { r: TokenRow }) {
 export function DesignGallery({ onBack }: { onBack: () => void }) {
   const tr = useT();
   const [dialog, setDialog] = useState(false);
-  const [on, setOn] = useState(true);
-  const [pick, setPick] = useState("b");
   const [q, setQ] = useState("");
   // Esc goes back (Page.tsx), unless the example dialog or a field has it.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (e.key !== "Escape" || inOverlay(e)) return;
       if (dialog) return setDialog(false);
-      if ((e.target as HTMLElement | null)?.closest?.("input, textarea, .select.open")) return;
+      if ((e.target as HTMLElement | null)?.closest?.("input, textarea")) return;
       onBack();
     };
     window.addEventListener("keydown", onKey);
@@ -247,10 +441,31 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
           </span>
         </div>
         <div className="dg-line">
-          <Spinner />
-          <Spinner size="sm" />
           <Kbd>⌘K</Kbd>
+          <Kbd>⇧⌘,</Kbd>
+          <Kbd>⌥⌘L</Kbd>
+          <Kbd>↵</Kbd>
+          <Kbd>⌫</Kbd>
+          <Kbd>↑</Kbd>
           <Kbd>esc</Kbd>
+        </div>
+      </Section>
+      <Section id="loading" title={tr("Loading and motion")} note={tr("Waiting is a shimmer, never a spinner: <Skeleton> and <SkeletonRows> while content loads, <Shimmer> for a line that waits, <Button busy> while a click is answered. Things come in with one short fade and rise.")}>
+        <div className="dg-col">
+          <SkeletonRows rows={3} label={tr("Loading")} />
+          <div className="dg-line">
+            <Skeleton shape="circle" />
+            <Skeleton className="dg-skel-w" />
+          </div>
+          <div className="dg-line">
+            <Shimmer>{tr("Checking the code…")}</Shimmer>
+          </div>
+          <div className="dg-line">
+            <Button variant="primary" busy>
+              {tr("Saving…")}
+            </Button>
+            <Button busy>{tr("Checking…")}</Button>
+          </div>
         </div>
       </Section>
       <Section id="segmented" title={tr("Segmented and chips")} note={tr("<Segmented>: one pick out of a few (a radio group), or tabs over one view with an optional count. <Chip>: a round toggle in a row of choices.")}>
@@ -273,20 +488,26 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
             <b>{tr("Recommended")}</b>
             <span className="muted">{tr("model calls")}</span>
           </Card>
+          <UiCard>
+            <CardHeader>
+              <CardTitle>{tr("Nightly care")}</CardTitle>
+              <CardDescription>{tr("Every night at 03:30")}</CardDescription>
+            </CardHeader>
+            <CardContent className="muted">{tr("Checks the failed runs of the day and fixes what it can.")}</CardContent>
+            <CardFooter>
+              <Button size="sm">{tr("Open")}</Button>
+            </CardFooter>
+          </UiCard>
         </div>
       </Section>
-      <Section id="menu" title={tr("Menus")} note={tr("<Menu>: a small popover of actions (⋯ menus, sort, context menus). Plain buttons inside, an icon first, the key at the right, <MenuSep /> between groups.")}>
-        <div className="dg-menu">
-          <Menu label={tr("Menus")}>
-            <div className="menu-label">{tr("Show")}</div>
-            <button type="button" role="menuitem"><Icon name="pin" /> {tr("Pin")}</button>
-            <button type="button" role="menuitem"><Icon name="pencil" /> {tr("Rename")} <Kbd>R</Kbd></button>
-            <button type="button" role="menuitem" disabled><Icon name="folder" /> {tr("Move to folder…")}</button>
-            <MenuSep />
-            {/* design-lint: allow a menu item's danger class is part of <Menu> */}
-            <button type="button" role="menuitem" className="danger"><Icon name="trash" /> {tr("Delete…")}</button>
-          </Menu>
-        </div>
+      <Section id="menu" title={tr("Menus")} note={tr("<DropdownMenu>: the actions of a button (⋯ menus, sort). <ContextMenu>: the same at the pointer, on a right-click or the menu key. ↑ ↓ move, → opens a submenu, ↵ picks, esc closes.")}>
+        <MenuDemo />
+      </Section>
+      <Section id="popover" title={tr("Popover and tooltip")} note={tr("<Popover>: a small card next to its button for a picker or a field (esc or a click outside closes it). <Tooltip>: a rich tip on hover or focus; most buttons name theirs with data-tip.")}>
+        <PopoverDemo />
+      </Section>
+      <Section id="collapsible" title={tr("Collapsible and separator")} note={tr("<Collapsible>: a part that opens and closes below its button (instead of <details>). <Separator>: a thin line across or down.")}>
+        <CollapsibleDemo />
       </Section>
       <Section id="empty" title={tr("Empty states")} note={tr("<Empty>: what a list, panel or page says when it has nothing or is loading.")}>
         <div className="dg-stack">
@@ -319,35 +540,8 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
         </div>
       </Section>
 
-      <Section id="forms" title={tr("Form controls")}>
-        <div className="dg-form">
-          <label className="dg-field">
-            <span>{tr("Text")}</span>
-            <input type="text" className="plain" placeholder={tr("What needs doing")} />
-          </label>
-          <label className="dg-field">
-            <span>{tr("Notes")}</span>
-            <textarea className="plain" rows={2} placeholder={tr("Optional")} />
-          </label>
-          <div className="dg-field">
-            <span>{tr("Select")}</span>
-            <Select ariaLabel={tr("Example choice")} value={pick} onChange={setPick} options={[{ value: "a", label: "Opus" }, { value: "b", label: "Sonnet" }, { value: "c", label: "Haiku", disabled: true }]} />
-          </div>
-        </div>
-        <div className="dg-line">
-          <label className="dg-check">
-            <Switch checked={on} onChange={(e) => setOn(e.target.checked)} /> {tr("Switch")}
-          </label>
-          <label className="dg-check">
-            <input type="checkbox" defaultChecked /> {tr("Checkbox")}
-          </label>
-          <label className="dg-check">
-            <input type="radio" name="dg-r" defaultChecked /> {tr("Radio")}
-          </label>
-          <label className="dg-check">
-            <input type="checkbox" disabled /> {tr("Disabled")}
-          </label>
-        </div>
+      <Section id="forms" title={tr("Form controls")} note={tr("<Input>, <Textarea>, <Select>, <Switch>, <Checkbox>, <RadioGroup>, each named by a <Label htmlFor>. A click on a label focuses or toggles its control.")}>
+        <FormDemo />
       </Section>
 
       <Section id="dialog" title={tr("Dialog")}>
@@ -384,7 +578,7 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
       </Section>
 
       <Section id="icons" title={tr("Icons ({n})", { n: ICONS.length })} note={tr("web/icons.tsx. Use them by name: <Icon name=… />.")}>
-        <input type="search" className="plain dg-filter" placeholder={tr("Filter icons")} aria-label={tr("Filter icons")} value={q} onChange={(e) => setQ(e.target.value)} />
+        <Input type="search" className="dg-filter" placeholder={tr("Filter icons")} aria-label={tr("Filter icons")} value={q} onChange={(e) => setQ(e.target.value)} />
         <div className="dg-icons">
           {icons.map((n) => (
             <div key={n} className="dg-icon" data-tip={n}>

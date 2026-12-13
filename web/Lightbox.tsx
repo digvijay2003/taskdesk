@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { I } from "./icons.tsx";
 import { useT } from "./i18n.ts";
 import { IconButton } from "./ui.tsx";
 import { iconButtonClass } from "./ui/classes.ts";
+import { Button as UiButton } from "./components/ui/button.tsx";
+import { Dialog, DialogContent, DialogPortal, DialogTitle } from "./components/ui/dialog.tsx";
+
+// The glass face of IconButton (web/ui/parts.tsx), for the download link drawn as a button.
+const GLASS = "bg-glass text-on-glass hover:bg-glass-hover hover:text-on-glass aria-pressed:bg-glass-hover aria-pressed:text-on-glass";
 
 /** A file on the server goes through /media; a local preview (blob:, data:) is used as it is. */
 export const mediaSrc = (p: string) => (/^(blob|data):/.test(p) ? p : `/media?path=${encodeURIComponent(p)}`);
@@ -67,13 +71,20 @@ export function Lightbox({ paths, names, start, from, onClose }: { paths: string
 
   const nameOf = (i: number) => names?.[i] ?? paths[i].split("/").pop() ?? paths[i];
   const name = nameOf(index);
-  return createPortal(
-    <div className="lightbox" role="dialog" aria-label={name} onClick={onClose}>
+  // shadcn's Dialog (Radix): focus stays inside, the app under it is inert. Its keys (Esc too) are this component's own
+  // (the window listener above runs first), and a click on the backdrop closes it.
+  const keep = (e: Event) => e.preventDefault();
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+    <DialogPortal>
+    <DialogContent className="lightbox" aria-describedby={undefined} onClick={onClose} onEscapeKeyDown={keep} onPointerDownOutside={keep} onOpenAutoFocus={(e) => { e.preventDefault(); (e.currentTarget as HTMLElement).focus({ preventScroll: true }); }}>
       <div className="lightbox-bar" onClick={(e) => e.stopPropagation()}>
+        <DialogTitle asChild>
         <span className="lightbox-name" title={names?.[index] ?? path}>
           {name}
           {many && <span className="lightbox-count">{index + 1} / {paths.length}</span>}
         </span>
+        </DialogTitle>
         {!isVideo(path) && (
           <>
             <IconButton glass className="lightbox-btn" onClick={() => zoomTo(zoom / 1.5)} tip={tr("Zoom out · −")} label={tr("Zoom out")}>−</IconButton>
@@ -81,9 +92,11 @@ export function Lightbox({ paths, names, start, from, onClose }: { paths: string
             <IconButton glass className="lightbox-btn" onClick={() => zoomTo(zoom * 1.5)} tip={tr("Zoom in · +")} label={tr("Zoom in")}>+</IconButton>
           </>
         )}
-        <a className={iconButtonClass("md", { glass: true }, "lightbox-btn")} href={mediaSrc(path)} download={name} data-tip={tr("Download")} aria-label={tr("Download")}>
-          <I.download />
-        </a>
+        <UiButton asChild variant="ghost" size="icon" className={`${iconButtonClass("md", { glass: true }, "lightbox-btn")} ${GLASS}`}>
+          <a href={mediaSrc(path)} download={name} data-tip={tr("Download")} aria-label={tr("Download")}>
+            <I.download />
+          </a>
+        </UiButton>
         <IconButton glass className="lightbox-btn" onClick={onClose} tip={tr("Close · esc")} label={tr("Close")}>
           <I.close />
         </IconButton>
@@ -149,7 +162,8 @@ export function Lightbox({ paths, names, start, from, onClose }: { paths: string
           ))}
         </div>
       )}
-    </div>,
-    document.body,
+    </DialogContent>
+    </DialogPortal>
+    </Dialog>
   );
 }

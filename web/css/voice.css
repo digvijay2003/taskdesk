@@ -1,7 +1,6 @@
 /* Settings › Voice (web/VoiceSettings.tsx): rows with a description line, one grouped
    "Transcribe with" dropdown, a dictionary card. */
 .row-form { display: inline-flex; align-items: center; gap: 6px; }
-.select-list li.select-heading { padding: 8px 10px 4px; font-size: var(--fs-xs); color: var(--ink-muted); cursor: default; background: none; }
 .speech-engine .select-btn { min-width: 180px; }
 .speech-engine .select-list { min-width: 260px; right: 0; left: auto; max-height: 420px; }
 .speech-opt { display: inline-flex; flex-direction: column; align-items: flex-start; text-align: left; line-height: 1.25; }
@@ -35,7 +34,11 @@
 .speech-dict-add .set-input { flex: 1; width: auto; }
 .speech-words { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 14px 14px; }
 .speech-word { display: inline-flex; align-items: center; gap: 2px; padding: 2px 4px 2px 10px; border-radius: 999px; background: var(--surface-hover); font-size: var(--fs-sm); }
+.speech-word-learned { color: var(--ink-faint); font-weight: 700; margin-left: 2px; }
 .speech-word-x svg { width: 12px; height: 12px; }
+.speech-snippet-add { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 14px 14px; }
+.speech-snippet-cue { flex: 1 1 160px; min-width: 0; width: auto; }
+.speech-snippet-text { flex: 2 1 200px; min-width: 0; width: auto; }
 /* The clean-up's model belongs to the switch above it: no line between, closer together. */
 .speech-page .speech-sub-row > .mrow:first-child { border-top: 0; padding-top: 0; min-height: 0; }
 /* Dropdowns sit at the row's right edge: their list opens to the left, so a list wider than its button never pushes
@@ -59,3 +62,55 @@
 .speech-key-form { display: flex; flex-direction: column; gap: 12px; }
 .speech-key-dialog .speech-key-input { width: 100%; box-sizing: border-box; }
 .speech-key-dialog .dialog-bar { gap: 8px; }
+
+/* "Add a language": a button that opens a card with a search field and the list (LanguageAdd in VoiceSettings.tsx). */
+.lang-add { position: relative; }
+.lang-pop { text-align: left; position: absolute; z-index: var(--z-popover); top: calc(100% + 4px); right: 0; width: min(300px, 80vw); border: 1px solid var(--line-soft); border-radius: var(--radius-md); background: var(--surface); box-shadow: 0 8px 24px rgb(var(--ink-rgb) / 0.12), 0 2px 6px rgb(var(--ink-rgb) / 0.06); overflow: hidden; }
+.lang-search { display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--line-soft); color: var(--ink-faint); }
+.lang-search svg { width: 15px; height: 15px; flex: none; }
+.lang-search input { flex: 1; min-width: 0; height: 38px; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); }
+.lang-list { max-height: 280px; overflow: auto; padding: 4px; }
+.lang-head { padding: 8px 8px 4px; font-size: var(--fs-xs); font-weight: 500; color: var(--ink-faint); }
+.lang-opt { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 6px 8px; border-radius: var(--radius-sm); font-size: var(--fs-sm); color: var(--ink); cursor: pointer; }
+.lang-opt.hi { background: var(--surface-hover); }
+.lang-native { color: var(--ink-faint); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lang-empty { padding: 12px 8px; font-size: var(--fs-sm); color: var(--ink-faint); }
+.lang-opt.added { color: var(--ink-faint); cursor: default; }
+.lang-opt.added .lang-native { display: inline-flex; align-items: center; gap: 4px; }
+.lang-opt.added .lang-native svg { width: 12px; height: 12px; }
+.speech-key-link { display: inline-flex; align-items: center; gap: 5px; align-self: flex-start; font-size: var(--fs-sm); color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.speech-key-link svg { width: 13px; height: 13px; }
+
+/* Dictation (Voice.tsx VoiceBar, DictationState): one pill next to the send button. Recording: × · red dot · time ·
+   waveform · ✓ (as tall as the send button); then "Transcribing…" with × until the text is in the box. */
+.voice-pill { display: inline-flex; align-items: center; gap: 8px; min-width: 0; height: 34px; padding: 2px; border-radius: 999px; background: color-mix(in srgb, var(--surface-strong) 50%, transparent); box-shadow: inset 0 0 0 1px var(--line); }
+.voice-pill > .icon-btn { width: 28px; height: 28px; border-radius: 50%; color: var(--ink-muted); flex: none; }
+.voice-pill-text { font-size: var(--fs-sm); color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 10px; }
+.voice-bar { width: min(300px, 46vw); max-width: 100%; }
+.composer-bar:has(.voice-bar) { flex-wrap: wrap; row-gap: 6px; }
+.composer-bar:has(.voice-bar) .composer-btns { flex: 1 1 160px; justify-content: flex-end; min-width: 0; }
+.composer-bar:has(.voice-bar) .voice-bar { flex: 0 1 300px; width: 100%; max-width: 300px; min-width: 112px; }
+.voice-mic.voice-setup { opacity: 0.45; }
+.voice-mic.voice-setup:hover { opacity: 1; }
+.voice-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); flex: none; }
+.voice-clock { font-size: var(--fs-xs); font-variant-numeric: tabular-nums; color: var(--ink-muted); min-width: 28px; }
+.voice-wave { flex: 1; min-width: 0; height: 16px; display: flex; align-items: center; justify-content: flex-end; gap: 2px; overflow: hidden; }
+.voice-wave i { flex: none; width: 2px; border-radius: 2px; background: var(--ink-muted); transition: height 80ms linear; } /* design-lint: allow round ends of a 2px bar */
+.voice-pill .send.voice-done { width: 30px; height: 30px; flex: none; }
+.dictation-state .spin { border-color: color-mix(in srgb, var(--ink-muted) 25%, transparent); border-top-color: var(--ink-muted); }
+.voice-error:not(.voice-pill) { font-size: var(--fs-xs); color: var(--danger); padding: 0 0 6px; }
+.voice-pill.voice-error { max-width: min(320px, 50vw); background: color-mix(in srgb, var(--danger) 6%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 24%, transparent); }
+.voice-pill.voice-error .voice-pill-text { color: var(--danger); }
+
+/* Dictation (voicetext.ts): the box's "Transcribing…" row, the recording bar's ✓, a dictated message sent before its
+   text was ready (one quiet line, no audio). */
+.voice-head.dictated { gap: 6px; margin: 0 0 2px; }
+.voice-head.dictated .voice-icon { width: auto; height: auto; background: none; color: var(--ink-faint); }
+.voice-head.dictated .voice-state { margin-left: 0; padding-left: 0; }
+
+/* Live grey preview text in the reply box / new-task box while recording or transcribing. */
+.voice-live { font-size: var(--fs-md); line-height: 22px; color: var(--ink-faint); padding: 2px 0 6px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 132px; overflow-y: auto; cursor: text; }
+.composer.big .voice-live { min-height: 66px; }
+.composer textarea.has-live { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; opacity: 0; pointer-events: none; }
+/* The "Use Gemini" link of the Transcribe with row's recommendation (web/VoiceSettings.tsx). */
+.link-btn.speech-recommend { display: inline; font-size: inherit; color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-soft); text-underline-offset: 3px; }

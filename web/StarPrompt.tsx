@@ -1,11 +1,13 @@
 // The GitHub star prompt (star.ts has the rules; server/githubstar.ts checks and stars with the person's `gh` login).
 // A card top right like T3 Code's: "Enjoying Taskdesk?", Star on GitHub, Dismiss. Star stars in place through the
 // service; when it cannot (no gh login, no permission) it opens the repository on GitHub instead.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { api } from './api.ts';
 import { I } from './icons.tsx';
 import { IDLE_MS, STAR_CHECK, markDismissed } from './star.ts';
-import { CloseX } from "./ui.tsx";
+import { Button, CloseX } from "./ui.tsx";
+import { Checkbox } from "./components/ui/checkbox.tsx";
+import { Label } from "./components/ui/label.tsx";
 import { useT } from './i18n.ts';
 
 const ACTIVITY = ['pointerdown', 'keydown', 'wheel', 'focus'] as const;
@@ -158,7 +160,8 @@ export function StarPrompt() {
     );
   }
   return (
-    <div ref={card} className="star-card" role="dialog" aria-label={tr('Star Taskdesk on GitHub')}>
+    // A quiet card in the corner, not a modal: a named region (the focus stays where the person works).
+    <div ref={card} className="star-card" role="region" aria-label={tr('Star Taskdesk on GitHub')}>
       <span className="star-icon">
         <I.star />
       </span>
@@ -166,17 +169,17 @@ export function StarPrompt() {
         <strong>{tr('Enjoying Taskdesk?')}</strong>
         <span>{tr('Give us a star on GitHub to let us know!')}</span>
         <div className="star-actions">
-          <button type="button" className="star-ghost" onClick={close}>
+          <Button variant="ghost" size="sm" className="star-ghost" onClick={close}>
             {tr('Dismiss')}
-          </button>
+          </Button>
           {state.phase === 'open' ? (
-            <button type="button" className="star-main" onClick={openGitHub}>
+            <Button variant="primary" size="sm" className="star-main" onClick={openGitHub}>
               {tr('Open GitHub')}
-            </button>
+            </Button>
           ) : (
-            <button type="button" className="star-main" disabled={state.phase === 'starring'} onClick={() => void star()} data-tip={tr('Stars it with the GitHub login of this Taskdesk (gh)')}>
+            <Button busy={state.phase === 'starring'} variant="primary" size="sm" className="star-main" disabled={state.phase === 'starring'} onClick={() => void star()} tip={tr('Stars it with the GitHub login of this Taskdesk (gh)')}>
               {state.phase === 'starring' ? tr('Starring…') : tr('Star on GitHub')}
-            </button>
+            </Button>
           )}
         </div>
       </div>
@@ -189,9 +192,11 @@ export function StarPrompt() {
  *  the click. Ticked, the sign-in stars the repository once it worked (`api.githubLogin(star)`). */
 export function StarTick({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
   const tr = useT();
+  const id = useId();
   return (
-    <label className="star-tick" data-tip={tr('Once you are signed in, your GitHub login stars taskdeskdev/taskdesk. Untick to skip')}>
-      <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} /> {tr('Star Taskdesk on GitHub')}
-    </label>
+    <span className="star-tick" data-tip={tr('Once you are signed in, your GitHub login stars taskdeskdev/taskdesk. Untick to skip')}>
+      <Checkbox id={id} checked={on} onCheckedChange={(v) => onChange(v === true)} />
+      <Label htmlFor={id}>{tr('Star Taskdesk on GitHub')}</Label>
+    </span>
   );
 }

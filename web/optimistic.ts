@@ -3,6 +3,7 @@
 import { createContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isViewOnly, VIEW_ONLY, type ChatEvent, type Task, type VoiceMeta } from "./api.ts";
 import { afterPrevious } from "./sendorder.ts";
+import { isMultiplayer, myId } from "./team.ts";
 import { isEcho, isLost, settle, type PendingMsg, type SendState } from "./unsent.ts";
 
 export type TaskPatch = Partial<Pick<Task, "status" | "pending" | "remindAt" | "busy" | "title" | "workflow" | "archivedAt">> & { deleted?: true };
@@ -25,6 +26,12 @@ export const patches = {
   delete: (): TaskPatch => ({ deleted: true }),
 };
 
+/** My message as it shows before the service has it. Multiplayer: it carries me as its author (`person`), so the chat
+ *  names me from the start; without it the row fell back to the task's owner until the service's copy came. */
+export function localMessage(id: string, text: string, mode: "wait" | "continue", voice: VoiceMeta | undefined, person: string | null): Extract<ChatEvent, { kind: "user" }> {
+  return { id, at: Date.now(), kind: "user", text, by: "person", mode, local: true, ...(person ? { person } : {}), ...(voice ? { voice } : {}) };
+}
+
 /** The service shows the change: the local copy can go. busy is not compared (the service sets it when the turn starts). */
 function shows(t: Task | undefined, p: TaskPatch): boolean {
   if (p.deleted) return !t;
@@ -35,6 +42,15 @@ function shows(t: Task | undefined, p: TaskPatch): boolean {
   if (p.title !== undefined && t.title !== p.title) return false;
   if (p.workflow !== undefined && !!t.workflow?.jobs.length !== !!p.workflow?.jobs.length) return false;
   return true;
+}
+
+/** IDs of optimistically added tasks the service does not list yet (per-task fetches wait for creation). */
+export function pendingAdded(added: readonly Pick<Task, "id">[], server: readonly Pick<Task, "id">[]): ReadonlySet<string> {
+  const out = new Set<string>();
+  if (!added.length) return out;
+  const known = new Set(server.map((t) => t.id));
+  for (const t of added) if (!known.has(t.id)) out.add(t.id);
+  return out;
 }
 
 export function useOptimisticTasks(server: Task[]) {
@@ -113,7 +129,9 @@ export function useOptimisticTasks(server: Task[]) {
     }
   }, []);
 
-  return { tasks, mutate, add };
+  const pending = useMemo(() => pendingAdded(added, server), [added, server]);
+
+  return { tasks, mutate, add, pending };
 }
 
 /** A task the agent stopped on (the person's Stop, or an error it could not get past): Resume (X) lets it go on. */
@@ -293,7 +311,7 @@ export function useOptimisticEvents(server: Record<string, ChatEvent[]>, keep?: 
       const id = `local-${++seq.current}`;
       const withAnswer = askId ? () => patch(taskId, askId, { answered: true }, call) : call;
       const msg: LocalMsg = {
-        ev: { id, at: Date.now(), kind: "user", text, by: "person", mode, local: true, ...(voice ? { voice } : {}) },
+        ev: localMessage(id, text, mode, voice, isMultiplayer() ? myId() : null),
         seen: new Set((serverRef.current[taskId] ?? []).map((e) => e.id)),
         state: "sending",
         at: Date.now(),

@@ -19,7 +19,7 @@ class DemoTest {
 
     @Test fun samplesDecodeLikeTheServersJson() {
         val list = tasks()
-        assertEquals(14, list.size)
+        assertEquals(15, list.size)
         // A task that waits for room (Start now) and a reply with a quote (web/quote.ts).
         assertEquals("the server is busy and your computer is offline", list.first { it.id == "t10" }.placeWait?.reason)
         assertEquals("No, admin keys stay unlimited.", Quotes.split(events("t5").last().text.orEmpty()).second)
@@ -53,6 +53,28 @@ class DemoTest {
         // A done card's to-do ticked and unticked moves between the lists.
         Demo.handle("/api/tasks/t2/todo", "POST", "{\"index\":1,\"done\":false}")
         assertEquals(listOf(0, 1), tasks().first { it.id == "t2" }.openTodos!!.map { it.i })
+    }
+
+    @Test fun takeoverOfferForTheDemoPerson() {
+        // Bob's Bot is offered to the demo person: the card is theirs, the sheet has its team and company.
+        val t = tasks().first { it.id == "b2" }
+        assertEquals("demo", t.ownerOffer?.to)
+        val card = events("b2").first { it.kind == "ask" }
+        assertTrue(Cards.proposalShown(card.proposal, "demo"))
+        assertEquals("demo", Cards.dockOf(events("b2"), true, "demo").proposal?.proposal?.to)
+        val bots = json.decodeFromString(ListSerializer(dev.taskdesk.mobile.api.BotStats.serializer()), Demo.handle("/api/bots", "GET", null))
+        assertEquals("Acme", bots.single { it.id == "b1" }.bot.company)
+        assertEquals(listOf("td-bob"), bots.single { it.id == "b1" }.bot.team)
+        // Take it over: the owner changes, the offer and the card end.
+        Demo.handle("/api/tasks/b2/reply", "POST", "{\"text\":\"takeover-yes\",\"askId\":\"${card.id}\"}")
+        assertEquals("demo", tasks().first { it.id == "b2" }.owner)
+        assertEquals(null, tasks().first { it.id == "b2" }.ownerOffer)
+        assertEquals(null, Cards.dockOf(events("b2"), true, "demo").card)
+        // The owner offers Scout to Bob, then takes it back.
+        Demo.handle("/api/tasks/b1/bot", "POST", "{\"owner\":\"td-bob\",\"company\":\"Beta\"}")
+        assertEquals("td-bob", tasks().first { it.id == "b1" }.ownerOffer?.to)
+        Demo.handle("/api/tasks/b1/bot", "POST", "{\"owner\":\"demo\"}")
+        assertEquals(null, tasks().first { it.id == "b1" }.ownerOffer)
     }
 
     @Test fun cardPaymentAsksOnceItsChatOpens() {

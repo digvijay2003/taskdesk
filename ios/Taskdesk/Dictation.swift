@@ -68,6 +68,8 @@ final class Dictation: ObservableObject {
     private var heardSpeech: Bool { loudTicks >= 4 }
     /// Text that was in the box when the recording started; the dictated text goes after it.
     var prefix = ""
+    /// The live text of the last recording finishRecording took (Apple's speech to text reads its language from it).
+    private(set) var lastHeard = ""
     private var finishing: Task<String?, Never>?
 
     /// The box text after dictation: the text from before plus what you said.
@@ -176,6 +178,7 @@ final class Dictation: ObservableObject {
         liveTranscriber = nil
         MediaAudio.shared.end(.dictation) // deactivates unless a video or voice note still plays
         let said = heardSpeech || !live.trimmingCharacters(in: .whitespaces).isEmpty
+        lastHeard = live
         live = ""
         state = .idle
         guard said else { try? FileManager.default.removeItem(at: file); return nil }
@@ -195,9 +198,9 @@ final class Dictation: ObservableObject {
         stopCapture()
         MediaAudio.shared.end(.dictation) // deactivates unless a video or voice note still plays
         state = .transcribing
-        let lt = liveTranscriber
+        var lt = liveTranscriber
         liveTranscriber = nil
-        let liveFinal = Task { await lt?.finish() ?? "" } // runs while Taskdesk transcribes
+        let liveFinal = Task { [lt] in await lt?.finish() ?? "" } // runs while Taskdesk transcribes
 
         // Nothing said (only silence or room noise): no upload, no error, nothing sent.
         if !heardSpeech && live.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -216,9 +219,10 @@ final class Dictation: ObservableObject {
             // ends first, so two analyzers never run at once, and its text tells German from English.
             engine = .apple
             let heard = await liveFinal.value
+            lt = nil // the live analyzer is finished and released before the next one starts
             do {
-                let locale = AppleSpeech.locale(chosen: LiveText.shared.locale, heard: heard)
-                raw = try await AppleSpeech.transcribe(file: file, locale: locale) { [weak self] on in self?.downloadingModel = on }
+                await LiveText.shared.refreshLanguages(api)
+                raw = try await AppleSpeech.transcribeAuto(file: file, chosen: LiveText.shared.locale, heard: heard, languages: LiveText.shared.speechLanguages) { [weak self] on in self?.downloadingModel = on }
             } catch {
                 lastError = error
                 log.error("Apple transcription failed: \(error.localizedDescription, privacy: .public)")
@@ -481,7 +485,9 @@ final class DualLive: LiveTranscriber, @unchecked Sendable {
     static func make(onText: @escaping @Sendable (String) -> Void) async -> LiveTranscriber? {
         let dual = DualLive()
         let de = await LiveSpeech.single(locale: Locale(identifier: "de-DE")) { [weak dual] t in dual?.update("de", t, onText) }
-        let en = await LiveSpeech.single(locale: Locale(identifier: "en-US"), onDevice: false) { [weak dual] t in dual?.update("en", t, onText) }
+        // English through SFSpeechRecognizer, never a second SpeechAnalyzer: iOS allows only a few analyzers at once
+        // ("Maximum number of recognizers reached"), and the final transcription needs one of its own.
+        let en = await RecognizerLive.make(locale: Locale(identifier: "en-US"), onDevice: false) { [weak dual] t in dual?.update("en", t, onText) }
         if de == nil || en == nil { // only one language available: no need to choose
             de?.cancel(); en?.cancel()
             return await LiveSpeech.single(locale: Locale(identifier: de == nil ? "en-US" : "de-DE"), onText: onText)
@@ -504,20 +510,23 @@ final class DualLive: LiveTranscriber, @unchecked Sendable {
     /// Call with the lock held.
     private func choose() -> String {
         let d = texts["de"] ?? "", e = texts["en"] ?? ""
-        // Too little text to tell: keep what shows.
-        guard max(d.split(separator: " ").count, e.split(separator: " ").count) >= 3 else { return shown }
+        let dw = d.split(separator: " ").count, ew = e.split(separator: " ").count
+        // Too little text to tell: keep what shows. Also wait briefly before letting Apple's server English recognizer
+        // steal the lead while on-device German is still warming up on the first words.
+        guard max(dw, ew) >= 2 else { return shown }
+        if d.isEmpty, shown == "de", ew < 5 { return "de" }
         let ds = Self.score(d, .german), es = Self.score(e, .english)
         let bias = shown == "de" ? 0.15 : -0.15 // German first, and no flicker between the two
         return es > ds + bias ? "en" : "de"
     }
 
-    /// How much the text reads like the language (0...1).
+    /// How much the text reads like the language (0...1), unconstrained so gibberish from a wrong-language recognizer
+    /// is not forced to sum to 1.0 across only German and English.
     static func score(_ text: String, _ lang: NLLanguage) -> Double {
         guard !text.isEmpty else { return 0 }
         let r = NLLanguageRecognizer()
-        r.languageConstraints = [.german, .english]
         r.processString(text)
-        return r.languageHypotheses(withMaximum: 2)[lang] ?? 0
+        return r.languageHypotheses(withMaximum: 5)[lang] ?? 0
     }
 
     func append(_ buffer: AVAudioPCMBuffer) {
@@ -620,7 +629,7 @@ final class AnalyzerLive: LiveTranscriber, @unchecked Sendable {
 
     static func make(locale: Locale, onText: @escaping @Sendable (String) -> Void) async -> AnalyzerLive? {
         guard SpeechTranscriber.isAvailable, let loc = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else { return nil }
-        let transcriber = SpeechTranscriber(locale: loc, transcriptionOptions: [], reportingOptions: [.volatileResults], attributeOptions: [])
+        let transcriber = SpeechTranscriber(locale: loc, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults], attributeOptions: [])
         do {
             // One-time download of the language model (the capture keeps the audio meanwhile).
             if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
@@ -685,6 +694,9 @@ final class AnalyzerLive: LiveTranscriber, @unchecked Sendable {
             await group.next()
             group.cancelAll()
         }
+        // Always end the analyzer here (also after the timeout), so it frees its recognizer before the next one starts.
+        await analyzer.cancelAndFinishNow()
+        results?.cancel()
         return lock.withLock { LiveSpeech.join(finalized, volatile) }
     }
 

@@ -10,7 +10,9 @@ import { ago } from "./md.tsx";
 import { commentsText, embedAspect, fileName, readWidgetMsg, widgetDoc, type Picked, type WidgetComment, type WidgetTheme, type WidgetVersion } from "./widget.ts";
 import { isTyping } from "./typing.ts";
 import { useT } from "./i18n.ts";
-import { Button, IconButton } from "./ui.tsx";
+import { Button, IconButton, Select } from "./ui.tsx";
+import { Textarea } from "./components/ui/textarea.tsx";
+import { Dialog, DialogContent, DialogPortal, DialogTitle } from "./components/ui/dialog.tsx";
 
 function theme(): WidgetTheme {
   const cs = getComputedStyle(document.documentElement);
@@ -130,24 +132,26 @@ export function FullView({ id: startId, taskId, title, versions, onClose }: { id
     return () => window.removeEventListener("keydown", key, true);
   });
   return (
-    <div className="wdg-full" role="dialog" aria-label={title}>
+    // shadcn's Dialog (Radix): focus stays inside, the app under it is inert. Esc is this view's own (the window
+    // listener above: a note, then commenting, then the view).
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+    <DialogPortal>
+    <DialogContent className="wdg-full" aria-describedby={undefined} onEscapeKeyDown={(e) => e.preventDefault()} onPointerDownOutside={(e) => e.preventDefault()}>
       <div className="wdg-full-head">
-        <span className="wdg-full-title">{title}</span>
+        <DialogTitle asChild>
+          <span className="wdg-full-title">{title}</span>
+        </DialogTitle>
         {versions.length > 1 ? (
-          <select className="wdg-ver" value={cur.id} onChange={(e) => { tell({ unpinAll: true }); setComments([]); setOpen(null); setId(e.target.value); }} aria-label={tr("Version")}>
-            {versions.map((v, i) => (
-              <option key={v.id} value={v.id}>{i === versions.length - 1 ? tr("Latest") : `v${i + 1}`}</option>
-            ))}
-          </select>
+          <Select className="wdg-ver" value={cur.id} onChange={(v) => { tell({ unpinAll: true }); setComments([]); setOpen(null); setId(v); }} ariaLabel={tr("Version")} options={versions.map((v, i) => ({ value: v.id, label: i === versions.length - 1 ? tr("Latest") : `v${i + 1}` }))} />
         ) : (
           <span className="wdg-ver-one">{tr("Latest")}</span>
         )}
         <span className="wdg-made">{ago(cur.at) === tr("now") ? (latest ? tr("Created just now") : tr("Made just now")) : latest ? tr("Created {t} ago", { t: ago(cur.at) }) : tr("Made {t} ago", { t: ago(cur.at) })}</span>
         <span className="wdg-spacer" />
         <PublishButton taskId={taskId} title={title} event={cur.id} />
-        <button type="button" className={`icon-btn${picking ? " on" : ""}`} onClick={() => setPicking((p) => !p)} aria-pressed={picking} data-tip={picking ? tr("Commenting: click an element · C") : tr("Comment on an element · C")} aria-label={tr("Comment")}>
+        <IconButton on={picking} className={picking ? "on" : undefined} onClick={() => setPicking((p) => !p)} tip={picking ? tr("Commenting: click an element · C") : tr("Comment on an element · C")} label={tr("Comment")}>
           <I.message />
-        </button>
+        </IconButton>
         <IconButton onClick={() => download(title, html)} tip={tr("Download")} label={tr("Download")}>
           <I.download />
         </IconButton>
@@ -173,7 +177,9 @@ export function FullView({ id: startId, taskId, title, versions, onClose }: { id
         {open && (
           <div className="wdg-note" style={{ left: open.x, top: open.y }}>
             <div className="wdg-note-label">{open.n} · {open.label}</div>
-            <textarea
+            <Textarea
+              bare
+              aria-label={tr("What should change here?")}
               autoFocus
               rows={2}
               value={text}
@@ -204,7 +210,9 @@ export function FullView({ id: startId, taskId, title, versions, onClose }: { id
           </div>
         )}
       </div>
-    </div>
+    </DialogContent>
+    </DialogPortal>
+    </Dialog>
   );
 }
 
@@ -219,11 +227,11 @@ export function WidgetCard({ id, taskId, title, html, folded, aspect, at, versio
     <div className={`wdg${shape ? " wdg-page" : ""}`}>
       <div className="wdg-card">
         <div className="wdg-head">
-          <button type="button" className="wdg-open" onClick={() => setFull(true)} data-tip={tr("Open full screen")}>
+          <Button variant="ghost" className="wdg-open" onClick={() => setFull(true)} tip={tr("Open full screen")}>
             <I.artifact />
             <span className="wdg-title">{title}</span>
             {all.length > 1 && <span className="wdg-vtag">{n === all.length - 1 ? tr("Latest") : `v${n + 1}`}</span>}
-          </button>
+          </Button>
           <IconButton size="sm" onClick={() => download(title, html)} tip={tr("Download")} label={tr("Download")}>
             <I.download />
           </IconButton>

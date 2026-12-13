@@ -1,13 +1,8 @@
 /* To-dos › Display options (web/Issues.tsx), like Linear's: a narrow popover (300 px, 13 px text) with the layout as a
    segmented control on top, two rows of a name and a compact dropdown, and the display properties as small chips.
-   It opens below its button, right-aligned on a narrow page. */
-.is-order-wrap { position: relative; }
+   It is shadcn's Popover (Issues.tsx DisplayPop): below its button, kept on screen by Radix. */
 .is-order.on { color: var(--ink); background: var(--surface-hover); }
-.is-order-menu { left: 0; right: auto; min-width: 200px; }
-.is-display { width: 300px; max-width: calc(100vw - 16px); padding: 0; gap: 0; font-size: var(--fs-sm); transform-origin: top left; animation: is-disp-in var(--dur-fast, .12s) var(--ease, ease-out); }
-@keyframes is-disp-in { from { opacity: 0; transform: translateY(-4px) scale(.98); } to { opacity: 1; transform: none; } }
-/* The menu's item look is for plain menu buttons: the parts inside keep their own size. */
-.is-display button { width: auto; height: auto; }
+.is-display { width: 300px; max-width: calc(100vw - 16px); padding: 0; font-size: var(--fs-sm); }
 
 /* Layout: List · Board, the app's segmented control across the top. */
 .is-display .is-disp-layout { margin: 8px; }
@@ -22,8 +17,6 @@
 .is-disp-sel .select-btn > svg { width: 12px; height: 12px; }
 .is-disp-sel .select-btn > .select-ico { width: 16px; }
 .is-disp-sel .select-btn > .select-val { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; }
-.is-disp-sel .select-list { left: auto; right: 0; min-width: 180px; transform-origin: top right; animation: is-disp-in var(--dur-fast, .12s) var(--ease, ease-out); }
-.is-disp-sel .select-list li { padding: 5px 8px 5px 4px; transition: background var(--dur-fast, .12s); }
 .is-disp-order { display: inline-flex; align-items: center; gap: 2px; }
 .is-display .is-disp-dir { width: 26px; height: 26px; color: var(--ink-muted); }
 .is-display .is-disp-dir:hover { color: var(--ink); }
@@ -46,16 +39,6 @@
 .is-lbl-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; }
 .is-lbl-dot.none { border: 1.5px dashed var(--ink-faint); }
 
-@container todos (max-width: 620px) {
-  /* A narrow page: the popover hangs from the header's right edge instead of its button, so it stays on screen. */
-  .is-top { position: relative; }
-  .is-order-wrap { position: static; }
-  .is-order-menu { left: auto; right: 8px; top: calc(100% - 2px); }
-  .is-display { max-width: calc(100cqw - 16px); transform-origin: top right; }
-}
 @container todos (max-width: 420px) {
   .is-order-lbl { display: none; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .is-display, .is-disp-sel .select-list { animation: none; }
 }

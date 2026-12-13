@@ -1,6 +1,6 @@
 # Your own GitHub App
 
-Agents reach GitHub through one sign-in: `taskdesk github login` (Settings › GitHub, the setup checklist, the welcome tour). It is the device flow of a GitHub App: a one-time code you type at github.com/login/device, no password and no secret in Taskdesk. The token goes to `gh`, git's credential helper and the `github` connector, and reaches only the repositories you install the app on. It lasts 8 hours; Taskdesk renews it every 30 minutes with its refresh token.
+Agents reach GitHub through one sign-in: `taskdesk github login` (Settings › Connectors › GitHub, the setup checklist, the welcome tour). It is the device flow of a GitHub App: a one-time code you type at github.com/login/device, no password and no secret in Taskdesk. The token goes to `gh`, git's credential helper and the `github` connector, and reaches only the repositories you install the app on. It lasts 8 hours; Taskdesk renews it every 30 minutes with its refresh token.
 
 By default that app is **Taskdesk Agents** (github.com/apps/taskdesk-agents), the app of the Taskdesk team. You can use a GitHub App of your own instead.
 
@@ -39,12 +39,12 @@ After you create it, the app's settings page shows its **Client ID** (`Iv23…`,
 
 Each person on a server signs in to GitHub with their own account, so each person sets the app (all to the same one, usually):
 
-- **Settings › GitHub › Use your own GitHub App:** the app's slug and client ID, then **Use this app**. **Use Taskdesk Agents** goes back.
+- **Settings › Connectors › GitHub › Use your own GitHub App:** the app's slug and client ID, then **Use this app**. **Use Taskdesk Agents** goes back.
 - Or in a terminal, as that person: `taskdesk github app set --slug acme-taskdesk-agents --client-id Iv23…` (`taskdesk github app` shows the app in use, `taskdesk github app reset` goes back).
 
 Taskdesk checks both before it saves them: a slug has only lowercase letters, digits and single dashes; a client ID starts with `Iv1.` or `Iv23`. The setting lives next to the token, in the person's `~/.config/taskdesk/github-app-config.json`.
 
-Then sign in again (Settings › GitHub › Sign in to GitHub, or `taskdesk github login`), and install your app on the repositories agents may work in: the sign-in prints the install link (`github.com/apps/<slug>/installations/new`), and Settings › GitHub › Pick repositories opens it.
+Then sign in again (Settings › Connectors › GitHub › Sign in to GitHub, or `taskdesk github login`), and install your app on the repositories agents may work in: the sign-in prints the install link (`github.com/apps/<slug>/installations/new`), and Settings › Connectors › GitHub › Pick repositories opens it.
 
 ## When you change the app
 

@@ -4,6 +4,7 @@
 // Runs against a fake sudo, a fake run-as wrapper and a fake Claude Code speaking the SDK's stream-json.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { until as pollUntil } from './testuntil.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -120,12 +121,14 @@ process.on('exit', () => {
   } catch {}
 });
 
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const until = async (what: string, ok: () => boolean, ms = 10_000) => {
-  for (const end = Date.now() + ms; Date.now() < end; await wait(50)) if (ok()) return;
-  const dump = store.listTasks().map((t) => [t.id, t.status, t.pending, store.getEvents(t.id).map((e) => e.kind)]);
-  assert.fail(`timed out: ${what} ${JSON.stringify(dump)} ${fs.readdirSync(log)}`);
-};
+const until = (what: string, ok: () => boolean, ms = 10_000) =>
+  pollUntil(what, ok, ms, {
+    poll: 50,
+    detail: () => {
+      const dump = store.listTasks().map((t) => [t.id, t.status, t.pending, store.getEvents(t.id).map((e) => e.kind)]);
+      return `${JSON.stringify(dump)} ${fs.readdirSync(log)}`;
+    },
+  });
 const newTask = () => store.createTask({ prompt: 'p', cwd: work, model: 'opus', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
 
 test('a question after a done card: the answer shows with the done card, the message is stamped asks', async () => {

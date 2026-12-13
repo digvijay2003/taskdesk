@@ -6,7 +6,7 @@ import path from 'node:path';
 import { generateKeyPairSync, verify } from 'node:crypto';
 
 process.env.TASKDESK_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'td-push-'));
-const { apnsConfig, cardOf, categoryOf, devicesFor, kindOf, message, providerToken, registerDevice, removeDevice, shouldNotify, shouldRetract, viewOf, wants } = await import('./push.ts');
+const { apnsConfig, cardOf, categoryOf, devicesFor, forDevice, groupId, kindOf, message, providerToken, registerDevice, removeDevice, shouldNotify, shouldRetract, sid8, sidOf, viewOf, wants, withSid } = await import('./push.ts');
 
 const base = { status: 'input' as const, busy: false, pending: 'ask' as const, remindAt: null, workflow: null };
 
@@ -65,6 +65,23 @@ test('devices: one entry per token, each person gets only theirs', () => {
   assert.equal(devicesFor({ owner: 'ann' }, [{ token: tok('c'), env: 'development', person: null, at: 0 }]).length, 1); // single-user
   removeDevice(tok('b'));
   assert.equal(JSON.parse(fs.readFileSync(path.join(process.env.TASKDESK_DATA!, 'push-devices.json'), 'utf8')).length, 1);
+});
+
+test('a list of phones that does not read is kept: register refuses, remove and sending leave it alone', () => {
+  const file = path.join(process.env.TASKDESK_DATA!, 'push-devices.json');
+  const tok = (c: string) => c.repeat(64);
+  registerDevice({ token: tok('e'), name: 'iPhone' }, 'ann');
+  for (const bad of ['[{"token":"eeee', '{"devices":[]}']) {
+    fs.writeFileSync(file, bad);
+    assert.throws(() => registerDevice({ token: tok('f'), name: 'new phone' }, 'bob'), /list of phones for notifications does not read/);
+    removeDevice(tok('e'));
+    assert.deepEqual(devicesFor({ owner: undefined }), [], 'sending sees no phones, and does not throw');
+    assert.equal(fs.readFileSync(file, 'utf8'), bad);
+  }
+  fs.rmSync(file);
+  registerDevice({ token: tok('e'), name: 'iPhone' }, 'ann');
+  assert.deepEqual(fs.readdirSync(process.env.TASKDESK_DATA!).filter((f) => f.endsWith('.tmp')), [], 'saved whole, no temp file left');
+  removeDevice(tok('e'));
 });
 
 test('the phone’s own switch: a muted device gets nothing, and turning it on again (the next registration) brings it back', () => {
@@ -171,4 +188,71 @@ test('FCM: the service account JSON from the env, and an RS256 assertion Google 
   assert.equal(claims.scope, 'https://www.googleapis.com/auth/firebase.messaging');
   assert.equal(claims.exp - claims.iat, 3600);
   assert.ok(verify('sha256', Buffer.from(`${h}.${p}`), publicKey, Buffer.from(s, 'base64url')));
+});
+
+test('sid: optional, a string of at most 256 characters; stored on the device, a re-registration updates it', () => {
+  assert.equal(sidOf(undefined), undefined);
+  assert.equal(sidOf(''), undefined);
+  assert.equal(sidOf('net:control.example.com'), 'net:control.example.com');
+  assert.equal(sidOf('x'.repeat(256))?.length, 256);
+  assert.throws(() => sidOf('x'.repeat(257)), /Bad sid/);
+  assert.throws(() => sidOf(42), /Bad sid/);
+  assert.throws(() => sidOf('a\nb'), /Bad sid/);
+  const tok = 'ef'.repeat(32);
+  assert.equal(registerDevice({ token: tok, sid: 'phone://192.0.2.1:4280' }, 'ann').sid, 'phone://192.0.2.1:4280');
+  assert.equal(registerDevice({ token: tok, sid: 'phone://192.0.2.2:4280' }, 'ann').sid, 'phone://192.0.2.2:4280');
+  const saved = JSON.parse(fs.readFileSync(path.join(process.env.TASKDESK_DATA!, 'push-devices.json'), 'utf8')) as { token: string; sid?: string }[];
+  assert.deepEqual(saved.filter((d) => d.token === tok).map((d) => d.sid), ['phone://192.0.2.2:4280']);
+  assert.equal(registerDevice({ token: tok }, 'ann').sid, undefined, 'an older app sends none');
+  assert.throws(() => registerDevice({ token: tok, sid: 'x'.repeat(300) }, 'ann'), /Bad sid/);
+  removeDevice(tok);
+});
+
+test('sid8 and groupId: `<first 8 hex of SHA-256(sid)>:<id>`, the id alone without a sid', () => {
+  assert.equal(sid8('phone://example.com:4280'), '38ae36c2');
+  assert.equal(groupId('phone://example.com:4280', 't-123'), '38ae36c2:t-123');
+  assert.equal(groupId(undefined, 't-123'), 't-123');
+  assert.equal(groupId('', 't-123'), 't-123');
+});
+
+test('withSid: sid as a plain top-level field and the thread-id grouped per server; nothing changes without a sid', () => {
+  const sid = 'phone://example.com:4280';
+  const alert = { aps: { alert: { title: 'T', body: 'B' }, badge: 2, 'thread-id': 't1' }, taskId: 't1' };
+  assert.deepEqual(withSid(alert, sid), { aps: { alert: { title: 'T', body: 'B' }, badge: 2, 'thread-id': '38ae36c2:t1' }, taskId: 't1', sid });
+  assert.equal(alert.aps['thread-id'], 't1', 'the shared payload is not changed');
+  assert.deepEqual(withSid({ aps: { 'content-available': 1 }, clear: ['t1'], badge: 0 }, sid), { aps: { 'content-available': 1 }, clear: ['t1'], badge: 0, sid });
+  assert.deepEqual(withSid({ aps: { badge: 3 } }, sid), { aps: { badge: 3 }, sid });
+  assert.equal(withSid(alert, undefined), alert);
+});
+
+test('the sid cases the phones check their own grouping against are current', () => {
+  const sids = ['phone://example.com:4280', 'phone://192.0.2.1:4280', 'net:control.example.com', 'phone://[2001:db8::1]:4280'];
+  const want = { cases: sids.map((sid) => ({ sid, sid8: sid8(sid), group: groupId(sid, 't-123') })), none: groupId(undefined, 't-123') };
+  const file = path.join(import.meta.dirname, 'pushsid.cases.json');
+  if (process.env.UPDATE_CASES === '1') fs.writeFileSync(file, `${JSON.stringify(want, null, 1)}\n`);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), want);
+});
+
+test('badgeSum: stored only when true; a re-registration without it turns it off', () => {
+  const tok = 'fa'.repeat(32);
+  assert.equal(registerDevice({ token: tok, badgeSum: true }, 'ann').badgeSum, true);
+  assert.equal(registerDevice({ token: tok, badgeSum: 'yes' }, 'ann').badgeSum, undefined);
+  assert.equal(registerDevice({ token: tok }, 'ann').badgeSum, undefined);
+  removeDevice(tok);
+});
+
+test('forDevice: a phone that sums its servers gets the count inside the payload, never as aps.badge', () => {
+  const sid = 'phone://example.com:4280';
+  const alert = { aps: { alert: { title: 'T', body: 'B' }, sound: 'default', badge: 2, 'thread-id': 't1' }, taskId: 't1' };
+  const sum = { sid, badgeSum: true as const };
+  assert.deepEqual(forDevice(sum, alert, 'alert'), { type: 'alert', payload: { aps: { alert: { title: 'T', body: 'B' }, sound: 'default', 'thread-id': '38ae36c2:t1', 'mutable-content': 1 }, taskId: 't1', badge: 2, sid } });
+  // A badge-only push becomes a silent background push with the count.
+  assert.deepEqual(forDevice(sum, { aps: { badge: 3 } }, 'alert'), { type: 'background', payload: { aps: { 'content-available': 1 }, badge: 3, sid } });
+  // The silent clear push already carries its count next to sid.
+  assert.deepEqual(forDevice(sum, { aps: { 'content-available': 1 }, clear: ['t1'], badge: 0 }, 'background'), { type: 'background', payload: { aps: { 'content-available': 1 }, clear: ['t1'], badge: 0, sid } });
+  // An alert without a count (a login, the test push) only gets sid.
+  assert.deepEqual(forDevice(sum, { aps: { alert: { title: 'T', body: 'B' } } }, 'alert'), { type: 'alert', payload: { aps: { alert: { title: 'T', body: 'B' } }, sid } });
+  // Without badgeSum: unchanged apart from sid.
+  assert.deepEqual(forDevice({ sid }, { aps: { badge: 3 } }, 'alert'), { type: 'alert', payload: { aps: { badge: 3 }, sid } });
+  assert.deepEqual(forDevice({}, alert, 'alert'), { type: 'alert', payload: alert });
 });

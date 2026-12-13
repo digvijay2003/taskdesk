@@ -139,6 +139,22 @@ test('consent: only an explicit yes to computer use', () => {
   assert.equal(c.consented(null), false);
 });
 
+/** An Info.plist as trycua's CuaDriver.app has it (XML). */
+const plist = (version) => `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0">\n<dict>\n\t<key>CFBundleIdentifier</key>\n\t<string>com.trycua.driver</string>\n\t<key>CFBundleShortVersionString</key>\n\t<string>${version}</string>\n\t<key>CFBundleVersion</key>\n\t<string>${version}</string>\n</dict>\n</plist>\n`;
+
+test('Mac: the installed version is read from the app\'s Info.plist; a refused update waits 30 days', () => {
+  assert.equal(c.plistVersion(plist('0.73.6')), '0.73.6');
+  assert.equal(c.plistVersion('<key>CFBundleShortVersionString</key>\n  <string> 1.2.3 </string>'), '1.2.3');
+  assert.equal(c.plistVersion('<key>CFBundleVersion</key><string>1.2.3</string>'), null, 'only the short version string');
+  assert.equal(c.plistVersion('<key>CFBundleShortVersionString</key><string>nightly</string>'), null);
+  assert.equal(c.plistVersion('bplist00…'), null, 'a binary plist: plutil reads it');
+  assert.equal(c.plistVersion(null), null);
+  assert.equal(c.updateBlocked({}, NOW), false);
+  assert.equal(c.updateBlocked({ blocked: NOW - DAY }, NOW), true);
+  assert.equal(c.updateBlocked({ blocked: NOW - c.BLOCKED_WAIT_MS - 1 }, NOW), false, 'after 30 days it tries again');
+  assert.equal(c.updateBlocked({ blocked: NOW + DAY }, NOW), false, 'a clock that went back does not block for good');
+});
+
 // The Mac install tests use POSIX links and folder modes, which Windows does not have (the Windows CI job runs this file).
 const POSIX_ONLY = process.platform === 'win32' ? 'Mac install: POSIX links and folder modes' : false;
 
@@ -166,6 +182,7 @@ function macWorld({ tamper = false, unsigned = false, evilEntry = false, readOnl
     fs.mkdirSync(path.join(app, 'Contents', 'MacOS'), { recursive: true });
     fs.writeFileSync(path.join(app, 'Contents', 'MacOS', 'cua-driver'), 'bin');
     fs.writeFileSync(versionFile(app), version);
+    fs.writeFileSync(path.join(app, 'Contents', 'Info.plist'), plist(version));
     if (signed) fs.writeFileSync(path.join(app, 'Contents', 'signed'), 'Cua AI, Inc.');
   };
   const run = async (bin, args) => {
@@ -292,6 +309,57 @@ test('Mac: a cua-driver file of the person\'s own: kept, never stopped, and no d
   fs.symlinkSync(path.join(d.dir, 'gone'), d.link);
   await d.keeper.check();
   assert.equal(fs.readlinkSync(d.link), appBin(d));
+});
+
+test('Mac: the check at every start only reads: nothing in CuaDriver.app runs or changes (#1425)', { skip: POSIX_ONLY }, async () => {
+  for (const state of [{ checked: NOW }, {}]) {
+    const w = macWorld();
+    w.makeApp(w.app, '0.73.0');
+    fs.mkdirSync(path.dirname(w.link), { recursive: true });
+    fs.symlinkSync(appBin(w), w.link);
+    fs.writeFileSync(path.join(w.dir, 'state.json'), JSON.stringify(state));
+    const before = fs.statSync(w.app).mtimeMs;
+    assert.deepEqual(await w.keeper.check(), { did: 'nothing', version: '0.73.0' });
+    assert.deepEqual(w.ran.filter((r) => r[0].startsWith(w.appsDir) || r.some((a) => String(a).startsWith(w.app))), [], 'nothing of or on the app runs (no --version, codesign, lsregister, stop)');
+    assert.equal(fs.statSync(w.app).mtimeMs, before);
+    assert.deepEqual(fs.readdirSync(w.appsDir), ['CuaDriver.app']);
+  }
+  // An app whose version cannot be read is not installed over (that is what App Management guards).
+  const b = macWorld();
+  b.makeApp(b.app, '0.72.0');
+  fs.writeFileSync(path.join(b.app, 'Contents', 'Info.plist'), 'garbage');
+  assert.deepEqual(await b.keeper.check(), { did: 'nothing', skipped: 'CuaDriver.app has no readable version: left as it is' });
+  assert.ok(b.ran.some((r) => r[0] === '/usr/bin/plutil'), 'plutil gets a try first (binary plists)');
+  assert.deepEqual(b.fetched, []);
+  assert.equal(versionIn(b), '0.72.0');
+});
+
+test('Mac: macOS refuses the update (App Management): one try, then 30 days of quiet', { skip: POSIX_ONLY }, async () => {
+  const w = macWorld();
+  w.makeApp(w.app, '0.72.0');
+  const rename = fs.renameSync;
+  fs.renameSync = (from, to) => {
+    if (from === w.app) throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+    return rename(from, to);
+  };
+  try {
+    const r = await w.keeper.check();
+    assert.equal(r.did, 'failed');
+    assert.match(r.error, /App Management/);
+    assert.equal(versionIn(w), '0.72.0', 'the old app stays');
+    assert.deepEqual(fs.readdirSync(w.appsDir), ['CuaDriver.app']);
+    assert.ok(w.logs.some((l) => /no automatic update for 30 days/.test(l)));
+    for (const days of [1, 2, 10]) {
+      w.fetched.length = 0;
+      w.tick(DAY * (days === 1 ? 1 : days - 1) + 1000);
+      assert.deepEqual(await w.keeper.check(), { did: 'nothing', version: '0.72.0' }, `day ${days}: no new try`);
+      assert.deepEqual(w.fetched, [], 'not even a look at GitHub');
+    }
+  } finally {
+    fs.renameSync = rename;
+  }
+  w.tick(31 * DAY);
+  assert.deepEqual(await w.keeper.check(), { did: 'updated', version: '0.73.0' }, 'after 30 days (Taskdesk allowed meanwhile): the update goes through');
 });
 
 test('Mac: an update cut off halfway is undone at the next check (the old app comes back first)', { skip: POSIX_ONLY }, async () => {

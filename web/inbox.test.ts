@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { stepFromLeft, upNext } from './inbox.ts';
+import { doneInInbox, stepFromLeft, upNext } from './inbox.ts';
 
 test('up next: the task that waits longest, never the current one', () => {
   const tasks = [
@@ -24,4 +24,16 @@ test('J/K after a decision: on from the place the task left in Needs you, Workin
   assert.equal(stepFromLeft(list, 'b', 2, 1, input)?.id, 'a');
   assert.equal(stepFromLeft(list, 'b', 0, -1, input)?.id, 'c');
   assert.equal(stepFromLeft(list, 'b', 0, 1, () => false), null);
+});
+
+test('next task skips a conversation\'s session whose conversation is done in the Inbox (#1597)', () => {
+  const now = 1_000;
+  const ids = doneInInbox([
+    { task: 'done', state: 'done' },
+    { task: 'fyi', state: 'fyi' },
+    { task: 'snoozed', state: 'done', snoozeUntil: now + 1 },
+    { state: 'done' },
+  ], now);
+  assert.deepEqual([...ids], ['done']);
+  assert.equal(doneInInbox(undefined, now).size, 0);
 });

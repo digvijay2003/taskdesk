@@ -32,7 +32,8 @@ final class Push: NSObject, ObservableObject {
     /// scripts/mobile-install.sh): no notifications, everything else works. Open the app to see what needs you.
     @Published private(set) var buildHasNoPush = false
     private var token: String?
-    private var sentFor: String?
+    /// What each saved server was last told (server id → token and switches): an unchanged one is not sent again.
+    private var sentFor: [String: String] = [:]
     /// This iPhone's own switch (Settings › Notifications): off, Taskdesk sends it nothing (server/push.ts `muted`).
     @Published private(set) var enabled: Bool = UserDefaults.standard.object(forKey: Push.enabledKey) as? Bool ?? true
     private static let enabledKey = "pushEnabled"
@@ -90,12 +91,37 @@ final class Push: NSObject, ObservableObject {
         }
     }
 
-    /// Tells the paired Taskdesk this device's token (again after a new pairing).
+    /// Tells every saved server this device's token (docs/multi-server-push.md): notifications come from all of them,
+    /// each with its `sid`. A server on the Taskdesk network that is not the current one is told only while the app is
+    /// on it (its node runs for the current server only); it stays registered after a switch.
     func send(force: Bool = false) async {
-        guard let token, let pairing = Pairing.load() else { return }
-        let key = "\(pairing.host):\(pairing.port):\(token):\(enabled):\(off.sorted().joined(separator: ","))"
-        if sentFor == key && !force { return }
-        var body: [String: Any] = ["token": token, "env": Self.environment, "name": UIDevice.current.name, "muted": !enabled, "off": off.sorted()]
+        guard token != nil else { return }
+        let current = Servers.currentId
+        await withTaskGroup(of: Void.self) { g in
+            for s in Servers.all {
+                guard let p = Pairing.load(id: s.id), !p.isDemo, p.mesh == nil || s.id == current else { continue }
+                g.addTask { await self.send(to: p, current: s.id == current, force: force) }
+            }
+        }
+    }
+
+    /// Registers again with one server, now (a network server the app leaves while its node still runs: it learns
+    /// `badgeSum` before the app stops reaching it).
+    func resend(to pairing: Pairing) async {
+        guard token != nil, !pairing.isDemo else { return }
+        await send(to: pairing, current: pairing.id == Servers.currentId, force: false)
+    }
+
+    /// One server's registration. `current`: its answer says whether notifications can reach this phone (`serverReady`).
+    private func send(to pairing: Pairing, current: Bool, force: Bool) async {
+        guard let token else { return }
+        let sid = pairing.id
+        // Several saved servers: each sends its count in the payload, not as aps.badge, and the phone shows the sum
+        // (PushBadges). Told again when the number of servers crosses 1 and 2 (part of `key`).
+        let badgeSum = Servers.all.count > 1
+        let key = "\(pairing.host):\(pairing.port):\(token):\(enabled):\(off.sorted().joined(separator: ",")):\(badgeSum)"
+        if sentFor[sid] == key && !force { return }
+        var body: [String: Any] = ["token": token, "env": Self.environment, "name": UIDevice.current.name, "muted": !enabled, "off": off.sorted(), "sid": sid, "badgeSum": badgeSum]
         // The bundle and this phone's sealing key: a server without Apple's key for this bundle sends through the
         // Taskdesk push relay, end to end encrypted (PushSeal.swift, server/pushrelay.ts).
         if let bundle = Bundle.main.bundleIdentifier { body["bundle"] = bundle }
@@ -103,10 +129,10 @@ final class Push: NSObject, ObservableObject {
         let api = API(pairing: pairing)
         guard (try? await api.ready()) != nil, let r = api.request("/api/push", method: "POST", body: body) else { return }
         do {
-            let (data, resp) = try await URLSession.shared.data(for: r)
+            let (data, resp) = try await URLSession.shared.data(for: api.fresh(r))
             guard (resp as? HTTPURLResponse)?.statusCode == 200 else { return }
-            sentFor = key
-            serverReady = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["configured"] as? Bool
+            sentFor[sid] = key
+            if current { serverReady = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["configured"] as? Bool }
         } catch {
             // offline: the next start tries again
         }
@@ -128,16 +154,30 @@ final class Push: NSObject, ObservableObject {
         await send(force: true)
     }
 
-    /// Before unpairing: the old Taskdesk stops sending to this device.
+    /// This server was removed from the saved ones: it stops sending to this device. The sealing key stays (the other
+    /// servers use it too; `forgetKey` when the last server goes).
     /// The returned task ends when the server was told (or could not be): the Taskdesk network's node stays up until then.
     @discardableResult
-    func forget(_ pairing: Pairing) -> Task<Void, Never>? {
-        defer { PushSeal.forget() } // the next server gets a new sealing key
+    func unregister(_ pairing: Pairing) -> Task<Void, Never>? {
         let api = API(pairing: pairing)
-        guard let token, let r = api.request("/api/push/remove", method: "POST", body: ["token": token]) else { return nil }
-        sentFor = nil
-        serverReady = nil
+        sentFor[pairing.id] = nil
+        if pairing.id == Servers.currentId || Servers.currentId == nil { serverReady = nil }
+        // A server on the Taskdesk network is reached only through its own node: when another server's node runs, the
+        // request (with this server's token) would go to that one. Then it is not told; its pushes name a server that is
+        // no longer saved, and the phone drops them (`known`).
+        if let m = pairing.mesh, !MeshNet.isRunning(for: m) { return nil }
+        guard let token, let r = api.request("/api/push/remove", method: "POST", body: ["token": token, "sid": pairing.id]) else { return nil }
         return Task { _ = try? await URLSession.shared.data(for: api.fresh(r)) }
+    }
+
+    /// The last saved server was removed: the sealing key goes too (a server paired later gets a new one).
+    func forgetKey() { PushSeal.forget(); PushBadges.clear() }
+
+    /// Before unpairing the last server: it stops sending, and the sealing key goes.
+    @discardableResult
+    func forget(_ pairing: Pairing) -> Task<Void, Never>? {
+        defer { forgetKey() }
+        return unregister(pairing)
     }
 
     /// The app came to the front: every request that waits for a decision pops up at once (ApprovalPrompt.swift), also
@@ -145,7 +185,8 @@ final class Push: NSObject, ObservableObject {
     /// asks for Face ID once (MacView.swift addMacLogins).
     func checkVault() async {
         await ApprovalCenter.shared.refresh(force: true)
-        guard ApprovalCenter.shared.shown.isEmpty, let pairing = Pairing.load(), let data = try? await API(pairing: pairing).send("/api/vault", timeout: 10),
+        // The answer that read just got (one request, not a second one here).
+        guard ApprovalCenter.shared.shown.isEmpty, let data = ApprovalCenter.shared.vault,
               let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
         let logins = o["logins"] as? [String: Any]
         if logins?["macToAdd"] is [String: Any] && MacGuardKey.pairedLoginsKey != nil { openMac = true }
@@ -183,8 +224,20 @@ final class Push: NSObject, ObservableObject {
     }
 
     /// Runs a notification button against the paired Taskdesk (the app may only be woken in the background for it).
+    /// The button goes to the server the notification came from (`sid`), with that server's saved token, also when the
+    /// app is on another one. A server on the Taskdesk network that is not the current one while the app is in front:
+    /// its node cannot run next to the current one's, so the app switches to it and opens the task instead.
     nonisolated static func perform(_ action: String, info: [AnyHashable: Any], text: String?) async {
-        guard let id = info["taskId"] as? String, let pairing = Pairing.load() else { return }
+        guard let id = info["taskId"] as? String else { return }
+        let sid = info["sid"] as? String
+        let current = Servers.currentId
+        // A push that names a server goes only there; one of a server no longer saved does nothing.
+        let named = sid.map { !$0.isEmpty } ?? false
+        guard let pairing = named ? Pairing.load(id: sid!) : Pairing.load() else { return }
+        if pairing.mesh != nil, pairing.id != current, MeshNet.isInFront {
+            await open(task: id, sid: pairing.id)
+            return
+        }
         var api = API(pairing: pairing)
         api.direct = true
         let askId = info["askId"] as? String
@@ -204,7 +257,7 @@ final class Push: NSObject, ObservableObject {
             default:
                 return
             }
-            await clear([id])
+            await clear([id], sid: sid)
             await stopNetInBackground()
         } catch {
             await stopNetInBackground()
@@ -212,9 +265,27 @@ final class Push: NSObject, ObservableObject {
             let c = UNMutableNotificationContent()
             c.title = tr("Not sent")
             c.body = tr("Taskdesk was not reachable. Open the task to answer.")
-            c.userInfo = ["taskId": id]
-            try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "failed-\(id)", content: c, trigger: nil))
+            c.userInfo = sid.map { ["taskId": id, "sid": $0] } ?? ["taskId": id]
+            c.threadIdentifier = PushBadges.thread(sid: sid, taskId: id)
+            try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "failed-\(PushBadges.thread(sid: sid, taskId: id))", content: c, trigger: nil))
         }
+    }
+
+    /// Opens a task of a saved server: the app switches to that server first when it is on another one, and then the task
+    /// opens (a moment later, so the list's switch does not close it again).
+    static func open(task id: String, sid: String?) async {
+        if await switchTo(sid) { try? await Task.sleep(for: .milliseconds(300)) }
+        await MainActor.run { Push.shared.openTask = id }
+    }
+
+    /// Makes `sid` the current server when it is a saved one and not current yet. true: it switched.
+    @discardableResult
+    nonisolated static func switchTo(_ sid: String?) async -> Bool {
+        guard let sid, !sid.isEmpty, sid != Servers.currentId, Servers.all.contains(where: { $0.id == sid }) else { return false }
+        await MainActor.run {
+            if let store = Store.live { store.switchServer(sid) } else { Servers.setCurrent(sid) }
+        }
+        return true
     }
 
     /// A button run while the app stays in the background started the Taskdesk network's node: end it again.
@@ -224,21 +295,35 @@ final class Push: NSObject, ObservableObject {
 
     // MARK: Take back notifications of tasks that no longer wait
 
-    /// Removes the notifications of these tasks from the list (answered elsewhere, archived, reminded).
-    nonisolated static func clear(_ taskIds: [String]) async {
+    /// Removes the notifications of these tasks from the list (answered elsewhere, archived, reminded). `sid`: only
+    /// those of that server (another server's task may have the same id); nil: every server's.
+    nonisolated static func clear(_ taskIds: [String], sid: String? = nil) async {
         let center = UNUserNotificationCenter.current()
         let ids = Set(taskIds)
-        let stale = await center.deliveredNotifications().filter { ($0.request.content.userInfo["taskId"] as? String).map(ids.contains) ?? false }
+        let stale = await center.deliveredNotifications().filter { n in
+            let info = n.request.content.userInfo
+            guard let id = info["taskId"] as? String, ids.contains(id) else { return false }
+            return PushBadges.same(info, sid: sid)
+        }
         if !stale.isEmpty { center.removeDeliveredNotifications(withIdentifiers: stale.map(\.request.identifier)) }
     }
 
-    /// After each list refresh: every notification of a task that no longer waits goes.
-    nonisolated static func prune(waiting: Set<String>) async {
+    /// A removed server's notifications go (all of them; older ones without `sid` stay).
+    nonisolated static func clearAll(sid: String) async {
+        let center = UNUserNotificationCenter.current()
+        let stale = await center.deliveredNotifications().filter { ($0.request.content.userInfo["sid"] as? String) == sid }
+        if !stale.isEmpty { center.removeDeliveredNotifications(withIdentifiers: stale.map(\.request.identifier)) }
+    }
+
+    /// After each list refresh of the current server (`sid`): every notification of its tasks that no longer wait goes.
+    /// Other servers' notifications stay (their list is not loaded here).
+    nonisolated static func prune(waiting: Set<String>, sid: String?) async {
         let center = UNUserNotificationCenter.current()
         // Only older ones: a list fetched just before the task came back could else take a brand-new notification.
         let before = Date().addingTimeInterval(-20)
         let stale = await center.deliveredNotifications().filter { n in
-            guard let id = n.request.content.userInfo["taskId"] as? String, n.date < before else { return false }
+            let info = n.request.content.userInfo
+            guard let id = info["taskId"] as? String, n.date < before, PushBadges.same(info, sid: sid) else { return false }
             return !waiting.contains(id)
         }
         if !stale.isEmpty { center.removeDeliveredNotifications(withIdentifiers: stale.map(\.request.identifier)) }
@@ -257,6 +342,8 @@ final class Push: NSObject, ObservableObject {
 extension Push: UNUserNotificationCenterDelegate {
     /// The app is open: still show it, unless that task is on screen anyway.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        // A server no longer saved: nothing shows.
+        if !PushBadges.known(PushSeal.opened(notification.request.content.userInfo)["sid"] as? String) { return [] }
         // A request for an approval while the app is open: the approval popup opens at once, no banner needed.
         let open = PushSeal.opened(notification.request.content.userInfo)["open"] as? String
         if open == "vault" || open == "mac" {
@@ -292,6 +379,13 @@ extension Push: UNUserNotificationCenterDelegate {
             await Push.perform(action, info: info, text: text)
             return
         }
+        // A notification of another saved server: the app goes to that server first (its tasks, its approvals).
+        let sid = info["sid"] as? String
+        if let id = info["taskId"] as? String, info["open"] == nil {
+            await open(task: id, sid: sid)
+            return
+        }
+        if await switchTo(sid) { try? await Task.sleep(for: .milliseconds(300)) }
         // A computer that asks to be paired (grant "pair-<id>", server macchannel.ts): Your computer, where Allow decides.
         if info["open"] as? String == "mac", (info["grant"] as? String)?.hasPrefix("pair-") == true {
             await MainActor.run { Push.shared.openMac = true }
@@ -330,9 +424,16 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     /// the newest list in the background (Store.backgroundRefresh), so it opens on a current list.
     func application(_ application: UIApplication, didReceiveRemoteNotification sealedInfo: [AnyHashable: Any]) async -> UIBackgroundFetchResult {
         let userInfo = PushSeal.opened(sealedInfo) // through the push relay: sealed (PushSeal.swift)
-        if let ids = userInfo["clear"] as? [String] {
-            await Push.clear(ids)
-            if let badge = userInfo["badge"] as? Int { try? await UNUserNotificationCenter.current().setBadgeCount(badge) }
+        // `sid` and `badge`: top-level on a direct push, inside the sealed blob through the relay (opened above).
+        let sid = userInfo["sid"] as? String
+        // A server no longer saved (removed while it could not be told): its pushes are dropped.
+        guard PushBadges.known(sid) else { return .noData }
+        if let ids = userInfo["clear"] as? [String] { await Push.clear(ids, sid: sid) }
+        // Each server sends its own count (with several servers in the payload, also as a silent push of its own): the
+        // badge is the sum over every saved server.
+        if let badge = (userInfo["badge"] as? Int) ?? ((userInfo["aps"] as? [String: Any])?["badge"] as? Int) {
+            let shown = sid.map { $0.isEmpty ? badge : PushBadges.set($0, badge) } ?? badge
+            try? await UNUserNotificationCenter.current().setBadgeCount(shown)
         }
         let loaded = await Task { @MainActor in await (Store.live ?? Store()).backgroundRefresh() }.value
         return loaded ? .newData : (userInfo["clear"] != nil ? .newData : .noData)

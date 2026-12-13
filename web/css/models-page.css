@@ -1,0 +1,108 @@
+/* Models page (⇧A on a shared server, ModelsPage.tsx): one short card on top with the general options (the
+   subscription order as logo chips there), then every vendor in one list: a big title and one box of low rows each. */
+
+/* One grid: the labels in one column, the controls in the next, one setting per line. Every control has the same
+   height, corner and ring (the model button, the segmented choices). */
+.mtop { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 24px; padding: 6px 16px; background: var(--surface); border-radius: var(--radius-md); box-shadow: 0 0 0 1px var(--line); }
+.mtop-line { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: start; padding: 8px 0; }
+.mtop-label { display: inline-flex; align-items: center; gap: 5px; min-height: var(--control-h-sm); font-size: var(--fs-sm); color: var(--ink-muted); white-space: nowrap; }
+.mtop-info { display: inline-flex; color: var(--ink-faint); cursor: help; }
+.mtop-info:hover { color: var(--ink-muted); }
+.mtop-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.mtop-stack { flex-direction: column; align-items: flex-start; gap: 10px; }
+.mtop .seg { margin: 0; flex: 0 0 auto; height: var(--control-h-sm); padding: 2px; box-sizing: border-box; border-radius: var(--radius-sm); }
+.mtop .seg button { height: 100%; padding: 0 12px; font-size: var(--fs-sm); border-radius: var(--radius-xs); }
+.mtop .models-select { padding: 0 10px 0 12px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); font-weight: 500; }
+.mtop .models-select:hover { background: var(--surface-hover); }
+
+/* The subscription order (SubChips.tsx): one chip per subscription, in the order Automatic tries them. The number
+   has the grip next to it always; a lifted chip floats with a shadow while the others slide aside. "Most room
+   left" shows the live order, not draggable. */
+.msubs { position: relative; display: grid; grid-template-columns: minmax(0, max-content); gap: 6px; max-width: 100%; margin: 0; padding: 0; list-style: none; }
+/* A vertical list at every width; every chip as wide as the widest. */
+.msubs .msub { display: flex; min-width: 0; }
+.msubs .msub-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.msub { position: relative; display: inline-flex; align-items: center; gap: 6px; height: var(--control-h-sm); padding: 0 12px 0 10px; border-radius: var(--radius-sm); background: var(--surface); box-shadow: 0 0 0 1px var(--line); font-size: var(--fs-sm); white-space: nowrap; cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: pan-y; transition: transform var(--dur) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.msub:hover { box-shadow: 0 0 0 1px var(--ink-faint); }
+.msub:focus-visible { outline: none; box-shadow: 0 0 0 1px var(--ink-faint), var(--focus-ring); }
+.msub-n { display: inline-flex; align-items: center; gap: 4px; line-height: 1; }
+.msub-num { color: var(--ink-faint); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.msub-grip { display: inline-flex; color: var(--ink-faint); }
+.msub:hover .msub-grip, .msub:focus-visible .msub-grip, .msub.lifted .msub-grip { color: var(--ink-muted); }
+.msub-name { font-weight: 500; }
+.msub.lifted { z-index: 2; cursor: grabbing; transition: box-shadow var(--dur-fast) var(--ease); box-shadow: 0 0 0 1px var(--ink-faint), var(--shadow-pop); }
+.msubs.dragging, .msubs.dragging .msub { cursor: grabbing; }
+.msubs.auto .msub { cursor: default; opacity: 0.7; }
+.msubs.auto .msub:hover { box-shadow: 0 0 0 1px var(--line); }
+@media (prefers-reduced-motion: reduce) { .msub, .msub.lifted, .pcards-chev { transition: none; } }
+
+/* Every vendor in one list: a big title, then one box around its accounts and providers, flat low rows with a
+   divider line between them (no border per account). Each row has one usage bar (the window that limits now) with
+   one label line; every window and its reset time are the bar's tooltip. A long label ends in …. */
+.mlist { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+.mlist .pcards-vendor { display: flex; align-items: center; justify-content: flex-start; gap: 8px; text-transform: none; width: 100%; margin: 0; padding: 2px 2px 4px; border: 0; background: none; font: inherit; font-size: var(--fs-lg); font-weight: 600; letter-spacing: -0.01em; color: var(--ink); text-align: left; cursor: pointer; }
+.mlist .pcards-vendor:focus-visible { outline: none; border-radius: var(--radius-sm); box-shadow: var(--focus-ring); }
+.mlist .pcards-vendor > .logo { flex: none; }
+.pcards-chev { display: inline-flex; color: var(--ink-faint); transition: transform var(--dur-fast) var(--ease); }
+.mlist .pcards-vendor:hover .pcards-chev { color: var(--ink-muted); }
+.pcards.folded .pcards-chev { transform: rotate(-90deg); }
+.mlist .pcards-vendor .muted { font-weight: 500; }
+.mcards { display: flex; flex-direction: column; border-radius: var(--radius-md); background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
+.mcards > .pcard, .mcards > .pcard.current { border: 0; border-radius: 0; background: none; box-shadow: none; }
+.mcards > .pcard:first-child { border-top-left-radius: inherit; border-top-right-radius: inherit; }
+.mcards > .pcard:last-child { border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
+.mcards > .pcard + .pcard { border-top: 1px solid var(--line); }
+.mcards > .pcard.on { background: var(--surface-hover); }
+.mcards .pcard-pick { gap: 3px 10px; padding: 10px 14px; }
+.mcards .pcard-menu { top: 6px; }
+.mcards .acct-bars { gap: 6px 16px; margin-top: 3px; }
+.mcards .ubar { gap: 2px; }
+.mcards .ubar-top { flex-wrap: nowrap; }
+.mcards .ubar-top > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mcards .ubar-top > span + span { display: none; }
+.mlist .pcard-more { padding-left: 14px; }
+
+/* Shimmer skeletons for progressive per-subsection loading (ModelsPage.tsx). Heights match the real controls and
+   provider cards so subsections fill in without shifting the page. */
+.mtop-skel-ctl { width: 124px; height: var(--control-h-sm); border-radius: var(--radius-sm); }
+.mtop-skel-seg { width: 228px; height: var(--control-h-sm); border-radius: var(--radius-sm); }
+.mtop-skel-order { width: 214px; height: var(--control-h-sm); border-radius: var(--radius-sm); }
+.msubs-skel { display: grid; grid-template-columns: minmax(0, max-content); gap: 6px; max-width: 100%; }
+.mtop-skel-chip { width: 192px; max-width: 100%; height: var(--control-h-sm); border-radius: var(--radius-sm); }
+.pcards-skel .pcards-vendor { cursor: default; }
+.pcards-skel-logo { width: 18px; height: 18px; flex: none; }
+.pcards-skel-title { width: 112px; height: 16px; border-radius: var(--radius-xs); }
+.pcard-skel .pcard-pick { display: flex; flex-direction: column; gap: 6px; padding: 11px 14px; }
+.pcard-skel .acct-head { display: flex; align-items: center; gap: 8px; }
+.pcard-skel-logo { width: 16px; height: 16px; flex: none; }
+.pcard-skel-name { width: 168px; max-width: 48%; height: 13px; }
+.pcard-skel-name.short { width: 136px; }
+.pcard-skel-badge { width: 72px; height: 18px; border-radius: 999px; }
+.pcard-skel-sub { width: 120px; height: 10px; }
+.pcard-skel-sub.wide { width: 156px; }
+.pcard-skel-bar { width: 100%; height: 5px; border-radius: 999px; margin-top: 2px; }
+
+/* A phone or a narrow pane: each label above its control. */
+@container mpage (max-width: 480px) {
+  .mtop { grid-template-columns: minmax(0, 1fr); }
+  .mtop-line { gap: 6px; }
+  .mtop-label { min-height: 0; }
+}
+
+/* Add a Claude account in its own dialog (AddAccount with `dialog` in Team.tsx). */
+.add-claude { width: min(520px, calc(100vw - 32px)); }
+.team-add.in-dialog { padding: 0; box-shadow: none; background: none; gap: 14px; }
+.team-add.in-dialog .team-add-head { font-size: var(--fs-lg); }
+
+/* Account sharing panel and per-grant header (Team.tsx Sharing, ModelsPage.tsx). */
+.team-grant { grid-column: 2; display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.team-grant-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--fs-xs); color: var(--ink-muted); }
+.team-grant-label { min-width: 0; overflow-wrap: anywhere; }
+.team-sharing { grid-column: 2; display: flex; flex-direction: column; gap: 10px; margin-top: 4px; padding: 12px 14px; border: 1px solid var(--line-soft); border-radius: var(--radius-sm); background: var(--surface-hover); }
+.team-sharing-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.team-sharing-title { font-size: var(--fs-xs); font-weight: 600; color: var(--ink); }
+.team-sharing-title .muted { font-weight: 400; }
+.team-sharing-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: var(--fs-xs); }
+.team-sharing-row > .muted { width: 76px; flex: none; }
+.team-sharing-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1; min-width: 180px; }
+.team-sharing .chip-btn:has(.avatar) { padding-left: 5px; }

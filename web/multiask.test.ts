@@ -1,41 +1,43 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { answerText, answered, emptyPage, pagesOf, pickOn } from "./multiask.ts";
+import fs from "node:fs";
+import { answerText, answered, emptyPage, isPagedAnswer, pageAnswer, pagesOf, pickOn, type PageState } from "./multiask.ts";
 
-const ask = {
-  question: "Which fruit?",
-  options: [{ label: "Apple", reply: "Apple, please" }, { label: "Banana" }, { label: "Later", kind: "remind" as const }],
-  more: [{ question: "Which toppings?", multi: true, options: [{ label: "Cream" }, { label: "Nuts" }, { label: "Honey" }] }],
-};
+// The same cases run in the phone apps: ios/TaskdeskTests/MultiAskTests.swift and Android's MultiAskTest.
+const cases = JSON.parse(fs.readFileSync(new URL("./multiask.cases.json", import.meta.url), "utf8"));
 
-test("pagesOf: the card's own question first, reminders left out", () => {
-  const p = pagesOf(ask);
-  assert.equal(p.length, 2);
-  assert.deepEqual(p[0].options.map((o) => o.label), ["Apple", "Banana"]);
-  assert.equal(p[1].multi, true);
+test("pagesOf: the card's own question first, reminders left out (multiask.cases.json)", () => {
+  const p = pagesOf(cases.ask);
+  assert.deepEqual(
+    p.map((x) => ({ question: x.question, labels: x.options.map((o) => o.label), multi: !!x.multi })),
+    cases.pages,
+  );
 });
 
-test("pickOn: single choice keeps one, multi toggles, Other opens a field", () => {
-  const [one, many] = pagesOf(ask);
-  let s = pickOn(one, emptyPage(), 0);
-  s = pickOn(one, s, 1);
-  assert.deepEqual(s.picked, [1]);
-  s = pickOn(one, s, -1);
-  assert.deepEqual([s.picked, s.other], [[], ""]);
-  assert.equal(answered(s), false);
-  let m = pickOn(many, emptyPage(), 2);
-  m = pickOn(many, m, 0);
-  m = pickOn(many, m, 2);
-  assert.deepEqual(m.picked, [0]);
-  m = pickOn(many, m, -1);
-  assert.equal(m.other, "");
-  assert.deepEqual(m.picked, [0]);
-});
+/** Plays a case: its picks, then the text typed into Other (and, with `again`, Other picked once more). */
+function play(c: { page: number; picks: number[]; other?: string; again?: boolean }): PageState {
+  const page = pagesOf(cases.ask)[c.page];
+  let s = emptyPage();
+  for (const i of c.picks) s = pickOn(page, s, i);
+  if (c.other !== undefined && s.other !== null) s = { ...s, other: c.other };
+  if (c.again) s = pickOn(page, s, -1);
+  return s;
+}
 
-test("answerText: each question with its answer, Other text and skipped", () => {
-  const pages = pagesOf(ask);
-  const a = pickOn(pages[0], emptyPage(), 0);
-  const b = { ...pickOn(pages[1], emptyPage(), 2), other: "Chocolate" };
-  assert.equal(answerText(pages, [a, b]), "1. Which fruit?\n→ Apple, please\n\n2. Which toppings?\n→ Honey; Chocolate");
-  assert.equal(answerText(pages, [a, { ...emptyPage(), skipped: true }]).split("\n").pop(), "→ (skipped)");
-});
+for (const c of cases.picks)
+  test(`pickOn: ${c.name}`, () => {
+    const s = play(c);
+    const page = pagesOf(cases.ask)[c.page];
+    assert.deepEqual(s.picked, c.picked);
+    assert.equal(s.other !== null, c.otherOn);
+    assert.equal(answered(s), c.answered);
+    assert.equal(pageAnswer(page, s), c.answer);
+  });
+
+for (const c of cases.answers)
+  test(`answerText: ${c.name}`, () => {
+    const pages = pagesOf(cases.ask);
+    const text = answerText(pages, c.states);
+    assert.equal(text, c.text);
+    assert.equal(isPagedAnswer(cases.ask, text), true);
+  });

@@ -44,6 +44,21 @@ export const slugOf = (s) =>
     .slice(0, 60)
     .replace(/-+$/, '')
 
+/** A letter of a script other than Latin (Bengali, Japanese, Cyrillic, …): the slug drops it. */
+const OTHER_SCRIPT = /(?!\p{Script=Latin})\p{L}/u
+
+/** A note's name. Text in Latin letters and digits is its slug. Text with letters of another script loses them in
+ *  the slug, so two different notes could get one name ("会議は毎週10時から" and "締め切りは毎月10日" are both
+ *  `10`) and the second would replace the first. It gets what is left of the slug, or `note`, and a short hash of
+ *  the text with case, Unicode form and spaces folded, so the same text keeps its note. */
+const noteName = (s) => {
+  const t = String(s ?? '').trim()
+  const slug = slugOf(t)
+  if (!t || (slug && !OTHER_SCRIPT.test(t))) return slug
+  const hash = crypto.createHash('sha1').update(t.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ')).digest('hex').slice(0, 8)
+  return `${slug.slice(0, 51).replace(/-+$/, '') || 'note'}-${hash}`
+}
+
 // ---------- one note ----------
 
 /** Frontmatter + body → { meta, body }. Reads Claude Code's notes too (type at the top or under metadata). */
@@ -82,6 +97,13 @@ export function parseNote(text) {
 
 const unquote = (v) => {
   v = v.trim()
+  // renderNote writes a quoted value with JSON.stringify (YAML's double quotes escape the same way): read it back so,
+  // or every save of what was read doubles its backslashes. What JSON cannot read (hand-written YAML) goes on below.
+  if (v.startsWith('"') && v.endsWith('"')) {
+    try {
+      return JSON.parse(v)
+    } catch {}
+  }
   if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) return v.slice(1, -1).replace(/\\"/g, '"')
   return v
 }
@@ -120,7 +142,7 @@ export function secretIn(text) {
 // ---------- similarity ----------
 
 const STOP = new Set('the a an and or of to in on for with is are be it this that as at by from not no use when what how into only'.split(' '))
-const words = (s) => new Set(String(s ?? '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !STOP.has(w)))
+const words = (s) => new Set(String(s ?? '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w.length > 2 && !STOP.has(w)))
 /** Word overlap of two texts, 0..1 (Jaccard). */
 export function similarity(a, b) {
   const A = words(a)
@@ -264,7 +286,8 @@ export class Store {
     if (Buffer.byteLength(text) > LIMITS.body) throw new Error(`the note is longer than ${LIMITS.body} bytes: keep one fact per note`)
     const secret = secretIn(`${description}\n${text}`)
     if (secret) throw new Error(`the note seems to hold ${secret}. Secrets never go into memory: keep them in the password manager or the key store and note only where they are`)
-    const name = slugOf(input.name || description)
+    const from = input.name || description
+    const name = noteName(from)
     if (!name) throw new Error('name is required')
     const existing = this.get(name)
     const all = this.notes()
@@ -288,7 +311,8 @@ export class Store {
     const lines = this.indexLines()
     const f = `${name}.md`
     if (input.title || !lines.has(f)) {
-      const line = indexLine({ ...meta, file: f, title: input.title })
+      // A hashed name says little: the index line keeps the words it came from.
+      const line = indexLine({ ...meta, file: f, title: input.title || (name === slugOf(from) ? undefined : oneLine(from).slice(0, 80)) })
       const idx = this.indexText()
       const next = lines.has(f) ? idx.replace(lines.get(f), line) : `${idx.replace(/\n*$/, idx ? '\n' : '')}${line}\n`
       writeAtomic(path.join(this.dir, INDEX), next)

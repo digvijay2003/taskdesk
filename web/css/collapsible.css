@@ -1,0 +1,3 @@
+/* A closed Collapsible keeps its content in the page with `hidden` (Radix); a page class that sets display (flex,
+   grid) would show it anyway. Closed means gone. */
+[data-slot="collapsible-content"][hidden] { display: none; }

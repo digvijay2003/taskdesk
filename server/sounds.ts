@@ -31,12 +31,17 @@ const fileOf = (id: string, data?: string) => path.join(dir(data), `${id}.bin`);
 const ID = /^s-[a-z0-9]{4,24}$/;
 
 export function listSounds(data?: string): Sound[] {
+  let list: unknown;
   try {
-    const list = JSON.parse(fs.readFileSync(indexFile(data), 'utf8'));
-    return Array.isArray(list) ? list.filter((s) => s && ID.test(s.id)) : [];
-  } catch {
-    return [];
+    list = JSON.parse(fs.readFileSync(indexFile(data), 'utf8'));
+  } catch (e) {
+    // Only a missing list starts empty; a list that does not read must not be overwritten by the next add or remove,
+    // which would drop every sound the others added.
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw new Error(`The list of sounds does not read: ${(e as Error).message}`);
   }
+  if (!Array.isArray(list)) throw new Error('The list of sounds does not read: it is not a list.');
+  return list.filter((s) => s && ID.test(s.id));
 }
 
 function save(list: Sound[], data?: string) {
@@ -50,10 +55,12 @@ export function addSound(bytes: Buffer, name: string, by: string | undefined, da
   if (bytes.length > SOUND_MAX) throw new Error(`That file is ${Math.round(bytes.length / 1000)} KB; a sound can be at most ${SOUND_MAX / 1000} KB.`);
   const type = audioType(bytes);
   if (!type) throw new Error('That file is not a sound this app can play (try MP3, WAV, M4A or OGG).');
+  // The list first: when it does not read, nothing is written (no audio file without an entry).
+  const list = listSounds(data);
   const sound: Sound = { id: `s-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, name: soundName(name), type, at: Date.now(), ...(by ? { by } : {}) };
   fs.mkdirSync(dir(data), { recursive: true });
   fs.writeFileSync(fileOf(sound.id, data), bytes);
-  save([...listSounds(data), sound], data);
+  save([...list, sound], data);
   return sound;
 }
 

@@ -1,5 +1,6 @@
 /* head-menu-icons: an icon in front of every row of the task's ⋯ menu, like Claude's menus (Chat.tsx HeadMenu). */
-.head-menu .rowmenu-list button { gap: 10px; }
+.head-menu-list { min-width: 260px; }
+.head-menu-list [role=menuitem] { gap: 10px; }
 .head-menu-ico { flex: none; display: inline-flex; width: 16px; height: 16px; color: var(--ink-muted); }
 .head-menu-ico svg { width: 16px; height: 16px; }
-.head-menu .rowmenu-list .head-menu-label { flex: 1; min-width: 0; text-align: left; }
+.head-menu-list .head-menu-label { flex: 1; min-width: 0; text-align: left; }

@@ -1,0 +1,138 @@
+#!/usr/bin/env node
+// Exercises the deployed server, including the real updater, on a disposable single-user Ubuntu VM.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+
+const DEPLOY = '/opt/taskdesk-deploy';
+const APP = '/srv/taskdesk/app';
+const DATA = '/srv/taskdesk/data';
+const URL = 'http://127.0.0.1:5270';
+const USAGE = 'Usage: sudo node scripts/smoke-server-upgrade.mjs --disposable-vm <installed-ref> <candidate-ref>';
+
+function run(command, args, options = {}) {
+  const result = spawnSync(command, args, { encoding: 'utf8', ...options });
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new Error(`${command} failed (${result.signal ?? result.status})${result.stderr ? `: ${result.stderr.trim()}` : ''}`);
+  return result.stdout?.trim() ?? '';
+}
+
+const git = (...args) => run('git', ['-C', DEPLOY, ...args]);
+
+async function api(path, body) {
+  const response = await fetch(`${URL}/api/${path}`, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: { 'x-taskdesk': '1', ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(5_000),
+  });
+  if (!response.ok) throw new Error(`/api/${path} returned HTTP ${response.status}`);
+  return response.json();
+}
+
+async function waitForVersion(commit) {
+  const ends = Date.now() + 90_000;
+  let last = 'no response';
+  do {
+    try {
+      const version = await api('version');
+      if (version.mode === 'server' && /^[a-f0-9]{7,40}$/.test(version.commit) && commit.startsWith(version.commit)) return;
+      last = `mode ${version.mode ?? 'unknown'}, commit ${version.commit ?? 'unknown'}`;
+    } catch (error) {
+      last = error.message;
+    }
+    await sleep(1_000);
+  } while (Date.now() < ends);
+  throw new Error(`Taskdesk did not report ${commit.slice(0, 12)} within 90 seconds (${last})`);
+}
+
+// The old release writes its own task and card formats. No agent turn or provider account is needed.
+const SEED_TASKS = `
+  import { addEvent, createTask, updateTask } from './server/store.ts';
+  const [title, summary, botName] = process.argv.slice(1);
+  const task = createTask({ prompt: title, title, cwd: process.cwd(), model: 'opus' });
+  const card = addEvent(task.id, { kind: 'done', summary, links: [] });
+  updateTask(task.id, { status: 'input', pending: 'done', lastMode: 'wait' });
+  const bot = createTask({ prompt: botName, title: botName, cwd: process.cwd(), model: 'opus' });
+  updateTask(bot.id, { status: 'input', lastMode: 'wait', bot: { name: botName, face: 'B', job: 'Smoke test fixture', budget: 0, level: 0 } });
+  console.log(JSON.stringify({ taskId: task.id, cardId: card.id, botId: bot.id }));
+`;
+
+export async function verifyUpgradeRecords(request, fixture) {
+  const task = await request(`tasks/${fixture.taskId}`);
+  assert.equal(task.title, fixture.title, 'task title');
+  const events = await request(`tasks/${fixture.taskId}/events`);
+  const card = events.find((event) => event.id === fixture.cardId && event.kind === 'done' && !event.hidden);
+  assert.equal(card?.summary, fixture.summary, 'visible done card');
+  const { todos } = await request('todos');
+  const todo = todos.find((item) => item.id === fixture.todoId);
+  assert.equal(todo?.text, fixture.todoText, 'to-do text');
+  const bots = await request('bots');
+  const bot = bots.find((entry) => entry.id === fixture.botId)?.bot;
+  assert.equal(bot?.name, fixture.botName, 'Bot name');
+  assert.equal(bot?.budget, 0, 'Bot budget');
+  const { items } = await request(`passwords/${fixture.slug}/items`);
+  assert.equal(items.find((item) => item.id === fixture.itemId)?.title, fixture.loginTitle, 'vault item');
+  const { secrets } = await request('passwords/reveal', { slug: fixture.slug, id: fixture.itemId });
+  assert.ok(secrets?.password === fixture.password, 'synthetic password is still decryptable');
+}
+
+async function main(args) {
+  if (args.length === 1 && ['--help', '-h'].includes(args[0])) {
+    console.log(USAGE);
+    return;
+  }
+  const [scope, baselineRef, candidateRef] = args;
+  assert.ok(scope === '--disposable-vm' && args.length === 3, USAGE);
+  assert.ok(process.platform === 'linux' && process.getuid() === 0 && existsSync('/run/systemd/system'), 'This test needs root and systemd on a disposable Ubuntu VM');
+  assert.match(readFileSync('/etc/os-release', 'utf8'), /^ID="?ubuntu"?$/m, 'Ubuntu is required');
+  assert.equal(git('status', '--porcelain'), '', 'the deploy checkout must be clean');
+  const baseline = git('rev-parse', '--verify', '--end-of-options', `${baselineRef}^{commit}`);
+  const candidate = git('rev-parse', '--verify', '--end-of-options', `${candidateRef}^{commit}`);
+  assert.notEqual(candidate, baseline, 'the candidate must differ from the baseline');
+  run('git', ['-C', DEPLOY, 'merge-base', '--is-ancestor', baseline, candidate]);
+  assert.equal(git('rev-parse', 'HEAD'), baseline, 'the deploy checkout must be on the baseline');
+  assert.equal(readFileSync('/etc/taskdesk/deployed-commit', 'utf8').trim(), baseline, 'the installed service must be on the baseline');
+  for (const unit of ['taskdesk-update.timer', 'taskdesk-update.path']) {
+    assert.notEqual(spawnSync('systemctl', ['is-active', '--quiet', unit]).status, 0, `${unit} must be inactive for a repeatable upgrade`);
+  }
+  await waitForVersion(baseline);
+  assert.equal((await api('me')).multiplayer, false, 'use a single-user install on the test VM');
+
+  const name = `Upgrade smoke ${randomUUID()}`;
+  const fixture = { title: name, summary: `${name} card`, botName: `${name} Bot`, todoText: `${name} to-do`, loginTitle: `${name} login`, password: randomUUID() };
+  run('systemctl', ['stop', 'taskdesk']);
+  try {
+    Object.assign(fixture, JSON.parse(run('runuser', ['-u', 'taskdesk', '--', 'env', 'TASKDESK_MODE=server', `TASKDESK_DATA=${DATA}`, process.execPath,
+      '--input-type=module', '-e', SEED_TASKS, fixture.title, fixture.summary, fixture.botName], { cwd: APP, timeout: 15_000 })));
+  } finally {
+    run('systemctl', ['start', 'taskdesk']);
+  }
+  await waitForVersion(baseline);
+  fixture.todoId = (await api('todos', { text: fixture.todoText })).id;
+  fixture.slug = (await api('passwords/vault', { name, level: 'free' })).vault.slug;
+  fixture.itemId = (await api('passwords/item', { slug: fixture.slug, kind: 'login', title: fixture.loginTitle, username: 'smoke@example.com', password: fixture.password })).item.id;
+  await verifyUpgradeRecords(api, fixture);
+  console.log(`Baseline ${baseline.slice(0, 12)} serves all five synthetic records.`);
+
+  run(`${DEPLOY}/scripts/update-server.sh`, [], {
+    cwd: DEPLOY,
+    stdio: 'inherit',
+    env: { PATH: process.env.PATH, HOME: '/root', UPDATE_FROM: DEPLOY, UPDATE_REF: candidate, DEPLOY_BRANCH: '1', RESTART_NOW: '1', TASKDESK_AUTO_UPDATE: '0', SKIP_DOCKER: '1', SKIP_TAILSCALE: '1', WITH_DICTATION: '0' },
+  });
+  assert.equal(readFileSync('/etc/taskdesk/deployed-commit', 'utf8').trim(), candidate, 'the updater must deploy the candidate');
+  await waitForVersion(candidate);
+  await verifyUpgradeRecords(api, fixture);
+  console.log(`Upgrade smoke test passed on ${candidate.slice(0, 12)}: task, card, to-do, Bot, and password.`);
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+  main(process.argv.slice(2)).catch((error) => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
+}

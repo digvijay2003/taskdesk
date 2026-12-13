@@ -88,7 +88,7 @@ test('status file: what secure.sh writes is what the service reads', () => {
   assert.equal(updatesOn('APT::Periodic::Unattended-Upgrade "0";'), false);
 });
 
-test('secure.sh: only the known words, never follows a link, closes SSH only on Tailscale after the check, with a timer back', () => {
+test('secure.sh: only the known words, never follows a link, closes SSH on Tailscale and mesh after the check, with a timer back', () => {
   const sh = fs.readFileSync(new URL('./server/secure.sh', import.meta.url), 'utf8');
   assert.match(sh, /ACTIONS="check apply apply-close-ssh undo confirm"/);
   assert.match(sh, /INTERNAL="revert"/);
@@ -97,25 +97,74 @@ test('secure.sh: only the known words, never follows a link, closes SSH only on 
   assert.match(sh, /dd if="\$REQ" iflag=nofollow,nonblock bs=32 count=1/);
   assert.match(sh, /case " \$ACTIONS " in \*" \$ACTION "\*\) ;; \*\) die/);
   // close: private way in first, the backup and the timer before harden.sh --lockdown; the check after it never disarms.
-  const close = sh.slice(sh.indexOf('tailscale)'), sh.indexOf('mesh) msg='));
+  const close = sh.slice(sh.indexOf('tailscale | mesh)'), sh.indexOf('*) msg='));
   const order = ['private_way_in ||', 'backup_firewall', 'arm_revert', 'harden.sh" --lockdown', 'if private_way_in'].map((k) => close.indexOf(k));
   assert.ok(order.every((n, i) => n >= 0 && (i === 0 || n > order[i - 1])), `order ${order}`);
   assert.ok(close.lastIndexOf('disarm_revert') < close.indexOf('if private_way_in'), 'only a failed lockdown disarms here');
   assert.match(sh, /on-active=10min/);
   assert.match(sh, /reset-failed "\$REVERT_UNIT\.timer"/);
   assert.match(sh, /secure\.sh" revert/);
-  // revert: a tailnet login keeps it closed, else public SSH and the firewall backup come back.
+  // revert: a private-network login keeps it closed, else public SSH and the firewall backup come back.
   const revert = sh.slice(sh.indexOf('  revert)'), sh.indexOf('  apply | apply-close-ssh)'));
   assert.match(revert, /if tailnet_login; then/);
   assert.match(revert, /open_again/);
   assert.match(sh, /cp -a "\$STATE_DIR\/ufw-backup" \/etc\/ufw\.taskdesk-new/);
   const login = new RegExp(/Accepted [a-z\/-]+ for [^ ]+ from 100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]+\.[0-9]+ /.source);
   assert.ok(sh.includes("'Accepted [a-z/-]+ for [^ ]+ from 100\\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\\.[0-9]+\\.[0-9]+ '"), 'the journal pattern');
+  assert.ok(sh.includes("'Accepted [a-z/-]+ for [^ ]+ from (127\\.0\\.0\\.1|::1) '"), 'the mesh journal pattern');
   assert.ok(login.test('Accepted publickey for root from 100.64.0.12 port 5555 ssh2'));
   assert.ok(!login.test('Accepted publickey for root from 100.128.0.12 port 5555 ssh2'), 'outside 100.64.0.0/10'); // private-scan: allow documentation of the range edge
   assert.ok(!login.test('Accepted publickey for root from 203.0.113.9 port 5555 ssh2'));
+  const meshLogin = /Accepted [a-z/-]+ for [^ ]+ from (127\.0\.0\.1|::1) /;
+  assert.ok(meshLogin.test('Accepted publickey for root from 127.0.0.1 port 41234 ssh2'));
+  assert.ok(!meshLogin.test('Accepted publickey for root from 203.0.113.9 port 41234 ssh2'));
+  // harden.sh supports --lockdown in mesh mode and checks TCP 22 serve + sshd + authorized_keys first.
+  const harden = fs.readFileSync(new URL('./server/harden.sh', import.meta.url), 'utf8');
+  assert.match(harden, /Lockdown: SSH only over the Taskdesk network/);
+  assert.match(harden, /mesh_ssh_served/);
+  assert.match(harden, /ufw allow 22\/tcp/);
   const unit = fs.readFileSync(new URL('../deploy/taskdesk-security.service', import.meta.url), 'utf8');
   assert.match(unit, /ExecStart=@CHECKOUT@\/scripts\/server\/secure\.sh --from-request @DATA@/);
   const path = fs.readFileSync(new URL('../deploy/taskdesk-security.path', import.meta.url), 'utf8');
   assert.match(path, /PathExists=@DATA@\/security\/request/);
+});
+
+// The functions that pick the private way in, run for real in bash with /etc/taskdesk swapped for a temp folder and a
+// fake `tailscale` (up or not): a server with the Taskdesk network set up and no Tailscale counts as mesh (#mesh-only).
+test('harden.sh and secure.sh: the Taskdesk network node is the way in when Tailscale is not up', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const fn = (src, name) => {
+    const m = new RegExp(`^${name}\\(\\) \\{[\\s\\S]*?^\\}$|^${name}\\(\\) \\{.*\\}$`, 'm').exec(src);
+    assert.ok(m, name);
+    return m[0];
+  };
+  const harden = fs.readFileSync(new URL('./server/harden.sh', import.meta.url), 'utf8');
+  const secure = fs.readFileSync(new URL('./server/secure.sh', import.meta.url), 'utf8');
+  const run = ({ network, env, tsUp }) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-harden-'));
+    const etc = path.join(dir, 'etc');
+    fs.mkdirSync(etc);
+    fs.mkdirSync(path.join(dir, 'bin'));
+    if (network) fs.writeFileSync(path.join(etc, 'network'), `${network}\n`);
+    fs.writeFileSync(path.join(etc, 'env'), env);
+    fs.writeFileSync(path.join(dir, 'bin', 'tailscale'), tsUp ? '#!/bin/sh\necho 100.64.0.2\n' : '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    const body = [
+      'have() { command -v "$1" >/dev/null 2>&1; }',
+      fn(harden, 'tailscale_ip4'), fn(harden, 'mesh_network'), fn(harden, 'mesh_up'), fn(harden, 'mesh_way_in'), fn(secure, 'network'),
+      'if mesh_way_in; then echo harden=mesh; else echo harden=tailscale; fi; echo secure=$(network)',
+    ].join('\n').replaceAll('/etc/taskdesk', etc);
+    try {
+      return execFileSync('bash', ['-c', body], { env: { PATH: `${path.join(dir, 'bin')}:/usr/bin:/bin` }, encoding: 'utf8' }).trim().split('\n');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const meshEnv = 'TASKDESK_MESH_CONTROL=https://mesh.example.com\n';
+  assert.deepEqual(run({ network: 'mesh', env: '', tsUp: true }), ['harden=mesh', 'secure=mesh']);
+  assert.deepEqual(run({ network: '', env: meshEnv, tsUp: false }), ['harden=mesh', 'secure=mesh']);
+  // Both networks with Tailscale up: Tailscale stays the way in, as before.
+  assert.deepEqual(run({ network: '', env: meshEnv, tsUp: true }), ['harden=tailscale', 'secure=tailscale']);
+  assert.deepEqual(run({ network: '', env: '', tsUp: false }), ['harden=tailscale', 'secure=none']);
 });

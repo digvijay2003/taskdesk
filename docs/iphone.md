@@ -1,6 +1,6 @@
 # The iPhone and iPad app: build it with your own Apple team
 
-The app is in a public beta on TestFlight: install TestFlight on the iPhone and open https://testflight.apple.com/join/5MjGPRa6. Its first
+Get the app from the [App Store](https://apps.apple.com/app/id6838464799) (Taskdesk: AI Agents), or try the newest builds in the [beta on TestFlight](https://testflight.apple.com/join/5MjGPRa6). Its first
 screen has Try the demo (sample tasks, nothing leaves the phone) next to the pairing. Paired with your own Taskdesk, it
 gets push notifications through the Taskdesk push relay. They are end-to-end encrypted: the relay and Apple only see
 "A task needs you", and the app decrypts the real text on the phone ([push-relay/README.md](../push-relay/README.md);
@@ -43,8 +43,8 @@ approvals (website logins, payments, jobs on your computer) with Face ID. With a
    team, so Xcode would refuse it. The script finds your team from the "Apple Development" certificate Xcode made
    (`TASKDESK_TEAM=<team id>` picks another one), builds, installs on every paired iPhone and iPad it finds, and pairs
    the app with the Taskdesk on this Mac.
-3. The first start asks for notifications (allow them if your build has push) and to join the local network (allow:
-   that is Tailscale).
+3. The first start asks for notifications (allow them if your build has push) and may ask to find devices on the local
+   network (allow it: a direct path to Taskdesk can need it).
 
 Put the settings into `~/.taskdesk/mobile.env` once, so later runs need no variables:
 
@@ -63,6 +63,9 @@ when the iPhone is unlocked and on the same Wi-Fi as the Mac.
 - **Taskdesk on a server:** install with `TASKDESK_PAIR=skip`, then open the web UI, press `⇧I` (or ⌘K → "Connect phone",
   Settings › Phone app) and scan the QR code on the app's first screen, or tap "Open in the app" in Safari on the iPhone. "Enter the
   details instead" there takes address, port and token (or the pasted link) by hand.
+  On a server with the Taskdesk network, `⇧I` shows the phone invite link instead (the same as Settings › Places ›
+  Taskdesk network › Add a phone): one scan joins the network and pairs, no Tailscale on the iPhone. When the server
+  runs Tailscale too, "Use Tailscale instead" there shows the Tailscale code.
 
 The QR code holds your token: whoever has it controls your Taskdesk. Never share it or put it in a chat.
 
@@ -87,13 +90,14 @@ builds the app uses their own key.
 
 Without push the app still works fully: Settings › Notifications says why there is none ("Not in this build", or
 "Taskdesk cannot reach this phone"), and every question, approval and done card waits in the app until you open it.
-The web UI and the Mac app can notify you too (⌘K → "Notifications in this browser").
+The web UI and the Mac app can notify you too (⌘K → "Browser notifications: on").
 
 ## Optional parts
 
-- **Protected connectors** (Settings › Protected: Gmail, Calendar or Microsoft 365 whose sign-in lives only on the
-  iPhone): they need OAuth client ids of your own, made for your bundle id (SETUP.md, "Protected connectors"). Without
-  them the app offers no protected accounts; everything else works.
+- **Connectors that ask you** (Settings › Protected › Connectors that ask you): approve each task's use of a connector
+  at the level "Asks you" with Face ID. They are added in Taskdesk › Connectors; every sign-in stays on the server. A
+  Google or Microsoft account added on the iPhone earlier keeps working until 2027-06-30 and asks to be signed in
+  again on the server.
 - **Website logins from 1Password** with Face ID approvals: docs/logins.md.
 - **SMS codes** an agent may fill: a Shortcuts automation on the iPhone, docs/logins.md "SMS codes".
 - **Share to Taskdesk:** the share sheet of any app (Safari, Photos, Files, Mail) has Taskdesk; it opens "Share to…",
@@ -111,8 +115,9 @@ The web UI and the Mac app can notify you too (⌘K → "Notifications in this b
 - **"No Apple Development certificate":** sign in with your Apple ID in Xcode › Settings › Accounts, then run again.
 - **"No paired iPhone or iPad found":** unlock it and connect the cable; the first time, trust the Mac on the iPhone and
   open Xcode › Window › Devices once.
-- **The app says "Offline":** Tailscale is off on the iPhone or on the Taskdesk machine, or they are in different
-  tailnets.
+- **The app says "Offline":** on Tailscale, it is off on the iPhone or on the Taskdesk machine, or they are in
+  different tailnets. On the Taskdesk network: the server's relay (443/tcp) is not reachable from the phone's network,
+  or the phone was removed in Settings › Places › Taskdesk network; connect again with a new phone code (⇧I on the server).
 - **The app stopped opening after a week:** a free Apple ID signs for 7 days. Run `pnpm mobile:install` again.
 - **Two Taskdesk apps on the iPhone:** you installed under two bundle ids. Keep one `TASKDESK_BUNDLE_ID` and delete
   the other app.

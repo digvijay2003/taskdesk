@@ -16,6 +16,7 @@ import type { SpawnOptions, SpawnedProcess } from '@anthropic-ai/claude-agent-sd
 import { DATA_DIR } from './store.ts';
 import { getPerson, isMultiplayer } from './people.ts';
 import { personHome } from './authz.ts';
+import { uploadMayGo } from './routes/media.ts';
 import { runAs } from './runas.ts';
 import { type Place, type PlaceStatus, httpsOrigin, setMacPlaces, sq } from './places.ts';
 import { execOnMac, macCanSpawn, macStatus, spawnOnMac } from './macchannel.ts';
@@ -114,7 +115,7 @@ export async function prepareMacFolder(person: string | null, taskId: string, se
 const FORWARD = /^(ANTHROPIC_MODEL|CLAUDE_CODE_(?!OAUTH_TOKEN$)[A-Z_]+|CLAUDE_AGENT_SDK_VERSION|CLAUDE_AUTOCOMPACT_PCT_OVERRIDE|MAX_THINKING_TOKENS|TASKDESK_SESSION|TASKDESK_TASK|TASKDESK_BOT_LEVEL)$/;
 
 /** spawnClaudeCodeProcess for the SDK: the session runs on the Mac, its stdin/stdout come over the channel. */
-export function macSpawner(person: string | null, taskId: string, cwd: string, token: string | null, apiKey: string | null = null) {
+export function macSpawner(person: string | null, taskId: string, cwd: string, token: string | null, apiKey: string | null = null, onStderr?: (d: string) => void) {
   return (o: SpawnOptions): SpawnedProcess => {
     const env: Record<string, string> = {};
     for (const [k, v] of Object.entries(o.env)) if (v != null && FORWARD.test(k)) env[k] = String(v);
@@ -125,6 +126,8 @@ export function macSpawner(person: string | null, taskId: string, cwd: string, t
     // The SDK reads stdout only: stderr must be read too (else it piles up here).
     p.stderr.on('data', (d: Buffer) => {
       const t = d.toString();
+      // The SDK keeps no stderr of a process it did not spawn: the turn adds it to a bare exit (stderrtail.ts).
+      onStderr?.(t);
       if (/error/i.test(t)) console.error(`[${taskId}@my-mac] ${t.trim().slice(0, 500)}`);
     });
     if (o.signal) {
@@ -156,9 +159,9 @@ export async function fetchMacFiles(person: string | null, files: string[], task
  * each one the message names is copied to the Mac's ~/tmp/taskdesk-uploads and the message points there. A file that
  * cannot be copied keeps its path (the agent then says it cannot read it).
  */
-export async function sendUploadsToMac(person: string | null, taskId: string, message: string): Promise<string> {
+export async function sendUploadsToMac(person: string | null, taskId: string, message: string, writers: readonly (string | null | undefined)[] = [person]): Promise<string> {
   const root = path.join(DATA_DIR, 'uploads') + path.sep;
-  const isFile = (p: string) => path.resolve(p).startsWith(root) && !!fs.statSync(p, { throwIfNoEntry: false })?.isFile();
+  const isFile = (p: string) => path.resolve(p).startsWith(root) && !!fs.statSync(p, { throwIfNoEntry: false })?.isFile() && uploadMayGo(p, writers);
   const files = [...uploadPaths(message, root, isFile), ...taskVoiceFiles(message, taskId)];
   const home = macStatus(person).info?.home;
   if (!files.length || !home) return message;

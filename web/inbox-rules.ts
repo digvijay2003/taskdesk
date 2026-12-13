@@ -57,8 +57,14 @@ export type InboxThread = {
   updatedAt: number;
   /** The newest message's time (the list's order). */
   lastAt?: number;
-  /** This conversation's own agent session (a task): it researches, drafts, answers questions and sends. */
+  /** This conversation's own agent session (a task), made only when the person opens a chat on it: it answers their
+   *  questions about it, drafts and sends. New messages are sorted and drafted by the Inbox manager, not by this. */
   task?: string;
+  /** When the Inbox manager (or another agent) last finished with it, and the newest message from someone else it saw
+   *  then (server/inboxmanager.ts): another newest message brings it back into the manager's queue. By id, not by
+   *  time: a channel's own time of a message that reaches the Inbox late can be older than the last look. */
+  sortedAt?: number;
+  sortedId?: string;
   /** Since when its session researches a new message (cleared when it writes a draft or says it waits). */
   researching?: number;
   /** The session could not answer alone: what it needs from the person (one or two lines). */
@@ -99,13 +105,15 @@ export type SourceSync = {
   limited?: boolean;
 };
 
-/** Drafts on their own: every new message from someone else gets its conversation's session, which researches it and
- *  writes a draft (or says what it needs), on a cheaper model than the person's tasks (Sonnet on Claude). */
+/** The Inbox manager (server/inboxmanager.ts): one fixed Bot per person that goes through new messages, sorts and
+ *  archives them by the sorting rules and writes drafts where they make sense, on a cheaper model than the person's
+ *  tasks (Sonnet on Claude). Off by default. */
 export type AutoDraft = { on: boolean; provider?: string; model?: string };
-export const AUTO_DEFAULT: AutoDraft = { on: true };
+export const AUTO_DEFAULT: AutoDraft = { on: false };
 
-/** `agent`: from before the sync in code (an agent task filled the Inbox); read nowhere any more. */
-export type InboxData = { agent?: string; sources: InboxSource[]; threads: InboxThread[]; auto?: AutoDraft; /** The person's sorting rules (Channels and style). */ rules?: string };
+/** `agent`: from before the sync in code (an agent task filled the Inbox); read nowhere any more. `manager`: the Inbox
+ *  manager's task; `managerBatch`: the conversations its current round works on. */
+export type InboxData = { /** 2: conversations from before the Inbox manager are marked looked at (server/inbox.ts). */ v?: number; agent?: string; manager?: string; managerBatch?: string[]; sources: InboxSource[]; threads: InboxThread[]; auto?: AutoDraft; /** The person's sorting rules (Channels and style). */ rules?: string; /** The person's split inbox tabs (inboxsplits.ts); none: the defaults. */ splits?: import("./inboxsplits.ts").InboxSplit[] };
 
 /** The cheaper model of a provider for drafts: Sonnet on Claude, a mini/flash/haiku-class model elsewhere, else the
  *  provider's first model. `cheapOpen` is OpenRouter's current cheap open model (openmodels.ts). */
@@ -114,6 +122,38 @@ export function cheapModelOf(kind: string, models: string[], cheapOpen?: string)
   if (kind === "openrouter" && cheapOpen) return cheapOpen;
   const pick = models.find((m) => /(^|[-_./])(mini|flash|haiku|small|lite|nano)([-_./]|$)/i.test(m));
   return pick ?? models[0] ?? null;
+}
+
+/** Conversations the Inbox manager takes per round, and how long a round counts as running before its conversations
+ *  go back into the queue (a round that never ended). */
+export const MANAGER_BATCH = 10;
+export const MANAGER_BUSY_MS = 30 * 60_000;
+
+/** The newest message from someone else, if any. */
+export function lastOther(t: Pick<InboxThread, "messages">): InboxMessage | undefined {
+  for (let i = t.messages.length - 1; i >= 0; i--) if (!t.messages[i].fromMe) return t.messages[i];
+  return undefined;
+}
+
+/**
+ * The Inbox manager's queue (pure, tested): open conversations with a message from someone else it has not looked at
+ * yet, newest first. Not: Done, Handled, snoozed, being sent, a read-only channel (level 0), or one in a round that
+ * still runs.
+ */
+export function managerQueue(d: Pick<InboxData, "sources" | "threads">, now: number, max = MANAGER_BATCH): InboxThread[] {
+  const level = new Map(d.sources.map((s) => [s.id, s.level]));
+  return d.threads
+    .filter((t) => {
+      if (t.state === "done" || t.state === "handled") return false;
+      if (t.snoozeUntil && t.snoozeUntil > now) return false;
+      if (t.draft?.state === "sending") return false;
+      if (!level.has(t.source) || level.get(t.source) === 0) return false;
+      if (t.researching && now - t.researching < MANAGER_BUSY_MS) return false;
+      const other = lastOther(t);
+      return !!other && other.id !== t.sortedId;
+    })
+    .sort((a, b) => (b.lastAt ?? b.updatedAt) - (a.lastAt ?? a.updatedAt))
+    .slice(0, max);
 }
 
 export function cleanState(v: unknown): ThreadState {
@@ -132,6 +172,18 @@ export const lastAt = (t: Pick<InboxThread, "lastAt" | "updatedAt" | "messages">
 
 /** Newest first. */
 export const sortThreads = <T extends Pick<InboxThread, "lastAt" | "updatedAt" | "messages">>(ts: T[]): T[] => [...ts].sort((a, b) => lastAt(b) - lastAt(a));
+
+/** The threads the Inbox keeps when it has more than `max` (server/inbox.ts, every save), newest first. Open threads
+ *  (not Done) go first, then by when they were last touched: their newest message or the last change (`updatedAt`).
+ *  An older mail the person opens from the mailbox's search is read in as Done with an old newest message; ranked by
+ *  that message alone it was cut again in the same save once the Inbox was full, and the page said "This conversation
+ *  is gone". */
+export function keptThreads<T extends Pick<InboxThread, "lastAt" | "updatedAt" | "messages" | "state">>(ts: T[], max: number): T[] {
+  if (ts.length <= max) return sortThreads(ts);
+  const touched = (t: T) => Math.max(lastAt(t), t.updatedAt ?? 0);
+  const ranked = [...ts].sort((a, b) => Number(a.state === "done") - Number(b.state === "done") || touched(b) - touched(a));
+  return sortThreads(ranked.slice(0, max));
+}
 
 /** The list's sections, in this order; Done and snoozed threads are in their own view. */
 export const GROUPS: { state: ThreadState; label: string }[] = [

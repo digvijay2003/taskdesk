@@ -24,6 +24,9 @@ enum Demo {
         let groups: [Obj] = [["id": "g1", "name": "Home", "color": "#2f855a"], ["id": "g2", "name": "Work", "color": "#2b6cb0"]]
         var me: Obj = ["person": "demo", "name": "Alice", "multiplayer": false, "workingChip": false, "voice": false,
                        "caps": ["vault": false, "logins": false, "bots": false]]
+        /// `-demoTeam 1` (simulator shots, SHOTS_ONLY=bots): a shared server with two more people and two Bots, one of
+        /// them offered to Alice (the takeover card, Bot settings' Owner and People). Never in the demo people try.
+        var people: [Obj] = [["id": "demo", "name": "Alice"]]
         var workUntil: [String: Double] = [:]
         var bugOffers = true
         var reports: [Obj] = []
@@ -116,6 +119,101 @@ enum Demo {
             issue("i7", "INF-2", "Rotate the staging keys", "done", 3, "ig2", "agent", [], 3000, ["doneAt": now - 3000])
             issue("i9", "CO-2", "Sign the bank's account forms", "done", 4, "ig3", "demo", ["in person"], 20 * 86_400_000, ["doneAt": now - 20 * 86_400_000])
             for id in ["t4", "t5"] { workUntil[id] = now + 20_000 }
+            if UserDefaults.standard.bool(forKey: "demoTeam") { team(now) }
+            // `-demoLong 1` (ScrollPerfTests, the CI's scroll measurement): a long chat of 80 rows (markdown, code,
+            // tables, tool steps) on top, and 40 more tasks, so both the chat and the list scroll for a while.
+            if UserDefaults.standard.bool(forKey: "demoLong") {
+                let areas = ["billing", "search", "onboarding", "the API", "sign-in", "exports", "the mobile app", "settings"]
+                var long: [Obj] = [user("l0", "Write the release notes for v2.5 from the merged pull requests, one section per area.")]
+                for k in 0 ..< 16 {
+                    let area = areas[k % areas.count]
+                    long.append(step("l\(k)r", "Read", #"{"file_path":"/home/alice/Source/web-app/CHANGELOG.md"}"#, "412 lines", summary: "CHANGELOG.md"))
+                    long.append(step("l\(k)b", "Bash", "git log --oneline v2.4..HEAD -- \(area)",
+                                     (1 ... 6).map { "a1b2c3\($0) Fix \(area) step \($0)" }.joined(separator: "\n")))
+                    let head = area.prefix(1).uppercased() + String(area.dropFirst())
+                    var text = "## \(head)\n\n"
+                    text += "**\(k + 3) changes** since v2.4. The ones people notice:\n\n"
+                    text += "- Faster loading of `\(area)` pages, about **2x** on a slow phone\n- A clearer error when a request fails, with a *Try again* button\n- Fixed: the list jumped after an update ([#\(1200 + k)](https://example.com/pr/\(1200 + k)))\n\n"
+                    if k % 2 == 0 { text += "```ts\nexport function load(id: string) {\n  return api.get(`/\(k)/${id}`, { cache: 'no-store' });\n}\n```\n\n" }
+                    if k % 4 == 1 { text += "| Change | Before | After |\n| --- | --- | --- |\n| First load | 1.8 s | 0.9 s |\n| Memory | 210 MB | 160 MB |\n\n" }
+                    text += "> Next: the migration notes for \(area)."
+                    long.append(said("l\(k)s", text))
+                    long.append(step("l\(k)e", "Edit", #"{"file_path":"/home/alice/Source/web-app/docs/release-2.5.md"}"#, "Updated", summary: "release-2.5.md"))
+                    long.append(k % 3 == 0 ? user("l\(k)u", "Good. Keep it short for \(area).") : said("l\(k)n", "Section \(k + 1) of 16 is written."))
+                }
+                long.append(said("lend", "That is the whole release, ready for a read."))
+                events["t9"] = long
+                tasks.insert(["id": "t9", "title": "Write the v2.5 release notes", "cwd": Demo.dir + "web-app", "status": "input", "busy": false,
+                              "updatedAt": now - 20_000, "preview": "That is the whole release, ready for a read."], at: 0)
+                let jobs = ["Check the invoices", "Answer the support mail", "Update the docs", "Review the pull request", "Plan the sprint"]
+                for i in 0 ..< 40 {
+                    let id = "lt\(i)"
+                    task(id, "\(jobs[i % jobs.count]) #\(i + 1)", ["api", "web-app", "docs", "infra", "admin"][i % 5], Double(40 + i * 30) * 60_000,
+                         ["preview": "Done. Take a look when you have a minute.", "pending": "done"])
+                    events[id] = [said(id + "a", "Done. Take a look when you have a minute.")]
+                }
+            }
+        }
+
+        /// The shared-server flavour: Bob and Carol, Alice's Bot with Bob on its team, and Bob's Bot offered to Alice.
+        private func team(_ now: Double) {
+            me["multiplayer"] = true
+            me["caps"] = ["vault": false, "logins": false, "bots": true]
+            people = [["id": "demo", "name": "Alice"], ["id": "bob", "name": "Bob"], ["id": "carol", "name": "Carol"]]
+            for i in tasks.indices where tasks[i]["owner"] == nil { tasks[i]["owner"] = "demo" }
+            let jobs: Obj = ["jobs": [["id": "rj1", "cron": "0 */3 * * *", "about": "CI on the trunk, open fix PRs, the last deploy", "nextRunAt": now + 5_400_000]]]
+            tasks.insert(["id": "b1", "title": "Release Manager", "cwd": Demo.dir + "web-app", "status": "input", "busy": false, "updatedAt": now - 40_000, "owner": "demo",
+                          "workflow": jobs,
+                          "bot": ["name": "Release Manager", "face": "g:planet:blue", "job": "Keep the trunk green and ship: fix failing CI, write release notes, check every deploy.",
+                                  "budget": 0, "level": 2, "company": "Acme", "unit": "Engineering / Platform", "team": ["bob"], "manager": "bob", "notify": "manager",
+                                  "metric": ["text": "Trunk green 6 days · v2.4 shipped", "at": now]]], at: 0)
+            tasks.insert(["id": "b2", "title": "Inbound Manager", "cwd": Demo.dir + "docs", "status": "input", "busy": false, "pending": "ask", "asking": true,
+                          "updatedAt": now - 20_000, "owner": "bob", "ownerOffer": ["to": "demo", "from": "bob", "at": now - 25_000],
+                          "preview": "Take over Inbound Manager?",
+                          "bot": ["name": "Inbound Manager", "face": "g:coffee:teal", "job": "Answer support mails, contact forms and new leads fast and well.",
+                                  "budget": 0, "level": 0, "company": "Acme", "unit": "Customers", "team": ["demo"],
+                                  "metric": ["text": "14 mails answered today", "at": now]]], at: 1)
+            events["b1"] = [["id": "rb1", "at": now - 40_000, "kind": "assistant", "text": "Wake-up done: the trunk is green, v2.4 is live and its release notes are in the changelog."]]
+            events["b2"] = [
+                ["id": "ib1", "at": now - 60_000, "kind": "assistant", "text": "Morning round done: 14 mails answered, 2 leads added to the CRM, one bug filed as an issue."],
+                ["id": "ib2", "at": now - 25_000, "kind": "activity", "act": "schedule", "text": "Offered to Alice: it is theirs once they take it over", "who": "Bob"],
+                ["id": "ib3", "at": now - 25_000, "kind": "ask", "question": "Take over Inbound Manager?",
+                 "context": "Bob hands this Bot over to you. It then runs as you, with your accounts and logins; its cards, approvals and to-dos come to you, and Bob leaves it. The open tasks it started for Bob come along. Its routines pause: resume them after a look.",
+                 "options": [["label": "Take it over", "reply": Takeover.yes], ["label": "No", "reply": Takeover.no]],
+                 "links": [Any](), "commands": [Any](), "proposal": ["kind": "takeover", "to": "demo", "from": "bob"]],
+            ]
+        }
+
+        /// The Bots with their stats, as GET /api/bots sends them (a demo has no spend).
+        var bots: [Obj] {
+            tasks.compactMap { t -> Obj? in
+                guard let bot = t["bot"] as? Obj else { return nil }
+                return ["id": t["id"] ?? "", "title": t["title"] ?? "", "bot": bot, "spent": 0, "budget": bot["budget"] ?? 0, "budgetState": "ok",
+                        "shipped": 3, "needsYou": t["asking"] as? Bool == true, "working": t["busy"] as? Bool == true, "lastWake": t["updatedAt"] ?? 0] as Obj
+            }
+        }
+
+        /// A Bot's offer ends: taken over (Alice owns it now) or declined; its card closes.
+        func endOffer(_ ti: Int, taken: Bool, _ now: Double) {
+            guard let id = tasks[ti]["id"] as? String else { return }
+            let from = (tasks[ti]["ownerOffer"] as? Obj)?["from"] as? String
+            tasks[ti]["ownerOffer"] = NSNull()
+            tasks[ti].merge(["pending": NSNull(), "asking": false, "preview": NSNull()]) { _, x in x }
+            if taken, var bot = tasks[ti]["bot"] as? Obj {
+                tasks[ti]["owner"] = "demo"
+                // The old owner stays on its team; the new owner is no longer on it (server handover.ts).
+                bot["team"] = ((bot["team"] as? [String] ?? []).filter { $0 != "demo" }) + [from].compactMap { $0 }
+                tasks[ti]["bot"] = bot
+            }
+            var list = events[id] ?? []
+            for i in list.indices where (list[i]["proposal"] as? Obj)?["kind"] as? String == "takeover" && list[i]["answered"] as? Bool != true {
+                list[i]["answered"] = true
+                list[i]["closed"] = taken ? "Taken over." : "The offer ended."
+            }
+            n += 1
+            list.append(["id": "act\(n)", "at": now, "kind": "activity", "act": "schedule", "who": "Alice",
+                         "text": taken ? "Alice took over the Bot" : "Alice said no to the handover"])
+            events[id] = list
         }
 
         func index(_ id: String?) -> Int? { tasks.firstIndex { $0["id"] as? String == id } }
@@ -144,16 +242,18 @@ enum Demo {
             case "/api/tasks": return encode(s.tasks)
             case "/api/tasks/archive": return encode(["tasks": s.tasks.filter { $0["status"] as? String == "archived" }, "next": NSNull()] as [String: Any])
             case "/api/me": return encode(s.me)
-            case "/api/models": return encode([["provider": "claude", "id": "claude-opus-5-5", "label": "Opus 5.5"], ["provider": "claude", "id": "claude-sonnet-5-5", "label": "Sonnet 5.5"]])
+            case "/api/models": return encode([["provider": "claude", "id": "claude-opus-5-5", "label": "Opus 5.5", "isDefault": true, "options": Self.opusOptions], ["provider": "claude", "id": "claude-sonnet-5-5", "label": "Sonnet 5.5"]])
             case "/api/todos": return encode(["todos": s.todos, "groups": s.groups])
             case "/api/issues": return encode(["issues": s.issues, "groups": s.issueGroups, "labels": s.issueLabels, "people": [["id": "demo", "name": "Alice"]], "me": "demo"])
-            case "/api/bots": return encode([Any]())
-            // No server browser in the demo: its live view needs a real server.
-            case "/api/browser": return encode(["enabled": false, "profiles": [Any]()])
+            case "/api/bots": return encode(s.me["multiplayer"] as? Bool == true ? s.bots : [Any]())
+            case "/api/people": return encode(s.people)
+            // The demo's server browser: sample pages in the live view (DemoLive.swift), as on Android.
+            case "/api/browser": return encode(["enabled": true, "profiles": [["name": "demo", "state": "running"]]])
             case "/api/bug-reports": return encode(["sending": false, "offers": s.bugOffers, "reports": s.reports, "repo": "taskdeskdev/taskdesk"])
             case "/api/accounts": return encode([["id": "a1", "email": "alice@example.com", "plan": "Max", "active": true,
                                                   "usage": ["fiveHour": ["pct": 42, "resetsAt": now + 2 * 3_600_000], "sevenDay": ["pct": 71, "resetsAt": now + 3 * 86_400_000]]]])
             case "/api/providers": return encode(["providers": [["id": "claude", "kind": "claude", "name": "Claude", "ready": true, "status": "ok"]]])
+            case "/api/settings/favorites": return encode(["favorites": s.me["favorites"] ?? [Any]()])
             case "/api/usage": return usage(now)
             case "/api/folders": return encode(["api", "web-app", "admin", "infra", "docs"].enumerated().map { ["path": dir + $1, "recent": $0 < 2] })
             case "/api/places": return encode([["id": "auto", "name": "Auto", "default": true], ["id": "server", "name": "This server", "default": false, "tasks": 3, "status": ["ok": true, "memAvailableMb": 41_000, "memTotalMb": 64_000]]])
@@ -168,6 +268,7 @@ enum Demo {
         case "/api/push", "/api/push/remove": return ok
         case "/api/settings/working-chip": s.me["workingChip"] = b["on"] as? Bool == true; return encode(["on": s.me["workingChip"]!])
         case "/api/settings/voice": return encode(["on": false])
+        case "/api/settings/favorites": s.me["favorites"] = b["favorites"] ?? [Any](); return encode(["favorites": s.me["favorites"]!])
         case "/api/settings/language": s.me["language"] = b["language"] as? String ?? "en"; return encode(["language": s.me["language"]!])
         // Bug reports: nothing leaves the demo; a sent one shows in the list as kept.
         case "/api/settings/bug-offers": s.bugOffers = b["on"] as? Bool == true; return encode(["on": s.bugOffers])
@@ -235,6 +336,24 @@ enum Demo {
         func answer(_ askId: Any?) { if let a = askId as? String, let i = list.firstIndex(where: { $0["id"] as? String == a }) { list[i]["answered"] = true } }
         let lastDone = list.lastIndex { $0["kind"] as? String == "done" }
         switch p[3] {
+        case "reply" where b["text"] as? String == Takeover.yes || b["text"] as? String == Takeover.no:
+            // The takeover card's buttons (server answerTakeover): the offer ends, no agent turn.
+            s.events[id] = list
+            s.endOffer(ti, taken: b["text"] as? String == Takeover.yes, now)
+            list = s.events[id] ?? []
+        case "take-bot":
+            s.events[id] = list
+            s.endOffer(ti, taken: b["no"] as? Bool != true, now)
+            list = s.events[id] ?? []
+        case "bot":
+            // Bot settings: the fields given change; `owner` offers it (or, back to the owner, takes the offer back).
+            guard var bot = s.tasks[ti]["bot"] as? Obj else { break }
+            if b["off"] as? Bool == true { s.tasks[ti]["bot"] = NSNull(); break }
+            for k in ["face", "name", "job", "budget", "level", "company", "unit", "team", "manager", "notify"] where b[k] != nil { bot[k] = b[k] }
+            s.tasks[ti]["bot"] = bot
+            if let o = b["owner"] as? String {
+                if o == s.tasks[ti]["owner"] as? String { s.tasks[ti]["ownerOffer"] = NSNull() } else { s.tasks[ti]["ownerOffer"] = ["to": o, "from": "demo", "at": now] as Obj }
+            }
         case "reply":
             answer(b["askId"])
             // An offer card's "Fix it on GitHub": the card is answered and a new task takes it to GitHub.
@@ -282,6 +401,7 @@ enum Demo {
             if b["on"] as? Bool == true { pins[""] = pins[""] ?? now } else { pins[""] = nil }
             s.tasks[ti]["pins"] = pins
         case "model": s.tasks[ti]["provider"] = b["provider"]; s.tasks[ti]["model"] = b["model"]
+        case "traits": s.tasks[ti]["traits"] = (b["traits"] as? [String: Any]).flatMap { $0.isEmpty ? nil : $0 } ?? NSNull()
         case "stop":
             s.tasks[ti].merge(["busy": false, "status": "input", "pending": "stopped", "now": NSNull()]) { _, x in x }
             s.workUntil[id] = nil
@@ -399,4 +519,18 @@ final class DemoURLProtocol: URLProtocol {
         while stream.hasBytesAvailable { let n = stream.read(&buf, maxLength: buf.count); if n <= 0 { break }; out.append(buf, count: n) }
         return out
     }
+}
+
+extension Demo {
+    /// Opus's options as the server sends them (web/modeloptions.ts claudeOptions): Reasoning, Fast Mode, Ultracode.
+    static let opusOptions: [[String: Any]] = [
+        ["id": "effort", "label": "Reasoning", "type": "select", "native": "medium", "promptInjectedValues": ["ultrathink"],  // i18n-ignore: the server's words
+         "options": ["low", "medium", "high", "xhigh", "max", "ultrathink"].map { id -> [String: Any] in
+             var o: [String: Any] = ["id": id, "label": ["low": "Low", "medium": "Medium", "high": "High", "xhigh": "Extra High", "max": "Max", "ultrathink": "Ultrathink"][id]!]  // i18n-ignore: the server's words
+             if id == "medium" { o["isDefault"] = true }
+             return o
+         }],
+        ["id": "fastMode", "label": "Fast Mode", "type": "boolean", "description": "Faster output, uses more of your limits"],  // i18n-ignore: the server's words
+        ["id": "ultracode", "label": "Ultracode", "type": "boolean", "description": "Extra high effort plus multi-agent workflows"],  // i18n-ignore: the server's words
+    ]
 }

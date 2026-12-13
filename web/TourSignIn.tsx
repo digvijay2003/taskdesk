@@ -1,14 +1,23 @@
 import { CopySignInLink } from './CopySignInLink.tsx';
 import { useEffect, useRef, useState } from 'react';
-import { wsUrl } from './api.ts';
+import { api, wsUrl, type SignInComputer } from './api.ts';
+import { remoteButton, remoteLine, type RemoteState } from './signinoncomputer.ts';
 import { TerminalPane, type TermSpec } from './Terminal.tsx';
 import { pasteCodeDelayMs, tourSignIn, type BrowserProvider } from './tourSignIn.ts';
-import { useT } from './i18n.ts';
-import { Button } from './ui.tsx';
+import { useT, serverText } from './i18n.ts';
+import { Button, Shimmer } from './ui.tsx';
 import { buttonClass } from './ui/classes.ts';
+import { Button as UiButton } from './components/ui/button.tsx';
+import { Input } from './components/ui/input.tsx';
+import { TourMore } from './TourChoice.tsx';
 
-export function TourSignIn({ provider, spec, tab, terminal, openAutomatically = true, cancel, onConnected, onRetry }: {
+/** `computer`: the person's paired computer while it is online (a server only, server/signinoncomputer.ts): Codex and
+ *  Antigravity can open their page there; `onComputer`: open it there by itself once the link is known (the click that
+ *  started the sign-in), instead of in this browser. */
+export function TourSignIn({ provider, spec, tab, terminal, openAutomatically = true, computer = null, onComputer = false, cancel, onConnected, onRetry }: {
   provider: BrowserProvider;
+  computer?: SignInComputer | null;
+  onComputer?: boolean;
   spec: TermSpec;
   tab: Window | null;
   terminal: boolean;
@@ -32,6 +41,27 @@ export function TourSignIn({ provider, spec, tab, terminal, openAutomatically = 
   const onConnectedRef = useRef(onConnected);
   onConnectedRef.current = onConnected;
   const socket = useRef<WebSocket | null>(null);
+  const codeSent = useRef(false);
+  const confirming = provider === 'antigravity' && submitted;
+  // The page on the computer (Codex, Antigravity): opening, open (with Codex's code) or why not.
+  const [remote, setRemote] = useState<RemoteState | null>(null);
+  const remoteAsked = useRef(false);
+  const canRemote = !!computer && (provider === 'codex' || provider === 'antigravity');
+  const openThere = async () => {
+    if (!computer || !spec.id || (provider !== 'codex' && provider !== 'antigravity')) return;
+    setRemote({ state: 'opening' });
+    try {
+      const r = await api.signInOnComputer({ provider, terminalId: spec.id, mac: computer.id });
+      setRemote({ state: 'open', code: r.code });
+    } catch (e) {
+      setRemote({ state: 'failed', message: serverText((e as Error).message) });
+    }
+  };
+  const openThereRef = useRef(openThere);
+  openThereRef.current = openThere;
+  // Read in the socket's handler: a computer that shows up later must not restart the sign-in.
+  const autoRemote = useRef(false);
+  autoRemote.current = onComputer && canRemote;
 
   useEffect(() => {
     setLink(null);
@@ -39,8 +69,11 @@ export function TourSignIn({ provider, spec, tab, terminal, openAutomatically = 
     setDisconnected(false);
     setCode('');
     setSubmitted(false);
+    codeSent.current = false;
     setShowPasteCode(false);
     setManual(false);
+    setRemote(null);
+    remoteAsked.current = false;
     if (!spec.id) return;
     let output = '';
     let opened = false;
@@ -62,7 +95,12 @@ export function TourSignIn({ provider, spec, tab, terminal, openAutomatically = 
             deviceStarted = true;
             ws.send(JSON.stringify({ type: 'input', data: '\r' }));
           }
-          if (openAutomatically && !opened && !preferTerminal.current && (tab || navigator.userAgent.includes('Electron'))) {
+          // Codex prints its one-time code right after the link: wait for it, so the code shows with the page.
+          if (autoRemote.current && !remoteAsked.current && !preferTerminal.current && (provider !== 'codex' || signin.code)) {
+            remoteAsked.current = true;
+            void openThereRef.current();
+          }
+          if (openAutomatically && !autoRemote.current && !opened && !preferTerminal.current && (tab || navigator.userAgent.includes('Electron'))) {
             opened = true;
             setManual(true);
             if (tab && !tab.closed) tab.location.href = signin.url;
@@ -109,12 +147,24 @@ export function TourSignIn({ provider, spec, tab, terminal, openAutomatically = 
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
+    if (provider === 'antigravity' && codeSent.current) return;
     const value = code.trim();
     if (!value || /[\u0000-\u0020\u007f]/.test(value) || socket.current?.readyState !== WebSocket.OPEN) return;
     socket.current.send(JSON.stringify({ type: 'input', data: value + '\r' }));
+    codeSent.current = true;
     setCode('');
     setSubmitted(true);
   };
+
+  // Codex's one-time code: the server's (read with the page), else the one this screen read.
+  const remoteCode = remote?.state === 'open' ? (remote.code ?? link?.code ?? null) : null;
+
+  const codeForm = (
+    <form className="tm-row" onSubmit={submit}>
+      <Input aria-label={tr('Authorization code')} placeholder={tr('Code from the sign-in page')} autoComplete="off" spellCheck={false} type="password" value={code} onChange={(e) => setCode(e.target.value)} />
+      <Button type="submit" disabled={!code.trim()}>{submitted ? tr('Send again') : tr('Confirm code')}</Button>
+    </form>
+  );
 
   return (
     <>
@@ -125,23 +175,47 @@ export function TourSignIn({ provider, spec, tab, terminal, openAutomatically = 
           <p className="tm-note" role="alert">{tr('Sign-in didn’t finish. You can try again.')}</p>
           <Button size="sm" onClick={onRetry}>{tr('Try again')}</Button>
         </div>
+      ) : confirming ? (
+        <div className="tm-actions">
+          <Shimmer className="tm-note">{tr('Checking authorization code…')}</Shimmer>
+        </div>
       ) : link ? (
         <>
-          <div className="tm-actions">
-            <a className={buttonClass("primary")} href={link.url} target="_blank" rel="noreferrer" data-here="" onClick={() => setManual(true)}>{tr('Open sign-in page')}</a>
-            <CopySignInLink key={link.url} url={link.url} />
-            {link.code && <CopySignInLink key={link.code} code={link.code} />}
-          </div>
-          <p className="tm-note">{link.code ? tr('Enter this one-time code on the sign-in page.') : tr('Finish signing in in your browser. Taskdesk checks the connection automatically.')}</p>
-          {showPasteCode && (
-            <details className="tm-alternatives">
-              <summary>{tr('Use a sign-in code instead')}</summary>
-              <form className="tm-row" onSubmit={submit}>
-                <input aria-label={tr('Authorization code')} placeholder={tr('Code from the sign-in page')} autoComplete="off" spellCheck={false} type="password" value={code} onChange={(e) => setCode(e.target.value)} />
-                <Button type="submit" disabled={!code.trim()}>{submitted ? tr('Send again') : tr('Confirm code')}</Button>
-              </form>
-            </details>
+          {remote && computer && (
+            <div className="tm-remote">
+              <p className={`tm-note${remote.state === 'failed' ? ' err' : ''}`} role="status">{remoteLine(provider as 'codex' | 'antigravity', remote.state === 'open' ? { state: 'open', code: remoteCode } : remote, computer.name)}</p>
+              {remote.state === 'open' && remoteCode && (
+                <div className="tm-actions">
+                  <code className="tm-device-code" aria-label={tr('Sign-in code')}>{remoteCode}</code>
+                  <CopySignInLink key={remoteCode} code={remoteCode} />
+                </div>
+              )}
+            </div>
           )}
+          <div className="tm-actions">
+            {remote ? (
+              <UiButton asChild variant="outline" size="sm" className={buttonClass("outline", "sm")}>
+                <a href={link.url} target="_blank" rel="noreferrer" data-here="" onClick={() => setManual(true)}>{tr('Open here instead')}</a>
+              </UiButton>
+            ) : (
+              <UiButton asChild variant="default" className={buttonClass("primary")}>
+                <a href={link.url} target="_blank" rel="noreferrer" data-here="" onClick={() => setManual(true)}>{tr('Open sign-in page')}</a>
+              </UiButton>
+            )}
+            {canRemote && computer && remote?.state !== 'opening' && (
+              <Button size="sm" onClick={() => void openThere()}>{remoteButton(computer.name, !!remote)}</Button>
+            )}
+            <CopySignInLink key={link.url} url={link.url} />
+            {link.code && !(remote?.state === 'open' && remoteCode) && <CopySignInLink key={link.code} code={link.code} />}
+          </div>
+          {!(remote?.state === 'open') && (
+            <p className="tm-note">{provider === 'antigravity' && showPasteCode ? tr('Sign in with Google, then paste the code here.') : link.code ? tr('Enter this one-time code on the sign-in page.') : tr('Finish signing in in your browser. Taskdesk checks the connection automatically.')}</p>
+          )}
+          {showPasteCode && (provider === 'antigravity' ? codeForm : (
+            <TourMore summary={tr('Use a sign-in code instead')}>
+              {codeForm}
+            </TourMore>
+          ))}
         </>
       ) : (
         <p className="tm-note" role="status">{tr('Getting your sign-in link…')}</p>

@@ -1,0 +1,4 @@
+/* Settings › Usage: Limits block (each Claude account's 5-hour and weekly bars). */
+.ulimit-row { display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-sm); }
+.ulimit-label { font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ulimit-row .acct-bars { grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); }

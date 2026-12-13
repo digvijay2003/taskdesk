@@ -1,0 +1,67 @@
+# Incoming webhooks
+
+An incoming webhook gives each person a secret URL that external tools (a failing CI run, a Sentry alert, a form) can `POST` to in order to start a task — or, when explicitly enabled on that webhook, send a message to an existing task.
+
+Incoming webhooks are **off by default**: no tokens exist until you create one in **Settings › Webhooks**, and requests to `/webhook/*` return `404` until a valid token matches.
+
+## Security
+
+- **Full agent rights:** a webhook starts a task that runs with your full agent rights — it is as powerful as you are. Treat every webhook URL like a password and revoke it immediately if it leaks.
+- **Untrusted payloads:** payloads from public or external sources (issue titles, alert text, form submissions) can carry instructions aimed at the agent. Taskdesk frames incoming text as untrusted external input and attaches a task note naming the webhook, so the agent knows where the text came from, but only wire up sources you are comfortable letting trigger work.
+- **Replying to existing tasks is off by default:** each webhook has a **May reply to existing tasks** switch (`allowReply`), off by default, so a webhook cannot inject messages into unrelated active sessions unless you turn it on for that webhook.
+- **Secret handling:** tokens (`tdwh_…`, 256 bits of entropy) are shown once on creation, stored only as SHA-256 hashes in `<DATA_DIR>/webhooks.json` (mode `0600`), and verified in constant time. Only the person can create, change, or revoke webhooks — agents cannot.
+
+## Create a webhook
+
+1. Open **Settings › Webhooks** (under **Access**).
+2. Give the webhook a name (for example `GitHub CI` or `Sentry alerts`), and optionally a default folder and whether it may reply to existing tasks.
+3. Click **Create webhook** and copy the one-time URL (or the ready-to-run `curl` command).
+
+## Call a webhook
+
+Start a new task with JSON (`text` is required; `title`, `cwd`, and `source` are optional):
+
+```bash
+curl -X POST 'https://your-host.example/webhook/tdwh_...' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "title": "CI failed on main",
+    "text": "Build #42 failed in server/webhooks.test.ts",
+    "cwd": "~/code/app",
+    "source": "github-actions"
+  }'
+```
+
+Plain text (`Content-Type: text/plain`) is also accepted, using the raw body as `text`.
+
+If you prefer not to put the secret token in the URL path, send it in the `Authorization` header to `/webhook`:
+
+```bash
+curl -X POST 'https://your-host.example/webhook' \
+  -H 'Authorization: Bearer tdwh_...' \
+  -H 'Content-Type: application/json' \
+  -d '{"title": "Sentry alert", "text": "TypeError in checkout"}'
+```
+
+To send a message to an existing task instead of starting a new one, pass `taskId` (requires **May reply to existing tasks** to be turned on for that webhook):
+
+```bash
+curl -X POST 'https://your-host.example/webhook/tdwh_...' \
+  -H 'Content-Type: application/json' \
+  -d '{"taskId": "task-id-here", "text": "Follow-up logs from retry #2"}'
+```
+
+## Limits and status codes (`404` vs `429`)
+
+- **Body size:** 64 KiB maximum (`413 Payload Too Large` when exceeded); `text` is limited to 32,000 characters.
+- **Rate limit:** 10 requests per minute per webhook token. The counter runs **only after** a valid token is matched:
+  - Unknown, malformed, or revoked tokens always receive **`404 Not Found`** (so unauthenticated callers cannot probe whether webhooks are enabled or guess valid tokens).
+  - A valid token that exceeds 10 requests per minute receives **`429 Too Many Requests`** with a `Retry-After` header.
+- **Other responses:** `201 Created` when a new task starts (`{"ok": true, "taskId": "...", "created": true}`), `200 OK` when a message is sent to an existing task (`created: false`), `403 Forbidden` when `taskId` is sent to a webhook with replies turned off (or a disallowed `Host`), and `405 Method Not Allowed` for non-`POST` methods.
+
+## Reaching Taskdesk from outside (Tailscale Funnel or reverse proxy)
+
+Taskdesk does not expose webhooks publicly on its own. External services can reach `/webhook/` only where you expose it:
+
+- **Tailscale Funnel:** expose only the `/webhook` path so the rest of Taskdesk stays private on your tailnet. Because Funnel strips `Tailscale-User-Login`, `/webhook` authenticates solely with the per-person webhook token while still checking the `Host` header against Taskdesk's allowed hosts.
+- **Reverse proxy (Caddy, nginx, etc.):** forward `POST /webhook` and `POST /webhook/*` to Taskdesk, preserving a `Host` (or `X-Forwarded-Host` on the unix socket) that Taskdesk recognizes in its allowed public hosts.

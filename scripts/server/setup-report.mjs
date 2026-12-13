@@ -6,10 +6,12 @@
 //   setup-report.mjs init                       the state file and the first report (server address, provider)
 //   setup-report.mjs step <id> <status> [text]  a step: pending | running | done | failed (failed adds the log's tail)
 //   setup-report.mjs info meshHost=<h> ip=<ip>  facts about the server
-//   setup-report.mjs join [until-ms]            a join code, read from stdin (never an argument: ps shows those)
+//   setup-report.mjs join [until-ms]            an invite link, read from stdin (never an argument: ps shows those)
 //   setup-report.mjs joined | expired           the end: a device joined, or the claim ran out
 //   setup-report.mjs noreport <text>            the end: this release cannot report (bootstrap.sh, with the trunk's copy)
 //   setup-report.mjs delete                     removes the report from the relay
+//   setup-report.mjs fix                        prints how to open the ports in the firewall in front of this server,
+//                                               the setup page's words for its provider (no claim needed; mesh.sh)
 //
 // Without a claim (/etc/taskdesk/claim) it does nothing. It never fails the install: every problem (no network, the
 // relay down, TASKDESK_SETUP_RELAY=off) is one line on stderr and exit 0. It never prints the token, the key or a code.
@@ -20,6 +22,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 
 export const AAD = 'taskdesk-setup/v1';
 export const RELAY = 'https://setup-relay.taskdesk.dev/api/taskdesk-setup/v1';
@@ -80,6 +83,20 @@ export function guessProvider({ vendor = '', product = '', bios = '', asset = ''
   return 'other';
 }
 
+/**
+ * The setup wizard's firewall line for a provider ("Open {ports} in the firewall at {name}. … {text}",
+ * web/ServerWizard.tsx), with the texts of electron/setupclaim.cjs PROVIDERS, so the install's own log says the same.
+ * '' when that file is not there.
+ */
+export function firewallFix(provider, claimFile = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'electron', 'setupclaim.cjs')) {
+  try {
+    const p = createRequire(import.meta.url)(claimFile).providerOf(provider);
+    return `Open 443/tcp, 8444/tcp, 3478/udp and 41642/udp in the firewall in front of the server (${p.name}): ${p.fix}`;
+  } catch {
+    return '';
+  }
+}
+
 function readDmi(root = '/sys/class/dmi/id') {
   const r = (f) => {
     try {
@@ -112,7 +129,7 @@ function routeLine() {
   }
 }
 
-/** A log line without secrets: claim tokens, Tailscale and Headscale keys, join codes, long random strings. */
+/** A log line without secrets: claim tokens, Tailscale and Headscale keys, invite links, long random strings. */
 export function scrub(line) {
   return String(line)
     .replace(/\x1b\[[0-9;]*[A-Za-z]/g, '')
@@ -207,6 +224,11 @@ async function put(relay, id, keys, state, fetchImpl) {
  * relay with their own files.
  */
 export async function run(argv, env = process.env, deps = {}) {
+  if (argv[0] === 'fix') {
+    const fix = firewallFix(env.TASKDESK_PROVIDER || guessProvider(deps.dmi ?? readDmi()));
+    if (fix) (deps.out ?? console.log)(fix);
+    return '';
+  }
   const fetchImpl = deps.fetch ?? globalThis.fetch;
   const now = deps.now ?? Date.now;
   const claimFile = env.TASKDESK_CLAIM_FILE || '/etc/taskdesk/claim';
@@ -260,7 +282,7 @@ export async function run(argv, env = process.env, deps = {}) {
     case 'join': {
       if (state.joined) return 'setup report: a device joined already; no new code';
       const code = String(deps.stdin ?? fs.readFileSync(0, 'utf8')).trim();
-      if (!/^taskdesk:\/\/join\?\S+$/.test(code)) return 'setup report: no join code on stdin';
+      if (!/^taskdesk:\/\/join\?\S+$/.test(code)) return 'setup report: no invite link on stdin';
       const until = Number(rest[0]) || now() + 30 * 60_000;
       state.join = { code, until };
       applyStep(state, 'join', 'done', '', now());

@@ -7,6 +7,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { isSignoff, linkify, proxyCss, styledHtml, trimText } from "./mailview.ts";
 import { useT } from "./i18n.ts";
+import { Button } from "./ui.tsx";
 
 // Containers of quoted earlier mail and signatures that mail apps mark (Gmail, Apple Mail, Outlook, Thunderbird, Yahoo).
 const QUOTES = [
@@ -162,9 +163,9 @@ function useDark() {
 export function TrimToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
   const tr = useT();
   return (
-    <button /* design-lint: allow the "···" pill of Superhuman, not a button look */ type="button" className={`ib-trim ${open ? "open" : ""}`} onClick={onToggle} aria-expanded={open} data-tip={open ? tr("Hide the quoted text") : tr("Show the quoted text")} aria-label={open ? tr("Hide the quoted text") : tr("Show the quoted text")}>
+    <Button variant="ghost" size="sm" className={`ib-trim ${open ? "open" : ""}`} onClick={onToggle} aria-expanded={open} tip={open ? tr("Hide the quoted text") : tr("Show the quoted text")} aria-label={open ? tr("Hide the quoted text") : tr("Show the quoted text")}>
       <span aria-hidden>···</span>
-    </button>
+    </Button>
   );
 }
 

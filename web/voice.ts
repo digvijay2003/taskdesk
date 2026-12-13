@@ -3,10 +3,10 @@
 import { firstMic, loadOrder } from './mics.ts';
 import { clientOs } from './device.ts';
 
-export type Recording = { wav: Blob; seconds: number; heard: boolean };
+export type Recording = { wav: Blob; seconds: number; heard: boolean; /** live on-device preview heard while recording */ live?: string };
 
-/** Float samples (any rate) to a 16 kHz mono 16-bit WAV. */
-export function encodeWav(samples: Float32Array, rate: number): Blob {
+/** Float samples (any rate) downsampled to 16 kHz mono 16-bit PCM. */
+export function downsamplePcm16(samples: Float32Array, rate: number): Int16Array {
   const out = Math.floor((samples.length * 16000) / rate);
   const pcm = new Int16Array(out);
   const step = rate / 16000;
@@ -19,6 +19,12 @@ export function encodeWav(samples: Float32Array, rate: number): Blob {
     const v = Math.max(-1, Math.min(1, sum / (b - a)));
     pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
   }
+  return pcm;
+}
+
+/** Float samples (any rate) to a 16 kHz mono 16-bit WAV. */
+export function encodeWav(samples: Float32Array, rate: number): Blob {
+  const pcm = downsamplePcm16(samples, rate);
   const buf = new ArrayBuffer(44 + pcm.byteLength);
   const d = new DataView(buf);
   const str = (o: number, s: string) => [...s].forEach((c, i) => d.setUint8(o + i, c.charCodeAt(0)));
@@ -52,13 +58,17 @@ export class Recorder {
   private stream: MediaStream | null = null;
   private node: ScriptProcessorNode | null = null;
   private chunks: Float32Array[] = [];
+  private pcmPending: Float32Array[] = [];
+  private pcmSamples = 0;
   private loud = 0;
   private lastLevel = 0;
   started = 0;
   private onLevel: (l: number) => void;
+  private onPcm?: (pcm: ArrayBuffer) => void;
 
-  constructor(onLevel: (l: number) => void) {
+  constructor(onLevel: (l: number) => void, onPcm?: (pcm: ArrayBuffer) => void) {
     this.onLevel = onLevel;
+    this.onPcm = onPcm;
   }
 
   static supported(): boolean {
@@ -77,8 +87,25 @@ export class Recorder {
     this.node.onaudioprocess = (e) => {
       const block = new Float32Array(e.inputBuffer.getChannelData(0));
       this.chunks.push(block);
+      const rate = this.ctx?.sampleRate ?? 48000;
+      if (this.onPcm) {
+        this.pcmPending.push(block);
+        this.pcmSamples += block.length;
+        if (this.pcmSamples >= rate * 0.2) {
+          const all = new Float32Array(this.pcmSamples);
+          let o = 0;
+          for (const c of this.pcmPending) {
+            all.set(c, o);
+            o += c.length;
+          }
+          this.pcmPending = [];
+          this.pcmSamples = 0;
+          const pcm = downsamplePcm16(all, rate);
+          this.onPcm(pcm.buffer as ArrayBuffer);
+        }
+      }
       const db = dbfs(block);
-      if (db > -42) this.loud += block.length / (this.ctx?.sampleRate ?? 48000);
+      if (db > -42) this.loud += block.length / rate;
       const now = performance.now();
       if (now - this.lastLevel > 80) {
         this.lastLevel = now;
@@ -109,6 +136,8 @@ export class Recorder {
   cancel() {
     this.close();
     this.chunks = [];
+    this.pcmPending = [];
+    this.pcmSamples = 0;
   }
 
   private close() {

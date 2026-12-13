@@ -200,7 +200,7 @@ fun SettingsScreen(
                 item { Head(tr("Devices")) }
                 actions.computer?.let { c -> item { SettingsRow(tr("Your computer"), value = computerOnline?.let { if (it) tr("Connected") else tr("Offline") }, onClick = c) } }
                 actions.devices?.let { d -> item { SettingsRow(tr("Places"), onClick = d) } }
-                item { SetFoot(tr("Your computer: Run on my computer without asking and the Computer guard. Places: where agents run, and your computers and phones on the Taskdesk network.")) }
+                item { SetFoot(tr("Your computer: Run on my computer without asking, linking it with this phone, and on a Mac the Computer guard. Places: where agents run, and your computers and phones on the Taskdesk network.")) }
             }
 
             if (demo) {
@@ -215,7 +215,7 @@ fun SettingsScreen(
                 val named = server?.isServer ?: isServer
                 item { Head(tr("Server")) }
                 item { SettingsRow(if (named) tr("Server") else "Taskdesk", value = if (server?.track?.mismatch == true) tr("Not on the server's channel") else ServerInfo.summary(offline, server?.update, server?.behind), onClick = actions.server) }
-                item { SetFoot(if (named) tr("The server this phone is connected to: how it is reached, its version and updates. Disconnect there, also to switch to another server.") else tr("The Taskdesk this phone is connected to: how it is reached, its version and updates. Disconnect there, also to switch to another server.")) }
+                item { SetFoot(if (named) tr("The server this phone is connected to: how it is reached, its version and updates. Switch to another server, add one or disconnect there.") else tr("The Taskdesk this phone is connected to: how it is reached, its version and updates. Switch to another server, add one or disconnect there.")) }
             }
             item { Spacer8() }
             item { SettingsRow(tr("Privacy policy"), chevron = false, onClick = { openPrivacy(ctx) }) }

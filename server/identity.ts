@@ -60,6 +60,17 @@ export function resolveCtx(req: http.IncomingMessage, opts: { allowLocal?: boole
   return { person: person.id, actor: { kind: 'person', person: person.id } };
 }
 
+/**
+ * Did this request come over Tailscale (a real tailnet, not the Taskdesk network)? `tailscale serve` named a login on
+ * serve's socket that is not a Taskdesk network login (`<id>@taskdesk.invalid`, mesh.ts). For the banner of the release
+ * before Tailscale goes (TAS-298, GET /api/me `tailscale`); remove with the Tailscale code.
+ */
+export function viaTailscale(req: http.IncomingMessage): boolean {
+  if (!viaUnixSocket(req)) return false;
+  const login = loginHeader(req);
+  return !!login && !login.toLowerCase().endsWith('@taskdesk.invalid');
+}
+
 /** The host the browser used: over the unix socket Host is always `localhost`, so the real one is X-Forwarded-Host
  * (set by `tailscale serve`). On a TCP listener it is the Host header; X-Forwarded-Host is ignored there. */
 export function forwardedHost(req: http.IncomingMessage): string | undefined {

@@ -27,6 +27,7 @@
 .dg-line .dg-check { margin-right: var(--space-4); }
 .dg-field { display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--fs-sm); color: var(--ink-muted); }
 .dg-field input, .dg-field textarea { width: 100%; }
+.dg-field textarea { font: inherit; font-size: var(--fs-sm); }
 .dg-check { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--fs-sm); }
 .dg-filter { width: min(280px, 100%); }
 .dg-icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: var(--space-1); }
@@ -42,12 +43,19 @@
 
 /* Notices in place: the floating parts shown in the flow of the page (they keep their own look and widths). */
 .dg-live { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-4); }
-.dg-live > .toast, .dg-live > .update-panel { position: static; transform: none; animation: none; }
+.dg-live > .toast, .dg-live > .update-panel { position: static; transform: none; translate: none; animation: none; }
 .dg-live > .toast { flex: 0 1 auto; }
 .dg-rail { box-sizing: border-box; width: 300px; max-width: 100%; }
 .dg-stack { display: flex; flex-direction: column; gap: var(--space-2); }
 .dg-progress .progress { width: 160px; }
 .dg-empty-page { display: flex; min-height: 240px; }
-.dg-menu .menu { position: static; width: 240px; }
+.dg-context { display: grid; place-items: center; width: 240px; height: 72px; border: 1px dashed var(--line-soft); border-radius: var(--radius-sm); color: var(--ink-muted); font-size: var(--fs-sm); }
+.dg-popover { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
+.dg-collapsible { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
+.dg-chev { display: inline-grid; place-items: center; transition: transform 0.15s; }
+.dg-chev.open { transform: rotate(90deg); }
+.dg-seps { height: 20px; color: var(--ink-muted); font-size: var(--fs-sm); }
 .dg-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
 .dg-media { padding: 12px; border-radius: var(--radius-md); background: var(--code-bg); }
+.dg-col { display: flex; flex-direction: column; gap: var(--space-3); max-width: 420px; }
+.dg-skel-w { width: 220px; }

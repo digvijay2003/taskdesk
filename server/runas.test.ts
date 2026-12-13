@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { type ChildProcess, spawnSync } from 'node:child_process';
 import type { Options } from '@anthropic-ai/claude-agent-sdk';
-import { attachCommand, claudeSpawnerFor, freeUnit, runAs, runAsCommand, stopRunAs, tmpKeyForTask, tmpKeyOfUnit, unitForTask, withRefusal, wrapperHasAgentKeys, wrapperHasEngineRelay, wrapperHasRelay, wrapperHasTaskTmp, wrapperRefusal } from './runas.ts';
+import { attachCommand, claudeSpawnerFor, freeUnit, runAs, runAsCommand, stopRunAs, tmpKeyForTask, tmpKeyOfUnit, unitForTask, withRefusal, wrapperHasAccounts, wrapperHasAgentKeys, wrapperHasEngineRelay, wrapperHasRelay, wrapperHasTaskTmp, wrapperRefusal } from './runas.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-runas-'));
 const log = path.join(dir, 'log');
@@ -132,6 +132,13 @@ test('runAs refuses bad input before anything runs', () => {
   assert.throws(() => runAs(person, 'git', [], { ...ok, secrets: { AWS_SECRET: 'x' } }), /not allowed/);
   assert.throws(() => runAs(person, 'git', [], { ...ok, secrets: { GH_TOKEN: 'a\nB=c' } }), /newline/);
   assert.throws(() => runAs(person, 'git', [], { ...ok, secrets: { GH_TOKEN: '' } }), /empty/);
+  assert.throws(() => runAs(person, 'git', [], { ...ok, sharedFrom: 'td-bob' }), /sharedFrom/);
+  assert.throws(() => runAs(person, 'claude', [], { ...ok, sharedFrom: 'td-bob' }), /sharedFrom/);
+  assert.throws(() => runAs(person, 'agy', [], { ...ok, sharedFrom: 'root' }), /sharedFrom/);
+  const agyShared = runAsCommand(person, 'agy', ['acp'], { cwd: '/tmp', unit: 'td-x', sharedFrom: 'td-bob' });
+  assert.deepEqual(agyShared.args.slice(-4), ['--shared-from', 'td-bob', '--', 'acp']);
+  const codexShared = runAsCommand(person, 'codex', ['exec'], { cwd: '/tmp', unit: 'td-x', sharedFrom: 'td-bob' });
+  assert.deepEqual(codexShared.args.slice(-4), ['--shared-from', 'td-bob', '--', 'exec']);
 });
 
 test('stopRunAs calls the wrapper; kill() on a runAs process stops its unit', async () => {
@@ -193,6 +200,21 @@ test('incognito: the box goes to the wrapper; a box only with the incognito mode
   await new Promise((r) => e.on('close', r));
   assert.deepEqual(read('td-task-box2.args').trim().split('\n'), ['td-alice', 'incognito', 'td-task-box2', '--cwd', '/home/user', '--box', 'task-box2', '--env', 'CLAUDE_CODE_ENTRYPOINT=sdk-ts']);
   assert.equal(read('td-task-box2.secrets'), 'CLAUDE_CODE_OAUTH_TOKEN=tok\n');
+});
+
+test('incognito with another agent: --engine for the box, its own key as a secret, an account only for agy', () => {
+  const agy = runAsCommand(person, 'incognito', ['acp'], { cwd: '/home/user', unit: 'td-task-box3', box: 'task-box3', engine: 'agy', account: 'antigravity-2', secrets: { GEMINI_API_KEY: 'g' } });
+  assert.deepEqual(agy.args.slice(2), ['start', 'td-alice', 'incognito', 'td-task-box3', '--cwd', '/home/user', '--box', 'task-box3', '--engine', 'agy', '--secrets', '1', '--account', 'antigravity-2', '--', 'acp']);
+  assert.equal(agy.stdinPrefix, 'GEMINI_API_KEY=g\n');
+  const kiro = runAsCommand(person, 'incognito', ['acp'], { cwd: '/home/user', unit: 'td-task-box4', box: 'task-box4', engine: 'acp-kiro', secrets: { KIRO_API_KEY: 'k' } });
+  assert.ok(kiro.args.includes('acp-kiro'));
+  assert.ok(runAsCommand(person, 'incognito', [], { cwd: '/home/user', box: 'b', engine: 'codex', secrets: { CODEX_API_KEY: 'c' } }).args.includes('codex'));
+  // Claude in the box takes no agent key; an unknown engine, an engine outside the box and another agent's account are refused.
+  assert.throws(() => runAsCommand(person, 'incognito', [], { cwd: '/home/user', box: 'b', secrets: { GEMINI_API_KEY: 'g' } }), /secret key not allowed/);
+  assert.throws(() => runAsCommand(person, 'incognito', [], { cwd: '/home/user', box: 'b', engine: 'acp-nope' as 'agy' }), /bad engine/);
+  assert.throws(() => runAsCommand(person, 'agy', [], { cwd: '/home/td-alice', engine: 'agy' }), /bad engine/);
+  assert.throws(() => runAsCommand(person, 'incognito', [], { cwd: '/home/user', box: 'b', engine: 'codex', account: 'codex-2' }), /bad account/);
+  assert.equal(runAsCommand(person, 'incognito', [], { cwd: '/home/user', box: 'b', engine: 'claude' }).args.includes('--engine'), false);
 });
 
 test('a refusal of the wrapper (exit 2) keeps its reason, and the turn error names it', async () => {
@@ -351,4 +373,16 @@ test('task /tmp: runAsCommand passes --tmp only to a wrapper that knows it, neve
   }
   assert.equal(wrapperHasTaskTmp(new URL('../deploy/taskdesk-as', import.meta.url).pathname), true, 'the wrapper of this checkout has it');
   assert.equal(wrapperHasTaskTmp('/nonexistent/taskdesk-as'), false);
+});
+
+test('accounts: another Codex or Antigravity sign-in goes to the wrapper as --account, only for codex, agy and pty', () => {
+  const cmd = runAsCommand(person, 'codex', ['exec'], { cwd: '/', account: 'codex-2', unit: 'td-x' });
+  assert.deepEqual(cmd.args.slice(-4), ['--account', 'codex-2', '--', 'exec']);
+  assert.ok(runAsCommand(person, 'agy', [], { cwd: '/', account: 'antigravity-2', unit: 'td-x' }).args.includes('--account'));
+  assert.ok(runAsCommand(person, 'pty', [], { cwd: '/', account: 'codex-2', unit: 'td-x' }).args.includes('--account'));
+  assert.throws(() => runAsCommand(person, 'claude', [], { cwd: '/', account: 'codex-2', unit: 'td-x' }), /bad account/);
+  for (const bad of ['', 'Codex', '../x', 'a--b', '-a', 'a'.repeat(41), 'a b']) assert.throws(() => runAsCommand(person, 'codex', [], { cwd: '/', account: bad, unit: 'td-x' }), /bad account/, bad);
+  assert.ok(!runAsCommand(person, 'codex', [], { cwd: '/', unit: 'td-x' }).args.includes('--account'));
+  assert.equal(wrapperHasAccounts(new URL('../deploy/taskdesk-as', import.meta.url).pathname), true);
+  assert.equal(wrapperHasAccounts('/nonexistent/taskdesk-as'), false);
 });

@@ -6,7 +6,7 @@
 .ask-page-head .dock-q { flex: 1; min-width: 0; padding-top: 3px; }
 .ask-page-nav { display: inline-flex; align-items: center; gap: 2px; flex: none; color: var(--ink-muted); font-size: var(--fs-sm); }
 .ask-page-n { min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; }
-.ask-page-opts { display: flex; flex-direction: column; }
+.ask-page-opts { display: flex; flex-direction: column; gap: 0; }
 .ask-page-opt { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 11px 14px; border: 0; border-top: 1px solid var(--line); background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .ask-page-opt:first-child { border-top: 0; }
 .ask-page-opt:hover { background: var(--surface-hover); }
@@ -14,10 +14,10 @@
 .ask-page-opt kbd { flex: none; margin-top: 1px; }
 .ask-mark { flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; margin-top: 1px; border: 1.5px solid var(--line-soft); background: var(--surface); color: var(--on-action); }
 .ask-mark.dot { border-radius: 50%; }
-.ask-mark.box { border-radius: var(--radius-xs); }
+.ask-mark.box { border-radius: var(--radius-xs); padding: 0; }
 .ask-mark svg { width: 12px; height: 12px; }
 .ask-page-opt.on .ask-mark.dot { border: 5px solid var(--action); }
 .ask-page-opt.on .ask-mark.box { border-color: var(--action); background: var(--action); }
-.ask-other { margin: 0 14px 12px 44px; min-height: var(--control-h); max-height: max(120px, 40vh); padding: 7px 10px; resize: none; line-height: 1.4; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font: inherit; }
+.ask-other { width: auto; box-sizing: border-box; margin: 0 14px 12px 44px; min-height: var(--control-h); max-height: max(120px, 40vh); padding: 7px 10px; resize: none; line-height: 1.4; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font: inherit; }
 .ask-other:focus { outline: 2px solid var(--action); outline-offset: -1px; }
 .ask-page-foot { display: flex; justify-content: flex-end; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }

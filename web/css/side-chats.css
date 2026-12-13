@@ -13,7 +13,7 @@
 .side-tab-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .side-tab-x { margin-right: 4px; opacity: 0; }
 .side-tab:hover .side-tab-x, .side-tab.on .side-tab-x, .side-tab-x:focus-visible { opacity: 1; }
-.side-tab-new { flex: none; border: 0; background: none; padding: 0 10px; color: var(--ink-faint); font-size: var(--fs-lg); }
+.side-tab-new { flex: none; align-self: center; margin: 0 6px; color: var(--ink-faint); }
 .side-tab-new:hover { color: var(--ink); }
 /* The sidebar row of a task with side chats: how many chats it holds. */
 .srow-sides { flex: none; margin-left: 6px; font-size: var(--fs-2xs); color: var(--ink-faint); font-variant-numeric: tabular-nums; }

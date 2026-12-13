@@ -5,20 +5,21 @@
 #   sudo ./scripts/server/secure.sh check            # read the state and every open port, change nothing
 #   sudo ./scripts/server/secure.sh apply            # harden.sh: firewall, automatic security updates, SSH keys
 #                                                    # only, fail2ban while SSH is public; then the port check
-#   sudo ./scripts/server/secure.sh apply-close-ssh  # the same, and SSH only over the tailnet (Tailscale only)
+#   sudo ./scripts/server/secure.sh apply-close-ssh  # the same, and SSH only over the private network (Tailscale or Taskdesk network)
 #   sudo ./scripts/server/secure.sh undo             # open public SSH again
-#   sudo ./scripts/server/secure.sh confirm          # you got in over the tailnet: keep public SSH closed
+#   sudo ./scripts/server/secure.sh confirm          # you got in over the private network: keep public SSH closed
 #   sudo ./scripts/server/secure.sh revert           # the lock-out guard's timer: open public SSH again unless a
-#                                                    # tailnet login came in (never from the app)
+#                                                    # private-network login came in (never from the app)
 #   sudo ./scripts/server/secure.sh --from-request DATA  # the word the service left in DATA/security/request
 #
 # Safe to run again; it reuses harden.sh (which refuses whatever would lock you out). Closing public SSH:
-# - only on the tailnet, and only when a private way in works first (harden.sh --lockdown: Tailscale up and Tailscale
-#   SSH on, or sshd on all addresses). The Taskdesk network (docs/mesh.md) has no SSH path of its own (its node runs in
-#   userspace and forwards only the web UI), so there SSH stays public with keys only and fail2ban, and the run says so.
+# - on Tailscale or the Taskdesk network, only when a private way in works first (harden.sh --lockdown: Tailscale up
+#   and Tailscale SSH on or sshd on all addresses; Taskdesk network: mesh node up, TCP 22 served to 127.0.0.1:22, and
+#   sshd listening).
 # - a backup of the firewall rules right before closing (/var/lib/taskdesk-security/ufw-backup), and a timer
 #   (taskdesk-security-revert, 10 minutes) that restores that backup and opens public SSH again, unless a real SSH
-#   login from the tailnet (100.64.0.0/10 in sshd's journal) came in after closing, or the person confirmed (`confirm`).
+#   login from the private network (100.64.0.0/10 on Tailscale, or 127.0.0.1/::1 from the mesh node's TCP serve) came
+#   in after closing, or the person confirmed (`confirm`).
 #   A check that only sees the way in still up proves nothing about logging in, so it never disarms the timer.
 # The result for the app: /var/lib/taskdesk-security/status.json (server/serversecurity.ts reads it).
 set -euo pipefail
@@ -62,6 +63,8 @@ flock -w 600 9 || die "another run did not end within 10 minutes"
 network() {
   if [ "$(head -1 /etc/taskdesk/network 2>/dev/null)" = mesh ]; then echo mesh
   elif have tailscale && tailscale ip -4 >/dev/null 2>&1; then echo tailscale
+  # The Taskdesk network set up (mesh.sh) on a server without Tailscale up: its node is the private way in.
+  elif grep -q '^TASKDESK_MESH_CONTROL=' /etc/taskdesk/env 2>/dev/null; then echo mesh
   else echo none; fi
 }
 locked() { [ -f /etc/taskdesk/harden/locked-down ]; }
@@ -111,14 +114,20 @@ disarm_revert() {
   if systemd_up; then systemctl stop "$REVERT_UNIT.timer" >/dev/null 2>&1 || true; fi
   rm -f "$STATE_DIR/revert-at" "$STATE_DIR/locked-at"
 }
-# A real SSH login from the tailnet (100.64.0.0/10) since public SSH was closed, in sshd's journal. Tailscale SSH does
-# not go through sshd: there the person confirms in the app.
+# A real SSH login from the private network since public SSH was closed, in sshd's journal.
+# On Tailscale: 100.64.0.0/10 (Tailscale SSH does not go through sshd: there the person confirms in the app).
+# On the Taskdesk network: 127.0.0.1 or ::1 (the userspace mesh node forwards TCP 22 to 127.0.0.1:22).
 tailnet_login() {
   local since
   since="$(cat "$STATE_DIR/locked-at" 2>/dev/null)" || return 1
   [ -n "$since" ] && have journalctl || return 1
-  journalctl -q -o cat --since "@$since" -u ssh -u sshd 2>/dev/null \
-    | grep -Eq 'Accepted [a-z/-]+ for [^ ]+ from 100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]+\.[0-9]+ '
+  if [ "$(network)" = mesh ]; then
+    journalctl -q -o cat --since "@$since" -u ssh -u sshd 2>/dev/null \
+      | grep -Eq 'Accepted [a-z/-]+ for [^ ]+ from (127\.0\.0\.1|::1) '
+  else
+    journalctl -q -o cat --since "@$since" -u ssh -u sshd 2>/dev/null \
+      | grep -Eq 'Accepted [a-z/-]+ for [^ ]+ from 100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]+\.[0-9]+ '
+  fi
 }
 # Back to before closing: public SSH open, the firewall rules from the backup taken right before.
 open_again() {
@@ -133,8 +142,16 @@ open_again() {
     rm -rf "$STATE_DIR/ufw-backup"
   fi
 }
-# The way in still works: Tailscale up, and Tailscale SSH or sshd listening on all addresses (so the tailnet address).
+# The way in still works: Tailscale up (with Tailscale SSH or sshd on all addresses), or Taskdesk network node up with
+# TCP 22 served to 127.0.0.1:22 and sshd listening.
+MESH_SOCK=/run/taskdesk-mesh/tailscaled.sock
 private_way_in() {
+  if [ "$(network)" = mesh ]; then
+    have tailscale && [ -S "$MESH_SOCK" ] && tailscale --socket="$MESH_SOCK" ip -4 >/dev/null 2>&1 || return 1
+    [ -n "$(tailscale --socket="$MESH_SOCK" serve status --json 2>/dev/null | jq -r '.TCP["22"].TCPForward // empty' 2>/dev/null)" ] || return 1
+    ss -Hltn 'sport = :22' 2>/dev/null | awk '{print $4}' | grep -Eq '^(0\.0\.0\.0|\*|\[::\]|127\.0\.0\.1|\[::1\]):22$'
+    return
+  fi
   have tailscale && tailscale ip -4 >/dev/null 2>&1 || return 1
   [ "$(tailscale debug prefs 2>/dev/null | jq -r '.RunSSH // false' 2>/dev/null)" = true ] && return 0
   ss -Hltn 'sport = :22' 2>/dev/null | awk '{print $4}' | grep -Eq '^(0\.0\.0\.0|\*|\[::\]):22$'
@@ -179,12 +196,19 @@ case "$ACTION" in
     touch "$STATE_DIR/hardened"
     msg="Firewall on, automatic security updates on, SSH keys only"
     if [ "$ACTION" = apply-close-ssh ]; then
-      case "$(network)" in
-        tailscale)
+      net="$(network)"
+      case "$net" in
+        tailscale | mesh)
+          net_label="the tailnet"
+          [ "$net" = mesh ] && net_label="the Taskdesk network"
           if locked; then
-            msg="$msg; SSH already only over the tailnet"
+            msg="$msg; SSH already only over $net_label"
           else
-            private_way_in || fail "$msg; public SSH stays open: no SSH over the tailnet yet (tailscale up --ssh)"
+            if [ "$net" = mesh ]; then
+              private_way_in || fail "$msg; public SSH stays open: SSH over the Taskdesk network is not ready yet (run scripts/server/mesh.sh)"
+            else
+              private_way_in || fail "$msg; public SSH stays open: no SSH over the tailnet yet (tailscale up --ssh)"
+            fi
             backup_firewall
             arm_revert || fail "$msg; public SSH stays open: the lock-out guard's timer did not start"
             if ! "$HERE/harden.sh" --lockdown; then
@@ -193,17 +217,20 @@ case "$ACTION" in
               fail "$msg; closing public SSH failed, it stays open"
             fi
             if private_way_in; then
-              msg="$msg; SSH only over the tailnet now. Log in over the tailnet within 10 minutes (or confirm in the app), else public SSH opens again by itself"
+              msg="$msg; SSH only over $net_label now. Log in over $net_label within 10 minutes (or confirm in the app), else public SSH opens again by itself"
             else
-              msg="$msg; SSH closed, but the tailnet way in is down: public SSH opens again by itself in 10 minutes"
+              msg="$msg; SSH closed, but the private way in is down: public SSH opens again by itself in 10 minutes"
             fi
           fi
           ;;
-        mesh) msg="$msg; SSH stays public with keys only and fail2ban: the Taskdesk network has no SSH path of its own" ;;
-        *) msg="$msg; SSH stays public with keys only and fail2ban: no tailnet on this server" ;;
+        *) msg="$msg; SSH stays public with keys only and fail2ban: no private network on this server" ;;
       esac
     elif locked; then
-      msg="$msg; SSH only over the tailnet"
+      if [ "$(network)" = mesh ]; then
+        msg="$msg; SSH only over the Taskdesk network"
+      else
+        msg="$msg; SSH only over the tailnet"
+      fi
     else
       msg="$msg; SSH public with keys only and fail2ban"
     fi

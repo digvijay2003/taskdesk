@@ -1,7 +1,7 @@
 // Report a bug (docs/bug-reports.md): the web's and the desktop app's report dialog. ⇧Q, ⌘K "Report a bug", Help ›
 // Report a Bug…, a task's "See it first" on an offer card, and the error screen. The picture is taken before the dialog
 // shows (App passes it in); "See what is sent" shows the exact report the server would send.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { api } from "./api.ts";
 import {
   canSend,
@@ -11,8 +11,13 @@ import {
   type Parts,
 } from "./bugreport.ts";
 import { CloseButton } from "./surface.tsx";
-import { Notice, Segmented } from "./ui.tsx";
+import { Notice, Segmented, Button, Dialog, Kbd } from "./ui.tsx";
+import { Input } from "./components/ui/input.tsx";
+import { Textarea } from "./components/ui/textarea.tsx";
+import { Checkbox } from "./components/ui/checkbox.tsx";
+import { Label } from "./components/ui/label.tsx";
 import { useT, useTN } from "./i18n.ts";
+import { inOverlay } from "./typing.ts";
 
 export type ReportOpen = {
   task: string | null;
@@ -41,6 +46,7 @@ export function BugReport({
 }) {
   const tr = useT();
   const tn = useTN();
+  const uid = useId();
   const [kind, setKind] = useState<"bug" | "idea">(open.kind ?? "bug");
   const [text, setText] = useState("");
   const [contact, setContact] = useState("");
@@ -134,6 +140,7 @@ export function BugReport({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (inOverlay(e)) return;
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
@@ -168,13 +175,7 @@ export function BugReport({
 
   const toggle = (k: keyof Parts) => setParts((p) => ({ ...p, [k]: !p[k] }));
   return (
-    <div className="scrim" data-no-shot onMouseDown={onClose}>
-      <div
-        className="dialog bug-dialog"
-        role="dialog"
-        aria-label={tr("Report a bug")}
-        onMouseDown={(e) => e.stopPropagation()}
-      >
+    <Dialog className="bug-dialog" data-no-shot aria-label={kind === "bug" ? tr("Report a bug") : tr("Share an idea")} onClose={onClose}>
         <div className="bug-head">
           <h2>{kind === "bug" ? tr("Report a bug") : tr("Share an idea")}</h2>
           <Segmented tabs label={tr("Kind")} value={kind} onChange={setKind} options={[{ value: "bug", label: tr("Bug") }, { value: "idea", label: tr("Idea") }]} />
@@ -188,7 +189,7 @@ export function BugReport({
         {(summary ?? open.crash) && (
           <p className="bug-summary">{summary ?? open.crash}</p>
         )}
-        <textarea
+        <Textarea
           ref={textRef}
           className="bug-text"
           autoFocus
@@ -205,26 +206,22 @@ export function BugReport({
           rows={5}
         />
         <div className="fields">
-          <label>
+          <Label htmlFor={`${uid}-mail`}>
             {tr("Email for a reply (optional)")}
-            <input
+            <Input
+              id={`${uid}-mail`}
               type="email"
               value={contact}
               onChange={(e) => setContact(e.target.value)}
               placeholder="name@example.com" // i18n-ignore
               spellCheck={false}
             />
-          </label>
+          </Label>
         </div>
         <div className="bug-parts">
-          <label className="bug-part bug-shot">
-            <input
-              type="checkbox"
-              checked={parts.screenshot && shot !== null}
-              disabled={shot === null}
-              onChange={() => toggle("screenshot")}
-            />
-            <span>{tr("Screenshot")}</span>
+          <div className="bug-part bug-shot">
+            <Checkbox id={`${uid}-shot`} checked={parts.screenshot && shot !== null} disabled={shot === null} onCheckedChange={() => toggle("screenshot")} />
+            <Label htmlFor={`${uid}-shot`}>{tr("Screenshot")}</Label>
             {shot === "taking" && <span className="hint">{tr("taking…")}</span>}
             {shot === null && <span className="hint">{tr("not available")}</span>}
             {typeof shot === "string" && shot !== "taking" && (
@@ -234,44 +231,30 @@ export function BugReport({
                 className={parts.screenshot ? "" : "off"}
               />
             )}
-          </label>
+          </div>
           <div className="bug-checks">
-            <label className="bug-part">
-              <input
-                type="checkbox"
-                checked={parts.system}
-                onChange={() => toggle("system")}
-              />{" "}
-              <span>{tr("Versions and system")}</span>
-            </label>
-            <label className="bug-part">
-              <input
-                type="checkbox"
-                checked={parts.errors}
-                onChange={() => toggle("errors")}
-              />{" "}
-              <span>{tr("Errors and logs")}</span>
-            </label>
+            <div className="bug-part">
+              <Checkbox id={`${uid}-system`} checked={parts.system} onCheckedChange={() => toggle("system")} />
+              <Label htmlFor={`${uid}-system`}>{tr("Versions and system")}</Label>
+            </div>
+            <div className="bug-part">
+              <Checkbox id={`${uid}-errors`} checked={parts.errors} onCheckedChange={() => toggle("errors")} />
+              <Label htmlFor={`${uid}-errors`}>{tr("Errors and logs")}</Label>
+            </div>
             {open.task && (
-              <label className="bug-part">
-                <input
-                  type="checkbox"
-                  checked={parts.steps}
-                  onChange={() => toggle("steps")}
-                />{" "}
-                <span>{tr("This task’s steps")}</span>
-              </label>
+              <div className="bug-part">
+                <Checkbox id={`${uid}-steps`} checked={parts.steps} onCheckedChange={() => toggle("steps")} />
+                <Label htmlFor={`${uid}-steps`}>{tr("This task’s steps")}</Label>
+              </div>
             )}
           </div>
         </div>
-        <button
-          type="button"
-          className="btn sm ghost bug-see"
+        <Button variant="ghost" size="sm" className="bug-see"
           onClick={() => setShowPreview((v) => !v)}
           aria-expanded={showPreview}
         >
           {showPreview ? tr("Hide what is sent") : tr("See what is sent")}
-        </button>
+        </Button>
         {showPreview && (
           <pre className="bug-preview">{preview ?? tr("Building…")}</pre>
         )}
@@ -295,36 +278,32 @@ export function BugReport({
         {error && <Notice tone="danger" inline>{error}</Notice>}
         <div className="dialog-bar">
           <span className="composer-hint">
-            <kbd>⌘</kbd>
-            <kbd>↵</kbd> {onGithub ? "GitHub" : tr("send")}
+            <Kbd>⌘</Kbd>
+            <Kbd>↵</Kbd> {onGithub ? "GitHub" : tr("send")}
           </span>
-          <button type="button" className="btn ghost" onClick={onClose}>
+          <Button variant="ghost" onClick={onClose}>
             {tr("Cancel")}
-          </button>
-          <button
-            type="button"
-            className={onGithub ? "btn" : "btn primary"}
+          </Button>
+          <Button busy={busy}
+            variant={onGithub ? "outline" : "primary"}
             disabled={!ready}
             onClick={() => void send()}
             data-testid="bug-send"
             title={onGithub ? tr("Only to the Taskdesk team, not public (⌘⇧↵)") : tr("Send (⌘↵)")}
           >
             {busy ? tr("Sending…") : onGithub ? tr("Send privately") : tr("Send")}
-          </button>
+          </Button>
           {onGithub && (
-            <button
-              type="button"
-              className="btn primary"
+            <Button variant="primary"
               disabled={!canSend(text, open.task, open.offer, !!open.crash) || busy}
               onClick={() => void github()}
               data-testid="bug-github"
               title={tr("An agent opens the issue and, when it can, the fix (⌘↵)")}
             >
               {tr("Take it to GitHub")}
-            </button>
+            </Button>
           )}
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }

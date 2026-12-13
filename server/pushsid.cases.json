@@ -1,0 +1,25 @@
+{
+ "cases": [
+  {
+   "sid": "phone://example.com:4280",
+   "sid8": "38ae36c2",
+   "group": "38ae36c2:t-123"
+  },
+  {
+   "sid": "phone://192.0.2.1:4280",
+   "sid8": "52e17e98",
+   "group": "52e17e98:t-123"
+  },
+  {
+   "sid": "net:control.example.com",
+   "sid8": "26d9c21e",
+   "group": "26d9c21e:t-123"
+  },
+  {
+   "sid": "phone://[2001:db8::1]:4280",
+   "sid8": "d14215d3",
+   "group": "d14215d3:t-123"
+  }
+ ],
+ "none": "t-123"
+}

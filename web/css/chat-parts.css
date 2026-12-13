@@ -1,0 +1,33 @@
+/* chat-parts: the chat area on the shared shadcn parts (Chat.tsx, Dock.tsx and their helpers). The parts bring their
+   own Tailwind utilities; these rules keep the chat's own shapes where a part's default size or layout differs. */
+
+/* A folded card's body is a Collapsible's content: its children stay items of the card's own column. */
+.card-body { display: contents; }
+
+/* Buttons that are rows, links or fields: their own height and alignment, not the 36 px centred button. */
+.act-link, .link-btn, .msg-replies { height: auto; padding: 0; font-weight: inherit; }
+.queued-send, .wait-start, .dock-write, .toast-undo, .toast-btn { height: auto; }
+.phone-back { font-weight: 400; }
+
+/* The pick box of an option row: a Checkbox stretched to the row, its box drawn as before (.todo-box). */
+.opt-pick::before { content: ""; grid-area: 1 / 1; width: 16px; height: 16px; border-radius: var(--radius-2xs); box-shadow: inset 0 0 0 1.5px var(--ink-muted); }
+.opt-pick > [data-slot="checkbox-indicator"] { grid-area: 1 / 1; z-index: 1; width: 16px; height: 16px; border-radius: var(--radius-2xs); background: var(--ink); color: var(--surface); }
+.opt-pick > [data-slot="checkbox-indicator"] svg { width: 12px; height: 12px; }
+.todo > .todo-box[data-slot="checkbox"] { margin-top: 1px; border: 0; }
+.todo > .todo-box [data-slot="checkbox-indicator"] svg { width: 12px; height: 12px; }
+
+/* Multi-question card: the RadioGroup keeps the rows flush; the radio's own dot is the thick ring of .ask-mark. */
+.ask-mark [data-slot="radio-group-indicator"] { display: none; }
+
+/* The folder picker on the Popover part: as wide as the box it sits on, the list inside draws its own rows. */
+.folder-pick.pick { position: static; width: min(460px, var(--radix-popover-trigger-width)); padding: 0; border: 0; }
+
+/* Priority peek: Later at the far end when there is no quick-answer field. */
+.peek-later-end { margin-left: auto; }
+
+/* Toast, priority peek and shortcut hint float over the app, also over an open modal dialog (Radix sets
+   pointer-events: none on <body> then): they stay clickable. */
+.toast, .peek, .key-hint { pointer-events: auto; }
+
+/* Row buttons that stay plain buttons (a whole row is the target): a visible focus ring. */
+.quote-main:focus-visible, .rw-row:focus-visible, .pick-row:focus-visible, .lch-opt:focus-visible, .dock-opt:focus-visible, .slash-row:focus-visible, .attach-thumb:focus-visible, .attach-tile-open:focus-visible, .side-tab-open:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }

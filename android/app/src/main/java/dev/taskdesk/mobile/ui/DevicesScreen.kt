@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -89,6 +90,10 @@ fun DevicesScreen(api: Api, me: Me? = null, onBack: () -> Unit) {
     }
     // A new device shows up here once it joined.
     LaunchedEffect(join) { while (join != null) { delay(4000); loadMesh() } }
+    // The code (or an error) shows at the top of the page, while its buttons sit below Places: scroll up to it, or
+    // the tap looks like it did nothing.
+    val list = rememberLazyListState()
+    LaunchedEffect(join, error) { if (join != null || error != null) list.animateScrollToItem(0) }
 
     fun add(kind: String) = scope.launch {
         busy = true
@@ -98,7 +103,7 @@ fun DevicesScreen(api: Api, me: Me? = null, onBack: () -> Unit) {
         busy = false
     }
 
-    Page(tr("Places"), onBack) {
+    Page(tr("Places"), onBack, list) {
         error?.let { e -> item { Text(e, color = p.danger, modifier = Modifier.padding(16.dp)) } }
         join?.let { j ->
             item { Head(if (j.kind == "phone") tr("Scan it with the other phone's Taskdesk app") else tr("Paste it into the desktop app on the computer")) }
@@ -107,7 +112,7 @@ fun DevicesScreen(api: Api, me: Me? = null, onBack: () -> Unit) {
                     if (j.kind == "phone") {
                         val qr = remember(j.code) { qrBitmap(j.code) }
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            Image(qr.asImageBitmap(), tr("Join code for the Taskdesk network"), Modifier.size(240.dp), filterQuality = FilterQuality.None)
+                            Image(qr.asImageBitmap(), tr("Invite link for the Taskdesk network"), Modifier.size(240.dp), filterQuality = FilterQuality.None)
                         }
                     } else {
                         Text(j.code, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, maxLines = 4)
@@ -124,7 +129,7 @@ fun DevicesScreen(api: Api, me: Me? = null, onBack: () -> Unit) {
             }
             item {
                 val until = j.expires?.let { DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault()).format(it) }
-                Foot((if (until != null) tr("Valid once, until {time}. Keep it private: whoever uses it acts as you.", "time" to until) else tr("Valid once. Keep it private: whoever uses it acts as you.")) + if (j.kind == "phone") "" else " " + tr("On the computer: the desktop app's start page, or its menu File › Change Server…"))
+                Foot((if (until != null) tr("Valid once, until {time}. Keep it private: whoever uses it acts as you.", "time" to until) else tr("Valid once. Keep it private: whoever uses it acts as you.")) + if (j.kind == "phone") "" else " " + tr("On the computer: the desktop app's start page, or its menu File › Server › Add Server…"))
             }
         }
 
@@ -208,7 +213,7 @@ fun DevicesScreen(api: Api, me: Me? = null, onBack: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(placeName, { placeName = it }, label = { Text(tr("Name")) }, placeholder = { Text(tr("Build server")) }, singleLine = true)
                 OutlinedTextField(placeSsh, { placeSsh = it }, label = { Text(tr("SSH host")) }, placeholder = { Text(tr("my-server or user@host")) }, singleLine = true)
-                Text(tr("A machine the server reaches with SSH (key login, an alias from its ~/.ssh/config or user@host), with Claude Code installed and signed in. Taskdesk checks it right away."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                Text(tr("A machine the server reaches with SSH (key login, an alias from its ~/.ssh/config or user@host), with an AI CLI installed and signed in. Taskdesk checks it right away."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
             }
         },
         confirmButton = {
@@ -254,7 +259,7 @@ private fun stateOf(d: MeshDevice): String {
     }
 }
 
-private fun qrBitmap(text: String): Bitmap {
+internal fun qrBitmap(text: String): Bitmap {
     val m = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0, mapOf(EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M, EncodeHintType.MARGIN to 2))
     val scale = 8
     val bmp = Bitmap.createBitmap(m.width * scale, m.height * scale, Bitmap.Config.ARGB_8888)

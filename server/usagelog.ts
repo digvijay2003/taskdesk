@@ -8,6 +8,7 @@
 // `<data>/usage/categories.json`. GET /api/usage gives the summary (routes/usage.ts): admins see everyone, others
 // only their own tasks.
 import fs from 'node:fs';
+import type { CodexUsageRow } from '../kit/lib/codexusage.mjs';
 import path from 'node:path';
 import { DATA_DIR, getEvents, getTask, listTasks } from './store.ts';
 import { isClaude, priceFor, priceIn, priceList, type Price } from './prices.ts';
@@ -52,7 +53,15 @@ export type UsageRow = {
   c1?: number;
   /** The provider's kind when not a Claude account (openrouter, anthropic, ollama, …): says whether it was paid per use. */
   v?: string;
+  /** Codex response id, scoped to its thread and turn, so a relay replay can skip a receipt already saved. */
+  id?: string;
+  /** Taskdesk supplied an API key for this call. */
+  metered?: true;
 };
+
+/** ACP reports total tokens for a prompt turn, which can contain several model calls. */
+type AntigravityTurn = { t: number; p?: string; antigravityTokens: number };
+type LedgerRow = UsageRow | AntigravityTurn;
 
 export const usageDir = () => path.join(DATA_DIR, 'usage');
 const dayOf = (t: number) => new Date(t).toISOString().slice(0, 10);
@@ -95,7 +104,8 @@ export function costPartsOf(r: Row): { input: number; output: number; cacheRead:
  * A Claude subscription account, a plan (Codex, Antigravity) and a local model cost nothing per call. Rows from before
  * the provider was recorded (`v`): an OpenRouter id (`vendor/model`) was paid, a Claude model ran on an account.
  */
-export function paidPerUse(r: Pick<UsageRow, 'm' | 'v'>): boolean {
+export function paidPerUse(r: Pick<UsageRow, 'm' | 'v' | 'metered'>): boolean {
+  if (r.metered) return true;
   if (r.v) return r.v === 'openrouter' || r.v === 'anthropic';
   return r.m.includes('/');
 }
@@ -114,8 +124,8 @@ export function family(m: string): string {
 
 // ---- recording ----
 
-type Pending = { row: UsageRow; seen: number };
-const pending = new Map<string, Pending>();
+type Pending = { row: LedgerRow; seen: number };
+const pending = new Map<string | symbol, Pending>();
 let timer: NodeJS.Timeout | null = null;
 
 /** `provider`: the provider's kind (providers.ts); a Claude account ('claude' or none) is not written. */
@@ -149,11 +159,42 @@ export function observeUsage(ctx: UsageCtx, m: unknown): void {
     ...(u.cache_creation?.ephemeral_1h_input_tokens ? { c1: u.cache_creation.ephemeral_1h_input_tokens } : {}),
   };
   const key = msg.message.id ?? `${ctx.task ?? ''}:${row.t}:${Math.random()}`;
+  recordUsageRow(key, row);
+}
+
+function recordUsageRow(key: string, row: UsageRow): void {
   const old = pending.get(key);
-  if (old && old.row.o > row.o) old.seen = Date.now();
-  else pending.set(key, { row: old ? { ...row, t: old.row.t } : row, seen: Date.now() });
+  if (old && 'o' in old.row && old.row.o > row.o) old.seen = Date.now();
+  else queueRow(key, old ? { ...row, t: old.row.t } : row);
+}
+
+export function observeAntigravityTurn(person: string | undefined, tokens: unknown): void {
+  if (typeof tokens !== 'number' || !Number.isSafeInteger(tokens) || tokens <= 0) return;
+  queueRow(Symbol(), { t: Date.now(), ...(person ? { p: person } : {}), antigravityTokens: tokens });
+}
+
+function queueRow(key: string | symbol, row: LedgerRow): void {
+  pending.set(key, { row, seen: Date.now() });
   timer ??= setInterval(() => flushUsage(false), 10_000);
   timer.unref?.();
+}
+
+export function recordCodexUsage(ctx: UsageCtx, threadId: string, turnId: string, rows: CodexUsageRow[], opts: { metered?: boolean; replay?: boolean }): void {
+  // An orderly restart can replay a turn after its rows reached disk.
+  const saved = new Set<string>();
+  if (opts.replay) {
+    for (const day of new Set(rows.map(r => dayOf(r.at ?? Date.now())))) {
+      const start = Date.parse(day);
+      for (const r of storedRows(start, start + 86_400_000 - 1)) if (r.task === ctx.task && r.id) saved.add(r.id);
+    }
+  }
+  for (const r of rows) {
+    const id = `codex:${threadId}:${turnId}:${r.id}`;
+    if (!saved.has(id)) recordUsageRow(id, {
+      id, t: r.at ?? Date.now(), p: ctx.person, task: ctx.task, k: ctx.kind, v: 'codex',
+      m: r.model, i: r.input, cr: r.cached, cw: r.written, o: r.output, ...(opts.metered && { metered: true }),
+    });
+  }
 }
 
 /** Writes the rows whose id was quiet for 20 s (all of them with `all`, e.g. when the service stops). */
@@ -177,15 +218,16 @@ export function flushUsage(all = true): void {
 
 // ---- reading ----
 
-const fileCache = new Map<string, { mtime: number; size: number; rows: UsageRow[] }>();
+const fileCache = new Map<string, { mtime: number; size: number; rows: LedgerRow[] }>();
 
-export function parseRows(text: string): UsageRow[] {
-  const rows: UsageRow[] = [];
+function parseRows(text: string): LedgerRow[] {
+  const rows: LedgerRow[] = [];
   for (const line of text.split('\n')) {
     if (!line) continue;
     try {
-      const r = JSON.parse(line) as UsageRow;
-      if (typeof r.t === 'number' && typeof r.m === 'string') rows.push(r);
+      const r = JSON.parse(line) as LedgerRow;
+      if (typeof r?.t !== 'number') continue;
+      if ('m' in r ? typeof r.m === 'string' : Number.isSafeInteger(r.antigravityTokens) && r.antigravityTokens > 0) rows.push(r);
     } catch {
       /* a torn last line */
     }
@@ -195,8 +237,23 @@ export function parseRows(text: string): UsageRow[] {
 
 /** The rows from `from` (ms) to now. */
 export function loadRows(from: number, to = Date.now()): UsageRow[] {
-  flushUsage(true);
-  const rows: UsageRow[] = [];
+  return loadLedgerRows(from, to).filter((r) => 'm' in r);
+}
+
+export function loadLedgerRows(from: number, to = Date.now()): LedgerRow[] {
+  flushUsage(false);
+  const rows = storedLedgerRows(from, to);
+  // A read can land between two output counts for the same message.
+  for (const { row } of pending.values()) if (row.t >= from && row.t <= to) rows.push(row);
+  return rows;
+}
+
+function storedRows(from: number, to: number): UsageRow[] {
+  return storedLedgerRows(from, to).filter((r) => 'm' in r);
+}
+
+function storedLedgerRows(from: number, to: number): LedgerRow[] {
+  const rows: LedgerRow[] = [];
   for (let d = Date.parse(dayOf(from)); d <= to; d += 86_400_000) {
     const file = path.join(usageDir(), `${dayOf(d)}.jsonl`);
     let st: fs.Stats;

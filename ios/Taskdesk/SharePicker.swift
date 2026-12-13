@@ -70,7 +70,7 @@ struct SharePicker: View {
                     Section {
                         ForEach(rows) { t in
                             Button { into(t.id) } label: {
-                                TaskRow(task: t, owner: store.teammate(t), unread: store.isUnread(t)).contentShape(Rectangle())
+                                TaskRow(task: t, owner: store.rowOwner(t), unread: store.isUnread(t)).contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                         }

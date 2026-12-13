@@ -11,6 +11,7 @@ import { activity } from './activity.ts';
 import { noteToolCall } from './toolcalls.ts';
 import { getPlace, isMacPlace, isRemote, listPlaces } from './places.ts';
 import { fileTarget, previewUrlFor } from './preview.ts';
+import { createShare, deleteShare, shareDeepLink, sharePath } from './meshshare.ts';
 import { getProvider } from './providers.ts';
 import type http from 'node:http';
 import { Readable } from 'node:stream';
@@ -24,10 +25,11 @@ import { asPerson, getSettings, userName } from './settings.ts';
 import { timeLabel } from './cronzone.ts';
 import { isServer, sudoBlocked } from './mode.ts';
 import { Router } from './routes/router.ts';
-import { type AskEv, answerFirst, commandNotShown, replacedUnseen, sudoCardError } from './asks.ts';
+import { type AskEv, answerFirst, commandNotShown, leftOutOfCard, leftOutText, replacedUnseen, sudoCardError } from './asks.ts';
 import { type ChatEvent, type Command, type Link, type NextStep, type Option, type Task, type Todo, addEvent, addPreview, broadcast, getEvents, getTask, listTasks, patchEvent, updateTask } from './store.ts';
 import { isEmoji, reactTarget, toggleReaction } from '../web/reactions.ts';
 import { approvedOption, parseApproval, renewOption } from './approval.ts';
+import { parseWatch, type CardWatch } from './cardwatch.ts';
 import { askBeforeAnswer, closableAsks, questionOnlyDone, closeAsk, openAsks, orchestrate, placeMedia, send } from './runner.ts';
 import { jobConnectors } from './schedgate.ts';
 import { addJob, checkCron } from './addjob.ts';
@@ -42,7 +44,7 @@ import { actionLabel, actionNames, actionsHelp, checkAction } from './macactions
 import { remindAtOf } from '../web/when.ts';
 import { cardTodoFields, listTodos } from './todos.ts';
 import { issuesDone } from './issues.ts';
-import { type Grant, accountsOf, onGrantChange, waitFor } from './vault.ts';
+import { type Grant, accountLabel, allAccountsOf, onGrantChange, waitFor } from './vault.ts';
 import { askAhead, taskVaults } from './vaultmcp.ts';
 import { type MacGrant, macGrantWaited, onMacGrantChange } from './macguard.ts';
 import { notifyVault } from './push.ts';
@@ -51,16 +53,21 @@ import { cardFill, cardList, loginFill, loginChange, loginList, loginWaited, end
 import { getSms, onSmsChange } from './smscode.ts';
 import { smsCode, smsWaited } from './smsflow.ts';
 import { openPrs, prRefs } from './prcheck.ts';
+import { activeNonBotJobs, askScheduleReminder, jobSetKey, notDoneWhileScheduled } from './straycron.ts';
 
 /** Open PRs report_done already turned back once, per task (in memory; a restart only asks once more). */
 const prRefused = new Map<string, Set<string>>();
+/** Active non-Bot schedule sets report_done already turned back once, per task (prevents looping when intentional). */
+const scheduleRefused = new Map<string, string>();
 import { memoryChanged, memoryMode, memoryOp, whoOf } from './memory.ts';
-import { notDoneWhilePrOpen } from './prompts.ts';
+import { meshNet, notDoneWhilePrOpen, pagesByUrl } from './prompts.ts';
 
 /** What a tool call changes of the running turn: the card it showed, or the done report. */
 
 /** ask_user cards refused by `commandNotShown`, by task: the question, so the same card goes up on the next try. */
 const refusedNoCommand = new Map<string, string>();
+/** ask_user cards refused by `leftOutOfCard`, by task: the question, so the same card goes up on the next try. */
+const refusedLeftOut = new Map<string, string>();
 
 export type ToolOutcome = { ask: AskEv | null; done: Extract<ChatEvent, { kind: 'done' }> | null };
 
@@ -78,7 +85,10 @@ const text = (t: string, isError = false): ToolResult => ({ content: [{ type: 't
 
 const linkSchema = z.object({ label: z.string(), url: z.string() });
 /** Card links that open in the preview next to the chat (web/links.ts `previewable`). */
-const PREVIEW_LINKS = (n: string) => `A tailnet page (https://….ts.net) or a page on ${n}'s computer (http://localhost) opens in the preview next to the chat with one click.`;
+const PREVIEW_LINKS = (n: string) =>
+  meshNet()
+    ? `A share link of this server (taskdesk://netshare/<id>, from \`share_port\` or the dev server start call; never a .ts.net address) or a page on ${n}'s computer (http://localhost) opens in the preview next to the chat with one click, also on ${n}'s phone.`
+    : `A tailnet page (https://….ts.net) or a page on ${n}'s computer (http://localhost) opens in the preview next to the chat with one click.`;
 /** A workflow task gets no reminder of its own: later work is split off, and that needs the work in words. */
 const WORKFLOW_REMIND_NEEDS_TEXT = 'This is a workflow task: it keeps only its recurring runs and gets no reminder of its own. Give the reminder a `text` that stands on its own (what to do then, with the background it needs); Taskdesk then puts it into a task of its own that waits until then and starts with that text.';
 
@@ -92,7 +102,7 @@ export const resolveSelfPath = (apiPath: string, taskId: string) =>
 export { isOneDateCron } from './addjob.ts';
 
 /** How an agent writes the time of a "remind" step or option (remindAtOf in web/when.ts). */
-const AT_HELP = `Relative to the click ("+2h", "+30m", "+3d", "+1w"), an ISO 8601 time with offset ("2026-11-24T09:00:00+01:00"), or words such as "tomorrow 9:00", "mon 9am", "fri 14:00", which mean that wall-clock time where the person is (their app's time zone; the server's, ${Intl.DateTimeFormat().resolvedOptions().timeZone}, only when the app sends none).`;
+const AT_HELP = `Relative to the click ("+2h", "+30m"; whole days and weeks, "+3d", "+1w", land at 9:00 that day), an ISO 8601 time with offset ("2026-11-24T09:00:00+01:00"), or words such as "tomorrow 9:00", "mon 9am", "fri 14:00", which mean that wall-clock time where the person is (their app's time zone; the server's, ${Intl.DateTimeFormat().resolvedOptions().timeZone}, only when the app sends none).`;
 const mediaSchema = z
   .array(z.string())
   .optional()
@@ -134,6 +144,7 @@ async function api(): Promise<Router> {
   // so the `api` tool reaches each button of the app. apiroutes.test.ts checks the two lists.
   const mods = await Promise.all([
     import('./routes/publish.ts'), // before tasks.ts, which reads every POST body under /api/tasks/:id
+    import('./routes/devservers.ts'), // before tasks.ts too
     import('./routes/tasks.ts'),
     import('./routes/system.ts'),
     import('./routes/media.ts'),
@@ -151,7 +162,9 @@ async function api(): Promise<Router> {
     import('./routes/passwords.ts'),
     import('./routes/todos.ts'),
     import('./routes/sounds.ts'),
+    import('./routes/inboxsend.ts'), // before inbox.ts, which answers every other /api/inbox/… path
     import('./routes/inbox.ts'),
+    import('./routes/snippets.ts'),
     import('./routes/issues.ts'),
     import('./routes/whatsapp.ts'),
     import('./routes/channels.ts'),
@@ -166,6 +179,8 @@ async function api(): Promise<Router> {
     import('./routes/care.ts'),
     import('./routes/computerimport.ts'),
     import('./routes/joinhandover.ts'),
+    import('./routes/sessionimport.ts'),
+    import('./routes/secrets.ts'),
   ]);
   for (const m of mods) m.register(r);
   router = r;
@@ -272,8 +287,8 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
       'ask_user',
       `Stop and ask ${n} for something only they can give (a decision, an approval on their device, 2FA, a payment, an action, a key or login you cannot get yourself). Before you ask for a key, token or value, check saved logins (login_list: sign in with login_fill and make it), the key store (\`taskdesk secret list --all\`), connectors, memory and files. Shows a card in the Taskdesk app; it replaces your earlier open card${computer ? `, except one whose command waits for ${n}'s ${cw} (that one stays and runs when the ${cw} is back)` : ''}. End your turn right after this call.`,
       {
-        question: z.string().describe('The question, short, standing on its own. Markdown allowed. Text to copy (a code, ID, key name): its own line or list item as `inline code`, never only inside a sentence (a Copy button shows next to it).'),
-        context: z.string().optional().describe(`The summary ${n} reads first, standing on its own without the chat: what you did and found that matters here, the answer to each open question of theirs, and what is still open. Short paragraphs or a short list. Markdown allowed. A command ${n} must run goes into \`commands\`, not only here. Text to copy (a code, ID, key name): its own line as \`inline code\`, never only inside a sentence (a Copy button shows next to it). When ${n} must act (open a link, enter or check a code, click on a page): each step here, with the link (a normal clickable link) and the code (a copy line) on their own lines, never only in the chat.`),
+        question: z.string().describe('The question, short, standing on its own. Markdown allowed.'),
+        context: z.string().optional().describe(`The summary ${n} reads first, standing on its own without the chat: what you did and found that matters here, the answer to each open question of theirs, and what is still open. Short paragraphs or a short list. Markdown allowed. A command ${n} must run goes into \`commands\`, not only here. When ${n} must act (open a link, enter or check a code, click on a page): each step here, with the link (a normal clickable link) and the code (a copy line) on their own lines, never only in the chat.`),
         options: z
           .array(
             z.object({
@@ -310,6 +325,18 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
           .object({ placeholder: z.string().optional().describe('Hint in the empty field, e.g. "Paste the API error here"') })
           .optional()
           .describe(`Ask for a written answer: the card shows a text field as its main action (options, if any, show below it as suggestions). Use it for open questions: paste something, a name, a value, an explanation, or when you have no good options to offer. A card without options and commands always gets the field.`),
+        fields: z
+          .array(
+            z.object({
+              label: z.string().describe('What to fill in, short, e.g. "VAT ID" or "Code from the SMS"'),
+              placeholder: z.string().optional().describe('Hint in the empty field, e.g. "DE123456789"'),
+              value: z.string().optional().describe('A value you suggest; the person can change it'),
+              kind: z.enum(['text', 'long', 'code']).optional().describe('"text" (default) one line, "long" several lines, "code" a short code from a device (SMS, 2FA, a pairing code): large, sends on Enter'),
+            }),
+          )
+          .max(8)
+          .optional()
+          .describe(`Values only ${n} has, asked as a small form in the card (one Send for all); you get one message with "label: value" per line. Never for passwords or keys: those go through a \`secret\` command.`),
         links: z.array(linkSchema).optional().describe(`Pages ${n} needs: localhost/staging/production, PR, docs, dashboards. ${PREVIEW_LINKS(n)}`),
         commands: z
           .array(
@@ -345,9 +372,13 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
               browser: z
                 .string()
                 .optional()
-                .describe(`Server only: the sign-in page (https://…) when ${n} must sign in to a site in the server browser. The card opens the live view on it and gets a "Signed in" button; never ask for the password itself.`),
+                .describe(`Server only: the sign-in page (https://…) when ${n} must sign in to a site in the server browser. The card opens the live view on it and gets a "Signed in" button; never ask for the password itself. Taskdesk watches the task's tab and answers the card by itself once it left the sign-in pages, so ${n} need not click.`),
             }
           : {}),
+        watch: z
+          .string()
+          .optional()
+          .describe(`A shell command that exits 0 once the step on this card worked (a sign-in, an OAuth consent, a CLI login, a key stored), e.g. \`gh auth status\`, \`test -s ~/.config/x/token.json\`, \`curl -sf https://api.example.com/me -H "Authorization: Bearer $(taskdesk secret get X)"\`. Taskdesk runs it as ${n} in this task's folder every few seconds while the card is open (20 s at most per run, no output to the card) and, once it exits 0, answers the card and sends you a message to go on, so ${n} need not come back to click. Give one whenever a command can tell the step worked; it must exit non-0 before. Leave it out when nothing can tell.`),
       },
       async (args) => {
         const badAt = (args.options ?? []).find((o) => o.kind === 'remind' && (!o.at || remindAtOf(o.at) === null));
@@ -364,6 +395,12 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
           refusedNoCommand.set(taskId, args.question);
           return text(hidden, true);
         }
+        // The card leaves out a link or code the chat text above it names: once per question (the agent may resend it).
+        const missing = leftOutOfCard(getEvents(taskId), args as Parameters<typeof leftOutOfCard>[1]);
+        if (missing.length && refusedLeftOut.get(taskId) !== args.question) {
+          refusedLeftOut.set(taskId, args.question);
+          return text(leftOutText(missing, n), true);
+        }
         const media = await cardMedia(taskId, args.media ?? []);
         if (typeof media === 'string') return text(`${media} Call ask_user again.`, true);
         // The same question again while its card is still open and unanswered (a model that ignores "End your turn now"
@@ -379,17 +416,24 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         const approval = args.approval === undefined ? null : parseApproval(args.approval);
         if (typeof approval === 'string') return text(`${approval} Call ask_user again.`, true);
         const approvalOption = approval ? [approvedOption(n), renewOption(n)] : [];
+        const watchCmd = args.watch === undefined || args.watch === '' ? null : parseWatch(args.watch);
+        if (watchCmd && typeof watchCmd === 'object') return text(`${watchCmd.error} Call ask_user again.`, true);
+        // The command runs on this machine: a task on another place (SSH, the person's computer) would check the wrong one.
+        if (watchCmd && getTask(taskId)?.place) return text(`watch runs only for tasks on this ${isServer() ? 'server' : 'computer'}; this task runs elsewhere. Leave watch out (check the state yourself later and close the card with close_question) and call ask_user again.`, true);
+        const cardWatch: CardWatch | null = watchCmd || login ? { ...(watchCmd ? { command: watchCmd, owner: getTask(taskId)?.owner ?? null } : {}), ...(login ? { browser: true } : {}) } : null;
         const ev = addEvent(taskId, {
           kind: 'ask',
           question: args.question,
           context: args.context,
           ...(login ? { browser: login } : {}),
           ...(approval ? { approval } : {}),
+          ...(cardWatch ? { watch: cardWatch } : {}),
           options: [...approvalOption, ...loginOption, ...(args.offer && args.options?.length ? [args.options[0] as Option, NOT_NOW] : ((args.options ?? []) as Option[]))],
           ...(args.multi ? { multi: true } : {}),
           ...(args.more?.length && args.options?.length ? { more: args.more.map((q) => ({ question: q.question, options: q.options as Option[], ...(q.multi ? { multi: true } : {}) })) } : {}),
           ...(args.offer && args.options?.length ? { offer: true } : {}),
           ...(args.input ? { input: { ...(args.input.placeholder ? { placeholder: args.input.placeholder } : {}) } } : {}),
+          ...(args.fields?.length ? { fields: args.fields.map((f) => ({ label: f.label, ...(f.placeholder ? { placeholder: f.placeholder } : {}), ...(f.value ? { value: f.value } : {}), ...(f.kind && f.kind !== 'text' ? { kind: f.kind } : {}) })) } : {}),
           links: (args.links ?? []) as Link[],
           commands: ((args.commands ?? []) as (Command & { where?: string })[]).map(({ where, ...c }) => (where === 'mac' ? { ...c, where: 'mac' as const } : c)),
           media,
@@ -397,19 +441,17 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
           // Not under Needs input while the orchestrator decides (no flicker, no push for a card it answers itself).
           deciding: true,
         }) as AskEv;
-        // The orchestrator decides now, inside the call: an answer goes straight back to the agent. Never for a card
-        // with a Mac command: only the person approves what runs on their Mac.
+        // The orchestrator decides now, inside the call: an answer goes straight back to the agent (not for the cards
+        // orchestratorMayAnswer keeps for the person).
         let answer: string | null = null;
         try {
-          // Nor for an approval card (only the person's passkey answers it) a card of several questions or a next-step box (for the person).
-          // Nor in an Inbox conversation's session: its card is the person's decision on their own message (inbox.ts).
-          answer = ev.commands.some((c) => c.where === 'mac') || approval || ev.more || ev.offer || getTask(taskId)?.channel === 'inbox' ? null : await orchestrate(taskId, 'ask');
+          answer = orchestratorMayAnswer(ev, getTask(taskId)?.channel) ? await orchestrate(taskId, 'ask') : null;
         } finally {
           if (!answer) patchEvent(taskId, ev.id, { deciding: false });
         }
         if (answer) {
-          patchEvent(taskId, ev.id, { answered: true, deciding: false });
-          return text(`${n} is not needed for this. The orchestrator answers:\n${answer}\nContinue the task.`);
+          patchEvent(taskId, ev.id, { answered: true, deciding: false, byOrchestrator: true });
+          return text(`${n} is not needed for this. The orchestrator answers (not ${n}: they did not see this card, so never tell them or anyone that they approved or chose it):\n${answer}\nContinue the task.`);
         }
         outcome().ask = ev;
         updateTask(taskId, { status: 'input', pending: 'ask' });
@@ -424,13 +466,19 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         const replaced = older.length
           ? `\nOnly one card is open at a time, so this card replaced your earlier open ${older.length === 1 ? 'card' : 'cards'}:\n${older.map((a) => `- ${a.question}`).join('\n')}\nIf ${n} must still answer one of them and this card does not ask it, call ask_user once more with everything on one card. Else end your turn.`
           : '';
-        const watch = approval?.check ? ` Taskdesk asks ${approval.check} while the card is open and sends you a message as soon as it answers 2xx (the card then closes by itself).` : approval ? ` There is no \`check\` address, so nothing closes the card by itself: when you see the approval went through, close the card with close_question.` : '';
+        const selfWatch = [
+          watchCmd ? ` Taskdesk runs your watch \`${watchCmd.length > 120 ? `${watchCmd.slice(0, 120)}…` : watchCmd}\` every few seconds and, once it exits 0, closes the card and sends you a message to go on.` : '',
+          login ? ` Taskdesk watches your server-browser tab: once ${n}'s sign-in left the sign-in pages, it closes the card and sends you a message to check it and go on.` : '',
+        ].join('');
+        const watch = selfWatch + (approval?.check ? ` Taskdesk asks ${approval.check} while the card is open and sends you a message as soon as it answers 2xx (the card then closes by itself).` : approval ? ` There is no \`check\` address, so nothing closes the card by itself: when you see the approval went through, close the card with close_question.` : '');
         const life = approval
           ? approval.expires
             ? ` The card says the request expired after ${new Date(approval.expires).toISOString()}; when ${n} then picks "New request", make a new one and put the card up again.`
             : ` The card does not know when the site's request ends: if the site says (e.g. "valid for 1 hour"), call ask_user again with approval.expires or approval.minutes. If ${n} picks "New request", make a new request and put the card up again.`
           : '';
-        return text(`Shown to ${n}. End your turn now. Their answer comes as the next message.${watch}${life}${replaced}`);
+        const curTask = getTask(taskId);
+        const schedNote = !curTask?.freshRun ? askScheduleReminder(activeNonBotJobs(curTask)) : '';
+        return text(`Shown to ${n}. End your turn now. Their answer comes as the next message.${watch}${life}${replaced}${schedNote}`);
       },
     ),
     closeQuestionTool(taskId, n, outcome),
@@ -440,7 +488,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
       'report_done',
       `Report that the task is finished and verified ("Done means finished" in your Taskdesk instructions; its card has Archive on it). End your turn right after this call. When new problems, follow-ups or obvious next steps came up, list them in next_steps: ${n} then acts on them with one click instead of only archiving. Anything left that only ${n} can do goes into open_todos (not only into the summary): they stay on ${n}'s to-do list, also after the task is archived. In a workflow task (one with a schedule) a report without next_steps and open_todos goes straight back to Workflows and does not show under Needs you: give it next steps or to-dos only when ${n} really has something to decide or do.`,
       {
-        summary: z.string().describe('The summary the person reads first, standing on its own without the chat: what is now true, what you verified and how, the answer to each open question of theirs, what is not done. Markdown. Text to copy (a code, ID, key name): its own line as `inline code`, never only inside a sentence (a Copy button shows next to it).'),
+        summary: z.string().describe('The summary the person reads first, standing on its own without the chat: what is now true, what you verified and how, the answer to each open question of theirs, what is not done. Markdown.'),
         links: z.array(linkSchema).optional().describe(`PR, pages, deploys to look at. ${PREVIEW_LINKS(n)}`),
         media: mediaSchema,
         next_steps: z
@@ -457,7 +505,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
               kind: z
                 .enum(['here', 'new', 'remind'])
                 .describe(
-                  `"here": you do it in this session (it continues with \`reply\`). "new": archive this task and start a new task in the same folder with \`prompt\` (for a separate topic); when ${n} keeps follow-ups in the same task (their setting), it becomes a "here" step with \`prompt\` as its message. "remind": the task waits on someone outside (a support ticket, a review, a reply): the click hides it until \`at\`, then it comes back to ${n}, or you go on with \`reply\` (e.g. "Check the Telnyx ticket again").`,
+                  `"here": you do it in this session (it continues with \`reply\`). "new": archive this task and start a new task in the same folder with \`prompt\` (for a separate topic); when ${n} keeps follow-ups in the same task (their setting), it becomes a "here" step with \`prompt\` as its message. "remind": something you (the agent) can do or check once the time is right (follow up on a ticket, re-check a build, wait for a reply): the click hides the task until \`at\` and wakes you up with \`reply\` (e.g. "Check the Telnyx ticket again"), or brings it back to ${n} if \`reply\` is omitted. Never use "remind" for something only ${n} can do — put that in \`open_todos\` with a \`due\` date.`,
                 ),
               reply: z.string().optional().describe('kind "here": the message you get when clicked; default: the label. kind "remind": the message you get when the reminder is due; leave it out to only bring the task back'),
               prompt: z.string().optional().describe('kind "new": the full prompt of the new task. It must stand on its own: background, files, links, what done means.'),
@@ -475,14 +523,14 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
               z.object({
                 text: z.string().describe('The to-do, one short line'),
                 group: z.string().optional().describe(`The name of one of ${n}'s to-do groups that fits (${todoGroupsHelp(task0)})`),
-                due: z.string().optional().describe('When it is due, local time: "YYYY-MM-DD" or "YYYY-MM-DDTHH:MM" (a deadline only, no made-up dates)'),
+                due: z.string().optional().describe('When to act on it, local time: today ("YYYY-MM-DD") if actionable right now, or the future date/time ("YYYY-MM-DD" or "YYYY-MM-DDTHH:MM") if only doable later (e.g. a form opens next Monday, a call next week)'),
               }),
             ]),
           )
           .max(10)
           .optional()
           .describe(
-            `Everything left that only ${n} can do (a form in their account, a key, a decision, a check on a device), one short line each. They show as a checklist on the card and stay on ${n}'s to-do list (across tasks) until ticked, also after Archive. Never list what you can do yourself. Give each the \`group\` that fits it (${todoGroupsHelp(task0)}); leave it out only when none fits.`,
+            `Everything left that only ${n} can do — whether now or in the future (a form in their account, a key, a decision, a check on a device, a call next week), one short line each. Set \`due\` to today ("YYYY-MM-DD") if actionable right now, or to the future date/time ("YYYY-MM-DD" or "YYYY-MM-DDTHH:MM") if only doable later. They show as a checklist on the card and stay on ${n}'s to-do list (across tasks) until ticked, also after Archive. Never list what you can do yourself (use a "remind" next step if you should check or act on it later). Give each the \`group\` that fits it (${todoGroupsHelp(task0)}); leave it out only when none fits.`,
           ),
       },
       async (args) => {
@@ -527,6 +575,17 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
             for (const p of fresh) seen.add(p.url);
             prRefused.set(taskId, seen);
             return text(notDoneWhilePrOpen(n, fresh.map((p) => p.url)), true);
+          }
+        }
+        // One-off (non-Bot) tasks that still have active recurring jobs: turn back report_done once so the agent
+        // unschedules finished monitors instead of leaving them running forever after Archive.
+        const doneTask = getTask(taskId);
+        const activeJobs = !doneTask?.freshRun ? activeNonBotJobs(doneTask) : [];
+        if (activeJobs.length) {
+          const key = jobSetKey(activeJobs);
+          if (scheduleRefused.get(taskId) !== key) {
+            scheduleRefused.set(taskId, key);
+            return text(notDoneWhileScheduled(n, activeJobs), true);
           }
         }
         const media = await cardMedia(taskId, args.media ?? []);
@@ -585,19 +644,28 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         const cron = args.cron?.trim();
         if (cron && jobs.some((j) => j.cron !== cron)) {
           if (!jobs.some((j) => j.cron === cron)) return text(`No job with the cron "${cron}". Jobs: ${jobs.map((j) => j.cron).join('; ')}`, true);
+          scheduleRefused.delete(taskId);
           updateTask(taskId, { workflow: { jobs: jobs.filter((j) => j.cron !== cron) } });
           activity(taskId, 'unschedule', `Job ${cron} ended`);
           return text(`The job ${cron} is ended. The other jobs go on.`);
         }
+        scheduleRefused.delete(taskId);
         updateTask(taskId, { workflow: null });
         activity(taskId, 'unschedule', 'Workflow ended');
         return text('Workflow stopped. No more scheduled runs.');
       },
     ),
-    def('run_input', `In a fresh scheduled run: this run's input (the gate's output, cards still open for ${n}). Call it first in every scheduled run.`, {}, async () => {
+    def('run_input', `In a fresh scheduled run: this run's input (the gate's output, cards still open for ${n}). Call it exactly once, as the first tool call of the run; never again in that run.`, {}, async () => {
       const t = getTask(taskId);
       const fr = t?.freshRun;
       if (!fr) return text('No scheduled run in progress.');
+      if (fr.inputRead) {
+        return text(
+          '`run_input` was already read for this scheduled run. It is only the first step, never the next action or a completion report. Continue with the tool for the actual task: `api` for a Taskdesk API call, `report_done` with a summary when finished, or `ask_user` when the person must decide. Do not call `run_input` again in this run.',
+          true,
+        );
+      }
+      updateTask(taskId, { freshRun: { ...fr, inputRead: true } });
       const input = fr.input?.trim() || 'Nothing: no gate output and no open cards for this run.';
       // A Bot starts each wake-up from its work list (worklist.ts), read live.
       return text(t?.bot ? `${input}\n\n${workText(t.work)}` : input);
@@ -769,7 +837,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
     ),
     def(
       'ui',
-      `Drive the Taskdesk window like ${n} does. It acts only while ${n} has this task open (it never takes ${n} away from another task). action: "select_task" (taskId: another task shows ${n} a note with an Open it button, it never switches the window away from this task, so name the task in your answer too), "open_artifact" (taskId default this task (another task's preview waits there, with a note; the window stays on this task), url or path, label: opens the preview next to the chat, the way to show ${n} a page you built (before your card or report); \`path\` (or an absolute path as the url): a file or folder of yours (HTML, SVG, PDF, images, Markdown, text; a folder opens its index.html): Taskdesk serves it itself with the files next to it, no server or port needed; \`url\`: claude.ai artifacts, pages on ${n}'s computer (http://localhost:<port>) and tailnet pages (https://<host>.<tailnet>.ts.net); other pages get an "Open in your browser" note; \`url\` "#/settings/<section>" (e.g. #/settings/behavior, connectors, accounts, places, memory) opens Taskdesk's own Settings on that section beside the chat, when ${n} must change a setting there while reading this task; it stays when ${n} switches tasks; when ${n} closes it, a Preview chip in the task's header and V open the same page again until the next open_artifact), "close_artifact" (taskId), "open_browser" (url optional, taskId default this task: shows the server browser docked right of the chat, with this task's tab on that address; ${n} watches and uses it there; only when ${n} must act in it themselves (a sign-in only they can do, a captcha); a page to read, like a Google Doc or a dashboard, goes to ${n} as a link in your message instead), "close_browser", "set_view" (view: input|working|workflows|reminders|archived), "panel" (show: true|false, the details panel), "command" (id: any command of the ⌘K palette or the app menu, e.g. search, reply, remind, unremind, undo, archive, stop, unschedule, links, artifact, terminal, rename, tile, panel, account, help, palette; commands that leave this task (next, prev, new, side chats, back/forward) do nothing: only ${n} moves to another task).`,
+      `Drive the Taskdesk window like ${n} does. It acts only while ${n} has this task open (it never takes ${n} away from another task). action: "select_task" (taskId: another task shows ${n} a note with an Open it button, it never switches the window away from this task, so name the task in your answer too), "open_artifact" (taskId default this task (another task's preview waits there, with a note; the window stays on this task), url or path, label: opens the preview next to the chat, the way to show ${n} a page you built (before your card or report); \`path\` (or an absolute path as the url): a file or folder of yours (HTML, SVG, PDF, Word, Excel, PowerPoint, CSV, images, Markdown, text; a folder opens its index.html): Taskdesk serves it itself with the files next to it, no server or port needed; \`url\`: claude.ai artifacts, ${pagesByUrl(n)}; other pages get an "Open in your browser" note; \`url\` "#/settings/<section>" (e.g. #/settings/behavior, connectors, accounts, places, memory) opens Taskdesk's own Settings on that section beside the chat, when ${n} must change a setting there while reading this task; it stays when ${n} switches tasks; when ${n} closes it, a Preview chip in the task's header and V open the same page again until the next open_artifact), "close_artifact" (taskId), "open_browser" (url optional, taskId default this task: shows the server browser docked right of the chat, with this task's tab on that address; ${n} watches and uses it there; only when ${n} must act in it themselves (a sign-in only they can do, a captcha); a page to read, like a Google Doc or a dashboard, goes to ${n} as a link in your message instead), "close_browser", "set_view" (view: input|working|workflows|reminders|archived), "panel" (show: true|false, the details panel), "command" (id: any command of the ⌘K palette or the app menu, e.g. search, reply, remind, unremind, undo, archive, stop, unschedule, links, artifact, terminal, rename, tile, panel, account, help, palette; commands that leave this task (next, prev, new, side chats, back/forward) do nothing: only ${n} moves to another task).`,
       {
         action: z.enum(['select_task', 'open_artifact', 'close_artifact', 'open_browser', 'close_browser', 'set_view', 'panel', 'command']),
         taskId: z.string().optional(),
@@ -786,7 +854,10 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         // Kept on the task (also the person's own other tasks), so a closed preview opens again from the details panel.
         const target = getTask(args.taskId ?? taskId);
         const file = args.action === 'open_artifact' ? fileTarget(args.url, args.path) : undefined;
+        // The file's absolute path, kept with the preview: a tap on that path in the phone's chat opens it (#1413).
+        let filePath: string | undefined;
         if (file) {
+          filePath = sourcePath(file, getTask(taskId)?.cwd);
           // A file of the agent's: Taskdesk serves it (preview.ts), at an address of its own origin.
           try {
             args.url = await filePreviewUrl(taskId, file);
@@ -797,12 +868,43 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         }
         // Taskdesk's own Settings (`#/settings/<section>`) opens beside the chat: no preview to keep, no page card.
         const ownSettings = args.action === 'open_artifact' && !!args.url?.startsWith('#/settings');
-        if (args.action === 'open_artifact' && args.url && !ownSettings && target && (!multi || target.owner === owner)) updateTask(target.id, { previews: addPreview(target.previews, args.url, args.label ?? '') });
+        if (args.action === 'open_artifact' && args.url && !ownSettings && target && (!multi || target.owner === owner)) updateTask(target.id, { previews: addPreview(target.previews, args.url, args.label ?? '', Date.now(), filePath) });
         // A page card in the chat (C3, like Claude's): which page the agent opened and where, with Open. Older apps
         // show it as an activity row with the same text.
         if ((args.action === 'open_artifact' || args.action === 'open_browser') && args.url && !ownSettings && target && (!multi || target.owner === owner)) pageRow(target.id, args.url, args.label ?? '', args.action === 'open_browser' ? 'browser' : 'preview');
         broadcast({ type: 'ui', ...args, taskId: args.taskId ?? taskId, from: taskId, ...(multi && owner ? { person: owner } : {}) });
         return text(`Sent to the Taskdesk window. It acts only while ${n} has this task open; otherwise ${n} sees a short notice and nothing moves.`);
+      },
+    ),
+    def(
+      'share_port',
+      `Publish a local TCP port running on this server (e.g. a dev server on 5173 or a dashboard) as a network-only share link (taskdesk://netshare/<id>; open it with \`ui\` open_artifact and put it on cards: the desktop app, the browser and the phone app open it) that only devices on this server's network can open. Scoped to ${n} by default, or also to named people on this server (\`people\`). Use \`action: "stop"\` with \`id\` when done.`,
+      {
+        action: z.enum(['share', 'stop']).optional().describe('"share" (default) publishes a port; "stop" ends an existing share link by id'),
+        port: z.number().int().min(1024).max(65535).optional().describe('Local port on 127.0.0.1 to publish (required for action "share")'),
+        label: z.string().optional().describe('Short label shown in Settings › Places › Taskdesk network'),
+        people: z.array(z.string()).optional().describe('Additional person ids on this server who may open the link (empty = owner only)'),
+        id: z.string().optional().describe('Share link id (required for action "stop")'),
+      },
+      async (args) => {
+        const t = getTask(taskId);
+        const owner = t?.owner ?? '';
+        const multi = isMultiplayer();
+        if (args.action === 'stop') {
+          if (!args.id) return text('Pass id to stop a share link.', true);
+          const out = deleteShare(args.id, owner, multi, false);
+          if (out === 'not_found') return text('No such share link.', true);
+          if (out === 'forbidden') return text('Only the owner can stop this share link.', true);
+          return text(`Stopped share link ${args.id}.`);
+        }
+        if (!args.port) return text('Pass port (1024–65535) to share.', true);
+        try {
+          const blocked = [Number(process.env.TASKDESK_PORT || 5270), Number(process.env.TASKDESK_MOBILE_PORT || 5272)].filter((p) => Number.isInteger(p) && p > 0);
+          const share = createShare({ port: args.port, label: args.label, owner, people: args.people, task: taskId, blockedPorts: blocked, multi });
+          return text(`Shared port ${share.port} (${share.label}) on the network: ${shareDeepLink(share.id)} (on this server also ${sharePath(share.id)}). Scope: ${share.people.length ? `${owner || 'owner'} + ${share.people.join(', ')}` : 'owner only'}. Stop with share_port action "stop" id "${share.id}".`);
+        } catch (e) {
+          return text((e as Error).message, true);
+        }
       },
     ),
     ...vaultTools(taskId, n),
@@ -840,6 +942,18 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
 }
 
 /** The chat's page row for a page the agent opened; the same page again right after it adds nothing. */
+/** An open_artifact file as an absolute path: `file://` taken off (and decoded), a relative path from the task's folder. */
+export function sourcePath(file: string, cwd?: string): string {
+  let p = file;
+  if (p.startsWith('file://')) {
+    p = p.slice('file://'.length).replace(/^localhost(?=\/)/, '');
+    try {
+      p = decodeURIComponent(p);
+    } catch {}
+  }
+  return path.isAbsolute(p) || !cwd ? p : path.resolve(cwd, p);
+}
+
 export function pageRow(taskId: string, url: string, label: string, where: 'preview' | 'browser') {
   let host = url;
   try {
@@ -1080,7 +1194,16 @@ export function runOnMacTool(taskId: string, n: string, outcome: () => ToolOutco
 /** Normalized question text, for matching what the agent quotes from the "still open" note. */
 const norm = (q: string) => q.toLowerCase().replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim();
 
-/** The open cards a quoted question means: the exact one, else those it starts (cut quotes end with "…"). */
+/**
+ * Whether the orchestrator may answer an ask_user card in the person's place. Never a card with a command for the
+ * person's computer (only the person approves what runs there), an approval card (only their passkey answers it), a
+ * card of several questions, a next-step box, or a card in an Inbox conversation's session (the person's decision on
+ * their own message, inbox.ts).
+ */
+export function orchestratorMayAnswer(card: { commands: { where?: string }[]; approval?: unknown; more?: unknown[]; offer?: boolean }, channel?: string): boolean {
+  return !card.commands.some((c) => c.where === 'mac') && !card.approval && !card.more?.length && !card.offer && channel !== 'inbox';
+}
+
 /** An open card asks the same: the same question and the same option labels (spaces and case aside). */
 export function sameCard(a: { question: string; options?: { label: string }[] }, question: string, labels: string[]): boolean {
   const norm = (x: string) => x.trim().replace(/\s+/g, ' ').toLowerCase();
@@ -1088,6 +1211,7 @@ export function sameCard(a: { question: string; options?: { label: string }[] },
   return norm(a.question) === norm(question) && mine.length === labels.length && labels.every((l, i) => norm(l) === mine[i]);
 }
 
+/** The open cards a quoted question means: the exact one, else those it starts (cut quotes end with "…"). */
 export function matchAsks<T extends { question: string }>(open: T[], quoted: string): T[] {
   const q = norm(quoted).replace(/(…|\.\.\.)$/, '').trim();
   if (!q) return [];
@@ -1169,7 +1293,7 @@ onMacGrantChange((g) => {
   }
 });
 
-// ---------- protected connectors (vault.ts, vaultmcp.ts) ----------
+// ---------- connectors at "Asks you" (code name protected: vault.ts, vaultmcp.ts) ----------
 
 /** Grants a `protected_access` call is waiting on right now: their decision comes back as the tool's result. */
 const waitingTools = new Set<string>();
@@ -1180,8 +1304,8 @@ const hhmm = (t?: number) => (t ? new Date(t).toLocaleTimeString('de-DE', { hour
 onGrantChange((g) => {
   if (toldState.get(g.id) === g.state) return;
   toldState.set(g.id, g.state);
-  const acc = accountsOf(g.person).find((a) => a.id === g.account);
-  const what = acc ? `${acc.connector ?? acc.email} (${acc.email})` : 'a protected connector';
+  const acc = allAccountsOf(g.person).find((a) => a.id === g.account);
+  const what = acc ? accountLabel(acc) : 'a connector that asks you';
   const task = getTask(g.taskId);
   if (!task) return;
   // The person whose account it is: their phone approves (the task's owner, or a teammate of a Bot).
@@ -1190,40 +1314,47 @@ onGrantChange((g) => {
   const how = g.mode === 'write' ? 'read and write' : 'read only';
   if (g.state === 'pending') {
     activity(g.taskId, 'access', `Asked for access to ${whose}${what}, ${how}, ${g.minutes} min: ${g.reason}`);
-    void notifyVault(isMultiplayer() ? g.person || (task.owner ?? null) : null, `${g.mode === 'write' ? 'Write access' : 'Access'} to ${acc?.connector ?? 'a protected connector'}?`, `${g.taskTitle}: ${g.reason} · ${how}, ${g.minutes} min`, g.id).then((n) => console.log(`[vault] ${g.id}: request pushed to ${n} phone(s)`));
+    // A sealed connector (connseal.ts): its key request is pushed (to every device that opens it), not this one.
+    if (g.linked) return;
+    void notifyVault(isMultiplayer() ? g.person || (task.owner ?? null) : null, `${g.mode === 'write' ? 'Write access' : 'Access'} to ${acc?.connector ?? 'a connector that asks you'}?`, `${g.taskTitle}: ${g.reason} · ${how}, ${g.minutes} min`, g.id).then((n) => console.log(`[vault] ${g.id}: request pushed to ${n} phone(s)`));
     return;
   }
-  const line = g.endedBy === 'team' ? `Access to ${whose}${what} ended: ${name} is no longer on the team` : g.state === 'active' ? `Access to ${whose}${what} until ${hhmm(g.until)}, ${how}, approved on the phone` : g.state === 'denied' ? `Access to ${whose}${what} denied on the phone` : g.state === 'expired' ? `Request for ${whose}${what} ${g.endedBy === 'replaced' ? 'closed: too many open requests of this task' : 'closed with the task'}` : g.endedBy === 'task' ? `Access to ${whose}${what} ended with the task` : g.endedBy === 'error' ? `Access to ${whose}${what} failed on the phone: ${g.error ?? 'unknown error'}` : `Access to ${whose}${what} ended${g.endedBy === 'phone' ? ' on the phone' : g.endedBy === 'restart' ? ' (Taskdesk restarted)' : ''}`;
+  const line = g.endedBy === 'team' ? `Access to ${whose}${what} ended: ${name} is no longer on the team` : g.endedBy === 'off' ? `Access to ${whose}${what} ended: set to Never for agents` : g.endedBy === 'level' ? `Access to ${whose}${what} ended: its level changed` : g.endedBy === 'moved' ? `Access to ${whose}${what} ended: signed in again on the server` : g.state === 'active' ? `Access to ${whose}${what} until ${hhmm(g.until)}, ${how}, approved on the phone` : g.state === 'denied' ? `Access to ${whose}${what} denied on the phone` : g.state === 'expired' ? `Request for ${whose}${what} ${g.endedBy === 'replaced' ? 'closed: too many open requests of this task' : 'closed with the task'}` : g.endedBy === 'task' ? `Access to ${whose}${what} ended with the task` : g.endedBy === 'error' ? `Access to ${whose}${what} failed on the phone: ${g.error ?? 'unknown error'}` : `Access to ${whose}${what} ended${g.endedBy === 'phone' ? ' on the phone' : g.endedBy === 'restart' ? ' (Taskdesk restarted)' : ''}`;
   activity(g.taskId, 'access', line);
   // A failed approval on the phone: not a denial.
   if (!waitingTools.has(g.id) && g.state === 'ended' && g.endedBy === 'error') {
-    void send(g.taskId, `[Taskdesk: ${name} approved access to ${acc?.connector ?? 'the protected connector'} on the phone, but the phone could not make it: ${g.error ?? 'unknown error'} This is not a denial: you may ask again (protected_access, or call its tool again).]`, 'continue', 'system');
+    void send(g.taskId, `[Taskdesk: ${name} approved access to ${acc?.connector ?? 'the connector'} on the phone, but the phone could not make it: ${g.error ?? 'unknown error'} This is not a denial: you may ask again (protected_access, or call its tool again).]`, 'continue', 'system');
     return;
   }
   // Nobody waits on this decision any more (the agent ended its turn): tell the agent.
   if (!waitingTools.has(g.id) && (g.state === 'active' || g.state === 'denied')) {
-    const msg = g.state === 'active' ? `[Taskdesk: ${name} approved ${how} access to ${acc?.connector ?? 'the protected connector'} until ${hhmm(g.until)}. Call its tools again now.]` : `[Taskdesk: ${name} denied the access to ${acc?.connector ?? 'the protected connector'}. Do not try another way to reach ${acc?.email ?? 'it'}.]`;
+    const msg = g.state === 'active' ? `[Taskdesk: ${name} approved ${how} access to ${acc?.connector ?? 'the connector'} until ${hhmm(g.until)}. Call its tools again now.]` : `[Taskdesk: ${name} denied the access to ${acc?.connector ?? 'the connector'}. Do not try another way to reach ${acc?.email || 'it'}.]`;
     void send(g.taskId, msg, 'continue', 'system');
   }
 });
 
-/** `protected_access`: ask ahead, with a reason, for one of the task's protected connectors: the person's own, and for
+/** `protected_access` (code name): ask ahead, with a reason, for one of the task's connectors at "Asks you": the person's own, and for
  *  a Bot those of its manager and team (each approved on the phone of the person whose account it is). */
 function vaultTools(taskId: string, n: string): ToolDef[] {
   const task = getTask(taskId);
   const list = taskVaults(task);
-  // Only for tasks with protected connectors: every other session never sees this tool.
+  // Only for tasks with connectors at "Asks you": every other session never sees this tool.
   if (!list.length) return [];
   const nameOf = (p: string) => (isMultiplayer() && p ? (getPerson(p)?.name ?? p) : n);
   const others = isMultiplayer() && list.some((c) => c.person !== task?.owner);
-  const names = list.map((c) => `${c.name} (${c.account.email}${others ? `, ${nameOf(c.person)}'s` : ''}${c.account.write ? '' : ', read only'})`).join(', ');
+  const names = list
+    .map((c) => {
+      const notes = [...(c.account.email ? [c.account.email] : []), ...(others ? [`${nameOf(c.person)}'s`] : []), ...(c.account.write ? [] : ['read only'])];
+      return notes.length ? `${c.name} (${notes.join(', ')})` : c.name;
+    })
+    .join(', ');
   const who = others ? 'the person whose account it is' : n;
   return [
     def(
       'protected_access',
-      `${others ? 'Protected connectors' : `${n}'s protected connectors`} (${names}) work like any other connector, but each task needs ${others ? "that person's" : `${n}'s`} approval on the phone (fingerprint or face) first: their sign-in lives only on that phone.${others ? ` Each request goes to the phone of the person whose account it is, not to ${n}'s.` : ''} Calling one of their tools asks by itself (the phone shows the call). Use this tool to ask ahead with a clear reason, e.g. before a series of calls: one purpose, the least time, and "write" only if the task must change something. The call waits up to 90 s. Approved: use the connector's tools until the end. Still open: end your turn with one short line that you wait for the approval on the phone; Taskdesk sends you a message when ${who} decides. Denied: accept it. Never reach these accounts another way (the server browser, a password, IMAP, another connector). Keep what you read in this task: no memory notes, no files, no copies to other services.`,
+      `${others ? 'These connectors' : `${n}'s connectors`} at the level "Asks you" (${names}) work like any other connector, but each task needs ${others ? "that person's" : `${n}'s`} approval on the phone (fingerprint or face) first; their sign-in stays on the server and the call waits for that approval.${others ? ` Each request goes to the phone of the person whose account it is, not to ${n}'s.` : ''} Calling one of their tools asks by itself (the phone shows the call). Use this tool to ask ahead with a clear reason, e.g. before a series of calls: one purpose, the least time, and "write" only if the task must change something. The call waits up to 90 s. Approved: use the connector's tools until the end. Still open: end your turn with one short line that you wait for the approval on the phone; Taskdesk sends you a message when ${who} decides. Denied: accept it. Never reach these accounts or services another way (the server browser, a password, IMAP, an API key, another connector). Keep what you read in this task: no memory notes, no files, no copies to other services.`,
       {
-        connector: z.string().describe('The protected connector (its name or email address)'),
+        connector: z.string().describe('The connector that asks you (its name, or the email address of a Google or Microsoft account)'),
         reason: z.string().describe(`What you will do and why, one or two short sentences for ${others ? "the person's" : `${n}'s`} lock screen`),
         write: z.boolean().optional().describe('true only when the task must change data (send, create, edit, delete)'),
         minutes: z.number().optional().describe('How long, 5-60 (default 30). No more than the task needs.'),
@@ -1242,7 +1373,7 @@ function vaultTools(taskId: string, n: string): ToolDef[] {
         try {
           const after = await waitFor(r.grant.id, 90_000);
           if (after?.state === 'active') return text(`Approved: ${c}, ${after.mode === 'write' ? 'read and write' : 'read only'}, until ${hhmm(after.until)}. Use its tools now.`);
-          if (after?.state === 'denied') return text(`${who} denied this request on the phone. Accept it; do not try another way to reach ${r.account.email}.`);
+          if (after?.state === 'denied') return text(`${who} denied this request on the phone. Accept it; do not try another way to reach ${r.account.email || c}.`);
           if (after?.state === 'ended' && after.endedBy === 'error') return text(`${who} approved, but the phone could not make the access: ${after.error ?? 'unknown error'} This is not a denial: you may ask again.`, true);
           return text(`Waiting for ${who}'s approval on ${who}'s phone. End your turn now with one short line saying so; Taskdesk sends you a message when ${who} decides.`);
         } finally {
@@ -1273,7 +1404,7 @@ onLoginGrantChange((g, change) => {
         const now = getLoginGrant(g.id);
         if (now?.state !== 'pending') return;
         const items = now.items.map((i) => (i.id ? i.title : i.host)).join(', ');
-        void notifyVault(isMultiplayer() ? (task.owner ?? null) : null, now.kind === 'change' ? `Change in 1Password?` : now.kind === 'card' ? `Pay on ${sitesText(now)}${now.amount ? ` (${now.amount})` : ''}?` : `Login for ${sitesText(now)}?`, `${task.title}: ${now.kind === 'change' ? (now.lines?.[0] ?? items) : items} · ${now.reason}`.slice(0, 220), now.id).then((k) => console.log(`[logins] ${now.id}: request pushed to ${k} phone(s)`));
+        void notifyVault(isMultiplayer() ? (task.owner ?? null) : null, now.kind === 'change' ? `Change in 1Password?` : now.kind === 'card' ? `Pay on ${sitesText(now)}${now.amount ? ` (${now.amount})` : ''}?` : now.kind === 'secret' ? `Use ${sitesText(now)}?` : `Login for ${sitesText(now)}?`, `${task.title}: ${now.kind === 'change' ? (now.lines?.[0] ?? items) : items} · ${now.reason}`.slice(0, 220), now.id).then((k) => console.log(`[logins] ${now.id}: request pushed to ${k} phone(s)`));
       }, 2_500);
       t.unref?.();
       loginPush.set(g.id, t);
@@ -1482,5 +1613,5 @@ export async function filePreviewUrl(taskId: string, file: string): Promise<stri
   }
   const owner = t.owner ? getPerson(t.owner) : undefined;
   const homes = [os.homedir(), ...(owner ? [personHome(owner)] : [])];
-  return previewUrlFor({ id: t.id, owner: t.owner, cwd: t.cwd }, local, homes);
+  return previewUrlFor({ id: t.id, owner: t.owner, cwd: t.cwd, home: owner ? personHome(owner) : os.homedir() }, local, homes);
 }

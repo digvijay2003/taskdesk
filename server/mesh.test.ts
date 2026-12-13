@@ -1,4 +1,4 @@
-// The Taskdesk network (mesh.ts): join codes, devices, and mesh logins as people.
+// The Taskdesk network (mesh.ts): invite links, devices, and mesh logins as people.
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -9,7 +9,7 @@ import path from 'node:path';
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-mesh-'));
 after(() => fs.rmSync(data, { recursive: true, force: true }));
 process.env.TASKDESK_DATA = data;
-const { joinCode, joinedWithOwnCode, meshConfig, meshDevices, removeDevice, personOfMeshLogin, setHeadscaleForTest, meshLogin } = await import('./mesh.ts');
+const { joinCode, joinedWithOwnCode, meshConfig, meshDevices, removeDevice, personOfMeshLogin, setHeadscaleForTest, meshLogin, notAPersonText } = await import('./mesh.ts');
 const { reloadPeople, personByLogin } = await import('./people.ts');
 
 const person = (id: string, logins: string[], port: number) => ({
@@ -224,4 +224,29 @@ test('a code root made for the person (mesh.sh --join) counts as their OK; the k
   fs.writeFileSync(rootFile, JSON.stringify({ 42: { user: 'alice@taskdesk.invalid', kind: 'desktop', at: Date.now() - 31 * 24 * 3600_000 } }));
   assert.equal(await joinedWithOwnCode('alice', '2'), false);
   fs.rmSync(rootFile, { force: true });
+});
+
+test('sshHostKeys: the server\'s public host keys (type + key, no comment), nothing else', async () => {
+  const { sshHostKeys } = await import('./mesh.ts');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-hostkeys-'));
+  try {
+    assert.deepEqual(sshHostKeys(dir), [], 'none there');
+    fs.writeFileSync(path.join(dir, 'ssh_host_ed25519_key.pub'), 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample root@td-alice\n');
+    fs.writeFileSync(path.join(dir, 'ssh_host_rsa_key.pub'), 'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ== root@td-alice\n');
+    fs.writeFileSync(path.join(dir, 'ssh_host_ecdsa_key.pub'), 'not a key at all\n');
+    fs.writeFileSync(path.join(dir, 'ssh_host_ed25519_key'), 'the private key, never read\n');
+    assert.deepEqual(sshHostKeys(dir), ['ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample', 'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ==']);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('notAPersonText: on the Taskdesk network the way in is an invite link, Tailscale only as the other way', () => {
+  for (const api of [true, false]) {
+    assert.match(notAPersonText(api, true), /Taskdesk network/);
+    assert.match(notAPersonText(api, true), /^Forbidden: /);
+    assert.doesNotMatch(notAPersonText(api, false), /Taskdesk network/);
+  }
+  assert.equal(notAPersonText(true, false), 'Forbidden: sign in with a Tailscale login of this server.');
+  assert.equal(notAPersonText(false, false), 'Forbidden: open Taskdesk through its Tailscale name with a login of this server.');
 });

@@ -57,4 +57,26 @@ final class UsageReportTests: XCTestCase {
         XCTAssertFalse(notes.contains("one.google.com"), "a vendor no row uses is not named")
         XCTAssertFalse(notes.contains("a month in total"))
     }
+
+    /// #1582: a price list older than 3 days comes back with `stale: true` and no error; its old prices still count, so
+    /// the phone says from when they are, as the web does.
+    func testStalePriceListIsNamedWithItsDate() {
+        var s = summary()
+        let at = 1_796_000_000_000.0
+        s.plans?["openai"]?.stale = true
+        s.plans?["openai"]?.fetched = at
+        s.fees = s.fees?.map { var f = $0; f.plan = f.plan ?? "pro"; return f }
+        XCTAssertEqual(UsageReport.staleDate(s), at)
+        XCTAssertEqual(UsageReport.paidNote(s), "actually paid · plan prices from \(UsageReport.dateText(at))")
+        let notes = UsageReport.subscriptionNotes(s)
+        XCTAssertTrue(notes.contains("Prices from \(UsageReport.dateText(at)), the pricing page could not be read (openai.com). OpenAI subscriptions count at the last known prices."))
+        XCTAssertTrue(notes.contains("a month in total"), "old prices still count")
+    }
+
+    func testStaleListOfAVendorNoRowUsesIsNotNamed() {
+        var s = summary()
+        s.plans?["google"] = .init(source: "one.google.com", fetched: 1, error: nil, stale: true)
+        XCTAssertNil(UsageReport.staleDate(s))
+        XCTAssertFalse(UsageReport.subscriptionNotes(s).contains("one.google.com"))
+    }
 }

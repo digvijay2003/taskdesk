@@ -1,0 +1,11 @@
+# Copies the Taskdesk network's certificate again when Headscale renews it (taskdesk-signin-cert.service).
+# Written by scripts/server/mesh.sh.
+[Unit]
+Description=Taskdesk sign-in address: watch the network's certificate
+
+[Path]
+PathChanged=/var/lib/headscale/cache/@HOST@
+Unit=taskdesk-signin-cert.service
+
+[Install]
+WantedBy=multi-user.target

@@ -37,27 +37,29 @@ struct ApprovalsCard: View {
         }
         // Reads again every 4 s. A loop in .task, not a Timer.publish stored in the view: the view is made anew on every
         // update of the chat, and each new timer started its 4 s over, so while the agent worked it never fired and a
-        // decided request stayed on the card.
+        // decided request stayed on the card. The read is ApprovalCenter's (one poll of /api/vault for the popup and
+        // every card), asked again only when its copy is older than 3 s.
         .task(id: taskId) {
+            load()
             while !Task.isCancelled {
-                await load()
+                await ApprovalCenter.shared.refresh(olderThan: 3)
+                load()
                 try? await Task.sleep(for: .seconds(4))
             }
         }
-        // A decision in the popup (or its own poll) changed the open requests: read at once, so the card goes with it.
-        .onChange(of: center.items.map(\.id)) { Task { await load() } }
+        // A decision in the popup (or its poll) changed the open requests: the card goes with it at once.
+        .onChange(of: center.vault) { load() }
     }
 
-    private func load() async {
-        guard let api = store.api, let data = try? await api.send("/api/vault", timeout: 10),
-              let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+    private func load() {
+        guard let data = center.vault, let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
         var out: [Item] = []
         let pending = { (g: [String: Any]) in g["state"] as? String == "pending" && g["taskId"] as? String == taskId }
         for g in ((o["logins"] as? [String: Any])?["grants"] as? [[String: Any]] ?? []) where pending(g) {
             let kind = g["kind"] as? String ?? "login"
             let sites = (g["sites"] as? [String] ?? []).joined(separator: ", ")
             let lines = g["lines"] as? [String] ?? []
-            let title = kind == "change" ? tr("Change in 1Password?") : kind == "card" ? tr("Pay on {sites}?", ["sites": sites]) : tr("Login for {sites}?", ["sites": sites])
+            let title = kind == "change" ? tr("Change in 1Password?") : kind == "card" ? tr("Pay on {sites}?", ["sites": sites]) : kind == "secret" ? tr("Use {sites}?", ["sites": sites]) : tr("Login for {sites}?", ["sites": sites])
             let detail = ([kind == "change" ? lines.first : nil, g["reason"] as? String].compactMap { $0 }).joined(separator: " · ")
             out.append(Item(id: g["id"] as? String ?? "", kind: kind, title: title, detail: detail))
         }

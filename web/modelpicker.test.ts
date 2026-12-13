@@ -59,3 +59,46 @@ test('kindTags: only providers that share a kind get a number', () => {
   const a = kindTags([{ id: 'kiro', kind: 'acp', agent: 'kiro' }, { id: 'cursor', kind: 'acp', agent: 'cursor' }, { id: 'kiro-2', kind: 'acp', agent: 'kiro' }]);
   assert.deepEqual([a.get('kiro'), a.get('cursor'), a.get('kiro-2')], ['1', undefined, '2']);
 });
+
+test('show the named default once and keep it first on its provider tab', () => {
+  const providerModels = [
+    m('codex', '', 'GPT-5.5'),
+    m('codex', 'gpt-5.5-mini', 'GPT-5.5 mini'),
+    { ...m('codex', 'gpt-5.5', 'GPT-5.5'), isDefault: true },
+  ];
+  const rows = rowsFor({ ...base, models: providerModels, tab: 'codex', favs: [{ provider: 'codex', model: 'gpt-5.5-mini' }] });
+  assert.deepEqual(ids(rows), ['codex/gpt-5.5', 'codex/gpt-5.5-mini']);
+  assert.deepEqual(rows[0], { kind: 'model', provider: 'codex', id: 'gpt-5.5', label: 'GPT-5.5', isDefault: true });
+});
+
+test('Antigravity only offers model ids reported by the active account', () => {
+  const stale = { provider: 'antigravity', model: 'gemini-4-neon-medium' };
+  const input = {
+    ...base,
+    providers: [{ id: stale.provider, name: 'Antigravity', kind: 'antigravity' as const }],
+    models: [m(stale.provider, 'gemini-4-neon')],
+    favs: [stale],
+    current: stale,
+  };
+  assert.deepEqual(rowsFor({ ...input, tab: FAV }), []);
+  assert.deepEqual(rowsFor({ ...input, tab: stale.provider, q: stale.model }), []);
+});
+
+test('Favorites: then per ready provider its last used model and its recommended one, never twice', () => {
+  const withDefaults = [{ ...m('claude', 'opus', 'Opus 5.5'), isDefault: true }, m('claude', 'sonnet', 'Sonnet 5.5'), { ...m('codex', 'gpt-5.5', 'GPT-5.5'), isDefault: true }, m('codex', 'gpt-5.5-mini'), { ...m('or', 'vendor/x'), isDefault: true }];
+  const recents = [{ provider: 'codex', model: 'gpt-5.5-mini' }, { provider: 'claude', model: 'opus' }, { provider: 'codex', model: 'gpt-5.5' }];
+  const rows = rowsFor({ ...base, models: withDefaults, tab: FAV, favs: [{ provider: 'claude', model: 'sonnet' }], recents, auto: true });
+  // OpenRouter is not ready: nothing from it.
+  assert.deepEqual(ids(rows), ['auto/auto', 'claude/sonnet', 'claude/opus', 'codex/gpt-5.5-mini', 'codex/gpt-5.5']);
+  assert.deepEqual(rows.map((r) => (r.kind === 'model' ? [!!r.recent, !!r.isDefault] : null)), [[false, false], [false, false], [true, true], [true, false], [false, true]]);
+  // No recents: only the recommended ones.
+  assert.deepEqual(ids(rowsFor({ ...base, models: withDefaults, tab: FAV })), ['claude/opus', 'codex/gpt-5.5']);
+});
+
+test('every case of modelpicker.cases.json (the iPhone and Android apps run the same cases)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const d = JSON.parse(readFileSync(new URL('./modelpicker.cases.json', import.meta.url), 'utf8'));
+  for (const c of d.rows) assert.deepEqual(rowsFor({ ...c.input, open: new Set(c.input.open) }), c.rows, c.name);
+  for (const c of d.initialTab) assert.equal(initialTab(c.input), c.tab, c.name);
+  assert.deepEqual(Object.fromEntries(kindTags(d.kindTags.input)), d.kindTags.tags);
+});

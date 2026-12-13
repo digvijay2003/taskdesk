@@ -10,7 +10,8 @@
 // served from Taskdesk's own address. A small script goes in first (`shimOf`): it gives the page a localStorage in
 // memory (the sandbox has none, and many apps stop without it), tells the pane the page's title and address, and runs
 // the element picker when the pane asks (web/picker.ts, the same function the desktop app runs in its webview).
-// Markdown and plain text are turned into a page here, with no scripts at all.
+// Markdown and plain text are turned into a page here, with no scripts at all. PDF, Word, Excel, PowerPoint and CSV
+// files open as a page too (docview.ts).
 //
 // Multiplayer: a task's files are its owner's. A file is served only when that person's Linux user owns it, so a
 // token can never show another person's file (the service can read some through the people's shared groups).
@@ -22,6 +23,7 @@ import path from 'node:path';
 import { pipeline } from 'node:stream';
 import { Marked } from 'marked';
 import { pickInPage } from '../web/picker.ts';
+import { DOC_KINDS, LIB_SEGMENT, MAX_DOC, docxPage, documentPage, libFile, pdfPage } from './docview.ts';
 import { personHome } from './authz.ts';
 import { getPerson, isMultiplayer } from './people.ts';
 import { DATA_DIR } from './store.ts';
@@ -44,7 +46,10 @@ export type PreviewRoot = { token: string; task: string; owner?: string; root: s
 const MIME: Record<string, string> = {
   '.html': 'text/html', '.htm': 'text/html', '.svg': 'image/svg+xml', '.xml': 'application/xml', '.xhtml': 'application/xhtml+xml',
   '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.map': 'application/json',
-  '.wasm': 'application/wasm', '.pdf': 'application/pdf',
+  '.wasm': 'application/wasm', '.pdf': 'application/pdf', '.bcmap': 'application/octet-stream', '.pfb': 'application/octet-stream',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.avif': 'image/avif', '.ico': 'image/x-icon',
   '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg',
   '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.otf': 'font/otf',
@@ -101,8 +106,10 @@ const MAX_ROOTS = 500;
  * so its pictures, styles and scripts load too; a folder opens its index.html (or a list of its files).
  * Throws with a sentence for the agent when the path cannot be shown.
  */
-export function previewUrlFor(task: { id: string; owner?: string; cwd: string }, file: string, homes: string[] = []): string {
-  const abs = path.resolve(task.cwd || '/', file.replace(/^file:\/\//, ''));
+export function previewUrlFor(task: { id: string; owner?: string; cwd: string; home?: string }, file: string, homes: string[] = []): string {
+  // `~/…` is the task owner's home, as in a shell (not a folder named `~` in the task's folder).
+  const local = file.replace(/^file:\/\//, '');
+  const abs = path.resolve(task.cwd || '/', task.home ? local.replace(/^~(?=\/|$)/, task.home) : local);
   let real: string;
   try {
     real = fs.realpathSync(abs);
@@ -305,6 +312,10 @@ function headers(type: string, active: boolean): Record<string, string> {
 
 const MAX_RENDER = 2 * 1024 * 1024;
 
+function documentPageTooBig(name: string, shim: string): string {
+  return page(name, `<p>${esc(name)} is too big to preview here. <a href="?raw=1" download="${esc(name)}">Download</a></p>`, shim);
+}
+
 /** Answers a /preview/ request. The caller has checked the Host; `allow` says whether the asker may see the
  *  task's files (the web: whoever may read the task; the phone listener checks its own way). */
 export function servePreview(req: http.IncomingMessage, res: http.ServerResponse, url: URL, allow: (root: PreviewRoot) => boolean = () => true) {
@@ -313,6 +324,18 @@ export function servePreview(req: http.IncomingMessage, res: http.ServerResponse
     return;
   }
   const notFound = () => res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' }).end('Not found');
+  // The document viewers' own files (pdf.js, docx-preview), under the preview's token so every client loads them its own way.
+  const lib = /^\/preview\/([\w-]{16,40})\/_taskdesk\/(.+)$/.exec(url.pathname);
+  if (lib) {
+    const root = load().find((x) => x.token === lib[1]);
+    const file = root && allow(root) ? libFile(lib[2]!) : null;
+    if (!file) return void notFound();
+    const type = MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream';
+    const body = fs.readFileSync(file);
+    res.writeHead(200, { ...headers(type, false), 'cache-control': 'max-age=86400', 'content-length': String(body.length) });
+    res.end(req.method === 'HEAD' ? undefined : body);
+    return;
+  }
   let r = resolvePreview(url.pathname);
   if (r.kind !== 'missing' && !allow(r.root)) {
     if (r.kind === 'file') fs.closeSync(r.fd);
@@ -350,6 +373,32 @@ export function servePreview(req: http.IncomingMessage, res: http.ServerResponse
   }
   const ext = path.extname(r.file).toLowerCase();
   const dest = req.headers['sec-fetch-dest'];
+  // Documents as a page when opened as a page; ?raw=1 (Download, the PDF viewer's own fetch) gets the file itself.
+  const doc = DOC_KINDS[ext];
+  if (doc && url.searchParams.get('raw') !== '1' && (!dest || dest === 'iframe' || dest === 'document')) {
+    const name = path.basename(r.file);
+    const token = r.root.token;
+    if (doc === 'pdf' || doc === 'docx') {
+      fs.closeSync(r.fd);
+      const lib = `${PREVIEW_PREFIX}${token}/${LIB_SEGMENT}`;
+      return send('text/html', doc === 'pdf' ? pdfPage(name, lib, shim, r.size) : docxPage(name, lib, shim, r.size));
+    }
+    if (r.size > MAX_DOC) {
+      fs.closeSync(r.fd);
+      return send('text/html', documentPageTooBig(name, shim));
+    }
+    let buf: Buffer;
+    try {
+      buf = fs.readFileSync(r.fd);
+    } finally {
+      fs.closeSync(r.fd);
+    }
+    documentPage(doc, name, buf, shim).then(
+      (html) => send('text/html', html),
+      () => notFound(),
+    );
+    return;
+  }
   // Code and text as a readable page when opened as a page; ?raw=1 and a page's own fetch get the file itself.
   if (url.searchParams.get('raw') !== '1' && (MARKDOWN.has(ext) || TEXT.has(ext)) && r.size <= MAX_RENDER && (!dest || dest === 'iframe' || dest === 'document')) {
     let text: string;

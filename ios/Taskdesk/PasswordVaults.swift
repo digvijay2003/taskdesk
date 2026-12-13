@@ -36,7 +36,8 @@ import SwiftUI
         do {
             page = try JSONDecoder().decode(PwPage.self, from: await api.send("/api/vault/passwords", timeout: 15))
             error = nil
-            if let page { PwShared.save(page, keyBlob: LoginsKey.secureEnclaveBlob()) }
+            // Only the current server's vaults go to AutoFill (the app may have switched while this loaded).
+            if let page, api.pairing.id == Servers.currentId { PwShared.save(page, keyBlob: LoginsKey.secureEnclaveBlob(), sid: api.pairing.id) }
         } catch { self.error = error.localizedDescription }
     }
 
@@ -224,6 +225,8 @@ struct PasswordVaultsView: View {
                         Button { Task { await s.unlock() } } label: { Label(tr("Open with {biometry}", ["biometry": Biometry.name]), systemImage: "faceid") }
                     }
                 }
+                // Secrets (docs/secrets.md): keys for programs live on the web page; their approvals come here.
+                Section { } footer: { Text(tr("Keys and tokens for agents, connectors and models are on Settings › Secrets in Taskdesk on your computer or the web. Keys that ask you are approved here.")) }
             } else if s.error == nil {
                 ProgressView()
             }
@@ -425,7 +428,7 @@ enum PwCopy {
     @MainActor static func copy(_ text: String, shown: @escaping @MainActor (Bool) -> Void) {
         guard !text.isEmpty else { return }
         UIPasteboard.general.setItems([[UIPasteboard.typeAutomatic: text]], options: [.expirationDate: Date().addingTimeInterval(90), .localOnly: true])
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        Haptics.success()
         shown(true)
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(1.5))
@@ -455,14 +458,15 @@ extension PwShared {
     /// only; the Taskdesk network needs the app's node) and sends the saves that waited. Each time the app opens.
     @MainActor static func sendSaves(_ api: API) async {
         let p = api.pairing
-        setServer(p.mesh == nil && !p.isDemo ? p.baseURL.map { Server(base: $0.absoluteString, token: p.token) } : nil)
+        setServer(p.mesh == nil && !p.isDemo ? p.baseURL.map { Server(base: $0.absoluteString, token: p.token, sid: p.id) } : nil)
         guard !pending().isEmpty, !p.isDemo else { return }
-        let sent = await flush { body in
+        // Only the saves made for this server; the others wait until the app is on theirs again.
+        let sent = await flush(for: p.id) { body in
             do { _ = try await api.send("/api/vault/passwords/item", method: "POST", body: body, timeout: 15) }
             catch APIError.offline(_), APIError.viewOnly, APIError.mesh(_) { throw PwSave.Offline() }
         }
-        if sent > 0, let page = try? JSONDecoder().decode(PwPage.self, from: await api.send("/api/vault/passwords", timeout: 15)) {
-            save(page, keyBlob: LoginsKey.secureEnclaveBlob())
+        if sent > 0, let page = try? JSONDecoder().decode(PwPage.self, from: await api.send("/api/vault/passwords", timeout: 15)), p.id == Servers.currentId {
+            save(page, keyBlob: LoginsKey.secureEnclaveBlob(), sid: p.id)
         }
     }
 }

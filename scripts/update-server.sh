@@ -234,8 +234,10 @@ fi
 NEW="$(git_root rev-parse FETCH_HEAD)"
 WHAT="$REF"
 if [ "$CHANNEL" = stable ] || [ "$CHANNEL" = beta ]; then
-  # The release (and beta) tags of the source (a moved tag cannot take the server back: see td_update_target and install-server.sh).
+  # The release (and beta) tags of the source, plus any hotfix release/X.Y branches (a moved tag cannot take the
+  # server back: see td_update_target and install-server.sh).
   if ! fetch '+refs/tags/v*:refs/tags/v*'; then echo "Could not fetch the release tags from $SRC." >&2; exit 1; fi
+  fetch '+refs/heads/release/*:refs/remotes/origin/release/*' 2>/dev/null || true
   STATUS=0
   TARGET="$(td_update_target git_root "$CHANNEL" "$(git_root rev-parse HEAD)" "$NEW")" || STATUS=$?
   case "$STATUS" in
@@ -314,7 +316,7 @@ fi
 rm -f "$STATE_DIR/waiting"
 
 if [ -n "$BRANCH" ]; then
-  git_root merge --ff-only --quiet "$NEW"
+  git_root merge --ff-only --quiet "$NEW" 2>/dev/null || git_root checkout --quiet --detach "$NEW"
 else
   git_root checkout --quiet --detach "$NEW"
 fi

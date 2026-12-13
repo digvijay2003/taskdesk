@@ -14,7 +14,7 @@ process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 fs.mkdirSync(path.join(dir, 'data', 'events'), { recursive: true });
 
 const store = await import('./store.ts');
-const { ensureRetro, retroEpisodes, retroHome, isRetroJob, RETRO_CRON } = await import('./retro.ts');
+const { ensureRetro, retroEpisodes, retroHome, isRetroJob, RETRO_CRON, nightWork, sonnetFix, NIGHTLY_MAX_GAP } = await import('./retro.ts');
 const retroTasks = () => store.listTasks().filter((t) => t.workflow?.jobs?.some((j) => isRetroJob(j.prompt)));
 
 test('one retro task with the nightly job, made once', () => {
@@ -111,4 +111,44 @@ test('nightly care: Settings › Care pauses and resumes only the own nightly jo
   assert.equal(setNightly(null, false).on, false);
   assert.equal(setNightly(null, true).on, true);
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'data', 'retro.json'), 'utf8'))._.off, undefined);
+});
+
+test('a quiet night costs no model call; anything new, a failure, an update problem or a week without a run does', () => {
+  const now = Date.now();
+  const quiet = { episodes: 0, messages: 0, openFailures: 0, updateProblem: false, lastRunAt: now - 864e5 };
+  assert.equal(nightWork(quiet, now), null);
+  assert.ok(nightWork({ ...quiet, episodes: 2 }, now));
+  assert.ok(nightWork({ ...quiet, messages: 1 }, now));
+  assert.ok(nightWork({ ...quiet, openFailures: 1 }, now));
+  assert.ok(nightWork({ ...quiet, updateProblem: true }, now));
+  assert.ok(nightWork({ ...quiet, lastRunAt: now - NIGHTLY_MAX_GAP }, now), 'once a week anyway');
+  assert.ok(nightWork({ ...quiet, lastRunAt: undefined }, now), 'never ran');
+});
+
+test('nightly care runs on Sonnet; a task on Opus moves once', () => {
+  const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', provider: 'claude', title: 'Old nightly' });
+  assert.equal(sonnetFix(store.getTask(t.id)), true);
+  assert.equal(store.getTask(t.id)!.model, 'sonnet');
+  assert.equal(sonnetFix(store.getTask(t.id)), false);
+});
+
+test('a retro.json that does not read stays as it is: no new care task, no lost off or sonnet flag', async () => {
+  const { setNightly, nightlyStatus } = await import('./retro.ts');
+  const file = path.join(dir, 'data', 'retro.json');
+  const good = fs.readFileSync(file, 'utf8');
+  const cases = [good.slice(0, -4), '{"_":{"taskId":"x","off":tr', '[]'];
+  for (const bad of cases) {
+    fs.writeFileSync(file, bad);
+    const before = retroTasks().length;
+    assert.throws(() => ensureRetro(), /retro\.json does not read/);
+    assert.throws(() => nightlyStatus(null), /retro\.json does not read/);
+    assert.throws(() => setNightly(null, true), /retro\.json does not read/);
+    assert.equal(retroTasks().length, before, 'no second Nightly care task');
+    assert.equal(fs.readFileSync(file, 'utf8'), bad, 'the file is not saved over');
+  }
+  assert.ok(!fs.existsSync(`${file}.tmp`), 'a save that did not happen leaves no temp file');
+  fs.rmSync(file);
+  assert.equal(nightlyStatus(null).on, false, 'a missing file is a first start, not an error');
+  fs.writeFileSync(file, good);
+  assert.deepEqual(ensureRetro(), [], 'reads again once the file is repaired');
 });

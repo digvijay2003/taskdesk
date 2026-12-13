@@ -134,6 +134,13 @@ type Chunk = { id?: string; model?: string; choices?: { delta?: Delta; message?:
 
 type Answer = { content: string; toolCalls: ToolCall[]; usage: LoopUsage | null; finish: string | null; reasoningDetails: unknown[] };
 
+/** For the request body: a string cut through an emoji (a long command output or file line cut to size) ends in half
+ *  of a surrogate pair, which JSON.stringify writes as a lone `\ud83c`. That is not valid JSON for every API (the
+ *  Anthropic API refuses the request: "no low surrogate in string"), and the saved session would send it every turn.
+ *  The half becomes U+FFFD. */
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+const wellFormed = (_key: string, v: unknown) => (typeof v === 'string' ? v.replace(LONE_SURROGATE, '\uFFFD') : v);
+
 /** One streamed chat completion. Network errors and 5xx are tried again (3 times); other errors throw. */
 export async function complete(o: Pick<LoopOptions, 'baseUrl' | 'apiKey' | 'headers' | 'model' | 'signal' | 'maxTokens' | 'fetch' | 'extraBody'>, messages: Msg[], tools: { type: 'function'; function: { name: string; description: string; parameters: Record<string, unknown> } }[]): Promise<Answer> {
   const f = o.fetch ?? fetch;
@@ -145,7 +152,7 @@ export async function complete(o: Pick<LoopOptions, 'baseUrl' | 'apiKey' | 'head
     stream_options: { include_usage: true },
     ...(o.maxTokens ? { max_tokens: o.maxTokens } : {}),
     ...(o.extraBody ?? {}),
-  });
+  }, wellFormed);
   for (let attempt = 0; ; attempt++) {
     let res: Response;
     try {
@@ -288,6 +295,28 @@ const BUILTINS: { name: string; description: string; parameters: Record<string, 
     description: 'Search file contents with a regular expression (ripgrep when installed, else grep -rnE). Returns file:line:text.',
     parameters: { type: 'object', properties: { pattern: { type: 'string' }, path: { type: 'string' }, glob: { type: 'string', description: 'Only files matching this glob' }, ignore_case: { type: 'boolean' } }, required: ['pattern'] },
   },
+  {
+    name: 'TodoWrite',
+    description: 'Update the task step list shown next to the chat. Always send the full ordered list of steps.',
+    parameters: {
+      type: 'object',
+      properties: {
+        todos: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              content: { type: 'string' },
+              status: { type: 'string', enum: ['pending', 'in_progress', 'completed'] },
+              activeForm: { type: 'string' },
+            },
+            required: ['content', 'status'],
+          },
+        },
+      },
+      required: ['todos'],
+    },
+  },
 ];
 
 const cut = (s: string, max = OUT_MAX) => (s.length <= max ? s : `${s.slice(0, max / 2)}\n… [${s.length - max} characters cut] …\n${s.slice(-max / 2)}`);
@@ -358,6 +387,10 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
     return path.resolve(o.cwd, s.replace(/^~(?=\/|$)/, process.env.HOME ?? '~'));
   };
   switch (name) {
+    case 'TodoWrite': {
+      const list = Array.isArray(a.todos) ? a.todos : [];
+      return { text: `Updated step list (${list.length} steps).` };
+    }
     case 'Bash': {
       const command = str(a.command);
       if (!command.trim()) return { text: 'command is missing.', isError: true };
@@ -436,7 +469,7 @@ function asText(messages: Msg[], max: number): string {
  * Replaces the older part of the session with a summary. The current turn (from its last person message on) stays,
  * unless it alone is the bulk: then everything is summarized and the agent is told to go on. Returns the sizes.
  */
-export async function compactSession(o: LoopOptions, s: Session): Promise<{ before: number; after: number; summary: string } | null> {
+export async function compactSession(o: LoopOptions, s: Session, instructions = ''): Promise<{ before: number; after: number; summary: string } | null> {
   if (s.messages.length < 2) return null;
   // The sizes the chat shows: the whole context, the system prompt (and tools, roughly) included.
   const fixed = Math.ceil(o.system.length / 4) + 2000;
@@ -451,9 +484,10 @@ export async function compactSession(o: LoopOptions, s: Session): Promise<{ befo
   const head = keepTail ? s.messages.slice(0, last) : s.messages;
   const tail = keepTail ? s.messages.slice(last) : [];
   const text = asText(head, Math.floor(window * 0.5 * 4));
+  const focus = instructions.trim() ? `Focus on: ${instructions.trim()}\n\n` : '';
   const ans = await complete({ ...o, maxTokens: 4000 }, [
     { role: 'system', content: SUMMARY_SYSTEM },
-    { role: 'user', content: `The conversation so far:\n\n${text}\n\nWrite the summary now.` },
+    { role: 'user', content: `The conversation so far:\n\n${text}\n\n${focus}Write the summary now.` },
   ], []);
   if (ans.usage) o.onUsage?.(uniqueUsage(ans.usage, `${s.id}:compact:${Date.now().toString(36)}`));
   const summary = ans.content.trim();
@@ -493,8 +527,9 @@ export async function runLoop(o: LoopOptions, message: string, sessionId: string
   const window = o.contextWindow ?? DEFAULT_WINDOW;
   const limit = Math.floor(window * (o.compactAt ?? 0.75));
   const save = () => saveSession(o.sessionFile, s);
-  if (message.trim() === '/compact') {
-    await compactSession(o, s);
+  const compactMatch = message.trim().match(/^\/compact(?:\s+([\s\S]*))?$/);
+  if (compactMatch) {
+    await compactSession(o, s, compactMatch[1] ?? '');
     save();
     return { lastText: '', steps: 0, stopped: 'end', sessionId: s.id };
   }

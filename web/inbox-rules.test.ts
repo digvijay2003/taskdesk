@@ -89,3 +89,23 @@ test("sourceCounts: a chip counts every thread its Inbox list shows, FYI too, no
   assert.equal(c.get("b"), 1);
   assert.equal(c.get("c"), undefined);
 });
+
+import { keptThreads } from "./inbox-rules.ts";
+test("keptThreads: an older mail just opened from the search is kept, open threads first", () => {
+  const day = 86_400_000;
+  const now = 100 * day;
+  const t = (id: string, at: number, state: "done" | "needs" = "done", updatedAt = at) => ({ id, lastAt: at, updatedAt, messages: [], state });
+  const full = Array.from({ length: 5 }, (_, i) => t(`d${i}`, now - i * day));
+  // Opened now, its newest message a month old: read in as Done.
+  const opened = t("old", now - 30 * day, "done", now);
+  const kept = keptThreads([...full, opened], 5).map((x) => x.id);
+  assert.ok(kept.includes("old"));
+  assert.ok(!kept.includes("d4"));
+  // Still newest first by message.
+  assert.deepEqual(kept, ["d0", "d1", "d2", "d3", "old"]);
+  // An open thread is never cut for a Done one.
+  const open = t("open", now - 60 * day, "needs");
+  assert.ok(keptThreads([...full, open], 5).some((x) => x.id === "open"));
+  // Under the limit: everything, newest first.
+  assert.deepEqual(keptThreads([t("a", 1), t("b", 2)], 5).map((x) => x.id), ["b", "a"]);
+});

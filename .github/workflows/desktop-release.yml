@@ -7,7 +7,7 @@ name: Desktop release (Mac, Windows, Linux)
 #   macOS:   one app per architecture, signed with Developer ID, notarized, stapled: Taskdesk-arm64.dmg and
 #            Taskdesk-x64.dmg, Taskdesk-darwin-arm64.zip and -x64.zip with RELEASES-darwin-arm64.json and
 #            RELEASES-darwin-x64.json (the installed app's update: Electron's autoUpdater, Squirrel.Mac, serverType
-#            json). Until 2027-03-09 also Taskdesk-darwin-universal.zip and RELEASES.json, the bridge for apps
+#            json). Until 2026-12-20 also Taskdesk-darwin-universal.zip and RELEASES.json, the bridge for apps
 #            installed from the earlier universal releases (they look for these two names; no dmg);
 #   Windows: TaskdeskSetup.exe, the portable zip, and RELEASES + the full .nupkg the installed apps update from;
 #   Linux:   Taskdesk-x86_64.AppImage and Taskdesk-aarch64.AppImage (they update themselves), taskdesk_amd64.deb,
@@ -45,11 +45,12 @@ name: Desktop release (Mac, Windows, Linux)
 #   helper ships without the group, and approvals on a computer need the Computer guard.
 on:
   push:
-    branches: [master]
+    branches: [master, 'release/*']
     paths:
       - 'electron/**'
       - 'assets/Taskdesk.ico'
       - 'assets/Taskdesk.png'
+      - 'assets/windows-install.gif'
       - 'scripts/build-desktop.mjs'
       - 'scripts/desktop-linux.mjs'
       - 'mesh/go.mod'
@@ -57,6 +58,8 @@ on:
       - 'mesh/meshclient/**'
       - 'mesh/cmd/taskdesk-net/**'
       - 'scripts/windows-sign.mjs'
+      - 'scripts/windows-setup.mjs'
+      - 'scripts/windows-setup/**'
       - 'scripts/mac-sign.mjs'
       - 'scripts/desktop-mac.mjs'
       - 'scripts/dmg-requirements.txt'
@@ -102,6 +105,7 @@ jobs:
       mac: ${{ steps.decide.outputs.mac }}
       shown: ${{ steps.decide.outputs.shown }}
       build: ${{ steps.decide.outputs.build }}
+      hotfix_branch: ${{ steps.decide.outputs.hotfix_branch }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
@@ -113,23 +117,33 @@ jobs:
       - id: decide
         run: |
           fp="$(node scripts/build-desktop.mjs --fingerprint)"
-          last="$(gh release list --limit 50 --json tagName,isDraft --jq '[.[] | select(.isDraft | not) | select(.tagName | test("^desktop-v[0-9]+\\.[0-9]+\\.[0-9]+$"))][0].tagName // ""')"
+          shown="$(node -p "require('./package.json').version")"
+          mm="$(node -p "require('./package.json').version.split('.').slice(0, 2).join('.')")"
+          hotfix_branch=""
+          tag_re='^desktop-v[0-9]+\\.[0-9]+\\.[0-9]+$'
+          if [[ "$GITHUB_REF_NAME" =~ ^release/[0-9]+\.[0-9]+$ ]]; then
+            hotfix_branch="$GITHUB_REF_NAME"
+            mm_re="${mm//./\\\\.}"
+            tag_re="^desktop-v${mm_re}\\\\.[0-9]+$"
+          fi
+          last="$(gh release list --limit 50 --json tagName,isDraft --jq "[.[] | select(.isDraft | not) | select(.tagName | test(\"$tag_re\"))][0].tagName // \"\"")"
           prev=""
           if [ -n "$last" ]; then prev="$(gh release view "$last" --json body --jq '.body' | sed -n 's/^Fingerprint: `\([0-9a-f]*\)`.*/\1/p' | head -1)"; fi
-          echo "fingerprint $fp, newest release ${last:-none} ($prev)"
+          echo "fingerprint $fp, newest release ${last:-none} ($prev)${hotfix_branch:+ (hotfix $hotfix_branch)}"
           if [ "$fp" = "$prev" ] && [ "${{ inputs.force }}" != "true" ]; then
             echo "publish=false" >> "$GITHUB_OUTPUT"
             echo "The app did not change since the newest release, nothing to publish." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          version="$(node -p "require('./package.json').version.split('.').slice(0, 2).join('.')").${GITHUB_RUN_NUMBER}"
+          version="${mm}.${GITHUB_RUN_NUMBER}"
           echo "publish=true" >> "$GITHUB_OUTPUT"
           # What a person sees: package.json's version and the build (the run number, the technical version's last part).
-          echo "shown=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+          echo "shown=$shown" >> "$GITHUB_OUTPUT"
           echo "build=${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
           echo "previous=$last" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "fingerprint=$fp" >> "$GITHUB_OUTPUT"
+          echo "hotfix_branch=$hotfix_branch" >> "$GITHUB_OUTPUT"
           if [ -f scripts/desktop-mac.mjs ]; then echo "mac=true" >> "$GITHUB_OUTPUT"; fi
 
   windows:
@@ -155,6 +169,10 @@ jobs:
           cache-dependency-path: mesh/go.sum
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: node node_modules/electron/install.js
+      - name: Desktop app tests
+        run: node --test electron/window.test.cjs electron/platform.test.cjs electron/connect.test.cjs electron/approval.test.cjs electron/updater.test.cjs electron/appversion.test.cjs electron/computeragent.test.cjs electron/mesh.test.cjs electron/cuadriver.test.cjs scripts/windows-sign.test.mjs scripts/windows-setup.test.mjs
+      - name: Cua Driver installs for real (checksums, signatures)
+        run: node scripts/windows-cua-check.mjs
       - name: Sign in to Azure (Artifact Signing)
         if: vars.AZURE_CLIENT_ID != ''
         uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
@@ -208,7 +226,10 @@ jobs:
           if ($bad) { exit 1 }
       - name: Install and start
         shell: pwsh
-        run: ./scripts/windows-install-check.ps1 -A dist-desktop/installer -VersionA ${{ needs.decide.outputs.version }}
+        run: ./scripts/windows-install-check.ps1 -A dist-desktop/installer -VersionA ${{ needs.decide.outputs.version }} -Starter
+      - name: Window, taskbar and shortcut show our icon
+        shell: pwsh
+        run: ./scripts/windows-icon-check.ps1 -Out dist-desktop/icons -Portable dist-desktop/Taskdesk-win32-x64/Taskdesk.exe
       - name: Release files
         shell: bash
         run: |
@@ -223,7 +244,7 @@ jobs:
   # One app per architecture (about half the size of a universal one: docs/RELEASING.md, "One build per architecture"),
   # each on a runner of its own architecture, so the smoke test runs the very binary people get. `universal` is the
   # bridge for apps installed from the earlier universal releases: they look for Taskdesk-darwin-universal.zip and
-  # RELEASES.json, so those two keep going out (no dmg) until 2027-03-09 (LEGACY_UNIVERSAL_UNTIL in
+  # RELEASES.json, so those two keep going out (no dmg) until 2026-12-20 (LEGACY_UNIVERSAL_UNTIL in
   # scripts/mac-sign.mjs); the app inside already updates into its own architecture's zip.
   mac:
     needs: decide
@@ -337,8 +358,12 @@ jobs:
         include:
           - arch: x64
             runner: ubuntu-24.04
+            appimage: x86_64
+            rpm: x86_64
           - arch: arm64
             runner: ubuntu-24.04-arm
+            appimage: aarch64
+            rpm: aarch64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
@@ -354,10 +379,26 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb xauth squashfs-tools rpm fuse3 xdg-utils desktop-file-utils libgtk-3-0t64 libnss3 libgbm1 libasound2t64 libxss1 libnotify4 libxtst6 >/dev/null
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: node node_modules/electron/install.js
+      - name: Desktop app tests
+        run: node --test electron/window.test.cjs electron/platform.test.cjs electron/connect.test.cjs electron/approval.test.cjs electron/updater.test.cjs electron/appversion.test.cjs electron/linux.test.cjs electron/computeragent.test.cjs electron/mesh.test.cjs electron/cuadriver.test.cjs
       - name: Build, start once, AppImage, .deb, .rpm
         run: xvfb-run -a node scripts/build-desktop.mjs --out dist-desktop --version ${{ needs.decide.outputs.version }} --build ${{ needs.decide.outputs.build }} --smoke --linux --require-net
       - name: Install and start
         run: xvfb-run -a scripts/linux-install-check.sh -A dist-desktop -VersionA ${{ needs.decide.outputs.version }}
+      - name: Taskdesk network (join with a code, open the server over it)
+        run: sudo ./scripts/install-headscale.sh && HEADSCALE_BIN=/usr/local/bin/headscale xvfb-run -a scripts/mesh-desktop-check.sh dist-desktop/Taskdesk-linux-${{ matrix.arch }}/taskdesk
+      - name: Run on your computer, in the packaged app
+        run: xvfb-run -a node scripts/linux-computer-check.mjs dist-desktop/Taskdesk-${{ matrix.appimage }}.AppImage
+      - name: The .rpm installs and starts on Fedora
+        run: |
+          docker run --rm --security-opt seccomp=unconfined -v "$PWD/dist-desktop:/d:ro" fedora:41@sha256:f1a3fab47bcb3c3ddf3135d5ee7ba8b7b25f2e809a47440936212a3a50957f3d bash -c '
+            set -e
+            dnf install -y -q /d/taskdesk-${{ matrix.rpm }}.rpm xorg-x11-server-Xvfb xorg-x11-xauth which >/dev/null
+            test "$(stat -c %a /opt/Taskdesk/chrome-sandbox)" = 4755
+            grep -q x-scheme-handler/taskdesk /usr/share/applications/taskdesk.desktop
+            useradd -m u
+            su u -c "cd /tmp && TASKDESK_SMOKE=1 TASKDESK_URL=http://127.0.0.1:9 xvfb-run -a /usr/bin/taskdesk-desktop" > /tmp/smoke.log 2>&1 || true
+            grep "\[smoke\] ok: linux, ${{ needs.decide.outputs.version }}," /tmp/smoke.log || { tail -30 /tmp/smoke.log; exit 1; }'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-linux-${{ matrix.arch }}
@@ -377,11 +418,6 @@ jobs:
       contents: write
       actions: write
     timeout-minutes: 20
-    env:
-      # GITHUB_TOKEN may not tag a commit whose workflow files differ from master's (master moved on during the
-      # ~50 min build after a workflow change: Publish 403 on runs 48328830233, 48337224101). RELEASE_TOKEN
-      # (Contents + Workflows write), when set, can; same pattern as promote.yml.
-      GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -415,7 +451,25 @@ jobs:
           mkdir -p "$db"
           rpm --dbpath "$db" --import src/deploy/linux/taskdesk.asc
           for f in out/*.rpm; do rpm --dbpath "$db" -K "$f" | tee /dev/stderr | grep -q 'signatures OK' || { echo "$f is not signed"; exit 1; }; done
+      - name: Release app token
+        # The GitHub App "Taskdesk Release" (docs/RELEASING.md, "Release token"), once the variable
+        # RELEASE_APP_CLIENT_ID is set: a token for this repository only, valid for an hour. If it fails, the step
+        # below still tags with RELEASE_TOKEN, then GITHUB_TOKEN, and "Release app token failed" turns the run red.
+        id: app-token
+        if: vars.RELEASE_APP_CLIENT_ID != ''
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
       - name: Publish
+        env:
+          # GITHUB_TOKEN may not tag a commit whose workflow files differ from master's (master moved on during the
+          # ~50 min build after a workflow change: Publish 403 on runs 48328830233, 48337224101). The release app's
+          # token (Contents + Workflows write) can, and RELEASE_TOKEN until the app is set; same pattern as promote.yml.
+          GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.RELEASE_TOKEN || github.token }}
         run: |
           v="${{ needs.decide.outputs.version }}"
           tag="desktop-v$v"
@@ -438,7 +492,15 @@ jobs:
           # The signature of SHA256SUMS (scripts/linux-repo.mjs); the repository indexes are made by desktop-channel.yml.
           node ../src/scripts/linux-repo.mjs sign --key "$LINUX_KEY" SHA256SUMS
           repo="https://github.com/${{ github.repository }}/releases/download/desktop"
-          notes="$(printf 'Taskdesk desktop %s.\n\n**macOS**: %s\n\n**Windows**: download **TaskdeskSetup.exe** and run it (per person, no admin; code-signed). The app updates itself; File › Update Now gets a new version at once. Taskdesk-win32-x64.zip is the same app without installer and without updates.\n\n**Linux**: download **Taskdesk-x86_64.AppImage** (or -aarch64), make it executable and start it; it adds itself to the menu, starts at sign-in and updates itself (File › Update Now). Or install **taskdesk_amd64.deb** / **taskdesk-x86_64.rpm** (also arm64/aarch64) with apt or dnf: the package adds our signed repository, so `sudo apt upgrade` / `sudo dnf upgrade` keeps it current (SETUP.md 6b3).\n\nThe newest stable version is always at %s/<file>; this build is on the edge channel until it is promoted (docs/RELEASING.md). SHA256SUMS lists every file, SHA256SUMS.asc is its signature (key: taskdesk.asc on the release desktop).\n\nVersion: %s (the updaters compare %s)\nCommit: %s\nFingerprint: `%s`\n' "$shown" "$mac_notes" "$repo" "$shown" "$v" "$GITHUB_SHA" "${{ needs.decide.outputs.fingerprint }}")"
+          hotfix_branch="${{ needs.decide.outputs.hotfix_branch }}"
+          if [ -n "$hotfix_branch" ]; then
+            channel_note="this hotfix build from $hotfix_branch is not on the edge channel; promote.yml puts it on beta and stable (docs/RELEASING.md)."
+            hotfix_meta="$(printf '\nBranch: %s\n<!-- release-branch: %s -->' "$hotfix_branch" "$hotfix_branch")"
+          else
+            channel_note="this build is on the edge channel until it is promoted (docs/RELEASING.md)."
+            hotfix_meta=""
+          fi
+          notes="$(printf 'Taskdesk desktop %s.\n\n**macOS**: %s\n\n**Windows**: download **TaskdeskSetup.exe** and run it (per person, no admin; code-signed). The app updates itself; File › Update Now gets a new version at once. Taskdesk-win32-x64.zip is the same app without installer and without updates.\n\n**Linux**: download **Taskdesk-x86_64.AppImage** (or -aarch64), make it executable and start it; it adds itself to the menu, starts at sign-in and updates itself (File › Update Now). Or install **taskdesk_amd64.deb** / **taskdesk-x86_64.rpm** (also arm64/aarch64) with apt or dnf: the package adds our signed repository, so `sudo apt upgrade` / `sudo dnf upgrade` keeps it current (SETUP.md 6b3).\n\nThe newest stable version is always at %s/<file>; %s SHA256SUMS lists every file, SHA256SUMS.asc is its signature (key: taskdesk.asc on the release desktop).\n\nVersion: %s (the updaters compare %s)\nCommit: %s\nFingerprint: `%s`%s\n' "$shown" "$mac_notes" "$repo" "$channel_note" "$shown" "$v" "$GITHUB_SHA" "${{ needs.decide.outputs.fingerprint }}" "$hotfix_meta")"
           # A draft first: the installed apps see the release only once every file is there.
           gh release create "$tag" -R "${{ github.repository }}" --draft --target "$GITHUB_SHA" --title "Taskdesk desktop $shown" --notes "$notes" "${files[@]}" SHA256SUMS SHA256SUMS.asc
           gh release edit "$tag" -R "${{ github.repository }}" --draft=false --latest=false
@@ -446,6 +508,14 @@ jobs:
           # desktop-channel.yml fills them when promote.yml makes this build (or a later one) stable. A new build is
           # on edge only: installed apps on the edge channel update to it (electron/updater.cjs).
           echo "Published $tag" >> "$GITHUB_STEP_SUMMARY"
+      - name: Release app token failed
+        # RELEASE_APP_CLIENT_ID is set, but no app token could be made (a wrong ID or key, the app not installed on
+        # this repository, GitHub down). The tag above went on with the fallback; this makes the broken setup visible
+        # instead of quietly using RELEASE_TOKEN or GITHUB_TOKEN for good.
+        if: ${{ !cancelled() && steps.app-token.outcome == 'failure' }}
+        run: |
+          echo "::error::The release app's token could not be made (step \"Release app token\"): check the variable RELEASE_APP_CLIENT_ID, the secret RELEASE_APP_KEY and the app's installation (docs/RELEASING.md, \"Release token\")."
+          exit 1
 
   # The real path of an update: the previous release, installed from GitHub, updates itself from this one.
   update-windows:
@@ -482,4 +552,9 @@ jobs:
             echo "$prev has no AppImage yet (the first Linux release): nothing to update from." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          xvfb-run -a scripts/linux-install-check.sh -A previous -VersionA "${prev#desktop-v}" -B github -VersionB ${{ needs.decide.outputs.version }} -NoDeb
+          if [ -n '${{ needs.decide.outputs.hotfix_branch }}' ]; then
+            gh release download "desktop-v${{ needs.decide.outputs.version }}" --pattern Taskdesk-x86_64.AppImage --dir current
+            xvfb-run -a scripts/linux-install-check.sh -A previous -VersionA "${prev#desktop-v}" -B current -VersionB ${{ needs.decide.outputs.version }} -NoDeb
+          else
+            xvfb-run -a scripts/linux-install-check.sh -A previous -VersionA "${prev#desktop-v}" -B github -VersionB ${{ needs.decide.outputs.version }} -NoDeb
+          fi

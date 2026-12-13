@@ -125,7 +125,7 @@ export function includeFile(rel) {
  * SDK carries (about 430 MB per platform), and Codex's CLI (about 390 MB) stays out of the app for its size: Codex is
  * then not offered there.
  */
-export const PRUNE = [/^@anthropic-ai\/claude-agent-sdk-/, /^@openai\/codex$/, /^@openai\/codex-(darwin|linux|win32)-/];
+export const PRUNE = [/^@anthropic-ai\/claude-agent-sdk-/, /^@napi-rs\/canvas/, /^@openai\/codex$/, /^@openai\/codex-(darwin|linux|win32)-/];
 
 /** Which top-level package folders of node_modules (`@scope/name` or `name`) go. Pure. */
 export function prunable(names) {
@@ -145,6 +145,20 @@ export function nodePtyDrop(entries, platform) {
   }
   return drop;
 }
+/**
+ * Files of node_modules the app never reads (path below node_modules, `/` separators): source maps, TypeScript sources
+ * and type files (Node does not strip types below node_modules, so it never runs them), and the readme-style docs.
+ * License and notice files stay. A `typescript` package (also a nested one) keeps its files (its compiler reads lib.*.d.ts at runtime).
+ * About 50 MB on disk. Pure.
+ */
+export function junkFile(rel) {
+  const parts = String(rel).split('/');
+  if (parts[0] === 'typescript' || parts.some((p, i) => p === 'typescript' && parts[i - 1] === 'node_modules')) return false;
+  const base = parts[parts.length - 1];
+  if (/\.(map|ts|mts|cts)$/i.test(base)) return true;
+  return /^(readme|changelog|changes|history|contributing|code_of_conduct|security|migration|upgrading)(\.[\w-]+)*\.(md|markdown)$/i.test(base);
+}
+
 /** A prebuilt folder (`darwin-arm64`) is kept for this platform and, when `cpus` is given, only for those CPUs (a Mac app of one architecture has no code of the other). */
 export const keepPrebuild = (dir, platform, cpus) => dir.startsWith(`${platform}-`) && (!cpus || cpus.some((c) => dir === `${platform}-${c}`));
 
@@ -328,6 +342,13 @@ export async function stageService({ dest, platform, cpus, version, node, root =
   }
   fs.rmSync(path.join(nm, '.bin'), { recursive: true, force: true });
   log(`Service dependencies: ${keep.size} packages; ${dropped} left out (dev tools, and the native CLIs in PRUNE).`);
+  let junk = 0;
+  for (const rel of walk(nm)) {
+    if (!junkFile(rel.split(path.sep).join('/'))) continue;
+    junk += fs.statSync(path.join(nm, rel)).size;
+    fs.rmSync(path.join(nm, rel), { force: true });
+  }
+  log(`Service dependencies: ${Math.round(junk / 1048576)} MB of source maps, TypeScript files and readmes left out.`);
   const pty = path.join(nm, 'node-pty');
   for (const e of nodePtyDrop(fs.readdirSync(pty), platform)) fs.rmSync(path.join(pty, e), { recursive: true, force: true });
   for (const d of fs.existsSync(path.join(pty, 'prebuilds')) ? fs.readdirSync(path.join(pty, 'prebuilds')) : []) {

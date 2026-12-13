@@ -10,6 +10,7 @@
 // (threads.md in the chat's folder, `notes` in whatsapp.ts, kept by the agent). The first start fills it once from the chat tasks' events (`backfill`).
 import fs from 'node:fs';
 import path from 'node:path';
+import { insideReal } from './authz.ts';
 import { DATA_DIR, getEvents, listTasks, type ChatEvent } from './store.ts';
 
 export type ChatEntry = {
@@ -170,10 +171,14 @@ export function newDaySession(lastPersonAt: number | null | undefined, now = Dat
 
 export const THREADS_MAX = 3000;
 
-/** The open threads the agent keeps (threads.md in the chat's folder, whatsapp.ts chatNotesDir), cut to THREADS_MAX. */
-export function readThreads(notes: string): string {
+/** The open threads the agent keeps (threads.md in the chat's folder, whatsapp.ts chatNotesDir), cut to THREADS_MAX.
+ *  `home` (a shared server): the file is read only when it really is in that home, so a symlink there cannot hand the
+ *  service another person's file or its own data. */
+export function readThreads(notes: string, home?: string): string {
   try {
-    const t = fs.readFileSync(path.join(notes, 'threads.md'), 'utf8').trim();
+    const file = path.join(notes, 'threads.md');
+    if (home && !insideReal(home, file)) return '';
+    const t = fs.readFileSync(file, 'utf8').trim();
     return t.length > THREADS_MAX ? `${t.slice(0, THREADS_MAX)}\n[… cut: keep threads.md under ${THREADS_MAX} characters]` : t;
   } catch {
     return '';
@@ -181,10 +186,10 @@ export function readThreads(notes: string): string {
 }
 
 /** What a new (or compacted) session of the chat gets: the open threads and the last two chat days. */
-export function chatContext(person: string | null, notes: string, name: string, why: 'new' | 'compact', now = Date.now()): string {
+export function chatContext(person: string | null, notes: string, name: string, why: 'new' | 'compact', now = Date.now(), home?: string): string {
   const since = now - 2 * 24 * 3600_000;
   const recent = readChat(person, since, now);
-  const threads = readThreads(notes);
+  const threads = readThreads(notes, home);
   const head =
     why === 'compact'
       ? 'Your context was just compacted. To go on without gaps, here again are the open threads and the chat of the last two days.'

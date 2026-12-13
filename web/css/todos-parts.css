@@ -1,0 +1,5 @@
+/* To-dos list (Todos.tsx) on the shared parts: the row's checkbox (shadcn's Checkbox) where the old box button was. */
+.todo-check { flex: none; width: 14px; height: 14px; margin: 8px 4px 4px 6px; border-color: var(--ink-muted); }
+.todos-page .todo-check { width: 16px; height: 16px; margin: 10px 6px 6px 8px; }
+.todo-row.done .todo-check { border-color: var(--ink-muted); background: var(--ink-muted); color: var(--surface); }
+.todo-check svg { width: 11px; height: 11px; }

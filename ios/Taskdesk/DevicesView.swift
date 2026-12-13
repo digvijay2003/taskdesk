@@ -24,11 +24,17 @@ struct DevicesView: View {
     private let timer = Timer.publish(every: 4, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        List {
-            if let error { Section { Text(error).foregroundStyle(.red).font(.subheadline) } }
-            if let join { joinSection(join) }
-            placesSection
-            devicesSection
+        // The code (or an error) shows at the top, while Add a computer / Add a phone sit below Places: scroll up to
+        // it, or the tap looks like it did nothing.
+        ScrollViewReader { proxy in
+            List {
+                if let error { Section { Text(error).foregroundStyle(.red).font(.subheadline) }.id("top-error") }
+                if let join { joinSection(join).id("top-join") }
+                placesSection
+                devicesSection
+            }
+            .onChange(of: join?.code) { _, code in if code != nil { withAnimation { proxy.scrollTo("top-join", anchor: .top) } } }
+            .onChange(of: error) { _, e in if e != nil { withAnimation { proxy.scrollTo("top-error", anchor: .top) } } }
         }
         .navigationTitle(tr("Places"))
         .navigationBarTitleDisplayMode(.inline)
@@ -130,7 +136,7 @@ struct DevicesView: View {
                     TextField(tr("Name"), text: $placeName, prompt: Text(tr("Build server"))).textInputAutocapitalization(.never).autocorrectionDisabled()
                     TextField(tr("SSH host"), text: $placeSSH, prompt: Text(tr("my-server or user@host"))).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                 } footer: {
-                    Text(tr("A machine the server reaches with SSH (key login, an alias from its ~/.ssh/config or user@host), with Claude Code installed and signed in. Taskdesk checks it right away."))
+                    Text(tr("A machine the server reaches with SSH (key login, an alias from its ~/.ssh/config or user@host), with an AI CLI installed and signed in. Taskdesk checks it right away."))
                 }
                 if let error { Section { Text(error).foregroundStyle(.red).font(.subheadline) } }
             }
@@ -171,7 +177,7 @@ struct DevicesView: View {
         }
     }
 
-    /// Under the join code: how long it holds, keep it private, and where it goes on a computer.
+    /// Under the invite link: how long it holds, keep it private, and where it goes on a computer.
     private func joinFooter(_ j: (kind: String, code: String, expires: Date?)) -> String {
         var parts: [String] = []
         if let e = j.expires {
@@ -181,7 +187,7 @@ struct DevicesView: View {
             parts.append(tr("Valid once."))
         }
         parts.append(tr("Keep it private: whoever uses it acts as you."))
-        if j.kind != "phone" { parts.append(tr("On the computer: the desktop app's start page, or its menu File › Change Server…")) }
+        if j.kind != "phone" { parts.append(tr("On the computer: the desktop app's start page, or its menu File › Server › Add Server…")) }
         return parts.joined(separator: " ")
     }
 
@@ -193,13 +199,7 @@ struct DevicesView: View {
         return tr("Offline")
     }
 
-    private func qr(_ text: String) -> UIImage? {
-        let f = CIFilter.qrCodeGenerator()
-        f.message = Data(text.utf8)
-        f.correctionLevel = "M"
-        guard let out = f.outputImage?.transformed(by: CGAffineTransform(scaleX: 8, y: 8)), let cg = CIContext().createCGImage(out, from: out.extent) else { return nil }
-        return UIImage(cgImage: cg)
-    }
+    private func qr(_ text: String) -> UIImage? { QRImage.make(text) }
 
     private func load() async {
         async let a: Void = loadMesh()
@@ -277,5 +277,17 @@ struct DevicesView: View {
             await loadMesh()
         } catch { self.error = error.localizedDescription }
         removing = nil
+    }
+}
+
+/// A QR code of a text (a join code), sharp at any size (draw it with `.interpolation(.none)`). Also the setup
+/// checklist's computer code (OnboardingChecklist.swift).
+enum QRImage {
+    static func make(_ text: String) -> UIImage? {
+        let f = CIFilter.qrCodeGenerator()
+        f.message = Data(text.utf8)
+        f.correctionLevel = "M"
+        guard let out = f.outputImage?.transformed(by: CGAffineTransform(scaleX: 8, y: 8)), let cg = CIContext().createCGImage(out, from: out.extent) else { return nil }
+        return UIImage(cgImage: cg)
     }
 }

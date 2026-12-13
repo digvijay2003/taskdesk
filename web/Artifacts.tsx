@@ -9,6 +9,7 @@ import { Lightbox, mediaSrc } from './Lightbox.tsx';
 import { ago } from './md.tsx';
 import { FullView, WidgetThumb } from './Widget.tsx';
 import { t, useT } from './i18n.ts';
+import { Button } from './ui.tsx';
 import { artifactMeta, collectArtifacts, type ArtifactItem } from './artifacts.ts';
 
 const FIRST = 6;
@@ -69,9 +70,9 @@ export function ArtifactsPanel({ task, events, onPreview }: { task: Task; events
           ))}
         </div>
         {items.length > FIRST && (
-          <button type="button" className="art-more" onClick={() => setAll((a) => !a)}>
+          <Button variant="ghost" size="sm" className="art-more" onClick={() => setAll((a) => !a)}>
             {all ? tr('Show fewer') : tr('Show all {n}', { n: items.length })}
-          </button>
+          </Button>
         )}
         {page && <FullView id={page.versions[page.versions.length - 1].id} taskId={task.id} title={page.title} versions={page.versions} onClose={() => setPage(null)} />}
         {media && <Lightbox paths={[media.path]} start={0} from={media.from} onClose={() => setMedia(null)} />}

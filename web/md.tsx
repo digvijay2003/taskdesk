@@ -3,14 +3,24 @@ import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { SHELL_LANGS, commandOf, langOf, shellTokens } from './shellblock.ts';
 import { copyLine } from './copyline.ts';
+import { calloutOf, linkLine, linkPlace, siteOf } from './cardparts.ts';
 import { t as tr, useLang } from './i18n.ts';
+import { appPage } from './links.ts';
+import { SHARE_HREF } from './netlinks.ts';
 
 marked.setOptions({ gfm: true, breaks: true });
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
-  if (node.tagName === 'A') {
+  // A link to a Taskdesk page (#/settings/…) stays in this window, like a card's link chip; every other one opens apart.
+  if (node.tagName === 'A' && !appPage(node.getAttribute('href'))) {
     node.setAttribute('target', '_blank');
     node.setAttribute('rel', 'noreferrer');
   }
+});
+
+// A share link of the server (taskdesk://netshare/<id>, web/netlinks.ts) stays a link: a click opens it in the preview
+// (App's link handler). DOMPurify drops every other address of an app's own scheme.
+DOMPurify.addHook('uponSanitizeAttribute', (node, data) => {
+  if (node.tagName === 'A' && data.attrName === 'href' && SHARE_HREF.test(data.attrValue)) data.forceKeepAttr = true;
 });
 
 // A copy button on every code block. Added after sanitizing (our own fixed markup), clicks are handled on the wrapper.
@@ -61,6 +71,13 @@ function onCodeCopy(e: React.MouseEvent<HTMLDivElement>, onRun?: (command: strin
   const btn = target.closest('.code-copy');
   if (btn) {
     // A code block's button sits in its <pre>; a copy line's button sits in its .copy-line (no <pre> there).
+    // A card's quote (a text to send): its text without the button.
+    const quote = btn.closest('.card-quote');
+    if (quote) {
+      const text = [...quote.children].filter((c) => c !== btn).map((c) => (c as HTMLElement).innerText).join('\n\n').trim();
+      void navigator.clipboard.writeText(text).then(() => flash(btn, tr('Copy')));
+      return;
+    }
     const box = btn.closest('pre') ?? btn.closest('.copy-line');
     const code = box?.querySelector('code') ?? box;
     const text = (code?.textContent ?? '').replace(/\n$/, '');
@@ -98,8 +115,103 @@ function toCopyLine(el: Element) {
   el.replaceChildren(box);
 }
 
+const OPEN_SVG =
+  '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 16L16 8M9.5 8H16v6.5"/></svg>'; // design-lint: allow plain HTML string for markdown link row
+
+/** Card parts (cardparts.ts): a paragraph or list item that is only one link becomes a link row with Open. The row is
+ *  the link itself, so the app's own link handling (server browser or this device, the preview) applies. */
+function toLinkRow(el: Element) {
+  const kids = [...el.childNodes].filter((n) => !(n.nodeType === Node.TEXT_NODE && !(n.textContent ?? '').trim()));
+  if (kids.length !== 1 || !(kids[0] instanceof Element) || kids[0].tagName !== 'A' || kids[0].querySelector('*')) return;
+  const a = kids[0] as HTMLAnchorElement;
+  const href = a.getAttribute('href') ?? '';
+  const text = a.textContent ?? '';
+  const line = linkLine(text === href ? href : `[${text}](${href})`);
+  if (!line) return;
+  const place = linkPlace(line.url);
+  a.className = 'card-link';
+  a.setAttribute('title', line.url);
+  a.replaceChildren();
+  const icon = document.createElement('span');
+  icon.className = 'card-link-icon';
+  const site = siteOf(line.url) || place;
+  icon.textContent = (site[0] ?? '?').toUpperCase();
+  const body = document.createElement('span');
+  body.className = 'card-link-text';
+  const label = document.createElement('span');
+  label.className = 'card-link-label';
+  label.textContent = line.label || (/^[a-z]/i.test(site) && !site.includes('.') ? site[0].toUpperCase() + site.slice(1) : site);
+  const where = document.createElement('span');
+  where.className = 'card-link-place';
+  where.textContent = place;
+  body.append(label, where);
+  const open = document.createElement('span');
+  open.className = 'btn sm card-link-open';
+  open.innerHTML = OPEN_SVG;
+  open.append(tr('Open'));
+  a.append(icon, body, open);
+  el.replaceChildren(a);
+  el.classList.add('card-link-line');
+}
+
+/** Card parts for a card's markdown: steps, callouts, texts to send (quotes with Copy) and key facts (tables). */
+/** Agents often write "Open this page:" and the link (or code) on the next line of the same paragraph. In a card each
+ *  line that is only a link or only code becomes a paragraph of its own, so it turns into a link row or copy line. */
+function splitLoneLines(el: Element) {
+  const segs: Node[][] = [[]];
+  for (const n of [...el.childNodes]) {
+    if (n instanceof HTMLBRElement) segs.push([]);
+    else segs[segs.length - 1].push(n);
+  }
+  if (segs.length < 2) return;
+  const lone = (seg: Node[]) => {
+    const parts = seg.filter((n) => !(n.nodeType === Node.TEXT_NODE && !(n.textContent ?? '').trim()));
+    const first = parts[0];
+    if (!(first instanceof Element)) return false;
+    if (first.tagName === 'A') return parts.length === 1 && /^https?:/.test(first.getAttribute('href') ?? '');
+    if (first.tagName !== 'CODE') return false;
+    return parts.length === 1 || (parts.length === 2 && parts[1].nodeType === Node.TEXT_NODE && /^\s*\([^()]{1,160}\)\s*$/.test(parts[1].textContent ?? ''));
+  };
+  if (!segs.some(lone)) return;
+  const paras = segs.filter((seg) => seg.some((n) => (n.textContent ?? '').trim())).map((seg) => {
+    const p = document.createElement('p');
+    for (const n of seg) p.appendChild(n);
+    return p;
+  });
+  if (el.tagName === 'P') el.replaceWith(...paras);
+  else el.replaceChildren(...paras);
+}
+
+function cardParts(frag: DocumentFragment) {
+  for (const el of frag.querySelectorAll('p, li')) splitLoneLines(el);
+  for (const ol of frag.querySelectorAll('ol')) if (!ol.parentElement?.closest('ol, ul')) ol.classList.add('card-steps');
+  for (const q of frag.querySelectorAll('blockquote')) {
+    if (q.parentElement?.closest('blockquote')) continue;
+    const first = q.querySelector('p');
+    const head = first?.firstChild;
+    const call = head?.nodeType === Node.TEXT_NODE ? calloutOf(head.textContent ?? '') : null;
+    if (call && first && head) {
+      // marked keeps "[!WARNING]" and the first line in one paragraph (breaks: a <br> follows); drop the marker.
+      head.textContent = call.rest;
+      if (first.firstChild?.nextSibling instanceof HTMLBRElement && !call.rest) first.firstChild.nextSibling.remove();
+      if (!(first.textContent ?? '').trim()) first.remove();
+      q.classList.add('card-callout', `card-callout-${call.kind}`);
+      continue;
+    }
+    q.classList.add('card-quote');
+    q.insertAdjacentHTML('afterbegin', codeCopy(tr('Copy')));
+  }
+  for (const t of frag.querySelectorAll('table')) {
+    t.classList.add('card-facts');
+    // A key/value table has an empty head row ("| | |"); it shows no empty band.
+    const head = t.querySelector('thead');
+    if (head && !head.textContent?.trim()) head.remove();
+  }
+}
+
 /** `onRun`: shell blocks (```bash, sh, zsh, console) get a Run button that hands their command to it. */
-export function Md({ text, className, onRun }: { text: string; className?: string; onRun?: (command: string) => void }) {
+/** `card`: the markdown of a card, with its card parts (cardparts.ts): link rows, steps, callouts, quotes, facts. */
+export function Md({ text, className, onRun, card }: { text: string; className?: string; onRun?: (command: string) => void; card?: boolean }) {
   const runs = !!onRun;
   const [lang] = useLang();
   const html = useMemo(
@@ -113,14 +225,18 @@ export function Md({ text, className, onRun }: { text: string; className?: strin
         pre.insertAdjacentHTML('afterbegin', shell && runs ? `<span class="code-btns">${codeRun()}${codeCopy()}</span>` : codeCopy());
         if (shell) pre.classList.add('shell');
       }
-      for (const el of frag.querySelectorAll('p, li')) toCopyLine(el);
+      if (card) cardParts(frag);
+      for (const el of frag.querySelectorAll('p, li')) {
+        if (card) toLinkRow(el);
+        if (!el.classList.contains('card-link-line')) toCopyLine(el);
+      }
       for (const code of frag.querySelectorAll('code')) if (!code.closest('pre') && !code.closest('a') && !code.closest('.copy-line')) code.setAttribute('data-tip', tr('Click to copy'));
       const box = document.createElement('div');
       box.appendChild(frag);
       return box.innerHTML;
     },
     // biome-ignore lint/correctness/useExhaustiveDependencies: lang re-renders the button labels
-    [text, runs, lang],
+    [text, runs, lang, card],
   );
   // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized above
   return <div className={`md ${className ?? ''}`} onClick={(e) => onCodeCopy(e, onRun)} dangerouslySetInnerHTML={{ __html: html }} />;

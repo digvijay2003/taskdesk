@@ -116,6 +116,34 @@ export function prevStep(e: Pick<CatalogEntry, 'kind'>, at: WizardStep): WizardS
   return i > 0 ? s[i - 1] : null;
 }
 
+/** What Back does from the current step. Going back from Sign in on an unfinished provider created in this wizard
+ *  removes the draft when the user can edit providers, so editing the name or picking another provider never leaves
+ *  an orphan or creates a duplicate. */
+export function backAction(o: {
+  step: WizardStep;
+  entry: CatalogEntry | null;
+  providers: Pick<ProviderStatus, 'id' | 'kind' | 'agent'>[];
+  created: Pick<ProviderStatus, 'id'> | null;
+  prov: Pick<ProviderStatus, 'id' | 'ready'> | null;
+  canEdit: boolean;
+}): { step: WizardStep | 'close'; removeId?: string } {
+  if (o.step === 'provider' || !o.entry) return { step: 'close' };
+  if (o.step === 'signin') {
+    if (o.created && !o.prov?.ready) {
+      if (o.canEdit) return { step: prevStep(o.entry, o.step) ?? 'provider', removeId: o.created.id };
+      return { step: 'provider' };
+    }
+    if (o.prov && reuses(o.entry, o.providers)) return { step: 'provider' };
+  }
+  return { step: prevStep(o.entry, o.step) ?? 'provider' };
+}
+
+/** Merges an updated or newly added provider into a list by id without duplicates. */
+export function mergeProvider<P extends { id: string }>(list: P[], updated: P): P[] {
+  const i = list.findIndex((x) => x.id === updated.id);
+  return i >= 0 ? list.map((x, j) => (j === i ? updated : x)) : [...list, updated];
+}
+
 /** The providers already added for this entry. */
 export const existingOf = <P extends Pick<ProviderStatus, 'id' | 'kind' | 'agent'>>(e: Pick<CatalogEntry, 'kind' | 'agent'>, providers: P[]): P[] =>
   providers.filter((p) => p.kind === e.kind && (e.kind !== 'acp' || p.agent === e.agent) && p.id !== 'claude');
@@ -143,6 +171,19 @@ export function addBody(e: CatalogEntry, name: string, v: Values): { kind: Provi
     ...(has('baseUrl') ? { baseUrl: (v.baseUrl ?? '').trim() } : {}),
     ...(e.kind === 'anthropic' ? (v.auth === 'none' ? { keyless: true } : { key: (v.key ?? '').trim() || undefined }) : {}),
     ...(models.length ? { models } : {}),
+  };
+}
+
+/** The update call's body when a provider created in this wizard session is edited after going back. */
+export function updateBody(e: CatalogEntry, name: string, v: Values): { name?: string; baseUrl?: string; key?: string; keyless?: boolean; models?: string[] } {
+  const fields = fieldsOf(e.kind);
+  const has = (id: Field['id']) => fields.some((f) => f.id === id && fieldShown(f, v));
+  const models = has('models') ? (v.models ?? '').split(/[\s,]+/).filter(Boolean) : undefined;
+  return {
+    name: name.trim() || e.label,
+    ...(has('baseUrl') ? { baseUrl: (v.baseUrl ?? '').trim() } : {}),
+    ...(e.kind === 'anthropic' ? (v.auth === 'none' ? { keyless: true } : { keyless: false, key: (v.key ?? '').trim() || undefined }) : {}),
+    ...(models ? { models } : {}),
   };
 }
 

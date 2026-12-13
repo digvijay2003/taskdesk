@@ -1,21 +1,5 @@
-/* working-line: loaded after styles.css (main.tsx imports every file in web/css). */
-/* The working line (working.ts): three dots and a text that changes every few seconds, like Claude Code's. */
-.work-dots { display: inline-flex; gap: 3px; flex: none; }
-.work-dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--live); animation: work-dot 1.2s ease-in-out infinite; }
-.work-dots i:nth-child(2) { animation-delay: 0.15s; }
-.work-dots i:nth-child(3) { animation-delay: 0.3s; }
-@keyframes work-dot { 0%, 80%, 100% { opacity: 0.25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-2px); } }
-.work-text { display: inline-block; max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; color: var(--ink); animation: work-in 300ms ease-out; }
-.work-text.info { color: var(--ink-muted); }
-@keyframes work-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .work-dots i, .work-text { animation: none; } }
-/* The working line (working.ts): three dots and a text that changes every few seconds, like Claude Code's. */
-.work-dots { display: inline-flex; gap: 3px; flex: none; }
-.work-dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--live); animation: work-dot 1.2s ease-in-out infinite; }
-.work-dots i:nth-child(2) { animation-delay: 0.15s; }
-.work-dots i:nth-child(3) { animation-delay: 0.3s; }
-@keyframes work-dot { 0%, 80%, 100% { opacity: 0.25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-2px); } }
-.work-text { display: inline-block; max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; color: var(--ink); animation: work-in 300ms ease-out; }
-.work-text.info { color: var(--ink-muted); }
-@keyframes work-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .work-dots i, .work-text { animation: none; } }
+/* The working line (working.ts): a text that changes every few seconds, like Claude Code's. It shimmers while the
+   agent works and each new text comes in with the shared enter motion (web/css/motion.css). No dots. */
+.work-text { display: inline-block; max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.work-text.td-shimmer-text { animation: td-enter var(--dur-slow) var(--ease), td-shimmer 1.6s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .work-text.td-shimmer-text { animation: none; } }

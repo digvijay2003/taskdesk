@@ -10,6 +10,17 @@ const REF = /\[image[ \u00A0]#(\d+)\]/g;
 /** The text with every label's no-break space made a plain one again, for sending. */
 export const plainRefs = (text: string) => text.replace(/\[image\u00A0#(\d+)\]/g, '[image #$1]');
 
+/** First non-empty line of a prompt with inline `[image #n]` labels removed, for optimistic titles and labels. */
+export function promptFirstLine(text: string): string {
+  return (
+    text
+      .replace(REF, ' ')
+      .split('\n')
+      .map((l) => l.replace(/[ \t]+/g, ' ').trim())
+      .find(Boolean) ?? ''
+  );
+}
+
 /** The text with the label of image `n` put in at `at` (spaces around it where needed); `caret` is right after it. */
 export function insertRef(text: string, at: number, n: number): { text: string; caret: number } {
   const i = Math.max(0, Math.min(at, text.length));

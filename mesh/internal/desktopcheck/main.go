@@ -1,6 +1,6 @@
 // desktopcheck: a whole Taskdesk network on one machine for the desktop app's check (scripts/mesh-desktop-check.sh):
 // a DERP relay, the pinned Headscale (HEADSCALE_BIN), and a stand-in Taskdesk server on the network ("taskdesk", tagged
-// like the real one) whose page names the login that reached it. It prints one join code per line for the person
+// like the real one) whose page names the login that reached it. It prints one invite link per line for the person
 // alice@taskdesk.invalid (as server/mesh.ts makes them), one per -codes, then -bob codes for a second person,
 // bob@taskdesk.invalid (the same computer joins again as another person, #1112), and runs until stdin closes.
 //
@@ -46,8 +46,8 @@ func must(err error) {
 }
 
 func main() {
-	codes := flag.Int("codes", 2, "how many join codes to print")
-	bobCodes := flag.Int("bob", 0, "how many join codes for a second person to print after alice's")
+	codes := flag.Int("codes", 2, "how many invite links to print")
+	bobCodes := flag.Int("bob", 0, "how many invite links for a second person to print after alice's")
 	flag.Parse()
 	bin := os.Getenv("HEADSCALE_BIN")
 	if bin == "" {

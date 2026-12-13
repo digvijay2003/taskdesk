@@ -4,6 +4,7 @@
 // on the server; no new turns go to the computer until it connects again.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { until } from './testuntil.ts';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -57,14 +58,6 @@ after(() => {
   server.close();
 });
 
-const until = async (fn: () => boolean, what: string, ms = 10_000) => {
-  const end = Date.now() + ms;
-  while (!fn()) {
-    if (Date.now() > end) throw new Error(`timed out: ${what}`);
-    await new Promise((r) => setTimeout(r, 25));
-  }
-};
-
 // The server's load and the folder, as the runner reads them.
 let busy = true;
 placement.placementDeps.load = () => ({ cpus: 8, cpuPct5: busy ? 95 : 10, memAvailableMb: 16_000, memTotalMb: 32_000, psiFull60: 0 });
@@ -80,9 +73,9 @@ const texts = (id: string) => store.getEvents(id).map((e) => ('text' in e ? Stri
 
 test('pair the computer', async () => {
   agent.startMacAgent();
-  await until(() => agent.macAgentStatus().state === 'waiting-for-ok', 'pending');
+  await until('pending', () => agent.macAgentStatus().state === 'waiting-for-ok');
   mc.answerPairing('ann', true);
-  await until(() => mc.macCanSpawn('ann'), 'connected with spawn');
+  await until('connected with spawn', () => mc.macCanSpawn('ann'));
 });
 
 // The task's folder on the computer: the computer's home is this test's HOME, so homes/td-ann/repo is <dir>/repo there.
@@ -188,7 +181,7 @@ test('only the person closes the computer, never an agent', async () => {
   assert.equal(await call({ actor: { kind: 'person', person: 'ann' }, via: t.id }), 403, 'a person call an agent made for them');
   assert.equal(store.getTask(t.id)?.place, 'my-mac', 'nothing moved');
   assert.equal(await call({ actor: { kind: 'person', person: 'ann' } }), 200);
-  await until(() => store.getTask(t.id)?.place === undefined, 'moved by the person');
+  await until('moved by the person', () => store.getTask(t.id)?.place === undefined);
 });
 
 test('a message during the move waits and starts on the server; two close requests run once', async () => {
@@ -210,7 +203,7 @@ test('a message during the move waits and starts on the server; two close reques
   }, 10);
   const res = await p1;
   assert.equal(res.filter((r) => r.taskId === t.id).length, 1);
-  await until(() => placeAtStart !== 'not started' || store.getEvents(t.id).some((e) => e.kind === 'error' || (e.kind === 'status' && /account|Claude/.test(e.text) && e.at > Date.now() - 5000)), 'the held turn started');
+  await until('the held turn started', () => placeAtStart !== 'not started' || store.getEvents(t.id).some((e) => e.kind === 'error' || (e.kind === 'status' && /account|Claude/.test(e.text) && e.at > Date.now() - 5000)));
   clearInterval(watch);
   assert.ok(placeAtStart === undefined || placeAtStart === 'not started', 'it started on the server');
   assert.equal(store.getTask(t.id)?.place, undefined);
@@ -231,14 +224,14 @@ test('while closing, no new turn goes to the computer', async () => {
 test('a working agent hears it, is stopped when it does not end in time, and goes on on the server', async () => {
   // The computer connects again: it takes turns again (onMacReady), so this one starts there.
   agent.stopMacAgent();
-  await until(() => !mc.macConnected('ann'), 'offline');
+  await until('offline', () => !mc.macConnected('ann'));
   agent.startMacAgent();
-  await until(() => mc.macCanSpawn('ann'), 'back');
-  await until(() => !closingFlag(), 'closing mark cleared on connect');
+  await until('back', () => mc.macCanSpawn('ann'));
+  await until('closing mark cleared on connect', () => !closingFlag());
   const t = newTask('Refactor the parser');
   store.updateTask(t.id, { place: 'my-mac' });
   void say(t.id, t.prompt);
-  await until(() => runner.isRunning(t.id), 'working on the computer').catch((e) => {
+  await until('working on the computer', () => runner.isRunning(t.id)).catch((e) => {
     console.log(JSON.stringify(store.getEvents(t.id).map((x) => ('text' in x ? `${x.kind}: ${String(x.text).slice(0, 300)}` : x.kind))));
     throw e;
   });
@@ -252,7 +245,7 @@ test('a working agent hears it, is stopped when it does not end in time, and goe
   assert.ok(evs.some((e) => e.kind === 'user' && e.by === 'system' && /is closing the computer now.*Commit all your work in progress/.test(e.text)), 'the closing note');
   assert.ok(texts(t.id).some((x) => /moved to .*did not end within a minute and was stopped.*goes on here now/.test(x)));
   assert.ok(!evs.some((e) => e.kind === 'activity' && e.text === 'Stopped'), 'no plain "Stopped" row');
-  await until(() => store.getEvents(t.id).some((e) => e.kind === 'user' && e.by === 'system' && /closed the computer, so this task moved to/.test(e.text)), 'the continue note');
+  await until('the continue note', () => store.getEvents(t.id).some((e) => e.kind === 'user' && e.by === 'system' && /closed the computer, so this task moved to/.test(e.text)));
   assert.equal(store.getTask(t.id)?.place, undefined, 'goes on on the server');
   runner.stop(t.id);
 });

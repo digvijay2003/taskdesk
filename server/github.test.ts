@@ -12,6 +12,17 @@ test('the login is a GitHub user name, nothing else', () => {
   assert.equal(parseLogin('a'.repeat(40)), null);
 });
 
+test('a managed user\'s login, the name with an underscore and the enterprise\'s short code, is a login too', () => {
+  assert.equal(parseLogin('alex_acme\n'), 'alex_acme');
+  assert.equal(parseLogin('alex-example_acme\n'), 'alex-example_acme');
+  assert.equal(parseLogin(`${'a'.repeat(34)}_acme`), `${'a'.repeat(34)}_acme`);
+  assert.equal(parseLogin(`${'a'.repeat(35)}_acme`), null);
+  assert.equal(parseLogin('_acme'), null);
+  assert.equal(parseLogin('alex_'), null);
+  assert.equal(parseLogin('alex_acme_corp'), null);
+  assert.equal(parseLogin('alex_ac-me'), null);
+});
+
 test('the sign-in goes through Taskdesk\'s GitHub App, never the GitHub CLI\'s own login with its broad scopes', () => {
   const cmd = ghLoginCommand();
   assert.match(cmd, /\/kit\/bin\/taskdesk' github login$/);

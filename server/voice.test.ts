@@ -1,6 +1,7 @@
 // Voice messages: sent at once, transcribed afterwards; the agent reads them in the order they were sent.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { until } from './testuntil.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -35,10 +36,6 @@ function wav(seconds: number): Buffer {
   b.writeUInt32LE(data, 40);
   return b;
 }
-
-const until = async (ok: () => boolean) => {
-  for (let i = 0; i < 200 && !ok(); i++) await new Promise((r) => setTimeout(r, 10));
-};
 
 test('the length of a recording comes from its header', () => {
   assert.equal(voice.wavSeconds(wav(2.5)), 2.5);
@@ -100,7 +97,7 @@ test('a message after a voice message waits for its transcript', async () => {
   await new Promise((r) => setTimeout(r, 30));
   assert.deepEqual(order, []);
   release();
-  await until(() => order.length === 2);
+  await until('both transcriptions finished', () => order.length === 2, 2000);
   assert.deepEqual(order, ['voice', 'text']);
   // Another task does not wait.
   assert.equal(voice.voiceGate('task-b').before, undefined);
@@ -117,14 +114,14 @@ test('the chat shows a voice message at once and its transcript when it is ready
   store.updateTask(task.id, { status: 'input', pending: 'done' });
   const v = voice.saveVoice(wav(3), null);
   void send(task.id, '', 'continue', 'person', undefined, { voice: v });
-  await until(() => store.getEvents(task.id).some((e) => e.kind === 'user'));
+  await until('user event saved', () => store.getEvents(task.id).some((e) => e.kind === 'user'), 2000);
   const ev = store.getEvents(task.id).find((e) => e.kind === 'user')!;
   assert.equal(ev.kind === 'user' && ev.voice?.state, 'pending');
   assert.equal(ev.kind === 'user' && ev.text, '');
   // Sent: the task shows as working while the text is made.
   assert.equal(store.getTask(task.id)?.status, 'working');
   release();
-  await until(() => {
+  await until('voice state updated', () => {
     const e = store.getEvents(task.id).find((x) => x.id === ev.id);
     return e?.kind === 'user' && e.voice?.state === 'done';
   });
@@ -165,7 +162,7 @@ test('a held first message and every message after it wait; the chat keeps the o
   await new Promise((r) => setTimeout(r, 30));
   assert.deepEqual(order, []);
   choose();
-  await until(() => order.length === 2);
+  await until('both transcriptions finished', () => order.length === 2, 2000);
   assert.deepEqual(order, ['first', 'second']);
 });
 
@@ -181,15 +178,15 @@ test('a new task with a voice message: a text sent while it is held shows below 
   let choose!: () => void;
   const chosen = new Promise<void>((r) => (choose = r));
   void send(task.id, '', 'continue', 'person', undefined, { voice: v, hold: chosen });
-  await until(() => store.getEvents(task.id).some((e) => e.kind === 'user'));
+  await until('user event saved', () => store.getEvents(task.id).some((e) => e.kind === 'user'), 2000);
   void send(task.id, 'Für Taskdesk', 'continue', 'person');
-  await until(() => store.getEvents(task.id).filter((e) => e.kind === 'user').length === 2);
+  await until('two user events saved', () => store.getEvents(task.id).filter((e) => e.kind === 'user').length === 2, 2000);
   const users = () => store.getEvents(task.id).filter((e) => e.kind === 'user');
   assert.equal(users()[0].kind === 'user' && !!users()[0].voice, true);
   assert.equal(users()[1].kind === 'user' && users()[1].text, 'Für Taskdesk');
   release();
   choose();
-  await until(() => {
+  await until('voice state updated', () => {
     const e = users()[0];
     return e.kind === 'user' && e.voice?.state === 'done';
   });
@@ -230,7 +227,7 @@ test('"Transcribe again": a voice message that failed or heard nothing is transc
   // A message sent meanwhile waits for the transcript, as after a new voice message.
   assert.notEqual(voice.voiceGate(task.id).before, undefined);
   release();
-  await until(() => {
+  await until('voice state updated', () => {
     const e = ev();
     return e.kind === 'user' && e.voice?.state === 'done';
   });
@@ -269,7 +266,7 @@ test('Cancel on a voice message still transcribing: the engine is told to stop, 
   const v = voice.saveVoice(wav(2), null);
   const sent = send(task.id, '', 'continue', 'person', undefined, { voice: v });
   const ev = () => store.getEvents(task.id).find((e) => e.kind === 'user')!;
-  await until(() => ev()?.kind === 'user');
+  await until('user event appears', () => ev()?.kind === 'user', 2000);
   assert.equal(ev().kind === 'user' && ev().voice?.state, 'pending');
   // A message sent meanwhile waits behind it.
   const later = voice.voiceGate(task.id).before;
@@ -278,13 +275,13 @@ test('Cancel on a voice message still transcribing: the engine is told to stop, 
   void Promise.resolve(later).then(() => (through = true));
   assert.equal(cancelVoiceMessage(task.id, ev().id), null);
   assert.equal(signal?.aborted, true, 'the engine got the stop');
-  await until(() => {
+  await until('voice state updated', () => {
     const e = ev();
     return e.kind === 'user' && e.voice?.state === 'failed';
   });
   const e = ev();
   assert.equal(e.kind === 'user' && e.voice?.error, voice.CANCELLED);
-  await until(() => through);
+  await until('transcription passed through', () => through, 2000);
   assert.equal(through, true, 'the voice gate is free');
   await sent;
   // Not transcribing any more: nothing to cancel; "Transcribe again" works on it.
@@ -293,7 +290,7 @@ test('Cancel on a voice message still transcribing: the engine is told to stop, 
   assert.equal(voice.cancelVoice(v.id), false);
   voice._resetVoice(async () => 'Doch noch.');
   assert.equal(retryVoiceMessage(task.id, ev().id), null);
-  await until(() => {
+  await until('voice state updated', () => {
     const x = ev();
     return x.kind === 'user' && x.voice?.state === 'done';
   });
@@ -307,10 +304,37 @@ test('a cancelled transcription is not tried again, and the agent gets the audio
   });
   const v = voice.saveVoice(wav(1), null);
   const r = voice.voiceResult(v.id);
-  await until(() => calls === 1);
+  await until('single transcribe call', () => calls === 1, 2000);
   assert.equal(voice.cancelVoice(v.id), true);
   assert.deepEqual(await r, { state: 'failed', text: '', error: voice.CANCELLED });
   await new Promise((ok) => setTimeout(ok, 50));
   assert.equal(calls, 1);
   assert.match(voice.voiceForAgent('Kurz dazu', await r, v.id), /^Kurz dazu\n\n\[Taskdesk: a voice message came with this, but its transcription was cancelled\. The audio is .*\.wav/);
+});
+
+test('dictated text: the reply box waits for it, and a send before it is ready shows as a plain message', async () => {
+  let release: (s: string) => void = () => {};
+  voice._resetVoice(() => new Promise<string>((ok) => (release = ok)));
+  const v = voice.saveVoice(wav(1), null);
+  // Not ready within the wait: pending, the app asks again.
+  assert.deepEqual(await voice.voiceText(v.id, 20), { state: 'pending', text: '' });
+  const later = voice.voiceText(v.id, 5000);
+  release('Bitte prüfen.');
+  assert.deepEqual(await later, { state: 'done', text: 'Bitte prüfen.' });
+  assert.deepEqual(voice.voiceMeta({ ...v, asText: true }), { id: v.id, seconds: 1, state: 'pending', asText: true });
+  assert.equal(voice.voiceMeta({ ...v, asText: true }, { state: 'done', text: 'x' }).asText, true);
+  assert.equal(voice.voiceMeta(v).asText, undefined);
+  assert.match(voice.voiceForAgent('', { state: 'done', text: 'Bitte prüfen.' }, v.id, true), /^Bitte prüfen\.\n\n\[Taskdesk: dictated/);
+});
+
+test('a dictated send keeps asText on the chat row through the transcript', async () => {
+  voice._resetVoice(async () => 'Mach weiter.');
+  const t = store.createTask({ prompt: 'x', cwd: dir, model: 'sonnet' });
+  const v = voice.saveVoice(wav(1), null);
+  void send(t.id, '', 'wait', 'person', undefined, { voice: { ...v, asText: true } });
+  await until('voice state updated', () => store.getEvents(t.id).some((e) => e.kind === 'user' && e.voice?.state === 'done'));
+  const ev = store.getEvents(t.id).find((e) => e.kind === 'user' && e.voice);
+  assert.ok(ev && ev.kind === 'user');
+  assert.equal(ev.text, 'Mach weiter.');
+  assert.equal(ev.voice?.asText, true);
 });

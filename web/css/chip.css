@@ -1,5 +1,7 @@
 /* Chip (web/ui/parts.tsx): a round toggle or small action in a row of choices. It replaced .ns-chip, .todo-chip,
    .mcp-chip, .is-chip and .ib-chip. Not .chip: that is the chat header's info chip, which narrow windows hide. */
+/* In Tailwind's components layer: the shadcn part (web/components/ui/) wins over it; a page's own rule wins over both. */
+@layer components {
 .chip-btn { display: inline-flex; align-items: center; gap: 6px; flex: none; height: 26px; max-width: 240px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--radius-full); background: var(--surface); color: var(--ink-muted); font: inherit; font-size: var(--fs-xs); font-weight: 500; white-space: nowrap; cursor: pointer; }
 .chip-btn > span { overflow: hidden; text-overflow: ellipsis; }
 .chip-btn > svg { flex: none; width: 12px; height: 12px; }
@@ -9,3 +11,4 @@
 .chip-btn.sm { height: 22px; padding: 0 8px; gap: 5px; }
 .chip-btn.square { width: 26px; padding: 0; justify-content: center; }
 .chip-btn.sm.square { width: 22px; }
+}

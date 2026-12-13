@@ -1,0 +1,2 @@
+/* ConnectorLogo (web/ConnectorCatalog.tsx): the tile of a connector with no catalog logo, its first letter on grey. */
+.cc-logo.plain { background: var(--ink-faint); }

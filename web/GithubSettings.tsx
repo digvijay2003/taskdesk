@@ -1,4 +1,5 @@
-// Settings › GitHub: the one GitHub sign-in of the person's agents (git, gh and the github connector) and which GitHub
+// Settings › Connectors › GitHub (the GitHub row's detail, `#/settings/connector-github`; the old Settings › GitHub
+// address opens it until 2027-06-30, web/route.ts): the one GitHub sign-in of the person's agents (git, gh and the github connector) and which GitHub
 // App it goes through: Taskdesk Agents by default, or the person's own app for self-hosting (slug + client ID, device
 // flow on, no secret; `GET`/`POST /api/github/app`, kit/lib/github.mjs; docs/github-app.md). The slug and client ID are
 // checked with the kit's own rule (kit/lib/githubapp.mjs) before they go out. Another app signs the person out of
@@ -7,16 +8,35 @@ import { useCallback, useEffect, useState } from "react";
 import { api, type GithubAppState } from "./api.ts";
 import { appProblem } from "../kit/lib/githubapp.mjs";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
-import { Button, Notice } from "./ui.tsx";
+import { Button, Notice, Skeleton } from "./ui.tsx";
+import { Input } from "./components/ui/input.tsx";
 import { useT } from "./i18n.ts";
 
 /** Where self-hosters read how to register their own app. */
 export const GITHUB_APP_DOCS = "https://github.com/taskdeskdev/taskdesk/blob/master/docs/github-app.md";
 
+/** The person's GitHub sign-in from the setup checklist's check (`gh auth status`): the login, null (not signed in) or
+ *  undefined while it loads. Read again every `everyMs`. */
+export function useGithubLogin(everyMs = 5000): string | null | undefined {
+  const tr = useT();
+  const [login, setLogin] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    const look = () =>
+      api.setupItems().then((c) => {
+        const gh = c.items.find((i) => i.id === "github");
+        setLogin(gh?.state === "done" ? gh.detail || tr("Signed in") : null);
+      }).catch(() => {});
+    look();
+    const t = setInterval(look, everyMs);
+    return () => clearInterval(t);
+  }, [everyMs, tr]);
+  return login;
+}
+
 export function GithubSettings({ onSignIn, flash }: { onSignIn: () => void; flash: (m: string) => void }) {
   const tr = useT();
   const [app, setApp] = useState<GithubAppState | null>(null);
-  const [login, setLogin] = useState<string | null>(null);
+  const [login, setLogin] = useState<string | null | undefined>(undefined);
   const [slug, setSlug] = useState("");
   const [clientId, setClientId] = useState("");
   const [err, setErr] = useState<string | null>(null);
@@ -77,7 +97,9 @@ export function GithubSettings({ onSignIn, flash }: { onSignIn: () => void; flas
       )}
       <SetGroup>
         <SetRow label={tr("Signed in")}>
-          {login ? (
+          {login === undefined ? (
+            <Skeleton className="set-skel-val" />
+          ) : login ? (
             <span className="muted">{tr("Signed in as {login}", { login })}</span>
           ) : (
             <Button size="sm" onClick={onSignIn}>
@@ -86,7 +108,7 @@ export function GithubSettings({ onSignIn, flash }: { onSignIn: () => void; flas
           )}
         </SetRow>
         <SetRow label={tr("GitHub App")} tip={tr("The app your GitHub sign-in goes through. Its token reaches only the repositories you install it on.")}>
-          <span className="muted">{app ? (app.own ? tr("{slug} (your own)", { slug: app.slug }) : "Taskdesk Agents") : tr("Checking…")}</span>{/* i18n-ignore: the app's name */}
+          {app ? <span className="muted">{app.own ? tr("{slug} (your own)", { slug: app.slug }) : "Taskdesk Agents"}</span> : <Skeleton className="set-skel-val" />}{/* i18n-ignore: the app's name */}
         </SetRow>
         <SetRow label={tr("Repositories")} tip={tr("Pick the repositories agents may code in, on GitHub")}>
           <Button size="sm" disabled={!app} onClick={() => app && window.open(app.installUrl, "_blank", "noopener")}>
@@ -104,7 +126,7 @@ export function GithubSettings({ onSignIn, flash }: { onSignIn: () => void; flas
         }
       >
         <SetRow label={tr("App slug")} tip={tr("The last part of github.com/apps/<slug>")}>
-          <input
+          <Input
             className="set-input mono"
             type="text"
             autoComplete="off"
@@ -118,7 +140,7 @@ export function GithubSettings({ onSignIn, flash }: { onSignIn: () => void; flas
           />
         </SetRow>
         <SetRow label={tr("Client ID")} tip={tr("On the app's settings page on GitHub: starts with Iv1. or Iv23 (not the app ID number)")}>
-          <input
+          <Input
             className="set-input mono"
             type="text"
             autoComplete="off"
@@ -130,7 +152,7 @@ export function GithubSettings({ onSignIn, flash }: { onSignIn: () => void; flas
             aria-label={tr("Client ID")}
             data-testid="gh-app-client-id"
           />
-          <Button size="sm" variant="primary" kbd="↵" disabled={busy || unchanged || !typed.slug || !typed.clientId} onClick={() => void save(typed)} tip={tr("Use this app (↵)")}>
+          <Button busy={busy} size="sm" variant="primary" kbd="↵" disabled={busy || unchanged || !typed.slug || !typed.clientId} onClick={() => void save(typed)} tip={tr("Use this app (↵)")}>
             {busy ? tr("Saving…") : tr("Use this app")}
           </Button>
         </SetRow>

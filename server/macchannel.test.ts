@@ -4,6 +4,7 @@
 // approved while the Mac is away, it runs when the Mac is back; other devices are refused; everything is logged.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { until } from './testuntil.ts';
 import fs from 'node:fs';
 import http from 'node:http';
 import { randomBytes } from 'node:crypto';
@@ -64,14 +65,6 @@ await new Promise<void>((r) => server.listen(sock, r));
 const heard: { taskId: string; text: string; mode: string }[] = [];
 mc.setMacNotify((taskId, text, mode) => heard.push({ taskId, text, mode }));
 
-const until = async (fn: () => boolean, what: string, ms = 8_000) => {
-  const end = Date.now() + ms;
-  while (!fn()) {
-    if (Date.now() > end) throw new Error(`timed out: ${what}`);
-    await new Promise((r) => setTimeout(r, 25));
-  }
-};
-
 after(() => {
   agent.stopMacAgent();
   server.close();
@@ -84,12 +77,12 @@ const runsOf = (askId: string) => store.getEvents(task.id).filter((e) => e.kind 
 
 test('the first connection of a Mac only asks; the person allows it once', async () => {
   agent.startMacAgent();
-  await until(() => agent.macAgentStatus().state === 'waiting-for-ok', 'pending');
+  await until('pending', () => agent.macAgentStatus().state === 'waiting-for-ok');
   assert.equal(mc.macConnected('ann'), false);
   assert.equal(mc.macStatus('ann').pending?.name, 'anns-mac');
   assert.equal(mc.macStatus('bob').pending, null);
   mc.answerPairing('ann', true);
-  await until(() => agent.macAgentStatus().state === 'connected', 'connected');
+  await until('connected', () => agent.macAgentStatus().state === 'connected');
   assert.equal(mc.macConnected('ann'), true);
   assert.equal(mc.macStatus('ann').paired?.id, 'nMac');
 });
@@ -148,7 +141,7 @@ test('computer words in the prompt by platform: Mac tools only for a Mac', async
 test('a card command runs on the Mac after the click; the agent gets output and exit code', async () => {
   const ask = card('echo hello from the mac');
   assert.equal(mc.approveCardCommand(task.id, ask.id, 0, 'Ann'), 'running');
-  await until(() => runsOf(ask.id).length === 1, 'run');
+  await until('run', () => runsOf(ask.id).length === 1);
   const run = runsOf(ask.id)[0] as Extract<ReturnType<typeof store.addEvent>, { kind: 'command' }>;
   assert.equal(run.exitCode, 0);
   assert.equal(run.where, 'mac');
@@ -167,7 +160,7 @@ test('a card command runs on the Mac after the click; the agent gets output and 
 test('a card run without asking names the owner’s Mac, not the setting', async () => {
   const ask = card('echo who ran it');
   mc.approveCardCommand(task.id, ask.id, 0, mc.autoBy('ann'));
-  await until(() => heard.some((h) => h.text.includes('echo who ran it')), 'result');
+  await until('result', () => heard.some((h) => h.text.includes('echo who ran it')));
   const msg = heard.find((h) => h.text.includes('echo who ran it'))!;
   assert.doesNotMatch(msg.text, /setting\)’s Mac/, msg.text);
   assert.match(msg.text, /’s Mac ran/, msg.text);
@@ -188,14 +181,14 @@ test('secret output is neither returned nor kept', async () => {
 
 test('approved while the Mac is away, it runs when the Mac is back', async () => {
   agent.stopMacAgent();
-  await until(() => !mc.macConnected('ann'), 'offline');
+  await until('offline', () => !mc.macConnected('ann'));
   const ask = card('echo later');
   assert.equal(mc.approveCardCommand(task.id, ask.id, 0, 'Ann'), 'queued');
   const ev = store.getEvents(task.id).find((e) => e.id === ask.id) as { mac?: Record<number, { state: string }> };
   assert.equal(ev.mac?.[0]?.state, 'queued');
   assert.equal(runsOf(ask.id).length, 0);
   agent.startMacAgent();
-  await until(() => runsOf(ask.id).length === 1, 'queued run');
+  await until('queued run', () => runsOf(ask.id).length === 1);
   assert.match((runsOf(ask.id)[0] as { output?: string }).output ?? '', /later/);
   const after = store.getEvents(task.id).find((e) => e.id === ask.id) as { mac?: Record<number, unknown> };
   assert.deepEqual(after.mac, {});
@@ -204,18 +197,18 @@ test('approved while the Mac is away, it runs when the Mac is back', async () =>
 test('the channel drops while a command runs: it goes on, and its result arrives after the reconnect', async () => {
   const mark = path.join(dir, 'ran-once.txt');
   const job = mc.runOnMac('ann', task.id, { command: `echo x >> ${mark}; sleep 1.5; echo long run done` }, 'Ann');
-  await until(() => fs.existsSync(mark), 'started');
+  await until('started', () => fs.existsSync(mark));
   agent._dropChannel();
-  await until(() => !mc.macConnected('ann'), 'dropped');
+  await until('dropped', () => !mc.macConnected('ann'));
   const r = await job;
   assert.equal(r.exitCode, 0, r.error ?? r.output);
   assert.match(r.output, /long run done/);
   assert.equal(fs.readFileSync(mark, 'utf8'), 'x\n', 'it ran once');
-  await until(() => agent._jobs.size === 0, 'the Mac forgets the acknowledged result');
+  await until('the Mac forgets the acknowledged result', () => agent._jobs.size === 0);
 });
 
 test('a Mac that stays away: the command fails after the wait, with why', async () => {
-  await until(() => mc.macConnected('ann'), 'connected');
+  await until('connected', () => mc.macConnected('ann'));
   mc.setAwayMs(300);
   const job = mc.runOnMac('ann', task.id, { command: 'sleep 3; echo late' }, 'Ann');
   await new Promise((r) => setTimeout(r, 200));
@@ -225,11 +218,11 @@ test('a Mac that stays away: the command fails after the wait, with why', async 
   assert.match(r.error ?? '', /not back within/);
   mc.setAwayMs(3 * 60_000);
   agent.startMacAgent();
-  await until(() => mc.macConnected('ann'), 'back');
+  await until('back', () => mc.macConnected('ann'));
 });
 
 test('a command that restarts the Mac’s service: the result reaches the server first, then the service restarts', async () => {
-  await until(() => mc.macConnected('ann'), 'connected');
+  await until('connected', () => mc.macConnected('ann'));
   const restarts: string[] = [];
   let resolved = false;
   agent._setRestarter((script) => {
@@ -246,11 +239,11 @@ test('a command that restarts the Mac’s service: the result reaches the server
     assert.equal(r.exitCode, 0, r.error ?? r.output);
     assert.match(r.output, /installed/);
     assert.ok(r.output.includes(agent.RESTART_NOTE), r.output);
-    await until(() => restarts.length === 1, 'restarted');
+    await until('restarted', () => restarts.length === 1);
     // A mark that names no real restart script falls back to the one of this checkout.
     assert.equal(restarts[0], `${path.resolve(import.meta.dirname, '..', 'scripts', 'restart-service.sh')} (result delivered)`);
     assert.equal(fs.existsSync(agent.restartMark()), false, 'the mark is used up');
-    await until(() => mc.macConnected('ann'), 'back after the restart');
+    await until('back after the restart', () => mc.macConnected('ann'));
     // A plain command afterwards neither restarts nor carries the note.
     const plain = await mc.runOnMac('ann', task.id, { command: 'echo plain' }, 'Ann');
     assert.equal(plain.output.trim(), 'plain');
@@ -262,7 +255,7 @@ test('a command that restarts the Mac’s service: the result reaches the server
 });
 
 test('a Mac that does not wait for the result yet: the error names the service restart, not sleep', async () => {
-  await until(() => mc.macConnected('ann'), 'connected');
+  await until('connected', () => mc.macConnected('ann'));
   mc.setAwayMs(300);
   const job = mc.runOnMac('ann', task.id, { command: 'cd ~/Source/taskdesk; sleep 3; echo ./scripts/install.sh' }, 'Ann');
   await new Promise((r) => setTimeout(r, 200));
@@ -273,7 +266,7 @@ test('a Mac that does not wait for the result yet: the error names the service r
   assert.doesNotMatch(r.error ?? '', /asleep with the lid closed/);
   mc.setAwayMs(3 * 60_000);
   agent.startMacAgent();
-  await until(() => mc.macConnected('ann'), 'back');
+  await until('back', () => mc.macConnected('ann'));
 });
 
 test('which commands restart the Mac’s service', () => {
@@ -304,14 +297,14 @@ test('restart-service.sh --detached hands the restart to a one-shot launchd job'
 
 test('queued while the Mac is away, it still runs when a message answered its card meanwhile', async () => {
   agent.stopMacAgent();
-  await until(() => !mc.macConnected('ann'), 'offline');
+  await until('offline', () => !mc.macConnected('ann'));
   const ask = card('echo answered meanwhile');
   assert.equal(mc.approveCardCommand(task.id, ask.id, 0, 'Ann'), 'queued');
   store.patchEvent(task.id, ask.id, { answered: true });
   heard.length = 0;
   agent.startMacAgent();
-  await until(() => runsOf(ask.id).length === 1, 'run after reconnect');
-  await until(() => heard.some((h) => /answered meanwhile/.test(h.text)), 'the agent hears it');
+  await until('run after reconnect', () => runsOf(ask.id).length === 1);
+  await until('the agent hears it', () => heard.some((h) => /answered meanwhile/.test(h.text)));
 });
 
 test('the server itself, another person’s Mac and an unknown device are refused', async () => {
@@ -355,8 +348,8 @@ test('run_on_mac: setting off (default) shows a card; Always turns it on; then i
   heard.length = 0;
   mc.setMacAuto('ann', true);
   assert.deepEqual(mc.macAuto('ann'), { on: true });
-  await until(() => runsOf(cardEv.id).length === 1, 'card run');
-  await until(() => heard.some((h) => /No saved logins/.test(h.text)), 'agent hears');
+  await until('card run', () => runsOf(cardEv.id).length === 1);
+  await until('agent hears', () => heard.some((h) => /No saved logins/.test(h.text)));
   assert.equal(heard[0].mode, 'continue');
   assert.equal((store.getEvents(task.id).find((e) => e.id === cardEv.id) as { answered?: boolean }).answered, true, 'the run answers the card');
   assert.match(mc.macLog('ann')[0].approvedBy, /without asking \(Ann’s setting\)/);
@@ -389,7 +382,7 @@ test('run_on_mac with the setting on while the Mac is away longer than the grace
   mc.setMacAuto('ann', true);
   process.env.TASKDESK_MAC_GRACE_MS = '300';
   agent.stopMacAgent();
-  await until(() => !mc.macConnected('ann'), 'offline');
+  await until('offline', () => !mc.macConnected('ann'));
   const started = Date.now();
   // Still away after the grace: the card comes up.
   const r = await tool.handler({ why: 'later', command: 'echo back again; exit 3' });
@@ -399,10 +392,10 @@ test('run_on_mac with the setting on while the Mac is away longer than the grace
   assert.equal(runsOf(id).length, 0);
   heard.length = 0;
   agent.startMacAgent();
-  await until(() => runsOf(id).length === 1, 'run after reconnect');
+  await until('run after reconnect', () => runsOf(id).length === 1);
   assert.match((runsOf(id)[0] as { output?: string }).output ?? '', /back again/);
   // The run answers the card, also with a failing exit code; the agent hears the result.
-  await until(() => heard.some((h) => /exit code 3/.test(h.text)), 'agent hears');
+  await until('agent hears', () => heard.some((h) => /exit code 3/.test(h.text)));
   assert.equal((store.getEvents(task.id).find((e) => e.id === id) as { answered?: boolean }).answered, true, 'the card closed by itself');
   delete process.env.TASKDESK_MAC_GRACE_MS;
   mc.setMacAuto('ann', false);
@@ -416,9 +409,9 @@ test('run_on_mac while the Mac is away only a moment (its service restarts): no 
   const tool = taskdeskTools(task.id, () => outcome as never).find((t) => t.name === 'run_on_mac')!;
   mc.setMacAuto('ann', true);
   process.env.TASKDESK_MAC_GRACE_MS = '20000';
-  await until(() => mc.macConnected('ann'), 'connected');
+  await until('connected', () => mc.macConnected('ann'));
   agent.stopMacAgent();
-  await until(() => !mc.macConnected('ann'), 'offline');
+  await until('offline', () => !mc.macConnected('ann'));
   const asks = () => store.getEvents(task.id).filter((e) => e.kind === 'ask').length;
   const before = asks();
   const call = tool.handler({ why: 'right after an update', command: 'echo quiet wait' });
@@ -465,7 +458,7 @@ test('pairing step 1: the Mac’s nonce and logins key reach the iPhone through 
   const { generateKeyPairSync } = await import('node:crypto');
   const pub = (generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey.export({ format: 'der', type: 'spki' }) as Buffer).subarray(-65).toString('base64');
   const nonce = Buffer.alloc(16, 5).toString('base64');
-  await until(() => mc.macHasCap('ann', 'guard-pair2'), 'mac connected');
+  await until('mac connected', () => mc.macHasCap('ann', 'guard-pair2'));
   const r = await mc.guardCall('ann', { t: 'guard-pair-begin', commit: sig.pairCommit(pub, nonce) }, 5_000, 'guard-pair2');
   assert.equal(r.ok, true, String(r.error));
   assert.equal(typeof r.macNonce, 'string');
@@ -473,7 +466,7 @@ test('pairing step 1: the Mac’s nonce and logins key reach the iPhone through 
 });
 
 test('the Mac guard state in the hello: off and unpaired here; without the Touch ID helper the server cannot even ask to switch it', async () => {
-  await until(() => mc.macConnected('ann'), 'mac connected');
+  await until('mac connected', () => mc.macConnected('ann'));
   const g = mc.macGuardOf('ann');
   assert.deepEqual({ on: g?.on, paired: g?.paired, phone: g?.phone }, { on: false, paired: false, phone: undefined });
   assert.equal(mc.macHasCap('ann', 'guard-set'), false);
@@ -483,12 +476,12 @@ test('the Mac guard state in the hello: off and unpaired here; without the Touch
 });
 
 test('while the Mac is offline the apps still see what its guard said last (display only, never for checks)', async () => {
-  await until(() => mc.macConnected('ann'), 'mac connected');
+  await until('mac connected', () => mc.macConnected('ann'));
   const live = mc.macGuardShown('ann');
   assert.equal(live?.live, true);
   const id = mc.macGuardOf('ann')?.mac;
   agent.stopMacAgent();
-  await until(() => !mc.macConnected('ann'), 'mac gone');
+  await until('mac gone', () => !mc.macConnected('ann'));
   assert.equal(mc.macGuardOf('ann'), null, 'checks see no guard while the Mac is offline');
   const last = mc.macGuardShown('ann');
   assert.deepEqual({ live: last?.live, on: last?.on, paired: last?.paired, mac: last?.mac }, { live: false, on: false, paired: false, mac: id });
@@ -516,20 +509,20 @@ test('a second Mac pairs next to the first; both stay paired, the first stays th
   devices['100.64.0.204'] = { node: { id: 'nAir', name: 'anns-air' }, os: 'macOS', login: 'ann@example.com' };
   const reconnectFrom = async (ip: string) => {
     agent.stopMacAgent();
-    await until(() => agent.macAgentStatus().state === 'off', 'agent stopped');
+    await until('agent stopped', () => agent.macAgentStatus().state === 'off');
     from = ip;
     agent.startMacAgent();
   };
   // The first Mac is paired.
   await reconnectFrom('100.64.0.201');
-  await until(() => agent.macAgentStatus().state === 'waiting-for-ok', 'first Mac asks');
+  await until('first Mac asks', () => agent.macAgentStatus().state === 'waiting-for-ok');
   mc.answerPairing('ann', true);
-  await until(() => mc.macConnected('ann', 'nMac'), 'first Mac paired');
+  await until('first Mac paired', () => mc.macConnected('ann', 'nMac'));
   // The second Mac asks; the person allows it as another Mac.
   await reconnectFrom('100.64.0.204');
-  await until(() => mc.macStatus('ann').pending?.id === 'nAir', 'second Mac asks');
+  await until('second Mac asks', () => mc.macStatus('ann').pending?.id === 'nAir');
   mc.answerPairing('ann', true, 'nAir');
-  await until(() => mc.macConnected('ann', 'nAir'), 'second Mac paired');
+  await until('second Mac paired', () => mc.macConnected('ann', 'nAir'));
   const st = mc.macStatus('ann');
   assert.deepEqual(st.macs.map((m) => m.id).sort(), ['nAir', 'nMac']);
   assert.equal(st.paired?.id, 'nMac', 'the first Mac stays the default');
@@ -542,7 +535,7 @@ test('a second Mac pairs next to the first; both stay paired, the first stays th
   assert.equal(mc.resolveMac('ann', 'nothing-like-it').ok, false);
   // The first Mac comes back: it is still paired, without a question.
   await reconnectFrom('100.64.0.201');
-  await until(() => mc.macConnected('ann', 'nMac'), 'first Mac back');
+  await until('first Mac back', () => mc.macConnected('ann', 'nMac'));
   assert.equal(mc.macStatus('ann').pending, null, 'no new question');
   // Make the second one the default, then forget it alone: the first becomes the default again.
   mc.setPrimaryMac('ann', 'nAir');
@@ -559,7 +552,7 @@ test('a second Mac pairs next to the first; both stay paired, the first stays th
   mc.unpair('ann');
   from = '100.64.0.201';
   agent.startMacAgent();
-  await until(() => mc.macStatus('ann').pending?.id === 'nMac', 'asks again after Forget');
+  await until('asks again after Forget', () => mc.macStatus('ann').pending?.id === 'nMac');
   agent.stopMacAgent();
   mc.unpair('ann');
 });
@@ -572,49 +565,49 @@ test('a computer that joined with the person\'s own code pairs at once and takes
   devices['100.64.0.205'] = { node: { id: '9', name: 'anns-mac-2' }, os: 'macOS', login: 'ann@example.com' };
   const reconnectFrom = async (ip: string) => {
     agent.stopMacAgent();
-    await until(() => agent.macAgentStatus().state === 'off', 'agent stopped');
+    await until('agent stopped', () => agent.macAgentStatus().state === 'off');
     from = ip;
     agent.startMacAgent();
   };
   try {
     // Paired on its old network first (its hello's host name is kept).
     await reconnectFrom('100.64.0.201');
-    await until(() => mc.macStatus('ann').pending?.id === 'nMac' || mc.macConnected('ann', 'nMac'), 'old network');
+    await until('old network', () => mc.macStatus('ann').pending?.id === 'nMac' || mc.macConnected('ann', 'nMac'));
     if (!mc.macConnected('ann', 'nMac')) mc.answerPairing('ann', true, 'nMac');
-    await until(() => mc.macConnected('ann', 'nMac'), 'old pairing');
+    await until('old pairing', () => mc.macConnected('ann', 'nMac'));
     assert.equal(mc.macStatus('ann').primaryId, 'nMac');
     asked.length = 0;
     // The same computer on the Taskdesk network, joined with the person's own desktop code: no question, paired, and
     // the default now (its old name is away).
     await reconnectFrom('100.64.0.205');
-    await until(() => mc.macConnected('ann', '9'), 'paired by its own code');
+    await until('paired by its own code', () => mc.macConnected('ann', '9'));
     assert.equal(mc.macStatus('ann').pending, null);
     assert.deepEqual(asked, [], 'nobody is asked');
     assert.equal(mc.macStatus('ann').primaryId, '9');
     assert.ok(mc.macStatus('ann').macs.some((m) => m.id === 'nMac'), 'the old pairing stays (it works again on the old network)');
     // Back on the old network: that pairing still works and becomes the default again.
     await reconnectFrom('100.64.0.201');
-    await until(() => mc.macConnected('ann', 'nMac'), 'old network again');
-    await until(() => mc.macStatus('ann').primaryId === 'nMac', 'default again');
+    await until('old network again', () => mc.macConnected('ann', 'nMac'));
+    await until('default again', () => mc.macStatus('ann').primaryId === 'nMac');
     // Without its own code the same node only asks, and the person hears of it once.
     mc.unpair('ann', '9');
     own = false;
     await reconnectFrom('100.64.0.205');
-    await until(() => mc.macStatus('ann').pending?.id === '9', 'asks');
+    await until('asks', () => mc.macStatus('ann').pending?.id === '9');
     assert.deepEqual(asked, ['9']);
     // Refused: it is listed, and Allow there pairs it after all.
     mc.answerPairing('ann', false, '9');
     assert.deepEqual(mc.macStatus('ann').refused.map((r) => r.id), ['9']);
     mc.answerPairing('ann', true, '9');
     assert.deepEqual(mc.macStatus('ann').refused, []);
-    await until(() => mc.macConnected('ann', '9'), 'allowed after the refusal', 15_000);
+    await until('allowed after the refusal', () => mc.macConnected('ann', '9'), 15_000);
     // Refused again, then forgotten: it may ask again.
     mc.unpair('ann', '9');
-    await until(() => mc.macStatus('ann').pending?.id === '9', 'asks again');
+    await until('asks again', () => mc.macStatus('ann').pending?.id === '9');
     mc.answerPairing('ann', false, '9');
     mc.forgetRefused('ann', '9');
     assert.deepEqual(mc.macStatus('ann').refused, []);
-    await until(() => mc.macStatus('ann').pending?.id === '9', 'asks after Forget', 15_000);
+    await until('asks after Forget', () => mc.macStatus('ann').pending?.id === '9', 15_000);
   } finally {
     agent.stopMacAgent();
     mc.unpair('ann');
@@ -636,12 +629,12 @@ test('the first computer of a new server, joined with the person\'s setup code, 
     assert.deepEqual(mc.macStatus('ann').macs, [], 'nothing paired before');
     from = '100.64.0.217';
     agent.startMacAgent();
-    await until(() => mc.macConnected('ann', '17'), 'paired by its setup code');
+    await until('paired by its setup code', () => mc.macConnected('ann', '17'));
     assert.equal(mc.macStatus('ann').pending, null, 'no "waits for your OK"');
     assert.deepEqual(mc.macStatus('ann').pendingList ?? [], []);
     assert.deepEqual(asked, [], 'no push, no question');
     assert.equal(mc.macStatus('ann').primaryId, '17', 'the default computer');
-    await until(() => agent.macAgentStatus().state === 'connected', 'the computer says connected');
+    await until('the computer says connected', () => agent.macAgentStatus().state === 'connected');
   } finally {
     agent.stopMacAgent();
     mc.unpair('ann');
@@ -662,9 +655,9 @@ test('a private session on the Mac gets a login of the server; what its Mac repo
   from = '100.64.0.201';
   login = 'ann@example.com';
   agent.startMacAgent();
-  await until(() => mc.macStatus('ann').pending?.id === 'nMac' || mc.macConnected('ann'), 'hello');
+  await until('hello', () => mc.macStatus('ann').pending?.id === 'nMac' || mc.macConnected('ann'));
   if (!mc.macConnected('ann')) mc.answerPairing('ann', true);
-  await until(() => mc.macConnected('ann') && agent.macAgentStatus().state === 'connected', 'connected');
+  await until('connected', () => mc.macConnected('ann') && agent.macAgentStatus().state === 'connected');
   const first = await agent.askServer({ t: 'claude-login' });
   assert.equal(first?.account, 'one');
   assert.equal(first?.email, 'one@example.com');

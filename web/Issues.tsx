@@ -8,18 +8,26 @@
 // A start with an agent, M give it to me, F Mine/All/Agents, X done, ⌫ delete (Z undo), V board/list, / search, Esc close.
 // The open to-dos of done cards are issues assigned to me (server/issues.ts `syncCardTodos`): ticking one ticks its card.
 import { DatePick, TimePick } from "./DatePick.tsx";
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { agoText } from "./ago.ts";
 import { api, type Issue, type IssueFields, type IssueGroup, type IssueList, type IssueStatus, type Task } from "./api.ts";
 import { I } from "./icons.tsx";
-import { Badge, Button, Chip, Dot, Empty, IconButton, Menu, Segmented, Select } from "./ui.tsx";
+import { Badge, Button, Chip, Dot, Empty, IconButton, Segmented, Select, Kbd, SkeletonRows } from "./ui.tsx";
+import { Button as UiButton } from "./components/ui/button.tsx";
+import { Input } from "./components/ui/input.tsx";
+import { Textarea } from "./components/ui/textarea.tsx";
+import { Label } from "./components/ui/label.tsx";
+import { Checkbox } from "./components/ui/checkbox.tsx";
+import { RadioGroup, RadioGroupItem } from "./components/ui/radio-group.tsx";
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "./components/ui/popover.tsx";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, menuItem } from "./components/ui/dropdown-menu.tsx";
 import { needsYou } from "./view.ts";
-import { LANES, STATUS_NAMES, PRIORITY_NAMES, WHO, NO_LABEL, ORDER_FIELDS, PROPS, DEFAULT_GROUP, FIXED_KEYS, addFieldsFor, byDone, cleanGroupBy, cleanHidden, cleanOrderDir, cleanOrderField, cleanWho, displayChanged, doneLast, dropFields, groupingsFor, groupIssues, hasDirection, nextGroupBy, orderSorter, recentEnough, uniqueOrder, type GroupBy, type Layout, type OrderDir, type OrderField, type Prop, dropInto, issueBack, issueChangeText, laneOf, lanesFor, matches, nextWho, quickAddHow, shownFor, type AddTarget, type LaneId, type Who } from "./issues.ts";
+import { LANES, STATUS_NAMES, PRIORITY_NAMES, WHO, NO_LABEL, ORDER_FIELDS, PROPS, DEFAULT_GROUP, FIXED_KEYS, addFieldsFor, byDone, cleanGroupBy, cleanHidden, cleanOrderDir, cleanOrderField, cleanWho, displayChanged, doneLast, dropFields, groupingsFor, groupIssues, hasDirection, nextGroupBy, orderSorter, recentEnough, uniqueOrder, DONE_WINDOWS, DEFAULT_DONE_WINDOW, doneWindowMs, doneWindowOf, type DoneWindow, type GroupBy, type Layout, type OrderDir, type OrderField, type Prop, dropInto, issueBack, issueChangeText, laneOf, lanesFor, matches, nextWho, quickAddHow, shownFor, type AddTarget, type LaneId, type Who } from "./issues.ts";
 import { GROUP_COLORS, REMIND_STEPS, dueLabel, hasTime, remindLabel } from "./todos.ts";
 import { NEW_TODO, TODOS_EVENT } from "./Todos.tsx";
 import { record, undoable } from "./undo.ts";
 import { serverText, t, useT } from "./i18n.ts";
-import { isTyping } from "./typing.ts";
+import { isTyping, inField, inOverlay } from "./typing.ts";
 
 /** After an undo: every list of to-dos loads again (this page, the sidebar). */
 const reloadTodos = () => void window.dispatchEvent(new Event(TODOS_EVENT));
@@ -51,6 +59,8 @@ export const TODOS_DISPLAY = "taskdesk:todos-display";
 
 const STATUS_ORDER: IssueStatus[] = ["backlog", "todo", "progress", "review", "done", "canceled"];
 const DAY = 86_400_000;
+/** The service says the person's settings changed (web/App.tsx sends it). */
+const SETTINGS_EVENT = "taskdesk:settings";
 
 export function StatusIcon({ s, size = 14 }: { s: IssueStatus; size?: number }) {
   const tr = useT();
@@ -93,6 +103,7 @@ function TagPick({ value, onChange, tags, onPick }: { value: string; onChange: (
   const tr = useT();
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(0);
+  const field = useRef<HTMLInputElement>(null);
   const q = value.trim().toLowerCase();
   const shown = tags.filter((t) => t.name.toLowerCase().includes(q)).slice(0, 12);
   const fresh = q && !tags.some((t) => t.name.toLowerCase() === q) ? value.trim() : null;
@@ -101,36 +112,45 @@ function TagPick({ value, onChange, tags, onPick }: { value: string; onChange: (
     onPick(n);
     setHi(0);
   };
+  const listId = useId();
+  const listOpen = open && rows.length > 0;
   return (
-    <span className={`select tag-pick ${open && rows.length ? "open" : ""}`}>
-      <input
-        className="is-inline-input small"
-        value={value}
-        placeholder={tr("+ tag")}
-        role="combobox"
-        aria-expanded={open && rows.length > 0}
-        aria-label={tr("Add a tag")}
-        onFocus={() => setOpen(true)}
-        onBlur={() => (setOpen(false), value.trim() && pick(value.trim()))}
-        onChange={(e) => (onChange(e.target.value), setHi(0), setOpen(true))}
-        onKeyDown={(e) => {
-          if (e.key === "ArrowDown") (e.preventDefault(), setHi((h) => Math.min(rows.length - 1, h + 1)));
-          else if (e.key === "ArrowUp") (e.preventDefault(), setHi((h) => Math.max(0, h - 1)));
-          else if (e.key === "Enter") (e.preventDefault(), rows[hi] ? pick(rows[hi].name) : value.trim() && pick(value.trim()));
-          else if (e.key === "Escape") (e.stopPropagation(), onChange(""), (e.target as HTMLInputElement).blur());
-        }}
-      />
-      {open && rows.length > 0 && (
-        <ul className="select-list" role="listbox" aria-label={tr("Tags")}>
-          {rows.map((r, k) => (
-            <li key={r.name + (r.fresh ? "+" : "")} role="option" aria-selected={k === hi} className={k === hi ? "hi" : ""} onMouseEnter={() => setHi(k)} onMouseDown={(e) => (e.preventDefault(), pick(r.name))}>
-              <span className="select-ico">{r.fresh ? <I.plus /> : <i className="tag-dot" style={{ background: r.color }} />}</span>
-              {r.fresh ? tr("Make the tag “{name}”", { name: r.name }) : r.name}
-            </li>
-          ))}
-        </ul>
-      )}
-    </span>
+    // The tags under the field: a listbox attached to it (a popover; the focus stays in the field).
+    <Popover open={listOpen} onOpenChange={(o) => o || setOpen(false)}>
+      <PopoverAnchor asChild>
+        <span className="tag-pick">
+          <Input
+            ref={field}
+            className="is-inline-input small"
+            value={value}
+            placeholder={tr("+ tag")}
+            role="combobox"
+            aria-expanded={listOpen}
+            aria-controls={listOpen ? listId : undefined}
+            aria-activedescendant={listOpen && rows[hi] ? `${listId}-${hi}` : undefined}
+            aria-autocomplete="list"
+            aria-label={tr("Add a tag")}
+            onFocus={() => setOpen(true)}
+            onBlur={() => (setOpen(false), value.trim() && pick(value.trim()))}
+            onChange={(e) => (onChange(e.target.value), setHi(0), setOpen(true))}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowDown") (e.preventDefault(), setHi((h) => Math.min(rows.length - 1, h + 1)));
+              else if (e.key === "ArrowUp") (e.preventDefault(), setHi((h) => Math.max(0, h - 1)));
+              else if (e.key === "Enter") (e.preventDefault(), rows[hi] ? pick(rows[hi].name) : value.trim() && pick(value.trim()));
+              else if (e.key === "Escape") (e.stopPropagation(), onChange(""), (e.target as HTMLInputElement).blur());
+            }}
+          />
+        </span>
+      </PopoverAnchor>
+      <PopoverContent className="tag-pick-list" role="listbox" id={listId} aria-label={tr("Tags")} onOpenAutoFocus={(e) => e.preventDefault()} onCloseAutoFocus={(e) => e.preventDefault()} onInteractOutside={(e) => e.target === field.current && e.preventDefault()}>
+        {rows.map((r, k) => (
+          <div key={r.name + (r.fresh ? "+" : "")} id={`${listId}-${k}`} role="option" aria-selected={k === hi} className={menuItem} data-highlighted={k === hi ? "" : undefined} onMouseEnter={() => setHi(k)} onMouseDown={(e) => (e.preventDefault(), pick(r.name))}>
+            <span className="select-ico">{r.fresh ? <I.plus /> : <i className="tag-dot" style={{ background: r.color }} />}</span>
+            {r.fresh ? tr("Make the tag “{name}”", { name: r.name }) : r.name}
+          </div>
+        ))}
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -233,8 +253,28 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
   const [boardBy, setBoardBy] = useState<GroupBy>(() => cleanGroupBy(store.get("issues:boardBy"), "board"));
   const [orderBy, setOrderBy] = useState<OrderField>(() => cleanOrderField(store.get("issues:orderBy")));
   const [orderDir, setOrderDir] = useState<OrderDir>(() => cleanOrderDir(store.get("issues:orderDir")));
-  /** The board's Done column (or Done ones in other columns): older than 14 days too, after "Show N older". */
+  /** The board's Done column (or Done ones in other columns): older ones too, after "Show N older". */
   const [allDone, setAllDone] = useState(false);
+  // How long done ones stay (Display › Done): the person's own setting on the service (`doneWindow`, #1465), so it
+  // follows them to every device and their agents can change it; read again when the service says settings changed.
+  const [doneWindow, setDoneWindowState] = useState<DoneWindow>(DEFAULT_DONE_WINDOW);
+  useEffect(() => {
+    let live = true;
+    const read = () => void api.settings().then((s) => live && setDoneWindowState(doneWindowOf(s.doneWindow))).catch(() => {});
+    read();
+    window.addEventListener(SETTINGS_EVENT, read);
+    return () => {
+      live = false;
+      window.removeEventListener(SETTINGS_EVENT, read);
+    };
+  }, []);
+  const setDoneWindow = (w: DoneWindow) => {
+    const was = doneWindow;
+    setDoneWindowState(w);
+    setAllDone(false);
+    api.saveSettings({ doneWindow: w }).catch((e: Error) => (setDoneWindowState(was), flash(e.message)));
+  };
+  const doneWin = DONE_WINDOWS.find((w) => w.id === doneWindow)!;
   const [hidden, setHidden] = useState<Prop[]>(() => cleanHidden(store.get("issues:hide")));
   const shows = (p: Prop) => !hidden.includes(p);
   const [orderOpen, setOrderOpen] = useState(false);
@@ -245,7 +285,6 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
   const [shutLanes, setShutLanes] = useState<string[]>(() => (store.get("issues:folded") ?? "").split(",").filter(Boolean));
   useEffect(() => store.set("issues:folded", shutLanes.join(",")), [shutLanes]);
   const toggleFold = (id: string) => setShutLanes((f) => (f.includes(id) ? f.filter((x) => x !== id) : [...f, id]));
-  const [menu, setMenu] = useState(false);
   const [groupsOpen, setGroupsOpen] = useState(false);
   const [addingAt, setAddingAt] = useState<string | null>(null);
   // Undo (Z): every change here goes on the app's one history (undo.ts); App.tsx's Z takes them back, newest first.
@@ -399,8 +438,8 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
     by.done.sort(byDone);
     return by;
   }, [shown, orderBy, orderDir]);
-  const recentDone = (i: Issue) => recentEnough(i, Date.now());
-  // The board's Done lane: the last 14 days, all after "Show N older".
+  const recentDone = (i: Issue) => recentEnough(i, Date.now(), doneWindowMs(doneWindow));
+  // The board's Done lane: the chosen window (Display › Done, 14 days by default), all after "Show N older".
   const doneShown = allDone ? lanes.done : lanes.done.filter(recentDone);
   const boardLanes = shownLanes;
 
@@ -436,13 +475,13 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
     },
     [orderBy, orderDir, me, people, groups, data, metaOf],
   );
-  // The list's sections (done ones of the last 14 days, last in each; a to-do with several labels is in each label's).
-  const sections = useMemo(() => groupsOf(shown.filter(recentDone), listBy, false), [groupsOf, shown, listBy]);
+  // The list's sections (done ones of the chosen window, last in each; a to-do with several labels is in each label's).
+  const sections = useMemo(() => groupsOf(shown.filter(recentDone), listBy, false), [groupsOf, shown, listBy, doneWindow]);
   // The board's columns when it is grouped other than by who does it (its classic lanes). Status and priority keep their
   // empty columns, so a card can go there; "Won't do" only when something is in it.
   const lanesBoard = boardBy === "who";
-  const cols = useMemo(() => (lanesBoard ? [] : groupsOf(shown.filter((i) => allDone || recentDone(i)), boardBy, FIXED_KEYS.includes(boardBy)).filter((c) => c.items.length || !(boardBy === "status" && c.id === "canceled"))), [lanesBoard, groupsOf, shown, boardBy, allDone]);
-  const olderDone = useMemo(() => shown.filter((i) => !recentDone(i)).length, [shown]);
+  const cols = useMemo(() => (lanesBoard ? [] : groupsOf(shown.filter((i) => allDone || recentDone(i)), boardBy, FIXED_KEYS.includes(boardBy)).filter((c) => c.items.length || !(boardBy === "status" && c.id === "canceled"))), [lanesBoard, groupsOf, shown, boardBy, allDone, doneWindow]);
+  const olderDone = useMemo(() => shown.filter((i) => !recentDone(i)).length, [shown, doneWindow]);
   /** Folded list sections (this device), keyed by grouping and section: Done and Won't do start folded. */
   const [folded, setFolded] = useState<Record<string, boolean>>(() => {
     try {
@@ -510,8 +549,10 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
     const typing = () => isTyping();
     const on = (e: KeyboardEvent) => {
       // Display's own keys while it is open (each shows in its row's tooltip): G grouping, O ordering, R direction, 0 back
-      // to the defaults; V, F, D and Esc as on the page.
-      if (orderOpen && !e.metaKey && !e.ctrlKey && !e.altKey && !typing() && !(e.target instanceof Element && e.target.closest(".select.open"))) {
+      // to the defaults; V, F and D as on the page, also with the focus inside it (Esc: Radix closes it). Not while one
+      // of its dropdowns is open or the focus is in a field.
+      const inDisplay = e.target instanceof Element && !!e.target.closest(".is-display");
+      if (orderOpen && !e.metaKey && !e.ctrlKey && !e.altKey && !inField(e.target) && (inDisplay || !inOverlay(e)) && !document.querySelector("[data-slot=select-content]")) {
         const take = () => (e.preventDefault(), e.stopImmediatePropagation());
         const k = e.key;
         const step = <T,>(list: { id: T }[], cur: T) => list[(list.findIndex((x) => x.id === cur) + 1) % list.length].id;
@@ -520,9 +561,11 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
         if (k === "r") return take(), setOrderDir((d) => (d === "asc" ? "desc" : "asc"));
         if (k === "0") return take(), resetDisplay();
         if (k === "d") return take(), setOrderOpen(false);
+        if (k === "v" && !side) return take(), setView((v) => (v === "board" ? "list" : "board"));
+        if (k === "f") return take(), setWho(nextWho);
       }
       if (e.metaKey || e.ctrlKey || e.altKey || document.querySelector(".scrim")) return;
-      if (e.target instanceof Element && e.target.closest(".select.open")) return; // an open dropdown or calendar has its own keys
+      if (inOverlay(e)) return; // an open dropdown or calendar has its own keys
       if (!active.current && !rootRef.current?.contains(document.activeElement)) return;
       const s = keyState.current;
       const take = () => {
@@ -542,7 +585,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
           }
           return;
         }
-        if (menu || orderOpen || groupsOpen || addingAt) return take(), setMenu(false), setOrderOpen(false), setGroupsOpen(false), setAddingAt(null);
+        if (orderOpen || groupsOpen || addingAt) return take(), setOrderOpen(false), setGroupsOpen(false), setAddingAt(null);
         if (s.open) return take(), setOpen(null);
         return;
       }
@@ -577,7 +620,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
     };
     window.addEventListener("keydown", on, true);
     return () => window.removeEventListener("keydown", on, true);
-  }, [edit, startAgent, remove, me, menu, orderOpen, groupsOpen, addingAt]);
+  }, [edit, startAgent, remove, me, side, orderOpen, groupsOpen, addingAt]);
 
   // Drag and drop on the board.
   const [drag, setDrag] = useState<string | null>(null);
@@ -731,7 +774,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
       </>
     ),
   };
-  const laneHint: Record<LaneId, string> = { backlog: tr("not started"), people: tr("by {name}", { name: tr(ORDER_FIELDS.find((o) => o.id === orderBy)!.name).toLowerCase() }), agents: tr("working on it"), done: allDone ? tr("all") : tr("last 14 days") };
+  const laneHint: Record<LaneId, string> = { backlog: tr("not started"), people: tr("by {name}", { name: tr(ORDER_FIELDS.find((o) => o.id === orderBy)!.name).toLowerCase() }), agents: tr("working on it"), done: allDone ? tr("all") : tr(doneWin.hint) };
 
   const laneBoard = (
     <div className="is-board" style={{ gridTemplateColumns: boardLanes.map((l) => (shutLanes.includes(l.id) ? "44px" : "var(--lane-w)")).join(" ") }}>
@@ -805,7 +848,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
               )}
               {l.id === "done" && allDone && lanes.done.some((i) => !recentDone(i)) && (
                 <Button variant="ghost" size="sm" className="is-more" onClick={() => setAllDone(false)}>
-                  {tr("Only the last 14 days")}
+                  {tr(doneWin.only)}
                 </Button>
               )}
               {!n && l.id !== "agents" && !(l.id === "done" && lanes.done.length) && <Empty size="sm" center boxed>{l.id === "backlog" ? tr("Nothing waiting. Add one above.") : l.id === "people" ? tr("Nothing for you to do.") : tr("Nothing done lately.")}</Empty>}
@@ -895,17 +938,18 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
         }}
       >
         {shows("priority") && <PriorityIcon p={i.priority} />}
-        {shows("status") && <button
-          type="button"
+        {shows("status") && <IconButton
+          size="sm"
           className="is-st-btn"
-          data-tip={tr("Next status · S")}
+          label={tr("Next status")}
+          tip={tr("Next status · S")}
           onClick={(e) => {
             e.stopPropagation();
             void edit(i, { status: STATUS_ORDER[(STATUS_ORDER.indexOf(i.status) + 1) % 5] });
           }}
         >
           <StatusIcon s={i.status} />
-        </button>}
+        </IconButton>}
         <span className="is-row-title">{i.text}</span>
         {i.assignee === "agent" && t && i.status !== "done" && <AgentState task={t} />}
         <span className="is-row-meta">
@@ -926,17 +970,18 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
           )}
         </span>
         {!i.assignee && i.status !== "done" && i.status !== "canceled" && (
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="sm"
             className="is-go"
-            data-tip={tr("Start with an agent · A")}
+            tip={tr("Start with an agent · A")}
             onClick={(e) => {
               e.stopPropagation();
               startAgent(i);
             }}
           >
             <I.play /> {tr("Agent")}
-          </button>
+          </Button>
         )}
         {shows("assignee") && <Avatar who={i.assignee} people={people} task={t} />}
       </div>
@@ -997,10 +1042,12 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
         <Segmented tabs className="is-seg is-who" label={tr("Whose to-dos")} value={who} onChange={setWho} options={WHO.map((w) => ({ value: w.id, label: tr(w.name), tip: `${tr(w.tip)} · F` }))} />
         <span className="is-count">{tr("{n} open", { n: counts.open })}</span>
         <div className="is-order-wrap">
-          <Button size="sm" className={`is-order ${displayChanged({ order: orderBy, dir: orderDir, listBy, boardBy, hidden }) ? "on" : ""}`} aria-label={tr("Display options")} aria-haspopup="true" aria-expanded={orderOpen} onClick={() => setOrderOpen((o) => !o)} tip={tr("Display options: layout, grouping, ordering · D")}>
-            <I.sliders /> <span className="is-order-lbl">{tr("Display")}</span>
-          </Button>
-          {orderOpen && (
+          <Popover open={orderOpen} onOpenChange={setOrderOpen}>
+            <PopoverTrigger asChild>
+              <Button size="sm" className={`is-order ${displayChanged({ order: orderBy, dir: orderDir, listBy, boardBy, hidden }) ? "on" : ""}`} aria-label={tr("Display options")} tip={tr("Display options: layout, grouping, ordering · D")}>
+                <I.sliders /> <span className="is-order-lbl">{tr("Display")}</span>
+              </Button>
+            </PopoverTrigger>
             <DisplayPop
               view={view}
               side={side}
@@ -1013,11 +1060,12 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
               setDir={setOrderDir}
               hidden={hidden}
               setHidden={setHidden}
+              doneWindow={doneWindow}
+              setDoneWindow={setDoneWindow}
               changed={displayChanged({ order: orderBy, dir: orderDir, listBy, boardBy, hidden })}
               onReset={resetDisplay}
-              onClose={() => setOrderOpen(false)}
             />
-          )}
+          </Popover>
         </div>
         <span className="sp" />
         {onBeside && (
@@ -1028,54 +1076,43 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
         <Button variant="primary" className="is-new" icon={<I.plus />} onClick={() => addRef.current?.focus()} tip={tr("New to-do · C")}>
           {tr("New to-do")}
         </Button>
-        <label className="is-search">
+        {/* A click anywhere on the box puts the focus into its field. */}
+        <div className="is-search" onMouseDown={(e) => e.target !== searchRef.current && (e.preventDefault(), searchRef.current?.focus())}>
           <I.search />
-          <input ref={searchRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("Search")} aria-label={tr("Search to-dos")} />
-          {!q && <kbd>/</kbd>}
-        </label>
-        <div className="is-menu-wrap">
-          <IconButton label={tr("More")} tip={tr("More")} onClick={() => setMenu((m) => !m)}>
-            <I.more />
-          </IconButton>
-          {menu && (
-            <Menu className="is-menu" onMouseLeave={() => setMenu(false)}>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setMenu(false);
-                  setGroupsOpen(true);
-                }}
-              >
-                {tr("Groups…")}
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                disabled={importing}
-                onClick={() => {
-                  setMenu(false);
-                  setImporting(true);
-                  api.importLinear().then(
-                    (r) => {
-                      setImporting(false);
-                      const into = r.groups.length ? tr(" into {groups}", { groups: r.groups.join(", ") }) : "";
-                      const skipped = r.skipped ? tr(" ({n} were here already)", { n: r.skipped }) : "";
-                      flash(r.added ? tr(r.added === 1 ? "Imported {n} open to-do from Linear{into}{skipped}." : "Imported {n} open to-dos from Linear{into}{skipped}.", { n: r.added, into, skipped }) : r.skipped ? tr("Every open Linear item is here already.") : tr("Linear has nothing open."));
-                      load();
-                    },
-                    (e: Error) => {
-                      setImporting(false);
-                      flash(e.message);
-                    },
-                  );
-                }}
-              >
-                {importing ? tr("Importing from Linear…") : tr("Import from Linear")}
-              </button>
-            </Menu>
-          )}
+          <Input bare ref={searchRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("Search")} aria-label={tr("Search to-dos")} />
+          {!q && <Kbd>/</Kbd>}
         </div>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <IconButton label={tr("More")} tip={tr("More")}>
+              <I.more />
+            </IconButton>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem onSelect={() => setGroupsOpen(true)}>{tr("Groups…")}</DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={importing}
+              onSelect={() => {
+                setImporting(true);
+                api.importLinear().then(
+                  (r) => {
+                    setImporting(false);
+                    const into = r.groups.length ? tr(" into {groups}", { groups: r.groups.join(", ") }) : "";
+                    const skipped = r.skipped ? tr(" ({n} were here already)", { n: r.skipped }) : "";
+                    flash(r.added ? tr(r.added === 1 ? "Imported {n} open to-do from Linear{into}{skipped}." : "Imported {n} open to-dos from Linear{into}{skipped}.", { n: r.added, into, skipped }) : r.skipped ? tr("Every open Linear item is here already.") : tr("Linear has nothing open."));
+                    load();
+                  },
+                  (e: Error) => {
+                    setImporting(false);
+                    flash(e.message);
+                  },
+                );
+              }}
+            >
+              {importing ? <span className="td-shimmer-text">{tr("Importing from Linear…")}</span> : tr("Import from Linear")}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </header>
       <div className="is-filters">
         <div className="is-tabs" role="tablist" aria-label={tr("Groups")}>
@@ -1089,7 +1126,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
       </div>
       <QuickAdd inputRef={addRef} onAdd={add} groupName={groupOf(group)?.name} />
       <div className="is-body">
-        <div className="is-main">{!data ? <Empty page>{tr("Loading…")}</Empty> : view === "board" ? board : list}</div>
+        <div className="is-main">{!data ? <SkeletonRows rows={6} className="is-loading" label={tr("Loading…")} /> : view === "board" ? board : list}</div>
         {current && (
           <Detail
             key={current.id}
@@ -1114,26 +1151,22 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
 
 /** Display options (D), like Linear's: the layout (List · Board) on top, then Grouping and Ordering (with its
  *  direction) as rows with a dropdown on the right, and Display properties as chips. The grouping is the layout's own:
- *  the list's sections or the board's columns. Its keys are handled by the page while it is open (in the tooltips). */
+ *  the list's sections or the board's columns. Its keys are handled by the page while it is open (in the tooltips),
+ *  also while the focus is inside it. */
 function DisplayPop(p: {
   view: Layout; side: boolean; setView: (v: Layout) => void;
   by: GroupBy; setBy: (g: GroupBy) => void;
   order: OrderField; setOrder: (o: OrderField) => void; dir: OrderDir; setDir: (d: OrderDir) => void;
-  hidden: Prop[]; setHidden: (h: Prop[]) => void; changed: boolean; onReset: () => void; onClose: () => void;
+  hidden: Prop[]; setHidden: (h: Prop[]) => void; changed: boolean; onReset: () => void;
+  doneWindow: DoneWindow; setDoneWindow: (w: DoneWindow) => void;
 }) {
   const tr = useT();
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    // Closes on a click outside (its dropdowns open past its edge, so not on leaving it). The Display button toggles.
-    const away = (e: MouseEvent) => !box.current?.contains(e.target as Node) && !(e.target as Element).closest?.(".is-order") && p.onClose();
-    document.addEventListener("mousedown", away);
-    return () => document.removeEventListener("mousedown", away);
-  }, [p]);
   const groupIcon: Record<GroupBy, ReactNode> = { status: <StatusIcon s="progress" />, who: <I.user />, priority: <PriorityIcon p={2} />, label: <I.tag />, group: <I.folder />, none: <I.close /> };
   const orderIcon: Record<OrderField, ReactNode> = { priority: <PriorityIcon p={2} />, due: <I.calendar />, updated: <I.pencil />, created: <I.plus />, status: <StatusIcon s="progress" />, title: <I.textT />, manual: <I.pin /> };
   const dirName = p.dir === "asc" ? tr("Ascending") : tr("Descending");
   return (
-    <Menu className="is-menu is-order-menu is-display" role="group" label={tr("Display options")} ref={box}>
+    // A popover (Radix: Esc, a click outside, the focus back to the Display button); its dropdowns are layers of it.
+    <PopoverContent className="is-display" aria-label={tr("Display options")}>
       {!p.side && (
         <Segmented
           className="is-disp-layout"
@@ -1159,6 +1192,10 @@ function DisplayPop(p: {
             <Select className="is-disp-sel" withIcon ariaLabel={tr("Ordering")} tip={`${tr(ORDER_FIELDS.find((o) => o.id === p.order)!.then)} · O`} value={p.order} onChange={(v) => p.setOrder(v as OrderField)} options={ORDER_FIELDS.map((o) => ({ value: o.id, label: tr(o.name), icon: orderIcon[o.id] }))} />
           </span>
         </div>
+        <div className="is-disp-row">
+          <span className="is-disp-name">{tr("Done")}</span>
+          <Select className="is-disp-sel" withIcon ariaLabel={tr("Done ones shown")} tip={tr("How long done to-dos stay on the board and in the list")} value={p.doneWindow} onChange={(v) => p.setDoneWindow(v as DoneWindow)} options={DONE_WINDOWS.map((w) => ({ value: w.id, label: tr(w.name), icon: <StatusIcon s="done" /> }))} />
+        </div>
       </div>
       <div className="is-disp-props">
         <div className="is-disp-sub">{tr("Display properties")}</div>
@@ -1180,7 +1217,7 @@ function DisplayPop(p: {
           </Button>
         </div>
       )}
-    </Menu>
+    </PopoverContent>
   );
 }
 
@@ -1241,8 +1278,9 @@ function NewGroup({ onDone, onError, multi }: { onDone: (g: IssueGroup | null) =
     undoable(tr("Made the group “{name}”", { name: n }), () => api.addIssueGroup({ name: n }), (g) => api.deleteIssueGroup(g.id).then(reloadTodos)).then(onDone, (e: Error) => onError(e.message));
   };
   return (
-    <input
+    <Input
       className="is-chip-input"
+      aria-label={tr("Group name")}
       autoFocus
       placeholder={tr("Group name")}
       value={name}
@@ -1275,7 +1313,8 @@ function QuickAdd({ inputRef, onAdd, groupName }: { inputRef: React.RefObject<HT
   return (
     <div className="is-add">
       <I.plus />
-      <input
+      <Input
+        bare
         ref={inputRef}
         value={v}
         onChange={(e) => setV(e.target.value)}
@@ -1301,7 +1340,7 @@ function QuickAdd({ inputRef, onAdd, groupName }: { inputRef: React.RefObject<HT
           </Button>
         </span>
       ) : (
-        <kbd className="is-add-key">C</kbd>
+        <Kbd className="is-add-key">C</Kbd>
       )}
     </div>
   );
@@ -1345,7 +1384,8 @@ function InlineAdd({
         </div>
       )}
       <div className="is-inline-add-main">
-        <input
+        <Input
+          bare
           ref={inputRef}
           autoFocus
           value={v}
@@ -1434,9 +1474,11 @@ function Detail({
         </span>
         <span className="sp" />
         {i.ext?.url && (
-          <a className="icon-btn" href={i.ext.url} target="_blank" rel="noreferrer" data-tip={tr("Open in Linear")} aria-label={tr("Open in Linear")}>
-            <I.external />
-          </a>
+          <UiButton asChild variant="ghost" size="icon">
+            <a href={i.ext.url} target="_blank" rel="noreferrer" data-tip={tr("Open in Linear")} aria-label={tr("Open in Linear")}>
+              <I.external />
+            </a>
+          </UiButton>
         )}
         <IconButton onClick={onDelete} tip={tr("Delete · ⌫")} label={tr("Delete")}>
           <I.trash />
@@ -1446,7 +1488,8 @@ function Detail({
         </IconButton>
       </header>
       <div className="is-d-scroll">
-        <textarea
+        <Textarea
+          bare
           className="is-d-title"
           value={title}
           rows={1}
@@ -1460,7 +1503,7 @@ function Detail({
           }}
           aria-label={tr("Title")}
         />
-        <textarea className="is-d-notes" value={notes} placeholder={tr("Add notes…")} onChange={(e) => setNotes(e.target.value)} onBlur={() => notes !== (i.notes ?? "") && void onEdit({ notes })} aria-label={tr("Notes")} />
+        <Textarea bare className="is-d-notes" value={notes} placeholder={tr("Add notes…")} onChange={(e) => setNotes(e.target.value)} onBlur={() => notes !== (i.notes ?? "") && void onEdit({ notes })} aria-label={tr("Notes")} />
         <div className="is-props">
           <Prop label={tr("Status")}>
             <span className="is-pick">
@@ -1492,10 +1535,11 @@ function Detail({
             <span className="is-pick">
             {g && <span className="is-gdot" style={{ background: g.color }} />}
             {newGroup ? (
-              <input
+              <Input
                 autoFocus
                 className="is-inline-input"
                 placeholder={tr("Group name")}
+                aria-label={tr("Group name")}
                 onBlur={(e) => {
                   setNewGroup(false);
                   const n = e.target.value.trim();
@@ -1534,9 +1578,9 @@ function Detail({
               <span key={l} className="is-lbl removable">
                 <i style={{ background: data.labels.find((x) => x.name === l)?.color ?? "var(--ink-disabled)" }} />
                 {l}
-                <button type="button" aria-label={tr("Remove {name}", { name: l })} onClick={() => void onEdit({ labels: i.labels.filter((x) => x !== l) })}>
-                  ×
-                </button>
+                <IconButton size="xs" label={tr("Remove {name}", { name: l })} onClick={() => void onEdit({ labels: i.labels.filter((x) => x !== l) })}>
+                  <I.close />
+                </IconButton>
               </span>
             ))}
             <TagPick
@@ -1594,16 +1638,16 @@ function Detail({
                 <I.play /> {tr("Start with an agent")}
               </div>
               <p>{tr("An agent works on it in a new chat. The to-do moves to Doing and you see here what the agent is doing.")}</p>
-              <textarea className="is-agent-note" value={note} placeholder={tr("Anything to add for the agent? (optional)")} onChange={(e) => setNote(e.target.value)} rows={2} />
+              <Textarea className="is-agent-note" aria-label={tr("Anything to add for the agent? (optional)")} value={note} placeholder={tr("Anything to add for the agent? (optional)")} onChange={(e) => setNote(e.target.value)} rows={2} />
               <Button variant="primary" size="sm" onClick={() => onAgent(note.trim() || undefined)} tip="A">
                 <I.play /> {tr("Start with an agent")}
               </Button>
             </>
           )}
           {from && from.id !== task?.id && (
-            <button type="button" className="is-link" onClick={() => onOpenTask(from)}>
+            <UiButton variant="link" className="is-link" onClick={() => onOpenTask(from)}>
               {tr("Came from: {title}", { title: from.title })}
-            </button>
+            </UiButton>
           )}
         </div>
         {!!i.activity?.length && (
@@ -1662,16 +1706,17 @@ function GroupsPanel({ data, multi, onClose, onReload, flash }: { data: IssueLis
       </header>
       {data.groups.map((g) => (
         <div key={g.id} className="is-grow">
-          <span className="is-colors">
+          <RadioGroup className="is-colors" value={g.color} onValueChange={(c) => void save(g, { color: c })} aria-label={tr("Colour")}>
             {GROUP_COLORS.map((c) => (
-              <button key={c} type="button" className={c === g.color ? "on" : ""} style={{ background: c }} aria-label={tr("Colour {c}", { c })} onClick={() => void save(g, { color: c })} />
+              <RadioGroupItem key={c} value={c} style={{ background: c }} aria-label={tr("Colour {c}", { c })} />
             ))}
-          </span>
-          <input className="is-inline-input" defaultValue={g.name} aria-label={tr("Name")} onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== g.name && void save(g, { name: e.target.value })} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} />
+          </RadioGroup>
+          <Input className="is-inline-input" defaultValue={g.name} aria-label={tr("Name")} onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== g.name && void save(g, { name: e.target.value })} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} />
           {multi && (
-            <label className="is-share">
-              <input type="checkbox" checked={g.shared} onChange={(e) => void save(g, { shared: e.target.checked })} /> {tr("Shared")}
-            </label>
+            <span className="is-share">
+              <Checkbox id={`is-share-${g.id}`} checked={g.shared} onCheckedChange={(v) => void save(g, { shared: v === true })} />
+              <Label htmlFor={`is-share-${g.id}`}>{tr("Shared")}</Label>
+            </span>
           )}
           <span className="n">{tr("{n} open", { n: data.issues.filter((i) => i.group === g.id && i.status !== "done" && i.status !== "canceled").length })}</span>
           <IconButton label={tr("Remove {name}", { name: g.name })} tip={tr("Remove the group (its to-dos stay)")} onClick={() => void removeGroup(g)}>

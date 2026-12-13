@@ -10,5 +10,4 @@
 .split-brief p { margin: 0 0 6px; }
 .split-why { color: var(--ink-muted); font-size: var(--fs-sm); border-top: 1px solid var(--line); padding-top: 6px; }
 .split-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px 12px 10px; }
-.split-foot .rowmenu-list { top: auto; bottom: calc(100% + 4px); left: 0; right: auto; }
 .split-btns { display: inline-flex; gap: 8px; }

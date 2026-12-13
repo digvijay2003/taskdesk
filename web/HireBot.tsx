@@ -7,7 +7,7 @@
 import { BotFace } from "./BotFace.tsx";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useAttachments } from "./Attach.tsx";
-import { useVoice, VoiceBar, VoiceMic, isVoiceKey } from "./Voice.tsx";
+import { useVoice, VoiceBar, VoiceError, VoiceMic, isVoiceKey } from "./Voice.tsx";
 import type { Recording } from "./voice.ts";
 import { api } from "./api.ts";
 import { I } from "./icons.tsx";
@@ -18,6 +18,12 @@ import { AUTO_FOLDER, FolderPicker } from "./NewSession.tsx";
 import { folderName, tildify } from "./md.tsx";
 import { t, useT, useTN } from "./i18n.ts";
 import { Badge, Button, Card, IconButton } from "./ui.tsx";
+import { Button as UiButton } from "./components/ui/button.tsx";
+import { Input } from "./components/ui/input.tsx";
+import { Textarea } from "./components/ui/textarea.tsx";
+import { Label } from "./components/ui/label.tsx";
+import { Popover, PopoverContent, PopoverTrigger } from "./components/ui/popover.tsx";
+import { inOverlay } from "./typing.ts";
 
 /** Where the Bot works; a field left out: the Bot picks it (company and team only when clear, the folder: its own). */
 export type Details = { company?: string; unit?: string; cwd?: string };
@@ -101,6 +107,8 @@ export function HireBot({ start, companies, units, onClose, onBuild }: { start?:
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       const k = keys.current;
+      // An open company or team popover closes itself on Esc (Radix), the focus back on its pill.
+      if (e.key === "Escape" && inOverlay(e)) return;
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -154,11 +162,12 @@ export function HireBot({ start, companies, units, onClose, onBuild }: { start?:
         </div>
       </div>
       {tpl?.needs?.length ? <NeedsLine needs={tpl.needs} need={need} /> : null}
-      <label className="hire-field">
-        {tpl ? tr("Its job (change anything)") : tr("What should it take care of?")}
+      <div className="hire-field">
+        <Label htmlFor="hire-job">{tpl ? tr("Its job (change anything)") : tr("What should it take care of?")}</Label>
         {files.chips}
         {files.picker}
-        <textarea
+        <Textarea
+          id="hire-job"
           className="hire-job"
           autoFocus
           rows={5}
@@ -174,8 +183,9 @@ export function HireBot({ start, companies, units, onClose, onBuild }: { start?:
           placeholder={tr("e.g. Answer our support mails within an hour and turn repeated questions into help docs")}
           aria-label={tr("What should the Bot do?")}
         />
-      </label>
+      </div>
       {voice.recording && <VoiceBar voice={voice} />}
+      <VoiceError voice={voice} />
       <WhereRow det={det} setDet={setDet} picker={picker} setPicker={setPicker} companies={companies} units={units} area={tpl?.area} />
       <p className="hire-next" title={tpl ? tr("Its usual setup: {setup}", { setup: meta(tpl) }) : undefined}>
         {tr("Next, in its chat: the Bot shows its plan and asks when to wake up and how much to do alone.")}
@@ -187,7 +197,7 @@ export function HireBot({ start, companies, units, onClose, onBuild }: { start?:
         </IconButton>
         <VoiceMic voice={voice} />
         <span style={{ flex: 1 }} />
-        <Button variant="primary" disabled={(!want.trim() && !voice.recording) || busy} onClick={() => void go()} kbd="↵">
+        <Button busy={busy} variant="primary" disabled={(!want.trim() && !voice.recording) || busy} onClick={() => void go()} kbd="↵">
           {busy ? tr("Starting…") : tpl ? tr("Create {name}", { name: tr(tpl.name) }) : tr("Create Bot")}</Button>
       </div>
     </div>
@@ -232,9 +242,9 @@ export function HireBot({ start, companies, units, onClose, onBuild }: { start?:
     );
   return (
     <Page title={tr("Hire a Bot")} onBack={() => setChosen(false)} className="bot-page">
-      <button type="button" className="hire-link hire-change" onClick={() => setChosen(false)} data-tip={tr("Back to Blank Bot and the templates · esc")}>
+      <UiButton variant="link" className="hire-link hire-change" onClick={() => setChosen(false)} data-tip={tr("Back to Blank Bot and the templates · esc")}>
         {tr("← All templates")}
-      </button>
+      </UiButton>
       {editor}
     </Page>
   );
@@ -251,7 +261,7 @@ function Catalog({ tpl, pick, need, onClose, children }: { tpl?: BotTemplate; pi
     <Page title={tr("Hire a Bot")} lede={tr("A Bot is a teammate with a standing job: it wakes up on its own and asks you only when it must. Start blank, or pick a ready-made Bot on the left and change anything.")} onBack={onClose} className="bot-page hire-wider">
       <div className="hire-split">
         <aside className="hire-list" aria-label={tr("Templates")}>
-          <input className="hire-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("Search templates")} aria-label={tr("Search templates")} />
+          <Input className="hire-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("Search templates")} aria-label={tr("Search templates")} />
           <button type="button" className={`hire-item${!tpl ? " on" : ""}`} onClick={() => pick()} data-tip={tr("⌥↑ ⌥↓ move through the list")}>
             <span>✨</span> <span className="hire-item-name">{tr("Blank Bot")}</span>
           </button>
@@ -349,15 +359,28 @@ function WhereRow({ det, setDet, picker, setPicker, companies, units, area }: { 
     api.folders().then(setFolders, () => {});
   }, []);
   const teamIdeas = [...new Set([area, ...AREAS].filter((a): a is string => !!a))].filter((a) => !units.includes(a));
-  const pill = (w: Where, label: string, value: string | undefined, shown: string, key: string) => (
-    <span className="hire-where-slot">
-      <button type="button" className={`pill${picker === w ? " on" : ""}${value ? " set" : ""}`} onClick={() => setPicker(picker === w ? null : w)} data-tip={`${tr(label)} · ⌥${key}`} aria-haspopup="listbox" aria-expanded={picker === w}>
-        <span className="hire-where-label">{tr(label)}</span> {shown}
-        <span className="caret" />
-      </button>
-      {picker === w && w !== "cwd" && (
-        <>
-          <div className="pick-scrim" onClick={() => setPicker(null)} />
+  const pillBtn = (w: Where, label: string, value: string | undefined, shown: string, key: string, rest: Record<string, unknown> = {}) => (
+    <Button variant="ghost" size="sm" className={`pill${picker === w ? " on" : ""}${value ? " set" : ""}`} tip={`${tr(label)} · ⌥${key}`} {...rest}>
+      <span className="hire-where-label">{tr(label)}</span> {shown}
+      <span className="caret" />
+    </Button>
+  );
+  const pill = (w: Where, label: string, value: string | undefined, shown: string, key: string) =>
+    w === "cwd" ? (
+      <span className="hire-where-slot">
+        <Popover open={picker === "cwd"} onOpenChange={(o) => setPicker(o ? "cwd" : null)}>
+          <PopoverTrigger asChild>{pillBtn(w, label, value, shown, key)}</PopoverTrigger>
+          <PopoverContent className="pick-pop" aria-label={tr("Choose a folder")} onOpenAutoFocus={(e) => e.preventDefault()}>
+            <FolderPicker folders={folders} current={det.cwd ?? AUTO_FOLDER} onClose={() => setPicker(null)} onPick={(p) => put({ cwd: p === AUTO_FOLDER ? undefined : p })} />
+          </PopoverContent>
+        </Popover>
+      </span>
+    ) : (
+      // Company and team: a popover with a search field and the list (Radix: Esc, a click outside, focus back).
+      <span className="hire-where-slot">
+      <Popover open={picker === w} onOpenChange={(o) => setPicker(o ? w : null)}>
+        <PopoverTrigger asChild>{pillBtn(w, label, value, shown, key)}</PopoverTrigger>
+        <PopoverContent className="hire-pick" aria-label={w === "company" ? tr("Choose a company") : tr("Choose a team")}>
           <ChoosePicker
             what={w === "company" ? "company" : "team"}
             current={value}
@@ -370,16 +393,10 @@ function WhereRow({ det, setDet, picker, setPicker, companies, units, area }: { 
             newHint={w === "unit" ? tr("Use / for a subteam, e.g. Engineering / Platform") : undefined}
             onPick={(v) => put(w === "company" ? { company: v } : { unit: v })}
           />
-        </>
-      )}
-      {picker === "cwd" && w === "cwd" && (
-        <>
-          <div className="pick-scrim" onClick={() => setPicker(null)} />
-          <FolderPicker folders={folders} current={det.cwd ?? AUTO_FOLDER} onClose={() => setPicker(null)} onPick={(p) => put({ cwd: p === AUTO_FOLDER ? undefined : p })} />
-        </>
-      )}
-    </span>
-  );
+        </PopoverContent>
+      </Popover>
+      </span>
+    );
   return (
     <div className="hire-where">
       <span className="hire-where-head">{tr("Where it works")} <small>{tr("optional")}</small></span>
@@ -413,10 +430,11 @@ function ChoosePicker({ what, current, autoHint, sections, newHint, onPick }: { 
   }, [active]);
   let last = "";
   return (
-    <div className="pick hire-pick" role="dialog" aria-label={what === "company" ? tr("Choose a company") : tr("Choose a team")}>
-      <input
-        autoFocus
+    <>
+      <Input
+        bare
         className="pick-search"
+        aria-label={what === "company" ? tr("Search, or type a new company") : tr("Search, or type a new team")}
         placeholder={what === "company" ? tr("Search, or type a new company") : tr("Search, or type a new team")}
         value={q}
         spellCheck={false}
@@ -457,6 +475,6 @@ function ChoosePicker({ what, current, autoHint, sections, newHint, onPick }: { 
           );
         })}
       </div>
-    </div>
+    </>
   );
 }

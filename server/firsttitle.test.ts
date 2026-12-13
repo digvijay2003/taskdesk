@@ -8,15 +8,32 @@ test('promptTitle: first line, cut at 80, New task when empty', () => {
   assert.equal(promptTitle('   \n  '), 'New task');
 });
 
+test('promptTitle: strips [image #n] chips and attached-files blocks', () => {
+  assert.equal(promptTitle('[image #1] [image #2] Zwei Bugs in Taskdesk'), 'Zwei Bugs in Taskdesk');
+  assert.equal(promptTitle('[image #1] [image #2]Please make medium default'), 'Please make medium default');
+  assert.equal(promptTitle('[image #1]\n\nFix the title bug\n\nAttached files (open them with the Read tool):\n- /tmp/a.png (image #1)'), 'Fix the title bug');
+  assert.equal(promptTitle('Check [image\u00A0#1] for details'), 'Check for details');
+  assert.equal(promptTitle('[image #1]\n\nAttached files (open them with the Read tool):\n- /tmp/a.png (image #1)'), 'New task');
+  assert.equal(promptTitle('Attached files (open them with the Read tool):\n- /tmp/a.pdf'), 'New task');
+});
+
 test('parseBriefTitle: reads both lines and cleans the title', () => {
   const r = parseBriefTitle('Title: "Fix login redirect on mobile."\nSummary: Fix the redirect after login on phones.');
   assert.deepEqual(r, { title: 'Fix login redirect on mobile', brief: 'Fix the redirect after login on phones.' });
 });
 
-test('parseBriefTitle: markdown bold labels', () => {
+test('parseBriefTitle: markdown bold labels, colon outside bold, lists, German', () => {
   const r = parseBriefTitle('**Title:** Plan trip to Lisbon\n**Summary:** Plan a weekend trip to Lisbon.');
   assert.equal(r.title, 'Plan trip to Lisbon');
   assert.equal(r.brief, 'Plan a weekend trip to Lisbon.');
+
+  const r2 = parseBriefTitle('**Title**: Fix provider modal\n**Summary**: Fix both provider wizard bugs.');
+  assert.equal(r2.title, 'Fix provider modal');
+  assert.equal(r2.brief, 'Fix both provider wizard bugs.');
+
+  const r3 = parseBriefTitle('- Titel: [image #1] Titel-Bugs beheben\n- Zusammenfassung: Behebt beide Titel-Bugs.');
+  assert.equal(r3.title, 'Titel-Bugs beheben');
+  assert.equal(r3.brief, 'Behebt beide Titel-Bugs.');
 });
 
 test('parseBriefTitle: a bare sentence is a summary only', () => {

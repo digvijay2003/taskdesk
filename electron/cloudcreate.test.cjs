@@ -160,7 +160,7 @@ test('DigitalOcean: Basic sizes, plain user data, IP polled, key by fingerprint'
   assert.equal(cc.pickRegion(cat.regions, cat.sizes, 'Europe/Berlin'), 'fra1');
   assert.equal(cc.pickSize(cat.sizes, 'fra1', 'rec').id, 's-4vcpu-8gb');
   const steps = [];
-  const r = await cc.createServer({ provider: 'digitalocean', http, region: 'fra1', size: 's-4vcpu-8gb', userData: 'UD', key: KEY, onStep: (s) => steps.push(s), wait: async () => {} });
+  const r = await cc.createServer({ provider: 'digitalocean', http, region: 'fra1', size: 's-4vcpu-8gb', userData: 'UD', key: KEY, onStep: (key, vars) => steps.push(cc.fill(key, vars)), wait: async () => {} });
   assert.equal(r.ip, '192.0.2.20');
   assert.equal(r.consoleUrl, 'https://cloud.digitalocean.com/droplets/99');
   const body = calls.find((c) => c.path === '/droplets').body;
@@ -344,4 +344,21 @@ test('a known server id: checked directly, never created; a 404 is "gone", a ref
   await assert.rejects(cc.createServer({ provider: 'digitalocean', http: mk(() => { throw new cc.ProviderError('other', 'not found', 404); }), region: 'r', size: 's', userData: 'UD', requestId: id, retry: true, knownId: '77', wait: async () => {} }), (e) => e.kind === 'gone');
   await assert.rejects(cc.createServer({ provider: 'digitalocean', http: mk(() => { throw new cc.ProviderError('token', 'bad', 401); }), region: 'r', size: 's', userData: 'UD', requestId: id, retry: true, knownId: '77', wait: async () => {} }), (e) => e.kind === 'token');
   assert.deepEqual(posts, []);
+});
+
+test('provider errors carry their key with {placeholders} and the values, each variant a whole sentence', () => {
+  const e = cc.plainError('hetzner', 403, { error: { code: 'forbidden', message: 'insufficient permissions' } });
+  assert.equal(e.kind, 'scope');
+  assert.equal(e.key, 'This API token may only read. Make a new one with write access ({scopes}). {provider} said: “{message}”');
+  assert.equal(e.message, cc.fill(e.key, e.vars));
+  assert.equal(e.vars.provider, 'Hetzner');
+  assert.equal(e.vars.message, 'insufficient permissions');
+  const o = cc.plainError('vultr', 500, {});
+  assert.equal(o.key, '{provider} answered with an error ({status}).');
+  assert.equal(o.message, 'Vultr answered with an error (500).');
+  const t = cc.plainError('vultr', 401, {});
+  assert.match(t.key, /^\{provider\} did not accept this API token\..* At Vultr, also allow/);
+  // A value is never read as a placeholder again.
+  assert.equal(cc.fill('{a} and {b}', { a: '{b}', b: 'x' }), '{b} and x');
+  assert.equal(cc.fill('{missing}', {}), '{missing}');
 });

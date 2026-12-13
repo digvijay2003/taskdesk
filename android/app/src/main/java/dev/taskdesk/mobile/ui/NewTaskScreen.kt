@@ -45,9 +45,21 @@ import dev.taskdesk.mobile.Store
 import dev.taskdesk.mobile.api.Folder
 import dev.taskdesk.mobile.api.Model
 import dev.taskdesk.mobile.api.Place
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import dev.taskdesk.mobile.ModelOptions
+import dev.taskdesk.mobile.ModelRows
+import dev.taskdesk.mobile.api.ProviderUsage
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
- * New task: what to do, the folder (Automatic first, then recent ones, as on the iPhone), where it runs and the model.
+ * New task: what to do, the folder (Automatic first, then recent ones, as on the iPhone), where it runs and the model
+ * (the model picker of a task, ModelSheet, with the model's options).
  * `incognito`: this server has the incognito box, so the Incognito switch shows (ios NewTaskView).
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -56,7 +68,9 @@ fun NewTaskScreen(
     folders: List<Folder>,
     places: List<Place>,
     models: List<Model>,
-    providerNames: Map<String, String>,
+    providers: List<ProviderUsage>,
+    favorites: List<ModelRows.Pick>,
+    onToggleFavorite: (ModelRows.Pick) -> Unit,
     sending: Boolean,
     error: String?,
     offline: Boolean,
@@ -77,6 +91,9 @@ fun NewTaskScreen(
     var files by remember { mutableStateOf(shared?.uris.orEmpty()) }
     // "" = the default model, "auto" = Automatic, else "<provider>\u0000<model>".
     var model by rememberSaveable { mutableStateOf("") }
+    // The picked model's options (reasoning, speed, …); a new model starts with its defaults.
+    var traits by remember { mutableStateOf<Map<String, JsonPrimitive>>(emptyMap()) }
+    var picking by rememberSaveable { mutableStateOf(false) }
     val rec = rememberRecording()
     // "auto": Taskdesk picks the folder from the task, or makes a new one. The default for every new task.
     var cwd by rememberSaveable { mutableStateOf(NewTask.AUTO) }
@@ -112,7 +129,7 @@ fun NewTaskScreen(
             if (r != null) {
                 RecordingBar(r, rec.level, onCancel = rec::done,
                     onText = { wav -> rec.done(); onDictate(wav) { t -> if (t.isNotBlank()) prompt = if (prompt.isBlank()) t else prompt.trimEnd() + " " + t } },
-                    onSend = { wav -> rec.done(); onStart(NewTask(prompt, cwd, place, model, files, wav, incognito && incognitoOn)) }, live = rec.live)
+                    onSend = { wav -> rec.done(); onStart(NewTask(prompt, cwd, place, model, files, wav, incognito && incognitoOn, traits)) }, live = rec.live)
             } else {
                 OutlinedTextField(
                     value = prompt,
@@ -143,28 +160,66 @@ fun NewTaskScreen(
                 Picker(tr("Folder"), listOf(NewTask.AUTO to tr("Automatic")) + sorted.map { it.path to it.name.ifBlank { it.path } }, cwd) { cwd = it }
                 if (cwd == NewTask.AUTO) Text(tr("Taskdesk picks the folder from the task, or makes a new one."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                 if (places.isNotEmpty()) Picker(tr("Runs on"), places.map { it.id to it.name }, place ?: "") { place = it }
-                Picker(tr("Model"), modelChoices(models, providerNames), model) { model = it }
+                ModelField(model, traits, models, providers) { picking = true }
             }
             if (offline) Text(tr("Offline · view only"), color = p.inkFaint, style = MaterialTheme.typography.bodySmall)
             if (error != null) Text(error, color = p.danger, style = MaterialTheme.typography.bodySmall)
-            Button(onClick = { onStart(NewTask(prompt, cwd, place, model, files, null, incognito && incognitoOn)) }, enabled = (prompt.isNotBlank() || files.isNotEmpty()) && cwd.isNotBlank() && !sending && !offline, modifier = Modifier.fillMaxWidth()) {
+            Button(onClick = { onStart(NewTask(prompt, cwd, place, model, files, null, incognito && incognitoOn, traits)) }, enabled = (prompt.isNotBlank() || files.isNotEmpty()) && cwd.isNotBlank() && !sending && !offline, modifier = Modifier.fillMaxWidth()) {
                 Text(if (sending) tr("Starting…") else tr("Start##verb"))
             }
         }
     }
+    if (picking) {
+        val n = NewTask("", "", null, model, emptyList(), null)
+        ModelSheet(ModelRows.Pick(n.provider ?: "", n.modelId ?: ""), models, providers, favorites, onToggleFavorite, onDismiss = { picking = false },
+            traits = traits, onTraits = { traits = it }) { prov, m ->
+            picking = false
+            val next = if (prov == "auto") "auto" else prov + "\u0000" + m.orEmpty()
+            if (next != model) traits = emptyMap()
+            model = next
+        }
+    }
 }
 
-/** What New task starts: `model` as picked in `modelChoices` ("" default, "auto", or provider + NUL + model); `cwd`
- *  "auto" lets Taskdesk pick the folder. An incognito task has no folder, place or model of its own. */
-data class NewTask(val prompt: String, val cwd: String, val place: String?, val model: String, val files: List<Uri>, val voice: ByteArray?, val incognito: Boolean = false) {
+/** New task's model as a field like the others: "Default", or the provider's logo, the model and its options
+ *  ("Opus 5.5 · Medium"). A tap opens the model picker (ModelSheet), the same as a task's. */
+@Composable
+private fun ModelField(model: String, traits: Map<String, JsonPrimitive>, models: List<Model>, providers: List<ProviderUsage>, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    val n = NewTask("", "", null, model, emptyList(), null)
+    val pick = ModelRows.Pick(n.provider ?: "", n.modelId ?: "")
+    val m = models.firstOrNull { it.provider == pick.provider && it.id == pick.model }
+    val provider = providers.firstOrNull { it.id == pick.provider }
+    val detail = ModelOptions.detail(optionsOf(models, pick), traits).split(" · ").filter { it.isNotEmpty() }.joinToString(" · ") { tr(it) }
+    val name = when (model) { "" -> tr("Default"); "auto" -> tr("Automatic"); else -> m?.label?.ifBlank { null } ?: pick.model }
+    // The same outlined field as Folder and Runs on; a layer on top takes the tap (a read-only field keeps its own).
+    Box(Modifier.fillMaxWidth()) {
+        OutlinedTextField(
+            value = if (detail.isEmpty()) name else "$name · $detail",
+            onValueChange = {},
+            readOnly = true,
+            singleLine = true,
+            label = { Text(tr("Model")) },
+            leadingIcon = when {
+                model == "auto" -> ({ Icon(Icons.Filled.Refresh, null, tint = p.ink, modifier = Modifier.size(20.dp)) })
+                provider != null -> ({ ProviderLogo(ModelRows.logoKey(ModelRows.Provider(provider.id, provider.name, provider.kind, provider.ready, provider.agent)), 20) })
+                else -> null
+            },
+            trailingIcon = { Icon(Icons.Filled.ArrowDropDown, null) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Box(Modifier.matchParentSize().padding(top = 8.dp).clickable(onClick = onClick)
+            .semantics { contentDescription = listOf(tr("Model"), name, detail).filter { it.isNotEmpty() }.joinToString(", ") })
+    }
+}
+
+/** What New task starts: `model` "" (the default), "auto", or provider + NUL + model; `traits` the model's options;
+ *  `cwd` "auto" lets Taskdesk pick the folder. An incognito task has no folder, place or model of its own. */
+data class NewTask(val prompt: String, val cwd: String, val place: String?, val model: String, val files: List<Uri>, val voice: ByteArray?, val incognito: Boolean = false, val traits: Map<String, JsonPrimitive> = emptyMap()) {
     companion object { const val AUTO = "auto" }
     val provider: String? get() = when (model) { "" -> null; "auto" -> "auto"; else -> model.substringBefore('\u0000') }
     val modelId: String? get() = when (model) { "" -> null; "auto" -> "auto"; else -> model.substringAfter('\u0000') }
 }
-
-/** The model picker's rows: the default, Automatic, then every model as "Provider · Model". */
-fun modelChoices(models: List<Model>, names: Map<String, String> = emptyMap()): List<Pair<String, String>> =
-    listOf("" to tr("Default"), "auto" to tr("Automatic")) + models.map { (it.provider + "\u0000" + it.id) to "${names[it.provider] ?: it.provider} · ${it.label.ifBlank { it.id }}" }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

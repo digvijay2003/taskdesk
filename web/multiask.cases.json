@@ -1,0 +1,39 @@
+{
+  "ask": {
+    "question": "Which fruit?",
+    "options": [{ "label": "Apple", "reply": "Apple, please" }, { "label": "Banana" }, { "label": "Later", "kind": "remind", "at": "+2h" }],
+    "more": [
+      { "question": "Which toppings?", "multi": true, "options": [{ "label": "Cream" }, { "label": "Nuts" }, { "label": "Honey" }] },
+      { "question": "When  should it\n arrive?", "options": [{ "label": "Now" }, { "label": "Type the time via Other" }] }
+    ]
+  },
+  "pages": [
+    { "question": "Which fruit?", "labels": ["Apple", "Banana"], "multi": false },
+    { "question": "Which toppings?", "labels": ["Cream", "Nuts", "Honey"], "multi": true },
+    { "question": "When  should it\n arrive?", "labels": ["Now", "Type the time via Other"], "multi": false }
+  ],
+  "picks": [
+    { "name": "one option", "page": 0, "picks": [0], "picked": [0], "otherOn": false, "answered": true, "answer": "Apple, please" },
+    { "name": "single choice keeps the last pick", "page": 0, "picks": [0, 1], "picked": [1], "otherOn": false, "answered": true, "answer": "Banana" },
+    { "name": "Other opens the text field and drops the pick", "page": 0, "picks": [1, -1], "picked": [], "otherOn": true, "answered": false, "answer": "(skipped)" },
+    { "name": "Other with text answers the page", "page": 2, "picks": [-1], "other": "  tomorrow 9:00 ", "picked": [], "otherOn": true, "answered": true, "answer": "tomorrow 9:00" },
+    { "name": "Other picked again keeps its text", "page": 2, "picks": [-1], "other": "noon", "again": true, "picked": [], "otherOn": true, "answered": true, "answer": "noon" },
+    { "name": "an option after Other closes the field", "page": 2, "picks": [-1, 0], "picked": [0], "otherOn": false, "answered": true, "answer": "Now" },
+    { "name": "multi toggles and sorts", "page": 1, "picks": [2, 0, 1, 1], "picked": [0, 2], "otherOn": false, "answered": true, "answer": "Cream; Honey" },
+    { "name": "multi keeps picks next to Other", "page": 1, "picks": [2, -1], "other": "Chocolate", "picked": [2], "otherOn": true, "answered": true, "answer": "Honey; Chocolate" },
+    { "name": "multi: Other again closes the field", "page": 1, "picks": [0, -1, -1], "picked": [0], "otherOn": false, "answered": true, "answer": "Cream" },
+    { "name": "nothing picked", "page": 1, "picks": [], "picked": [], "otherOn": false, "answered": false, "answer": "(skipped)" }
+  ],
+  "answers": [
+    {
+      "name": "each question with its answer",
+      "states": [{ "picked": [0], "other": null, "skipped": false }, { "picked": [2], "other": "Chocolate", "skipped": false }, { "picked": [], "other": "tomorrow 9:00", "skipped": false }],
+      "text": "1. Which fruit?\n→ Apple, please\n\n2. Which toppings?\n→ Honey; Chocolate\n\n3. When should it arrive?\n→ tomorrow 9:00"
+    },
+    {
+      "name": "skipped and unanswered pages",
+      "states": [{ "picked": [1], "other": null, "skipped": false }, { "picked": [], "other": null, "skipped": true }, { "picked": [], "other": "  ", "skipped": false }],
+      "text": "1. Which fruit?\n→ Banana\n\n2. Which toppings?\n→ (skipped)\n\n3. When should it arrive?\n→ (skipped)"
+    }
+  ]
+}

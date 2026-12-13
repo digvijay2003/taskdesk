@@ -112,15 +112,41 @@ function fakeFs(files = {}) {
   };
 }
 
+// launchctl as launchd answers it: print fails for a job that is not loaded, a bootout removes the job (after `linger`
+// more prints: launchd tears it down a while), a bootstrap fails `eio` times with "5: Input/output error".
+function fakeLaunchctl({ loaded = false, linger = 0, eio = 0 } = {}) {
+  const calls = [];
+  const st = { loaded, linger, eio };
+  const execFile = (cmd, a, cb) => {
+    calls.push(a[0]);
+    let err = null;
+    if (a[0] === 'print') {
+      if (st.going > 0) st.going -= 1;
+      else if (st.going === 0) (st.loaded = false, (st.going = undefined));
+      if (!st.loaded) err = new Error('Could not find service');
+    } else if (a[0] === 'bootout') {
+      if (st.linger) st.going = st.linger;
+      else st.loaded = false;
+    } else if (a[0] === 'bootstrap') {
+      if (st.eio > 0 || st.going !== undefined) (st.eio -= 1, (err = new Error('Bootstrap failed: 5: Input/output error')));
+      else st.loaded = true;
+    }
+    cb && cb(err);
+  };
+  return { execFile, calls, st };
+}
+const noWait = async () => {};
+
 test('start on a Mac in /Applications writes the job and loads it again; install.sh’s job stays', async () => {
   const calls = [];
-  const execFile = (cmd, args, cb) => (calls.push([cmd, ...args].join(' ')), cb && cb(null));
+  const lc = fakeLaunchctl();
+  const execFile = (cmd, args, cb) => (calls.push([cmd, ...args].join(' ')), lc.execFile(cmd, args, cb));
   const fsx = fakeFs();
-  const r = L.start({ bundle, url: 'http://127.0.0.1:5270', version: '1.2.3', home: '/Users/alice', platform: 'darwin', appPath: '/Applications/Taskdesk.app', env: {}, uid: 501, deps: { execFile, spawn: () => assert.fail('no child'), log: () => {}, fs: fsx, fetchOk: async () => false } });
+  const r = L.start({ bundle, url: 'http://127.0.0.1:5270', version: '1.2.3', home: '/Users/alice', platform: 'darwin', appPath: '/Applications/Taskdesk.app', env: {}, uid: 501, deps: { execFile, wait: noWait, spawn: () => assert.fail('no child'), log: () => {}, fs: fsx, fetchOk: async () => false } });
   assert.equal(r.mode, 'launchd');
   await new Promise((res) => setImmediate(res));
   assert.match(fsx.files['/Users/alice/Library/LaunchAgents/dev.taskdesk.service.plist'], /TASKDESK_DESKTOP/);
-  assert.deepEqual(calls, ['launchctl bootout gui/501/dev.taskdesk.service', 'launchctl bootstrap gui/501 /Users/alice/Library/LaunchAgents/dev.taskdesk.service.plist', 'launchctl kickstart gui/501/dev.taskdesk.service']);
+  assert.deepEqual(calls, ['launchctl bootout gui/501/dev.taskdesk.service', 'launchctl print gui/501/dev.taskdesk.service', 'launchctl bootstrap gui/501 /Users/alice/Library/LaunchAgents/dev.taskdesk.service.plist', 'launchctl kickstart gui/501/dev.taskdesk.service']);
 
   const theirs = fakeFs({ '/Users/alice/Library/LaunchAgents/dev.taskdesk.service.plist': '<plist>install.sh</plist>' });
   const calls2 = [];
@@ -135,14 +161,15 @@ test('no launchd job while a service someone runs by hand answers on the port; w
   const calls = [];
   const fsx = fakeFs();
   let answers = true;
-  const r = L.start({ bundle, url: 'http://127.0.0.1:5270', version: '1.2.3', home: '/Users/alice', platform: 'darwin', appPath: '/Applications/Taskdesk.app', env: {}, uid: 501, deps: { execFile: (cmd, a, cb) => (calls.push(a[0]), cb && cb(null)), spawn: () => assert.fail('no child'), log: () => {}, fs: fsx, fetchOk: async () => answers } });
+  const lc = fakeLaunchctl();
+  const r = L.start({ bundle, url: 'http://127.0.0.1:5270', version: '1.2.3', home: '/Users/alice', platform: 'darwin', appPath: '/Applications/Taskdesk.app', env: {}, uid: 501, deps: { execFile: (cmd, a, cb) => (calls.push(a[0]), lc.execFile(cmd, a, cb)), wait: noWait, spawn: () => assert.fail('no child'), log: () => {}, fs: fsx, fetchOk: async () => answers } });
   await new Promise((res) => setImmediate(res));
   assert.equal(fsx.files[plist], undefined);
   assert.equal(calls.length, 0);
   answers = false;
   await r.retry();
   assert.match(fsx.files[plist], /TASKDESK_DESKTOP/);
-  assert.deepEqual(calls, ['bootout', 'bootstrap', 'kickstart']);
+  assert.deepEqual(calls, ['bootout', 'print', 'bootstrap', 'kickstart']);
 });
 
 test('start on Linux runs a child, unless a service already answers; stop ends it', async () => {
@@ -188,11 +215,12 @@ test('a bundled Mac service is replaced only once its tasks are idle', async () 
   const old = L.launchdPlist({ bundle, env, home: '/Users/alice' });
   const fs = fakeFs({ [plist]: old });
   const calls = [];
+  const lc = fakeLaunchctl({ loaded: true });
   let idle = false;
   const r = L.start({
     bundle, url: 'http://127.0.0.1:5270', version: '1.2.3', home: '/Users/alice', platform: 'darwin',
     appPath: '/Applications/Taskdesk.app', env: {}, uid: 501,
-    deps: { execFile: (cmd, args, cb) => { calls.push([cmd, ...args]); cb(null); }, spawn: () => assert.fail('no child'),
+    deps: { execFile: (cmd, args, cb) => { calls.push([cmd, ...args]); lc.execFile(cmd, args, cb); }, wait: noWait, spawn: () => assert.fail('no child'),
       log: () => {}, fs, fetchOk: async () => true, canReplace: async () => idle },
   });
   await new Promise((resolve) => setImmediate(resolve));
@@ -201,40 +229,35 @@ test('a bundled Mac service is replaced only once its tasks are idle', async () 
   idle = true;
   await r.retry();
   assert.match(fs.files[plist], /<string>1\.2\.3<\/string>/);
-  assert.equal(calls.length, 3);
+  assert.deepEqual(calls.map((c) => c[1]), ['bootout', 'print', 'bootstrap', 'kickstart']);
   await r.retry();
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 4);
 });
 
 test('a launchd load that failed is tried again: by retry() and at the next start with the same plist on disk', async () => {
   const plist = '/Users/alice/Library/LaunchAgents/dev.taskdesk.service.plist';
   const args = { bundle, url: 'http://127.0.0.1:5270', version: '1.2.3', home: '/Users/alice', platform: 'darwin', appPath: '/Applications/Taskdesk.app', env: {}, uid: 501 };
   const tick = () => new Promise((resolve) => setImmediate(resolve));
-  let fail = true;
-  const calls = [];
-  const execFile = (cmd, a, cb) => {
-    calls.push(a[0]);
-    const bad = (a[0] === 'bootstrap' && fail) || a[0] === 'print';
-    cb && cb(bad ? new Error(`${a[0]} failed`) : null);
-  };
-  // First start: the plist is written, the bootstrap fails (a transient launchd error).
+  const lc = fakeLaunchctl({ eio: 99 });
+  const calls = lc.calls;
+  // First start: the plist is written, every bootstrap fails (launchd keeps failing): five tries, then it gives up.
   const fs = fakeFs();
-  const r = L.start({ ...args, deps: { execFile, spawn: () => assert.fail('no child'), log: () => {}, fs, fetchOk: async () => false } });
-  await tick();
-  assert.deepEqual(calls, ['bootout', 'bootstrap']);
+  const r = L.start({ ...args, deps: { execFile: lc.execFile, wait: noWait, spawn: () => assert.fail('no child'), log: () => {}, fs, fetchOk: async () => false } });
+  for (let i = 0; i < 20; i++) await tick();
+  assert.deepEqual(calls, ['bootout', 'print', ...Array(5).fill(['bootstrap', 'print']).flat()]);
   // The start page's retry loads it once launchd works again.
-  fail = false;
+  lc.st.eio = 0;
+  const n = calls.length;
   await r.retry();
-  await tick();
-  assert.deepEqual(calls.slice(2), ['print', 'bootstrap', 'kickstart']);
+  assert.deepEqual(calls.slice(n), ['print', 'bootstrap', 'kickstart']);
   await r.retry();
-  assert.equal(calls.length, 5);
+  assert.equal(calls.length, n + 3);
 
   // Next app start with the desired plist already on disk and no loaded job: it is loaded, not skipped as "same".
   const calls2 = [];
   const exec2 = (cmd, a, cb) => (calls2.push(a[0]), cb && cb(a[0] === 'print' ? new Error('not loaded') : null));
   const fs2 = fakeFs({ [plist]: fs.files[plist] });
-  L.start({ ...args, deps: { execFile: exec2, spawn: () => assert.fail('no child'), log: () => {}, fs: fs2, fetchOk: async () => false } });
+  L.start({ ...args, deps: { execFile: exec2, wait: noWait, spawn: () => assert.fail('no child'), log: () => {}, fs: fs2, fetchOk: async () => false } });
   await tick();
   assert.deepEqual(calls2, ['print', 'bootstrap', 'kickstart']);
 
@@ -254,4 +277,26 @@ test('shouldStart: the app\'s own address always; a Mac with a server too, at ap
   assert.equal(L.shouldStart({ bundle, selfService: false, platform: 'darwin', privateUrl: srv, smoke: true }), false, 'the smoke test makes no launchd job');
   assert.equal(L.shouldStart({ bundle, selfService: false, platform: 'linux', privateUrl: srv }), false, 'Linux: the link runs inside the app');
   assert.equal(L.shouldStart({ bundle: null, selfService: true, platform: 'darwin' }), false, 'a build without the service');
+});
+
+test('an app update swaps the launchd job: it waits until launchd let the old job go and tries a failed bootstrap again (#1422)', async () => {
+  const plist = '/Users/alice/Library/LaunchAgents/dev.taskdesk.service.plist';
+  const env = L.serviceEnv({ bundle, home: '/Users/alice', version: '1.2.2', platform: 'darwin' });
+  const fs = fakeFs({ [plist]: L.launchdPlist({ bundle, env, home: '/Users/alice' }) });
+  // The old job stays for two more prints after the bootout; the first bootstrap after it still fails with EIO.
+  const lc = fakeLaunchctl({ loaded: true, linger: 2, eio: 1 });
+  const logs = [];
+  const waits = [];
+  const r = L.start({
+    bundle, url: 'http://127.0.0.1:5270', version: '1.2.3', home: '/Users/alice', platform: 'darwin', appPath: '/Applications/Taskdesk.app', env: {}, uid: 501,
+    deps: { execFile: lc.execFile, wait: async (ms) => waits.push(ms), spawn: () => assert.fail('no child'), log: (m) => logs.push(m), fs, fetchOk: async () => true, canReplace: async () => true },
+  });
+  // The start itself swaps the outdated job (no task works); keepServiceLoaded sees busy() meanwhile.
+  assert.equal(r.busy(), true);
+  for (let i = 0; i < 30 && r.busy(); i++) await new Promise((res) => setImmediate(res));
+  assert.deepEqual(lc.calls, ['bootout', 'print', 'print', 'print', 'bootstrap', 'print', 'bootstrap', 'kickstart']);
+  assert.equal(lc.st.loaded, true);
+  assert.deepEqual(waits, [250, 250, 1000]);
+  assert.ok(logs.includes('launchd: loaded'));
+  assert.equal(r.busy(), false);
 });

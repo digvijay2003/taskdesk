@@ -4,6 +4,28 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 
 ## Unreleased
 
+- The phone app sets Taskdesk up on its own, like the desktop app: a fresh app asks whether you have a server, creates one at Hetzner, DigitalOcean, Vultr or Akamai with your API token, shows the install live and joins it. Any Taskdesk code pairs the phone now, also the setup code of a new server. Then the welcome tour (name, model, GitHub by device code) and the setup session with its checklist run on the phone; what only a computer can do says so and shows a join code for the desktop app.
+- Tailscale goes: this is the last release that supports it. From the next release on the Taskdesk network is the only way your computers and phones reach a server. A device that still connects over Tailscale shows a banner now; join the Taskdesk network on it with a code from Settings › Places › Taskdesk network on a device that is in already (on the server: `sudo taskdesk-join`). `doctor-server.sh` warns on a server Taskdesk still reaches over Tailscale. Tailscale itself may stay on your machine for anything else (SSH, other services).
+
+## 0.4.1 (2026-12-12)
+
+- Shared servers: folder checks (new task, terminal, webhook, folder picker) follow symlinks to where a folder really is, so a link in your home that points out of it counts as outside. The WhatsApp chat reads its threads.md only from inside your home. Reported by @PowerTonic.
+- Security: a task's internal session state, including the token its agent uses to reach Taskdesk, is no longer part of any answer or live update the service sends; on a server with several people, others who could read a task could see it before. Reported by Mohamed Elwan.
+- Shared servers: files a person controls (a folder's README for the Auto folder pick, media and attachments the messengers send, git metadata, uploads a message names, a bug report's screenshot) are read by the service without following a link out of place and without hanging on a special file. An upload named in a message reaches a task only when it belongs to the task's owner or to the person who wrote it.
+- Shared servers: only the person approves a command for their computer, moves a task there or turns on "Use my computer for tasks"; agents can no longer do it for them. Agents can no longer add people to a Bot's team. A note another task's agent sends with a next step is labelled as its note, and that agent cannot open side chats in someone's task. Inbox conversations show only to their owner.
+- Settings, providers, Claude accounts, protected connectors and the phone/browser notification lists keep a file that does not read (cut off, damaged) aside instead of saving over it and starting over.
+- Passwords: a vault whose name gives another vault's id is refused instead of replacing it.
+- The chat keeps the next event after an interrupted log write.
+- Codex and Antigravity: files dropped into a message are copied to the owner too, and a reply while such a turn works waits for the next turn.
+- A long sentence right after a file path no longer ends the turn.
+- An agent's request no longer becomes invalid when a tool's output is cut in the middle of an emoji.
+- Server browser: an out-of-memory kill ends one tab, not every Chrome.
+- Backups: `/srv/taskdesk/secrets` is backed up by default, and BACKUP_TIME accepts '07:30' and 7:30.
+- Inbox: Gmail threads a sync could not finish within its quota are kept for the next run.
+- Connectors: a fixed header of a catalog connector stays as it is; only secret ones become placeholders.
+
+## 0.4.0 (2026-12-11)
+
 - Protected Google accounts added with writing can now use Apps Script (read, change and run a script project) and Gmail filters. Add the account again on the phone with writing (Settings › Protected) so Google asks for the new permissions; these tools always ask for an approval with writing, also when they only read. Read-only accounts stay as they are. Running a script still needs every permission the script itself uses. Self-hosted: enable the Apps Script API in your Google Cloud project.
 - Scheduled tasks run at your time, not the server's: "Every day 9:00" is 9:00 where you are, also across daylight saving time, and Scheduled's "Next" shows that time. A schedule keeps the time zone it was set up in; older ones follow your app's time zone. After a Repeat's first run, Scheduled shows it as the last run.
 - Your own GitHub App: Settings › GitHub (new) shows your GitHub sign-in and lets you use a GitHub App of your own instead of Taskdesk Agents, with its slug and client ID (device flow, no secret); `taskdesk github app set` does the same in a terminal. Recommended when you host Taskdesk yourself: the owner of an app sees where it is installed. Changing the app signs you out of GitHub, so sign in again. How to register one: docs/github-app.md.

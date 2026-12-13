@@ -26,6 +26,10 @@ RestartSec=3
 TimeoutStopSec=30
 LimitNOFILE=65536
 TasksMax=8192
+# Out of memory (the whole machine, or the ceiling limits.sh sets): the kernel kills one process, usually a tab's
+# renderer. Without this, systemd's default (stop) then ended the whole unit, so every person's Chrome and tabs went
+# with it. A Chrome that dies is started again by the service (browserhost.ts, its exit handler).
+OOMPolicy=continue
 
 # Same limits as taskdesk.service, where Chrome ran before.
 NoNewPrivileges=yes

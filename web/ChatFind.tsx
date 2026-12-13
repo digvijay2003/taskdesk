@@ -5,6 +5,8 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { I } from "./icons.tsx";
 import { useT } from "./i18n.ts";
+import { IconButton } from "./ui.tsx";
+import { Input } from "./components/ui/input.tsx";
 import { OPEN_FIND, findCount, matchesIn, stepMatch } from "./find.ts";
 
 const ALL = "taskdesk-find";
@@ -107,7 +109,8 @@ export function ChatFind(props: {
       <span className="chat-find-icon">
         <I.search />
       </span>
-      <input
+      <Input
+        bare
         ref={input}
         value={query}
         placeholder={tr("Find in this task")}
@@ -130,19 +133,19 @@ export function ChatFind(props: {
         }}
       />
       <span className={`chat-find-count${count === "No results" ? " none" : ""}`}>{shownCount}</span>
-      <button className="icon-btn" disabled={!ranges.length} onClick={() => step(-1)} data-tip={tr("Older · ↵")} aria-label={tr("Older match")}>
+      <IconButton disabled={!ranges.length} onClick={() => step(-1)} tip={tr("Older · ↵")} label={tr("Older match")}>
         <span className="chat-find-up">
           <I.chevron />
         </span>
-      </button>
-      <button className="icon-btn" disabled={!ranges.length} onClick={() => step(1)} data-tip={tr("Newer · ⇧↵")} aria-label={tr("Newer match")}>
+      </IconButton>
+      <IconButton disabled={!ranges.length} onClick={() => step(1)} tip={tr("Newer · ⇧↵")} label={tr("Newer match")}>
         <span className="chat-find-down">
           <I.chevron />
         </span>
-      </button>
-      <button className="icon-btn" onClick={props.onClose} data-tip={tr("Close · esc")} aria-label={tr("Close find")}>
+      </IconButton>
+      <IconButton onClick={props.onClose} tip={tr("Close · esc")} label={tr("Close find")}>
         <I.close />
-      </button>
+      </IconButton>
     </div>
   );
 }

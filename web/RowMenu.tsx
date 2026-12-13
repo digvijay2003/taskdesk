@@ -3,7 +3,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { I } from './icons.tsx';
 import { useT } from './i18n.ts';
-import { Menu } from './ui.tsx';
+import { Button, IconButton, Kbd } from './ui.tsx';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from './components/ui/dropdown-menu.tsx';
 
 /** `keys`: the item's key, shown at its right (keyboard first). `icon`: a short sign for the direct button
  * (↑ ↓), the label then goes into its tooltip. `disabled`: shown greyed as a direct button (keeps the
@@ -38,22 +39,15 @@ export function RowMenu({ items, label, menu = false }: { items: Item[]; label: 
     const t = setTimeout(() => setArmed(null), 4000);
     return () => clearTimeout(t);
   }, [armed, open]);
-  useEffect(() => {
-    if (!open) return;
-    const off = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && (setOpen(false), setArmed(null));
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && (e.stopImmediatePropagation(), setOpen(false), setArmed(null));
-    document.addEventListener('mousedown', off);
-    window.addEventListener('keydown', esc, true);
-    return () => (document.removeEventListener('mousedown', off), window.removeEventListener('keydown', esc, true));
-  }, [open]);
   if (!items.length) return null;
   if (wide && !menu)
     return (
       <span className="rowacts" ref={ref} onMouseLeave={() => setArmed(null)}>
         {items.map((it) => (
-          <button
+          <Button
             key={it.label}
-            type="button"
+            variant="ghost"
+            size="sm"
             className={`rowact ${it.icon ? 'icon' : ''} ${it.danger ? 'danger' : ''} ${armed === it.label ? 'armed' : ''}`}
             disabled={it.disabled}
             aria-label={`${it.label}: ${label}`}
@@ -66,7 +60,7 @@ export function RowMenu({ items, label, menu = false }: { items: Item[]; label: 
             }}
           >
             {armed === it.label ? it.confirm : it.icon ?? it.label}
-          </button>
+          </Button>
         ))}
       </span>
     );
@@ -74,34 +68,33 @@ export function RowMenu({ items, label, menu = false }: { items: Item[]; label: 
   if (!shown.length) return null;
   return (
     <span className="rowmenu" ref={ref}>
-      <button type="button" className="icon-btn sm" aria-label={tr('More for {label}', { label })} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <I.more />
-      </button>
-      {open && (
-        <Menu as="span" className="rowmenu-list">
+      <DropdownMenu open={open} onOpenChange={(o) => (setOpen(o), o || setArmed(null))}>
+        <DropdownMenuTrigger asChild>
+          <IconButton size="sm" label={tr('More for {label}', { label })} tip={tr('More')}>
+            <I.more />
+          </IconButton>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent aria-label={tr('More for {label}', { label })}>
           {shown.map((it) => (
-            <button
+            <DropdownMenuItem
               key={it.label}
-              type="button"
-              role="menuitem"
-              className={it.danger ? 'danger' : ''}
-              onClick={() => {
-                if (it.confirm && armed !== it.label) return setArmed(it.label);
-                setOpen(false);
+              variant={it.danger ? 'destructive' : undefined}
+              onSelect={(e) => {
+                // A dangerous item asks once more in place: the menu stays open for the second click.
+                if (it.confirm && armed !== it.label) return (e.preventDefault(), setArmed(it.label));
                 setArmed(null);
                 it.run();
               }}
             >
               {armed === it.label ? it.confirm : it.label}
-              {it.keys && armed !== it.label && <kbd>{it.keys}</kbd>}
-            </button>
+              {it.keys && armed !== it.label && <Kbd>{it.keys}</Kbd>}
+            </DropdownMenuItem>
           ))}
-        </Menu>
-      )}
+        </DropdownMenuContent>
+      </DropdownMenu>
     </span>
   );
 }
 
-
 /** True while a ⋯ menu is open: a page's own Esc handler leaves that Esc to the menu. */
-export const rowMenuOpen = () => typeof document !== 'undefined' && !!document.querySelector('.rowmenu-list');
+export const rowMenuOpen = () => typeof document !== 'undefined' && !!document.querySelector('[data-slot=dropdown-menu-content]');

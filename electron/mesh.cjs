@@ -1,5 +1,5 @@
 // The Taskdesk network in the desktop app (Mac, Windows, Linux; docs/mesh.md, "The client contract"): a computer joins
-// a Taskdesk server's own network with a join code from Settings › Taskdesk network, without Tailscale.
+// a Taskdesk server's own network with an invite link from Settings › Taskdesk network, without Tailscale.
 //
 // The app carries the helper `taskdesk-net` (mesh/cmd/taskdesk-net, Go, built per platform next to these files). On
 // every start with a mesh server it runs the helper, which starts this computer's node (its keys in a state folder
@@ -31,21 +31,21 @@ function helperPath(dir, { platform = process.platform, exists = fs.existsSync }
   return exists(p) ? p : null;
 }
 
-/** A join code is the link taskdesk://join?control=…&target=…&key=… (server/mesh.ts joinCode). */
+/** An invite link is the link taskdesk://join?control=…&target=…&key=… (server/mesh.ts joinCode). */
 const looksLikeJoin = (text) => /^\s*taskdesk:\/\/join\?/i.test(String(text || ''));
 
 /**
- * The parts of a join code, checked: the control URL (https, an origin), the server's name on the network (host:port)
+ * The parts of an invite link, checked: the control URL (https, an origin), the server's name on the network (host:port)
  * and the one-time key. Throws with a sentence for the person when the code is not one.
  */
 function parseJoin(text) {
   const raw = String(text || '').trim();
-  if (!looksLikeJoin(raw)) throw new Error('This is not a join code. It starts with taskdesk://join.');
+  if (!looksLikeJoin(raw)) throw new Error('This is not an invite link. It starts with taskdesk://join.');
   let q;
   try {
     q = new URL(raw).searchParams;
   } catch {
-    throw new Error('The join code is cut off. Copy it again from Settings › Taskdesk network.');
+    throw new Error('The invite link is cut off. Copy it again from Settings › Taskdesk network.');
   }
   const control = q.get('control') || '';
   const target = q.get('target') || '';
@@ -59,16 +59,26 @@ function parseJoin(text) {
   // http only for a control on this computer (tests); a real server's network always has https.
   const loop = c && c.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(c.hostname);
   if (!c || !(c.protocol === 'https:' || loop) || c.username || c.password || c.pathname !== '/' || c.search || c.hash) {
-    throw new Error('The join code has no valid server address. Copy it again from Settings › Taskdesk network.');
+    throw new Error('The invite link has no valid server address. Copy it again from Settings › Taskdesk network.');
   }
   const m = /^([a-z0-9][a-z0-9.-]*):(\d{1,5})$/i.exec(target);
-  if (!m || Number(m[2]) < 1 || Number(m[2]) > 65535) throw new Error('The join code names no server. Copy it again from Settings › Taskdesk network.');
-  if (!/^[\w-]{8,200}$/.test(key)) throw new Error('The join code has no valid key. Copy it again from Settings › Taskdesk network.');
+  if (!m || Number(m[2]) < 1 || Number(m[2]) > 65535) throw new Error('The invite link names no server. Copy it again from Settings › Taskdesk network.');
+  if (!/^[\w-]{8,200}$/.test(key)) throw new Error('The invite link has no valid key. Copy it again from Settings › Taskdesk network.');
   return { control: c.origin, target: target.toLowerCase(), key };
 }
 
 /** The server's name as the person reads it (the target without the port 80). */
 const serverName = (target) => String(target || '').replace(/:80$/, '');
+
+/** The server's SSH target on the mesh (its host on port 22). */
+const sshTarget = (target) => `${String(target || '').replace(/:\d+$/, '')}:22`;
+
+/** A ready-to-copy ssh command for the local TCP forward (127.0.0.1:<port>). */
+function sshCommand(addr, user = 'root') {
+  const m = /^127\.0\.0\.1:(\d+)$/.exec(String(addr || ''));
+  if (!m) return '';
+  return `ssh -p ${m[1]} ${user}@127.0.0.1`;
+}
 
 /** One state folder per server (its control host): the node's keys stay when the person switches servers and back. */
 function stateDir(userData, control) {
@@ -77,8 +87,8 @@ function stateDir(userData, control) {
 }
 
 /**
- * Where a join code's new node comes up: a fresh folder next to the server's own, never the old node's keys. tsnet
- * ignores a join key while its folder holds a node, so a join as another person (File › Change Server…) kept the old
+ * Where an invite link's new node comes up: a fresh folder next to the server's own, never the old node's keys. tsnet
+ * ignores a join key while its folder holds a node, so a join as another person (File › Server › Add Server…) kept the old
  * node and Headscale got two nodes of one machine key, the new one never online (#1112). Only a join that worked
  * replaces the server's folder (replaceState); a failed one leaves the old node as it was.
  */
@@ -205,18 +215,24 @@ async function freePort(preferred, { random = Math.random, isFree = portFree } =
 }
 
 /** The helper's arguments (the key never: it goes on stdin, `ps` shows the command line). */
-function helperArgs({ control, target, state, hostname, port, key }) {
+function helperArgs({ control, target, state, hostname, port, sshListen, sshTarget: sshT, key }) {
   const a = ['--control', control, '--state', state, '--target', target, '--hostname', hostname, '--listen', `127.0.0.1:${port}`];
+  if (sshListen) {
+    a.push('--ssh-listen', sshListen);
+    if (sshT) a.push('--ssh-target', sshT);
+  }
   if (key) a.push('--authkey-stdin');
   return a;
 }
 
-/** The helper's first line: {listen, secret, ip}, checked; null when it is not that. */
+/** The helper's first line: {listen, secret, ip, ssh?}, checked; null when it is not that. */
 function parseReady(line) {
   try {
     const j = JSON.parse(String(line).trim());
     if (!/^127\.0\.0\.1:\d+$/.test(j.listen) || !/^[0-9a-f]{32,128}$/i.test(j.secret)) return null;
-    return { listen: j.listen, secret: j.secret, ip: typeof j.ip === 'string' ? j.ip : '' };
+    const out = { listen: j.listen, secret: j.secret, ip: typeof j.ip === 'string' ? j.ip : '' };
+    if (typeof j.ssh === 'string' && /^127\.0\.0\.1:\d+$/.test(j.ssh)) out.ssh = j.ssh;
+    return out;
   } catch {
     return null;
   }
@@ -229,7 +245,7 @@ function errorText(stderr, code) {
     .map((l) => l.replace(/^\d{4}\/\d\d\/\d\d \d\d:\d\d:\d\d /, '').trim())
     .filter(Boolean);
   const last = lines.pop() || `The Taskdesk network stopped (exit ${code}).`;
-  if (/invalid key|authkey|auth key|expired|not valid|key.*(used|unknown)/i.test(last)) return 'The join code is used up or expired (they hold 30 minutes). Make a new one in Settings › Taskdesk network.';
+  if (/invalid key|authkey|auth key|expired|not valid|key.*(used|unknown)/i.test(last)) return 'The invite link is used up or expired (they hold 30 minutes). Make a new one in Settings › Taskdesk network.';
   if (/address already in use|bind/i.test(last)) return 'The port of the Taskdesk network is taken on this computer.';
   return last.length > 300 ? `${last.slice(0, 300)}…` : last;
 }
@@ -239,11 +255,11 @@ function errorText(stderr, code) {
  * when it exits or says nothing for `timeoutMs` (the first join can take a while on a slow network).
  * The key (first start only) goes as the first line of stdin; stdin stays open: closing it ends the helper.
  */
-function start({ bin, control, target, state, hostname = deviceName(), port, key = '', timeoutMs = 90_000, spawnImpl = spawn, log = () => {} }) {
+function start({ bin, control, target, state, hostname = deviceName(), port, sshListen = '', sshTarget: sshT = '', key = '', timeoutMs = 90_000, spawnImpl = spawn, log = () => {} }) {
   return new Promise((resolve, reject) => {
     if (!bin) return reject(new Error('This build of the app has no Taskdesk network helper. Install the newest Taskdesk app.'));
     fs.mkdirSync(state, { recursive: true, mode: 0o700 });
-    const child = spawnImpl(bin, helperArgs({ control, target, state, hostname, port, key }), { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    const child = spawnImpl(bin, helperArgs({ control, target, state, hostname, port, sshListen, sshTarget: sshT, key }), { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     let out = '';
     let err = '';
     let done = false;
@@ -289,13 +305,18 @@ function start({ bin, control, target, state, hostname = deviceName(), port, key
 }
 
 /**
- * The live proxy for the Mac's own Taskdesk service (server/macagent.ts reaches the server's computer channel through
- * it): its address and secret, for this person only (0600), gone when the app quits.
+ * The live network on this computer, for this person only (0600), gone when the app quits: the proxy's address and
+ * secret (the Mac's own Taskdesk service reaches the computer channel through it, server/macagent.ts), and for the
+ * kit's commands (kit/lib/meshlive.mjs: export-to, use-server, the gateway's headers, memory sync) the loopback SSH
+ * forward, the server's name on the network, its SSH host keys (GET /api/mesh/hostkeys, pinned by the kit) and the
+ * Chrome relay's port (chromerelay.cjs). Every platform. Any program of this OS user can read it (as everything in the
+ * user's folder); other users cannot.
  */
-function writeLive(file, { url, secret }) {
+function writeLive(file, { url, secret, ssh = '', name = '', chromePort = 0, hostKeys = [] }) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.tmp-${process.pid}`;
-  fs.writeFileSync(tmp, `${JSON.stringify({ url, secret, pid: process.pid })}\n`, { mode: 0o600 });
+  const extra = { ...(ssh ? { ssh } : {}), ...(name ? { name } : {}), ...(chromePort ? { chromePort } : {}), ...(hostKeys.length ? { hostKeys } : {}) };
+  fs.writeFileSync(tmp, `${JSON.stringify({ url, secret, ...extra, pid: process.pid })}\n`, { mode: 0o600 });
   fs.renameSync(tmp, file);
 }
 function removeLive(file) {
@@ -320,6 +341,54 @@ function withSecret(requestHeaders, reqUrl, origin, secret) {
   return { ...requestHeaders, [HEADER]: secret };
 }
 
+/** Per-share isolated origin (`http://<id>.share.localhost:<port>`) when the server is reached over loopback/proxy. */
+function shareOrigin(baseUrl, shareId) {
+  if (!/^[a-f0-9]{12,32}$/i.test(String(shareId || ''))) return null;
+  try {
+    const u = new URL(baseUrl);
+    if (u.protocol !== 'http:') return null;
+    if (!['127.0.0.1', 'localhost', 'taskdesk.localhost'].includes(u.hostname.toLowerCase())) return null;
+    return `http://${shareId.toLowerCase()}.share.localhost${u.port ? `:${u.port}` : ''}`;
+  } catch {
+    return null;
+  }
+}
+
+/** For the preview's session: the secret only on requests to a share's own origin on this app's proxy
+ *  (`http://<id>.share.localhost:<port of baseUrl>`, also its WebSocket), nothing else. */
+function withShareSecret(requestHeaders, reqUrl, baseUrl, secret) {
+  if (!secret) return requestHeaders;
+  try {
+    const u = new URL(reqUrl);
+    const base = new URL(baseUrl);
+    if (u.protocol !== 'http:' && u.protocol !== 'ws:') return requestHeaders;
+    if (!/^[a-f0-9]{12,32}\.share\.localhost$/i.test(u.hostname) || !base.port || u.port !== base.port) return requestHeaders;
+    if (!['127.0.0.1', 'localhost'].includes(base.hostname)) return requestHeaders;
+  } catch {
+    return requestHeaders;
+  }
+  return { ...requestHeaders, [HEADER]: secret };
+}
+
+/** Extracts a share id from `taskdesk://netshare/<id>` (or the older `taskdesk://share/<id>`),
+ *  `<id>.share.localhost:<port>/...`, or `<baseUrl>/s/<id>/...`. */
+function parseShareUrl(rawUrl, baseUrl) {
+  const s = String(rawUrl || '').trim();
+  const deep = /^taskdesk:\/\/(?:netshare|share)\/([a-f0-9]{12,32})\/?$/i.exec(s);
+  if (deep) return deep[1].toLowerCase();
+  try {
+    const u = new URL(s);
+    const base = new URL(baseUrl);
+    const m = /^([a-f0-9]{12,32})\.share\.localhost$/i.exec(u.hostname);
+    if (m && u.protocol === 'http:' && u.port === base.port) return m[1].toLowerCase();
+    if (u.origin === base.origin) {
+      const pm = /^\/s\/([a-f0-9]{12,32})(?:\/|$)/i.exec(u.pathname);
+      if (pm) return pm[1].toLowerCase();
+    }
+  } catch {}
+  return null;
+}
+
 module.exports = {
   HEADER,
   portPlan,
@@ -330,6 +399,8 @@ module.exports = {
   looksLikeJoin,
   parseJoin,
   serverName,
+  sshTarget,
+  sshCommand,
   stateDir,
   joinDir,
   hasNode,
@@ -351,4 +422,7 @@ module.exports = {
   removeLive,
   firstPage,
   withSecret,
+  shareOrigin,
+  parseShareUrl,
+  withShareSecret,
 };

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [master]
+    branches: [master, 'release/*']
   pull_request:
 
 permissions:
@@ -17,40 +17,43 @@ concurrency:
 # Runners: GitHub's own (free for a public repository, also for forks). The job names are the required checks: keep
 # them as they are.
 jobs:
-  # Which parts a PR touches. The desktop app jobs (7 to 18 min each) run only on master, after the merge: a PR waits
-  # only for the core checks (the required ones: typecheck/test/build, server mode, secret and private data scans).
-  # A push to master runs every job. A skipped job counts as passed for the merge (branch protection and
-  # kit/hooks/merge-needs-green.mjs). Keep DESKTOP in step with what
-  # `scripts/build-desktop.mjs --fingerprint` reads and the scripts the desktop jobs run.
+  # Which parts a push to master touches, for the macOS-only checks below (Swift helpers and Mac Cua Driver).
+  # The Windows and Linux desktop app builds and checks live in desktop-release.yml so master never builds the
+  # desktop app twice; PRs wait only for the core checks (typecheck/test/build, server mode, secret and private data).
   changes:
     name: Changed parts
-    runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-ubuntu-24.04' || 'ubuntu-24.04' }}
+    if: github.event_name == 'push'
+    runs-on: ${{ vars.RUNNERS != 'github' && 'depot-ubuntu-24.04' || 'ubuntu-24.04' }}
     timeout-minutes: 5
     permissions:
       contents: read
-      pull-requests: read
     outputs:
-      desktop: ${{ steps.files.outputs.desktop }}
+      mac_cua: ${{ steps.files.outputs.mac_cua }}
       native: ${{ steps.files.outputs.native }}
     steps:
       - id: files
         env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-          DESKTOP: '^(electron/|assets/|mesh/|deploy/linux/|scripts/(build-desktop|desktop-|windows-|linux-|mac-|mesh-|install-headscale)|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|\.nvmrc$|\.github/workflows/ci\.yml$)'
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+          # The Mac Cua Driver check and what its tests read.
+          MAC_CUA: '^(electron/(cuadriver|localservice)|scripts/mac-cua-check\.mjs$|package\.json$|\.nvmrc$|\.github/workflows/ci\.yml$)'
           # The Mac's Swift helpers and what their self tests read.
           NATIVE: '^(native/|electron/allowpanel\.cases\.json$|\.github/workflows/ci\.yml$)'
         run: |
-          if [ -z "$PR" ]; then echo "desktop=true" >> "$GITHUB_OUTPUT"; echo "native=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          files="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[].filename, (.[].previous_filename // empty)')"
-          echo "$files"
-          # GitHub lists at most 3000 files of a PR: a bigger one runs everything.
-          if [ "$(printf '%s\n' "$files" | wc -l)" -ge 3000 ] || printf '%s\n' "$files" | grep -qE "$DESKTOP"; then
-            echo "desktop=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "desktop=false" >> "$GITHUB_OUTPUT"; echo "No desktop app file changed: the desktop app jobs skip."
+          if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ] || ! files="$(gh api "repos/$GITHUB_REPOSITORY/compare/${BEFORE}...${AFTER}" --jq '.files[] | .filename, (.previous_filename // empty)' 2>/dev/null)"; then
+            echo "mac_cua=true" >> "$GITHUB_OUTPUT"
+            echo "native=true" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
-          if [ "$(printf '%s\n' "$files" | wc -l)" -ge 3000 ] || printf '%s\n' "$files" | grep -qE "$NATIVE"; then
+          echo "$files"
+          # GitHub's compare endpoint lists at most 300 files: a bigger push runs both checks.
+          if [ "$(printf '%s\n' "$files" | wc -l)" -ge 300 ] || printf '%s\n' "$files" | grep -qE "$MAC_CUA"; then
+            echo "mac_cua=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "mac_cua=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [ "$(printf '%s\n' "$files" | wc -l)" -ge 300 ] || printf '%s\n' "$files" | grep -qE "$NATIVE"; then
             echo "native=true" >> "$GITHUB_OUTPUT"
           else
             echo "native=false" >> "$GITHUB_OUTPUT"
@@ -137,96 +140,10 @@ jobs:
       - name: Drag helper self test (shared cases)
         run: "\"$RUNNER_TEMP/native/allowpanel\" --selftest electron/allowpanel.cases.json"
 
-  windows:
-    name: Desktop app (Windows)
-    needs: changes
-    if: github.event_name == 'push' && needs.changes.outputs.desktop == 'true'
-    # macOS/long jobs on master: at most one running and one waiting (the newest commit) per job. A started run always
-    # finishes; a waiting run of an older commit drops out, since the newer run checks its code too. macOS runners are
-    # 5 at a time for the whole organization.
-    concurrency:
-      group: ci-desktop-windows-${{ github.ref }}
-      cancel-in-progress: false
-    runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-windows-2025' || 'windows-2025' }}
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-      # The Taskdesk network's helper (Go) goes into the app (scripts/build-desktop.mjs --require-net).
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: mesh/go.mod
-          cache-dependency-path: mesh/go.sum
-      # Scripts off: the repo's own (git hooks, node-pty's chmod) are POSIX shell; the app needs only Electron's download.
-      - run: pnpm install --frozen-lockfile --ignore-scripts
-      - run: node node_modules/electron/install.js
-      - name: Desktop app tests
-        run: node --test electron/window.test.cjs electron/platform.test.cjs electron/connect.test.cjs electron/approval.test.cjs electron/updater.test.cjs electron/appversion.test.cjs electron/computeragent.test.cjs electron/mesh.test.cjs electron/cuadriver.test.cjs scripts/windows-sign.test.mjs
-      - name: Cua Driver installs for real (checksums, signatures)
-        run: node scripts/windows-cua-check.mjs
-      - name: Build, start once, zip, installer
-        run: node scripts/build-desktop.mjs --out dist-desktop/a --version 0.0.1 --smoke --zip --installer --require-net
-      # The second version is signed with a throwaway self-signed certificate: the signing path (our files, Squirrel's
-      # Update.exe and stubs, Setup.exe through the SDK's signtool) runs on every change, and the update goes from an
-      # unsigned version to a signed one. Windows does not trust the certificate, so the check is "has a signature".
-      - name: A throwaway code signing certificate
-        shell: pwsh
-        run: |
-          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Taskdesk CI' -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddDays(2)
-          $pw = [guid]::NewGuid().ToString()
-          Export-PfxCertificate -Cert $cert -FilePath "$env:RUNNER_TEMP\ci-sign.pfx" -Password (ConvertTo-SecureString $pw -AsPlainText -Force) | Out-Null
-          echo "::add-mask::$pw"
-          echo "CI_CERT_PASSWORD=$pw" >> $env:GITHUB_ENV
-      - name: A second version for the update check (signed)
-        shell: pwsh
-        run: |
-          $env:WINDOWS_CERT_FILE = "$env:RUNNER_TEMP\ci-sign.pfx"
-          $env:WINDOWS_CERT_PASSWORD = $env:CI_CERT_PASSWORD
-          node scripts/build-desktop.mjs --out dist-desktop/b --version 0.0.2 --installer
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: The signed version carries signatures
-        shell: pwsh
-        run: |
-          $pkg = Get-ChildItem dist-desktop/b/installer -Filter *-full.nupkg | Select-Object -First 1
-          Expand-Archive -LiteralPath $pkg.FullName -DestinationPath "$env:RUNNER_TEMP\nupkg" -Force
-          $files = @('dist-desktop/b/Taskdesk-win32-x64/Taskdesk.exe', 'dist-desktop/b/installer/TaskdeskSetup.exe') + (Get-ChildItem "$env:RUNNER_TEMP\nupkg" -Recurse -Include Taskdesk.exe, Squirrel.exe).FullName
-          $bad = 0
-          foreach ($f in $files) {
-            $s = Get-AuthenticodeSignature -LiteralPath $f
-            Write-Host "$f : $($s.Status) $($s.SignerCertificate.Subject)"
-            if ($s.Status -eq 'NotSigned' -or $s.SignerCertificate.Subject -ne 'CN=Taskdesk CI') { $bad++ }
-          }
-          $a = Get-AuthenticodeSignature -LiteralPath dist-desktop/a/Taskdesk-win32-x64/Taskdesk.exe
-          if ($a.Status -ne 'NotSigned') { Write-Host "The unsigned build is signed: $($a.Status)"; $bad++ }
-          if ($bad) { exit 1 }
-      - name: Install, start, update
-        shell: pwsh
-        run: ./scripts/windows-install-check.ps1 -A dist-desktop/a/installer -VersionA 0.0.1 -B dist-desktop/b/installer -VersionB 0.0.2
-      - name: Window, taskbar and shortcut show our icon
-        shell: pwsh
-        run: ./scripts/windows-icon-check.ps1 -Out dist-desktop/icons -Portable dist-desktop/a/Taskdesk-win32-x64/Taskdesk.exe
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: Taskdesk-icons
-          path: dist-desktop/icons
-          retention-days: 14
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: Taskdesk-win32-x64
-          path: |
-            dist-desktop/a/Taskdesk-win32-x64.zip
-            dist-desktop/a/installer/TaskdeskSetup.exe
-          retention-days: 14
-
   mac-cua:
     name: Desktop app (Mac) Cua Driver
     needs: changes
-    if: github.event_name == 'push' && needs.changes.outputs.desktop == 'true'
+    if: github.event_name == 'push' && needs.changes.outputs.mac_cua == 'true'
     # macOS/long jobs on master: at most one running and one waiting (the newest commit) per job. A started run always
     # finishes; a waiting run of an older commit drops out, since the newer run checks its code too. macOS runners are
     # 5 at a time for the whole organization.
@@ -252,84 +169,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/mac-cua-check.mjs
-
-  linux:
-    # "Desktop app (Linux)" and "Desktop app (Linux, arm64)": builds the AppImage, .deb and .rpm, starts them,
-    # installs them and lets the AppImage update itself (scripts/linux-install-check.sh), runs "Run on your computer"
-    # in the packaged app (scripts/linux-computer-check.mjs), installs the .rpm on Fedora, and installs and upgrades
-    # through signed apt and dnf repositories made with a throwaway key (scripts/linux-repo-check.sh).
-    name: Desktop app (Linux${{ matrix.arch == 'arm64' && ', arm64' || '' }})
-    needs: changes
-    if: github.event_name == 'push' && needs.changes.outputs.desktop == 'true'
-    # macOS/long jobs on master: at most one running and one waiting (the newest commit) per job. A started run always
-    # finishes; a waiting run of an older commit drops out, since the newer run checks its code too. macOS runners are
-    # 5 at a time for the whole organization.
-    concurrency:
-      group: ci-desktop-linux-${{ matrix.arch }}-${{ github.ref }}
-      cancel-in-progress: false
-    runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('depot-{0}', matrix.runner) || matrix.runner }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: x64
-            runner: ubuntu-24.04
-            appimage: x86_64
-            rpm: x86_64
-          - arch: arm64
-            runner: ubuntu-24.04-arm
-            appimage: aarch64
-            rpm: aarch64
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-      # The Taskdesk network's helper (Go) goes into the app (scripts/build-desktop.mjs --require-net).
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: mesh/go.mod
-          cache-dependency-path: mesh/go.sum
-      - name: Packaging tools and a screen
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb xauth squashfs-tools rpm fuse3 xdg-utils desktop-file-utils libgtk-3-0t64 libnss3 libgbm1 libasound2t64 libxss1 libnotify4 libxtst6 createrepo-c=0.17.3-2ubuntu3 >/dev/null
-      - run: pnpm install --frozen-lockfile --ignore-scripts
-      - run: node node_modules/electron/install.js
-      - name: Desktop app tests
-        run: node --test electron/window.test.cjs electron/platform.test.cjs electron/connect.test.cjs electron/approval.test.cjs electron/updater.test.cjs electron/appversion.test.cjs electron/linux.test.cjs electron/computeragent.test.cjs electron/mesh.test.cjs electron/cuadriver.test.cjs
-      - name: Build, start once, AppImage, .deb, .rpm
-        run: xvfb-run -a node scripts/build-desktop.mjs --out dist-desktop/a --version 0.0.1 --smoke --zip --linux --require-net
-      - name: A second version for the update check
-        run: node scripts/build-desktop.mjs --out dist-desktop/b --version 0.0.2 --linux
-      - name: Install, start, update (AppImage), install and start (.deb)
-        run: xvfb-run -a scripts/linux-install-check.sh -A dist-desktop/a -VersionA 0.0.1 -B dist-desktop/b -VersionB 0.0.2
-      - name: Package repositories (signed apt and dnf, install A, upgrade to B)
-        run: scripts/linux-repo-check.sh local -A dist-desktop/a -VersionA 0.0.1 -B dist-desktop/b -VersionB 0.0.2
-      - name: Taskdesk network (join with a code, open the server over it)
-        run: sudo ./scripts/install-headscale.sh && HEADSCALE_BIN=/usr/local/bin/headscale xvfb-run -a scripts/mesh-desktop-check.sh dist-desktop/a/Taskdesk-linux-${{ matrix.arch }}/taskdesk
-      - name: Run on your computer, in the packaged app
-        run: xvfb-run -a node scripts/linux-computer-check.mjs dist-desktop/a/Taskdesk-${{ matrix.appimage }}.AppImage
-      - name: The .rpm installs and starts on Fedora
-        run: |
-          docker run --rm --security-opt seccomp=unconfined -v "$PWD/dist-desktop/a:/d:ro" fedora:41@sha256:f1a3fab47bcb3c3ddf3135d5ee7ba8b7b25f2e809a47440936212a3a50957f3d bash -c '
-            set -e
-            dnf install -y -q /d/taskdesk-${{ matrix.rpm }}.rpm xorg-x11-server-Xvfb xorg-x11-xauth which >/dev/null
-            test "$(stat -c %a /opt/Taskdesk/chrome-sandbox)" = 4755
-            grep -q x-scheme-handler/taskdesk /usr/share/applications/taskdesk.desktop
-            useradd -m u
-            su u -c "cd /tmp && TASKDESK_SMOKE=1 TASKDESK_URL=http://127.0.0.1:9 xvfb-run -a /usr/bin/taskdesk-desktop" > /tmp/smoke.log 2>&1 || true
-            grep "\[smoke\] ok: linux, 0.0.1," /tmp/smoke.log || { tail -30 /tmp/smoke.log; exit 1; }'
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: Taskdesk-linux-${{ matrix.arch }}
-          path: |
-            dist-desktop/a/Taskdesk-*.AppImage
-            dist-desktop/a/taskdesk_*.deb
-            dist-desktop/a/taskdesk-*.rpm
-            dist-desktop/a/SHA256SUMS-linux
-          retention-days: 14
 
   secrets:
     name: Secret scan

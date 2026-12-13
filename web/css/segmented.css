@@ -1,10 +1,13 @@
 /* Segmented (web/ui/parts.tsx): a row of options where one is picked, or tabs over one view. It replaced .out-filters,
    .ib-views and .sp-modes and folds the three .seg layers styles.css had. The rules sit in :where(), so the places
    that set it (the sidebar's row, a settings value, the to-dos head, the narrow window) still win. */
+/* In Tailwind's components layer: the shadcn part (web/components/ui/) wins over it; a page's own rule wins over both. */
+@layer components {
 :where(.seg) { display: flex; gap: 2px; margin: 2px 10px 4px; padding: 3px; border-radius: var(--radius-sm); background: var(--surface-hover); }
 :where(.seg) button { flex: 1 1 auto; min-width: 0; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 26px; border: 0; border-radius: 6px; background: none; color: var(--ink-muted); font-size: var(--fs-xs); font-weight: 500; white-space: nowrap; }
 :where(.seg) button:hover:not(:disabled) { color: var(--ink); }
 :where(.seg) button.on { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgb(0 0 0 / 0.05); }
 :where(.seg) button:disabled { opacity: 0.45; cursor: default; }
 :where(.seg) button > svg { width: 14px; height: 14px; flex: none; }
+}
 .seg-n { font-family: var(--font-mono); font-size: var(--fs-2xs); color: var(--ink-faint); }

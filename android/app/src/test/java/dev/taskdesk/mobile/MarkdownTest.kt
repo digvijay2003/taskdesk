@@ -1,5 +1,7 @@
 package dev.taskdesk.mobile
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.LinkAnnotation
 import dev.taskdesk.mobile.ui.Md
 import dev.taskdesk.mobile.ui.MdBlock
 import org.junit.Assert.assertEquals
@@ -10,6 +12,24 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 class MarkdownTest {
+    @Test
+    fun inlineServerPathAndWebLinks() {
+        val text = Md.inline("[Preview](/home/demo/My%20Page.html) or [Docs](https://example.com/docs)", Color.Blue)
+        assertEquals("Preview or Docs", text.text)
+        assertEquals(
+            listOf(Triple("/home/demo/My%20Page.html", 0, 7), Triple("https://example.com/docs", 11, 15)),
+            text.getLinkAnnotations(0, text.length).map { Triple((it.item as LinkAnnotation.Url).url, it.start, it.end) },
+        )
+    }
+
+    @Test
+    fun inlineUnsupportedDestinationsStayPlainText() {
+        val source = "[Network path](//example.com/page) or [Relative path](page.html)"
+        val text = Md.inline(source, Color.Blue)
+        assertEquals(source, text.text)
+        assertEquals(emptyList<Any>(), text.getLinkAnnotations(0, text.length))
+    }
+
     @Test
     fun blocks() {
         val b = Md.blocks("Hello **there**\nsecond line\n\n```ts\nconst a = 1;\n```\nafter")

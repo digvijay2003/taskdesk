@@ -5,6 +5,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import QRCode from 'qrcode';
 import { TESTFLIGHT_PUBLIC } from './phoneapp.ts';
 import { useT } from './i18n.ts';
+import { Skeleton } from './ui.tsx';
 
 /** A QR code of `text` as an image address ('' until it is made). */
 export function useQr(text: string | null | undefined): string {
@@ -27,7 +28,7 @@ export function QrTile({ step, img, alt, children }: { step: string; img: string
   return (
     <figure className="qr-tile">
       <figcaption className="qr-step">{step}</figcaption>
-      <div className="pair-qr">{img ? <img src={img} width={180} height={180} alt={alt} /> : <span className="skel-line w40" />}</div>
+      <div className="pair-qr">{img ? <img src={img} width={180} height={180} alt={alt} /> : <Skeleton shape="block" className="pair-qr-skel" />}</div>
       {children && <div className="qr-note">{children}</div>}
     </figure>
   );

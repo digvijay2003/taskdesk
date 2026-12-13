@@ -1,7 +1,7 @@
 // Text fixes after speech to text, without a model: filler words and the person's own words (dictionary).
 // MIT License, Copyright (c) 2026 T3 Tools Inc.
 
-export type SpeechWord = { term: string; aliases: string[] };
+export type SpeechWord = { term: string; aliases: string[]; learned?: boolean };
 
 const UNIVERSAL_FILLER_WORDS = [
   "uh",
@@ -21,7 +21,7 @@ const UNIVERSAL_FILLER_WORDS = [
 
 const LANGUAGE_FILLER_WORDS: Readonly<Record<string, readonly string[]>> = {
   en: ["um", "ah", "eh"],
-  de: ["äh", "ähm"],
+  de: ["äh", "ähm", "öhm", "ähem"],
   fr: ["euh"],
 };
 
@@ -260,7 +260,7 @@ const normalizeWord = (word: string) => word.replace(/\s+/g, " ").trim();
 export function normalizeSpeechWords(words: readonly SpeechWord[]): SpeechWord[] {
   const seen = new Set<string>();
   return words
-    .flatMap(({ term, aliases }) => {
+    .flatMap(({ term, aliases, learned }) => {
       const preferred = normalizeWord(term);
       const key = preferred.toLocaleLowerCase();
       if (!preferred || preferred.length > 50 || seen.has(key)) return [];
@@ -272,7 +272,7 @@ export function normalizeSpeechWords(words: readonly SpeechWord[]): SpeechWord[]
         seen.add(aliasKey);
         return [value];
       });
-      return [{ term: preferred, aliases: normalizedAliases.slice(0, 8) }];
+      return [{ term: preferred, aliases: normalizedAliases.slice(0, 8), ...(learned ? { learned: true } : {}) }];
     })
     .slice(0, 100);
 }

@@ -6,6 +6,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 
 export const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -127,6 +128,24 @@ export function german(app) {
 }
 
 /** Every literal key passed to tr("…") (interpolation-free). */
+/**
+ * The keys Create my server's engine sends as `busyKey`, `errorKey` and a VPS's `specKey` (electron/createflow.cjs,
+ * electron/cloudcreate.cjs): the literals after `busy:`, `error:`, `onStep(`, `ProviderError(kind, ` and `SPEC`, and every
+ * variant `plainError` builds. The apps pass them to tr() at run time, so the literal-key scan cannot see them.
+ */
+export function engineKeys() {
+  const cc = createRequire(import.meta.url)(join(root, 'electron/cloudcreate.cjs'));
+  const keys = new Set();
+  for (const f of ['electron/createflow.cjs', 'electron/cloudcreate.cjs']) {
+    const src = readFileSync(join(root, f), 'utf8');
+    const re = /(?:\bbusy: |\berror: |onStep\(|ProviderError\('\w+', |const SPEC = )'((?:[^'\\]|\\.)+)'/g;
+    for (const m of src.matchAll(re)) keys.add(m[1].replace(/\\'/g, "'"));
+  }
+  const bodies = [{}, { message: 'x' }, { error: { code: 'limit_exceeded' } }, { error: { code: 'resource_unavailable' } }, { error: { code: 'payment_required' } }];
+  for (const p of Object.keys(cc.PROVIDERS)) for (const st of [0, 401, 403, 412, 429, 500]) for (const b of bodies) keys.add(cc.plainError(p, st, b).key);
+  return [...keys].sort();
+}
+
 export function keysUsed(app, files) {
   const list = files?.length ? files : appFiles(app);
   const out = [];

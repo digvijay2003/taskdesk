@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { firstTicks, partKeys, tourButton } from "./importcomputer.ts";
+import { firstTicks, partBadge, partKeys, tourButton } from "./importcomputer.ts";
 import type { ImportPart } from "./api.ts";
 
 const part = (id: ImportPart["id"], importable: boolean, tick: boolean): ImportPart => ({ id, title: id, detail: "", importable, tick });
@@ -20,4 +20,17 @@ test("the tour has one primary button", () => {
   assert.deepEqual(tourButton({ ticked: 0, busy: false, results: null }), { label: "Continue", keys: "↵", action: "next" });
   assert.equal(tourButton({ ticked: 3, busy: true, results: null }).action, "wait");
   assert.deepEqual(tourButton({ ticked: 3, busy: false, results: [{ id: "memory", state: "done", detail: "" }] }), { label: "Continue", keys: "↵", action: "next" });
+  assert.deepEqual(tourButton({ ticked: 0, busy: false, unread: true, results: null }), { label: "Read my computer", keys: "↵", action: "scan" });
+  assert.deepEqual(tourButton({ ticked: 0, busy: true, reading: true, results: null }), { label: "Reading…", keys: "", action: "wait" });
+});
+
+test("a failed read offers Try again, never Continue as if nothing was there", () => {
+  assert.deepEqual(tourButton({ ticked: 0, busy: false, failed: true, results: null }), { label: "Try again", keys: "↵", action: "scan" });
+  assert.deepEqual(tourButton({ ticked: 0, busy: false, unread: true, failed: false, results: null }).action, "scan");
+});
+
+test("nothing found and not available are told apart", () => {
+  assert.equal(partBadge({ ...part("claudeMd", false, false), none: true }), "none");
+  assert.equal(partBadge({ ...part("connectors", false, false), why: "Not from Windows yet" }), "unavailable");
+  assert.equal(partBadge({ ...part("connectors", false, false), none: true, why: "x" }), "unavailable");
 });

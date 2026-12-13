@@ -1,11 +1,13 @@
 package dev.taskdesk.mobile.ui
 
+import dev.taskdesk.mobile.CardParts
 import dev.taskdesk.mobile.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.TextButton
@@ -89,9 +91,9 @@ object Md {
         return out
     }
 
-    private val INLINE = Regex("""\*\*(.+?)\*\*|`([^`]+)`|\[([^\]]+)]\((https?://[^)\s]+)\)|(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?!\w)""")
+    private val INLINE = Regex("""\*\*(.+?)\*\*|`([^`]+)`|\[([^\]]+)]\(((?:https?://|/(?!/))[^)\s]+)\)|(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?!\w)""")
 
-    /** Inline marks: **bold**, *italic*, `code`, [links](https://…); headings bold, "- " items as "• ". */
+    /** Inline marks: **bold**, *italic*, `code`, [links](https://…) and [server files](/path); headings bold, "- " items as "• ". */
     fun inline(text: String, linkColor: androidx.compose.ui.graphics.Color): AnnotatedString = buildAnnotatedString {
         text.split('\n').forEachIndexed { i, raw ->
             if (i > 0) append('\n')
@@ -118,11 +120,18 @@ object Md {
     }
 }
 
+/**
+ * `card`: a card's text (web/cardparts.ts): a line that is only one link becomes a link row with Open, a numbered item
+ * a step with its number in a circle, a "> [!WARNING]" quote (NOTE, TIP, IMPORTANT, CAUTION) a callout and any other
+ * quote a text with Copy. The chat keeps plain text.
+ */
 @Composable
-fun Markdown(text: String, modifier: Modifier = Modifier, muted: Boolean = false) {
+fun Markdown(text: String, modifier: Modifier = Modifier, muted: Boolean = false, card: Boolean = false) {
     val p = LocalPalette.current
+    // Parsed once per text, not again each time the row scrolls back into the chat (iOS caches the same way).
+    val blocks = remember(text) { Md.blocks(text) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (b in Md.blocks(text)) when (b) {
+        for (b in blocks) when (b) {
             is MdBlock.Text -> {
                 // Lines that are copy lines get their own row; the other lines stay one text, as before.
                 val style = if (muted) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge
@@ -132,7 +141,34 @@ fun Markdown(text: String, modifier: Modifier = Modifier, muted: Boolean = false
                     if (run.isNotEmpty()) Text(Md.inline(run.toString().trimEnd('\n'), p.info), style = style, color = color)
                     run.clear()
                 }
-                for (line in b.text.split('\n')) {
+                val lines = b.text.split('\n')
+                var i = 0
+                while (i < lines.size) {
+                    val line = lines[i++]
+                    if (card && line.trimStart().startsWith(">")) {
+                        val quote = mutableListOf(line)
+                        while (i < lines.size && lines[i].trimStart().startsWith(">")) quote += lines[i++]
+                        flushRun()
+                        CardQuote(quote.joinToString("\n") { it.trimStart().removePrefix(">").removePrefix(" ") }, style)
+                        continue
+                    }
+                    if (card) {
+                        val step = STEP.find(line)
+                        val rest = if (step != null) line.substring(step.value.length) else ITEM_MARK.find(line)?.let { line.substring(it.value.length) } ?: line
+                        val link = CardParts.linkLine(rest)
+                        if (step != null || link != null) {
+                            flushRun()
+                            val body: @Composable () -> Unit = {
+                                when {
+                                    link != null -> CardLinkRow(link)
+                                    Md.copyLine(rest) != null -> CopyLineRow(Md.copyLine(rest)!!)
+                                    else -> Text(Md.inline(rest, p.info), style = style, color = color)
+                                }
+                            }
+                            if (step != null) CardStep(step.groupValues[1], body) else body()
+                            continue
+                        }
+                    }
                     val c = Md.copyLineOf(line)
                     if (c == null) { run.append(line).append('\n'); continue }
                     flushRun()
@@ -164,8 +200,8 @@ private fun CopyLineRow(line: CopyLine) {
     val copy = { clip.setText(AnnotatedString(line.code)); copied = true }
     Row(
         Modifier.fillMaxWidth().heightIn(min = 38.dp)
-            .background(p.bubble, RoundedCornerShape(8.dp))
-            .border(1.dp, p.line, RoundedCornerShape(8.dp))
+            .background(p.bubble, RoundedCornerShape(10.dp))
+            .border(0.5.dp, p.line, RoundedCornerShape(10.dp))
             .clickable(onClick = copy)
             .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -175,6 +211,96 @@ private fun CopyLineRow(line: CopyLine) {
         if (line.note.isNotEmpty()) Text(line.note, fontSize = 12.sp, color = p.inkFaint)
         // A word, not an icon: the app ships only the core icon set, which has no copy icon.
         TextButton(onClick = copy, contentPadding = PaddingValues(horizontal = 8.dp)) {
+            Text(if (copied) tr("Copied") else tr("Copy"), fontSize = 12.sp, color = if (copied) p.live else p.inkFaint)
+        }
+    }
+}
+
+private val STEP = Regex("^(\\d{1,3})[.)]\\s+")
+private val ITEM_MARK = Regex("^\\s*[-*]\\s+")
+
+/** A link alone on its line: the site's letter, its label and place, and Open (links open, never copy). */
+@Composable
+fun CardLinkRow(link: CardParts.LinkLine) {
+    val p = LocalPalette.current
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    val open = { runCatching { uri.openUri(link.url) }; Unit }
+    val label = CardParts.rowLabel(link)
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 50.dp)
+            .background(p.surface, RoundedCornerShape(10.dp))
+            .border(0.5.dp, p.line, RoundedCornerShape(10.dp))
+            .clickable(onClick = open)
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        androidx.compose.foundation.layout.Box(
+            Modifier.size(34.dp).background(p.bubble, RoundedCornerShape(8.dp)).border(0.5.dp, p.line, RoundedCornerShape(8.dp)),
+            contentAlignment = Alignment.Center,
+        ) { Text(CardParts.siteOf(link.url).take(1).uppercase().ifEmpty { "↗" }, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = p.inkMuted) }
+        Column(Modifier.weight(1f)) {
+            Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = p.ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text(CardParts.linkPlace(link.url), fontSize = 12.sp, color = p.inkFaint, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+        Text(
+            tr("Open"),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = p.ink,
+            modifier = Modifier
+                .background(p.surface, RoundedCornerShape(7.dp))
+                .border(0.5.dp, p.line, RoundedCornerShape(7.dp))
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+        )
+    }
+}
+
+/** One numbered step: a quiet number on the left, the step's text or control beside it. */
+@Composable
+private fun CardStep(n: String, body: @Composable () -> Unit) {
+    val p = LocalPalette.current
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("$n.", fontSize = 14.sp, color = p.inkFaint, modifier = Modifier.widthIn(min = 18.dp))
+        Column(Modifier.weight(1f)) { body() }
+    }
+}
+
+/** A quote of a card: a callout when it starts with [!NOTE] etc., else a text the person copies whole. */
+@Composable
+private fun CardQuote(text: String, style: androidx.compose.ui.text.TextStyle) {
+    val p = LocalPalette.current
+    val callout = CardParts.calloutOf(text)
+    if (callout != null) {
+        val (kind, rest) = callout
+        val (edge, mark) = when (kind) {
+            "warning" -> p.warn to "!"
+            "caution" -> p.danger to "!"
+            "important" -> p.warn to "!"
+            "tip" -> p.live to "✓"
+            else -> p.info to "i"
+        }
+        val fill = if (kind == "caution") p.dangerSoft else p.surface
+        val border = if (kind == "caution") p.danger.copy(alpha = 0.35f) else p.line
+        Row(
+            Modifier.fillMaxWidth().background(fill, RoundedCornerShape(10.dp)).border(0.5.dp, border, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            androidx.compose.foundation.layout.Box(
+                Modifier.padding(top = 2.dp).size(16.dp).border(1.5.dp, edge, androidx.compose.foundation.shape.CircleShape),
+                contentAlignment = Alignment.Center,
+            ) { Text(mark, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = edge) }
+            if (rest.isNotEmpty()) Text(Md.inline(rest, p.info), style = style, color = p.ink, modifier = Modifier.weight(1f))
+        }
+        return
+    }
+    val clip = LocalClipboardManager.current
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) { if (copied) { delay(1200); copied = false } }
+    Column(Modifier.fillMaxWidth().background(p.bubble, RoundedCornerShape(10.dp)).border(0.5.dp, p.line, RoundedCornerShape(10.dp)).padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 2.dp)) {
+        Text(Md.inline(text, p.info), style = style, color = p.ink, modifier = Modifier.padding(end = 8.dp))
+        TextButton(onClick = { clip.setText(AnnotatedString(text)); copied = true }, modifier = Modifier.align(Alignment.End), contentPadding = PaddingValues(horizontal = 8.dp)) {
             Text(if (copied) tr("Copied") else tr("Copy"), fontSize = 12.sp, color = if (copied) p.live else p.inkFaint)
         }
     }

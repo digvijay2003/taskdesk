@@ -1,22 +1,36 @@
-// The shared React parts (docs/design-system.md). Each one only puts the shared classes (./classes.ts) and the
-// accessibility bits on a native element; the look lives in web/styles.css. New UI uses these instead of writing
+// The shared React parts (docs/design-system.md). The controls are shadcn components (web/components/ui/: Radix +
+// Tailwind on our tokens) behind the app's own props; each also keeps its hook class (./classes.ts: btn, icon-btn,
+// badge, chip-btn, seg) for the few page rules that place it. The quiet parts (Notice, Dot, Progress, Empty, Card,
+// Menu) still draw from web/css/. New UI uses these instead of writing
 // `className="btn …"`, its own `role="dialog"` or its own <svg> (scripts/design-lint.mjs counts those).
-import type { ButtonHTMLAttributes, HTMLAttributes, InputHTMLAttributes, ReactNode, Ref } from "react";
+import type { ButtonHTMLAttributes, ComponentProps, HTMLAttributes, ReactNode, Ref } from "react";
 import { I } from "../icons.tsx";
+import { Button as UiButton } from "../components/ui/button.tsx";
+import { Badge as UiBadge } from "../components/ui/badge.tsx";
+import { Toggle, toggleVariants } from "../components/ui/toggle.tsx";
+import { ToggleGroup, ToggleGroupItem } from "../components/ui/toggle-group.tsx";
+import { TabsList, TabsTrigger } from "../components/ui/tabs.tsx";
+import { Tabs } from "radix-ui";
+import { Switch as UiSwitch } from "../components/ui/switch.tsx";
+import { cn } from "../lib/utils.ts";
 import { useT } from "../i18n.ts";
+import { keyName, keyParts } from "./keycap.ts";
 import { badgeClass, buttonClass, cardClass, chipClass, dotClass, emptyClass, menuClass, noticeRole, progressClass, progressValue, iconButtonClass, noticeClass, type BadgeTone, type DotTone, type ProgressSize, type ProgressTone, type ButtonSize, type ButtonVariant, type IconButtonSize, type NoticeTone } from "./classes.ts";
 
 type NativeButton = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className"> & { className?: string; ref?: Ref<HTMLButtonElement> };
 
 /** A button. `variant`: primary (one per area), outline (row actions, the default), ghost (minor), danger,
  *  danger-solid. `kbd` shows its key inside the button; `tip` the tooltip (with the key, docs/ui.md). */
-export function Button({ variant = "outline", size = "md", icon, kbd, tip, className, type = "button", children, ...rest }: NativeButton & { variant?: ButtonVariant; size?: ButtonSize; icon?: ReactNode; kbd?: string; tip?: string }) {
+const BUTTON_VARIANT = { primary: "default", outline: "outline", ghost: "ghost", danger: "destructive-ghost", "danger-solid": "destructive" } as const;
+const ICON_SIZE = { md: "icon", sm: "icon-sm", xs: "icon-xs" } as const;
+
+export function Button({ variant = "outline", size = "md", icon, kbd, tip, busy = false, disabled, className, type = "button", children, ...rest }: NativeButton & { variant?: ButtonVariant; size?: ButtonSize; icon?: ReactNode; kbd?: string; tip?: string; /** waiting for the answer of its own click: the label shimmers, no clicks (web/css/motion.css) */ busy?: boolean }) {
   return (
-    <button type={type} className={buttonClass(variant, size, className)} data-tip={tip} {...rest}>
+    <UiButton type={type} variant={BUTTON_VARIANT[variant]} size={size === "md" ? "default" : size} className={cn(buttonClass(variant, size), className)} data-tip={tip} aria-busy={busy || undefined} aria-disabled={busy || undefined} disabled={disabled} {...rest} onClick={busy ? undefined : rest.onClick}>
       {icon}
-      {children}
+      {busy ? <span className="btn-label">{children}</span> : children}
       {kbd && <Kbd>{kbd}</Kbd>}
-    </button>
+    </UiButton>
   );
 }
 
@@ -24,18 +38,18 @@ export function Button({ variant = "outline", size = "md", icon, kbd, tip, class
  *  `glass` for controls over a photo or video (the lightbox): a light see-through face on the dark media. */
 export function IconButton({ label, tip, size = "md", on, danger, glass, className, type = "button", children, ...rest }: NativeButton & { label: string; tip?: string; size?: IconButtonSize; on?: boolean; danger?: boolean; glass?: boolean }) {
   return (
-    <button type={type} className={iconButtonClass(size, { on, danger, glass }, className)} aria-label={label} aria-pressed={on === undefined ? undefined : on} data-tip={tip ?? label} {...rest}>
+    <UiButton type={type} variant="ghost" size={ICON_SIZE[size]} className={cn(iconButtonClass(size, { on, danger, glass }), danger && "bg-destructive-soft text-destructive hover:text-destructive", glass && "bg-glass text-on-glass hover:bg-glass-hover hover:text-on-glass aria-pressed:bg-glass-hover aria-pressed:text-on-glass", className)} aria-label={label} aria-pressed={on === undefined ? undefined : on} data-tip={tip ?? label} {...rest}>
       {children}
-    </button>
+    </UiButton>
   );
 }
 
 /** A state next to a name: neutral, outline, ok (green: live, connected), bad (red: failed), warn, now. */
 export function Badge({ tone = "neutral", size = "md", className, children, title, tip }: { tone?: BadgeTone; size?: "sm" | "md"; className?: string; children: ReactNode; title?: string; tip?: string }) {
   return (
-    <span className={badgeClass(tone, className, size)} title={title} data-tip={tip}>
+    <UiBadge variant={tone} size={size} className={cn(badgeClass(tone, undefined, size), className)} title={title} data-tip={tip}>
       {children}
-    </span>
+    </UiBadge>
   );
 }
 
@@ -110,20 +124,32 @@ export type SegOption<T extends string> = { value: T; label: ReactNode; tip?: st
 
 /** A row of options where one is picked (a radio group), or tabs over one view (`tabs`). `label` names the group for
  *  screen readers; `count` shows a small number after an option's label. */
-export function Segmented<T extends string>({ value, onChange, options, label, tabs = false, as: Tag = "div", className }: { value: T; onChange: (v: T) => void; options: SegOption<T>[]; label?: string; tabs?: boolean; as?: "div" | "span" | "nav"; className?: string }) {
-  return (
-    <Tag className={className ? `seg ${className}` : "seg"} role={tabs ? "tablist" : "radiogroup"} aria-label={label}>
-      {options.map((o) => {
-        const on = o.value === value;
-        return (
-          <button key={o.value} type="button" role={tabs ? "tab" : "radio"} {...(tabs ? { "aria-selected": on } : { "aria-checked": on })} className={on ? "on" : undefined} disabled={o.disabled} data-tip={o.tip} onClick={() => onChange(o.value)}>
-            {o.label}
-            {o.count !== undefined && <span className="seg-n">{o.count}</span>}
-          </button>
-        );
-      })}
-    </Tag>
+export function Segmented<T extends string>({ value, onChange, options, label, tabs = false, as = "div", className }: { value: T; onChange: (v: T) => void; options: SegOption<T>[]; label?: string; tabs?: boolean; as?: "div" | "span" | "nav"; className?: string }) {
+  const inner = (o: SegOption<T>) => (
+    <>
+      {o.label}
+      {o.count !== undefined && <span className="seg-n">{o.count}</span>}
+    </>
   );
+  // Tabs over one view: Radix Tabs (arrow keys move and pick). One pick of a few: a ToggleGroup of radios.
+  if (tabs)
+    return (
+      <Tabs.Root value={value} onValueChange={(v) => onChange(v as T)} asChild>
+        <TabsList className={cn("seg", className)} aria-label={label} asChild={as !== "div"}>
+          {as !== "div" ? <SegTag as={as}>{options.map((o) => <TabsTrigger key={o.value} value={o.value} aria-controls={undefined} disabled={o.disabled} data-tip={o.tip} className={o.value === value ? "on" : undefined}>{inner(o)}</TabsTrigger>)}</SegTag> : options.map((o) => <TabsTrigger key={o.value} value={o.value} aria-controls={undefined} disabled={o.disabled} data-tip={o.tip} className={o.value === value ? "on" : undefined}>{inner(o)}</TabsTrigger>)}
+        </TabsList>
+      </Tabs.Root>
+    );
+  return (
+    <ToggleGroup type="single" value={value} onValueChange={(v) => v && onChange(v as T)} className={cn("seg", className)} aria-label={label} role="radiogroup" asChild={as !== "div"}>
+      {as !== "div" ? <SegTag as={as}>{options.map((o) => <ToggleGroupItem key={o.value} value={o.value} disabled={o.disabled} data-tip={o.tip} className={o.value === value ? "on" : undefined}>{inner(o)}</ToggleGroupItem>)}</SegTag> : options.map((o) => <ToggleGroupItem key={o.value} value={o.value} disabled={o.disabled} data-tip={o.tip} className={o.value === value ? "on" : undefined}>{inner(o)}</ToggleGroupItem>)}
+    </ToggleGroup>
+  );
+}
+
+/** The element a Segmented renders as (asChild): a <span> or <nav> instead of the default <div>. */
+function SegTag({ as: Tag, children, ...rest }: HTMLAttributes<HTMLElement> & { as: "span" | "nav" }) {
+  return <Tag {...rest}>{children}</Tag>;
 }
 
 /** A round toggle or small action in a row of choices (filters, groups, owners). `on` marks it picked and sets
@@ -131,9 +157,17 @@ export function Segmented<T extends string>({ value, onChange, options, label, t
  *  choice of a radiogroup (aria-checked); `square` for an
  *  icon alone (give it an aria-label). */
 export function Chip({ on, tab = false, radio = false, size = "md", square = false, className, type = "button", children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { on?: boolean; tab?: boolean; radio?: boolean; size?: "sm" | "md"; square?: boolean }) {
-  const state = tab ? { role: "tab", "aria-selected": !!on } : radio ? { role: "radio", "aria-checked": !!on } : on === undefined ? {} : { "aria-pressed": on };
+  const look = cn(toggleVariants({ variant: "chip", size: square ? (size === "sm" ? "chip-square-sm" : "chip-square") : size === "sm" ? "chip-sm" : "chip-md" }), chipClass(!!on, size, square), className);
+  // A plain toggle: Radix Toggle (aria-pressed, data-state). A tab or radio of a group, or a plain action: a button.
+  if (on !== undefined && !tab && !radio)
+    return (
+      <Toggle type={type} pressed={on} variant="chip" className={look} {...rest}>
+        {children}
+      </Toggle>
+    );
+  const state = tab ? { role: "tab", "aria-selected": !!on } : radio ? { role: "radio", "aria-checked": !!on } : {};
   return (
-    <button type={type} className={chipClass(!!on, size, square, className)} {...state} {...rest}>
+    <button type={type} data-slot="toggle" className={look} {...state} {...rest}>
       {children}
     </button>
   );
@@ -173,13 +207,23 @@ export function MenuSep() {
 }
 
 /** A key as it shows in buttons, tooltips and the ? help. */
-export function Kbd({ children }: { children: ReactNode }) {
-  return <kbd>{children}</kbd>;
+export function Kbd({ children, className }: { children: ReactNode; className?: string }) {
+  // A plain text key ("⇧⌘K", "esc"): on the Mac its modifiers as drawn glyphs, elsewhere "Ctrl+Shift+K" (keycap.ts).
+  const text = typeof children === "string" ? children : Array.isArray(children) && children.every((c) => typeof c === "string" || typeof c === "number") ? children.join("") : null;
+  if (text === null) return <kbd className={className}>{children}</kbd>;
+  const parts = keyParts(text);
+  const glyphs = parts.some((p) => "glyph" in p);
+  return (
+    <kbd className={className} aria-label={glyphs ? keyName(parts) : undefined} data-keycap="">
+      {parts.map((p, i) => ("glyph" in p ? <span key={i} className="kbd-glyph" aria-hidden="true">{I[p.glyph]()}</span> : <span key={i} aria-hidden={glyphs || undefined}>{p.text}</span>))}
+    </kbd>
+  );
 }
 
-/** An on/off switch (`input.switch`): the primary color when on. Put it inside a <label> with its text. */
-export function Switch({ className, ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "className"> & { className?: string }) {
-  return <input type="checkbox" role="switch" className={["switch", className].filter(Boolean).join(" ")} {...rest} />;
+/** An on/off switch: shadcn's Switch (a <button role="switch">), the primary color when on. Put it inside a <label>
+ *  with its text (a click on the text toggles it). `onCheckedChange` gets the new state. */
+export function Switch({ className, ...rest }: ComponentProps<typeof UiSwitch>) {
+  return <UiSwitch className={cn("switch", className)} {...rest} />;
 }
 
 export type IconName = keyof typeof I;
@@ -199,6 +243,4 @@ export function Icon({ name, label }: { name: IconName; label?: string }) {
 }
 
 /** The loading mark (`.spin`). */
-export function Spinner({ size = "md", label = "Loading" }: { size?: "sm" | "md"; label?: string }) {
-  return <span className={size === "sm" ? "spin sm" : "spin"} role="status" aria-label={label} />;
-}
+

@@ -4,7 +4,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api.ts";
 import { I } from "./icons.tsx";
 import { useT } from "./i18n.ts";
-import { Empty } from "./ui.tsx";
+import { Empty, SkeletonRows } from "./ui.tsx";
+import { Input } from "./components/ui/input.tsx";
+import { Popover, PopoverAnchor, PopoverContent } from "./components/ui/popover.tsx";
 import { folderLabel, homePath, matchFolders } from "./folderrefs.ts";
 
 type Row = { label: string; name: string; where: string; section: string };
@@ -16,13 +18,15 @@ export function FolderRefPicker({ base, onPick, onClose }: { base: string; onPic
   const [subs, setSubs] = useState<string[] | null>(null);
   const [others, setOthers] = useState<string[]>([]);
   const listRef = useRef<HTMLDivElement>(null);
-  const boxRef = useRef<HTMLDivElement>(null);
+  const spotRef = useRef<HTMLSpanElement>(null);
+  // The popover sits on the text box that holds this picker (its parent), a virtual anchor on that box.
+  const anchor = useRef({ getBoundingClientRect: () => spotRef.current?.parentElement?.getBoundingClientRect() ?? new DOMRect() });
   const inputRef = useRef<HTMLInputElement>(null);
   // Open on the side of the text box with more room (the reply box sits at the bottom, the new-task box in the
   // middle), and keep the list inside the window.
   const [place, setPlace] = useState<{ up: boolean; max: number } | null>(null);
   useLayoutEffect(() => {
-    const host = boxRef.current?.parentElement?.getBoundingClientRect();
+    const host = spotRef.current?.parentElement?.getBoundingClientRect();
     if (!host) return;
     const above = host.top - 14;
     const below = window.innerHeight - host.bottom - 14;
@@ -59,11 +63,15 @@ export function FolderRefPicker({ base, onPick, onClose }: { base: string; onPic
 
   let lastSection = "";
   return (
-    <>
-      <div className="pick-scrim" onMouseDown={onClose} />
-      <div ref={boxRef} className={`pick ${place?.up === false ? "" : "up"}`} style={place ? undefined : { opacity: 0 }} role="dialog" aria-label={tr("Reference a folder")}>
-        <input
+    <Popover open onOpenChange={(o) => !o && onClose()}>
+      <span ref={spotRef} hidden />
+      <PopoverAnchor virtualRef={anchor} />
+      {place && (
+      <PopoverContent className="pick folder-pick" side={place.up ? "top" : "bottom"} align="start" sideOffset={6} aria-label={tr("Reference a folder")} onEscapeKeyDown={(e) => e.preventDefault()} onOpenAutoFocus={(e) => (e.preventDefault(), inputRef.current?.focus())}>
+        <Input
+          bare
           ref={inputRef}
+          aria-label={tr("Reference a folder: type to search")}
           autoFocus
           className="pick-search"
           placeholder={tr("Reference a folder: type to search")}
@@ -92,7 +100,7 @@ export function FolderRefPicker({ base, onPick, onClose }: { base: string; onPic
           }}
         />
         <div className="pick-list" ref={listRef} style={place ? { maxHeight: place.max } : undefined}>
-          {subs === null && <Empty>{tr("Loading folders…")}</Empty>}
+          {subs === null && <SkeletonRows rows={4} meta={false} label={tr("Loading folders…")} />}
           {subs !== null && rows.length === 0 && <Empty>{q ? tr("No folder matches.") : tr("No folders here.")}</Empty>}
           {rows.map((r, i) => {
             const head = r.section !== lastSection ? r.section : null;
@@ -115,7 +123,8 @@ export function FolderRefPicker({ base, onPick, onClose }: { base: string; onPic
             );
           })}
         </div>
-      </div>
-    </>
+      </PopoverContent>
+      )}
+    </Popover>
   );
 }

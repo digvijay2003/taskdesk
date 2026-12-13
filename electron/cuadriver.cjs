@@ -147,6 +147,21 @@ function checkEntries(listing, top) {
   return null;
 }
 
+/**
+ * The version in an app's Info.plist (CFBundleShortVersionString of the XML plist trycua ships), or null. The Mac reads
+ * the installed driver's version here: the check at every app start never runs anything inside /Applications/CuaDriver.app
+ * (#1425: macOS counts what Taskdesk's children do there as Taskdesk changing another developer's app).
+ */
+function plistVersion(xml) {
+  const v = /<key>\s*CFBundleShortVersionString\s*<\/key>\s*<string>\s*([^<]*?)\s*<\/string>/.exec(String(xml ?? ''))?.[1];
+  return v && parse(v) ? v : null;
+}
+
+/** After macOS refused to let Taskdesk replace the app (App Management), no automatic update for this long. */
+const BLOCKED_WAIT_MS = 30 * DAY;
+/** Whether the automatic update waits because macOS refused the last one (App Management): one notice, not one a day. */
+const updateBlocked = (state, now = Date.now()) => Number(state?.blocked) > 0 && now - Number(state.blocked) < BLOCKED_WAIT_MS && Number(state.blocked) <= now;
+
 /** codesign's check that an app is Cua AI's signed release (exit 0: it is). */
 const macVerifyArgs = (app) => ['--verify', '--deep', '--strict', '-R', `=${MAC_REQUIREMENT}`, app];
 
@@ -378,6 +393,18 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
   const macBackup = () => `${macDest()}.taskdesk-old`;
   /** The driver inside the app: the Mac's installed version is read here, never from a `cua-driver` of the person's own. */
   const macAppBin = () => path.join(macDest(), 'Contents', 'MacOS', 'cua-driver');
+  /**
+   * The installed app's version without running it: its Info.plist (plutil for a binary plist). Read-only, so the check
+   * at every start changes nothing in /Applications/CuaDriver.app and starts nothing from it (#1425).
+   */
+  async function macVersion() {
+    const plist = path.join(macDest(), 'Contents', 'Info.plist');
+    const v = plistVersion(read(plist));
+    if (v) return v;
+    if (!exists(plist)) return null;
+    const r = await run('/usr/bin/plutil', ['-extract', 'CFBundleShortVersionString', 'raw', '-o', '-', plist], { timeout: 20_000 });
+    return r.code === 0 && parse(String(r.out).trim()) ? String(r.out).trim() : null;
+  }
   const quietRm = (p) => {
     try {
       fs.rmSync(p, { recursive: true, force: true });
@@ -466,7 +493,14 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
       // start, restoreBackup, when the app quits in between).
       if (exists(backup) && !quietRm(backup)) throw new Error(`an old ${backup} is in the way`);
       if (exists(dest)) {
-        fs.renameSync(dest, backup);
+        try {
+          fs.renameSync(dest, backup);
+        } catch (e) {
+          // macOS' App Management: replacing another developer's app needs the person's switch for Taskdesk (System
+          // Settings › Privacy & Security › App Management). It refused and showed its notice: no new try every day.
+          if (e?.code === 'EPERM' || e?.code === 'EACCES') throw Object.assign(new Error(`macOS did not let Taskdesk replace ${dest} (App Management): ${e.message}`), { blocked: true });
+          throw e;
+        }
         moved = true;
       }
       // ditto keeps the bundle's metadata and links, as Apple's installer does.
@@ -514,7 +548,10 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
     if (why) return { did: 'nothing', skipped: why };
     restoreBackup();
     const have = platform === 'mac' ? (exists(macAppBin()) ? macAppBin() : null) : bin();
-    const version = have ? await installedVersion(have) : null;
+    // The Mac reads the version from the app's Info.plist and runs nothing of it here (#1425).
+    const version = have ? (platform === 'mac' ? await macVersion() : await installedVersion(have)) : null;
+    // An app there whose version cannot be read is not installed over: replacing it is what App Management guards.
+    if (platform === 'mac' && have && !version) return { did: 'nothing', skipped: `${MAC_APP} has no readable version: left as it is` };
     if (platform === 'mac' && version) {
       try {
         ensureLink();
@@ -525,10 +562,11 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
     const state = await restartIfIdle(readState());
     // Not there yet: only after the person's yes to computer use (an installed one keeps its updates).
     if (!version && !request && !(await consent())) return { did: 'nothing', skipped: 'no yes to computer use yet' };
-    // Installed but unreadable (a broken install): install again like a missing one.
+    // Installed but unreadable (a broken install; Windows, the Mac leaves its app above): install again like a missing one.
     // A request (the welcome tour) only installs a missing one: replacing an installed app (Cua AI's, not ours) is what
     // macOS' "App Management" guards, so its notice must not come in the middle of the tour; updates keep their day.
-    if (have && version && (!want.update || !due(state, now()))) return { did: 'nothing', version };
+    // macOS refused the last update (App Management): wait (BLOCKED_WAIT_MS) instead of its notice every day.
+    if (have && version && (!want.update || !due(state, now()) || updateBlocked(state, now()))) return { did: 'nothing', version };
     // Missing (or broken): at once, but after a failed try only the next day.
     if (!version && state.failed && !request && !due(state, now())) return { did: 'nothing' };
     writeState({ ...state, checked: now() });
@@ -556,8 +594,8 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
     busy ??= checkNow(opts)
       .catch((e) => {
         const s = readState();
-        writeState({ ...s, failed: true });
-        log(`failed: ${e?.message || e} (trying again tomorrow)`);
+        writeState({ ...s, failed: true, ...(e?.blocked ? { blocked: now() } : {}) });
+        log(`failed: ${e?.message || e} (${e?.blocked ? 'no automatic update for 30 days; allowing Taskdesk under Privacy & Security › App Management lets the next one through' : 'trying again tomorrow'})`);
         return { did: 'failed', error: String(e?.message || e) };
       })
       .finally(() => (busy = null));
@@ -616,4 +654,4 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
   };
 }
 
-module.exports = { MIN_AGE_MS, newer, pickRelease, versionOf, parseSums, zipName, checkDownloads, windowsBin, ownRoot, powershellPath, unpackCommand, UNPACK, wanted, due, find, createKeeper, TELEMETRY_OFF, MAC_APP, MAC_REQUIREMENT, macTarName, macTop, checkEntries, macVerifyArgs, linkAction, consented, REQUEST_FILE, RESULT_FILE };
+module.exports = { plistVersion, updateBlocked, BLOCKED_WAIT_MS, MIN_AGE_MS, newer, pickRelease, versionOf, parseSums, zipName, checkDownloads, windowsBin, ownRoot, powershellPath, unpackCommand, UNPACK, wanted, due, find, createKeeper, TELEMETRY_OFF, MAC_APP, MAC_REQUIREMENT, macTarName, macTop, checkEntries, macVerifyArgs, linkAction, consented, REQUEST_FILE, RESULT_FILE };

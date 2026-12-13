@@ -5,6 +5,8 @@ import UIKit
 /// tables, quotes, rules, code blocks; inline bold, italic, code, links.
 struct Markdown: View {
     let text: String
+    /// A card's markdown: its card parts (CardParts.swift): link rows, steps, callouts, quotes with Copy.
+    var card = false
 
     indirect enum Block {
         case heading(String)
@@ -23,11 +25,26 @@ struct Markdown: View {
     }
 
     var body: some View {
-        BlocksView(blocks: Self.parse(text))
+        BlocksView(blocks: Self.blocks(text))
             .frame(maxWidth: .infinity, alignment: .leading)
+            .environment(\.cardParts, card)
     }
 
     // MARK: Parser
+
+    /// Parsed once per text: a chat redraws its messages on every poll, every key typed into the reply box and every
+    /// scroll that changes what is in sight, and parsing each message again then cost a hitch each time.
+    private final class Box<T> { let value: T; init(_ v: T) { value = v } }
+    nonisolated(unsafe) private static let parsed: NSCache<NSString, Box<[Block]>> = { let c = NSCache<NSString, Box<[Block]>>(); c.countLimit = 400; return c }()
+    nonisolated(unsafe) private static let inlined: NSCache<NSString, Box<AttributedString>> = { let c = NSCache<NSString, Box<AttributedString>>(); c.countLimit = 2000; return c }()
+
+    static func blocks(_ text: String) -> [Block] {
+        let key = text as NSString
+        if let hit = parsed.object(forKey: key) { return hit.value }
+        let b = Perf.interval("markdown") { parse(text) }
+        parsed.setObject(Box(b), forKey: key)
+        return b
+    }
 
     static func parse(_ text: String) -> [Block] {
         let lines = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\t", with: "    ").components(separatedBy: "\n")
@@ -147,6 +164,14 @@ struct Markdown: View {
 
     /// Bold, italic, code (with a soft background), links (underlined).
     static func inline(_ s: String) -> AttributedString {
+        let key = s as NSString
+        if let hit = inlined.object(forKey: key) { return hit.value }
+        let a = Perf.interval("markdown inline") { renderInline(s) }
+        inlined.setObject(Box(a), forKey: key)
+        return a
+    }
+
+    private static func renderInline(_ s: String) -> AttributedString {
         var a = (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)
         for run in a.runs {
             if run.link != nil { a[run.range].underlineStyle = .single }
@@ -163,6 +188,7 @@ private struct BlocksView: View {
     let blocks: [Markdown.Block]
     /// Off where the message has a long-press menu of its own (Reply, Copy): TaskDetailView's EventView.
     @Environment(\.textSelectable) private var selectable
+    @Environment(\.cardParts) private var card
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -175,11 +201,15 @@ private struct BlocksView: View {
         case let .heading(t):
             Text(Markdown.inline(t)).fontWeight(.semibold).padding(.top, 6)
         case let .paragraph(t):
-            if let line = CopyLine.of(t) {
+            if card {
+                CardLinesView(text: t, selectable: selectable)
+            } else if let line = CopyLine.of(t) {
                 CopyLineView(line: line)
             } else {
                 Text(Markdown.inline(t)).lineSpacing(3).selectableUnless(!selectable)
             }
+        case let .list(items) where card && items.first?.marker.hasSuffix(".") == true && items.allSatisfy({ $0.level == 0 }):
+            CardSteps(items: items)
         case let .list(items):
             VStack(alignment: .leading, spacing: 5) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, it in
@@ -187,7 +217,9 @@ private struct BlocksView: View {
                         Text(it.level > 0 && it.marker == "•" ? "◦" : it.marker)
                             .monospacedDigit().foregroundStyle(Palette.inkFaint)
                             .frame(minWidth: it.marker.count > 1 ? 20 : 10, alignment: .trailing)
-                        if let line = CopyLine.of(it.text) {
+                        if card {
+                            CardLinesView(text: it.text, selectable: selectable)
+                        } else if let line = CopyLine.of(it.text) {
                             CopyLineView(line: line)
                         } else {
                             Text(Markdown.inline(it.text)).lineSpacing(3).selectableUnless(!selectable)
@@ -198,6 +230,8 @@ private struct BlocksView: View {
             }
         case let .table(head, rows):
             TableView(head: head, rows: rows)
+        case let .quote(inner) where card:
+            CardQuote(blocks: inner)
         case let .quote(inner):
             BlocksView(blocks: inner)
                 .foregroundStyle(Palette.inkMuted)
@@ -233,9 +267,11 @@ struct CopyLine: Equatable {
 /// A copy line: the text on a tinted line, the note muted, the Copy button on the right; a tap on the line copies too.
 private struct CopyLineView: View {
     let line: CopyLine
+    @Environment(\.cardParts) private var card
     @State private var copied = false
 
     var body: some View {
+        let radius: CGFloat = card ? 10 : 8
         HStack(spacing: 10) {
             Text(line.code).font(.footnote.monospaced()).fontWeight(.regular).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -247,22 +283,22 @@ private struct CopyLineView: View {
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(copied ? Palette.live : Palette.inkFaint)
                     .frame(width: 30, height: 30)
-                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .background(card ? Color.clear : Palette.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             }
             .buttonStyle(.plain)
             .accessibilityLabel(copied ? tr("Copied") : tr("Copy"))
         }
         .padding(.leading, 12).padding(.trailing, 5).padding(.vertical, 4)
         .frame(minHeight: 38)
-        .background(Palette.surfaceHover, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Palette.line, lineWidth: 1))
-        .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(Palette.surfaceHover, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).stroke(Palette.line, lineWidth: card ? 0.5 : 1))
+        .contentShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
         .onTapGesture { copy() }
     }
 
     private func copy() {
         UIPasteboard.general.string = line.code
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Haptics.light()
         copied = true
         Task { try? await Task.sleep(for: .seconds(1.2)); copied = false }
     }
@@ -298,7 +334,7 @@ private struct CodeBlock: View {
 
     private func copy() {
         UIPasteboard.general.string = text
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Haptics.light()
         copied = true
         Task { try? await Task.sleep(for: .seconds(1.2)); copied = false }
     }
@@ -310,30 +346,52 @@ private struct CodeBlock: View {
 private struct TableView: View {
     let head: [String]
     let rows: [[String]]
+    @Environment(\.cardParts) private var card
     @State private var width: CGFloat = 0
 
+    private var hasHead: Bool { !card || head.contains { !$0.trimmingCharacters(in: .whitespaces).isEmpty } }
+
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        let content = ScrollView(.horizontal, showsIndicators: false) {
             TableLayout(columns: head.count, available: width) {
-                ForEach(Array(head.enumerated()), id: \.offset) { c, h in
-                    cell(Text(Markdown.inline(h)).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted), last: c == head.count - 1)
+                if hasHead {
+                    ForEach(Array(head.enumerated()), id: \.offset) { c, h in
+                        cell(Text(Markdown.inline(h)).font(.caption.weight(.medium)).foregroundStyle(Palette.inkMuted),
+                             col: c, last: c == head.count - 1, header: true, bottomLine: !rows.isEmpty || !card)
+                    }
                 }
-                ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
+                ForEach(Array(rows.enumerated()), id: \.offset) { rIdx, r in
                     ForEach(0 ..< head.count, id: \.self) { c in
-                        cell(Text(Markdown.inline(c < r.count ? r[c] : "")).font(.footnote).lineSpacing(2), last: c == head.count - 1)
+                        cell(Text(Markdown.inline(c < r.count ? r[c] : "")).font(.footnote).lineSpacing(2)
+                            .foregroundStyle(card && c == 0 ? Palette.inkMuted : Palette.ink),
+                             col: c, last: c == head.count - 1, header: false, bottomLine: !card || rIdx < rows.count - 1)
                     }
                 }
             }
         }
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
+
+        if card {
+            content
+                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Palette.line, lineWidth: 0.5))
+        } else {
+            content
+        }
     }
 
     /// A cell fills its row's height, so the line under it runs along the whole row.
-    private func cell(_ t: some View, last: Bool) -> some View {
-        t.padding(.vertical, 6).padding(.trailing, last ? 0 : 14)
+    private func cell(_ t: some View, col: Int, last: Bool, header: Bool, bottomLine: Bool) -> some View {
+        t.padding(.vertical, card ? 7 : 6)
+            .padding(.leading, card && col == 0 ? 12 : 0)
+            .padding(.trailing, last ? (card ? 12 : 0) : 14)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
+            .background(card && header ? Palette.surfaceHover : Color.clear)
+            .overlay(alignment: .bottom) {
+                if bottomLine { Rectangle().fill(Palette.line).frame(height: card ? 0.5 : 1) }
+            }
     }
 }
 
@@ -410,4 +468,166 @@ struct TableLayout: Layout {
 extension EnvironmentValues {
     /// Whether a message's paragraphs can be selected; off where its long press opens Reply and Copy.
     @Entry var textSelectable: Bool = true
+    /// The markdown of a card (Markdown `card`): its card parts show.
+    @Entry var cardParts: Bool = false
+}
+
+// MARK: Card parts (CardParts.swift)
+
+/// Splits a card paragraph or list item line by line so a lone link or code line after a label ("Staging page:\nhttps://…")
+/// becomes its own link row or copy line instead of staying plain text.
+private struct CardLinesView: View {
+    let text: String
+    var selectable: Bool = true
+
+    private enum Segment {
+        case text(String)
+        case link(CardParts.LinkLine)
+        case copy(CopyLine)
+    }
+
+    private var segments: [Segment] {
+        var out: [Segment] = []
+        var buf: [String] = []
+        func flush() {
+            if !buf.isEmpty { out.append(.text(buf.joined(separator: "\n"))); buf = [] }
+        }
+        for raw in text.components(separatedBy: "\n") {
+            let trimmed = raw.trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty { continue }
+            if let link = CardParts.linkLine(trimmed) {
+                flush(); out.append(.link(link))
+            } else if let copy = CopyLine.of(trimmed) {
+                flush(); out.append(.copy(copy))
+            } else {
+                buf.append(trimmed)
+            }
+        }
+        flush()
+        return out
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(segments.enumerated()), id: \.offset) { _, seg in
+                switch seg {
+                case let .link(link):
+                    CardLinkRow(line: link)
+                case let .copy(copy):
+                    CopyLineView(line: copy)
+                case let .text(s):
+                    Text(Markdown.inline(s)).lineSpacing(3).selectableUnless(!selectable)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// A link alone on its line in a card: the site's letter, the label and the place, Open on the right; a tap anywhere
+/// opens it through the app's own openURL (the browser or the in-app view).
+struct CardLinkRow: View {
+    let line: CardParts.LinkLine
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Button { if let u = URL(string: line.url) { openURL(u) } } label: {
+            HStack(spacing: 10) {
+                Text(String(CardParts.siteOf(line.url).first ?? "?").uppercased())
+                    .font(.footnote.weight(.semibold)).foregroundStyle(Palette.inkMuted)
+                    .frame(width: 34, height: 34)
+                    .background(Palette.surfaceHover, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Palette.line, lineWidth: 0.5))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(CardParts.rowLabel(line)).font(.subheadline.weight(.medium)).foregroundStyle(Palette.ink).lineLimit(1)
+                    Text(CardParts.linkPlace(line.url)).font(.caption).foregroundStyle(Palette.inkFaint).lineLimit(1).truncationMode(.middle)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Label(tr("Open"), systemImage: "arrow.up.right")
+                    .font(.caption.weight(.medium)).foregroundStyle(Palette.ink)
+                    .padding(.horizontal, 10).frame(height: 28)
+                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).stroke(Palette.line, lineWidth: 0.5))
+            }
+            .padding(.horizontal, 8).padding(.vertical, 8)
+            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Palette.line, lineWidth: 0.5))
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(tr("Open {what}", ["what": CardParts.rowLabel(line)]))
+    }
+}
+
+/// A card's numbered list as steps: quiet numbers on the left, each line of the step as text, a link row or a copy line.
+private struct CardSteps: View {
+    let items: [Markdown.Item]
+    @Environment(\.textSelectable) private var selectable
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(items.enumerated()), id: \.offset) { _, it in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(it.marker)
+                        .font(.subheadline).monospacedDigit().foregroundStyle(Palette.inkFaint)
+                        .frame(minWidth: 18, alignment: .leading)
+                    CardLinesView(text: it.text, selectable: selectable)
+                        .foregroundStyle(Palette.ink)
+                }
+            }
+        }
+    }
+}
+
+/// A quote in a card: a callout when it starts with [!WARNING] etc., else a text to send or keep, with Copy.
+private struct CardQuote: View {
+    let blocks: [Markdown.Block]
+    @State private var copied = false
+
+    private var plain: String {
+        blocks.compactMap { b -> String? in
+            switch b {
+            case let .paragraph(t), let .heading(t), let .code(t): return t
+            case let .list(items): return items.map { "\($0.marker) \($0.text)" }.joined(separator: "\n")
+            default: return nil
+            }
+        }.joined(separator: "\n\n")
+    }
+
+    var body: some View {
+        if case let .paragraph(first)? = blocks.first, let call = CardParts.calloutOf(first) {
+            let rest = (call.rest.isEmpty ? [] : [Markdown.Block.paragraph(call.rest)]) + blocks.dropFirst()
+            let color: Color = call.kind == .warning || call.kind == .important ? Palette.warn : call.kind == .caution ? Palette.danger : call.kind == .tip ? Palette.live : Palette.info
+            let icon = call.kind == .tip ? "checkmark.circle" : call.kind == .note ? "info.circle" : "exclamationmark.circle"
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: icon).font(.subheadline).foregroundStyle(color).padding(.top, 1)
+                BlocksView(blocks: rest).foregroundStyle(Palette.ink)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(call.kind == .caution ? Palette.danger.opacity(0.05) : Palette.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(call.kind == .caution ? Palette.danger.opacity(0.35) : Palette.line, lineWidth: 0.5))
+        } else {
+            HStack(alignment: .top, spacing: 8) {
+                BlocksView(blocks: blocks).foregroundStyle(Palette.ink)
+                Button {
+                    UIPasteboard.general.string = plain
+                    Haptics.light()
+                    copied = true
+                    Task { try? await Task.sleep(for: .seconds(1.2)); copied = false }
+                } label: {
+                    Image(systemName: copied ? "checkmark" : "doc.on.doc").font(.footnote.weight(.medium))
+                        .foregroundStyle(copied ? Palette.live : Palette.inkFaint)
+                        .frame(width: 30, height: 30)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(copied ? tr("Copied") : tr("Copy"))
+            }
+            .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Palette.surfaceHover, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Palette.line, lineWidth: 0.5))
+        }
+    }
 }

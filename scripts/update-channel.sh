@@ -63,13 +63,74 @@ td_newest_beta() {
     | sort -k1,1n -k2,2n -k3,3n -k4,4n -k5,5n | tail -n 1 | awk '{print $6}'
 }
 
+# td_release_branch_ref <git function> <X.Y>: prints the commit of the trusted release/X.Y branch, or returns 1.
+# When the checkout has an origin remote, only origin/release/X.Y is trusted (never a local branch).
+td_release_branch_ref() {
+  local git="$1" xy="$2" ref
+  if "$git" remote get-url origin >/dev/null 2>&1; then
+    ref="refs/remotes/origin/release/$xy"
+  else
+    ref="refs/heads/release/$xy"
+  fi
+  "$git" rev-parse -q --verify "$ref^{commit}" 2>/dev/null
+}
+
+# td_on_release_branch <git function> <commit>: returns 0 when <commit> is on a trusted release/X.Y branch.
+td_on_release_branch() {
+  local git="$1" commit="$2" prefix ref
+  if "$git" remote get-url origin >/dev/null 2>&1; then
+    prefix="refs/remotes/origin/release/"
+  else
+    prefix="refs/heads/release/"
+  fi
+  while IFS= read -r ref; do
+    [ -n "$ref" ] || continue
+    case "${ref#"$prefix"}" in
+      *[!0-9.]*) continue ;;
+    esac
+    if printf '%s\n' "${ref#"$prefix"}" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' \
+      && "$git" merge-base --is-ancestor "$commit" "$ref" 2>/dev/null; then
+      return 0
+    fi
+  done < <("$git" for-each-ref --format='%(refname)' "$prefix" 2>/dev/null)
+  return 1
+}
+
+# td_commit_version <git function> <commit>: package.json's X.Y.Z version at <commit>, or empty.
+td_commit_version() {
+  local git="$1" commit="$2"
+  "$git" show "$commit:package.json" 2>/dev/null \
+    | sed -nE 's/.*"version"[[:space:]]*:[[:space:]]*"([0-9]+\.[0-9]+\.[0-9]+)".*/\1/p' | head -n 1
+}
+
+# td_version_gt <a> <b>: returns 0 when plain version X.Y.Z <a> is strictly greater than <b>.
+td_version_gt() {
+  local a="$1" b="$2"
+  [ -n "$a" ] && [ -n "$b" ] && [ "$a" != "$b" ] \
+    && [ "$(printf '%s\n%s\n' "$a" "$b" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)" = "$a" ]
+}
+
+# td_update_is_forward <git function> <from commit> <to commit>
+# Returns 0 when moving from <from> to <to> never goes back: same-branch descendant, or a newer version across a
+# diverged hotfix release/X.Y branch (e.g. v0.4.1 on release/0.4 → v0.5.0 or edge on master).
+td_update_is_forward() {
+  local git="$1" cur="$2" new="$3" cur_v new_v
+  [ "$cur" = "$new" ] && return 0
+  if "$git" merge-base --is-ancestor "$cur" "$new" 2>/dev/null; then return 0; fi
+  if "$git" merge-base --is-ancestor "$new" "$cur" 2>/dev/null; then return 1; fi
+  cur_v="$(td_commit_version "$git" "$cur")"
+  new_v="$(td_commit_version "$git" "$new")"
+  td_version_gt "$new_v" "$cur_v"
+}
+
 # td_update_target <git function> <channel> <running commit or ""> <trunk commit>
 # Prints "<commit> <label>": what to install. edge: the trunk commit (label "trunk"). stable: the newest release tag;
-# beta: the newest beta or release tag. The tag must be on the trunk; when the running commit already contains it (an
-# install that came from edge, or from a newer beta), the running commit.
-# Returns 4 when the channel has no tag yet, 5 when its newest tag is not on the trunk.
+# beta: the newest beta or release tag. The tag must be on the trunk or on its own release/X.Y branch (a hotfix);
+# when the running commit is already at or ahead of it (an install that came from edge, or from a newer beta), the
+# running commit is kept.
+# Returns 4 when the channel has no tag yet, 5 when its newest tag is neither on the trunk nor on release/X.Y.
 td_update_target() {
-  local git="$1" ch="$2" cur="$3" trunk="$4" tag new
+  local git="$1" ch="$2" cur="$3" trunk="$4" tag new xy rb
   case "$ch" in edge | trunk) printf '%s %s\n' "$trunk" trunk; return 0 ;; esac
   if [ "$ch" = beta ]; then
     tag="$("$git" tag -l 'v*' | td_newest_beta)"
@@ -78,10 +139,14 @@ td_update_target() {
   fi
   [ -n "$tag" ] || return 4
   new="$("$git" rev-parse "$tag^{commit}")"
+  xy="$(printf '%s\n' "$tag" | sed -E 's/^v([0-9]+\.[0-9]+)\..*/\1/')"
   if ! "$git" merge-base --is-ancestor "$new" "$trunk"; then
-    echo "Release $tag is not on the trunk: not installing it." >&2
-    return 5
+    rb="$(td_release_branch_ref "$git" "$xy" || true)"
+    if [ -z "$rb" ] || ! "$git" merge-base --is-ancestor "$new" "$rb"; then
+      echo "Release $tag is not on the trunk or release/$xy: not installing it." >&2
+      return 5
+    fi
   fi
-  if [ -n "$cur" ] && [ "$new" != "$cur" ] && "$git" merge-base --is-ancestor "$new" "$cur" 2>/dev/null; then new="$cur"; fi
+  if [ -n "$cur" ] && [ "$new" != "$cur" ] && ! td_update_is_forward "$git" "$cur" "$new"; then new="$cur"; fi
   printf '%s %s\n' "$new" "$tag"
 }

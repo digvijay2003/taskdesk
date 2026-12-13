@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { CATALOG, byAgent, connectedAs, connectPrompt, logoOf, newName } from "./connectorCatalog.ts";
+import { CATALOG, byAgent, connectedAs, connectPrompt, entryOf, logoOf, newName } from "./connectorCatalog.ts";
 
 const e = (id: string) => CATALOG.find((x) => x.id === id)!;
 
@@ -67,4 +67,11 @@ test("a failed sign-in on a shared server falls back to the kit's localhost sign
   assert.match(p, /taskdesk gateway login vercel --start/);
   assert.match(p, /in the server browser and sign in/);
   assert.doesNotMatch(connectPrompt(e("vercel")), /return address/);
+});
+
+test("a connected connector finds its catalog entry by name", () => {
+  assert.equal(entryOf("google-alice")?.id, "google");
+  assert.equal(entryOf("microsoft-alice")?.id, "ms365");
+  assert.equal(entryOf("hubspot-acme")?.id, "hubspot");
+  assert.equal(entryOf("my-own-thing"), null);
 });

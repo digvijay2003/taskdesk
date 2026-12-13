@@ -1,3 +1,4 @@
+import { dropSeal } from '../connseal.ts';
 import { OPENROUTER_CALLBACK } from '../openrouterlogin.ts';
 import { openRouterCallback } from './accounts.ts';
 // Connectors (MCP servers) per folder, and finishing a connector's OAuth sign-in.
@@ -16,6 +17,7 @@ import { getPerson, isMultiplayer, type Person } from '../people.ts';
 import { publicHosts } from '../mode.ts';
 import { APP_RETURN, refreshLogins, takeAppLogin } from '../logins.ts';
 import { googleRoute } from '../googlesignin.ts';
+import { markWebReturn, signinReturnBase, signinReturnProblem, startLink } from '../signinreturn.ts';
 import { KitError, addConnector, deleteKey, gatewayStatus, keyNames, listConnectors, loginFinish, loginStart, removeConnector, searchConnectors, setKey } from '../kit.ts';
 
 /** The signed-in person (multiplayer, a person and not an agent), or null. */
@@ -39,27 +41,68 @@ export function publicHost(req: http.IncomingMessage): string | null {
   return signinHost(requestHost(req), publicHosts(), meshName());
 }
 
-/** Why a sign-in cannot start: no name a browser can come back to (a mesh-only server asked from a browser or phone). */
-export const NO_SIGNIN_HOST =
-  'This server has no public name for the sign-in to come back to. Sign in from the desktop app on this server\'s Taskdesk network (it receives the sign-in on your computer), or give the server a public name (TASKDESK_PUBLIC_HOSTS).';
+/** Why a sign-in cannot start: no address a browser can come back to (a server without the Taskdesk network's own
+ *  sign-in address and without a public name, asked from a browser or the phone app). `problem`: why that address
+ *  is missing (signinreturn.ts). */
+export function noSigninHost(problem: string | null = signinReturnProblem()): string {
+  return `This server has no public address for the sign-in to come back to${problem ? `. ${problem}` : '.'} Until then, sign in from the desktop app (it receives the sign-in on your computer), or give the server a public name (TASKDESK_PUBLIC_HOSTS).`;
+}
+export const NO_SIGNIN_HOST = noSigninHost(null);
 
 /**
- * Where a connector's sign-in comes back to: https://<public name>/oauth/cb/… whenever the server has a name a browser
- * can open (an OAuth app of the person's own is registered with that address, and the kit keeps its client for one
- * redirect). Only without one (a server reached only through its Taskdesk network) the desktop app's own loopback
- * listener, when it offered one (`asked`); `loopback` then says so, and the app waits for the answer.
+ * Where a connector's sign-in comes back to, first match wins:
+ *  1. the server's own sign-in address on its Taskdesk network's public name (`own`, signinreturn.ts), for every
+ *     start except the desktop app's that offers its own loopback listener (that way works as before; `own: true`
+ *     then: the start link binds it to the browser);
+ *  2. https://<public name>/oauth/cb/… when the server has a name a browser can open;
+ *  3. the desktop app's own loopback listener, when it offered one (`asked`); `loopback` then says so;
+ *  4. else none (`problem` says why the first is missing).
+ * An OAuth app of the person's own is registered with these addresses (the own one, and the desktop app's or the
+ * public name's); the kit keeps its client per redirect, so a new address registers a new client by itself.
  */
-export function signinRedirect(req: http.IncomingMessage, person: string, name: string, asked: unknown): { redirect: string; loopback: boolean } | { error: string } {
-  const host = publicHost(req);
-  if (host) {
-    const r = gatewayRedirect(host, person, name);
+export function pickRedirect(
+  o: { own: { host: string; port: number } | null; host: string | null; asked: unknown; problem: string | null },
+  person: string,
+  name: string,
+): { redirect: string; loopback: boolean; own?: true } | { error: string } {
+  const desktop = typeof o.asked === 'string' && !!o.asked && !!loopbackRedirect(o.asked);
+  if (o.own && !desktop) {
+    const r = gatewayRedirect(o.own.host, person, name, o.own.port);
+    return r ? { redirect: r, loopback: false, own: true } : { error: 'No such connector.' };
+  }
+  if (o.host) {
+    const r = gatewayRedirect(o.host, person, name);
     return r ? { redirect: r, loopback: false } : { error: 'No such connector.' };
   }
-  if (typeof asked === 'string' && asked) {
-    const r = loopbackRedirect(asked);
+  if (typeof o.asked === 'string' && o.asked) {
+    const r = loopbackRedirect(o.asked);
     return r ? { redirect: r, loopback: true } : { error: 'That is not a sign-in address of the desktop app.' };
   }
-  return { error: NO_SIGNIN_HOST };
+  return { error: noSigninHost(o.problem) };
+}
+
+export function signinRedirect(req: http.IncomingMessage, person: string, name: string, asked: unknown): { redirect: string; loopback: boolean; own?: true } | { error: string } {
+  return pickRedirect({ own: signinReturnBase(), host: publicHost(req), asked, problem: signinReturnProblem() }, person, name);
+}
+
+/** The address to open for a sign-in that comes back to the own address: its start link (signinreturn.ts startLink),
+ *  which binds it to the browser that opens it. Others: the provider's address as it is. */
+export function openAddress(to: { own?: true }, authorizeUrl: string): string | { error: string } {
+  if (!to.own) return authorizeUrl;
+  let state = '';
+  try {
+    state = new URL(authorizeUrl).searchParams.get('state') ?? '';
+  } catch {
+    state = '';
+  }
+  const link = state ? startLink(`cb:${state}`, authorizeUrl) : null;
+  return link ?? { error: "The server's own sign-in address stopped just now. Try again." };
+}
+
+/** A sign-in started on the web app at a public name: its end on the server's own sign-in address goes back there. */
+export function noteWebReturn(req: http.IncomingMessage, person: string, name: string, app: boolean): void {
+  const h = requestHost(req).toLowerCase();
+  if (!app && h && publicHosts().includes(h) && h !== meshName()) markWebReturn(person, name, h);
 }
 
 const fail = (res: http.ServerResponse, e: unknown) => json(res, e instanceof KitError && e.code === null ? 400 : 502, { error: e instanceof Error ? e.message : String(e) });
@@ -80,6 +123,8 @@ async function kitRoutes(p: Person, req: http.IncomingMessage, res: http.ServerR
     if (what === 'remove' && method === 'POST') {
       const body = await readBody(req);
       await removeConnector(p, String(body.name ?? ''));
+      // Its sealed sign-in goes with it (connseal.ts).
+      dropSeal(p.id, String(body.name ?? ''));
       forgetPersonServers(p.id);
       return json(res, 200, { ok: true, connectors: await listConnectors(p) });
     }
@@ -99,7 +144,11 @@ async function kitRoutes(p: Person, req: http.IncomingMessage, res: http.ServerR
       const name = String(body.name ?? '');
       const r = signinRedirect(req, p.id, name, body.redirect);
       if ('error' in r) return json(res, 400, r);
-      return json(res, 200, { ...(await loginStart(p, name, r.redirect)), ...(r.loopback ? { loopback: true } : {}) });
+      noteWebReturn(req, p.id, name, false);
+      const started = await loginStart(p, name, r.redirect);
+      const url = openAddress(r, started.url);
+      if (typeof url !== 'string') return json(res, 503, url);
+      return json(res, 200, { ...started, url, ...(r.loopback ? { loopback: true } : {}) });
     }
   } catch (e) {
     return fail(res, e);
@@ -155,7 +204,7 @@ export function signinResultPage(connector: string, ok: boolean, error?: string)
   const name = escapeHtml(connector);
   const title = ok ? `Signed in to ${name}` : `Sign-in to ${name} failed`;
   const detail = ok
-    ? 'The connector is signed in. You can close this tab. Sessions that start from now on have its tools.'
+    ? 'The connector is signed in. You can close this page and go back to Taskdesk. Sessions that start from now on have its tools.'
     : escapeHtml((error ?? 'The sign-in did not finish.').slice(0, 200)) + ' Start the sign-in again in Taskdesk.';
   return `<!doctype html><meta charset="utf-8"><title>${title}</title>
 <body style="font:14px -apple-system,sans-serif;margin:2rem"><h1 style="font-size:18px">${title}</h1><p>${detail}</p></body>`;

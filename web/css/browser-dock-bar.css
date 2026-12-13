@@ -1,0 +1,18 @@
+/* The docked server browser's bar and edge (web/Browser.tsx, web/Dividers.tsx; #1822). */
+
+/* The tools (Files, Steps, Pick, Fit) in one group, in the dock and in full screen. */
+.bp-tools { display: flex; align-items: center; gap: 6px; }
+.bp-tools > * { flex: none; }
+
+/* At any width Full screen (⇧V) and Close stay in the docked bar: the buttons keep their size, the address field
+   gives way first, then the tools are cut off at their end, and on a narrow dock the less needed ones step aside
+   (each has its key). The dock is the size container `dock` (styles.css). */
+.browser-dock .bp-bar > :not(.bp-address, .bp-tools) { flex: none; }
+.browser-dock .bp-bar > .bp-address { flex: 1 1 0; min-width: 40px; }
+.browser-dock .bp-bar > .bp-tools { flex: 0 1 auto; min-width: 0; gap: 4px; overflow: clip; overflow-clip-margin: 3px; }
+@container dock (max-width: 440px) { .browser-dock .bp-fwd { display: none; } }
+@container dock (max-width: 400px) { .browser-dock .bp-opt { display: none; } }
+
+/* The pane's edge (preview, docked browser) shows a small grip, so it can be found without hovering. */
+.col-divider[data-divider="pane"]::after { content: ""; position: absolute; left: 2px; top: 50%; width: 4px; height: 32px; margin-top: -16px; border-radius: var(--radius-2xs); background: var(--ink-faint); opacity: .45; transition: opacity .12s; }
+.col-divider[data-divider="pane"]:hover::after, .col-divider[data-divider="pane"].dragging::after { opacity: 0; }

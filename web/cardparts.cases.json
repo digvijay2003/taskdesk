@@ -1,0 +1,44 @@
+{
+  "links": [
+    { "name": "a bare link", "src": "https://dashboard.stripe.com/stripecli/confirm_auth?t=abc123", "url": "https://dashboard.stripe.com/stripecli/confirm_auth?t=abc123", "label": "" },
+    { "name": "spaces around", "src": "  https://example.com/a  ", "url": "https://example.com/a", "label": "" },
+    { "name": "angle brackets", "src": "<https://example.com/x>", "url": "https://example.com/x", "label": "" },
+    { "name": "a markdown link", "src": "[Stripe approval page](https://dashboard.stripe.com/confirm?t=abc)", "url": "https://dashboard.stripe.com/confirm?t=abc", "label": "Stripe approval page" },
+    { "name": "label is the address", "src": "[https://example.com/x](https://example.com/x)", "url": "https://example.com/x", "label": "" },
+    { "name": "ends a sentence", "src": "https://example.com/x.", "url": null },
+    { "name": "text before", "src": "Open https://example.com/x", "url": null },
+    { "name": "text after", "src": "https://example.com/x and click Allow", "url": null },
+    { "name": "a note after", "src": "[PR](https://example.com/pr/1) (open it)", "url": null },
+    { "name": "not http", "src": "ftp://example.com/x", "url": null },
+    { "name": "two links", "src": "https://a.example https://b.example", "url": null }
+  ],
+  "places": [
+    { "url": "https://www.example.com/", "place": "example.com" },
+    { "url": "https://dashboard.stripe.com/stripecli/confirm_auth?t=abc123", "place": "dashboard.stripe.com/stripecli/confirm_auth" },
+    { "url": "https://github.com/taskdeskdev/taskdesk/pull/1154/", "place": "github.com/taskdeskdev/taskdesk/pull/1154" }
+  ],
+  "callouts": [
+    { "name": "warning", "text": "[!WARNING]\nThis deletes 3 servers.", "kind": "warning", "rest": "This deletes 3 servers." },
+    { "name": "lower case", "text": "[!note]\nFYI", "kind": "note", "rest": "FYI" },
+    { "name": "alone", "text": "[!TIP]", "kind": "tip", "rest": "" },
+    { "name": "same line is not one", "text": "[!WARNING] careful", "kind": null },
+    { "name": "unknown kind", "text": "[!DANGER]\nx", "kind": null },
+    { "name": "plain quote", "text": "Hi Janik, the beta is ready.", "kind": null }
+  ],
+  "fields": [
+    { "name": "two values", "fields": ["VAT ID", "Billing email"], "values": ["DE123456789", " billing@example.com "], "reply": "VAT ID: DE123456789\nBilling email: billing@example.com" },
+    { "name": "an empty one", "fields": ["Code"], "values": [""], "reply": "Code: (left empty)" },
+    { "name": "several lines", "fields": ["Address"], "values": ["Main St 1\n12345 Town"], "reply": "Address:\n  Main St 1\n  12345 Town" }
+  ],
+  "sites": [
+    { "url": "https://dashboard.stripe.com/x", "site": "stripe" },
+    { "url": "https://www.bbc.co.uk/news", "site": "bbc" },
+    { "url": "https://github.com/a", "site": "github" },
+    { "url": "http://localhost:5173/", "site": "localhost" },
+    { "url": "http://192.0.2.4:80/", "site": "192.0.2.4" }
+  ],
+  "rowUrls": [
+    { "name": "bare and markdown links", "text": "Staging page:\nhttps://example.com/a/\n1. [Stripe](https://dashboard.stripe.com/confirm)\nSee https://example.com/inline in text", "urls": ["https://dashboard.stripe.com/confirm", "https://example.com/a"] },
+    { "name": "fenced code ignored", "text": "```\nhttps://example.com/code\n```\nhttps://example.com/live", "urls": ["https://example.com/live"] }
+  ]
+}

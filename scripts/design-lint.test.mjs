@@ -109,3 +109,56 @@ test('selector-dup: a selector ruled again elsewhere; @media, selector lists and
   }
   assert.deepEqual(duplicateSelectors(texts).map(x => `${x.file}:${x.line}`), ['web/css/x.css:1'])
 })
+
+test('TSX: a <Select> inside a <label> is a finding; next to its text it is not', () => {
+  const tsx = [
+    '<label className="row">',
+    '  <span>Day</span>',
+    '  <Select value={v} options={o} onChange={set} ariaLabel="Day" />',
+    '</label>',
+    '<div className="row">',
+    '  <span>Day</span>',
+    '  <Select value={v} options={o} onChange={set} ariaLabel="Day" />',
+    '</div>',
+    '<label>Name</label> <Select value={v} options={o} onChange={set} ariaLabel="Name" />',
+  ].join('\n')
+  assert.deepEqual(rules('web/x.tsx', tsx), ['select-in-label'])
+})
+
+test('CSS: a hover face on a toggle must leave the pressed one out', () => {
+  const css = [
+    '.chip-btn:hover { background: var(--surface-hover); }',
+    '.chip-btn:hover:not(.on) { background: var(--surface-hover); }',
+    '.x [aria-pressed]:hover:not([aria-pressed=true]) { color: var(--ink); }',
+    '.chip-btn.on:hover { background: var(--line-soft); }',
+    '.y [aria-pressed]:hover { color: var(--ink); }',
+  ].join('\n')
+  assert.deepEqual(rules('web/css/x.css', css), ['toggle-hover', 'toggle-hover'])
+})
+
+test('token-unknown skips the variables Radix and Tailwind set at run time', () => {
+  const defined = new Set(['--ink'])
+  assert.deepEqual(rules('web/x.tsx', '<div className="max-h-(--radix-select-content-available-height) text-(--ink)" />', defined), [])
+  assert.deepEqual(rules('web/x.tsx', '<div className="text-(--nope)" />', defined), ['token-unknown'])
+  assert.deepEqual(rules('web/x.tsx', 'if (--count <= 0) stop()', defined), [])
+})
+
+test('control-raw: native fields, dropdowns, details and hand-made scrims outside the parts', () => {
+  const tsx = [
+    '<input value={v} onChange={set} />',
+    '<input type="file" onChange={pick} />',
+    '<input type="range" min={0} max={9} />',
+    '<textarea value={v} />',
+    '<select value={v}>',
+    '<details open>',
+    '<div className="scrim" onMouseDown={close}>',
+    '<Input value={v} onChange={set} />',
+  ].join('\n')
+  assert.deepEqual(rules('web/x.tsx', tsx), ['control-raw', 'control-raw', 'control-raw', 'control-raw', 'control-raw'])
+  assert.deepEqual(rules('web/components/ui/input.tsx', '<input data-slot="input" />'), [])
+})
+
+test('spinner: no turning spinners, in CSS or in a class', () => {
+  assert.deepEqual(rules('web/css/x.css', '@keyframes rot { to { transform: rotate(360deg); } }'), ['spinner'])
+  assert.deepEqual(rules('web/x.tsx', '<span className="spin sm" />\n<Shimmer>Checking…</Shimmer>'), ['spinner'])
+})

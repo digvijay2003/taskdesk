@@ -32,6 +32,46 @@ test('one row per message id, the largest output wins; subagents get their own k
   assert.equal(rows.find((r) => r.k === 'subagent')?.p, 'bob');
 });
 
+test('a reattached Codex workflow only adds missing responses, on the day each ran', () => {
+  const midnight = Date.parse('2026-01-15T00:00:00Z');
+  const ctx = { task: 'job-1', person: 'sam', kind: 'workflow' } as const;
+  const first = { at: midnight - 1000, id: 'a', model: 'gpt-test', input: 60, cached: 30, written: 10, output: 8 };
+  const next = { ...first, at: midnight + 1000, id: 'b' };
+  u.recordCodexUsage(ctx, 'thread', 'turn', [first], { metered: true });
+  u.flushUsage();
+  u.recordCodexUsage(ctx, 'thread', 'turn', [first, next], { metered: true, replay: true });
+  const rows = u.loadRows(first.at, next.at);
+  assert.deepEqual(rows.map(r => [r.t, r.k, u.paidPerUse(r)]), [[first.at, 'workflow', true], [next.at, 'workflow', true]]);
+  assert.equal(u.paidPerUse({ m: first.model, v: 'codex' }), false);
+});
+
+test('Antigravity prompt totals keep the owner and stay out of per-call usage', () => {
+  const from = Date.now() - 60_000;
+  u.observeAntigravityTurn('bob', 120);
+  u.observeAntigravityTurn('bob', 120);
+  u.observeAntigravityTurn('alice', 23);
+  for (const invalid of [undefined, '120', -1, 0, 1.5, Infinity]) u.observeAntigravityTurn('bob', invalid);
+
+  const readTurns = () => u.loadLedgerRows(from)
+    .filter((r) => 'antigravityTokens' in r)
+    .map((r) => [r.p, r.antigravityTokens]);
+  assert.deepEqual(readTurns(), [['bob', 120], ['bob', 120], ['alice', 23]]);
+  assert.deepEqual(readTurns(), [['bob', 120], ['bob', 120], ['alice', 23]], 'reading again does not add another turn');
+  assert.equal(u.loadRows(from).length, 2, 'only the two model calls recorded above');
+});
+
+test('reading Usage mid-response still counts the message once', () => {
+  const ctx = { task: 'streaming', kind: 'task' } as const;
+  const from = Date.now() - 60_000;
+  const outputs = () => u.loadRows(from).filter(r => r.task === ctx.task).map(r => r.o);
+  u.observeUsage(ctx, msg('split', 5));
+  assert.deepEqual(outputs(), [5]);
+  u.observeUsage(ctx, msg('split', 50));
+  assert.deepEqual(outputs(), [50]);
+  u.flushUsage();
+  assert.deepEqual(outputs(), [50]);
+});
+
 test('list-price cost: Opus 5.5 cache read + write + output; a model no list names costs nothing', () => {
   const r = { m: 'claude-opus-5-5', i: 0, o: 1e6, cr: 1e6, cw: 1e6, c1: 0 };
   assert.equal(Math.round(u.costOf(r) * 100) / 100, 20 + 0.2 + 5);

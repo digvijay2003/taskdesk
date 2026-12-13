@@ -7,8 +7,4 @@
 .pgc-title { font-size: var(--fs-sm); font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pgc-sub { font-size: var(--fs-xs); color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pgc-more { position: relative; }
-.pgc-menu { position: absolute; right: 0; top: 34px; z-index: 20; min-width: 180px; padding: 4px; display: flex; flex-direction: column; border-radius: var(--radius-md); background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 8px 24px rgba(0,0,0,.12); }
-.pgc-menu button { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; }
-.pgc-menu button:hover { background: var(--surface-hover); }
-.pgc-menu svg { width: 14px; height: 14px; color: var(--ink-muted); }
 .pgc-copied { position: absolute; right: 0; top: 34px; font-size: var(--fs-xs); color: var(--ink-muted); white-space: nowrap; }

@@ -39,14 +39,28 @@ test('connectors that reach the server are left out', () => {
 
 test('the server may not read or write the private data', () => {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-private-data-'));
-  fs.mkdirSync(path.join(data, 'events'));
-  fs.writeFileSync(path.join(data, 'events', 'a.jsonl'), '');
-  assert.ok(refusePrivatePath(path.join(data, 'events', 'a.jsonl'), data));
-  assert.ok(refusePrivatePath(path.join(data, 'tasks.json'), data));
-  assert.ok(refusePrivatePath(path.join(data, 'private-memory', 'new.md'), data));
-  assert.equal(refusePrivatePath(path.join(data, 'dictation.log'), data), null);
-  assert.equal(refusePrivatePath(path.join(home, 'notes.txt'), data), null);
-  fs.rmSync(data, { recursive: true, force: true });
+  const linkDir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-private-link-'));
+  try {
+    fs.mkdirSync(path.join(data, 'events'));
+    fs.writeFileSync(path.join(data, 'events', 'a.jsonl'), '');
+    assert.ok(refusePrivatePath(path.join(data, 'events', 'a.jsonl'), data));
+    assert.ok(refusePrivatePath(path.join(data, 'tasks.json'), data));
+    assert.ok(refusePrivatePath(path.join(data, 'private-memory', 'new.md'), data));
+    assert.ok(refusePrivatePath(path.join(data, 'private-memory', 'nested', 'deep.md'), data));
+    // A symlink to the data folder or a private subfolder must not bypass the check for new nested files.
+    const dataLink = path.join(linkDir, 'alias');
+    fs.symlinkSync(data, dataLink);
+    assert.ok(refusePrivatePath(path.join(dataLink, 'private-memory', 'sub', 'new.md'), data));
+    if (process.platform === 'darwin' || process.platform === 'win32') {
+      assert.ok(refusePrivatePath(path.join(data, 'TASKS.JSON'), data));
+      assert.ok(refusePrivatePath(path.join(data, 'Private-Memory', 'new.md'), data));
+    }
+    assert.equal(refusePrivatePath(path.join(data, 'dictation.log'), data), null);
+    assert.equal(refusePrivatePath(path.join(home, 'notes.txt'), data), null);
+  } finally {
+    fs.rmSync(data, { recursive: true, force: true });
+    fs.rmSync(linkDir, { recursive: true, force: true });
+  }
 });
 
 test('private sessions get the connectors that drive this Mac', () => {

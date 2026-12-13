@@ -5,16 +5,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Ctx } from './ctx.ts';
-import { getEvents, getTask, listTasks, patchEvent, updateTask, type Task } from './store.ts';
+import { addEvent, getEvents, getTask, listTasks, patchEvent, updateTask, type Task } from './store.ts';
 import { getPerson, isMultiplayer } from './people.ts';
 import { insideHome, isAdmin, personHome } from './authz.ts';
 import { listPlaces } from './places.ts';
 import { MAC_PLACE } from './macplace.ts';
 import { activity, byOf } from './activity.ts';
-import { isRunning } from './runner.ts';
+import { isPlacing, isRunning } from './runner.ts';
 import { botTitle } from './bots.ts';
-import { notifyPerson } from './push.ts';
+import { notifyPersonTask } from './push.ts';
 import { endTaskApprovals } from './taskapprovals.ts';
+import { TAKEOVER_NO, TAKEOVER_YES } from '../web/takeover.ts';
 
 type Fail = { error: string; status: number };
 const fail = (status: number, error: string): Fail => ({ status, error });
@@ -31,6 +32,7 @@ export function handoverOffer(ctx: Ctx, task: Task, to: string): { offered: stri
     const was = task.ownerOffer;
     if (was) {
       updateTask(task.id, { ownerOffer: null });
+      syncOfferCard(task.id);
       activity(task.id, 'schedule', `Handover to ${getPerson(was.to)?.name ?? was.to} taken back`, { by: byOf(ctx, task.id) });
     }
     return { offered: null };
@@ -42,7 +44,8 @@ export function handoverOffer(ctx: Ctx, task: Task, to: string): { offered: stri
   updateTask(task.id, { ownerOffer: { to, from: task.owner, at: Date.now() } });
   const from = getPerson(task.owner)?.name ?? task.owner;
   activity(task.id, 'schedule', `Offered to ${p.name}: it is theirs once they take it over`, { by: byOf(ctx, task.id) });
-  void notifyPerson(to, `Take over ${botTitle(task.bot)}?`, `${from} hands this Bot over to you. Open its settings to take it over.`).catch(() => {});
+  syncOfferCard(task.id);
+  void notifyPersonTask(to, task.id, `Take over ${botTitle(task.bot)}?`, `${from} hands this Bot over to you. Open its chat to take it over or say no.`).catch(() => {});
   return { offered: to };
 }
 
@@ -52,6 +55,7 @@ export function declineHandover(ctx: Ctx, task: Task): { declined: true } | Fail
   if (!o) return fail(400, 'This Bot is not offered to anyone.');
   if (!byHand(ctx) || (ctx.person !== o.to && ctx.person !== task.owner)) return fail(403, 'Only the person it was offered to says no.');
   updateTask(task.id, { ownerOffer: null });
+  syncOfferCard(task.id);
   activity(task.id, 'schedule', `${getPerson(ctx.person!)?.name ?? ctx.person} said no to the handover`, { by: byOf(ctx, task.id) });
   return { declined: true };
 }
@@ -72,21 +76,32 @@ export function handoverCwd(cwd: string, from: string, to: string): string {
 }
 
 /** The person it was offered to takes it: from now on it is fully theirs. */
-export function takeHandover(ctx: Ctx, task: Task): { owner: string; cwd: string; tasks: number; later: number } | Fail {
+export function takeHandover(ctx: Ctx, task: Task): { owner: string; cwd: string; tasks: number; later: number; waits: boolean } | Fail {
   const o = task.ownerOffer;
   if (!o || !task.bot || !task.owner) return fail(400, 'This Bot is not offered to anyone.');
   if (!byHand(ctx) || ctx.person !== o.to) return fail(403, 'Only the person it was offered to takes it over, with their own click.');
   if (o.from !== task.owner) {
     updateTask(task.id, { ownerOffer: null });
+    syncOfferCard(task.id);
     return fail(409, 'The offer is out of date: the Bot changed hands since.');
   }
   if (!task.bot.team?.includes(o.to)) {
     updateTask(task.id, { ownerOffer: null });
+    syncOfferCard(task.id);
     return fail(409, 'The offer is out of date: you are no longer on its team.');
   }
-  if (task.busy || isRunning(task.id)) return fail(409, 'It is working now. Take it over when it is idle.');
-  const from = task.owner;
-  const to = o.to;
+  // It works now: the click counts, and it moves when its turn ends (afterTurnHandover), like the tasks it started.
+  if (task.busy || isRunning(task.id) || isPlacing(task.id)) {
+    updateTask(task.id, { ownerOffer: { ...o, taken: true, bot: true } });
+    syncOfferCard(task.id);
+    activity(task.id, 'schedule', `${getPerson(o.to)?.name ?? o.to} takes it over: it moves when this turn ends`, { by: byOf(ctx, task.id) });
+    return { owner: o.to, cwd: task.cwd, tasks: 0, later: 0, waits: true };
+  }
+  return { ...moveBot(task, task.owner, o.to, ctx), waits: false };
+}
+
+/** The Bot and the open tasks it started for the old owner go to the new owner. */
+function moveBot(task: Task, from: string, to: string, ctx: Ctx | null): { owner: string; cwd: string; tasks: number; later: number } {
   const cwd = moveTask(task, from, to, ctx);
   // Bot side: the new owner leaves its team, the old owner leaves it, a manager of theirs is the new owner.
   const now = getTask(task.id)!;
@@ -98,6 +113,7 @@ export function takeHandover(ctx: Ctx, task: Task): { owner: string; cwd: string
   }
   if (bot.manager === to || bot.manager === from || (bot.manager && !team.includes(bot.manager))) delete bot.manager;
   updateTask(task.id, { bot });
+  syncOfferCard(task.id);
   // The open tasks the Bot started for the old owner go along; one that works now moves when its turn ends.
   let moved = 0;
   let later = 0;
@@ -114,13 +130,18 @@ export function takeHandover(ctx: Ctx, task: Task): { owner: string; cwd: string
   return { owner: to, cwd, tasks: moved, later };
 }
 
-/** After a turn: a task taken over with its Bot while it worked moves now. */
+/** After a turn: a Bot taken over while it worked, or a task taken over with its Bot, moves now. */
 export function afterTurnHandover(taskId: string): void {
   const t = getTask(taskId);
   const o = t?.ownerOffer;
-  if (!t || !o?.taken || t.busy || isRunning(taskId)) return;
+  // A turn that still waits for its place (a message sent as this one ended) runs first, as the old owner.
+  if (!t || !o?.taken || t.busy || isRunning(taskId) || isPlacing(taskId)) return;
   if (t.owner !== o.from) return void updateTask(taskId, { ownerOffer: null });
-  moveTask(t, o.from, o.to, null);
+  // A task that went along with its Bot moves as it is (also when it is a Bot itself); only the Bot taken itself goes on.
+  if (!o.bot || !t.bot) return void moveTask(t, o.from, o.to, null);
+  // A Bot taken over while it worked: still only to someone on its team (the owner may have changed it since).
+  if (!t.bot.team?.includes(o.to)) return void updateTask(taskId, { ownerOffer: null });
+  moveBot(t, o.from, o.to, null);
 }
 
 /** Moves one task to another person: their folder, their user's new sessions; what the old owner approved ends. */
@@ -158,4 +179,45 @@ function moveTask(task: Task, from: string, to: string, ctx: Ctx | null): string
   if (ctx) activity(task.id, 'schedule', text, { by: byOf(ctx, task.id) });
   else activity(task.id, 'schedule', text);
   return cwd;
+}
+
+/** The card of a takeover offer in the Bot's chat (proposal kind "takeover", only the person it is offered to sees it,
+ *  web/takeover.ts): one open card while the offer stands, closed once it ends (taken, declined, taken back, the person
+ *  left the team, the Bot ended). Its two buttons are answered by `answerTakeover`. Call it after every change of
+ *  `ownerOffer`. */
+export function syncOfferCard(taskId: string): void {
+  const t = getTask(taskId);
+  const o = t?.ownerOffer && !t.ownerOffer.taken && t.bot ? t.ownerOffer : null;
+  let open = false;
+  for (const e of getEvents(taskId)) {
+    if (e.kind !== 'ask' || e.proposal?.kind !== 'takeover' || e.answered || e.closed) continue;
+    if (o && e.proposal.to === o.to && e.proposal.from === o.from && !open) open = true;
+    else patchEvent(taskId, e.id, { answered: true, closed: o ? 'The offer changed.' : t?.owner === (e.proposal as { to: string }).to ? 'Taken over.' : 'The offer ended.' });
+  }
+  if (!o || open || !t?.bot) return;
+  const from = getPerson(o.from)?.name ?? o.from;
+  addEvent(taskId, {
+    kind: 'ask',
+    question: `Take over ${botTitle(t.bot)}?`,
+    context: `It then runs as you, with your accounts and logins; its cards, approvals and to-dos come to you, and ${from} leaves it. Its routines pause until you resume them.`,
+    options: [
+      { label: 'Take it over', reply: TAKEOVER_YES },
+      { label: 'No', reply: TAKEOVER_NO },
+    ],
+    links: [],
+    commands: [],
+    proposal: { kind: 'takeover', to: o.to, from: o.from },
+  });
+}
+
+/** The person's click on the takeover card: Take it over or No (the same checks as Bot settings: their own click). */
+export function answerTakeover(ctx: Ctx, task: Task, cardId: string, choice: string): { status: number; body: unknown } {
+  // Answered by the button (not "no longer needed"): marked first, so syncOfferCard leaves it as it is.
+  patchEvent(task.id, cardId, { answered: true });
+  const r = choice === TAKEOVER_YES ? takeHandover(ctx, task) : declineHandover(ctx, task);
+  if ('error' in r) {
+    if (getTask(task.id)?.ownerOffer) patchEvent(task.id, cardId, { answered: false });
+    return { status: r.status, body: { error: r.error } };
+  }
+  return { status: 200, body: { ok: true, ...r } };
 }

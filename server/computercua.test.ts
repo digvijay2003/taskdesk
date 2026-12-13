@@ -1,7 +1,7 @@
 // Which Cua connector a task gets on the person's computer, and what a computer may start for it (computercua.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cuaConnector, spawnAllowed } from './computercua.ts';
+import { cuaConnector, localCuaReady, spawnAllowed } from './computercua.ts';
 
 const base = { platform: null, present: true, online: true, caps: [] as string[], auto: true };
 
@@ -37,4 +37,17 @@ test('computer use turned off: no Cua connector, whatever the computer can do', 
   assert.equal(cuaConnector({ platform: 'mac', present: true, online: true, caps: ['spawn'], auto: true, allowed: false }), null);
   assert.equal(cuaConnector({ platform: 'windows', present: true, online: true, caps: ['cua'], auto: true, allowed: false }), null);
   assert.equal(cuaConnector({ platform: 'mac', present: true, online: true, caps: ['spawn'], auto: true, allowed: true }), 'cua_mac');
+});
+
+test('a Mac\'s own sessions start Cua Driver only with computer use on and both permissions granted (#1373)', () => {
+  const all = { installed: true, accessibility: true, screenRecording: true };
+  assert.equal(localCuaReady({ on: true, perms: all }), true);
+  // Its daemon without the permissions opens Cua Driver's setup window and the Accessibility prompt, again after each kill.
+  assert.equal(localCuaReady({ on: true, perms: { ...all, accessibility: false } }), false);
+  assert.equal(localCuaReady({ on: true, perms: { ...all, screenRecording: false } }), false);
+  assert.equal(localCuaReady({ on: true, perms: { installed: false, accessibility: false, screenRecording: false } }), false);
+  // The status could not be read: not started.
+  assert.equal(localCuaReady({ on: true, perms: null }), false);
+  // Turned off (a no, or Skip on the permissions screen): never, even with both granted.
+  assert.equal(localCuaReady({ on: false, perms: all }), false);
 });

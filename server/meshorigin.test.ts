@@ -19,5 +19,9 @@ test('the other rules stay', () => {
   const hosts = ['taskdesk.tailxxxx.ts.net'];
   assert.equal(originAllowed('https://taskdesk.tailxxxx.ts.net', hosts, null), true);
   assert.equal(originAllowed('http://127.0.0.1:5270', hosts, null), true);
+  assert.equal(originAllowed('http://taskdesk.localhost:5270', hosts, null), true);
   assert.equal(originAllowed('https://evil.example', hosts, null), false);
+  // Per-share origins must never be accepted as Taskdesk's own Origin (prevents cross-origin /ws takeover).
+  assert.equal(originAllowed('http://0123456789abcdef.share.localhost:5270', hosts, null), false);
+  assert.equal(originAllowed('http://0123456789abcdef.share.taskdesk.mesh.internal', hosts, 'taskdesk.mesh.internal'), false);
 });

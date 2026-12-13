@@ -1,0 +1,3 @@
+/* Mac.tsx: the folding parts are shadcn Collapsibles; their wrappers take no box, so the rows and the detail line
+   sit in the card's own column as before. */
+.login-request-more, .mac-log-rows { display: contents; }

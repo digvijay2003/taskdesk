@@ -40,6 +40,30 @@ final class DemoTests: XCTestCase {
         XCTAssertEqual(all.first { $0.id == made.id }?.status, "archived")
     }
 
+    /// `-demoTeam 1` (the shots of Bot settings and the takeover card): a shared server whose Bots decode, a takeover
+    /// card shown only to Alice, and Take it over makes the Bot hers.
+    func testTeamFlavour() throws {
+        UserDefaults.standard.set(true, forKey: "demoTeam")
+        defer { UserDefaults.standard.removeObject(forKey: "demoTeam"); Demo.reset() }
+        Demo.reset()
+        let me = try JSONDecoder().decode(Me.self, from: get("/api/me"))
+        XCTAssertTrue(me.multiplayer)
+        XCTAssertEqual(try JSONDecoder().decode([PersonItem].self, from: get("/api/people")).count, 3)
+        let bots = try JSONDecoder().decode([BotStats].self, from: get("/api/bots"))
+        XCTAssertEqual(bots.first { $0.id == "b1" }?.bot.unit, "Engineering / Platform")
+        XCTAssertEqual(bots.first { $0.id == "b1" }?.bot.team, ["bob"])
+        let b2 = try JSONDecoder().decode([TaskItem].self, from: get("/api/tasks")).first { $0.id == "b2" }
+        XCTAssertEqual(b2?.ownerOffer?.to, "demo")
+        let card = try JSONDecoder().decode([ChatEvent].self, from: get("/api/tasks/b2/events")).first { $0.proposal?.kind == "takeover" }
+        XCTAssertTrue(Takeover.shown(card?.proposal, me: "demo"))
+        XCTAssertFalse(Takeover.shown(card?.proposal, me: "bob"))
+        try post("/api/tasks/b2/reply", ["text": Takeover.yes, "askId": card?.id ?? "", "mode": "continue"])
+        let after = try JSONDecoder().decode([TaskItem].self, from: get("/api/tasks")).first { $0.id == "b2" }
+        XCTAssertEqual(after?.owner, "demo")
+        XCTAssertNil(after?.ownerOffer)
+        XCTAssertEqual(try JSONDecoder().decode([ChatEvent].self, from: get("/api/tasks/b2/events")).first { $0.id == card?.id }?.answered, true)
+    }
+
     func testRequestsToTheDemoHostStayInTheApp() async throws {
         let c = URLSessionConfiguration.ephemeral
         c.protocolClasses = [DemoURLProtocol.self]

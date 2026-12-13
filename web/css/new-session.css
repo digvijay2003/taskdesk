@@ -9,12 +9,8 @@
 .ns-title { margin: 0 0 4px; text-align: center; font-size: var(--fs-xl, 22px); font-weight: 600; letter-spacing: -0.01em; color: var(--ink); }
 .ns-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 .ns-chips .chip-btn b { font-weight: 600; }
-.ns-pop { position: relative; display: inline-flex; }
-/* No z-index here: .pick's own (45) keeps the popover above .pick-scrim (40); a lower one put the scrim on top and a click
-   on a row or Done closed the Repeat picker without taking the choice (#1172). */
-.ns-pop > .pick { top: calc(100% + 4px); left: 50%; transform: translateX(-50%); width: 360px; }
 .ns-bottom { margin: 0 auto; width: 100%; max-width: 760px; }
 .ns-bottom .composer.big textarea { max-height: 30vh; }
 
-.chip-btn.ns-chip-input { width: 160px; cursor: text; outline: none; }
+.chip-btn.ns-chip-input { width: 160px; height: 26px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--radius-full); background: var(--surface); color: var(--ink); font-size: var(--fs-xs); box-shadow: none; cursor: text; outline: none; }
 .chip-btn.ns-chip-input:focus { border-color: var(--action); }

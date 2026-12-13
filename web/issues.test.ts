@@ -46,7 +46,7 @@ test('the sidebar count: my open ones only', () => {
   assert.equal(myOpenCount([], 'me'), 0);
 });
 
-import { addFieldsFor, cleanGroupBy, cleanHidden, cleanOrderDir, cleanOrderField, displayChanged, dropFields, groupingsFor, groupIssues, hasDirection, nextGroupBy, NO_LABEL, orderSorter, recentEnough, uniqueOrder } from './issues.ts';
+import { addFieldsFor, cleanGroupBy, cleanHidden, cleanOrderDir, cleanOrderField, displayChanged, dropFields, groupingsFor, groupIssues, hasDirection, nextGroupBy, NO_LABEL, orderSorter, recentEnough, uniqueOrder, doneWindowOf, doneWindowMs, RECENT_DONE_MS } from './issues.ts';
 
 // Display (Linear's): one Ordering key with a direction, fixed tie-breakers inside it.
 const rows = [
@@ -110,6 +110,15 @@ test('Grouping per layout, the drop into a board column, recent done ones, prope
   const done = (days: number) => ({ status: 'done', doneAt: now - days * 86_400_000, updatedAt: 0 });
   assert.ok(recentEnough(done(3), now) && !recentEnough(done(20), now));
   assert.ok(recentEnough({ status: 'todo', updatedAt: 0 }, now), 'open ones always show');
+  // The Done window (Display › Done, #1465): a day, 7 days, 14 days (default) or all.
+  assert.equal(doneWindowOf('1d'), '1d');
+  assert.equal(doneWindowOf('nope'), '14d');
+  assert.equal(doneWindowOf(undefined), '14d');
+  assert.ok(recentEnough(done(0.5), now, doneWindowMs('1d')) && !recentEnough(done(2), now, doneWindowMs('1d')));
+  assert.ok(recentEnough(done(6), now, doneWindowMs('7d')) && !recentEnough(done(8), now, doneWindowMs('7d')));
+  assert.equal(doneWindowMs('14d'), RECENT_DONE_MS);
+  assert.ok(recentEnough(done(99), now, doneWindowMs('all')), 'all keeps every done one');
+  assert.ok(recentEnough({ status: 'todo', updatedAt: 0 }, now, doneWindowMs('1d')), 'open ones show with any window');
   assert.deepEqual(cleanHidden('labels,nope,due'), ['labels', 'due']);
   const def = { order: 'priority' as const, dir: 'asc' as const, listBy: 'status' as const, boardBy: 'who' as const, hidden: [] };
   assert.ok(!displayChanged(def));
@@ -127,4 +136,21 @@ test('done ones go last in a group, last done first', async () => {
     { n: 'z', status: 'canceled', doneAt: 9, priority: 1, at: 1, updatedAt: 1, text: 'z' },
   ];
   assert.equal([...xs].sort(doneLast(os('priority'))).map((x) => x.n).join(''), 'yzx');
+});
+
+test('the shared Display cases (web/issues.cases.json, also run by the phone apps)', async () => {
+  const { readFileSync } = await import('node:fs');
+  type Row = Parameters<ReturnType<typeof orderSorter>>[0] & Parameters<typeof groupIssues>[0][number] & { n: string };
+  const c = JSON.parse(readFileSync(new URL('./issues.cases.json', import.meta.url), 'utf8')) as {
+    rows: Row[]; ordering: { order: Parameters<typeof orderSorter>[0]; dir: 'asc' | 'desc'; expect: string }[]; groupingOrder: Parameters<typeof orderSorter>[0];
+    grouping: { by: Parameters<typeof groupIssues>[1]; empty?: boolean; expect: string[] }[]; ctx: Parameters<typeof groupIssues>[2];
+    defaults: { list: string; board: string; boardHasNone: boolean }; recent: { now: number; cases: { status: string; doneAgoDays: number; shown: boolean }[] };
+  };
+  for (const o of c.ordering) assert.equal([...c.rows].sort(orderSorter<Row>(o.order, o.dir)).map((x) => x.n).join(''), o.expect, `${o.order} ${o.dir}`);
+  const cmp = orderSorter<Row>(c.groupingOrder);
+  for (const g of c.grouping) assert.deepEqual(keyed(groupIssues(c.rows, g.by, c.ctx, cmp, !!g.empty)), g.expect, g.by);
+  assert.equal(cleanGroupBy(null, 'list'), c.defaults.list);
+  assert.equal(cleanGroupBy(null, 'board'), c.defaults.board);
+  assert.equal(groupingsFor('board').some((x) => x.id === 'none'), c.defaults.boardHasNone);
+  for (const r of c.recent.cases) assert.equal(recentEnough({ status: r.status, doneAt: c.recent.now - r.doneAgoDays * 86_400_000, updatedAt: 0 }, c.recent.now), r.shown, JSON.stringify(r));
 });

@@ -7,7 +7,7 @@ export const FAV = '★';
 export type Fav = { provider: string; model: string };
 export const favKey = (f: Fav) => `${f.provider}\u0000${f.model}`;
 
-export type PickRow = { kind: 'model'; provider: string; id: string; label: string; typed?: boolean } | { kind: 'more'; provider: string; open: boolean };
+export type PickRow = { kind: 'model'; provider: string; id: string; label: string; isDefault?: boolean; typed?: boolean; recent?: boolean } | { kind: 'more'; provider: string; open: boolean };
 
 /** Rows of a provider tab before "Show more" (T3 folds legacy models; we fold the long tail of big lists). */
 export const SHOWN = 8;
@@ -26,12 +26,12 @@ export function kindTags(ps: { id: string; kind: string; agent?: string }[]): Ma
 }
 
 /** The tab the picker opens on: the current provider when it is not ready (its setup notice shows), else Favorites when
- *  there are any (or Automatic is the current pick), else the current provider. */
-export function initialTab(o: { providers: Pick<ProviderStatus, 'id' | 'ready'>[]; favs: Fav[]; current: Fav; only?: string; auto?: boolean }): string {
+ *  there are favourites or recent picks (or Automatic is the current pick), else the current provider. */
+export function initialTab(o: { providers: Pick<ProviderStatus, 'id' | 'ready'>[]; favs: Fav[]; recents?: Fav[]; current: Fav; only?: string; auto?: boolean }): string {
   if (o.only) return o.only;
   const cur = o.providers.find((p) => p.id === o.current.provider);
   if (cur && cur.ready === false) return cur.id;
-  if (o.favs.length || (o.auto && o.current.provider === 'auto')) return FAV;
+  if (o.favs.length || o.recents?.length || (o.auto && o.current.provider === 'auto')) return FAV;
   return cur?.id ?? o.providers[0]?.id ?? FAV;
 }
 
@@ -58,8 +58,10 @@ export function score(words: string[], fields: string[], fav: boolean): number |
 
 export function rowsFor(o: {
   models: Model[];
-  providers: Pick<ProviderStatus, 'id' | 'name' | 'kind'>[];
+  providers: (Pick<ProviderStatus, 'id' | 'name' | 'kind'> & { ready?: boolean })[];
   favs: Fav[];
+  /** The last picks on this device, newest first (Favorites also shows each provider's last one). */
+  recents?: Fav[];
   tab: string;
   q: string;
   open: Set<string>;
@@ -69,8 +71,11 @@ export function rowsFor(o: {
   const ids = new Set(o.providers.map((p) => p.id));
   const order = new Map(o.providers.map((p, i) => [p.id, i]));
   const isFav = (m: { provider: string; id: string }) => o.favs.some((f) => f.provider === m.provider && f.model === m.id);
-  const models = o.models.filter((m) => ids.has(m.provider));
-  const row = (m: Model): PickRow => ({ kind: 'model', provider: m.provider, id: m.id, label: m.label || m.id });
+  const defaults = new Set(o.models.filter((m) => m.isDefault && m.id).map((m) => m.provider));
+  const allModels = o.models.filter((m) => ids.has(m.provider));
+  const models = allModels.filter((m) => m.id || !defaults.has(m.provider));
+  const isAntigravity = (id: string) => o.providers.find((p) => p.id === id)?.kind === 'antigravity';
+  const row = (m: Model): PickRow => ({ kind: 'model', provider: m.provider, id: m.id, label: m.label || m.id, ...(m.isDefault || (!m.id && defaults.has(m.provider)) ? { isDefault: true } : {}) });
   const needle = o.q.trim().toLowerCase();
   if (needle) {
     const words = needle.split(/\s+/);
@@ -86,25 +91,62 @@ export function rowsFor(o: {
     const target = o.tab !== FAV && o.tab !== 'claude' ? o.tab : o.current.provider !== 'claude' && ids.has(o.current.provider) ? o.current.provider : undefined;
     const raw = o.q.trim();
     const typed: PickRow[] =
-      target && /^[\w.:/@-]+$/.test(raw) && !models.some((m) => m.provider === target && m.id === raw) && o.providers.find((p) => p.id === target)?.kind !== 'claude'
+      target && !isAntigravity(target) && /^[\w.:/@-]+$/.test(raw) && !models.some((m) => m.provider === target && m.id === raw) && o.providers.find((p) => p.id === target)?.kind !== 'claude'
         ? [{ kind: 'model', provider: target, id: raw, label: `Use “${raw}”`, typed: true }] // i18n-ignore: an id
         : [];
     return [...auto, ...hits, ...typed];
   }
   if (o.tab === FAV) {
     const favRows = o.favs
-      .filter((f) => ids.has(f.provider))
-      .map((f, i) => ({ f, i, m: models.find((m) => m.provider === f.provider && m.id === f.model) }))
-      .sort((a, b) => (order.get(a.f.provider) ?? 0) - (order.get(b.f.provider) ?? 0) || (a.m ? models.indexOf(a.m) : 1e6 + a.i) - (b.m ? models.indexOf(b.m) : 1e6 + b.i))
+      .filter((f) => ids.has(f.provider) && (!isAntigravity(f.provider) || allModels.some((m) => m.provider === f.provider && m.id === f.model)))
+      .map((f, i) => ({ f, i, m: allModels.find((m) => m.provider === f.provider && m.id === f.model) }))
+      .sort((a, b) => (order.get(a.f.provider) ?? 0) - (order.get(b.f.provider) ?? 0) || (a.m ? allModels.indexOf(a.m) : 1e6 + a.i) - (b.m ? allModels.indexOf(b.m) : 1e6 + b.i))
       .map(({ f, m }): PickRow => (m ? row(m) : { kind: 'model', provider: f.provider, id: f.model, label: f.model }));
-    return [...(o.auto ? [AUTO_ROW] : []), ...favRows];
+    // Then, per provider that is ready, its last used model and its recommended one (when not a favourite already).
+    const seen = new Set(favRows.map((r) => (r.kind === 'model' ? favKey({ provider: r.provider, model: r.id }) : '')));
+    const more: PickRow[] = [];
+    const add = (r: PickRow & { kind: 'model' }) => {
+      const k = favKey({ provider: r.provider, model: r.id });
+      if (seen.has(k)) return;
+      seen.add(k);
+      more.push(r);
+    };
+    for (const p of o.providers) {
+      if (p.ready === false) continue;
+      const last = o.recents?.find((f) => f.provider === p.id);
+      const lastModel = last && allModels.find((m) => m.provider === p.id && m.id === last.model);
+      if (lastModel || (last && !isAntigravity(p.id))) add({ ...(lastModel ? (row(lastModel) as PickRow & { kind: 'model' }) : { kind: 'model', provider: p.id, id: last!.model, label: last!.model }), recent: true });
+      const rec = models.find((m) => m.provider === p.id && (m.isDefault || !m.id));
+      if (rec) add(row(rec) as PickRow & { kind: 'model' });
+    }
+    return [...(o.auto ? [AUTO_ROW] : []), ...favRows, ...more];
   }
   const mine = models.filter((m) => m.provider === o.tab);
-  const sorted = [...mine.filter(isFav), ...mine.filter((m) => !isFav(m))];
+  const sorted = [...mine.filter((m) => m.isDefault), ...mine.filter((m) => !m.isDefault && isFav(m)), ...mine.filter((m) => !m.isDefault && !isFav(m))];
   if (sorted.length <= SHOWN + 1) return sorted.map(row);
   // The current model stays visible when folded.
   const open = o.open.has(o.tab) || sorted.findIndex((m) => m.provider === o.current.provider && m.id === o.current.model) >= SHOWN;
   return [...(open ? sorted : sorted.slice(0, SHOWN)).map(row), { kind: 'more', provider: o.tab, open }];
+}
+
+// ---- The last picks on this device, newest first (Favorites shows each provider's last one) ----
+
+const RECENT_KEY = 'model-recent';
+export function readRecents(): Fav[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]');
+    return Array.isArray(v) ? v.filter((f) => f && typeof f.provider === 'string' && typeof f.model === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+export function saveRecent(p: Fav) {
+  if (p.provider === 'auto') return;
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify([p, ...readRecents().filter((f) => favKey(f) !== favKey(p))].slice(0, 20)));
+  } catch {
+    // storage blocked
+  }
 }
 
 // ---- The last picks per model on this device (they go with the next pick of that model) ----

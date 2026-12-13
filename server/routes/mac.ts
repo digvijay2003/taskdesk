@@ -3,7 +3,7 @@
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import { isServer } from '../mode.ts';
-import { answerPairing, forgetRefused, macAuto, macGuardShown, macLog, macStatus, setMacAuto, setPrimaryMac, unpair } from '../macchannel.ts';
+import { answerPairing, forgetRefused, macAuto, macGuardShown, macLog, macStatus, setMacAuto, resolveMac, setPrimaryMac, unpair } from '../macchannel.ts';
 import { macAgentStatus } from '../macagent.ts';
 import { ACTIONS } from '../macactions.ts';
 import { forgetMacPhone, setMacGuard, unpairQueued } from '../macguard.ts';
@@ -60,8 +60,11 @@ export function register(router: Router) {
       if (parts[2] === 'guard' && parts[3] === 'forget') {
         const r = await forgetMacPhone(ctx.person);
         if (r.ok && isServer() && ctx.person) {
-          removeMacKey(ctx.person, { pairing: true });
-          dismissAllOnMac(ctx.person);
+          // That computer only (the default one, where the phone was forgotten).
+          const d = resolveMac(ctx.person);
+          const node = d.ok ? d.id : null;
+          removeMacKey(ctx.person, { pairing: true, node });
+          dismissAllOnMac(ctx.person, node);
         }
         return json(res, r.ok ? 200 : 400, r.ok ? { ok: true, guard: guardView(ctx.person) } : { error: r.error ?? 'Not changed.' });
       }

@@ -1,0 +1,12 @@
+/* The app shell's menus on shadcn parts (SessionMenu, SideSort, AccountRow): the invisible point a right-click menu
+   opens at, and the small Rename popover of a session row. */
+.point-anchor { position: fixed; width: 0; height: 0; pointer-events: none; }
+.row-menu-pop { width: 240px; padding: 6px; }
+/* A folder's × in the sort menu: a menu item (the arrows reach it), drawn as a small icon button. */
+.side-sort-x { width: 22px; height: 22px; padding: 0; justify-content: center; }
+/* A picker in shadcn's Popover (PickPopover, web/Repeat.tsx): the content is the card; a picker inside that still has
+   the old floating `.pick` frame (folder, place, model) sits in it as a plain block. */
+.pick-pop { width: auto; max-width: calc(100vw - 16px); padding: 0; overflow: hidden; border: 0; border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-dialog); }
+.pick-pop:has(> .mp) { overflow: visible; background: none; box-shadow: none; }
+.pick-pop > .pick { position: static; width: 460px; max-width: 100%; transform: none; box-shadow: none; }
+.pick-pop > .pick.place-pick { width: 340px; }

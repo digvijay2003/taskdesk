@@ -7,7 +7,7 @@
 import type { SetupChecklist } from './api.ts';
 import { useT } from './i18n.ts';
 import { I } from './icons.tsx';
-import { CloseX } from "./ui.tsx";
+import { Button, CloseX, Kbd } from "./ui.tsx";
 
 export type AppRow = 'desktop' | 'iphone';
 
@@ -32,11 +32,11 @@ export function AppsBox({ head, onOpen, rows, onClose, onPair, onInstall }: Prop
     <div className="apps-box">
       <div className="apps-head">
         {head ? (
-          <button type="button" className="apps-open" onClick={onOpen} data-tip={tr("Open the setup session · ⇧S")}>
+          <Button variant="ghost" className="apps-open" onClick={onOpen} data-tip={tr("Open the setup session · ⇧S")}>
             <span className="team-state" />
             <strong>{head}</strong>
-            <kbd>⇧S</kbd>
-          </button>
+            <Kbd>⇧S</Kbd>
+          </Button>
         ) : (
           <strong>{tr("Get the Taskdesk apps")}</strong>
         )}
@@ -47,13 +47,13 @@ export function AppsBox({ head, onOpen, rows, onClose, onPair, onInstall }: Prop
           <span className="apps-icon">{r === 'desktop' ? <I.laptop /> : <I.phone />}</span>
           <span className="apps-name">{tr(LABEL[r])}</span>
           {r === 'desktop' ? (
-            <button type="button" className="apps-act" onClick={onInstall} data-tip={tr("Starts a setup session: an agent installs the desktop app and opens it")}>
+            <Button variant="ghost" size="sm" className="apps-act" onClick={onInstall} data-tip={tr("Starts a setup session: an agent installs the desktop app and opens it")}>
               {tr("Install")}
-            </button>
+            </Button>
           ) : (
-            <button type="button" className="apps-act" onClick={onPair} data-tip={tr("Shows the QR code for the phone · ⇧I")}>
-              {tr("Connect")} <kbd>⇧I</kbd>
-            </button>
+            <Button variant="ghost" size="sm" className="apps-act" onClick={onPair} data-tip={tr("Shows the QR code for the phone · ⇧I")}>
+              {tr("Connect")} <Kbd>⇧I</Kbd>
+            </Button>
           )}
         </div>
       ))}

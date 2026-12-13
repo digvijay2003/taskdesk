@@ -77,19 +77,20 @@ export function formatModelName(
   return !p.provider || p.provider === 'claude' ? name : `${name} · ${prov?.name ?? savedProv ?? p.provider}`;
 }
 
-/** Effective model for NewSession: explicit pick wins, else default; incognito constrains to Claude models. Null while unknown. */
-export function resolveSessionModel(picked: ModelPick | null, defaultModel: ModelPick | null, incognito: boolean): ModelPick | null {
+/** Effective model for NewSession: explicit pick wins, else default; incognito constrains to providers with a box
+ *  (`incognitoOk`, the provider's caps.incognito; Claude by default). Null while unknown. */
+export function resolveSessionModel(picked: ModelPick | null, defaultModel: ModelPick | null, incognito: boolean, incognitoOk: (provider: string) => boolean = (p) => p === 'claude'): ModelPick | null {
   const base = picked ?? defaultModel;
   if (!base) return null;
-  if (incognito && base.provider !== 'claude' && !isAutoPick(base)) return { provider: 'claude', model: 'opus' };
+  if (incognito && base.provider !== 'claude' && !isAutoPick(base) && !incognitoOk(base.provider)) return { provider: 'claude', model: 'opus' };
   return base;
 }
 
 /** Fields for POST /api/tasks: when neither picked nor loaded yet, omit provider/model so the server uses getSettings().use. */
-export function createModelFields(picked: ModelPick | null, defaultModel: ModelPick | null, incognito: boolean): { model: string; provider?: string } {
-  const m = resolveSessionModel(picked, defaultModel, incognito);
+export function createModelFields(picked: ModelPick | null, defaultModel: ModelPick | null, incognito: boolean, incognitoOk?: (provider: string) => boolean): { model: string; provider?: string } {
+  const m = resolveSessionModel(picked, defaultModel, incognito, incognitoOk);
   if (!m) return { model: '' };
-  if (incognito) return { model: m.model, provider: isAutoPick(m) ? 'auto' : 'claude' };
+  if (incognito) return { model: m.model, provider: isAutoPick(m) ? 'auto' : m.provider || 'claude' };
   return { model: m.model, provider: m.provider };
 }
 

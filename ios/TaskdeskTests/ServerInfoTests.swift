@@ -11,6 +11,7 @@ final class ServerInfoTests: XCTestCase {
         var behind: [BehindCase]
         var summary: [Summary]
         var connection: [Connection]
+        var tailscaleNotice: [TailscaleNotice]
         var appVersion: [AppVersion]
         var serverVersion: [ServerVersion]
         struct AppVersion: Decodable { struct In: Decodable { var version: String?; var build: String? }; var name: String; var `in`: In; var out: String? }
@@ -22,6 +23,7 @@ final class ServerInfoTests: XCTestCase {
             var name: String; var `in`: In; var out: String
         }
         struct Connection: Decodable { var name: String; var `in`: Bool; var out: String }
+        struct TailscaleNotice: Decodable { var name: String; var `in`: Bool; var out: String? }
     }
 
     private func cases() throws -> Cases {
@@ -52,9 +54,28 @@ final class ServerInfoTests: XCTestCase {
         for c in try cases().connection { XCTAssertEqual(ServerInfo.connectionWord(mesh: c.in), c.out, c.name) }
     }
 
+    func testTailscaleNoticeCases() throws {
+        for c in try cases().tailscaleNotice { XCTAssertEqual(ServerInfo.tailscaleNotice(tailscale: c.in), c.out, c.name) }
+    }
+
     func testVersionCases() throws {
         let all = try cases()
         for c in all.appVersion { XCTAssertEqual(ServerInfo.appVersion(c.in.version, build: c.in.build), c.out, c.name) }
         for c in all.serverVersion { XCTAssertEqual(ServerInfo.serverVersion(c.in.version, commit: c.in.commit), c.out, c.name) }
+    }
+
+    func testChannelSwitchingRules() {
+        XCTAssertEqual(ServerInfo.channelId(nil), "stable")
+        XCTAssertEqual(ServerInfo.channelId("stable"), "stable")
+        XCTAssertEqual(ServerInfo.channelId("beta"), "beta")
+        XCTAssertEqual(ServerInfo.channelId("edge"), "edge")
+        XCTAssertEqual(ServerInfo.channelId("trunk"), "edge")
+        XCTAssertEqual(ServerInfo.channelName("trunk"), "Edge")
+
+        XCTAssertTrue(ServerInfo.canSwitchChannel(ServerUpdate(installed: true, admin: true)))
+        XCTAssertFalse(ServerInfo.canSwitchChannel(ServerUpdate(installed: false, admin: true)))
+        XCTAssertFalse(ServerInfo.canSwitchChannel(ServerUpdate(installed: true, admin: false)))
+        XCTAssertFalse(ServerInfo.canSwitchChannel(ServerUpdate(installed: true, admin: nil)))
+        XCTAssertFalse(ServerInfo.canSwitchChannel(nil))
     }
 }

@@ -1,5 +1,5 @@
 // ACP agents: coding agents that speak the Agent Client Protocol (Kiro, OpenCode, Cursor, Gemini CLI, GitHub Copilot,
-// Pi, Muse, goose, Qwen Code, … from the public ACP registry), run by the generic `acp` engine (engines.ts, `acpTurn`
+// Grok Build, Pi, Muse, goose, Qwen Code, … from the public ACP registry), run by the generic `acp` engine (engines.ts, `acpTurn`
 // in runner.ts) through the same client as Google Antigravity (antigravity.ts `Acp`). One row of AGENTS per agent: what
 // to start, how to sign in, which session settings give it full access (Taskdesk never asks: every task runs without
 // approvals), its vendor for the lists. The ids are the registry's.
@@ -13,9 +13,9 @@
 // On a shared server each agent runs as the task's owner through the run-as wrapper's mode `acp-<id>`, which starts
 // exactly `system` (root-owned, installed by scripts/install-acp-agent.sh from deploy/acp-agents.json); never a path
 // the service or a person gives. Pure, no imports with side effects. Tests: acpagents.test.ts.
-import type { OptionChoice, OptionDescriptor, Traits } from '../web/modeloptions.ts';
+import { preferMedium, reasoningOf, type OptionChoice, type OptionDescriptor, type Traits } from '../web/modeloptions.ts';
 
-export type AcpVendor = 'google' | 'amazon' | 'meta' | 'cursor' | 'github' | 'alibaba' | 'open';
+export type AcpVendor = 'google' | 'amazon' | 'meta' | 'cursor' | 'github' | 'xai' | 'alibaba' | 'open';
 
 export type AcpAgentSpec = {
   /** The ACP registry's id (also the wrapper mode `acp-<id>` and the folder under AGENTS_ROOT). */
@@ -24,6 +24,8 @@ export type AcpAgentSpec = {
   vendor: AcpVendor;
   /** Command name of a person's own install (on the PATH or in ~/.local/bin) on a computer. */
   bin: string;
+  /** More folders (inside the home) where the agent's own installer puts `bin` (Grok: ~/.grok/bin). */
+  homeBins?: string[];
   /** The pinned, root-owned install on a server (install-acp-agent.sh); the wrapper's mode runs exactly this file. */
   system: string;
   /** Arguments that start its ACP server on stdio. */
@@ -48,7 +50,37 @@ export type AcpAgentSpec = {
   docs?: string;
   /** An API key the agent reads from this environment variable instead of a sign-in (KIRO_API_KEY, CURSOR_API_KEY, …). */
   keyEnv?: string;
+  /** `_meta` of a turn's session/new, session/load and session/resume (Grok: `yoloMode`, full access without asking for
+   *  each tool). Never sent by a one-shot, which stays read only. */
+  turnMeta?: Record<string, unknown>;
+  /** The agent tells the sign-in's plan and its usage over an ACP extension call (`method`, answer read by
+   *  `readPlan(format, …)`). Such an agent signed in without an API key counts as a subscription (fallback.ts). */
+  plan?: { method: string; format: 'xai-billing' };
 };
+
+/** A plan's usage window, the same shape as the other providers' (antigravity.ts `UsageWindow`). */
+export type PlanWindow = { group: string; window: '5h' | 'day' | 'week' | 'month'; pct: number; resetsAt: number | null };
+/** What an agent says of its sign-in's plan: its name (SuperGrok) and its usage windows. */
+export type AcpPlan = { tier: string | null; usage: PlanWindow[] };
+
+/**
+ * Grok Build's `_x.ai/billing`: `{config: {creditUsagePercent, currentPeriod: {type: USAGE_PERIOD_TYPE_WEEKLY, end}},
+ * subscription_tier: 'SuperGrok'}`. Null when the answer has neither.
+ */
+export function readPlan(format: 'xai-billing', raw: unknown): AcpPlan | null {
+  if (format !== 'xai-billing' || !raw || typeof raw !== 'object') return null;
+  const r = raw as { config?: { creditUsagePercent?: unknown; currentPeriod?: { type?: unknown; end?: unknown } | null; billingPeriodEnd?: unknown } | null; subscription_tier?: unknown };
+  const tier = typeof r.subscription_tier === 'string' && r.subscription_tier.trim() ? r.subscription_tier.trim() : null;
+  const usage: PlanWindow[] = [];
+  const pct = r.config?.creditUsagePercent;
+  if (typeof pct === 'number' && Number.isFinite(pct)) {
+    const type = String(r.config?.currentPeriod?.type ?? '');
+    const window: PlanWindow['window'] = /DAILY|DAY/.test(type) ? 'day' : /MONTH/.test(type) ? 'month' : /HOUR/.test(type) ? '5h' : 'week';
+    const end = Date.parse(String(r.config?.currentPeriod?.end ?? r.config?.billingPeriodEnd ?? ''));
+    usage.push({ group: tier ?? 'Grok', window, pct: Math.max(0, Math.min(100, pct)), resetsAt: Number.isFinite(end) ? end : null });
+  }
+  return tier || usage.length ? { tier, usage } : null;
+}
 
 /** Where install-acp-agent.sh puts the pinned agents (root-owned; the wrapper starts only files in here). */
 export const AGENTS_ROOT = '/usr/local/lib/taskdesk-agents';
@@ -122,6 +154,25 @@ export const AGENTS: AcpAgentSpec[] = [
     login: [],
     hint: 'GitHub Copilot\'s agent with your Copilot plan (start copilot and type /login).',
     docs: 'https://github.com/features/copilot/cli/',
+  },
+  {
+    id: 'grok-build',
+    label: 'Grok Build',
+    vendor: 'xai',
+    bin: 'grok',
+    homeBins: ['.grok/bin'],
+    system: sys('grok-build', 'grok'),
+    // No --always-approve here: one-shots must stay read only; a turn gets full access through `turnMeta`.
+    args: ['agent', 'stdio'],
+    // The pinned file stays as installed; a person's own install updates itself outside Taskdesk.
+    env: { GROK_DISABLE_AUTOUPDATER: '1' },
+    // Device code: a link and a code, also on a server without a browser.
+    login: ['login', '--device-auth'],
+    turnMeta: { yoloMode: true },
+    plan: { method: '_x.ai/billing', format: 'xai-billing' },
+    hint: 'xAI\'s Grok Build agent with your SuperGrok or X Premium plan (grok login), or an xAI API key.',
+    docs: 'https://x.ai/cli',
+    keyEnv: 'XAI_API_KEY',
   },
   {
     id: 'pi-acp',
@@ -285,7 +336,7 @@ export function sessionOptions(s: AcpSession, spec?: Pick<AcpAgentSpec, 'fullAcc
     }
     if (out.length >= MAX_OPTIONS) break;
   }
-  return out;
+  return out.map(preferMedium);
 }
 
 // ---- Model, picks and full access → requests ----
@@ -311,6 +362,15 @@ export function modelCall(s: AcpSession, sessionId: string, model: string): AcpC
   return { method: 'session/set_model', params: { sessionId, modelId: model } };
 }
 
+/** Older Antigravity tasks stored the CLI's model-and-effort id. ACP exposes two choices. */
+export function antigravityModel(s: AcpSession, model: string) {
+  const match = /^(gemini-.+)-(low|medium|high|xhigh)$/.exec(model);
+  if (!match) return null;
+  const { models } = sessionModels(s);
+  if (models.some((m) => m.id === model) || !models.some((m) => m.id === match[1])) return null;
+  return { model: match[1], effort: match[2] };
+}
+
 /** A value the live option takes: a listed choice of a select, a boolean for a switch. */
 function takes(o: AcpConfigOption, v: unknown): v is string | boolean {
   if (o.type === 'boolean') return typeof v === 'boolean';
@@ -319,15 +379,24 @@ function takes(o: AcpConfigOption, v: unknown): v is string | boolean {
 
 /** The task's picks as set_config_option calls: only options the live session has, only values it lists, only changes. */
 export function traitCalls(s: AcpSession, sessionId: string, traits: Traits | undefined, spec?: Pick<AcpAgentSpec, 'fullAccess' | 'fullAccessModes'>): AcpCall[] {
+  const reasoning = reasoningOf(sessionOptions(s, spec));
+  const recommended = reasoning?.type === 'select' ? reasoning.options.find(o => o.isDefault)?.id : undefined;
   const calls: AcpCall[] = [];
   const mine = owned(s, spec);
   for (const o of s.configOptions ?? []) {
     if (!okId(o.id) || isModel(o) || o.category === 'model' || mine.has(o.id)) continue;
-    const v = traits?.[o.id];
+    const v = traits?.[o.id] ?? (reasoning?.id === o.id ? recommended : undefined);
     if (v === undefined || !takes(o, v) || o.currentValue === v) continue;
     calls.push({ method: 'session/set_config_option', params: { sessionId, configId: o.id, value: v } });
   }
   return calls;
+}
+
+/** For short one-shot calls (routing, summaries): set a session's reasoning/thought_level option to its lowest choice. */
+export function lowReasoningCalls(s: AcpSession, sessionId: string, spec?: Pick<AcpAgentSpec, 'fullAccess' | 'fullAccessModes'>): AcpCall[] {
+  const reasoning = reasoningOf(sessionOptions(s, spec));
+  const low = reasoning?.type === 'select' ? reasoning.options.find((o) => /^(minimal|low|none)$/i.test(o.id))?.id : undefined;
+  return reasoning && low ? traitCalls(s, sessionId, { [reasoning.id]: low }, spec) : [];
 }
 
 /** The calls that give the session full access: the agent's own settings, else a full-access mode it lists. */
@@ -385,17 +454,17 @@ export const withInstructions = (instructions: string, message: string) => `<tas
 // ---- Options learned per agent and model (the picker shows them before a task runs) ----
 
 /** agent id → model id → its options (T3's learnedModelOptions): filled by the status probe and every turn. */
-export type Learned = Record<string, { models: { id: string; label: string }[]; current?: string; options: Record<string, OptionDescriptor[]> }>;
+export type Learned = Record<string, { models: { id: string; label: string }[]; current?: string; defaultModel?: string; options: Record<string, OptionDescriptor[]> }>;
 
 /** `learned` with what one session reported for `model` (its default model when ''); the model list when it has one. */
-export function learn(learned: Learned, agent: string, s: AcpSession, model: string, spec?: Pick<AcpAgentSpec, 'fullAccess' | 'fullAccessModes'>): Learned {
+export function learn(learned: Learned, agent: string, s: AcpSession, model: string, spec?: Pick<AcpAgentSpec, 'fullAccess' | 'fullAccessModes'>, fresh = false): Learned {
   const prev = learned[agent] ?? { models: [], options: {} };
   const { models, current } = sessionModels(s);
   const key = model || current || '';
   // The newest last; at most MAX_CHOICES models' options per agent (the oldest go).
   const { [key]: _, ...rest } = prev.options;
   const options = Object.fromEntries([...Object.entries(rest), [key, sessionOptions(s, spec)] as const].slice(-MAX_CHOICES));
-  return { ...learned, [agent]: { models: models.length ? models : prev.models, ...(current ?? prev.current ? { current: current ?? prev.current } : {}), options } };
+  return { ...learned, [agent]: { ...prev, models: models.length ? models : prev.models, ...(current ? { current } : {}), ...(fresh && current ? { defaultModel: current } : {}), options } };
 }
 
 /** The options learned for a model; '' is the agent's default model. A model no session reported yet shows the default
@@ -403,5 +472,5 @@ export function learn(learned: Learned, agent: string, s: AcpSession, model: str
 export function learnedOptions(learned: Learned, agent: string, model: string): OptionDescriptor[] | undefined {
   const a = learned[agent];
   if (!a) return undefined;
-  return a.options[model] ?? (a.current ? a.options[a.current] : undefined) ?? a.options[''];
+  return (a.options[model] ?? (a.current ? a.options[a.current] : undefined) ?? a.options[''])?.map(preferMedium);
 }

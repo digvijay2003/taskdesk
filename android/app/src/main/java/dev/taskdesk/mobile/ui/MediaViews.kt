@@ -95,6 +95,22 @@ class MediaLoader(private val api: Api?, private val cacheDir: File) {
         }?.also { images.put(path, it) }
     }
 
+    /** A person's profile picture (`/avatar/<id>?v=…`, server/avatars.ts), kept in memory: its address changes with the
+     *  picture, so a kept one never goes stale. Null when it does not load (the badge keeps the initial). */
+    suspend fun avatar(path: String): ImageBitmap? {
+        images.get(path)?.let { return it }
+        val a = api ?: return null
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                Api.http.newCall(a.avatarRequest(path)).execute().use { r ->
+                    if (!r.isSuccessful) return@use null
+                    val bytes = r.body?.bytes() ?: return@use null
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                }
+            }.getOrNull()
+        }?.also { images.put(path, it) }
+    }
+
     /** The file of `/media?<query>=<value>` in the cache folder (fetched once). */
     suspend fun file(query: String, value: String): File? {
         val a = api ?: return null

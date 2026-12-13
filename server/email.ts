@@ -8,14 +8,13 @@
 //
 // Data per person: <data>/channels/email/<person>/config.json (the address, the allowlist, where to answer, the last
 // mail seen) and secret.json (the password and the servers), 0600 in a 0700 folder. Routes: routes/channels.ts.
-import fs from 'node:fs';
 import path from 'node:path';
 import dns from 'node:dns/promises';
 import { internalAddress } from './netaddr.ts';
 import { ImapFlow } from 'imapflow';
 import { simpleParser, type ParsedMail } from 'mailparser';
 import nodemailer from 'nodemailer';
-import { mediaServable } from './routes/media.ts';
+import { readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
 import { botTaken, claimCode, dropCodes, inOrder, inbound, keyOf, linkCode, personOfKey, registerChannel, saveFile, say, store, type Channel } from './channels.ts';
@@ -465,7 +464,7 @@ export const emailChannel: Channel = {
     if (!sec || !cfg.to || !cfg.address) return;
     let text = msg.parts.join('\n\n');
     if (msg.choices?.length) text += `\n\n${msg.choices.map((c, n) => `${n + 1}. ${c.label}`).join('\n')}\n\nAnswer with the number.`;
-    const attachments = msg.media.map(readAttachment).filter((a): a is { filename: string; content: Buffer } => !!a);
+    const attachments = msg.media.map((f) => readAttachment(person, f)).filter((a): a is { filename: string; content: Buffer } => !!a);
     const t = cfg.thread;
     const info = await (await smtpClient(sec)).sendMail({
       from: cfg.address,
@@ -482,24 +481,11 @@ export const emailChannel: Channel = {
 };
 registerChannel(emailChannel);
 
-/**
- * An outgoing attachment, read once from its real path without following a link, so a file swapped for a link after
- * the check cannot go out instead (nodemailer would open the path again later).
- */
-function readAttachment(f: string): { filename: string; content: Buffer } | null {
-  let fd: number | null = null;
-  try {
-    const real = fs.realpathSync(f);
-    if (!mediaServable(real)) return null;
-    fd = fs.openSync(real, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
-    const st = fs.fstatSync(fd);
-    if (!st.isFile() || st.size >= 20_000_000) return null;
-    return { filename: path.basename(f), content: fs.readFileSync(fd) };
-  } catch {
-    return null;
-  } finally {
-    if (fd !== null) fs.closeSync(fd);
-  }
+/** An outgoing attachment of `person`'s chat, read once and checked on what was opened (`readMediaFor`), so a file
+ *  swapped for a link after the check cannot go out instead (nodemailer would open the path again later). */
+function readAttachment(person: string | null, f: string): { filename: string; content: Buffer } | null {
+  const content = readMediaFor(person, f, 20_000_000);
+  return content ? { filename: path.basename(f), content } : null;
 }
 
 /** Watches every saved mailbox (after a restart). */

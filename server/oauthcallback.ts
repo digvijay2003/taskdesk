@@ -41,11 +41,13 @@ export async function finishCallback(input: string): Promise<{ ok: boolean; mess
 // state, exchanges the code with its own PKCE verifier and stores the login. No code or token is kept here.
 const SEGMENT = /^[a-z0-9][a-z0-9._-]{0,79}$/i;
 
-/** The redirect address for a person's connector sign-in, on the public name the request came in on. */
-export function gatewayRedirect(host: string, person: string, connector: string): string | null {
+/** The redirect address for a person's connector sign-in, on a public name (and port: the server's own sign-in
+ *  address on its Taskdesk network name, signinreturn.ts). */
+export function gatewayRedirect(host: string, person: string, connector: string, port?: number): string | null {
   const h = host.toLowerCase();
   if (!/^[a-z0-9.-]+$/.test(h) || !SEGMENT.test(person) || !SEGMENT.test(connector)) return null;
-  return `https://${h}/oauth/cb/${encodeURIComponent(person)}/${encodeURIComponent(connector)}`;
+  if (port !== undefined && (!Number.isInteger(port) || port < 0 || port > 65535)) return null;
+  return `https://${h}${port && port !== 443 ? `:${port}` : ''}/oauth/cb/${encodeURIComponent(person)}/${encodeURIComponent(connector)}`;
 }
 
 // The desktop app joined to the server's Taskdesk network (docs/mesh.md): the server's name there resolves only in the
@@ -86,7 +88,7 @@ export function loopbackCallback(input: string): string | null {
 }
 
 /** The pieces of /oauth/cb/<person>/<connector>?… and the full address the kit gets, or null for anything else. */
-export function gatewayCallback(host: string, pathname: string, search: string): { person: string; connector: string; url: string } | null {
+export function gatewayCallback(host: string, pathname: string, search: string, port?: number): { person: string; connector: string; url: string } | null {
   const m = /^\/oauth\/cb\/([^/]+)\/([^/]+)\/?$/.exec(pathname);
   if (!m) return null;
   let person: string;
@@ -97,7 +99,7 @@ export function gatewayCallback(host: string, pathname: string, search: string):
   } catch {
     return null;
   }
-  const base = gatewayRedirect(host, person, connector);
+  const base = gatewayRedirect(host, person, connector, port);
   if (!base || search.length > 8192 || /[\s\0]/.test(search)) return null;
   const q = new URLSearchParams(search);
   // A provider answers with a code and a state, or with an error; nothing else is a sign-in coming back.

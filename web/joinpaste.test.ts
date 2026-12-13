@@ -5,16 +5,16 @@ import { pastedJoin } from './joinpaste.ts';
 
 const code = 'taskdesk://join?control=https%3A%2F%2F192-0-2-1.sslip.io&target=taskdesk.mesh.internal%3A80&key=hskey-auth-abc_DEF-123';
 
-test('a pasted join code: the code itself, also inside other text', () => {
+test('a pasted invite link: the code itself, also inside other text', () => {
   assert.equal(pastedJoin(code, 'server'), code);
-  assert.equal(pastedJoin(`Join link:\n  ${code}\n`, 'pick'), code);
+  assert.equal(pastedJoin(`Invite link:\n  ${code}\n`, 'pick'), code);
   assert.equal(pastedJoin('hello', 'server'), null);
   assert.equal(pastedJoin(undefined, 'server'), null);
   assert.equal(pastedJoin(code, 'watch'), null, 'not while the install is watched');
 });
 
 test('the tour takes a join paste over everywhere, also in the join field (no doubled code)', () => {
-  const src = fs.readFileSync(new URL('./TourWhere.tsx', import.meta.url), 'utf8');
+  const src = fs.readFileSync(new URL('./ServerWizard.tsx', import.meta.url), 'utf8');
   const handler = src.slice(src.indexOf('const onPaste'), src.indexOf("window.addEventListener('paste'"));
   assert.match(handler, /pastedJoin\(/);
   assert.match(handler, /e\.preventDefault\(\);/);

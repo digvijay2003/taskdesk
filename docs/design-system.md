@@ -10,10 +10,12 @@ what checks them.
 | --- | --- |
 | Tokens: colors (light and dark), type scale, radii, spacing, layers (z-index), motion, focus ring | `design/tokens.json`, the one source |
 | The tokens as CSS variables | `web/tokens.css`, generated: `node scripts/tokens.mjs` (never edit it by hand) |
-| Shared React parts | `web/ui.tsx`: `Button`, `IconButton` (sizes xs, sm, md; `glass` over photos and videos), `CloseX` (the × that closes or removes), `Badge` (status labels: tones neutral, outline, ok, bad, warn, now; `sm`), `Dot` (status dots: ok, wait, bad, info, warn, prio, muted, accent; `pulse`), `Progress` (a bar from 0 to 100: tones neutral, muted, accent, ok, info, warn, bad; sizes xs, sm, md; `moving`, `meter`), `Empty` (empty and loading states: md, `sm`, `center`, `boxed`, `page` with icon, title and actions), `Chip` (a round toggle or small action in a row of choices: `on`, `tab`, `sm`, `square`), `Segmented` (one pick out of a few, or `tabs` over one view; `count` per option), `Card` (a surface for content, or with `onClick` a whole card that is a choice: `sm`, `selected`), `Menu` + `MenuSep` (a popover of plain buttons: ⋯ menus, sort, context menus; `up`, `.menu-label` for a heading, `danger` items, a `<kbd>` at the right; placement stays with the caller), `Notice` (tones neutral, info, warn, danger; `inline` for an error under a field), `Kbd`, `Switch`, `Icon`, `Spinner`, `Select`, `InfoTip`, `Dialog`, `CloseButton` |
+| shadcn components (Radix + Tailwind v4 on our tokens) | `web/components/ui/`: button, badge, toggle, toggle-group, tabs, switch, checkbox, radio-group, select, dropdown-menu, context-menu, popover, dialog, tooltip, input, textarea, label, separator, collapsible, card; `cn()` in `web/lib/utils.ts` |
+| Tailwind's theme | `web/tailwind.css`: shadcn's colour names and Tailwind's type, radius and shadow steps point at the tokens; layers below the app's own CSS, so a page's rule still wins; only the parts are scanned (`@source`) |
+| Shared React parts (the app's props over the shadcn components) | `web/ui.tsx`: `Button`, `IconButton` (sizes xs, sm, md; `glass` over photos and videos), `CloseX` (the × that closes or removes), `Badge` (status labels: tones neutral, outline, ok, bad, warn, now; `sm`), `Dot` (status dots: ok, wait, bad, info, warn, prio, muted, accent; `pulse`), `Progress` (a bar from 0 to 100: tones neutral, muted, accent, ok, info, warn, bad; sizes xs, sm, md; `moving`, `meter`), `Empty` (empty and loading states: md, `sm`, `center`, `boxed`, `page` with icon, title and actions), `Chip` (a round toggle or small action in a row of choices: `on`, `tab`, `sm`, `square`), `Segmented` (one pick out of a few, or `tabs` over one view; `count` per option), `Card` (a surface for content, or with `onClick` a whole card that is a choice: `sm`, `selected`), `Menu` + `MenuSep` (a popover of plain buttons: ⋯ menus, sort, context menus; `up`, `.menu-label` for a heading, `danger` items, a `<kbd>` at the right; placement stays with the caller), `Notice` (tones neutral, info, warn, danger; `inline` for an error under a field), `Kbd`, `Switch`, `Icon`, `Spinner`, `Select`, `InfoTip`, `Dialog`, `CloseButton` |
 | Their class names (tested) | `web/ui/classes.ts` |
 | Icons | `web/icons.tsx`, used by name: `<Icon name="archive" />` |
-| The shared CSS rules | `web/styles.css` (base rules and "Shared parts in the shadcn style"), one file per feature in `web/css/` |
+| The app's own CSS | `web/styles.css` (base rules), one file per feature in `web/css/`; the old part classes (`.btn`, `.chip-btn`, `.badge`, `.seg`) sit in `@layer components` for the hook classes pages still restyle |
 | Every token and part in all its states | the gallery in the app: `#/design`, G D, ⌘K "Design system" |
 | iPhone and Android | `ios/Taskdesk/Theme.swift`, `android/…/ui/Theme.kt`: their values must match `design/tokens.json`. Both have the web's `Notice`, `Chip`, `Dot` and `Progress` with the same tones and sizes (Swift: `Notice`, `Chip`, `Dot`, `PartProgress`; Kotlin: `Notice`, `Chip`, `Dot`, `Progress`); `web/ui/parts.cases.json` is their spec, checked by `web/ui/parts.test.ts` (the CSS), `PartsTests` (iOS) and `PartsTest` (Android) |
 
@@ -28,11 +30,19 @@ what checks them.
    `web/styles.css`.
 4. A value that is not a token yet: add it to `design/tokens.json`, run `node scripts/tokens.mjs`, and use the
    variable. A phone app that needs another value names why in the token's `mobile` entry.
-5. A new shared part goes into `web/ui/parts.tsx` with its classes in `web/ui/classes.ts` (and a test), and into the
-   gallery (`web/DesignGallery.tsx`). A part the phones draw too: its tones, sizes and colour tokens go into
+5. A new shared part is a shadcn component: copy shadcn's source into `web/components/ui/` (Radix from the
+   `radix-ui` package, classes on our theme names: `bg-primary`, `text-ink-muted`, `rounded-sm`, `h-control`), wrap
+   it in `web/ui/parts.tsx` when the app needs its own props (classes in `web/ui/classes.ts`, with a test), and add it
+   to the gallery (`web/DesignGallery.tsx`). A part the phones draw too: its tones, sizes and colour tokens go into
    `web/ui/parts.cases.json`, and Theme.swift and Theme.kt get it under the same name. Add its class to the lint's `part-class` rule (`scripts/design-lint.mjs`), so new code
    uses the component instead of the class.
-6. Something that truly cannot follow a rule (a brand color of another product, a canvas drawing): put
+6. Status dots and loading marks follow the state, never a brand colour: ink (black in light, white in dark) while
+   something loads or connects, `live` green only once it is really live or connected, `danger` red on an error. A
+   green dot while it still connects would say "all fine" too early. This holds outside the web too: the desktop
+   app's own pages (`electron/connect.cjs`, `install.cjs`, `setuppage.cjs`, `createpage.cjs`, their `:root` copies
+   the tokens), the window's colour before its page draws (`windowBackground` in `electron/window.cjs`), the disk
+   image's background and the Windows install animation. Claude's orange belongs only to Claude's own logo.
+7. Something that truly cannot follow a rule (a brand color of another product, a canvas drawing): put
    `design-lint: allow <reason>` on that line.
 
 ## The checks

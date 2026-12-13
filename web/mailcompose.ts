@@ -1,6 +1,6 @@
 // New mail (C) in the Inbox, like Superhuman's compose (docs/inbox.md "New mail"): the rules behind MailCompose.tsx,
 // shared with the server's contacts route. Pure, tested (mailcompose.test.ts).
-import { parseAddrs, formatAddr } from "./mailview.ts";
+import { parseAddrs, formatAddr, splitAddressList } from "./mailview.ts";
 import type { InboxSource, InboxThread } from "./inbox-rules.ts";
 
 /** One person the person mailed with: how often (`n`, their own mail to them counts 3) and when last. */
@@ -15,13 +15,14 @@ const EMAIL = /^[^\s@<>",;()\\[\]]+@[^\s@<>",;()\\[\]]+\.[^\s@<>",;()\\[\]]+$/;
 export const isEmail = (e: string) => EMAIL.test(e);
 
 /** The people of the synced mail threads, most mailed first: whom the person wrote to (their own mail's To and Cc),
- *  who wrote to them (the sender's address) and who else was on the mail. Never the person's own addresses. */
-export function contactsOf(threads: Pick<InboxThread, "messages">[], mine: string[], max = 500): Contact[] {
+ *  who wrote to them (the sender's address) and who else was on the mail. Never the person's own addresses, and never
+ *  one `skip` says no (the server passes the sync's rule for automatic senders: noreply, notifications@, GitHub's). */
+export function contactsOf(threads: Pick<InboxThread, "messages">[], mine: string[], max = 500, skip: (email: string) => boolean = () => false): Contact[] {
   const me = new Set(mine.map((x) => x.toLowerCase()));
   const by = new Map<string, Contact>();
   const add = (name: string, email: string, w: number, at: number) => {
     const e = email.trim().toLowerCase();
-    if (!isEmail(e) || me.has(e)) return;
+    if (!isEmail(e) || me.has(e) || skip(e)) return;
     const n = name.trim().replace(/^"|"$/g, "");
     const c = by.get(e);
     if (!c) return void by.set(e, { name: n && n.toLowerCase() !== e ? n : "", email: e, n: w, at });
@@ -39,9 +40,9 @@ export function contactsOf(threads: Pick<InboxThread, "messages">[], mine: strin
   return [...by.values()].sort((a, b) => b.n - a.n || b.at - a.at).slice(0, max);
 }
 
-/** The part of a recipients field being typed (after the last comma) and what stands before it. */
+/** The recipient being typed and the earlier entries to keep when picking a suggestion. */
 export function lastPart(field: string): { before: string; part: string } {
-  const parts = field.split(",");
+  const parts = splitAddressList(field);
   const part = parts.pop() ?? "";
   return { before: parts.length ? `${parts.join(",")}, ` : "", part: part.trim() };
 }
@@ -52,7 +53,8 @@ export const emailsIn = (field: string) => new Set(parseAddrs(field).map((a) => 
 /** The contacts that fit what is typed: an address or a name word that starts with it first, then any that contain
  *  it; the most mailed first within each. Never one already in the mail (`taken`). */
 export function matchContacts(all: Contact[], q: string, taken: Set<string> = new Set(), n = 6): Contact[] {
-  const s = q.trim().toLowerCase().replace(/^"/, "");
+  const typed = q.trim().toLowerCase();
+  const s = typed.startsWith('"') ? typed.slice(1).replace(/\\(["\\])/g, "$1") : typed;
   if (!s) return [];
   const rank = (c: Contact) => {
     const name = c.name.toLowerCase();
@@ -77,7 +79,7 @@ export function pickInto(field: string, c: Pick<Contact, "name" | "email">): str
 /** What is wrong with the recipients before Send (null: fine): a word that is not an address, or no one in To. */
 export function recipientsProblem(d: Pick<MailDraft, "to" | "cc" | "bcc">): { field: "to" | "cc" | "bcc"; bad?: string } | null {
   for (const f of ["to", "cc", "bcc"] as const) {
-    for (const part of d[f].split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/)) {
+    for (const part of splitAddressList(d[f])) {
       const p = part.trim();
       if (!p) continue;
       const a = parseAddrs(p)[0];

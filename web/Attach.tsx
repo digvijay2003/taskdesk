@@ -5,7 +5,7 @@ import { useT } from './i18n.ts';
 import { Lightbox, mediaSrc } from './Lightbox.tsx';
 import { dropSpot, fileLine, moveRef, plainRefs, refParts, snapSelection } from './imagerefs.ts';
 import { pickBlock, pickName, type Picked } from './picker.ts';
-import { CloseX } from "./ui.tsx";
+import { CloseX, IconButton } from "./ui.tsx";
 
 /** `pick`: an element picked in the preview (picker.ts); the image is its screenshot. */
 type Item = { key: string; name: string; size: number; preview?: string; upload?: Upload; error?: string; pick?: Picked; pickOnly?: boolean };
@@ -254,9 +254,9 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
               </button>
               <span className="attach-tile-n" aria-hidden="true">{n + 1}</span>
               {it.pick && <span className="attach-tile-pick" aria-hidden="true"><I.pick /></span>}
-              <button type="button" className="attach-tile-x" onClick={() => remove(it.key)} data-tip={tr('Remove')} aria-label={tr('Remove {name}', { name: it.name })}>
+              <IconButton size="xs" className="attach-tile-x" onClick={() => remove(it.key)} tip={tr('Remove')} label={tr('Remove {name}', { name: it.name })}>
                 <I.close />
-              </button>
+              </IconButton>
             </span>
           );
         }

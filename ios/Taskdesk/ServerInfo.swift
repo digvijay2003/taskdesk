@@ -103,6 +103,12 @@ enum ServerInfo {
 
     static func connectionWord(mesh: Bool) -> String { mesh ? tr("Taskdesk network") : "Tailscale" }
 
+    /// Transition banner (web/serverinfo.ts tailscaleNotice): a pairing over Tailscale works one more release; remove
+    /// with the Tailscale code (TAS-298).
+    static func tailscaleNotice(tailscale: Bool) -> String? {
+        tailscale ? tr("Taskdesk stops supporting Tailscale with the next release. Join this server's Taskdesk network now: on a device that is in already, make a code in Settings › Places › Taskdesk network.") : nil
+    }
+
     /// An app's version as every app shows it (web/serverinfo.ts appVersionLabel): the Taskdesk version, the same on
     /// every platform, and the build that counts up: "0.3.3 (build 2120)".
     static func appVersion(_ version: String?, build: String?) -> String? {
@@ -124,11 +130,25 @@ enum ServerInfo {
         return appVersion(info?["CFBundleShortVersionString"] as? String, build: info?["CFBundleVersion"] as? String)
     }
 
+    /// Canonical channel id (`stable` | `beta` | `edge`); `trunk` is edge's old name.
+    static func channelId(_ c: String?) -> String {
+        switch c {
+        case "beta": return "beta"
+        case "edge", "trunk": return "edge"
+        default: return "stable"
+        }
+    }
+
+    /// Whether the signed-in person can switch this server's update channel from the app.
+    static func canSwitchChannel(_ u: ServerUpdate?) -> Bool {
+        u?.admin == true && u?.installed == true
+    }
+
     /// The channel's name, as the web's channelName (web/care.ts); `trunk` is edge's old name.
     static func channelName(_ c: String?) -> String {
-        switch c {
+        switch channelId(c) {
         case "beta": return "Beta"
-        case "edge", "trunk": return "Edge"
+        case "edge": return "Edge"
         default: return "Stable"
         }
     }

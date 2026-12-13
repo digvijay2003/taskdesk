@@ -4,6 +4,7 @@ import { useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from "
 import { I } from "./icons.tsx";
 import { clampShare } from "./side.ts";
 import { useT } from "./i18n.ts";
+import { IconButton } from "./ui.tsx";
 
 export function SidePane({
   count,
@@ -46,12 +47,12 @@ export function SidePane({
         <span className="sl-title">To-dos</span>
         {count !== null && <span className="sl-n">{count}</span>}
         <span className="sp" />
-        <button type="button" className="icon-btn" onClick={onPage} aria-label={tr("Open the whole page")} data-tip={tr("Open the whole page · G T")}>
+        <IconButton onClick={onPage} label={tr("Open the whole page")} tip={tr("Open the whole page · G T")}>
           <I.expand />
-        </button>
-        <button type="button" className="icon-btn" onClick={onClose} aria-label={tr("Hide")} data-tip={tr("Hide · ⇧J")}>
+        </IconButton>
+        <IconButton onClick={onClose} label={tr("Hide")} tip={tr("Hide · ⇧J")}>
           <I.close />
-        </button>
+        </IconButton>
       </div>
       <div className="side-split-body">{children}</div>
     </aside>

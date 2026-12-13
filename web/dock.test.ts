@@ -117,6 +117,9 @@ test('done steps: first plain step on the main row, the rest under More steps, r
   assert.deepEqual(s.remind, [0]);
   assert.deepEqual(s.keys, [1, 2, 3]);
   assert.equal(doneSteps([]).primary, null);
+  assert.equal(s.main, 'step');
+  assert.equal(doneSteps([{ label: 'Later', kind: 'remind', at: '+1w' }]).main, 'remind');
+  assert.equal(doneSteps([]).main, 'archive');
 });
 
 test('labels', () => {
@@ -162,6 +165,11 @@ test('an answered card shows what the person picked and their note, or what they
   assert.deepEqual(a.q, { evId: 'u', text: 'Send', picked: [0], note: '' });
   assert.equal(a.q2, undefined, 'a closed card has no answer');
   assert.deepEqual(a.q3, { evId: 'u3', text: 'Wait for Bob', picked: [], note: '' }, 'an Explain click is no answer');
+  const byTd = cardAnswers([
+    { id: 'o', at: 1, kind: 'ask', question: 'Name it?', options: opts, links: [], commands: [], answered: true, byOrchestrator: true },
+    { id: 'u', at: 2, kind: 'user', text: 'Send', by: 'person', mode: 'continue' },
+  ] as ChatEvent[]);
+  assert.equal(byTd.o, undefined, 'a card the orchestrator answered: no later message of the person is its answer');
 });
 
 test('a past done card knows the message that picked its step and the note with it', () => {

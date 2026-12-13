@@ -8,14 +8,13 @@ import { isAdmin } from '../authz.ts';
 import { isMultiplayer } from '../people.ts';
 import { caps } from '../mode.ts';
 import { getSettings } from '../settings.ts';
-import { setLocalKey } from '../providers.ts';
-import { deleteProviderKey, writeProviderKey } from '../tokenstore.ts';
+import { setLocalKey, storeKeyFor } from '../providers.ts';
 import { cleanup, dictationStatus, speechRoute, transcribe } from '../dictate.ts';
-import { SPEECH_MODELS, recommend, speechModel } from '../speech/catalog.ts';
+import { SPEECH_MODELS, fitsMachine, recommend, speechModel } from '../speech/catalog.ts';
 import { CLOUD_LABELS, DEFAULT_MODELS, KEY_NAMES, checkCloudKey, cloudKey, openRouterSpeechModels } from '../speech/cloud.ts';
 import { engineLoaded, engineSupported, machineConfig, setMachineConfig, speechDevices, speechTier } from '../speech/engine.ts';
 import { cleanupChoices, mainCleanupModel } from '../speech/llm.ts';
-import { CLOUD_PROVIDERS, DEFAULT_CLEANUP_PROMPT, languagesOf, prefsOf, setSpeechPrefs, speechPrefs, type CloudProvider } from '../speech/prefs.ts';
+import { CLOUD_PROVIDERS, DEFAULT_CLEANUP_PROMPT, languagesOf, learnSpeechWords, prefsOf, setSpeechPrefs, speechPrefs, type CloudProvider } from '../speech/prefs.ts';
 import { MODELS_DIR, cancel, download, ensureSilero, remove, stateOf, usedBytes } from '../speech/store.ts';
 
 async function appleInfo(): Promise<{ available: boolean; locales: string[] }> {
@@ -56,7 +55,8 @@ export function register(router: Router) {
         appLanguage,
         route: { engine: r.engine, label: r.label, ...(r.slow ? { slow: true } : {}) },
         status: dictationStatus(person),
-        models: SPEECH_MODELS.map((m) => ({ ...m, ...stateOf(m.id), active: (prefs.engine === 'local' || prefs.engine === 'auto') && r.model?.id === m.id, role: roles.get(m.id) })),
+        // Only models that fit this machine (fast enough on its hardware); one already here stays, to use or delete.
+        models: SPEECH_MODELS.filter((m) => fitsMachine(m, tier) || stateOf(m.id).state !== 'downloadable').map((m) => ({ ...m, ...stateOf(m.id), active: (prefs.engine === 'local' || prefs.engine === 'auto') && r.model?.id === m.id, role: roles.get(m.id) })),
         apple: caps.keychain ? await appleInfo() : { available: false, locales: [] },
         cloud: CLOUD_PROVIDERS.map((p) => ({ id: p, label: CLOUD_LABELS[p], key: KEY_NAMES[p], hasKey: !!cloudKey(p, person), defaultModel: DEFAULT_MODELS[p] })),
         keysHere: caps.keychain || isMultiplayer(),
@@ -78,6 +78,11 @@ export function register(router: Router) {
       }
       return json(res, 200, { prefs: setSpeechPrefs(person, body) });
     }
+    if (parts[2] === 'learn' && method === 'POST') {
+      const body = await readBody(req);
+      const list = Array.isArray(body.words) ? body.words.map(String) : [];
+      return json(res, 200, learnSpeechWords(person, list));
+    }
     if (parts[2] === 'machine' && method === 'POST') {
       if (!machineOwner) return json(res, 403, { error: isMultiplayer() ? 'Only an admin changes this server’s speech hardware.' : 'Only the person can do this.' });
       const body = await readBody(req);
@@ -92,6 +97,9 @@ export function register(router: Router) {
       const m = speechModel(id);
       if (!m) return json(res, 404, { error: 'Unknown model' });
       const action = parts[4];
+      // A model too slow for this machine is not downloaded (also not by an agent's call).
+      if ((action === 'download' || action === 'use') && stateOf(id).state === 'downloadable' && !fitsMachine(m, engineSupported() ? await speechTier() : undefined))
+        return json(res, 400, { error: `${m.name} is too slow on this computer. Use Apple Speech on your Mac or iPhone, a smaller model, or a cloud service.` });
       if (action === 'download') {
         if (isMultiplayer() && !isAdmin(ctx)) return json(res, 403, { error: 'Ask an admin to download models on this server.' });
         if (!engineSupported()) return json(res, 400, { error: 'Local speech to text does not run on this machine.' });
@@ -135,8 +143,7 @@ export function register(router: Router) {
       try {
         if (isMultiplayer()) {
           if (!person) return json(res, 403, { error: 'Sign in first.' });
-          if (value) writeProviderKey(person, KEY_NAMES[provider], value);
-          else deleteProviderKey(person, KEY_NAMES[provider]);
+          storeKeyFor(person, KEY_NAMES[provider], value);
         } else setLocalKey(KEY_NAMES[provider], value);
       } catch (e) {
         return json(res, 400, { error: (e as Error).message });

@@ -64,6 +64,14 @@ class ListChatTest {
         assertFalse(ChatMenu.compacts(task("a", "status" to "working")))
     }
 
+    @Test fun stopWhileBusyOrWorking() {
+        assertTrue(ChatMenu.stops(task("a", "busy" to true)))
+        // A voice message being transcribed: working, no turn yet (#1357).
+        assertTrue(ChatMenu.stops(task("a", "status" to "working", "busy" to false)))
+        assertFalse(ChatMenu.stops(task("a")))
+        assertFalse(ChatMenu.stops(task("a", "status" to "archived")))
+    }
+
     @Test fun runsOnListsRealPlacesWhenThereIsAChoice() {
         val auto = Place("auto", "Auto", default = true)
         val here = Place("mac", "This server")

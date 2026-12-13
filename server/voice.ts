@@ -6,17 +6,21 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DATA_DIR } from './store.ts';
-import { cleanup, transcribe } from './dictate.ts';
+import { cleanup, transcribe, type BoxDraft } from './dictate.ts';
+import { applySnippets } from './dictformat.ts';
+import { speechPrefs } from './speech/prefs.ts';
 import { uploadPaths } from './uploadpaths.ts';
 
 const DIR = path.join(DATA_DIR, 'voice');
 
 export type VoiceState = 'pending' | 'done' | 'empty' | 'failed';
 /** What a user event carries for a voice message. `text`: the transcript (event.text is the typed text plus it). */
-export type VoiceMeta = { id: string; seconds: number; state: VoiceState; text?: string; error?: string };
+export type VoiceMeta = { id: string; seconds: number; state: VoiceState; text?: string; error?: string; /** dictated into the reply box and sent before its text was ready: the chat shows it as a plain message, no audio */ asText?: boolean };
+/** A recording a reply or a new task carries (`asText`: the person sent dictated text before it was ready). */
+export type VoiceRef = { id: string; seconds: number; asText?: boolean };
 export type VoiceResult = { state: Exclude<VoiceState, 'pending'>; text: string; error?: string };
 
-type Saved = { id: string; seconds: number; person: string | null; lang: string; /** the task it was sent to */ used?: string };
+type Saved = { id: string; seconds: number; person: string | null; lang: string; /** the task it was sent to */ used?: string; /** the box's text around the cursor (dictation into a box): the clean-up reads it */ draft?: BoxDraft };
 
 const results = new Map<string, Promise<VoiceResult>>();
 /** The transcriptions running now, by recording: Cancel (cancelVoice) aborts one. */
@@ -63,14 +67,14 @@ function readSaved(id: string): (Saved & Partial<VoiceResult>) | null {
 }
 
 /** Saves the recording and starts its transcription at once. */
-export function saveVoice(wav: Buffer, person: string | null, lang = 'auto'): { id: string; seconds: number } {
+export function saveVoice(wav: Buffer, person: string | null, lang = 'auto', draft?: BoxDraft | null): { id: string; seconds: number } {
   if (wav.length < 44 || wav.toString('ascii', 0, 4) !== 'RIFF' || wav.toString('ascii', 8, 12) !== 'WAVE') throw new Error('Send a WAV recording.');
   fs.mkdirSync(DIR, { recursive: true, mode: 0o700 });
   const id = randomUUID();
   const seconds = wavSeconds(wav);
   fs.writeFileSync(wavPath(id), wav, { mode: 0o600 });
-  const saved: Saved = { id, seconds, person, lang: /^(auto|de|en)$/.test(lang) ? lang : 'auto' };
-  fs.writeFileSync(metaPath(id), JSON.stringify(saved));
+  const saved: Saved = { id, seconds, person, lang: /^(auto|de|en)$/.test(lang) ? lang : 'auto', ...(draft ? { draft } : {}) };
+  fs.writeFileSync(metaPath(id), JSON.stringify(saved), { mode: 0o600 });
   voiceResult(id);
   return { id, seconds };
 }
@@ -116,6 +120,16 @@ export function taskVoiceFiles(message: string, taskId: string): string[] {
   });
 }
 
+/** The transcript for the person's own reply box (GET /api/voice/<id>/text): the result, or pending when it is not
+ *  ready within `ms` (the app asks again). */
+export async function voiceText(id: string, ms = 50_000): Promise<{ state: VoiceState; text: string; error?: string }> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<null>((ok) => (timer = setTimeout(() => ok(null), ms)));
+  const r = await Promise.race([voiceResult(id), late]);
+  clearTimeout(timer);
+  return r ?? { state: 'pending', text: '' };
+}
+
 /** The transcript (cleaned up like dictation). Transcribes once; later calls and a restart get the saved result. */
 export function voiceResult(id: string): Promise<VoiceResult> {
   const known = results.get(id);
@@ -140,7 +154,7 @@ export function voiceResult(id: string): Promise<VoiceResult> {
       // A network hiccup or a busy model: try again a few times before giving up.
       for (let attempt = 0; attempt < 3 && !ctrl.signal.aborted; attempt++) {
         try {
-          const text = (await Promise.race([runner(wav, s?.lang ?? 'auto', s?.person ?? null, ctrl.signal), cancelled])).trim();
+          const text = (await Promise.race([runner(wav, s?.lang ?? 'auto', s?.person ?? null, ctrl.signal, s?.draft), cancelled])).trim();
           r = text ? { state: 'done', text } : { state: 'empty', text: '' };
           break;
         } catch (e) {
@@ -192,25 +206,30 @@ export function retriedForAgent(typed: string, r: VoiceResult, id: string, told:
   return `[Taskdesk: the voice message whose transcription failed was transcribed again. It says:]\n\n${r.text.trim()}\n\n[Transcribed automatically; a word may be misheard.]`;
 }
 
-type Run = (wav: Buffer, lang: string, person: string | null, signal: AbortSignal) => Promise<string>;
+type Run = (wav: Buffer, lang: string, person: string | null, signal: AbortSignal, draft?: BoxDraft | null) => Promise<string>;
 let runner: Run = defaultRun;
-async function defaultRun(wav: Buffer, lang: string, person: string | null, signal: AbortSignal): Promise<string> {
+async function defaultRun(wav: Buffer, lang: string, person: string | null, signal: AbortSignal, draft?: BoxDraft | null): Promise<string> {
   const raw = await transcribe(wav, lang, { person, voice: true, signal });
   if (!raw) return '';
-  return cleanup(raw, person).catch(() => raw);
+  return cleanup(raw, person, draft).catch(() => {
+    const snips = speechPrefs(person).snippets;
+    return snips.length ? applySnippets(raw, snips).text : raw;
+  });
 }
 
 /** The event's voice field for a result. */
-export function voiceMeta(v: { id: string; seconds: number }, r?: VoiceResult): VoiceMeta {
-  if (!r) return { id: v.id, seconds: v.seconds, state: 'pending' };
-  return { id: v.id, seconds: v.seconds, state: r.state, ...(r.text ? { text: r.text } : {}), ...(r.error ? { error: r.error } : {}) };
+export function voiceMeta(v: VoiceRef, r?: VoiceResult): VoiceMeta {
+  const as = v.asText ? { asText: true } : {};
+  if (!r) return { id: v.id, seconds: v.seconds, state: 'pending', ...as };
+  return { id: v.id, seconds: v.seconds, state: r.state, ...(r.text ? { text: r.text } : {}), ...(r.error ? { error: r.error } : {}), ...as };
 }
 
 /** Typed text and transcript as one message (what the chat shows and the agent reads). */
 export const joinVoice = (typed: string, said: string) => [typed.trim(), said.trim()].filter(Boolean).join('\n\n');
 
-/** What the agent reads for a voice message. */
-export function voiceForAgent(typed: string, r: VoiceResult, id: string): string {
+/** What the agent reads for a voice message. `asText`: dictated text the person sent before it was ready. */
+export function voiceForAgent(typed: string, r: VoiceResult, id: string, asText = false): string {
+  if (r.state === 'done' && asText) return `${joinVoice(typed, r.text)}\n\n[Taskdesk: dictated and sent before the person read it; a word may be misheard.]`;
   if (r.state === 'done') return `${joinVoice(typed, r.text)}\n\n[Taskdesk: this came as a voice message, transcribed automatically; a word may be misheard.]`;
   // Ended by the task's Stop: the agent reads none of it (runner.ts `send` and `resumeVoice` deliver nothing then).
   if (r.state === 'failed' && r.error === STOPPED) return '';

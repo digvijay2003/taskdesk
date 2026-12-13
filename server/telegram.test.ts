@@ -2,6 +2,7 @@
 // allowlist, Disconnect; plus the text rules of the shared chat core (channels.ts) that Telegram leans on.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { until } from './testuntil.ts';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -10,6 +11,8 @@ import path from 'node:path';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-tg-'));
 fs.mkdirSync(path.join(dir, 'data', 'events'), { recursive: true });
 process.env.TASKDESK_DATA = path.join(dir, 'data');
+// Bot tokens are vault secrets (docs/secrets.md): a vault's token file goes here, never to the server's /srv path.
+process.env.TASKDESK_SECRETS_DIR = path.join(dir, 'secrets');
 process.env.HOME = dir;
 process.env.TASKDESK_MOBILE = '0';
 
@@ -48,13 +51,6 @@ after(() => {
   api.close();
 });
 
-const until = async (ok: () => boolean, ms = 3000) => {
-  const end = Date.now() + ms;
-  while (!ok()) {
-    if (Date.now() > end) throw new Error('timed out');
-    await new Promise((r) => setTimeout(r, 20));
-  }
-};
 const msg = (from: number, text: string) => ({ update_id: nextId++, message: { message_id: nextId, chat: { id: from, type: 'private' }, from: { id: from, first_name: 'Ada', username: 'ada' }, text } });
 
 test('a bad token is refused before anything is saved', async () => {
@@ -80,12 +76,12 @@ test('connect, link with a code, then only the linked account is let in', async 
   assert.equal(link.link, `https://t.me/test_bot?start=${link.code}`);
   // Tapping Start on the link sends "/start <code>".
   queue.push(msg(1001, `/start ${link.code}`));
-  await until(() => tg.telegramStatus(null).allow.length === 1);
+  await until('telegram user allowed', () => tg.telegramStatus(null).allow.length === 1, 3000);
   const now = tg.telegramStatus(null);
   assert.deepEqual(now.allow, ['1001']);
   assert.equal(now.names['1001'], 'Ada (@ada)');
   assert.equal(now.linked, true);
-  await until(() => calls.some((c) => c.method === 'sendMessage' && /Linked/.test(String(c.body.text))));
+  await until('linked reply sent', () => calls.some((c) => c.method === 'sendMessage' && /Linked/.test(String(c.body.text))), 3000);
 
   // The code is used up: another account cannot take it again.
   queue.push(msg(2002, `/start ${link.code}`));

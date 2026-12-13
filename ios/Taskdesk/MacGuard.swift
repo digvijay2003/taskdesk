@@ -177,11 +177,29 @@ struct VaultMac: Codable {
     var pair2: Bool?
     /// The Mac logins key the server has (added by this iPhone right after the pairing), or nil.
     var loginsMac: String?
+    /// The computer the phone pairs with: mac, windows or linux (older servers: missing, a Mac).
+    var platform: String?
 }
 
 extension MacGrantItem {
     var scopeText: String {
         scopes.map { s in s == "shell" ? tr("commands and files") : s == "session" ? tr("a whole task session") : s == "tools" ? tr("tools (Cua Driver)") : s }.joined(separator: ", ")
+    }
+}
+
+/// How a computer approves, for the texts: Touch ID on a Mac, Windows Hello or the desktop app's confirmation on
+/// Windows (`presence` from the server: hello or dialog), the desktop app's confirmation on Linux (no Touch ID
+/// equivalent there). Only a Mac has the Computer guard (its signed Touch ID helper).
+enum ComputerCheck {
+    static func hasGuard(_ platform: String?) -> Bool { (platform ?? "mac") == "mac" }
+    static func name(_ platform: String?, presence: String?) -> String {
+        switch platform ?? "mac" {
+        case "windows":
+            if presence == "hello" { return "Windows Hello" } // i18n-ignore
+            return presence == "dialog" ? tr("a confirmation in the desktop app") : tr("Windows Hello or a confirmation in the desktop app")
+        case "linux": return tr("a confirmation in the desktop app")
+        default: return "Touch ID" // i18n-ignore
+        }
     }
 }
 

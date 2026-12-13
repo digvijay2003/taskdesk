@@ -152,6 +152,11 @@ function pointerTag(release) {
   return m ? m[1] : null;
 }
 
+/** Whether a desktop release was built from a hotfix release/X.Y branch (not for the edge channel). */
+function isHotfixRelease(release) {
+  return /<!--\s*release-branch:\s*release\/\d+\.\d+\s*-->/.test(String(release?.body || ''));
+}
+
 const versionOfTag = (tag) => (TAG.exec(String(tag || '')) || []).slice(1).join('.');
 
 /**
@@ -172,7 +177,7 @@ function releaseSource({ fetch, repo = REPO, list = `https://api.github.com/repo
     return data;
   };
   const source = async (channel) => {
-    if (channel === 'edge') return (await get(list)) || [];
+    if (channel === 'edge') return ((await get(list)) || []).filter((r) => !isHotfixRelease(r));
     const tags = [];
     for (const name of channel === 'beta' ? ['beta', 'stable'] : ['stable']) {
       const t = pointerTag(await get(`https://api.github.com/repos/${repo}/releases/tags/desktop-${name}`));
@@ -244,7 +249,7 @@ function pickRelease(releases, current, repo = REPO) {
 // signed by the same Developer ID and swaps the app at the next start (or at once with Update Now). The service the app
 // carries (electron/localservice.cjs) updates with it. An unsigned app (a local build) cannot update: 'error'.
 // The earlier releases were one universal app (Taskdesk-darwin-universal.zip, RELEASES.json) and the apps installed from
-// them look for exactly these two names: the release keeps publishing them until 2027-03-09 (LEGACY_UNIVERSAL_UNTIL in
+// them look for exactly these two names: the release keeps publishing them until 2026-12-20 (LEGACY_UNIVERSAL_UNTIL in
 // scripts/mac-sign.mjs); the app inside already updates into its own architecture's zip.
 const MAC_ZIP = 'Taskdesk-darwin-universal.zip';
 const MAC_FEED = 'RELEASES.json';
@@ -283,6 +288,11 @@ function downloadedBytes(entries, version) {
     most = Math.max(most, Number(e.size) || 0);
   }
   return most;
+}
+
+/** Started with --update-now (TaskdeskSetup.exe run over an installed Taskdesk): Update Now at once. */
+function wantsUpdateNow(argv) {
+  return (argv || []).some((a) => String(a) === '--update-now');
 }
 
 /** Update.exe of a Squirrel install: one folder above the running app-<version>\ folder. */
@@ -331,6 +341,89 @@ function windowsIdentity(execPath = process.execPath, exists = fs.existsSync) {
 }
 
 /**
+ * An uninstall through Windows, done as Windows apps do it (Firefox, Inno Setup and NSIS uninstallers): the program
+ * goes completely, and the person decides about their data, kept by default.
+ *
+ * - The install folder `%LOCALAPPDATA%\taskdesk` goes completely. Squirrel's Update.exe cannot delete itself (it runs
+ *   the uninstall) and left it, sometimes with an app folder and a .dead mark, behind; a later TaskdeskSetup.exe then
+ *   found "Taskdesk" there. Only that folder with its Update.exe, never anything else.
+ * - One question: delete the settings too (the server connection and sign-ins in `settings`, Electron's userData
+ *   `%APPDATA%\Taskdesk`, and the app's own files in `%USERPROFILE%\.taskdesk`, `homeFiles`)? No is the default:
+ *   a new install is set up again at once. A silent uninstall (`-s`/`--silent`, winget) asks nothing and keeps them.
+ *
+ * Squirrel ends an uninstall hook after a few seconds, so a hidden PowerShell of its own asks and cleans up: it waits
+ * for that Update.exe (`parentPid`, at most 2 min) before it deletes anything. Null when the folder is not Squirrel's.
+ */
+function uninstallCleanup({ execPath = process.execPath, exists = fs.existsSync, settings = null, homeFiles = [], homeDir = null, parentPid = process.ppid, tmp = require('node:os').tmpdir() } = {}) {
+  const update = updateExe(execPath);
+  const root = path.dirname(update);
+  if (path.basename(root).toLowerCase() !== 'taskdesk' || !exists(update)) return null;
+  const q = (x) => `'${String(x).replace(/'/g, "''")}'`;
+  const de = 'Taskdesk wird deinstalliert. Sollen auch deine Einstellungen gelöscht werden?\n\nDazu gehören die Verbindung zu deinem Server und deine Anmeldungen. Behältst du sie, ist Taskdesk nach einer neuen Installation gleich wieder eingerichtet.';
+  const en = 'Taskdesk is being uninstalled. Delete your settings too?\n\nThey hold the connection to your server and your sign-ins. Keep them, and Taskdesk is set up again right after a new install.';
+  const lines = [
+    // Out of the install folder first: Windows never deletes a folder a process works in, and the app (so this
+    // script) started in app-<version>\. A log of the run in %TEMP% for when something stays behind.
+    'Set-Location -LiteralPath $env:TEMP',
+    "Start-Transcript -Path (Join-Path $env:TEMP 'taskdesk-uninstall.log') -Force | Out-Null",
+    `$u = ${q(update)}; $r = ${q(root)}`,
+    // A silent uninstall (winget, scripts) asks nothing and keeps the settings. The launcher found that out while
+    // Update.exe still ran (by now it may have ended, and an unanswered question would wait forever).
+    "$silent = ($env:TASKDESK_UNINSTALL_SILENT -ne '0')",
+    '$wipe = $false',
+  ];
+  if (settings) {
+    lines.push(
+      'if (-not $silent) {',
+      '  Add-Type -AssemblyName System.Windows.Forms',
+      // The person's language; a hidden topmost window as the owner, so the question is not behind other windows.
+      `  $t = if ((Get-UICulture).TwoLetterISOLanguageName -eq 'de') { ${q(de)} } else { ${q(en)} }`,
+      '  $o = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $false }',
+      "  $a = [System.Windows.Forms.MessageBox]::Show($o, $t, 'Taskdesk', 'YesNo', 'Question', 'Button2')",
+      "  $wipe = ($a -eq 'Yes')",
+      '}',
+    );
+  }
+  lines.push(
+    'for ($i = 0; $i -lt 120; $i++) { if (-not (Get-Process -Name Update -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $u })) { break }; Start-Sleep -Seconds 1 }',
+    'Start-Sleep -Seconds 2',
+    'Remove-Item -LiteralPath $r -Recurse -Force -ErrorAction SilentlyContinue',
+  );
+  if (settings) {
+    lines.push(
+      'if ($wipe) {',
+      `  Remove-Item -LiteralPath ${q(settings)} -Recurse -Force -ErrorAction SilentlyContinue`,
+      ...homeFiles.map((f) => `  Remove-Item -LiteralPath ${q(f)} -Recurse -Force -ErrorAction SilentlyContinue`),
+      ...(homeDir ? [`  if ((Test-Path -LiteralPath ${q(homeDir)}) -and -not (Get-ChildItem -LiteralPath ${q(homeDir)} -Force)) { Remove-Item -LiteralPath ${q(homeDir)} -Force -ErrorAction SilentlyContinue }`] : []),
+      '}',
+    );
+  }
+  const scriptPath = path.join(tmp, 'taskdesk-uninstall.ps1');
+  lines.push(`Remove-Item -LiteralPath ${q(scriptPath)} -Force -ErrorAction SilentlyContinue`, 'Stop-Transcript | Out-Null');
+  const script = lines.join('\n');
+  // How it starts (tried on the Windows runner): a PowerShell started with Node's `detached` (DETACHED_PROCESS, no
+  // console at all) ends at once, before its first line. One started without it gets a hidden console of its own but
+  // sits in libuv's job, which ends it with the app. So a short launcher (not detached, hidden) starts the real one
+  // with Start-Process: a new hidden console, and as a grandchild it leaves that job (libuv's job allows silent
+  // breakaway). The script lives in a file (the caller writes `scriptPath`) and is read as a script block, so no
+  // execution policy and no quoting through two command lines.
+  const enc = (text) => Buffer.from(text, 'utf16le').toString('base64');
+  const inner = enc(`& ([scriptblock]::Create([IO.File]::ReadAllText(${q(scriptPath)})))`);
+  // The launcher runs while the hook (so Update.exe, `parentPid`) waits for it: it reads Update.exe's command line
+  // (-s/--silent: ask nothing) and hands the answer on in the environment. Unreadable counts as silent: better keep
+  // the settings than a question nobody answers.
+  const silentCheck = `$env:TASKDESK_UNINSTALL_SILENT = '1'; try { $cl = (Get-CimInstance Win32_Process -Filter 'ProcessId=${Number(parentPid) || 0}').CommandLine; if ($cl -and $cl -notmatch '(^|\\s)(-s|--silent)(\\s|$)') { $env:TASKDESK_UNINSTALL_SILENT = '0' } } catch {}`;
+  const launcher = `${silentCheck}; Start-Process -FilePath powershell.exe -WindowStyle Hidden -WorkingDirectory $env:TEMP -ArgumentList '-NoProfile','-NonInteractive','-WindowStyle','Hidden','-EncodedCommand','${inner}'`;
+  return { file: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', enc(launcher)], root, script, scriptPath, launcher };
+}
+
+/** The app's own files in `%USERPROFILE%\.taskdesk` on Windows (no service runs there), for "delete my settings". */
+function windowsHomeFiles(home = require('node:os').homedir()) {
+  const dir = path.join(home, '.taskdesk');
+  return { dir, files: ['update-channel', 'dictation.json', 'chrome-extension'].map((f) => path.join(dir, f)) };
+}
+
+/**
  * A Squirrel event start: make or remove the shortcuts (Start menu, desktop) and quit. True when the app must not go
  * on (the caller returns at once).
  */
@@ -351,7 +444,55 @@ function handleSquirrelEvent(app, argv = process.argv) {
     try {
       app.setLoginItemSettings({ openAtLogin: false, path: updateExe(), args: ['--processStart', `"${exe}"`] });
     } catch {}
-    run([`--removeShortcut=${exe}`, '--shortcut-locations=StartMenu,Desktop']);
+    // The app quits once the shortcuts are gone and the cleanup's launcher handed over (at most 10 s).
+    let open = 2;
+    const done = () => {
+      if (--open === 0) app.quit();
+    };
+    try {
+      spawn(updateExe(), [`--removeShortcut=${exe}`, '--shortcut-locations=StartMenu,Desktop'], { detached: true }).on('close', done);
+    } catch {
+      done();
+    }
+    // Then the whole install folder goes, and the settings too when the person says so (uninstallCleanup). Each step
+    // goes into %TEMP%\taskdesk-uninstall-hook.log: an uninstall leaves nothing else to look at afterwards.
+    const os = require('node:os');
+    const note = (line) => {
+      try {
+        fs.appendFileSync(path.join(os.tmpdir(), 'taskdesk-uninstall-hook.log'), `${new Date().toISOString()} ${line}\n`);
+      } catch {}
+    };
+    note(`uninstall hook ${process.execPath} parent ${process.ppid}`);
+    try {
+      const h = windowsHomeFiles();
+      const c = uninstallCleanup({ settings: app.getPath('userData'), homeFiles: h.files, homeDir: h.dir });
+      if (!c) {
+        note(`no cleanup: ${updateExe()} is not Squirrel's taskdesk folder or missing`);
+        done();
+      } else {
+        // With a byte order mark, so Windows PowerShell reads the German question right.
+        fs.writeFileSync(c.scriptPath, `\ufeff${c.script}`, 'utf8');
+        const child = spawn(c.file, c.args, { cwd: os.tmpdir(), stdio: 'ignore', windowsHide: true });
+        const timer = setTimeout(() => {
+          note('cleanup launcher still runs after 10 s');
+          done();
+        }, 10_000);
+        let ended = false;
+        const end = (what) => {
+          if (ended) return;
+          ended = true;
+          clearTimeout(timer);
+          note(what);
+          done();
+        };
+        child.on('error', (err) => end(`cleanup did not start: ${err.message}`));
+        child.on('exit', (code) => end(`cleanup handed over, launcher exit ${code}`));
+        note(`cleanup launcher started, pid ${child.pid}`);
+      }
+    } catch (err) {
+      note(`cleanup failed: ${err && err.message}`);
+      done();
+    }
   } else app.quit(); // obsolete: an older version after an update
   return true;
 }
@@ -689,4 +830,4 @@ function setupLinux({ app, net, shell, kind, appImage = process.env.APPIMAGE, re
   };
 }
 
-module.exports = { shownOf, channelOf, channelFile, updateChannel, setUpdateChannel, startChannel, firstChannel, ownChannel, pointerTag, releaseSource, squirrelEvent, pickRelease, pickMacRelease, macAssets, MAC_ZIP, MAC_FEED, newer, downloadedBytes, updateExe, windowsIdentity, handleSquirrelEvent, setup, linuxAsset, pickLinuxRelease, parseSums, swapAppImage, setupLinux, REPO, SQUIRREL_ID };
+module.exports = { uninstallCleanup, windowsHomeFiles, wantsUpdateNow, shownOf, channelOf, channelFile, updateChannel, setUpdateChannel, startChannel, firstChannel, ownChannel, pointerTag, isHotfixRelease, releaseSource, squirrelEvent, pickRelease, pickMacRelease, macAssets, MAC_ZIP, MAC_FEED, newer, downloadedBytes, updateExe, windowsIdentity, handleSquirrelEvent, setup, linuxAsset, pickLinuxRelease, parseSums, swapAppImage, setupLinux, REPO, SQUIRREL_ID };

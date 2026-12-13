@@ -4,6 +4,7 @@
 // Runs against a fake sudo, a fake run-as wrapper and a fake Claude Code speaking the SDK's stream-json.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { until as pollUntil } from './testuntil.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -109,11 +110,14 @@ const { unitForTask } = await import('./runas.ts');
 process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const until = async (what: string, ok: () => boolean, ms = 10_000) => {
-  for (const end = Date.now() + ms; Date.now() < end; await wait(50)) if (ok()) return;
-  const dump = store.listTasks().map((t) => [t.id, t.status, t.pending, store.getEvents(t.id).map((e) => e.kind)]);
-  assert.fail(`timed out: ${what} ${JSON.stringify(dump)} ${fs.readdirSync(log)}`);
-};
+const until = (what: string, ok: () => boolean, ms = 10_000) =>
+  pollUntil(what, ok, ms, {
+    poll: 50,
+    detail: () => {
+      const dump = store.listTasks().map((t) => [t.id, t.status, t.pending, store.getEvents(t.id).map((e) => e.kind)]);
+      return `${JSON.stringify(dump)} ${fs.readdirSync(log)}`;
+    },
+  });
 const ran = (prefix: string) => fs.readdirSync(log).filter((f) => f.startsWith(prefix) && f.endsWith('.events')).length;
 const turns = (taskId: string) => {
   const f = path.join(log, `${unitForTask(taskId)}.events`);

@@ -2,6 +2,7 @@
 // above the reply box. Which ones, given the task's events. Pure, tested in dock.test.ts.
 import type { ChatEvent, NextStep } from './api.ts';
 import { isPagedAnswer } from './multiask.ts';
+import { proposalShown } from './takeover.ts';
 
 type Ev<K extends ChatEvent['kind']> = Extract<ChatEvent, { kind: K }>;
 export type AskEv = Ev<'ask'>;
@@ -52,11 +53,12 @@ export function answeredBelow(events: ChatEvent[]): Set<string> {
   return out;
 }
 
-/** The open cards. `live`: the task is not archived (an archived task has none). */
-export function dockOf(events: ChatEvent[], live: boolean): Dock {
+/** The open cards. `live`: the task is not archived (an archived task has none). `me`: the viewer (null: single-user);
+ *  a Bot takeover card shows only to the person it is offered to (takeover.ts). */
+export function dockOf(events: ChatEvent[], live: boolean, me: string | null = null): Dock {
   if (!live) return { asks: [], proposal: null, done: null };
   const byMsg = answeredBelow(events);
-  const open = events.filter((e): e is AskEv => isOpenAsk(e) && !byMsg.has(e.id));
+  const open = events.filter((e): e is AskEv => isOpenAsk(e) && !byMsg.has(e.id) && proposalShown(e.proposal, me));
   const asks = open.filter((a) => !a.proposal);
   if (asks.length) return { asks: asks.slice(-1), proposal: null, done: null };
   const proposal = open.findLast((a) => !!a.proposal) ?? null;
@@ -153,13 +155,17 @@ export const withNoteLabel = (label: string, note: string): string => (note.trim
 
 /** The done card's buttons: the next steps (not reminders) as one list, the first one the recommendation,
  *  reminders as bell chips. `keys`: the step index of number key n is keys[n - 1]. */
-export function doneSteps(steps: NextStep[]): { primary: number | null; more: number[]; remind: number[]; keys: number[] } {
+export function doneSteps(steps: NextStep[]): { primary: number | null; more: number[]; remind: number[]; keys: number[]; main: 'step' | 'remind' | 'archive' } {
   const plain = steps.flatMap((s, i) => (s.kind === 'remind' ? [] : [i]));
+  const remind = steps.flatMap((s, i) => (s.kind === 'remind' ? [i] : []));
   return {
     primary: plain[0] ?? null,
     more: plain.slice(1),
-    remind: steps.flatMap((s, i) => (s.kind === 'remind' ? [i] : [])),
+    remind,
     keys: plain,
+    // The card's main (dark) button: the first step; with only reminders the first reminder (Archive would drop it:
+    // an archived task never comes back), and Archive only when the agent suggests nothing else.
+    main: plain.length ? 'step' : remind.length ? 'remind' : 'archive',
   };
 }
 
@@ -212,7 +218,7 @@ export function cardAnswers(events: ChatEvent[]): Record<string, CardAnswer> {
   let waiting: AskEv[] = [];
   for (const e of events) {
     if (e.hidden) continue;
-    if (e.kind === 'ask' && e.answered && !e.closed && !e.proposal) waiting.push(e);
+    if (e.kind === 'ask' && e.answered && !e.byOrchestrator && !e.closed && !e.proposal) waiting.push(e);
     else if (e.kind === 'user' && (e.by === 'person' || e.by === 'coordinator') && !e.explain && waiting.length) {
       // A side question the card stayed open for (stamped `asks`) answers no card: the pick after it does.
       const left: AskEv[] = [];

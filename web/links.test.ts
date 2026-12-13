@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Task } from './api.ts';
-import { linksInServerBrowser, localhostIsMac, plainClick, previewable, serverBrowserUrl } from './links.ts';
+import { appPage, linksInServerBrowser, localhostIsMac, plainClick, previewable, serverBrowserUrl } from './links.ts';
 
 const o = 'https://myserver.tailxxxx.ts.net';
 const t = (place?: string) => ({ id: 'a', place }) as Task;
@@ -66,4 +66,14 @@ test('previewNavKey: back, forward and the start page; plain or Alt keys do noth
   assert.equal(k('[', { metaKey: false }), null);
   assert.equal(k('[', { altKey: true }), null);
   assert.equal(k('ArrowUp', { shiftKey: true }), null);
+});
+
+test('a link to a Taskdesk page opens here in the app (link chips and Markdown links in cards and messages)', () => {
+  assert.equal(appPage('#/settings/voice'), true);
+  assert.equal(appPage('#/todos'), true);
+  assert.equal(appPage('https://example.com/#/settings'), false);
+  assert.equal(appPage('/preview/a.png'), false);
+  assert.equal(appPage('#top'), false);
+  assert.equal(appPage(null), false);
+  assert.equal(appPage(undefined), false);
 });

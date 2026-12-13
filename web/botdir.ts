@@ -11,12 +11,12 @@ export const slugOf = (name: string) =>
 
 /** The folder a new Bot gets, under the person's home ("~/..."). It stays when the Bot is renamed. The name is cut
  *  like botFrom cuts it, so Hire a Bot names the same folder before the Bot is saved. */
-export const botDirOf = (name: string, taskId: string) => `~/.claude/bots/${slugOf(name.trim().slice(0, 40))}-${taskId.slice(0, 6)}`;
+export const botDirOf = (name: string, taskId: string) => `~/.taskdesk/bots/${slugOf(name.trim().slice(0, 40))}-${taskId.slice(0, 6)}`;
 
 /** The setup steps after the Bot has its name: bot.md, wake-ups, one look around, one card. */
 const setupSteps = (id: string, dir: string, wake: string, first: number) => [
   `${first}. Write your bot.md in your Bot folder ${dir} (make it if it is missing; GET /api/tasks/${id}/bot gives your settings with the folder as \`dir\`): the outcome you own, how you measure it, your routines, what needs a card first, and your style. Start memory.md, threads.md and journal.md there.`,
-  `${first + 1}. Schedule your wake-ups with the schedule tool: ${wake}, fresh runs, a gate where a shell command can tell whether there is anything new (it remembers the last item it saw and prints only newer ones), a short title for each, model sonnet or haiku for routine checks, and only the connectors you need.`,
+  `${first + 1}. Schedule your wake-ups with the schedule tool: ${wake}, fresh runs, a gate where a shell command can tell whether there is anything new (it remembers the last item it saw and prints only newer ones), a short title for each, a fast model for routine checks, and only the connectors you need.`,
   `${first + 2}. Look around once: the current state of what you own, the biggest gaps, quick wins.`,
   `${first + 3}. Set your status line (POST /api/tasks/${id}/bot with {"metric": "…"}) and end with one card: what you found, your plan for the first week, and questions only I can answer.`,
 ];

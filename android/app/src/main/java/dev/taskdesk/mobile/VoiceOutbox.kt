@@ -62,6 +62,8 @@ object VoiceOutbox {
         /** Why it was not sent; null while it is on its way. */
         val failed: String? = null,
         val newTask: NewTask? = null,
+        /** The saved server it was recorded for (SavedServers): it goes there also when another one is current now. */
+        val server: String? = null,
     )
 
     val items = MutableStateFlow<List<Item>>(emptyList())
@@ -107,7 +109,7 @@ object VoiceOutbox {
         val id = java.util.UUID.randomUUID().toString()
         val name = "voice-$id.wav"
         runCatching { File(d, name).writeBytes(wav) }.onFailure { done(tr("The recording could not be saved.")); return }
-        update { it + Item(id, taskId, name, typed, askId, seconds(wav), System.currentTimeMillis(), newTask = newTask) }
+        update { it + Item(id, taskId, name, typed, askId, seconds(wav), System.currentTimeMillis(), newTask = newTask, server = SavedServers.current(ctx)) }
         scope.launch { run(ctx, id, done) }
     }
 
@@ -131,6 +133,17 @@ object VoiceOutbox {
         if (next.size != items.value.size) update { next }
     }
 
+    /** A recording is uploading or going out now: the phone does not switch servers until it is through. */
+    fun onItsWay(): Boolean = items.value.any { !it.sent && it.failed == null }
+
+    /** Another server is current (ServerFiles moved the folder): its own outbox, as at an app start. */
+    fun reload(ctx: Context) {
+        val d = File(ctx.filesDir, "voice-outbox").apply { mkdirs() }
+        dir = d
+        val saved = runCatching { json.decodeFromString(ListSerializer(Item.serializer()), File(d, "outbox.json").readText()) }.getOrNull().orEmpty()
+        items.value = restored(saved) { File(d, it.file).exists() }
+    }
+
     /** Unpairing: every unsent recording goes. */
     fun clear() {
         dir?.listFiles()?.forEach { it.delete() }
@@ -138,9 +151,10 @@ object VoiceOutbox {
     }
 
     private suspend fun run(ctx: Context, id: String, done: (String?) -> Unit) {
-        val pairing = Pairing.load(ctx)
-        if (pairing == null) { fail(id, tr("Not connected."), done); return }
         val first = items.value.firstOrNull { it.id == id } ?: return
+        // Its own server, never the one that is current by now.
+        val pairing = first.server?.let { SavedServers.pairing(ctx, it) } ?: Pairing.load(ctx).takeIf { first.server == null }
+        if (pairing == null) { fail(id, tr("Not connected."), done); return }
         try {
             SendOrder.run(first.taskId) { deliver(Api(pairing), id) }
             val it = items.value.firstOrNull { it.id == id } ?: return

@@ -2,13 +2,16 @@
 // people (↑↓, ↵ or Tab picks, Esc closes; the pick becomes a real mention when it is sent), ⌘B / ⌘I / ⌘⇧X wrap the
 // selection in Slack's markers, a preview shows how formatted text will look, and a thread reply can go to the
 // channel too. The rules are in slackview.ts; the box itself stays InboxPage's textarea.
-import { useEffect, useMemo, useState, type RefObject } from "react";
+import { useEffect, useId, useMemo, useState, type RefObject } from "react";
 import type { SlackView } from "../kit/lib/slackview.mjs";
 import { api } from "./api.ts";
 import { useT } from "./i18n.ts";
 import { SlackText } from "./SlackBody.tsx";
 import { hasMarkup, insertMention, matchMembers, mentionQuery, toSlackText, wrapSelection, type Member } from "./slackview.ts";
-import { Menu, Switch } from "./ui.tsx";
+import { Switch, Shimmer } from "./ui.tsx";
+import { Popover, PopoverAnchor, PopoverContent } from "./components/ui/popover.tsx";
+import { menuItem } from "./components/ui/dropdown-menu.tsx";
+import { Label } from "./components/ui/label.tsx";
 
 /** The workspace's people for one thread's channel, read once when the person first types @ (and kept per thread). */
 const memberCache = new Map<string, Member[]>();
@@ -64,6 +67,16 @@ export function SlackCompose(props: {
   }, [view, members]);
   const hits = useMemo(() => (open && query ? matchMembers(pool, query.q, 8) : []), [open, query?.q, pool]);
   useEffect(() => setAt(0), [query?.q]);
+  const listId = useId();
+  const listOpen = open && hits.length > 0;
+  // The box drives the list: screen readers hear the person the arrows picked (aria-activedescendant).
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.setAttribute("aria-autocomplete", "list");
+    if (listOpen) (el.setAttribute("aria-controls", listId), el.setAttribute("aria-activedescendant", `${listId}-${at}`));
+    else (el.removeAttribute("aria-controls"), el.removeAttribute("aria-activedescendant"));
+  }, [box, listOpen, listId, at]);
 
   // The box's caret, and the keys of the list and the formatting, on the textarea itself.
   useEffect(() => {
@@ -136,18 +149,33 @@ export function SlackCompose(props: {
   const where = c?.kind === "dm" ? tr("Also send as a direct message") : c?.kind === "group" ? tr("Also send to the group") : c?.name ? tr("Also send to #{channel}", { channel: c.name }) : tr("Also send to the channel");
   return (
     <div className="sl-compose">
-      {open && hits.length > 0 && (
-        <Menu up className="sl-mentions" label={tr("People to mention")}>
+      {/* The people to mention: a listbox attached to the reply box. The focus stays in the box (↑ ↓, ↵ or Tab, Esc
+          are its keys above); a click picks one. */}
+      <Popover open={listOpen} onOpenChange={(o) => !o && query && setClosed(query.start)}>
+        <PopoverAnchor virtualRef={box as RefObject<HTMLTextAreaElement>} />
+        <PopoverContent
+          side="top"
+          align="start"
+          className="sl-mentions"
+          role="listbox"
+          id={listId}
+          aria-label={tr("People to mention")}
+          onOpenAutoFocus={(e) => e.preventDefault()}
+          // Esc is the box's own key above (it must stop there, before the app's Esc): Radix leaves it alone.
+          onEscapeKeyDown={(e) => e.preventDefault()}
+          onCloseAutoFocus={(e) => e.preventDefault()}
+          onInteractOutside={(e) => e.target === box.current && e.preventDefault()}
+        >
           {hits.map((m, i) => (
-            <button key={m.id} type="button" role="menuitem" data-on={i === at || undefined} onMouseEnter={() => setAt(i)} onMouseDown={(e) => e.preventDefault()} onClick={() => pickClick(m)}>
+            <div key={m.id} id={`${listId}-${i}`} role="option" aria-selected={i === at} className={menuItem} data-highlighted={i === at ? "" : undefined} onMouseEnter={() => setAt(i)} onMouseDown={(e) => e.preventDefault()} onClick={() => pickClick(m)}>
               {m.avatar ? <img className="sl-mention-av" src={m.avatar} alt="" aria-hidden /> : <span className="sl-mention-av" aria-hidden />}
               <b>{m.name}</b>
               {m.full && <span className="muted">{m.full}</span>}
-            </button>
+            </div>
           ))}
-        </Menu>
-      )}
-      {open && members === null && !hits.length && <span className="sl-small muted">{tr("Loading people…")}</span>}
+        </PopoverContent>
+      </Popover>
+      {open && members === null && !hits.length && <Shimmer className="sl-small">{tr("Loading people…")}</Shimmer>}
       {text.trim() && hasMarkup(text) && view && (
         <div className="sl-preview" aria-label={tr("How it looks in Slack")}>
           <span className="sl-small muted">{tr("Preview")}</span>
@@ -155,10 +183,10 @@ export function SlackCompose(props: {
         </div>
       )}
       {props.thread && (
-        <label className="sl-broadcast">
-          <Switch checked={props.broadcast} onChange={(e) => props.setBroadcast(e.target.checked)} />
-          <span>{where}</span>
-        </label>
+        <span className="sl-broadcast">
+          <Switch id={`${listId}-bc`} checked={props.broadcast} onCheckedChange={props.setBroadcast} />
+          <Label htmlFor={`${listId}-bc`} className="sl-broadcast-label">{where}</Label>
+        </span>
       )}
     </div>
   );

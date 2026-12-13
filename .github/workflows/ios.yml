@@ -6,10 +6,15 @@ on:
   # Only after the merge (and by hand): PR merges wait only for the core checks (ci.yml). A red run on master
   # gets a fix run from the master CI watch.
   workflow_dispatch:
+    inputs:
+      shots:
+        description: 'Only these screenshots (SHOTS_ONLY of scripts/ios-shots.sh, e.g. models); empty: all'
+        required: false
+        default: ''
   # After the merge: every shot (PRs take only the checked ones, scripts/ios-shots.sh SHOTS_SET).
   push:
     branches: [master]
-    paths: ['ios/**', 'mesh/**', 'scripts/mesh-ios.sh', 'scripts/mesh-go.sh', 'web/view.cases.json', 'web/connection.cases.json', 'web/picker.cases.json', 'web/quote.cases.json', 'web/voicebubble.cases.json', 'web/serverinfo.cases.json', 'web/care.cases.json', 'web/plan.cases.json', 'web/sharetargets.cases.json', 'server/shown.cases.json', 'server/mobile.ts', 'server/browser.ts', 'scripts/ios-shots.sh', 'native/applespeech.swift', '.github/workflows/ios.yml']
+    paths: ['ios/**', 'mesh/**', 'scripts/mesh-ios.sh', 'scripts/mesh-go.sh', 'web/view.cases.json', 'web/connection.cases.json', 'web/picker.cases.json', 'web/quote.cases.json', 'web/modelpicker.cases.json', 'web/Logo.tsx', 'web/multiask.cases.json', 'web/voicebubble.cases.json', 'web/serverinfo.cases.json', 'web/care.cases.json', 'web/plan.cases.json', 'web/issues.cases.json', 'web/sharetargets.cases.json', 'web/takeover.cases.json', 'web/netlinks.cases.json', 'web/servers.cases.json', 'server/pushsid.cases.json', 'server/shown.cases.json', 'server/mobile.ts', 'server/browser.ts', 'scripts/ios-shots.sh', 'scripts/ios-perf-summary.mjs', 'scripts/ios-test-failures.mjs', 'native/applespeech.swift', '.github/workflows/ios.yml']
 
 permissions:
   contents: read
@@ -22,11 +27,38 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  pick:
+    name: Pick the Mac
+    # A team Mac (self-hosted, label td-mac) while one is online and idle: the label mac-runner:ready on the
+    # status issue #975, set by scripts/mac-runners/status.sh. Else GitHub's macOS runner (5 for the organization).
+    # Only a push, dispatch or schedule run of master goes to a team Mac: its job guard refuses every other ref and
+    # event (scripts/mac-runners/mac-root-setup.sh), so a branch run picked for it would fail before it starts.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      issues: read
+    outputs:
+      mac: ${{ steps.pick.outputs.mac }}
+    steps:
+      - id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mac=github
+          case "${{ github.event_name }}|${{ github.ref }}" in
+            push\|refs/heads/master|workflow_dispatch\|refs/heads/master|schedule\|refs/heads/master) ;;
+            *) echo "mac=$mac" >> "$GITHUB_OUTPUT"; echo "iOS builds on: $mac (a team Mac takes only master)"; exit 0 ;;
+          esac
+          if gh api "repos/${{ github.repository }}/issues/975/labels" --jq '.[].name' | grep -qx 'mac-runner:ready'; then mac=td-mac; fi
+          echo "mac=$mac" >> "$GITHUB_OUTPUT"; echo "iOS builds on: $mac"
+
   build:
     name: Build and screenshots
-    # Depot's macOS 26 runner (Xcode 26.6) in the maintainers' repository, GitHub's macos-26 for fork PRs.
+    needs: pick
+    # A team Mac when pick found one (scripts/mac-runners/README.md); else Depot's macOS 26 runner (Xcode 26.6) in
+    # the maintainers' repository, GitHub's macos-26 for fork PRs and with vars.RUNNERS = github.
     # The TestFlight upload stays on GitHub's Xcode 27 image (testflight.yml), so it still builds with the iOS 27 SDK.
-    runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-macos-26' || 'macos-26' }}
+    runs-on: ${{ needs.pick.outputs.mac == 'td-mac' && 'td-mac' || (vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-macos-26' || 'macos-26') }}
     # GitHub's macos-26 (vars.RUNNERS = github) takes about 24 min for the build alone; 25 cut every run off in the tests.
     timeout-minutes: 50
     env:
@@ -39,7 +71,8 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: brew install xcodegen
+      # A team Mac's CI user does not own Homebrew: xcodegen is installed there already.
+      - run: command -v xcodegen >/dev/null || brew install xcodegen
       - name: Apple speech helper (native/applespeech.swift)
         # The Mac's on-device speech to text (server/speech/apple.ts). Built like install.sh and the Mac app build it
         # (scripts/desktop-mac.mjs: macOS 12 target, so its availability checks must hold); this runner has Xcode 26.
@@ -89,12 +122,51 @@ jobs:
         run: |
           DEV="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone 16") or x["name"].startswith("iPhone 17")))')"
           # The build above already built the tests (build-for-testing): no second build of the app here.
+          # -quiet prints only the failing tests' names: on a failure their messages come from the result bundle, into
+          # the log and the run's summary (scripts/ios-test-failures.mjs).
+          rm -rf "$RUNNER_TEMP/unit-tests.xcresult"
+          set +e
           xcodebuild test-without-building -project Taskdesk.xcodeproj -scheme Taskdesk -destination "id=$DEV" -derivedDataPath build \
-            -only-testing:TaskdeskTests -quiet
+            -only-testing:TaskdeskTests -testLanguage en -testRegion US -resultBundlePath "$RUNNER_TEMP/unit-tests.xcresult" -quiet
+          code=$?
+          set -e
+          [ "$code" = 0 ] || node ../scripts/ios-test-failures.mjs "$RUNNER_TEMP/unit-tests.xcresult" "iPhone unit tests"
+          exit "$code"
+      - name: Phone connection UI tests (#1058 layer 4)
+        working-directory: ios
+        run: |
+          DEV="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone 16") or x["name"].startswith("iPhone 17")))')"
+          rm -rf "$RUNNER_TEMP/connection-tests.xcresult"
+          set +e
+          xcodebuild test-without-building -project Taskdesk.xcodeproj -scheme Taskdesk -destination "id=$DEV" -derivedDataPath build \
+            -only-testing:TaskdeskUITests/PhoneConnectionUITests -testLanguage en -testRegion US -resultBundlePath "$RUNNER_TEMP/connection-tests.xcresult" -quiet
+          code=$?
+          set -e
+          [ "$code" = 0 ] || node ../scripts/ios-test-failures.mjs "$RUNNER_TEMP/connection-tests.xcresult" "Phone connection UI tests"
+          exit "$code"
+      - name: Scroll measurement (ScrollPerfTests)
+        timeout-minutes: 8
+        # Stutter in numbers (.claude/rules/mobile-smooth.md, "Measuring it"): scroll hitches of the list and the long
+        # chat and the chat's open time, in the demo with -demoLong, into the run's summary (scripts/ios-perf-summary.mjs).
+        # No limits and never red: the simulator on a shared runner is too noisy for one; a broken measurement says so in
+        # the summary. The Debug build of the step above (the demo is debug-only): compare runs, not devices. About 2 min.
+        continue-on-error: true
+        working-directory: ios
+        run: |
+          DEV="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone 16") or x["name"].startswith("iPhone 17")))')"
+          set +e
+          xcodebuild test-without-building -project Taskdesk.xcodeproj -scheme Taskdesk -destination "id=$DEV" -derivedDataPath build \
+            -only-testing:TaskdeskUITests/ScrollPerfTests -testLanguage en -testRegion US > "$RUNNER_TEMP/scroll-perf.log" 2>&1
+          code=$?
+          set -e
+          grep -E "measured \[|error:|' (passed|failed) " "$RUNNER_TEMP/scroll-perf.log" || tail -40 "$RUNNER_TEMP/scroll-perf.log"
+          node ../scripts/ios-perf-summary.mjs "$RUNNER_TEMP/scroll-perf.log" "$code" >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
       - name: Screenshots
         # A PR: only the shots that are checked (about 1 min), unless it has the label ios-shots. master: all of them.
         env:
           SHOTS_SET: ${{ github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'ios-shots') && 'checked' || 'all' }}
+          SHOTS_ONLY: ${{ inputs.shots }}
         run: ./scripts/ios-shots.sh
       - name: Screenshots in German
         # The app in German (the person's setting `language`): a few shots named de-*.

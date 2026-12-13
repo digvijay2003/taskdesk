@@ -24,11 +24,14 @@ test('numbers: country code kept, formats normalized, junk refused', () => {
   assert.equal(wa.normalizeNumber('abc'), null);
 });
 
-test('sender: phone jid, LID with its phone twin, LID mapped, groups and own messages not direct', () => {
-  assert.equal(wa.senderNumber({ remoteJid: '15550123@s.whatsapp.net' }), '15550123');
-  assert.equal(wa.senderNumber({ remoteJid: '1234567@lid', remoteJidAlt: '15550123@s.whatsapp.net' }), '15550123');
-  assert.equal(wa.senderNumber({ remoteJid: '1234567@lid' }), null);
-  assert.equal(wa.senderNumber({ remoteJid: '1234567@lid' }, () => '15550123:2@s.whatsapp.net'), '15550123');
+test('sender: phone jid, LID with its phone twin, LID mapped, groups and own messages not direct', async () => {
+  assert.equal(await wa.senderNumber({ remoteJid: '15550123@s.whatsapp.net' }), '15550123');
+  assert.equal(await wa.senderNumber({ remoteJid: '1234567@lid', remoteJidAlt: '15550123@s.whatsapp.net' }), '15550123');
+  assert.equal(await wa.senderNumber({ remoteJid: '1234567@lid' }), null);
+  assert.equal(await wa.senderNumber({ remoteJid: '1234567@lid' }, () => '15550123:2@s.whatsapp.net'), '15550123');
+  // Baileys 7: the LID lookup is async
+  assert.equal(await wa.senderNumber({ remoteJid: '1234567@lid' }, async () => '15550123@s.whatsapp.net'), '15550123');
+  assert.equal(await wa.senderNumber({ remoteJid: '1234567@lid' }, async () => null), null);
   assert.equal(wa.isDirect({ remoteJid: '12345-678@g.us' }), false); // private-scan: allow fake WhatsApp group id
   assert.equal(wa.isDirect({ remoteJid: 'status@broadcast' }), false);
   assert.equal(wa.isDirect({ remoteJid: '15550123@s.whatsapp.net', fromMe: true }), false);

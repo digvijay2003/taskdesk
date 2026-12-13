@@ -15,14 +15,15 @@ export function cleanupChoices(): { provider: string; name: string; kind: string
     .map((p) => ({ provider: p.id, name: p.name, kind: p.kind, models: p.kind === 'claude' ? ['haiku', 'sonnet'] : p.models.filter(Boolean) }));
 }
 
-async function anthropicCompatible(p: Provider, model: string, system: string, text: string, person: string | null | undefined, maxTokens: number): Promise<string> {
+async function anthropicCompatible(p: Provider, model: string, system: string, user: string, person: string | null | undefined, maxTokens: number): Promise<string> {
   const base = (p.baseUrl || KINDS[p.kind as keyof typeof KINDS]?.baseUrl || '').replace(/\/+$/, '').replace(/\/v1$/i, '');
   if (!base) throw new Error(`${p.name} has no address`);
   const key = p.key ? readKeyFor(p.key, person ?? null) : null;
   const res = await fetch(`${base}/v1/messages`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'anthropic-version': '2023-06-01', ...(key ? { authorization: `Bearer ${key}`, 'x-api-key': key } : {}) },
-    body: JSON.stringify({ model, max_tokens: maxTokens, temperature: 0, system, messages: [{ role: 'user', content: `<transcript>\n${text}\n</transcript>` }] }),
+    // Claude models from 5 on think by default, and the thinking takes the whole short budget: no text comes back.
+    body: JSON.stringify({ model, max_tokens: maxTokens, temperature: 0, ...(/claude/i.test(model) ? { thinking: { type: 'disabled' } } : {}), system, messages: [{ role: 'user', content: user }] }),
     signal: AbortSignal.timeout(20_000),
   });
   if (!res.ok) throw new Error(`${p.name} ${res.status}: ${(await res.text()).slice(0, 160)}`);
@@ -43,16 +44,18 @@ export function mainCleanupModel(person: string | null | undefined, providers: P
   return model ? { provider: p.id, model } : null;
 }
 
-/** One clean-up through the chosen provider and model. Throws when it cannot run (the caller keeps the raw text). */
-export async function providerCleanup(choice: { provider: string; model: string }, system: string, text: string, person: string | null | undefined): Promise<string> {
+/** One clean-up through the chosen provider and model. `context`: what follows the transcript in the message (the box's
+ *  text around the cursor, `boxContext` in dictate.ts). Throws when it cannot run (the caller keeps the raw text). */
+export async function providerCleanup(choice: { provider: string; model: string }, system: string, text: string, person: string | null | undefined, context = ''): Promise<string> {
   const p = listProviders().find((x) => x.id === choice.provider);
   if (!p || !QUICK_KINDS.has(p.kind)) throw new Error('The clean-up model is not set up any more');
   const maxTokens = Math.min(4096, Math.round(text.length / 2) + 128);
+  const user = `<transcript>\n${text}\n</transcript>${context ? `\n\n${context}` : ''}`;
   let out: string;
   if (p.kind === 'claude') {
     // Imported here: runner.ts imports this module's callers.
     const { askSmall } = await import('../runner.ts');
-    out = await askSmall(system, `<transcript>\n${text}\n</transcript>`, undefined, { model: choice.model || 'haiku' });
-  } else out = await anthropicCompatible(p, choice.model || p.models.find(Boolean) || '', system, text, person, maxTokens);
+    out = await askSmall(system, user, undefined, { model: choice.model || 'haiku' });
+  } else out = await anthropicCompatible(p, choice.model || p.models.find(Boolean) || '', system, user, person, maxTokens);
   return out.replace(/<\/?transcript>/g, '').trim();
 }

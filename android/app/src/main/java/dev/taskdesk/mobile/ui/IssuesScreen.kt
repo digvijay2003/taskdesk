@@ -37,6 +37,11 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -126,8 +131,19 @@ fun IssuesScreen(
     var openDone by rememberSaveable { mutableStateOf(false) }
     var editing by remember { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf(false) }
+    var display by remember { mutableStateOf(false) }
+    // The board's open column under a grouping other than "Who does it" (its lanes are `view.lane`).
+    var column by rememberSaveable { mutableStateOf<String?>(null) }
+    val ctx = IssueRules.GroupCtx(list.me, list.people.map { it.id }, list.groups.map { it.id }, list.labels.map { it.name })
+    val cmp = IssueRules.sorter(view.order, view.desc)
+    val lanes = !view.list && view.groupBy == IssueRules.GroupBy.WHO
     val taskOf = { id: String? -> id?.let { t -> tasks.firstOrNull { it.id == t } } }
     val shown = IssueRules.filter(list.issues, view.who, group?.takeIf { g -> list.groups.any { it.id == g } }, query, list.me)
+    // The board's columns by another grouping: one at a time, picked in a row of chips.
+    val columns = if (view.list || lanes) emptyList() else
+        IssueRules.groupIssues(shown.filter { showOlder || IssueRules.recentEnough(it) }, view.groupBy, ctx, IssueRules.doneLast(cmp), empty = view.groupBy in IssueRules.FIXED_KEYS)
+            .filter { (k, rows) -> k != "canceled" || rows.isNotEmpty() }
+    val col = columns.firstOrNull { it.first == column } ?: columns.firstOrNull()
 
     Scaffold(
         containerColor = p.bg,
@@ -139,27 +155,10 @@ fun IssuesScreen(
                     IconButton(onClick = { searching = !searching; if (!searching) query = "" }) {
                         Icon(if (searching) Icons.Filled.Close else Icons.Filled.Search, if (searching) tr("Close the search") else tr("Search to-dos"))
                     }
-                    // Ordering (Linear's Display › Ordering): Priority by default.
-                    Box {
-                        var ordering by remember { mutableStateOf(false) }
-                        TextButton(onClick = { ordering = true }) {
-                            Text(view.order.label, color = p.ink, maxLines = 1)
-                            Icon(Icons.Filled.ArrowDropDown, tr("Ordering"), tint = p.inkMuted, modifier = Modifier.size(18.dp))
-                        }
-                        DropdownMenu(expanded = ordering, onDismissRequest = { ordering = false }) {
-                            Text(tr("Ordering"), style = MaterialTheme.typography.labelMedium, color = p.inkFaint, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
-                            IssueRules.OrderBy.entries.forEach { o ->
-                                DropdownMenuItem(
-                                    text = { Text(o.label) },
-                                    trailingIcon = { if (view.order == o) Icon(Icons.Filled.Check, null, Modifier.size(18.dp)) },
-                                    onClick = { ordering = false; actions.view(view.copy(order = o)) },
-                                )
-                            }
-                        }
-                    }
-                    TextButton(onClick = { actions.view(view.copy(list = !view.list)) }) {
-                        if (!view.list) { Icon(Icons.AutoMirrored.Filled.List, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)) }
-                        Text(if (view.list) tr("Board") else tr("List"), color = p.ink)
+                    // Display (Linear's Display options): layout, grouping, ordering.
+                    TextButton(onClick = { display = true }) {
+                        Text(tr("Display"), color = p.ink, maxLines = 1)
+                        Icon(Icons.Filled.ArrowDropDown, null, tint = p.inkMuted, modifier = Modifier.size(18.dp))
                     }
                 },
             )
@@ -194,9 +193,20 @@ fun IssuesScreen(
                     }
                 }
             }
-            if (!view.list) {
+            if (columns.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    columns.forEach { (k, rows) ->
+                        FilterChip(
+                            selected = col?.first == k, onClick = { column = k },
+                            label = { Text(if (rows.isNotEmpty()) "${IssueRules.groupName(view.groupBy, k, list)} ${rows.size}" else IssueRules.groupName(view.groupBy, k, list), maxLines = 1) },
+                            leadingIcon = { GroupGlyph(view.groupBy, k, list) },
+                        )
+                    }
+                }
+            }
+            if (lanes) {
                 val counts = IssueRules.Lane.entries.associateWith { l ->
-                    val items = IssueRules.lane(shown, l, view.order)
+                    val items = IssueRules.lane(shown, l, view.order, view.desc)
                     if (l == IssueRules.Lane.DONE && !showOlder) items.count { IssueRules.recentDone(it) } else items.size
                 }
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
@@ -219,8 +229,8 @@ fun IssuesScreen(
                     IssueSwipeRow(i, list, taskOf(i.agentTask), enabled = !offline, onDone = { actions.done(i) }, onReopen = { actions.edit(i, mapOf("status" to "todo")) }) { editing = i.id }
                 }
             }
-            if (!view.list) {
-                val all = IssueRules.lane(shown, view.lane, view.order)
+            if (lanes) {
+                val all = IssueRules.lane(shown, view.lane, view.order, view.desc)
                 val items = if (view.lane == IssueRules.Lane.DONE && !showOlder) all.filter { IssueRules.recentDone(it) } else all
                 LazyColumn(Modifier.fillMaxSize()) {
                     if (items.isEmpty()) item("empty") { Empty(emptyText(view, query, all.isNotEmpty())) }
@@ -233,32 +243,50 @@ fun IssuesScreen(
                     }
                     item("end") { Spacer(Modifier.height(88.dp)) }
                 }
-            } else {
-                val sections = IssueRules.sections(shown, view.order)
+            } else if (!view.list) {
+                val items = col?.second.orEmpty()
+                val older = shown.count { !IssueRules.recentEnough(it) }
                 LazyColumn(Modifier.fillMaxSize()) {
-                    if (sections.none { (s, _) -> s != "done" && s != "canceled" }) item("empty") {
+                    if (items.isEmpty()) item("empty") { Empty(if (query.isNotBlank()) tr("No to-do matches.") else tr("Nothing here.")) }
+                    items(items, key = { it.id }) { row(it) }
+                    if (older > 0) item("older") {
+                        TextButton(onClick = { showOlder = !showOlder }, modifier = Modifier.padding(horizontal = 8.dp)) {
+                            Text(if (showOlder) tr("Only the last 14 days") else tr("Show {n} older", "n" to older), color = p.inkMuted)
+                        }
+                    }
+                    item("end") { Spacer(Modifier.height(88.dp)) }
+                }
+            } else {
+                // The list: one section per group; under Status, Done and Won't do fold below. Done ones for 14 days.
+                val byStatus = view.groupBy == IssueRules.GroupBy.STATUS
+                val sections = IssueRules.groupIssues(shown.filter { IssueRules.recentEnough(it) }, view.groupBy, ctx, IssueRules.doneLast(cmp))
+                LazyColumn(Modifier.fillMaxSize()) {
+                    if (shown.none { !IssueRules.closed(it) }) item("empty") {
                         Empty(if (query.isNotBlank()) tr("No to-do matches.") else when (view.who) { IssueRules.Who.MINE -> tr("Nothing for you to do."); IssueRules.Who.AGENTS -> tr("No agent works on a to-do."); else -> tr("Nothing to do.") })
                     }
                     sections.forEach { (s, rows) ->
-                        val folds = s == "done" || s == "canceled"
-                        item("h-$s") {
+                        val folds = byStatus && (s == "done" || s == "canceled")
+                        if (view.groupBy != IssueRules.GroupBy.NONE) item("h-$s") {
                             Row(
                                 Modifier.fillMaxWidth().then(if (folds) Modifier.clickable { openDone = !openDone } else Modifier).padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                StatusGlyph(s)
-                                Text(IssueRules.name(s), style = MaterialTheme.typography.labelLarge, color = p.ink, fontWeight = FontWeight.SemiBold)
+                                GroupGlyph(view.groupBy, s, list)
+                                Text(IssueRules.groupName(view.groupBy, s, list), style = MaterialTheme.typography.labelLarge, color = p.ink, fontWeight = FontWeight.SemiBold)
                                 Text("${rows.size}", style = MaterialTheme.typography.labelLarge, color = p.inkFaint)
                                 if (folds) Icon(if (openDone) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowRight, if (openDone) tr("Hide done to-dos") else tr("Show done to-dos"), tint = p.inkFaint, modifier = Modifier.size(18.dp))
                             }
                         }
-                        if (!folds || openDone) items(rows.take(if (folds) 50 else rows.size), key = { it.id }) { row(it) }
+                        // A to-do with several labels is in each label's section, so keys carry the section.
+                        if (!folds || openDone) items(rows, key = { "$s/${it.id}" }) { row(it) }
                     }
                     item("end") { Spacer(Modifier.height(88.dp)) }
                 }
             }
         }
     }
+
+    if (display) DisplaySheet(view, onDismiss = { display = false }) { actions.view(it) }
 
     editing?.let { id -> list.issues.firstOrNull { it.id == id } }?.let { i ->
         IssueEditor(i, list, tasks, starting = starting == i.id, offline = offline, onDismiss = { editing = null },
@@ -272,18 +300,81 @@ fun IssuesScreen(
     }
     if (adding) {
         // From the You lane or Mine: for me; from the Agents lane: an agent starts on it; else the backlog.
-        val forMe = (!view.list && view.lane == IssueRules.Lane.PEOPLE) || view.who == IssueRules.Who.MINE
-        val forAgent = !view.list && view.lane == IssueRules.Lane.AGENTS
+        val forMe = (lanes && view.lane == IssueRules.Lane.PEOPLE) || view.who == IssueRules.Who.MINE
+        val forAgent = lanes && view.lane == IssueRules.Lane.AGENTS
+        // From a board column: the column's status, priority, group or label.
+        val colKey = col?.first?.takeIf { !view.list && !lanes }
+        val colStatus = colKey?.takeIf { view.groupBy == IssueRules.GroupBy.STATUS }
         IssueEditor(null, list, tasks, starting = false, offline = offline, onDismiss = { adding = false }, onOpenTask = {}, onStartAgent = {},
             defaults = IssueDefaults(
-                status = if (forMe) "todo" else if (forAgent) "progress" else "backlog",
+                status = colStatus ?: if (forMe) "todo" else if (forAgent) "progress" else "backlog",
                 assignee = if (forAgent) "agent" else if (forMe) list.me else null,
-                group = group,
+                group = colKey?.takeIf { view.groupBy == IssueRules.GroupBy.GROUP }?.ifEmpty { null } ?: group,
+                priority = colKey?.takeIf { view.groupBy == IssueRules.GroupBy.PRIORITY }?.toIntOrNull() ?: 0,
+                labels = colKey?.takeIf { view.groupBy == IssueRules.GroupBy.LABEL && it != IssueRules.NO_LABEL }
+                    ?.let { k -> listOf(list.labels.firstOrNull { it.name.lowercase() == k }?.name ?: k) }.orEmpty(),
             ),
         ) { fields, agent ->
             adding = false
             actions.add(fields, agent)
         }
+    }
+}
+
+/** Display (Linear's Display options, web/issues.ts): List or Board, Grouping (the board's columns) and Ordering with
+ *  its direction. Kept on this phone. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun DisplaySheet(view: Store.IssueView, onDismiss: () -> Unit, onChange: (Store.IssueView) -> Unit) {
+    val p = LocalPalette.current
+    val head: @Composable (String) -> Unit = { Text(it, style = MaterialTheme.typography.labelLarge, color = p.inkMuted, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp)) }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = p.bg) {
+        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+            Text(tr("Display"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = p.ink)
+            Spacer(Modifier.height(8.dp))
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                listOf(true to tr("List"), false to tr("Board")).forEachIndexed { n, (isList, name) ->
+                    SegmentedButton(selected = view.list == isList, onClick = { onChange(view.copy(list = isList)) }, shape = SegmentedButtonDefaults.itemShape(n, 2)) { Text(name) }
+                }
+            }
+            head(if (view.list) tr("Grouping") else tr("Columns"))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                IssueRules.GroupBy.forLayout(!view.list).forEach { g ->
+                    FilterChip(selected = view.groupBy == g, onClick = { onChange(view.withGroup(g)) }, label = { Text(g.label) })
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { head(tr("Ordering")) }
+                if (view.order.hasDirection) TextButton(onClick = { onChange(view.copy(desc = !view.desc)) }) {
+                    Icon(if (view.desc) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, null, tint = p.inkMuted, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(if (view.desc) tr("Descending") else tr("Ascending"), color = p.ink)
+                }
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                IssueRules.OrderBy.entries.forEach { o ->
+                    FilterChip(selected = view.order == o, onClick = { onChange(view.copy(order = o)) }, label = { Text(o.label) })
+                }
+            }
+            val default = Store.IssueView(list = view.list, lane = view.lane, who = view.who)
+            if (view.order != default.order || view.desc || view.listGroup != default.listGroup || view.boardGroup != default.boardGroup) {
+                TextButton(onClick = { onChange(view.copy(order = default.order, desc = false, listGroup = default.listGroup, boardGroup = default.boardGroup)) }, modifier = Modifier.padding(top = 8.dp)) {
+                    Text(tr("Reset to default"), color = p.inkMuted)
+                }
+            }
+        }
+    }
+}
+
+/** The small mark in front of a group's name: its status or priority glyph, a group's color. */
+@Composable
+private fun GroupGlyph(by: IssueRules.GroupBy, key: String, list: IssueList) {
+    when (by) {
+        IssueRules.GroupBy.STATUS -> StatusGlyph(key)
+        IssueRules.GroupBy.PRIORITY -> PriorityGlyph(key.toIntOrNull() ?: 0)
+        IssueRules.GroupBy.GROUP -> Box(Modifier.size(8.dp).background(groupColor(list.groups.firstOrNull { it.id == key }?.color.orEmpty(), LocalPalette.current.inkFaint), CircleShape))
+        IssueRules.GroupBy.LABEL -> if (key != IssueRules.NO_LABEL) Box(Modifier.size(8.dp).background(groupColor(list.labels.firstOrNull { it.name.lowercase() == key }?.color.orEmpty(), LocalPalette.current.inkFaint), CircleShape))
+        else -> {}
     }
 }
 
@@ -442,7 +533,7 @@ fun PriorityGlyph(priority: Int) {
 }
 
 /** What a new issue starts with. */
-class IssueDefaults(val status: String, val assignee: String?, val group: String?)
+class IssueDefaults(val status: String, val assignee: String?, val group: String?, val priority: Int = 0, val labels: List<String> = emptyList())
 
 /**
  * An issue's page (full screen): title, notes, status, priority, who does it (also "Agent", which starts one), group
@@ -467,10 +558,10 @@ private fun IssueEditor(
     var text by remember { mutableStateOf(issue?.text.orEmpty()) }
     var notes by remember { mutableStateOf(issue?.notes.orEmpty()) }
     var status by remember { mutableStateOf(issue?.status ?: defaults?.status ?: "backlog") }
-    var priority by remember { mutableStateOf(issue?.priority ?: 0) }
+    var priority by remember { mutableStateOf(issue?.priority ?: defaults?.priority ?: 0) }
     var assignee by remember { mutableStateOf(issue?.assignee ?: defaults?.assignee) }
     var group by remember { mutableStateOf(issue?.group ?: defaults?.group) }
-    var labels by remember { mutableStateOf(issue?.labels.orEmpty().toSet()) }
+    var labels by remember { mutableStateOf((issue?.labels ?: defaults?.labels).orEmpty().toSet()) }
     var due by remember { mutableStateOf(issue?.due) }
     var remind by remember { mutableStateOf(issue?.remind.orEmpty().toSet()) }
     val agentTask = issue?.agentTask?.let { id -> tasks.firstOrNull { it.id == id } }?.takeIf { it.status != "archived" }

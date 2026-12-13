@@ -13,3 +13,12 @@ test('every row status case', () => {
     assert.equal(rowMark(c.task, c.view, c.needsYou), c.mark, `${c.name}: mark`);
   }
 });
+
+test('a limit mark says what the wait really is: no model or an expired login, else Limit (#1361)', async () => {
+  const { rowMarkLabel } = await import('./rowstatus.ts');
+  const wait = { busy: false, status: 'input', pending: 'limit' };
+  assert.equal(rowMarkLabel({ ...wait, limitNoModel: true }, 'limit'), 'No model');
+  assert.equal(rowMarkLabel({ ...wait, limitLogin: true }, 'limit'), 'Login expired');
+  assert.equal(rowMarkLabel(wait, 'limit'), null, 'a real usage limit keeps "Limit"');
+  assert.equal(rowMarkLabel({ ...wait, limitNoModel: true }, 'question'), null);
+});

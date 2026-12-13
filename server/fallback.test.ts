@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LimitBook, byRoom, fallbackOf, firstLive, isSubscription, orderSubscriptions, pickFallback, quotaText, rankFallbacks, resetsIn, roomOf, signedOutError, tierModels } from './fallback.ts';
+import { LimitBook, byRoom, fallbackOf, firstLive, isSubscription, orderSubscriptions, pickFallback, quotaText, rankFallbacks, resetsIn, roomOf, sameKindFirst, signedOutError, tierModels } from './fallback.ts';
 
 const c = (id: string, ready = true) => ({ id, ready });
 const none = () => false;
@@ -52,6 +52,10 @@ test('isSubscription: Claude, Antigravity and Codex on a plan; never pay per use
   assert.equal(isSubscription({ kind: 'openrouter' }, true), false);
   assert.equal(isSubscription({ kind: 'anthropic' }, false), false);
   assert.equal(isSubscription({ kind: 'ollama' }, false), false);
+  // An ACP agent whose sign-in is a plan (Grok Build), only without an API key; other ACP agents never.
+  assert.equal(isSubscription({ kind: 'acp', agent: 'grok-build' }, false), true);
+  assert.equal(isSubscription({ kind: 'acp', agent: 'grok-build' }, true), false);
+  assert.equal(isSubscription({ kind: 'acp', agent: 'kiro' }, false), false);
   assert.equal(isSubscription({ kind: 'lmstudio' }, false), false);
 });
 
@@ -90,6 +94,14 @@ test('tierModels: strong and fast of each subscription from its own list', () =>
   assert.deepEqual(tierModels('codex', codex), { strong: 'gpt-6.2-astra', fast: 'gpt-6.2-sol' });
   const gemini = [{ id: 'gemini-4-flash', label: 'Gemini 4 Flash' }, { id: 'gemini-4-pro', label: 'Gemini 4 Pro' }];
   assert.deepEqual(tierModels('antigravity', gemini), { strong: 'gemini-4-pro', fast: 'gemini-4-flash' });
+  const gemini4 = [
+    { id: 'gemini-pro-orchestrator-neon', label: 'Orchestrator (Neon)' },
+    { id: 'gemini-4-neon', label: 'Gemini 4 Neon', isDefault: true },
+    { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon' },
+    { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen' },
+  ];
+  assert.deepEqual(tierModels('antigravity', gemini4), { strong: 'gemini-4-neon', fast: 'gemini-4-carbon' });
+  assert.deepEqual(tierModels('antigravity', [gemini4[1], gemini4[3]]), { strong: 'gemini-4-neon', fast: 'gemini-4-hydrogen' });
   assert.deepEqual(tierModels('codex', []), { strong: '', fast: '' });
   assert.deepEqual(tierModels('codex', [{ id: 'only', isDefault: true }]), { strong: 'only', fast: 'only' });
 });
@@ -117,4 +129,16 @@ test('signedOutError: an expired Antigravity or Codex sign-in, not other errors'
   assert.equal(signedOutError('Codex is not signed in for Tim. Sign in with ChatGPT once (⇧A → Codex → S, or Settings › Models), or add an OpenAI API key; then send the message again.'), true);
   assert.equal(signedOutError('Claude Code process exited with code 1'), false);
   assert.equal(signedOutError(null), false);
+});
+
+test('sameKindFirst: a limited Codex or Antigravity account moves to the next account of its kind first, order kept', () => {
+  const subs = [
+    { id: 'claude', kind: 'claude' },
+    { id: 'antigravity', kind: 'antigravity' },
+    { id: 'codex-2', kind: 'codex' },
+    { id: 'codex-3', kind: 'codex' },
+  ];
+  assert.deepEqual(sameKindFirst(subs, 'codex').map((s) => s.id), ['codex-2', 'codex-3', 'claude', 'antigravity']);
+  assert.deepEqual(sameKindFirst(subs, 'antigravity').map((s) => s.id), ['antigravity', 'claude', 'codex-2', 'codex-3']);
+  assert.deepEqual(sameKindFirst(subs, undefined), subs);
 });

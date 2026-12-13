@@ -113,6 +113,10 @@ export type KitConnector = {
   describe?: string;
   email?: string;
   protected?: boolean;
+  /** Level "Never for agents": turned off for agents (kit/lib/connectors.mjs setLevel). */
+  off?: boolean;
+  /** Level "Asks you": a task gets it only after the person approves (server/vaultmcp.ts), not from ~/.claude.json. */
+  asks?: boolean;
   // from `gateway status` (login connectors)
   signedIn?: boolean;
   expiresAt?: string;
@@ -140,15 +144,25 @@ export type GatewayStatus = {
     email?: string;
     /** Its sign-in lives on the person's iPhone (the provider, e.g. google). */
     protected?: string;
+    /** "Never for agents" (turned off for agents) or "Asks you" (kit/lib/connectors.mjs setLevel). */
+    level?: 'never' | 'approval';
     /** A Google account whose sign-in the kit keeps here: Taskdesk can sign it in again (googlesignin.ts). */
     loginable?: boolean;
     /** When it was last signed in through the browser, and for how many days at most (kit/lib/signin.mjs). */
     signedInAt?: string;
     maxAgeDays?: number;
+    /** Its sign-in is sealed to the person's devices (connseal.ts), none in the clear here. */
+    sealed?: boolean;
+    /** A sign-in in the clear at "Asks you": Taskdesk seals it next (connseal.ts sealWaiting). */
+    clear?: boolean;
+    /** Set by Taskdesk (logins.ts withSeal): sealed to devices of which none is linked now. */
+    locked?: boolean;
+    /** Set by Taskdesk (logins.ts withSeal): its unseal to "Fills at once" waits for an approval on a device. */
+    unsealing?: boolean;
   }[];
 };
 /** A stored key (never its value): its service (Keychain style; `taskdesk` for connector keys), when it was stored, its last check. */
-export type SecretItem = { service: string; name: string; updatedAt?: string; checkable?: boolean; check?: { ok: boolean | null; at: string; detail?: string } };
+export type SecretItem = { service: string; name: string; level?: 'free' | 'approval' | 'never'; updatedAt?: string; checkable?: boolean; check?: { ok: boolean | null; at: string; detail?: string } };
 export type SearchHit = { id: string; trust: string; how: string; title: string; description: string };
 
 /** A connector name as the kit makes them (slugs, `notion-work`). */
@@ -183,6 +197,7 @@ export async function gatewayStatus(person: KitPerson): Promise<GatewayStatus> {
       ...(Array.isArray(c.keys) ? { keys: c.keys.filter((k): k is string => typeof k === 'string' && KEY_NAME.test(k)) } : {}),
       ...(str(c.email) ? { email: str(c.email)!.slice(0, 200) } : {}),
       ...(c.protected ? { protected: typeof c.protected === 'string' ? c.protected : 'yes' } : {}),
+      ...(c.level === 'never' || c.level === 'approval' ? { level: c.level as 'never' | 'approval' } : {}),
       ...(c.loginable === true ? { loginable: true } : {}),
       ...(str(c.signedInAt) ? { signedInAt: str(c.signedInAt) } : {}),
       ...(typeof c.maxAgeDays === 'number' && c.maxAgeDays > 0 ? { maxAgeDays: c.maxAgeDays } : {}),
@@ -227,6 +242,8 @@ export async function listConnectors(person: KitPerson, withStatus = true): Prom
         ...(str(c.email) ? { email: str(c.email) } : {}),
         // A protected connector is never registered in ~/.claude.json (its sign-in lives on the iPhone): not "Not set up".
         ...(s?.protected ? { protected: true } : {}),
+        ...(c.state === 'off' || c.level === 'never' ? { off: true } : {}),
+        ...(c.state === 'asks' || c.level === 'approval' ? { asks: true } : {}),
         ...(s && kind === 'login'
           ? { signedIn: !!s.signedIn, ...(s.expiresAt ? { expiresAt: s.expiresAt } : {}), ...(s.renews !== undefined ? { renews: s.renews } : {}), ...(s.refreshedAt ? { refreshedAt: s.refreshedAt } : {}) }
           : {}),
@@ -371,6 +388,7 @@ export async function secretItems(person: KitPerson): Promise<SecretItem[]> {
       return {
         service: i.service as string,
         name: i.name as string,
+        ...(i.level === 'free' || i.level === 'approval' || i.level === 'never' ? { level: i.level } : {}),
         ...(str(i.updatedAt) ? { updatedAt: str(i.updatedAt) } : {}),
         ...(typeof i.checkable === 'boolean' ? { checkable: i.checkable } : {}),
         ...(c && str(c.at) ? { check: { ok: c.ok === true ? true : c.ok === false ? false : null, at: str(c.at)!, ...(str(c.detail) ? { detail: str(c.detail)!.slice(0, 200) } : {}) } } : {}),

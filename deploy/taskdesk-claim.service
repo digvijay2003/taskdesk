@@ -1,9 +1,9 @@
-# A setup without SSH (docs/deploy.md, "Without SSH"): a fresh join code on the person's setup page until their first
+# A setup without SSH (docs/deploy.md, "Without SSH"): a fresh invite link on the person's setup page until their first
 # device joined, then the clean-up. Installed by scripts/server/mesh-first.sh only when the server has a claim.
 # /etc/taskdesk/claim.env (written by bootstrap.sh, root-only) holds TASKDESK_SETUP_RELAY when the user data set it
 # (another relay, or off).
 [Unit]
-Description=Taskdesk setup without SSH: join code for the first device
+Description=Taskdesk setup without SSH: invite link for the first device
 After=network-online.target taskdesk-headscale.service
 Wants=network-online.target
 

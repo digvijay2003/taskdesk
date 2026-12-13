@@ -50,20 +50,29 @@ class Link implements Transport {
 }
 
 const sets = new Map<string, Map<string, Link>>();
+/** The turn that registered a task's set: a turn's end drops only its own set, never a newer turn's. */
+const owners = new Map<string, object>();
 
 /** The connectors of a task's turn (replaces the earlier set). Names are what the engine shows as the server. */
-export function registerEngineServers(taskId: string, servers: Record<string, SdkServer>): string[] {
+export function registerEngineServers(taskId: string, servers: Record<string, SdkServer>, owner?: object): string[] {
   dropEngineServers(taskId);
   const links = new Map<string, Link>();
   for (const [name, s] of Object.entries(servers)) if (s && typeof s === 'object' && s.instance) links.set(name, new Link(s));
   sets.set(taskId, links);
+  if (owner) owners.set(taskId, owner);
   return [...links.keys()];
 }
 
-/** The turn ended: its connectors go (the upstream processes stay shared in mcpproxy.ts). */
-export function dropEngineServers(taskId: string) {
+/**
+ * The turn ended: its connectors go (the upstream processes stay shared in mcpproxy.ts). With `owner` only when that
+ * turn's set is still the task's: a newer turn of the task can start while the old one ends (a message right after a
+ * phone approval), and its connectors must stay.
+ */
+export function dropEngineServers(taskId: string, owner?: object) {
+  if (owner && owners.get(taskId) !== owner) return;
   const old = sets.get(taskId);
   sets.delete(taskId);
+  owners.delete(taskId);
   for (const l of old?.values() ?? []) void l.close();
 }
 

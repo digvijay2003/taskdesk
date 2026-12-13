@@ -22,13 +22,9 @@
 .ib-trim:hover, .ib-trim.open { background: var(--surface-strong); color: var(--ink); }
 .ib-compose { display: flex; flex-direction: column; gap: 2px; margin: -2px 0 6px; }
 .ib-compose-modes { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; margin-bottom: 4px; }
-.ib-mode { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border: 0; border-radius: var(--radius-sm); background: none; font: inherit; font-size: var(--fs-sm); color: var(--ink-muted); cursor: pointer; }
-.ib-mode:hover { background: var(--surface-hover); color: var(--ink); }
-.ib-mode.on { background: var(--surface-strong); color: var(--ink); font-weight: 550; }
-.ib-mode svg { width: 14px; height: 14px; }
 .ib-compose-of { font-size: var(--fs-xs); margin-left: 6px; }
 .ib-rcpt-row { display: flex; align-items: center; gap: 8px; min-height: 30px; border-bottom: 1px solid var(--line-soft, var(--line)); font-size: var(--fs-sm); }
-.ib-rcpt-row > span { width: 26px; flex: none; color: var(--ink-faint); }
+.ib-rcpt-row > label { width: 26px; flex: none; font-size: var(--fs-sm); font-weight: 400; color: var(--ink-faint); }
 .ib-rcpt-row input { flex: 1; min-width: 0; height: 28px; border: 0; background: none; font: inherit; color: var(--ink); outline: none; }
 .ib-fwd-of { display: flex; align-items: center; gap: 6px; font-size: var(--fs-xs); margin-top: 6px; }
 .ib-fwd-of svg { width: 13px; height: 13px; }
@@ -40,11 +36,11 @@
 .ib-file-x svg { width: 11px; height: 11px; }
 /* Star, labels (L) and their chips under the subject. */
 .ib-star.on svg { fill: var(--warn); color: var(--warn); }
-.ib-labels-anchor { position: relative; display: inline-flex; }
-.ib-labels-wrap .ib-labels { right: 0; width: 260px; max-height: 360px; }
-.ib-labels-q { height: 30px; margin: 2px 2px 6px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--radius-xs); background: var(--bg); color: var(--ink); font: inherit; font-size: var(--fs-sm); }
-.ib-labels-list { display: flex; flex-direction: column; overflow-y: auto; }
-.ib-labels-list button.at { background: var(--surface-hover); }
+/* The labels popover (MailLabels.tsx): a field and the list under it. */
+.ib-labels { display: flex; flex-direction: column; width: 260px; max-height: min(360px, var(--radix-popover-content-available-height)); padding: 4px; overflow: hidden; }
+.ib-labels-q { flex: none; height: 30px; margin: 2px 2px 6px; width: auto; }
+.ib-labels-list { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
+.ib-thread-head .icon-btn[data-state="open"] { background: var(--surface-hover); color: var(--ink); }
 .ib-labels-note { padding: 6px 8px; font-size: var(--fs-xs); }
 .ib-label-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ib-label-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ink-muted); }

@@ -1,0 +1,9 @@
+/* Profile pictures (server/avatars.ts): the picture inside the round .avatar badge (web/Team.tsx), the owner's
+   badge on each task row while Everyone is picked (App.tsx), and the badge in Settings › General (web/Settings.tsx). */
+.avatar.pic { overflow: hidden; }
+.avatar.pic img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block; }
+.srow:hover .srow-own { visibility: hidden; }
+.srow-own { width: 22px; margin-left: 4px; }
+.srow-own .avatar { vertical-align: 0; }
+.pp-now { display: inline-flex; margin-right: 4px; }
+.pp-now .avatar { vertical-align: 0; box-shadow: none; }

@@ -4,6 +4,7 @@
 //   exit 0                          → the run starts; the gate's output goes along with the prompt
 //   exit 1, or a line TASKDESK_SKIP → no run, nothing in the chat (like `test`, `grep -q`, `jq -e`)
 //   any other exit, a timeout       → the run starts with a note that the gate failed (a broken gate never hides a run)
+//   a TASKDESK_SKIP line, then a timeout → no run: the gate had already answered (gateFailure logs no failure either)
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -19,7 +20,7 @@ export type GateDecision = { run: false } | { run: true; note: string };
 
 /** What a gate's result means for the run (pure). */
 export function gateDecision(r: GateResult): GateDecision {
-  if (!r.timedOut && (r.code === SKIP_CODE || new RegExp(`^${SKIP_MARKER}\\b`, 'm').test(r.out))) return { run: false };
+  if ((!r.timedOut && r.code === SKIP_CODE) || new RegExp(`^${SKIP_MARKER}\\b`, 'm').test(r.out)) return { run: false };
   const out = r.out.trim().slice(-MAX_OUT);
   if (!r.timedOut && r.code === 0) return { run: true, note: out ? `\n\n[Taskdesk: the gate of this run printed:]\n${out}` : '' };
   const why = r.timedOut ? `did not finish in ${GATE_TIMEOUT / 1000} s` : `exited with ${r.code}`;
@@ -45,7 +46,7 @@ export function runGate(cmd: string, cwd: string, owner: RunAsPerson | null, tas
     try {
       child = owner
         ? runAs(owner, 'pty', ['-c', cmd], { cwd: dir, env: { TASKDESK_TASK: taskId, TASKDESK_JOB: jobId } })
-        : spawn('/bin/bash', ['-c', cmd], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: os.homedir(), USER: os.userInfo().username, LANG: process.env.LANG ?? 'C.UTF-8', TASKDESK_TASK: taskId, TASKDESK_JOB: jobId } });
+        : spawn('/bin/bash', ['-c', cmd], { cwd: dir, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: os.homedir(), USER: os.userInfo().username, LANG: process.env.LANG ?? 'C.UTF-8', TASKDESK_TASK: taskId, TASKDESK_JOB: jobId } });
     } catch (e) {
       resolve({ code: null, out: '', err: e instanceof Error ? e.message : String(e), timedOut: false });
       return;
@@ -56,20 +57,39 @@ export function runGate(cmd: string, cwd: string, owner: RunAsPerson | null, tas
     let timedOut = false;
     child.stdout?.on('data', (d: Buffer) => (out = (out + d.toString()).slice(-64_000)));
     child.stderr?.on('data', (d: Buffer) => (err = (err + d.toString()).slice(-8_000)));
+    let settled = false;
+    let late: NodeJS.Timeout | undefined;
+    const finish = (code: number | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      clearTimeout(late);
+      resolve({ code, out, err, timedOut });
+    };
     const timer = setTimeout(() => {
       timedOut = true;
-      child.kill('SIGKILL');
+      // Without the wrapper the command runs in a process group of its own: end all of it (a stalled `curl | jq`
+      // would keep the pipes open otherwise). The wrapper's own kill ends its whole unit.
+      if (!owner && child.pid) {
+        try {
+          process.kill(-child.pid, 'SIGKILL');
+        } catch {
+          child.kill('SIGKILL');
+        }
+      } else child.kill('SIGKILL');
+      // A child that holds the pipes anyway does not keep the caller waiting.
+      late = setTimeout(() => finish(null), 2_000);
     }, timeout);
     child.on('error', (e: Error) => (err += e.message));
-    child.on('close', (code: number | null) => {
-      clearTimeout(timer);
-      resolve({ code, out, err, timedOut });
-    });
+    child.on('close', (code: number | null) => finish(code));
   });
 }
 
 /** The file a fresh run keeps its memory between runs in (in the home of the user the session runs as). */
-export const statePath = (taskId: string, jobId: string) => `~/.claude/workflow-state/${taskId}-${jobId}.md`;
+export const statePath = (taskId: string, jobId: string) => `~/.taskdesk/workflow-state/${taskId}-${jobId}.md`;
+/** Where state files were before they moved out of `~/.claude` (provider-agnostic paths). A job whose file is still
+ *  there keeps using it (`stateFileOf` in runner.ts), so it does not lose its memory. Remove after 2027-06-30. */
+export const legacyStatePath = (taskId: string, jobId: string) => `~/.claude/workflow-state/${taskId}-${jobId}.md`;
 
 /** The start of the one line a scheduled run ends with when it found nothing for the person. */
 export const QUIET_PREFIX = 'Quiet:';

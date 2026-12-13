@@ -127,7 +127,7 @@ function usageText(d: SlashData, now: number): string {
     line('Current week', l.sevenDay);
     if (!l.fiveHour && !l.sevenDay) out.push('No usage known yet for this account.');
   } else {
-    out.push('No Claude account limits for this task (another provider, or not checked yet).');
+    out.push('No plan limits reported for this provider yet.');
   }
   const s = d.spend;
   out.push('', 'This task');

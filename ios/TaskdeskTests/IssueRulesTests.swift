@@ -21,7 +21,8 @@ final class IssueRulesTests: XCTestCase {
                    issue("b1", "backlog", nil, order: -2, at: 1), issue("b2", "backlog", nil, order: -2, at: 9), issue("b3", "backlog", nil, order: 0, at: 99),
                    issue("d1", "done", "me", at: 1, doneAt: 10), issue("d2", "done", "me", at: 1, doneAt: 20)]
         XCTAssertEqual(IssueRules.inLane(.people, all, order: .due).map(\.id), ["p3", "p2", "p1"])
-        XCTAssertEqual(IssueRules.inLane(.backlog, all).map(\.id), ["b2", "b1", "b3"])
+        // No priority and no due date: last updated first (web/issues.ts TIE_BREAKERS: priority, due date, last updated).
+        XCTAssertEqual(IssueRules.inLane(.backlog, all).map(\.id), ["b3", "b2", "b1"])
         XCTAssertEqual(IssueRules.inLane(.done, all).map(\.id), ["d2", "d1"])
     }
 
@@ -54,5 +55,39 @@ final class IssueRulesTests: XCTestCase {
         XCTAssertEqual(g["status"] as? String, "review")
         XCTAssertEqual(g["assignee"] as? String, "bob")
         XCTAssertTrue(IssueRules.moveInto(.backlog, issue("c", "todo", "me"), me: "me")["assignee"] is NSNull)
+    }
+
+    /// web/issues.cases.json: the Display rules (ordering, grouping, defaults, 14 days), shared with the web and Android.
+    func testSharedDisplayCases() throws {
+        let url = try XCTUnwrap(Bundle(for: IssueRulesTests.self).url(forResource: "issues.cases", withExtension: "json"))
+        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let rows = try XCTUnwrap(root["rows"] as? [[String: Any]]).map { r in
+            Issue(id: r["n"] as! String, key: r["n"] as! String, text: r["text"] as! String, status: r["status"] as! String, priority: r["priority"] as! Int,
+                  labels: r["labels"] as! [String], group: r["group"] as? String, assignee: r["assignee"] as? String, creator: "me", due: r["due"] as? String,
+                  order: (r["order"] as! NSNumber).doubleValue, doneAt: nil, at: (r["at"] as! NSNumber).doubleValue, updatedAt: (r["updatedAt"] as! NSNumber).doubleValue)
+        }
+        for c in try XCTUnwrap(root["ordering"] as? [[String: Any]]) {
+            let o = try XCTUnwrap(IssueRules.OrderBy(rawValue: c["order"] as! String))
+            XCTAssertEqual(rows.sorted(by: IssueRules.sorter(o, desc: c["dir"] as? String == "desc")).map(\.id).joined(), c["expect"] as? String, "\(c)")
+        }
+        let x = try XCTUnwrap(root["ctx"] as? [String: Any])
+        let ctx = IssueRules.GroupCtx(me: x["me"] as! String, people: x["people"] as! [String], groups: x["groups"] as! [String], labels: x["labels"] as! [String])
+        let cmp = IssueRules.sorter(try XCTUnwrap(IssueRules.OrderBy(rawValue: root["groupingOrder"] as! String)))
+        for c in try XCTUnwrap(root["grouping"] as? [[String: Any]]) {
+            let by = try XCTUnwrap(IssueRules.GroupBy(rawValue: c["by"] as! String))
+            let got = IssueRules.groupIssues(rows, by, ctx, cmp, empty: c["empty"] as? Bool ?? false)
+                .map { "\($0.key == IssueRules.noLabel ? "-" : $0.key):\($0.items.map(\.id).joined())" }
+            XCTAssertEqual(got, c["expect"] as? [String], "\(c)")
+        }
+        let d = try XCTUnwrap(root["defaults"] as? [String: Any])
+        XCTAssertEqual(IssueRules.GroupBy.defaultFor(board: false).rawValue, d["list"] as? String)
+        XCTAssertEqual(IssueRules.GroupBy.defaultFor(board: true).rawValue, d["board"] as? String)
+        XCTAssertEqual(IssueRules.GroupBy.forLayout(board: true).contains(.none), d["boardHasNone"] as? Bool)
+        let r = try XCTUnwrap(root["recent"] as? [String: Any])
+        let now = (r["now"] as! NSNumber).doubleValue
+        for c in try XCTUnwrap(r["cases"] as? [[String: Any]]) {
+            let i = issue("x", c["status"] as! String, nil, doneAt: now - (c["doneAgoDays"] as! NSNumber).doubleValue * 86_400_000)
+            XCTAssertEqual(IssueRules.recentEnough(i, now: now), c["shown"] as? Bool, "\(c)")
+        }
     }
 }

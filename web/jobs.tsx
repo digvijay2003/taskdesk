@@ -2,6 +2,7 @@
 // routes/tasks.ts). The panel's Scheduled list and Bot settings show the buttons; ⇧F and ⇧Z (App.tsx) and ⌘K run them.
 import { api, type Task, type WorkflowJob } from './api.ts';
 import { isMine } from './team.ts';
+import { Button } from './ui.tsx';
 import { t, t as tr, useT } from './i18n.ts';
 
 const flash = (m: string) => window.dispatchEvent(new CustomEvent('taskdesk:flash', { detail: m }));
@@ -52,12 +53,12 @@ export function JobButtons({ task, job }: { task: Task; job: WorkflowJob }) {
   const mine = isMine(task);
   return (
     <span className="job-btns">
-      <button type="button" className="link-btn" disabled={!mine || !!task.busy} data-tip={task.busy ? tr('The agent is working') : tr('Run now: a run at once, without the gate; the schedule stays · ⇧F')} onClick={() => runJobNow(task, job)}>
+      <Button variant="ghost" size="sm" className="link-btn" disabled={!mine || !!task.busy} data-tip={task.busy ? tr('The agent is working') : tr('Run now: a run at once, without the gate; the schedule stays · ⇧F')} onClick={() => runJobNow(task, job)}>
         {tr('Run now')}
-      </button>
-      <button type="button" className="link-btn" disabled={!mine} data-tip={job.paused ? tr('Resume: it runs on its schedule again · ⇧Z') : tr('Pause: no runs until you resume it · ⇧Z')} onClick={() => toggleJob(task, job)}>
+      </Button>
+      <Button variant="ghost" size="sm" className="link-btn" disabled={!mine} data-tip={job.paused ? tr('Resume: it runs on its schedule again · ⇧Z') : tr('Pause: no runs until you resume it · ⇧Z')} onClick={() => toggleJob(task, job)}>
         {job.paused ? tr('Resume') : tr('Pause')}
-      </button>
+      </Button>
     </span>
   );
 }

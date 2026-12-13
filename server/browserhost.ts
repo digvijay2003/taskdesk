@@ -284,6 +284,7 @@ class Browser {
     proc.kill('SIGTERM');
     if (await Promise.race([exited.then(() => true), sleep(5_000).then(() => false)])) return;
     proc.kill('SIGKILL');
+    await Promise.race([exited, sleep(2_000)]);
   }
 
   status() {

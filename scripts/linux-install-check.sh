@@ -92,6 +92,21 @@ if [ -n "$B" ]; then
   export TASKDESK_UPDATE_CHANNEL=edge
   if [ "$B" = github ]; then
     unset TASKDESK_UPDATE_API
+    # GitHub answers the app's anonymous releases call with 403 once the runner's shared address used up its 60 calls
+    # an hour, which failed this check about every second run. With a token (CI's GH_TOKEN) the real list is fetched
+    # here and served as is on 127.0.0.1; the downloads still come from GitHub.
+    if [ -n "${GH_TOKEN:-}" ]; then
+      srv="$WORK/gh"
+      mkdir -p "$srv"
+      curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+        "https://api.github.com/repos/taskdeskdev/taskdesk/releases?per_page=30" -o "$srv/releases.json" \
+        || fail "could not read GitHub's releases list"
+      port=$((20000 + RANDOM % 20000))
+      (cd "$srv" && exec python3 -m http.server "$port" --bind 127.0.0.1) >/dev/null 2>&1 &
+      SERVER_PID=$!
+      for _ in $(seq 1 30); do curl -fs "http://127.0.0.1:$port/releases.json" >/dev/null && break; sleep 0.5; done
+      export TASKDESK_UPDATE_API="http://127.0.0.1:$port/releases.json"
+    fi
   else
     # The releases list GitHub would give, for build B in a folder, on 127.0.0.1.
     srv="$WORK/srv"

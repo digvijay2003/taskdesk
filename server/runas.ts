@@ -27,12 +27,19 @@ import { agentEnvOk } from './loginmethods.ts';
 /** What runAs needs of a person (people.ts `Person` fits). */
 export type RunAsPerson = { linuxUser: string };
 /** `acp-<id>`: one mode per pinned ACP agent (acpagents.ts AGENTS); the wrapper starts its fixed root-owned file. */
-export type RunAsMode = 'claude' | 'agy' | 'codex' | 'pty' | 'kit' | 'git' | 'incognito' | 'incognito-put' | `acp-${string}`;
+export type RunAsMode = 'claude' | 'agy' | 'codex' | 'pty' | 'dev' | 'kit' | 'git' | 'incognito' | 'incognito-put' | `acp-${string}`;
 /** `box`: the incognito box (incognito.ts), only with the incognito modes; `cwd` is then a path inside the box. */
 /** `relay`: mode claude under the relay (the session outlives the service; attach with attachCommand). */
 /** `tmp`: the task whose /tmp the unit gets (a key of tmpKeyForTask); default: the task of a task unit (tmpKeyOfUnit), null: a
- *  fresh private /tmp. */
-export type RunAsOpts = { cwd: string; env?: Record<string, string>; secrets?: Record<string, string>; unit?: string; box?: string; relay?: boolean; tmp?: string | null };
+ *  fresh private /tmp. `account`: another sign-in of the person for Codex or Antigravity (modes codex, agy, pty; the
+ *  wrapper's --account). */
+/** `engine`: the agent in an incognito box (mode incognito; the wrapper's --engine, wrapperHasIncognitoEngines): claude
+ *  (default), agy, codex or acp-<id>; `account` there only with agy. */
+export type RunAsOpts = { cwd: string; env?: Record<string, string>; secrets?: Record<string, string>; unit?: string; box?: string; relay?: boolean; tmp?: string | null; account?: string; sharedFrom?: string; engine?: IncognitoEngine };
+/** An agent an incognito box can run. */
+export type IncognitoEngine = 'claude' | 'agy' | 'codex' | `acp-${string}`;
+/** An account id the wrapper takes (`--account`). */
+export const ACCOUNT_ID = /^(?=.{1,40}$)[a-z0-9]+(-[a-z0-9]+)*$/;
 /** The sudo process; `unit` is the systemd unit the command runs in (generated when opts.unit was not given). */
 export type RunAsChild = ChildProcess & { unit: string };
 
@@ -40,8 +47,8 @@ const sudoPath = () => process.env.TASKDESK_RUNAS_SUDO || '/usr/bin/sudo';
 const wrapperPath = () => process.env.TASKDESK_RUNAS_WRAPPER || '/usr/local/libexec/taskdesk-as';
 const relayPath = () => process.env.TASKDESK_RUNAS_RELAY || '/usr/local/libexec/taskdesk-relay.mjs';
 
-const MODES = new Set<RunAsMode>(['claude', 'agy', 'codex', 'pty', 'kit', 'git', 'incognito', 'incognito-put', ...WRAPPER_MODES]);
-/** Modes that may run under the relay (the wrapper's --relay). */
+const MODES = new Set<RunAsMode>(['claude', 'agy', 'codex', 'pty', 'dev', 'kit', 'git', 'incognito', 'incognito-put', ...WRAPPER_MODES]);
+/** Modes that may run under the relay (the wrapper's --relay); the acp-* modes too (wrapperHasAcpRelay). */
 const RELAY_MODES = new Set<RunAsMode>(['claude', 'codex', 'agy']);
 const BOX = /^[a-z0-9][a-z0-9-]{0,59}$/;
 const UNIT = /^td-[a-z0-9-]{1,60}$/;
@@ -101,10 +108,15 @@ export function runAsCommand(person: RunAsPerson, mode: RunAsMode, argv: string[
   const boxed = mode === 'incognito' || mode === 'incognito-put';
   if (boxed !== !!opts.box) throw new Error(boxed ? `runAs: ${mode} needs a box` : 'runAs: a box is only for the incognito modes');
   if (opts.box && !BOX.test(opts.box)) throw new Error(`runAs: bad box name ${opts.box}`);
-  if (opts.relay && !RELAY_MODES.has(mode)) throw new Error(`runAs: no relay for mode ${mode}`);
+  if (opts.relay && !RELAY_MODES.has(mode) && !mode.startsWith('acp-')) throw new Error(`runAs: no relay for mode ${mode}`);
   // An incognito box has a /tmp of its own: never the task's.
   const tmp = boxed ? null : opts.tmp === undefined ? tmpKeyOfUnit(unit) : opts.tmp;
   if (tmp && !TMP_KEY.test(tmp)) throw new Error(`runAs: bad tmp key ${tmp}`);
+  const engine = opts.engine ?? 'claude';
+  if (opts.engine !== undefined && (mode !== 'incognito' || !(['claude', 'agy', 'codex'].includes(engine) || (WRAPPER_MODES as string[]).includes(engine)))) throw new Error(`runAs: bad engine ${opts.engine} for mode ${mode}`);
+  const accountOk = ['codex', 'agy', 'pty'].includes(mode) || (mode === 'incognito' && engine === 'agy');
+  if (opts.account !== undefined && (!accountOk || !ACCOUNT_ID.test(opts.account))) throw new Error(`runAs: bad account ${opts.account} for mode ${mode}`);
+  if (opts.sharedFrom !== undefined && (!['codex', 'agy'].includes(mode) || !USER.test(opts.sharedFrom))) throw new Error(`runAs: bad sharedFrom ${opts.sharedFrom} for mode ${mode}`);
   const envArgs: string[] = [];
   for (const [k, v] of Object.entries(opts.env ?? {})) {
     if (SECRET_KEY.has(k) || SECRET_LIKE.test(k)) throw new Error(`runAs: ${k} is a secret: pass it in opts.secrets`);
@@ -114,14 +126,16 @@ export function runAsCommand(person: RunAsPerson, mode: RunAsMode, argv: string[
   }
   const lines: string[] = [];
   for (const [k, v] of Object.entries(opts.secrets ?? {})) {
-    if (!secretAllowed(mode, k)) throw new Error(`runAs: secret key not allowed: ${k}`);
+    if (!secretAllowed(mode === 'incognito' && engine !== 'claude' ? (engine as RunAsMode) : mode, k)) throw new Error(`runAs: secret key not allowed: ${k}`);
     if (!v || /[\0\r\n]/.test(v)) throw new Error(`runAs: secret ${k} is empty or has a newline`);
     lines.push(`${k}=${v}\n`);
   }
-  const args = ['-n', wrapperPath(), 'start', person.linuxUser, mode, unit, '--cwd', opts.cwd, ...(opts.box ? ['--box', opts.box] : []), ...envArgs];
+  const args = ['-n', wrapperPath(), 'start', person.linuxUser, mode, unit, '--cwd', opts.cwd, ...(opts.box ? ['--box', opts.box] : []), ...(engine !== 'claude' ? ['--engine', engine] : []), ...envArgs];
   if (lines.length) args.push('--secrets', String(lines.length));
   if (opts.relay) args.push('--relay');
   if (tmp && wrapperHasTaskTmp()) args.push('--tmp', tmp);
+  if (opts.account) args.push('--account', opts.account);
+  if (opts.sharedFrom) args.push('--shared-from', opts.sharedFrom);
   args.push('--', ...argv);
   return { file: sudoPath(), args, unit, stdinPrefix: lines.join('') };
 }
@@ -200,6 +214,32 @@ function wrapperCall(args: string[], what: string): Promise<void> {
   });
 }
 
+/** The wrapper on this server runs dev servers (mode dev, `logs`; server/devservers.ts). */
+export function wrapperHasDev(file = wrapperPath()): boolean {
+  try {
+    return fs.readFileSync(file, 'utf8').includes('valid_dev_unit');
+  } catch {
+    return false;
+  }
+}
+
+/** A dev server unit's output from the journal (wrapper `logs`); '' when it cannot be read. */
+export function devLogs(unit: string, lines = 200): Promise<string> {
+  if (!/^td-dev-[a-z0-9-]{1,53}$/.test(unit)) return Promise.reject(new Error(`devLogs: bad unit name ${unit}`));
+  const n = Math.max(1, Math.min(500, Math.trunc(lines) || 200));
+  return new Promise((resolve) => {
+    execFile(sudoPath(), ['-n', wrapperPath(), 'logs', unit, String(n)], { env: sudoEnv(), timeout: 15_000, maxBuffer: 4 << 20 }, (err, out) => resolve(err ? '' : String(out)));
+  });
+}
+
+/** Whether a unit runs (wrapper `status`). */
+export function unitActive(unit: string): Promise<boolean> {
+  if (!UNIT.test(unit)) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    execFile(sudoPath(), ['-n', wrapperPath(), 'status', unit], { env: sudoEnv(), timeout: 15_000 }, (err, out) => resolve(!err && String(out).trim() === 'active'));
+  });
+}
+
 /** The wrapper on this server knows the incognito modes (an older one refuses them). */
 export function wrapperHasIncognito(file = wrapperPath()): boolean {
   try {
@@ -209,7 +249,25 @@ export function wrapperHasIncognito(file = wrapperPath()): boolean {
   }
 }
 
+/** The wrapper's incognito box runs other agents too (`--engine`; an older one only Claude Code). */
+export function wrapperHasIncognitoEngines(file = wrapperPath()): boolean {
+  try {
+    return fs.readFileSync(file, 'utf8').includes('(incognito-engines)');
+  } catch {
+    return false;
+  }
+}
+
 /** The wrapper also runs Codex and agy under the relay (an older one has --relay only for mode claude). */
+/** The wrapper also runs ACP agents (modes acp-*) under the relay: their turns outlive a restart of the service. */
+export function wrapperHasAcpRelay(file = wrapperPath(), relay = relayPath()): boolean {
+  try {
+    return fs.readFileSync(file, 'utf8').includes('(relay-acp)') && fs.existsSync(relay);
+  } catch {
+    return false;
+  }
+}
+
 export function wrapperHasEngineRelay(file = wrapperPath(), relay = relayPath()): boolean {
   try {
     return fs.readFileSync(file, 'utf8').includes('(relay-modes)') && fs.existsSync(relay);
@@ -223,6 +281,24 @@ export function wrapperHasEngineRelay(file = wrapperPath(), relay = relayPath())
 export function wrapperHasAgentKeys(file = wrapperPath()): boolean {
   try {
     return fs.readFileSync(file, 'utf8').includes('agent=$2');
+  } catch {
+    return false;
+  }
+}
+
+/** The wrapper runs another sign-in of Codex or Antigravity (`--account`; an older one refuses the option). */
+export function wrapperHasAccounts(file = wrapperPath()): boolean {
+  try {
+    return fs.readFileSync(file, 'utf8').includes('--account)');
+  } catch {
+    return false;
+  }
+}
+
+/** The wrapper can copy a shared provider auth token into a member's own unit (`--shared-from`). */
+export function wrapperHasSharedFrom(file = wrapperPath()): boolean {
+  try {
+    return fs.readFileSync(file, 'utf8').includes('--shared-from)');
   } catch {
     return false;
   }
@@ -248,7 +324,7 @@ export function attachCommand(unit: string, offset: number) {
 export type RelayStart = { attach: boolean; from: number; replay?: string[]; initResponse?: unknown; onChild?: (c: RelayChild) => void };
 
 /** Env of a Claude Code session that may go along as plain env; everything else of the SDK's env stays here. */
-const CLAUDE_ENV = /^(ANTHROPIC_MODEL|CLAUDE_CODE_[A-Z_]+|TASKDESK_SESSION|TASKDESK_TASK|TASKDESK_BOT_LEVEL|FORCE_COLOR|NO_COLOR)$/;
+const CLAUDE_ENV = /^(ANTHROPIC_MODEL|CLAUDE_CODE_[A-Z_]+|TASKDESK_SESSION|TASKDESK_TASK|TASKDESK_TASK_KEY|TASKDESK_BOT_LEVEL|FORCE_COLOR|NO_COLOR)$/;
 
 type SdkSpawnOptions = { command: string; args: string[]; cwd?: string; env: Record<string, string | undefined>; signal: AbortSignal };
 
@@ -329,27 +405,27 @@ function relaySpawn(person: RunAsPerson, opts: { cwd: string; unit: string; secr
 }
 
 /**
- * Codex or agy under the relay (the session outlives a restart of the service, like Claude Code's): a new session
+ * Codex, agy or an ACP agent under the relay (the session outlives a restart of the service, like Claude Code's): a new session
  * (`start … --relay`, the secrets first on stdin; `attach` unset) or an attach to the running one from `attach.from`
  * on. kill() ends the unit, detach() only the attach process.
  */
 export function engineRelay(
   person: RunAsPerson,
-  mode: 'codex' | 'agy',
+  mode: 'codex' | 'agy' | `acp-${string}`,
   argv: string[],
-  opts: { cwd: string; unit: string; secrets?: Record<string, string>; onStderr?: (d: string) => void; attach?: { from: number; replay?: string[] } },
+  opts: { cwd: string; unit: string; secrets?: Record<string, string>; account?: string; sharedFrom?: string; onStderr?: (d: string) => void; attach?: { from: number; replay?: string[] } },
 ): RelayChild {
   let proc: ChildProcess;
   if (opts.attach) {
     const cmd = attachCommand(opts.unit, opts.attach.from);
     proc = spawn(cmd.file, cmd.args, { stdio: ['pipe', 'pipe', 'pipe'], env: sudoEnv() });
   } else {
-    const cmd = runAsCommand(person, mode, argv, { cwd: opts.cwd, secrets: opts.secrets, unit: opts.unit, relay: true });
+    const cmd = runAsCommand(person, mode, argv, { cwd: opts.cwd, secrets: opts.secrets, unit: opts.unit, relay: true, ...(opts.account ? { account: opts.account } : {}), ...(opts.sharedFrom ? { sharedFrom: opts.sharedFrom } : {}) });
     proc = spawn(cmd.file, cmd.args, { stdio: ['pipe', 'pipe', 'pipe'], env: sudoEnv() });
     if (cmd.stdinPrefix) proc.stdin!.write(cmd.stdinPrefix);
   }
   return new RelayChild(proc, {
-    proto: mode === 'agy' ? 'jsonrpc' : 'lines',
+    proto: mode === 'codex' ? 'lines' : 'jsonrpc',
     from: opts.attach?.from ?? 0,
     replay: opts.attach?.replay,
     onStderr: opts.onStderr,

@@ -15,6 +15,8 @@ import type { Readable, Writable } from 'node:stream';
 /** What Acp needs of the agent's process: a ChildProcess, or a RelayChild (relaychild.ts) when agy runs under the relay. */
 export type AcpChild = EventEmitter & { stdin: Writable | null; stdout: Readable | null; stderr?: Readable | null };
 
+export type AcpPromptResult = { stopReason?: string; usage?: { totalTokens?: unknown } };
+
 /** Where install-agy.sh puts the pinned CLI: root-owned, so agy's own updater cannot replace it. */
 export const AGY_SYSTEM = '/usr/local/bin/agy';
 
@@ -76,16 +78,18 @@ export const NOT_SIGNED_IN = /sign in|authentication required|not (logged|signed
  * never a reset connection, which the old service may have read already. node:http, not fetch: fetch gives up on a response after 5 minutes, and a tool (run_on_mac,
  * a login approval) may take longer.
  */
-export const BRIDGE = `const http=require('node:http');const u=new URL(process.argv[1]);const t=process.env.TASKDESK_MCP_TOKEN||'';let b='',n=0,end=false;
+export const BRIDGE = `const http=require('node:http');const u=new URL(process.argv[1]);const t=process.env.TASKDESK_MCP_TOKEN||'';const k=process.env.TASKDESK_MCP_SOCKET;let b='',n=0,end=false;
 const out=(o)=>process.stdout.write((typeof o==='string'?o:JSON.stringify(o)).replace(/\\n/g,' ')+'\\n');
 const done=()=>{if(end&&!n)process.exit(0)};
-function post(s){n++;const t0=Date.now();const again=(f)=>{if(Date.now()-t0>=60000)return false;setTimeout(f,1000);return true};const go=()=>{const r=http.request(u,{method:'POST',headers:{'content-type':'application/json',accept:'application/json','x-taskdesk':'1',...(t?{'x-taskdesk-token':t}:{})}},(res)=>{let d='';res.setEncoding('utf8');res.on('data',(c)=>{d+=c});res.on('end',()=>{const x=d.trim();if([404,502,503].includes(res.statusCode)&&again(go))return;n--;if(x&&res.statusCode===200)out(x);else if(res.statusCode!==202)fail(s,'HTTP '+res.statusCode+' '+x.slice(0,200));done()})});r.on('error',(e)=>{if(e.code==='ECONNREFUSED'&&again(go))return;n--;fail(s,e.message);done()});r.end(s)};go()}
+function post(s){n++;const t0=Date.now();const again=(f)=>{if(Date.now()-t0>=60000)return false;setTimeout(f,1000);return true};const go=()=>{const r=http.request(u,{method:'POST',...(k?{socketPath:k}:{}),headers:{'content-type':'application/json',accept:'application/json','x-taskdesk':'1',...(t?{'x-taskdesk-token':t}:{})}},(res)=>{let d='';res.setEncoding('utf8');res.on('data',(c)=>{d+=c});res.on('end',()=>{const x=d.trim();if([404,502,503].includes(res.statusCode)&&again(go))return;n--;if(x&&res.statusCode===200)out(x);else if(res.statusCode!==202)fail(s,'HTTP '+res.statusCode+' '+x.slice(0,200));done()})});r.on('error',(e)=>{if(e.code==='ECONNREFUSED'&&again(go))return;n--;fail(s,e.message);done()});r.end(s)};go()}
 function fail(s,m){try{const j=JSON.parse(s);if(j.id!==undefined&&j.id!==null)out({jsonrpc:'2.0',id:j.id,error:{code:-32000,message:'Taskdesk: '+m}})}catch{}}
 process.stdin.setEncoding('utf8');process.stdin.on('data',(c)=>{b+=c;let i;while((i=b.indexOf('\\n'))>=0){const l=b.slice(0,i).trim();b=b.slice(i+1);if(l)post(l)}});process.stdin.on('end',()=>{end=true;done()});`;
 
-/** A Taskdesk MCP endpoint of one task (its tools, or one of its connectors), as ACP describes a stdio server. */
-export function bridgeServer(node: string, url: string, token: string | null, name = 'taskdesk') {
-  return { name, command: node, args: ['-e', BRIDGE, url], env: token ? [{ name: 'TASKDESK_MCP_TOKEN', value: token }] : [] };
+/** A Taskdesk MCP endpoint of one task (its tools, or one of its connectors), as ACP describes a stdio server.
+ *  `socket`: on another place the service is a unix socket there (SSH's reverse forward, places.ts remoteAgent). */
+export function bridgeServer(node: string, url: string, token: string | null, name = 'taskdesk', socket?: string) {
+  const env = [...(token ? [{ name: 'TASKDESK_MCP_TOKEN', value: token }] : []), ...(socket ? [{ name: 'TASKDESK_MCP_SOCKET', value: socket }] : [])];
+  return { name, command: node, args: ['-e', BRIDGE, url], env };
 }
 
 import { splitMcpTool } from './enginemcp.ts';
@@ -235,6 +239,8 @@ export type Sink = {
   tool: (callId: string, ev: ToolEv, done: boolean) => void;
   context: (used: number, capacity: number) => void;
   title?: (title: string) => void;
+  commands?: (cmds: { name: string; description: string; argumentHint?: string }[]) => void;
+  subagent?: (id: string, info: { description: string; type?: string; status: 'running' | 'completed' | 'failed' }) => void;
 };
 
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
@@ -261,7 +267,8 @@ function resultText(u: Record<string, unknown>): string {
 
 /** One tool call as a Taskdesk tool event; null for the taskdesk tools themselves (they show as their own cards). */
 export function toolEvent(u: Record<string, unknown>, servers: string[] = []): ToolEv | null {
-  const name = str(u.name);
+  // agy names the tool in `name`; standard ACP has none (Grok Build names it in `_meta["x.ai/tool"].name`).
+  const name = str(u.name) || str(((u._meta as Record<string, unknown> | undefined)?.['x.ai/tool'] as { name?: unknown } | undefined)?.name);
   const input = ((u.rawInput ?? u.args ?? {}) as Record<string, unknown>) || {};
   const kind = str(u.kind);
   const status = str(u.status);
@@ -271,6 +278,28 @@ export function toolEvent(u: Record<string, unknown>, servers: string[] = []): T
   const json = (v: unknown, max = 4000) => JSON.stringify(v, null, 2).slice(0, max);
   const finish = (ev: ToolEv): ToolEv => (done ? { ...ev, result: resultText(u).slice(-4000), isError: failed } : ev);
   if (/^mcp_taskdesk_/.test(name)) return null;
+  const grok = str(((u._meta as Record<string, unknown> | undefined)?.['x.ai/tool'] as { namespace?: unknown } | undefined)?.namespace) === 'grok_build';
+  // Grok Build sends every todo_write again as an ACP plan update, which already is the step list.
+  if (grok && name === 'todo_write') return null;
+  // Grok Build finds MCP tools with search_tool and calls them with use_tool.
+  if (grok && name === 'search_tool') {
+    const found = done ? [...resultText(u).matchAll(/"tool_name"\s*:\s*"([^"]+)"/g)].map((m) => m[1]) : [];
+    const ev: ToolEv = { kind: 'tool', name: 'ToolSearch', summary: oneLine(str(input.query)), input: json({ query: str(input.query) }) };
+    return done ? { ...ev, result: found.join('\n') || 'No tools found', isError: failed } : ev;
+  }
+  if (grok && name === 'read_file') {
+    const file = str(input.target_file) || str(input.file_path) || str(input.path);
+    return finish({ kind: 'tool', name: 'Read', summary: file, input: json(input), ...(file ? { file } : {}) });
+  }
+  if (grok && name === 'grep') return finish({ kind: 'tool', name: 'Grep', summary: oneLine(str(input.pattern)), input: json(input) });
+  if (grok && name === 'use_tool') {
+    const tool = str(input.tool_name);
+    if (!tool || tool.startsWith('taskdesk__')) return null;
+    const args = (input.tool_input ?? {}) as Record<string, unknown>;
+    const cut = tool.indexOf('__');
+    const full = cut > 0 ? `mcp__${tool.slice(0, cut)}__${tool.slice(cut + 2)}` : tool;
+    return finish({ kind: 'tool', name: full, summary: oneLine(JSON.stringify(args).slice(0, 160)), input: json(args) });
+  }
   if (name === 'update_steps') return { kind: 'tool', name: 'TodoWrite', summary: `${todos(input).filter((t) => t.status === 'completed').length}/${todos(input).length} done`, input: json({ todos: todos(input) }, 20000) };
   if (kind === 'execute' || name === 'run_command') {
     const command = str(input.CommandLine) || str(input.command) || str(u.title);
@@ -278,7 +307,7 @@ export function toolEvent(u: Record<string, unknown>, servers: string[] = []): T
   }
   if (kind === 'edit' || name === 'write_file' || name === 'edit_file') {
     const loc = (Array.isArray(u.locations) ? u.locations : []) as { path?: string }[];
-    const file = str(input.Path) || str(input.path) || str(loc[0]?.path);
+    const file = str(input.Path) || str(input.path) || str(input.file_path) || str(loc[0]?.path);
     return finish({ kind: 'tool', name: name === 'write_file' ? 'Write' : 'Edit', summary: file, input: json(input), ...(file ? { file } : {}) });
   }
   const mcp = splitMcpTool(name, servers);
@@ -297,6 +326,9 @@ export class Updates {
   private sink: Sink;
   /** The MCP servers of this session (names with "_" in them, like cua_mac, are read whole). */
   servers: string[];
+  /** Each open tool call as all its updates so far: ACP sends only what changed (Grok Build: a status and the output
+   *  without the command), so a later update must not wipe the name and input of the row. */
+  private calls = new Map<string, Record<string, unknown>>();
   constructor(sink: Sink, servers: string[] = []) {
     this.sink = sink;
     this.servers = servers;
@@ -328,6 +360,23 @@ export class Updates {
       }
       case 'tool_call':
       case 'tool_call_update': {
+        const id = str(u.toolCallId);
+        if (id) {
+          const merged = { ...(this.calls.get(id) ?? {}) };
+          for (const [k, v] of Object.entries(u)) if (v !== undefined && v !== null) merged[k] = v;
+          u = merged;
+          if (str(u.status) === 'completed' || str(u.status) === 'failed') this.calls.delete(id);
+          else this.calls.set(id, u);
+        }
+        const name = str(u.name);
+        if (name === 'invoke_subagent' && this.sink.subagent) {
+          const input = ((u.rawInput ?? u.args ?? {}) as Record<string, unknown>) || {};
+          const status = str(u.status);
+          const state = status === 'failed' ? 'failed' : status === 'completed' ? 'completed' : 'running';
+          const desc = oneLine(str(input.Role) || str(input.Prompt) || str(u.title) || 'Subagent');
+          const type = str(input.TypeName) || undefined;
+          this.sink.subagent(str(u.toolCallId) || `sub-${Date.now()}`, { description: desc, type, status: state });
+        }
         const ev = toolEvent(u, this.servers);
         if (!ev) return;
         this.flush();
@@ -349,6 +398,19 @@ export class Updates {
           this.sink.context(u.used, u.size);
         }
         return;
+      case 'available_commands_update': {
+        if (!this.sink.commands) return;
+        const raw = (Array.isArray(u.availableCommands) ? u.availableCommands : []) as { name?: unknown; description?: unknown; input?: { hint?: unknown } }[];
+        const cmds = raw
+          .map((c) => ({
+            name: str(c.name).replace(/^\//, ''),
+            description: str(c.description),
+            ...(str(c.input?.hint) ? { argumentHint: str(c.input?.hint) } : {}),
+          }))
+          .filter((c) => !!c.name);
+        if (cmds.length) this.sink.commands(cmds);
+        return;
+      }
       case 'session_info_update':
         if (typeof u.title === 'string' && u.title) this.sink.title?.(u.title);
         return;

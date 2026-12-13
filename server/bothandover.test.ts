@@ -118,6 +118,69 @@ test('the open tasks the Bot started go along; archived ones and other people’
   assert.equal(store.getTask(busy.id)!.ownerOffer, null);
 });
 
+test('a Bot taken over while it works moves, with its tasks, when its turn ends', async () => {
+  const t = bot();
+  const c = store.createTask({ prompt: 'child', cwd: path.join(dir, 'home', 'td-ann', 'Source'), model: 'opus', owner: 'ann', createdBy: { kind: 'agent', taskId: t.id } });
+  store.updateTask(t.id, { busy: true });
+  assert.equal((await offer(ctx('ann'), t.id, 'bob')).status, 200);
+  const r = await take(ctx('bob'), t.id);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal((r.body as { waits: boolean; later: number }).waits, true);
+  assert.equal((r.body as { waits: boolean; later: number }).later, 0);
+  assert.equal(store.getTask(t.id)!.owner, 'ann', 'it works: nothing moves yet');
+  assert.equal(store.getTask(t.id)!.ownerOffer?.taken, true);
+  assert.equal(store.getTask(t.id)!.ownerOffer?.bot, true);
+  assert.equal(store.getTask(c.id)!.owner, 'ann');
+  const { afterTurnHandover } = await import('./handover.ts');
+  afterTurnHandover(t.id);
+  assert.equal(store.getTask(t.id)!.owner, 'ann', 'still busy');
+  store.updateTask(t.id, { busy: false });
+  afterTurnHandover(t.id);
+  const now = store.getTask(t.id)!;
+  assert.equal(now.owner, 'bob');
+  assert.equal(now.ownerOffer, null);
+  assert.equal(now.sessionId, null);
+  assert.equal(now.bot!.team, undefined);
+  assert.equal(now.bot!.manager, undefined);
+  assert.equal(store.getTask(c.id)!.owner, 'bob', 'its tasks come along');
+});
+
+test('a waiting take-over waits for placement, and ends on undo or team removal', async () => {
+  const { afterTurnHandover } = await import('./handover.ts');
+  // Waiting for a place: deferred like busy.
+  const p = bot();
+  store.updateTask(p.id, { placeWait: { place: 'mac', since: 1 } as never });
+  assert.equal((await offer(ctx('ann'), p.id, 'bob')).status, 200);
+  assert.equal(((await take(ctx('bob'), p.id)).body as { waits: boolean }).waits, true);
+  afterTurnHandover(p.id);
+  assert.equal(store.getTask(p.id)!.owner, 'ann', 'still waiting for placement');
+  store.updateTask(p.id, { placeWait: null });
+  afterTurnHandover(p.id);
+  assert.equal(store.getTask(p.id)!.owner, 'bob');
+
+  // Person undoes before the turn ends.
+  const u = bot();
+  store.updateTask(u.id, { busy: true });
+  assert.equal((await offer(ctx('ann'), u.id, 'bob')).status, 200);
+  assert.equal((await take(ctx('bob'), u.id)).status, 200);
+  assert.equal((await take(ctx('bob'), u.id, true)).status, 200);
+  assert.equal(store.getTask(u.id)!.ownerOffer, null);
+  store.updateTask(u.id, { busy: false });
+  afterTurnHandover(u.id);
+  assert.equal(store.getTask(u.id)!.owner, 'ann');
+
+  // Owner removes the person from the team via Bot settings: clears the waiting takeover at once.
+  const t = bot();
+  store.updateTask(t.id, { busy: true });
+  assert.equal((await offer(ctx('ann'), t.id, 'bob')).status, 200);
+  assert.equal((await take(ctx('bob'), t.id)).status, 200);
+  assert.equal((await callApi(ctx('ann'), 'POST', `/api/tasks/${t.id}/bot`, { team: [], manager: null })).status, 200);
+  assert.equal(store.getTask(t.id)!.ownerOffer, null);
+  store.updateTask(t.id, { busy: false });
+  afterTurnHandover(t.id);
+  assert.equal(store.getTask(t.id)!.owner, 'ann');
+});
+
 test('routines pause on take-over; an offer ends when its person leaves the team', async () => {
   const t = bot();
   store.updateTask(t.id, { workflow: { jobs: [{ id: 'j1', cron: '0 9 * * 1', prompt: 'x', nextRunAt: 0, gate: 'true' }] } });
@@ -166,4 +229,54 @@ test('an admin has the owner’s rights on every Bot’s settings and routines; 
   // Ending it.
   assert.equal((await set(ctx('cid'), { off: true })).status, 200);
   assert.equal(store.getTask(t.id)!.bot, null);
+});
+
+// The offer as a card in the Bot's chat (proposal kind "takeover"): only the person it is offered to sees and answers it.
+const cards = (id: string) => store.getEvents(id).filter((e) => e.kind === 'ask' && e.proposal?.kind === 'takeover') as Extract<ReturnType<typeof store.getEvents>[number], { kind: 'ask' }>[];
+const openCards = (id: string) => cards(id).filter((e) => !e.answered && !e.closed);
+const pick = (c: Parameters<typeof callApi>[0], id: string, askId: string, text: string) => callApi(c, 'POST', `/api/tasks/${id}/reply`, { text, mode: 'continue', askId });
+
+test('takeover card: opens with the offer, Take it over on it moves the Bot, the card closes', async () => {
+  const t = bot();
+  assert.equal((await offer(ctx('ann'), t.id, 'bob')).status, 200);
+  const open = openCards(t.id);
+  assert.equal(open.length, 1);
+  assert.deepEqual(open[0].proposal, { kind: 'takeover', to: 'bob', from: 'ann' });
+  assert.deepEqual(open[0].options.map((o) => o.reply), ['takeover-yes', 'takeover-no']);
+  assert.equal(store.getTask(t.id)!.asking ?? false, false, 'not in anyone’s Needs you: only bob sees it');
+  assert.equal((await offer(ctx('ann'), t.id, 'bob')).status, 200);
+  assert.equal(openCards(t.id).length, 1, 'the same offer again: still one card');
+  assert.equal((await pick(agentOf('bob', 'bobs-task'), t.id, open[0].id, 'takeover-yes')).status, 403, 'an agent of bob');
+  assert.equal((await pick(ctx('ann'), t.id, open[0].id, 'takeover-yes')).status, 403, 'the owner');
+  assert.equal(store.getTask(t.id)!.owner, 'ann');
+  const r = await pick(ctx('bob'), t.id, open[0].id, 'takeover-yes');
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(store.getTask(t.id)!.owner, 'bob');
+  assert.equal(openCards(t.id).length, 0);
+  assert.equal(cards(t.id)[0].answered, true);
+  assert.equal(cards(t.id)[0].closed, undefined, 'answered by its button, not "no longer needed"');
+});
+
+test('takeover card: No says no; taking the offer back, leaving the team or ending the Bot closes it', async () => {
+  const t = bot();
+  assert.equal((await offer(ctx('ann'), t.id, 'bob')).status, 200);
+  assert.equal((await pick(ctx('bob'), t.id, openCards(t.id)[0].id, 'takeover-no')).status, 200);
+  assert.equal(store.getTask(t.id)!.ownerOffer, null);
+  assert.equal(store.getTask(t.id)!.owner, 'ann');
+  assert.equal(openCards(t.id).length, 0);
+
+  assert.equal((await offer(ctx('ann'), t.id, 'bob')).status, 200);
+  assert.equal(openCards(t.id).length, 1);
+  assert.equal((await offer(ctx('ann'), t.id, 'ann')).status, 200, 'taken back');
+  assert.equal(openCards(t.id).length, 0);
+
+  assert.equal((await offer(ctx('ann'), t.id, 'bob')).status, 200);
+  assert.equal((await callApi(ctx('ann'), 'POST', `/api/tasks/${t.id}/bot`, { team: [], manager: null })).status, 200, 'bob leaves the team');
+  assert.equal(store.getTask(t.id)!.ownerOffer ?? null, null);
+  assert.equal(openCards(t.id).length, 0);
+
+  assert.equal((await callApi(ctx('ann'), 'POST', `/api/tasks/${t.id}/bot`, { team: ['bob'] })).status, 200);
+  assert.equal((await offer(ctx('ann'), t.id, 'bob')).status, 200);
+  assert.equal((await callApi(ctx('ann'), 'POST', `/api/tasks/${t.id}/bot`, { off: true })).status, 200, 'End Bot');
+  assert.equal(openCards(t.id).length, 0);
 });

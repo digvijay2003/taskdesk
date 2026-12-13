@@ -113,6 +113,7 @@ after(() => {
 });
 
 const argvLog = () => (fs.existsSync(path.join(log, 'argv')) ? fs.readFileSync(path.join(log, 'argv'), 'utf8') : '');
+const stopLog = () => (fs.existsSync(path.join(log, 'stop')) ? fs.readFileSync(path.join(log, 'stop'), 'utf8') : '');
 const state = (user: string) => JSON.parse(fs.readFileSync(path.join(dir, `${user}.json`), 'utf8'));
 async function call(person: string | null, method: string, p: string, body?: unknown, host = 'td.example.com') {
   // http.request, not fetch: fetch does not let a caller set Host.
@@ -151,8 +152,9 @@ test('kitJson: no JSON, a JSON error and a timeout are errors with the kit messa
   const t0 = Date.now();
   await assert.rejects(kit.kitText(alice, ['hang'], { timeoutMs: 300 }), /took too long/);
   assert.ok(Date.now() - t0 < 5000);
-  for (let i = 0; i < 100 && !fs.existsSync(path.join(log, 'stop')); i++) await new Promise((r) => setTimeout(r, 30));
-  assert.match(fs.readFileSync(path.join(log, 'stop'), 'utf8'), /td-kit-alice-/);
+  // The wrapper's `echo … >> stop` creates the file before it writes the line: wait for the line, not the file.
+  for (let i = 0; i < 100 && !/td-kit-alice-/.test(stopLog()); i++) await new Promise((r) => setTimeout(r, 30));
+  assert.match(stopLog(), /td-kit-alice-/);
 });
 
 test('setKey: the value goes on stdin, never into argv; the gateway key is off limits', async () => {
@@ -279,7 +281,7 @@ test('a desktop app on the Taskdesk network signs in through its own loopback li
   try {
     const none = await call('alice', 'POST', '/api/logins/login', { name: 'notion' });
     assert.equal(none.status, 400);
-    assert.match(String(none.json.error), /Sign in from the desktop app/);
+    assert.match(String(none.json.error), /sign in from the desktop app/i);
     // Only http://127.0.0.1:<port>/oauth/cb, never Taskdesk's own ports or another host.
     for (const redirect of ['https://evil.example.com/oauth/cb', 'http://127.0.0.1:5270/oauth/cb', 'http://localhost:43210/oauth/cb', 'http://127.0.0.1:43210/x'])
       assert.equal((await call('alice', 'POST', '/api/logins/login', { name: 'notion', redirect })).status, 400, redirect);

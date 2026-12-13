@@ -49,6 +49,19 @@ test('the same failure counts up; a new one is a new row; old rows go', () => {
   assert.equal(f.failures.length, 1, 'rows older than 30 days are gone');
 });
 
+test('at most REPAIRS_PER_DAY immediate repairs a day per person; the rest wait for the nightly run', () => {
+  const f = empty();
+  for (let i = 0; i < care.REPAIRS_PER_DAY; i++) {
+    const x = care.addFailure(f, { kind: 'run-failed', task: `t${i}`, title: 'Job', job: 'j', text: `Failed: ${i}` }, T0);
+    assert.equal(care.wantsRepair(f, x, true, T0), true);
+    care.queueRepair(f, x, T0);
+  }
+  const more = care.addFailure(f, { kind: 'run-failed', task: 'tz', title: 'Job', job: 'j', text: 'Failed: z' }, T0 + H);
+  assert.equal(care.wantsRepair(f, more, true, T0 + H), false, 'over the cap');
+  const tomorrow = new Date('2026-12-08T10:00:00').getTime();
+  assert.equal(care.wantsRepair(f, more, true, tomorrow), true, 'a new day');
+});
+
 test('a repair at the first failure of a job, at most one a day per job, only for job failures, only when on', () => {
   const f = empty();
   const a = care.addFailure(f, { kind: 'run-failed', task: 't1', title: 'Mail', job: 'j1', text: 'Failed: x' }, T0);

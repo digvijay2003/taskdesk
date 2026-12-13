@@ -9,7 +9,7 @@ import { cleanEnv } from './env.ts';
 import { agyBin } from './antigravity.ts';
 import { agentSpec } from './acpagents.ts';
 import { acpBin } from './acpprobe.ts';
-import { needsKey, codexBin, engineOf, listProviders, providerStatus, readKeyFor, type Provider } from './providers.ts';
+import { needsKey, codexBin, engineOf, listProviders, providerStatus, readSharedKeyFor, type Provider } from './providers.ts';
 import { getSettings } from './settings.ts';
 import { isServer } from './mode.ts';
 import { isMultiplayer } from './people.ts';
@@ -77,12 +77,12 @@ export function looksReady(p: Provider, person: string | null): boolean {
     const spec = agentSpec(p.agent);
     return !!spec && !!acpBin(spec);
   }
-  return !needsKey(p) || !!readKeyFor(p.key, person);
+  return !needsKey(p) || !!readSharedKeyFor(p, person).key;
 }
 
 /** Has this provider an API key for the person (pay per use)? Single-user Codex also bills OPENAI_API_KEY from the
- *  service's env (codexClient passes it through); on a shared server only the owner's own key counts. */
-export const hasApiKey = (p: Provider, person: string | null) => !!readKeyFor(p.key, person) || (p.kind === 'codex' && !isMultiplayer() && !!process.env.OPENAI_API_KEY);
+ *  service's env (codexClient passes it through); on a shared server only the owner's own or shared key counts. */
+export const hasApiKey = (p: Provider, person: string | null) => !!readSharedKeyFor(p, person).key || (p.kind === 'codex' && !isMultiplayer() && !!process.env.OPENAI_API_KEY);
 
 /** Is this provider one of the person's subscriptions (Claude, ChatGPT plan, Google plan; fallback.ts)? */
 export const subscriptionOf = (p: Provider, person: string | null) => isSubscription(p, hasApiKey(p, person));

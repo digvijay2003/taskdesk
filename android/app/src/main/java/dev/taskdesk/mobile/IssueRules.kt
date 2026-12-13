@@ -51,46 +51,129 @@ object IssueRules {
     /** The manual order of a board lane (smaller first), newest first. */
     private val manual: Comparator<Issue> = Comparator { a, b -> a.order.compareTo(b.order).takeIf { it != 0 } ?: b.at.compareTo(a.at) }
 
-    /** How open to-dos are ordered, like Linear's Display › Ordering (web/issues.ts ORDERINGS, `sorter`); Priority by
-     *  default. Done stays last done first. */
+    /** How to-dos are ordered, like Linear's Display › Ordering (web/issues.ts ORDER_FIELDS, `orderSorter`); Priority by
+     *  default. Each has fixed tie-breakers; the direction flips only the first key, no priority and no date stay last. */
     enum class OrderBy(private val en: String) {
-        PRIORITY("Priority"), MANUAL("Manual"), DUE("Due date"), CREATED("Created"), UPDATED("Updated"), TITLE("Title"); // i18n-ignore (English keys; `label` translates)
+        PRIORITY("Priority"), DUE("Due date"), UPDATED("Last updated"), CREATED("Last created"), STATUS("Status"), TITLE("Title"), MANUAL("Manual"); // i18n-ignore (English keys; `label` translates)
 
         val label: String get() = tr(en)
+        /** Manual has no direction (Linear's rule). */
+        val hasDirection: Boolean get() = this != MANUAL
     }
 
-    /** The compare of an ordering (web/issues.ts `sorter`): ties go by priority, then the manual order. */
-    fun sorter(o: OrderBy): Comparator<Issue> = when (o) {
-        OrderBy.PRIORITY -> byPriority
-        OrderBy.MANUAL -> manual
-        OrderBy.DUE -> Comparator { a, b ->
-            val x = a.due; val y = b.due
-            when {
-                x != null && y != null && x != y -> x.compareTo(y)
-                x != null && y == null -> -1
-                x == null && y != null -> 1
-                else -> byPriority.compare(a, b)
-            }
+    /** web/issues.ts TIE_BREAKERS. */
+    private val TIES = mapOf(
+        OrderBy.PRIORITY to listOf(OrderBy.PRIORITY, OrderBy.DUE, OrderBy.UPDATED),
+        OrderBy.DUE to listOf(OrderBy.DUE, OrderBy.PRIORITY, OrderBy.UPDATED),
+        OrderBy.UPDATED to listOf(OrderBy.UPDATED, OrderBy.PRIORITY),
+        OrderBy.CREATED to listOf(OrderBy.CREATED, OrderBy.PRIORITY),
+        OrderBy.STATUS to listOf(OrderBy.STATUS, OrderBy.PRIORITY, OrderBy.DUE),
+        OrderBy.TITLE to listOf(OrderBy.TITLE, OrderBy.PRIORITY),
+        OrderBy.MANUAL to listOf(OrderBy.MANUAL),
+    )
+    private val STATUS_RANK = mapOf("progress" to 0, "review" to 1, "todo" to 2, "backlog" to 3, "done" to 4, "canceled" to 5)
+    private fun missing(f: OrderBy, x: Issue) = when (f) { OrderBy.PRIORITY -> x.priority == 0; OrderBy.DUE -> x.due.isNullOrEmpty(); else -> false }
+    /** One key in its natural order (urgent first, soonest first, newest first, A to Z, doing first, your order). */
+    private fun field(f: OrderBy, a: Issue, b: Issue): Int = when (f) {
+        OrderBy.PRIORITY -> a.priority.compareTo(b.priority)
+        OrderBy.DUE -> (a.due ?: "").compareTo(b.due ?: "")
+        OrderBy.UPDATED -> b.updatedAt.compareTo(a.updatedAt)
+        OrderBy.CREATED -> b.at.compareTo(a.at)
+        OrderBy.TITLE -> java.text.Collator.getInstance(java.util.Locale.ROOT).apply { strength = java.text.Collator.PRIMARY }.compare(a.text, b.text)
+        OrderBy.STATUS -> (STATUS_RANK[a.status] ?: 9).compareTo(STATUS_RANK[b.status] ?: 9)
+        OrderBy.MANUAL -> a.order.compareTo(b.order)
+    }
+
+    /** The compare of an ordering and its direction (web/issues.ts `orderSorter`): its tie-breakers, then the manual
+     *  order, then newest. */
+    fun sorter(o: OrderBy, desc: Boolean = false): Comparator<Issue> = Comparator { a, b ->
+        for ((n, k) in TIES.getValue(o).withIndex()) {
+            val ma = missing(k, a); val mb = missing(k, b)
+            if (ma != mb) return@Comparator if (ma) 1 else -1
+            if (ma) continue
+            val c = field(k, a, b)
+            if (c != 0) return@Comparator if (n == 0 && desc && o.hasDirection) -c else c
         }
-        OrderBy.CREATED -> Comparator { a, b -> b.at.compareTo(a.at).takeIf { it != 0 } ?: manual.compare(a, b) }
-        OrderBy.UPDATED -> Comparator { a, b -> b.updatedAt.compareTo(a.updatedAt).takeIf { it != 0 } ?: manual.compare(a, b) }
-        OrderBy.TITLE -> Comparator { a, b -> String.CASE_INSENSITIVE_ORDER.compare(a.text, b.text).takeIf { it != 0 } ?: byPriority.compare(a, b) }
+        manual.compare(a, b)
+    }
+
+    /** Inside a group: open ones by `cmp`, done and "won't do" after them, last done first (web/issues.ts doneLast). */
+    fun doneLast(cmp: Comparator<Issue>): Comparator<Issue> = Comparator { a, b ->
+        val ca = closed(a); val cb = closed(b)
+        when { ca != cb -> if (ca) 1 else -1; ca -> byDone.compare(a, b); else -> cmp.compare(a, b) }
     }
 
     /** One lane's issues: Done last done first, the others in the chosen ordering (Priority by default). */
-    fun lane(issues: List<Issue>, lane: Lane, order: OrderBy = OrderBy.PRIORITY): List<Issue> {
+    fun lane(issues: List<Issue>, lane: Lane, order: OrderBy = OrderBy.PRIORITY, desc: Boolean = false): List<Issue> {
         val items = issues.filter { laneOf(it) == lane }
-        return if (lane == Lane.DONE) items.sortedWith(byDone) else items.sortedWith(sorter(order))
+        return if (lane == Lane.DONE) items.sortedWith(byDone) else items.sortedWith(sorter(order, desc))
     }
+
+    /** Display › Grouping (web/issues.ts GROUPINGS): the list's sections and the board's columns, saved per layout. On
+     *  the board "Who does it" is its classic lanes; the board has no "No grouping". */
+    enum class GroupBy(private val en: String) {
+        STATUS("Status"), WHO("Who does it"), PRIORITY("Priority"), LABEL("Label"), GROUP("Group"), NONE("No grouping"); // i18n-ignore (English keys; `label` translates)
+
+        val label: String get() = tr(en)
+        companion object {
+            /** The groupings a layout offers. */
+            fun forLayout(board: Boolean) = entries.filter { !board || it != NONE }
+            /** The default of a layout: the list by status, the board by who does it (its lanes). */
+            fun default(board: Boolean) = if (board) WHO else STATUS
+        }
+    }
+
+    /** Groupings whose every column always shows on the board (web/issues.ts FIXED_KEYS). */
+    val FIXED_KEYS = setOf(GroupBy.STATUS, GroupBy.PRIORITY)
+    const val NO_LABEL = "\u0000none"
+    /** What a grouping needs: who I am, the people and groups in their order, the known labels. */
+    data class GroupCtx(val me: String, val people: List<String>, val groups: List<String>, val labels: List<String>)
+
+    /** The keys an issue falls under (web/issues.ts groupKeys): a label grouping gives one per label, `NO_LABEL` without. */
+    fun groupKeys(i: Issue, by: GroupBy): List<String> = when (by) {
+        GroupBy.STATUS -> listOf(i.status)
+        GroupBy.PRIORITY -> listOf(i.priority.toString())
+        GroupBy.WHO -> listOf(i.assignee ?: "")
+        GroupBy.GROUP -> listOf(i.group ?: "")
+        GroupBy.LABEL -> if (i.labels.isEmpty()) listOf(NO_LABEL) else i.labels.map { it.lowercase() }.distinct()
+        GroupBy.NONE -> listOf("all")
+    }
+
+    private fun keyOrder(by: GroupBy, ctx: GroupCtx, seen: List<String>): List<String> = when (by) {
+        GroupBy.STATUS -> LIST_ORDER
+        GroupBy.PRIORITY -> listOf("1", "2", "3", "4", "0")
+        GroupBy.WHO -> (listOf("agent", ctx.me) + ctx.people + seen.filter { it.isNotEmpty() }).distinct() + ""
+        GroupBy.GROUP -> (ctx.groups + seen.filter { it.isNotEmpty() }).distinct() + ""
+        GroupBy.LABEL -> (ctx.labels.map { it.lowercase() } + seen.filter { it != NO_LABEL }).distinct()
+            .sortedWith(java.text.Collator.getInstance(java.util.Locale.ROOT).apply { strength = java.text.Collator.PRIMARY }) + NO_LABEL
+        GroupBy.NONE -> listOf("all")
+    }
+
+    /** The groups in the grouping's order, each sorted by `cmp` (Done and Won't do under status: last done first).
+     *  Empty groups only with `empty` (NONE: always its one group). */
+    fun groupIssues(items: List<Issue>, by: GroupBy, ctx: GroupCtx, cmp: Comparator<Issue>, empty: Boolean = false): List<Pair<String, List<Issue>>> {
+        val map = LinkedHashMap<String, MutableList<Issue>>()
+        for (i in items) for (k in groupKeys(i, by)) map.getOrPut(k) { mutableListOf() }.add(i)
+        return keyOrder(by, ctx, map.keys.toList()).map { k ->
+            k to (map[k] ?: mutableListOf()).sortedWith(if (by == GroupBy.STATUS && (k == "done" || k == "canceled")) byDone else cmp)
+        }.filter { it.second.isNotEmpty() || empty || by == GroupBy.NONE }
+    }
+
+    /** A group's name and the label it shows (the label keeps its own case). */
+    fun groupName(by: GroupBy, key: String, list: dev.taskdesk.mobile.api.IssueList): String = when (by) {
+        GroupBy.STATUS -> name(key)
+        GroupBy.PRIORITY -> priorityName(key.toIntOrNull() ?: 0)
+        GroupBy.WHO -> assigneeName(key.ifEmpty { null }, list.me, list.people)
+        GroupBy.GROUP -> list.groups.firstOrNull { it.id == key }?.name ?: tr("No group")
+        GroupBy.LABEL -> if (key == NO_LABEL) tr("No label") else list.labels.firstOrNull { it.name.lowercase() == key }?.name ?: list.issues.flatMap { it.labels }.firstOrNull { it.lowercase() == key } ?: key
+        GroupBy.NONE -> tr("To-dos")
+    }
+
+    /** Open ones always; done and won't do for 14 days (web/issues.ts recentEnough). */
+    fun recentEnough(i: Issue, now: Double = System.currentTimeMillis().toDouble()) = !closed(i) || now - (i.doneAt ?: i.updatedAt) < RECENT_MS
 
     /** Done in the last 14 days (the Done lane without "Show older"). */
     fun recentDone(i: Issue, now: Double = System.currentTimeMillis().toDouble()) = now - (i.doneAt ?: i.updatedAt) < RECENT_MS
-
-    /** The list view: one section per status with issues, in LIST_ORDER; done and canceled last done first. */
-    fun sections(issues: List<Issue>, order: OrderBy = OrderBy.PRIORITY): List<Pair<String, List<Issue>>> = LIST_ORDER.mapNotNull { s ->
-        val rows = issues.filter { it.status == s }
-        if (rows.isEmpty()) null else s to rows.sortedWith(if (s == "done" || s == "canceled") byDone else sorter(order))
-    }
 
     /** Search (web/issues.ts matches): every word must be in the key, the title, the notes or a label. */
     fun matches(i: Issue, q: String): Boolean {

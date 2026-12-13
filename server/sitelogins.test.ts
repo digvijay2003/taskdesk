@@ -267,6 +267,53 @@ test('the page function checks its own address again and fills only login fields
   assert.ok(!JSON.stringify(ok).includes('"p"'), 'the result never carries a value');
 });
 
+test('the page function fills a listed sign-in frame only as a child of the checked tab host (#1432)', () => {
+  assert.deepEqual(sl.frameHostsFor('appstoreconnect.apple.com'), ['idmsa.apple.com']);
+  assert.deepEqual(sl.frameHostsFor('AppStoreConnect.apple.com.'), ['idmsa.apple.com']);
+  assert.deepEqual(sl.frameHostsFor('evil.example'), []);
+  assert.deepEqual(sl.frameHostsFor('idmsa.apple.com'), []);
+  const mk = (type: string, name: string) => {
+    const el: Record<string, unknown> = { type, name, id: name, placeholder: '', autocomplete: '', disabled: false, readOnly: false, maxLength: -1, form: null, labels: [] };
+    el.getAttribute = () => null;
+    el.getBoundingClientRect = () => ({ width: 100, height: 20 });
+    el.focus = () => {};
+    el.dispatchEvent = () => {};
+    el.compareDocumentPosition = () => 4;
+    return el;
+  };
+  // `top`: the frame is the tab's page itself; else a child frame under these ancestor origins (nearest first).
+  const run = (opts: { top?: boolean; ancestors?: string[]; frameHosts?: string[]; hostname?: string }) => {
+    const inputs = [mk('email', 'accountName'), mk('password', 'password')];
+    for (const i of inputs) Object.defineProperty(i, 'value', { value: '', writable: true, configurable: true });
+    const proto = {};
+    Object.defineProperty(proto, 'value', { set(this: { value: string }, v: string) { Object.defineProperty(this, 'value', { value: v, writable: true, configurable: true }); }, configurable: true });
+    class Ev { type: string; constructor(t: string) { this.type = t; } }
+    const win: Record<string, unknown> = {};
+    win.top = opts.top ? win : {};
+    const fn = new Function('location', 'document', 'getComputedStyle', 'HTMLInputElement', 'Event', 'KeyboardEvent', 'window', `return (${FILL_FN})(arguments[7]);`);
+    const r = fn({ hostname: opts.hostname ?? 'idmsa.apple.com', protocol: 'https:', ancestorOrigins: opts.ancestors ?? ['https://appstoreconnect.apple.com'] }, { querySelectorAll: () => inputs, querySelector: () => null }, () => ({ visibility: 'visible', display: 'block' }), { prototype: proto }, Ev, Ev, win,
+      { hosts: ['appstoreconnect.apple.com'], tabHost: 'appstoreconnect.apple.com', frameHosts: opts.frameHosts ?? ['idmsa.apple.com'], username: 'u', password: 'p', submit: false });
+    return { r, typed: inputs.map((i) => i.value) };
+  };
+  const ok = run({});
+  assert.equal(ok.r.ok, true, "Apple's sign-in widget in App Store Connect is filled");
+  assert.deepEqual(ok.typed, ['u', 'p']);
+  const unlisted = run({ frameHosts: [] });
+  assert.equal(unlisted.r.error, 'host', 'without the fixed list the frame stays refused');
+  assert.equal(unlisted.r.frame, true);
+  assert.equal(unlisted.r.fields.password, true, 'it says it has a password field');
+  assert.deepEqual(unlisted.typed, ['', ''], 'nothing typed');
+  assert.ok(!JSON.stringify(unlisted.r).includes('"p"'));
+  assert.equal(run({ ancestors: ['https://evil.example'] }).r.error, 'host', 'the top page is not the checked tab host');
+  assert.equal(run({ ancestors: ['https://idmsa.apple.com', 'http://appstoreconnect.apple.com'] }).r.error, 'host', 'the top page is not https');
+  assert.equal(run({ ancestors: [] }).r.error, 'host', 'no ancestor origins: refused');
+  assert.equal(run({ ancestors: ['https://appstoreconnect.apple.com:8443'] }).r.ok, true, 'the host counts, like the server check, not the port');
+  assert.equal(run({ ancestors: ['https://appstoreconnect.apple.com.evil.io'] }).r.error, 'host', 'a lookalike top page');
+  assert.equal(run({ top: true }).r.error, 'host', 'the widget opened as the tab itself is not the checked host');
+  assert.equal(run({ top: true }).r.frame, undefined);
+  assert.equal(run({ hostname: 'idmsa.apple.com.evil.io' }).r.error, 'host', 'a lookalike frame host');
+});
+
 test('the page function sends the form only to https on the same site, else fills and leaves it', () => {
   const run = (action: string | null, formaction: string | null, req: Record<string, unknown> = {}) => {
     const sent = { submit: 0, click: 0 };
@@ -660,7 +707,7 @@ test("the app's approval card lists every kind of a task's approval: logins and 
   const vault = await import('./vault.ts');
   const sms = await import('./smscode.ts');
   const login = sl.requestLogin({ person: 'alice', taskId: 'card-t', taskTitle: 'Card check', reason: 'sign in', site: 'mybank.de', host: 'banking.mybank.de', vaults: ['privat-auf-anfrage'], item: { vault: 'privat-auf-anfrage', id: ids.bank, title: 'Bank' } }).grant;
-  const acc = vault.addAccount('alice', 'google', 'alice@example.com');
+  const acc = vault._addAccount('alice', 'google', 'alice@example.com');
   const prot = vault.request({ person: 'alice', taskId: 'card-t', taskTitle: 'Card check', account: acc, reason: 'read mails' });
   const code = sms.requestSms({ person: 'alice', taskId: 'card-t', taskTitle: 'Card check', reason: 'bank TAN', site: 'mybank.de', host: 'banking.mybank.de' }).req;
   const req = _openRequests('alice').find((r) => r.id === login.id)!;
@@ -668,7 +715,7 @@ test("the app's approval card lists every kind of a task's approval: logins and 
   assert.equal(req.onMac, false, 'no Mac here: only "Open on iPhone"');
   const only = _phoneOnly('alice').filter((r) => r.taskId === 'card-t');
   assert.deepEqual(only.map((r) => [r.kind, r.id]).sort(), [['protected', prot.id], ['sms', code.id]].sort());
-  assert.match(only.find((r) => r.kind === 'protected')!.what, /alice@example\.com \(read only\)/);
+  assert.match(only.find((r) => r.kind === 'protected')!.what, /^google-example \(alice@example\.com\) \(read only\)$/);
   assert.match(only.find((r) => r.kind === 'sms')!.what, /SMS code for mybank\.de/);
   sl.denyLogin('alice', login.id);
   vault.deny('alice', prot.id);

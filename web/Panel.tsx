@@ -18,7 +18,7 @@ import { planOf, showPlan } from './plan.ts';
 import { StepsPanel } from './Steps.tsx';
 import { t, uiLocale, useT } from './i18n.ts';
 import { contextPct, loadFolded, loadOrder, moveBy, moveTo, saveFolded, saveOrder, type SectionId, toggleFold } from './panelorder.ts';
-import { Dot, Progress, Segmented, Badge } from "./ui.tsx";
+import { Dot, Empty, Progress, Segmented, Badge, Button, IconButton, Skeleton } from "./ui.tsx";
 
 const URL_RE = /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s)<>"'`\]]+)/g;
 const MEDIA_RE = /\.(mp4|webm|mov|png|jpe?g|gif|webp)$/i;
@@ -61,7 +61,7 @@ function SubagentRow({ a, now }: { a: Subagent; now: number }) {
   return (
     <div className={`subagent ${a.status}`} title={a.summary ?? a.description}>
       <span className="subagent-mark">
-        {running ? <span className="spin sm" /> : a.status === 'completed' ? <I.check /> : <I.stop />}
+        {running ? <Skeleton shape="circle" /> : a.status === 'completed' ? <I.check /> : <I.stop />}
       </span>
       <div className="subagent-body">
         <div className="subagent-title">{a.description}</div>
@@ -85,9 +85,9 @@ function useMore<T>(items: T[], limit = LIMIT) {
   const shown = open ? items : items.slice(0, limit);
   const more =
     items.length > limit ? (
-      <button type="button" className="link-btn pmore" onClick={() => setOpen((v) => !v)}>
+      <Button variant="ghost" size="sm" className="link-btn pmore" onClick={() => setOpen((v) => !v)}>
         {open ? tr('Show less') : tr('Show {n} more', { n: items.length - limit })}
-      </button>
+      </Button>
     ) : null;
   return [shown, more] as const;
 }
@@ -157,9 +157,9 @@ function Connectors({ task, onEdit }: { task: Task; onEdit: () => void }) {
     <>
       <dt>{tr('Connectors')}</dt>
       <dd>
-        <button type="button" className="link-btn model-btn warn-text" data-tip={`${broken.map((s) => `${s.name}: ${s.status}`).join(', ')} · ${why} · ⇧M`} onClick={onEdit}>
+        <Button variant="ghost" size="sm" className="link-btn model-btn warn-text" data-tip={`${broken.map((s) => `${s.name}: ${s.status}`).join(', ')} · ${why} · ⇧M`} onClick={onEdit}>
           {broken.length === 1 ? tr('{n} needs attention', { n: 1 }) : tr('{n} need attention', { n: broken.length })}
-        </button>
+        </Button>
       </dd>
     </>
   );
@@ -388,9 +388,9 @@ function RunningCard({ list }: { list: Subagent[] }) {
         <SubagentRow key={a.id} a={a} now={now} />
       ))}
       {done.length > 0 && (
-        <button type="button" className="link-btn psub-toggle" onClick={() => setShowDone((v) => !v)}>
+        <Button variant="ghost" size="sm" className="link-btn psub-toggle" onClick={() => setShowDone((v) => !v)}>
           {showDone ? tr('Hide {n} finished', { n: done.length }) : tr('Show {n} finished', { n: done.length })}
-        </button>
+        </Button>
       )}
       {showDone && done.map((a) => <SubagentRow key={a.id} a={a} now={now} />)}
     </section>
@@ -505,6 +505,18 @@ function Movable({ sections }: { sections: Record<SectionId, ReactNode> }) {
         </div>
       ))}
     </>
+  );
+}
+
+/** The right panel's Background jobs tab: the subagents this task runs (and the finished ones behind a toggle). The
+ *  session's background shells are not in the task's data, so they are not listed here. */
+export function JobsPanel({ task }: { task: Task }) {
+  const tr = useT();
+  const list = task.subagents ?? [];
+  return (
+    <div className="rp-jobs">
+      {list.length ? <RunningCard key={`j${task.id}`} list={list} /> : <Empty size="sm" center icon={<I.orchestrator />} title={tr('No background jobs')}>{tr('Subagents the agent starts show here while they run.')}</Empty>}
+    </div>
   );
 }
 
@@ -628,11 +640,9 @@ function Scheduled({ task }: { task: Task }) {
             </div>
             <JobButtons task={task} job={j} />
           </div>
-          <button
-            type="button"
-            className="icon-btn sm"
-            data-tip={tr('Delete this scheduled run')}
-            aria-label={tr('Delete this scheduled run')}
+          <IconButton
+            size="sm"
+            label={tr('Delete this scheduled run')}
             disabled={!isMine(task)}
             onClick={() => {
               setGone((g) => [...g, j.id]);
@@ -643,7 +653,7 @@ function Scheduled({ task }: { task: Task }) {
             }}
           >
             <I.close />
-          </button>
+          </IconButton>
         </div>
       ))}
     </section>
@@ -655,8 +665,8 @@ function PlaceLabel({ task }: { task: Task }) {
   const tr = useT();
   const { places } = usePlaces();
   return (
-    <button type="button" className="link-btn model-btn" data-tip={tr('Where the agent runs · ⇧P')} onClick={() => window.dispatchEvent(new CustomEvent('taskdesk:cmd', { detail: 'place' }))}>
+    <Button variant="ghost" size="sm" className="link-btn model-btn" data-tip={tr('Where the agent runs · ⇧P')} onClick={() => window.dispatchEvent(new CustomEvent('taskdesk:cmd', { detail: 'place' }))}>
       {placeName(places, task.place)}
-    </button>
+    </Button>
   );
 }

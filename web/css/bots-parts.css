@@ -1,0 +1,6 @@
+/* Bot settings (Bots.tsx) on the shared parts: each field's name is a <Label> above its <Input>/<Textarea>, so it
+   keeps the old quiet look; the gear and sidebar buttons are <IconButton>s placed by styles.css. */
+.bot-field > label { font-size: var(--fs-xs); font-weight: 400; color: var(--ink-muted); }
+.bot-form .bot-field input { height: auto; }
+/* A Bot takeover card says in full what taking it over means (no line clamp). */
+.dock-suggest-why.full { display: block; -webkit-line-clamp: unset; }

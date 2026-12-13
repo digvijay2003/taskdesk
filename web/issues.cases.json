@@ -1,0 +1,40 @@
+{
+  "about": "The To-dos page's Display rules (web/issues.ts orderSorter, groupIssues, doneLast, recentEnough), run by web/issues.test.ts, Android IssueRulesTest and iOS IssueRulesTests. Change them together.",
+  "rows": [
+    { "n": "a", "priority": 2, "order": 2, "at": 10, "updatedAt": 50, "due": "2026-12-20", "text": "banana", "status": "todo", "labels": ["bug", "ios"], "assignee": "me", "group": "g1" },
+    { "n": "b", "priority": 2, "order": 3, "at": 30, "updatedAt": 20, "due": "2026-12-12", "text": "Apple", "status": "progress", "labels": ["Bug"], "assignee": "agent", "group": "g1" },
+    { "n": "c", "priority": 0, "order": 1, "at": 20, "updatedAt": 40, "text": "cherry", "status": "backlog", "labels": [], "assignee": null },
+    { "n": "d", "priority": 1, "order": 0, "at": 40, "updatedAt": 10, "text": "date", "status": "review", "labels": ["design"], "assignee": "me", "group": "g2" },
+    { "n": "e", "priority": 2, "order": 4, "at": 5, "updatedAt": 60, "text": "elder", "status": "todo", "labels": [], "assignee": "bob", "group": "g2" }
+  ],
+  "ordering": [
+    { "order": "priority", "dir": "asc", "expect": "dbaec", "why": "urgent first; same priority: soonest due, no date after; then newest update" },
+    { "order": "priority", "dir": "desc", "expect": "baedc", "why": "low first, no priority still last; the tie-breakers keep their order" },
+    { "order": "due", "dir": "asc", "expect": "badec", "why": "soonest first, no date last, then priority" },
+    { "order": "due", "dir": "desc", "expect": "abdec", "why": "latest first, no date still last" },
+    { "order": "updated", "dir": "asc", "expect": "eacbd" },
+    { "order": "created", "dir": "asc", "expect": "dbcae" },
+    { "order": "status", "dir": "asc", "expect": "bdaec", "why": "doing, to check, then to do by priority and due" },
+    { "order": "title", "dir": "asc", "expect": "bacde", "why": "A to Z, case does not matter" },
+    { "order": "manual", "dir": "asc", "expect": "dcabe" },
+    { "order": "manual", "dir": "desc", "expect": "dcabe", "why": "Manual has no direction" }
+  ],
+  "ctx": { "me": "me", "people": ["me", "bob"], "groups": ["g1", "g2"], "labels": ["bug", "design", "ios", "backend"] },
+  "grouping": [
+    { "by": "label", "expect": ["bug:ba", "design:d", "ios:a", "-:ec"], "why": "one group per label, Bug and bug are one, No label last" },
+    { "by": "label", "empty": true, "expect": ["backend:", "bug:ba", "design:d", "ios:a", "-:ec"] },
+    { "by": "who", "expect": ["agent:b", "me:da", "bob:e", ":c"] },
+    { "by": "priority", "expect": ["1:d", "2:bae", "0:c"] },
+    { "by": "group", "expect": ["g1:ba", "g2:de", ":c"] },
+    { "by": "status", "expect": ["progress:b", "review:d", "todo:ae", "backlog:c"] },
+    { "by": "none", "expect": ["all:dbaec"] }
+  ],
+  "groupingOrder": "priority",
+  "defaults": { "list": "status", "board": "who", "boardHasNone": false },
+  "recent": { "now": 8640000000, "days": 14, "cases": [
+    { "status": "done", "doneAgoDays": 3, "shown": true },
+    { "status": "done", "doneAgoDays": 20, "shown": false },
+    { "status": "canceled", "doneAgoDays": 15, "shown": false },
+    { "status": "todo", "doneAgoDays": 400, "shown": true }
+  ] }
+}

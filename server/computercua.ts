@@ -47,3 +47,14 @@ export function spawnAllowed(caps: readonly string[], o: { argv: readonly string
   if (caps.includes('spawn')) return true;
   return caps.includes('cua') && !o.script && o.argv.length === CUA_ARGV.length && o.argv.every((a, i) => a === CUA_ARGV[i]);
 }
+
+/**
+ * A Mac's own service: may a task's session start this Mac's Cua Driver (the kit's `cua-driver` connector)? Its first
+ * session starts the daemon (`serve --grant existing-profile`, kit/recipes.json), and a daemon without its two
+ * permissions opens Cua Driver's setup window and the macOS Accessibility prompt, again after every kill or "Deny"
+ * (#1373). So only once computer use is on and both permissions are granted (the permissions screen, the setup chat or
+ * `cua-driver permissions grant` asks for them, never a session). `perms`: `cua-driver permissions status` (macperms.ts).
+ */
+export function localCuaReady(o: { on: boolean; perms: { installed: boolean; accessibility: boolean; screenRecording: boolean } | null }): boolean {
+  return o.on && !!o.perms?.installed && o.perms.accessibility && o.perms.screenRecording;
+}

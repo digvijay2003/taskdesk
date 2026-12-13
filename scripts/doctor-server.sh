@@ -161,8 +161,28 @@ else
   check "$(dirname "$DATA")/run is $USER_NAME 0700 (Mac browser tunnel)" "[ \"\$(stat -c '%U %a' $(dirname "$DATA")/run)\" = '$USER_NAME 700' ]" "run install-server.sh again"
 fi
 
+# The Taskdesk network (docs/mesh.md): the server's own private network. With it, Tailscale is optional.
+MESH_CONTROL="$(envval TASKDESK_MESH_CONTROL)"
+MESH_SOCK=/run/taskdesk-mesh/tailscaled.sock
+if [ -n "$MESH_CONTROL" ]; then
+  echo "Taskdesk network"
+  for unit in taskdesk-headscale taskdesk-mesh; do
+    if systemctl is-active -q "$unit" 2>/dev/null; then ok "$unit is running"; else bad "$unit is not running: sudo systemctl restart $unit (or sudo scripts/server/mesh.sh)"; fi
+  done
+  if have tailscale && [ -S "$MESH_SOCK" ] && MESH_IP="$(tailscale --socket="$MESH_SOCK" ip -4 2>/dev/null | head -1)" && [ -n "$MESH_IP" ]; then
+    ok "the server's node is up ($MESH_IP)"
+    SERVE="$(tailscale --socket="$MESH_SOCK" serve status --json 2>/dev/null || true)"
+    if printf '%s' "$SERVE" | jq -e '.TCP["22"].TCPForward // empty' >/dev/null 2>&1; then ok "SSH is served on the Taskdesk network (private way in)"
+    else warn "SSH is not served on the Taskdesk network: sudo scripts/server/mesh.sh"; fi
+  else
+    bad "the server's node on the Taskdesk network is not up: sudo scripts/server/mesh.sh"
+  fi
+fi
+
 echo "Tailscale"
-if ! have tailscale; then
+if [ -n "$MESH_CONTROL" ] && ! { have tailscale && tailscale ip -4 >/dev/null 2>&1; }; then
+  ok "not used: devices reach this server over the Taskdesk network"
+elif ! have tailscale; then
   warn "Tailscale is not installed"
 elif ! tailscale status >/dev/null 2>&1; then
   warn "Tailscale is not up: sudo tailscale up --ssh"
@@ -175,6 +195,11 @@ else
     else warn "tailscale serve is not set: sudo tailscale serve --bg --https=443 unix:$SOCK"; fi
   elif tailscale serve status 2>/dev/null | grep -qE "127\.0\.0\.1:$PORT|unix:"; then ok "tailscale serve forwards to Taskdesk"
   else warn "tailscale serve is not set: sudo tailscale serve --bg --https=443 $URL"; fi
+fi
+# The release before Tailscale goes (TAS-298): a server Taskdesk still reaches over Tailscale is told to move. Remove
+# with the Tailscale code; Tailscale itself (SSH, other services) may stay on the machine.
+if have tailscale && tailscale serve status 2>/dev/null | grep -qE "unix:.*taskdesk|127\.0\.0\.1:$PORT"; then
+  warn "Taskdesk stops supporting Tailscale with the next release: let every device join the Taskdesk network (sudo taskdesk-join, or Settings › Places › Taskdesk network)$([ -z "$MESH_CONTROL" ] && echo ", set it up first: sudo scripts/server/mesh.sh")"
 fi
 
 echo "Sockets"
@@ -228,6 +253,28 @@ if [ -f "$DATA/people.json" ] || [ -f "$UNITDIR/taskdesk.service.d/multiplayer.c
   fi
 fi
 
+SIGNIN_PORT="$(envval TASKDESK_SIGNIN_PORT)"
+if [ -n "$(envval TASKDESK_MESH_CONTROL)" ]; then
+  echo "Sign-in address (scripts/server/mesh.sh step 5)"
+  SIGNIN_CERT="$(envval TASKDESK_SIGNIN_CERT)"
+  SIGNIN_CERT="${SIGNIN_CERT:-/var/lib/taskdesk-signin/cert.pem}"
+  if [ -z "$SIGNIN_PORT" ]; then warn "not set up: connector sign-ins on a phone need it; run sudo scripts/server/mesh.sh again"
+  elif [ "$SIGNIN_PORT" = off ]; then ok "off (TASKDESK_SIGNIN_PORT=off)"
+  else
+    if [ -r "$SIGNIN_CERT" ] && [ "$(stat -c '%G %a' "$SIGNIN_CERT")" = "$USER_NAME 640" ]; then ok "certificate $SIGNIN_CERT ($USER_NAME 0640)"
+    else bad "no readable certificate (group $USER_NAME, 0640) for the sign-in address at $SIGNIN_CERT: sudo systemctl start taskdesk-signin-cert.service (or run mesh.sh again)"; fi
+    systemctl is-enabled -q taskdesk-signin-cert.path 2>/dev/null && ok "taskdesk-signin-cert.path copies it on every renewal" || bad "taskdesk-signin-cert.path is not enabled: run mesh.sh again"
+    if ss -Htln "sport = :$SIGNIN_PORT" 2>/dev/null | grep -q .; then ok "Taskdesk listens on $SIGNIN_PORT/tcp"
+    else bad "nothing listens on $SIGNIN_PORT/tcp: journalctl -u taskdesk | grep signin-return"; fi
+    # The service notes the first finished TLS handshake from an address that is not this server's (signinreturn.ts).
+    if grep -qs "\"origin\":\"https://[^\"]*:$SIGNIN_PORT\",\"reachedAt\"" "$DATA/signin-return.json"; then ok "reached from outside this server (the firewall in front lets $SIGNIN_PORT/tcp in)"
+    else warn "nothing outside this server has reached $SIGNIN_PORT/tcp yet: if sign-ins end on a page that does not load, open it in the firewall in front of the server"; fi
+    if have ufw && ufw status 2>/dev/null | grep -q '^Status: active'; then
+      ufw status 2>/dev/null | grep -qE "^$SIGNIN_PORT(/tcp)?[[:space:]]+ALLOW" && ok "ufw allows $SIGNIN_PORT/tcp (a cloud firewall in front must too)" || bad "ufw does not allow $SIGNIN_PORT/tcp: run mesh.sh again"
+    fi
+  fi
+fi
+
 echo "Hardening (scripts/server/harden.sh)"
 if have ufw && ufw status 2>/dev/null | grep -q '^Status: active'; then
   ufw status verbose 2>/dev/null | grep -q 'deny (incoming)' && ok "ufw active, deny incoming" || bad "ufw does not deny incoming by default"
@@ -252,6 +299,10 @@ if [ "$(awk '/^SwapTotal:/ {print $2}' /proc/meminfo)" -gt 0 ]; then ok "swap $(
 echo "Updates, limits, reboots, backups"
 mm="$(systemctl show taskdesk -p MemoryMax --value 2>/dev/null)"
 if [ -n "$mm" ] && [ "$mm" != infinity ]; then ok "taskdesk.service MemoryMax $((mm / 1024 / 1024 / 1024)) GB"; else warn "taskdesk.service has no memory ceiling (limits.sh)"; fi
+bm="$(systemctl show taskdesk-browser -p MemoryMax --value 2>/dev/null)"
+if [ -n "$bm" ] && [ "$bm" != infinity ]; then ok "taskdesk-browser.service MemoryMax $((bm / 1024 / 1024 / 1024)) GB"; elif systemctl cat taskdesk-browser >/dev/null 2>&1; then warn "the server browser has no memory ceiling (limits.sh)"; fi
+op="$(systemctl show taskdesk-browser -p OOMPolicy --value 2>/dev/null)"
+[ -z "$op" ] || [ "$op" = continue ] || warn "taskdesk-browser.service OOMPolicy is $op: one out-of-memory kill ends every Chrome (update-server.sh installs the new unit)"
 if [ -f "$DATA/people.json" ]; then
   if [ -f "$UNITDIR/taskdesk-agents.slice" ]; then ok "the agents' units go into taskdesk-agents.slice"; else warn "the agents' td-* units have no memory ceiling (limits.sh)"; fi
 fi

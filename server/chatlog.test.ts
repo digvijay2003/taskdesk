@@ -89,6 +89,20 @@ test('context of a new session: threads (cut), last two days, hint to the tools'
   assert.match(c, /keep threads.md under 3000/);
 });
 
+test('threads.md is read only from inside the home on a shared server', () => {
+  const home = path.join(dir, 'home-dan');
+  const wa = path.join(home, '.claude', 'wa');
+  fs.mkdirSync(wa, { recursive: true });
+  const other = path.join(dir, 'someone-else.md');
+  fs.writeFileSync(other, 'private of someone else');
+  fs.symlinkSync(other, path.join(wa, 'threads.md'));
+  assert.equal(log.readThreads(wa, home), '');
+  assert.equal(log.readThreads(wa), 'private of someone else', 'single-user (no home given): as before');
+  fs.rmSync(path.join(wa, 'threads.md'));
+  fs.writeFileSync(path.join(wa, 'threads.md'), '- own thread');
+  assert.equal(log.readThreads(wa, home), '- own thread');
+});
+
 test('backfill: the chat tasks\' events once, before what the live log has', () => {
   const t = store.createTask({ prompt: 'hi', model: 'opus', title: 'WhatsApp', cwd: dir, owner: 'cat', channel: 'whatsapp' } as never);
   store.addEvent(t.id, { kind: 'user', text: '[#3] Wann geht mein Zug?', by: 'person', mode: 'continue' } as never);

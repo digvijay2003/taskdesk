@@ -295,9 +295,21 @@ export function dropFields(i: { labels: string[]; status: IssueStatus; group?: s
   return null;
 }
 
-/** Done ones show for 14 days (older on a click on the board's Done column). */
+/** Done ones show for 14 days by default (older on a click on the board's Done column). */
 export const RECENT_DONE_MS = 14 * 86_400_000;
-export const recentEnough = (i: { status: string; doneAt?: number; updatedAt: number }, now: number) => (i.status !== 'done' && i.status !== 'canceled') || now - (i.doneAt ?? i.updatedAt) < RECENT_DONE_MS;
+/** How long done ones stay on the board and in the list (`doneWindow` in the person's settings, #1465). */
+export type DoneWindow = '1d' | '7d' | '14d' | 'all';
+export const DONE_WINDOWS: { id: DoneWindow; ms: number; name: string; hint: string; only: string }[] = [
+  { id: '1d', ms: 86_400_000, name: 'Last day', hint: 'last day', only: 'Only the last day' }, // i18n-ignore: translated where shown
+  { id: '7d', ms: 7 * 86_400_000, name: 'Last 7 days', hint: 'last 7 days', only: 'Only the last 7 days' }, // i18n-ignore: translated where shown
+  { id: '14d', ms: RECENT_DONE_MS, name: 'Last 14 days', hint: 'last 14 days', only: 'Only the last 14 days' }, // i18n-ignore: translated where shown
+  { id: 'all', ms: Infinity, name: 'All', hint: 'all', only: 'All' }, // i18n-ignore: translated where shown
+];
+export const DEFAULT_DONE_WINDOW: DoneWindow = '14d';
+/** The saved window; anything unknown is the default (14 days). */
+export const doneWindowOf = (v: unknown): DoneWindow => (DONE_WINDOWS.some((w) => w.id === v) ? (v as DoneWindow) : DEFAULT_DONE_WINDOW);
+export const doneWindowMs = (w: DoneWindow): number => DONE_WINDOWS.find((x) => x.id === w)!.ms;
+export const recentEnough = (i: { status: string; doneAt?: number; updatedAt: number }, now: number, windowMs: number = RECENT_DONE_MS) => (i.status !== 'done' && i.status !== 'canceled') || now - (i.doneAt ?? i.updatedAt) < windowMs;
 
 /** Display properties: what a row or card shows besides its title (Linear's chips). All on by default. */
 export type Prop = 'priority' | 'status' | 'labels' | 'due' | 'group' | 'assignee' | 'task';

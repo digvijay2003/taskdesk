@@ -79,6 +79,23 @@ test('addWebSub: checks the keys, one entry per endpoint, the last subscriber ow
   assert.equal((fs.statSync(path.join(process.env.TASKDESK_DATA!, 'webpush-subs.json')).mode & 0o777).toString(8), '600');
 });
 
+test('a list of browsers that does not read is kept: subscribe refuses, unsubscribe and sending leave it alone', () => {
+  const file = path.join(process.env.TASKDESK_DATA!, 'webpush-subs.json');
+  const b = browser();
+  addWebSub({ endpoint: FCM, keys: b.keys }, 'alice');
+  for (const bad of ['[{"endpoint":"https://fcm', '{"subs":[]}']) {
+    fs.writeFileSync(file, bad);
+    assert.throws(() => addWebSub({ endpoint: `${FCM}-2`, keys: b.keys }, 'bob'), /list of browsers for notifications does not read/);
+    removeWebSub(FCM, 'alice');
+    assert.deepEqual(webSubscriptions(), [], 'sending sees no browsers, and does not throw');
+    assert.equal(fs.readFileSync(file, 'utf8'), bad);
+  }
+  fs.rmSync(file);
+  addWebSub({ endpoint: FCM, keys: b.keys }, 'alice');
+  assert.deepEqual(fs.readdirSync(process.env.TASKDESK_DATA!).filter((f) => f.endsWith('.tmp')), [], 'saved whole, no temp file left');
+  removeWebSub(FCM, 'alice');
+});
+
 test('vapid: made once and kept; the JWT is signed for the push service\'s origin', () => {
   const v = vapid();
   assert.ok(v);

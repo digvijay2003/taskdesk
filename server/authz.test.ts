@@ -142,6 +142,49 @@ describe('authz rules', () => {
     assert.equal(insideHome({ linuxUser: 'td-bob' }, '/home/td-bob/../td-ann'), false);
     delete process.env.TASKDESK_PEOPLE_HOME;
   });
+
+  test('home folders follow symlinks to their real place', () => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'td-homes-')));
+    const data = path.join(root, 'srv-data');
+    for (const d of ['td-ann/Source/app', 'td-bob/secret', 'srv-data']) fs.mkdirSync(path.join(root, d), { recursive: true });
+    const ann = { linuxUser: 'td-ann' };
+    const home = path.join(root, 'td-ann');
+    fs.symlinkSync(path.join(root, 'td-bob'), path.join(home, 'bob'));
+    fs.symlinkSync(data, path.join(home, 'data'));
+    fs.symlinkSync(path.join(home, 'Source', 'app'), path.join(home, 'app'));
+    fs.symlinkSync(path.join(root, 'nowhere'), path.join(home, 'dangling'));
+    process.env.TASKDESK_PEOPLE_HOME = root;
+    try {
+      // plain paths, as before
+      assert.equal(insideHome(ann, home), true);
+      assert.equal(insideHome(ann, path.join(home, 'Source', 'app')), true);
+      assert.equal(insideHome(ann, path.join(home, 'Source', 'new', 'deeper')), true, 'a folder not made yet');
+      // a symlink out of the home: refused, also below it and for a child that does not exist yet
+      assert.equal(insideHome(ann, path.join(home, 'bob')), false);
+      assert.equal(insideHome(ann, path.join(home, 'bob', 'secret')), false);
+      assert.equal(insideHome(ann, path.join(home, 'data')), false);
+      assert.equal(insideHome(ann, path.join(home, 'data', 'not-yet')), false);
+      // `..` after a link goes to the link target's parent (as the kernel reads it)
+      assert.equal(insideHome(ann, `${home}/bob/../td-bob`), false);
+      assert.equal(insideHome(ann, `${home}/app/../app`), true);
+      // a link whose target does not exist (could be made later): refused
+      assert.equal(insideHome(ann, path.join(home, 'dangling')), false);
+      assert.equal(insideHome(ann, path.join(home, 'dangling', 'x')), false);
+      // a symlink that stays inside the home: fine
+      assert.equal(insideHome(ann, path.join(home, 'app')), true);
+      assert.equal(insideHome(ann, path.join(home, 'app', 'src')), true);
+      // a home that is itself reached through a link (e.g. /home -> /data/home) still counts as the home
+      const linked = path.join(root, 'homes-link');
+      fs.symlinkSync(root, linked);
+      process.env.TASKDESK_PEOPLE_HOME = linked;
+      assert.equal(insideHome(ann, path.join(home, 'Source')), true);
+      assert.equal(insideHome(ann, path.join(linked, 'td-ann', 'Source')), true);
+      assert.equal(insideHome(ann, path.join(linked, 'td-ann', 'bob')), false);
+    } finally {
+      delete process.env.TASKDESK_PEOPLE_HOME;
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('phone tokens (mobile.ts)', () => {
@@ -210,6 +253,14 @@ describe('phone tokens (mobile.ts)', () => {
       assert.equal(await get('/api/people'), 200);
       assert.equal(await get('/api/people', 'POST'), 404);
       assert.equal(await get('/api/people/ann'), 404);
+      // Profile pictures (avatars.ts): with the phone's token; a person without one answers 404.
+      const { setUpload } = await import('./avatars.ts');
+      setUpload('ann', Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(24, 1)]));
+      const pic = await fetch(`http://127.0.0.1:${port}/avatar/ann?v=1`, { headers: { authorization: `Bearer ${mobileTokenFor('bob')}` } });
+      assert.equal(pic.status, 200);
+      assert.equal(pic.headers.get('content-type'), 'image/png');
+      assert.equal(await get('/avatar/bob'), 404);
+      assert.equal((await fetch(`http://127.0.0.1:${port}/avatar/ann`)).status, 401, 'never without the token');
       // The usage overview reads the accounts; changing them stays off the phone.
       assert.equal(await get('/api/accounts?refresh=1'), 200);
       assert.equal(await get('/api/accounts/x/check', 'POST'), 404);
@@ -251,9 +302,22 @@ describe('phone tokens (mobile.ts)', () => {
       assert.ok(ids.includes(shared.id) && !ids.includes(chat.id));
       const annEvents = await fetch(`http://127.0.0.1:${port}/api/tasks/${chat.id}/events`, { headers: { authorization: `Bearer ${mobileTokenFor('ann')}` } });
       assert.equal(annEvents.status, 200);
+      // The open chat's poll: an unchanged chat answers 304 without a body (the phone keeps its copy).
+      const etag = annEvents.headers.get('etag');
+      assert.ok(etag);
+      const again = await fetch(`http://127.0.0.1:${port}/api/tasks/${chat.id}/events`, { headers: { authorization: `Bearer ${mobileTokenFor('ann')}`, 'if-none-match': etag } });
+      assert.equal(again.status, 304);
       // The phone apps read the chat from /api/bots (the Personal Assistant), never in the task list, also its owner.
       const annIds = (await (await fetch(`http://127.0.0.1:${port}/api/tasks`, { headers: { authorization: `Bearer ${mobileTokenFor('ann')}` } })).json()).map((t: { id: string }) => t.id);
       assert.ok(annIds.includes(shared.id) && !annIds.includes(chat.id));
+      // The approval popup's poll of the protected accounts (vault route, phone listener only): a 304 while unchanged.
+      const vault = await fetch(`http://127.0.0.1:${port}/api/vault`, { headers: { authorization: `Bearer ${mobileTokenFor('bob')}` } });
+      assert.equal(vault.status, 200);
+      const vaultTag = vault.headers.get('etag');
+      assert.ok(vaultTag);
+      const vaultAgain = await fetch(`http://127.0.0.1:${port}/api/vault`, { headers: { authorization: `Bearer ${mobileTokenFor('bob')}`, 'if-none-match': vaultTag } });
+      assert.equal(vaultAgain.status, 304);
+      assert.equal(await vaultAgain.text(), '');
       assert.deepEqual(seen, [bob, bob, bob, bob, bob]);
     } finally {
       s.close();
@@ -397,7 +461,8 @@ describe('service: multiplayer', () => {
   test('/api/me', async () => {
     // incognito: whether this server can run incognito tasks (the test wrapper has no box).
     const { people, caps: annCaps, ...ann } = (await as('ann@example.com', 'GET', '/api/me')).json();
-    assert.deepEqual(ann, { person: 'ann', name: 'Ann', admin: true, multiplayer: true, addsAccounts: true, incognito: false, workingChip: false, voice: true, language: 'en' });
+    // `tailscale`: a real Tailscale login over serve's socket gets the banner of the release before it goes (TAS-298).
+    assert.deepEqual(ann, { tailscale: true, person: 'ann', name: 'Ann', admin: true, multiplayer: true, addsAccounts: true, incognito: false, workingChip: false, voice: true, language: 'en' });
     // What is set up here (caps.ts), per person: the admin flag is theirs.
     assert.equal(annCaps.multiplayer, true);
     assert.equal(annCaps.admin, true);
@@ -405,8 +470,26 @@ describe('service: multiplayer', () => {
     assert.deepEqual(people.map((p: Record<string, unknown>) => Object.keys(p).filter((k) => k !== 'color').sort()), [['admin', 'id', 'name'], ['admin', 'id', 'name']]);
     assert.deepEqual(people.map((p: { id: string }) => p.id).sort(), ['ann', 'bob']);
     const { people: _p, caps: bobCaps, ...bob } = (await as('BOB@example.com', 'GET', '/api/me')).json();
-    assert.deepEqual(bob, { person: 'bob', name: 'Bob', admin: false, multiplayer: true, addsAccounts: true, incognito: false, workingChip: false, voice: true, language: 'en' });
+    assert.deepEqual(bob, { tailscale: true, person: 'bob', name: 'Bob', admin: false, multiplayer: true, addsAccounts: true, incognito: false, workingChip: false, voice: true, language: 'en' });
     assert.equal(bobCaps.admin, false);
+  });
+
+  test('to-dos, issues and Bots: an ETag, and 304 while unchanged (the phones read them with every list poll)', async () => {
+    for (const p of ['/api/todos', '/api/issues', '/api/bots']) {
+      const first = await as('ann@example.com', 'GET', p);
+      assert.equal(first.status, 200, p);
+      const etag = String(first.headers?.etag ?? '');
+      assert.ok(etag, p);
+      const again = await as('ann@example.com', 'GET', p, undefined, { 'if-none-match': etag });
+      assert.equal(again.status, 304, p);
+      assert.equal(again.body, '', p);
+    }
+    // A change gives a new body (and a new ETag) at once.
+    const before = await as('ann@example.com', 'GET', '/api/todos');
+    assert.equal((await as('ann@example.com', 'POST', '/api/todos', { text: 'Buy milk' })).status, 200);
+    const after = await as('ann@example.com', 'GET', '/api/todos', undefined, { 'if-none-match': String(before.headers?.etag) });
+    assert.equal(after.status, 200);
+    assert.ok(after.json().todos.some((t: { text: string }) => t.text === 'Buy milk'));
   });
 
   test('/api/people: names (and colors) of everyone, no logins or Linux users', async () => {
@@ -420,7 +503,7 @@ describe('service: multiplayer', () => {
     const tokenOf = (id: string) => fs.readFileSync(path.join(svc.td, 'mobile-tokens', id), 'utf8').trim();
     const ann = await as('ann@example.com', 'GET', '/api/mobile/pair');
     assert.equal(ann.status, 200);
-    assert.deepEqual(ann.json(), { url: `taskdesk://pair?host=100.64.0.79&port=5999&token=${tokenOf('ann')}`, host: '100.64.0.79', port: 5999 });
+    assert.deepEqual(ann.json(), { url: `taskdesk://pair?host=100.64.0.79&port=5999&token=${tokenOf('ann')}`, host: '100.64.0.79', port: 5999, mesh: false });
     assert.equal(new URL((await as('bob@example.com', 'GET', '/api/mobile/pair')).json().url).searchParams.get('token'), tokenOf('bob'));
     assert.equal((await as(null, 'GET', '/api/mobile/pair')).status, 403);
     assert.equal((await as('eve@example.com', 'GET', '/api/mobile/pair')).status, 403);
@@ -662,6 +745,40 @@ describe('service: server mode refuses requests from this machine', () => {
       r.on('error', () => resolve(0));
       r.end();
     });
+
+  test('provider sharing: shared by default, admins can restrict, members can order and select only granted accounts', async (t) => {
+    const as = (login: string, method: string, url: string, body?: unknown) => req({ socketPath: svc.sock }, method, url, serve(REMOTE, { 'Tailscale-User-Login': login }), body);
+    t.after(() => fs.writeFileSync(path.join(svc.td, 'providers.json'), '[]'));
+    fs.writeFileSync(path.join(svc.td, 'providers.json'), JSON.stringify([{ id: 'vendor-test', kind: 'ollama', name: 'Local test', models: [] }]));
+    const endpoint = '/api/providers/vendor-test';
+    const action = (who: string, method: string, body: unknown) => as(who + '@example.com', 'POST', endpoint + '/' + method, body);
+    const list = async (who: string) => {
+      const r = await as(who + '@example.com', 'GET', '/api/providers');
+      assert.equal(r.status, 200, r.body);
+      return r.json().providers.find((p: { id: string }) => p.id === 'vendor-test').accountGrants as { id: string; source: string; owner: string; sharedWith: string[] }[];
+    };
+    const [company] = await list('ann');
+    const bobGrants = await list('bob');
+    const own = bobGrants.find((g) => g.source === 'bob')!;
+    assert.equal(company.source, 'ann');
+    assert.equal(company.owner, 'company');
+    assert.deepEqual(company.sharedWith, ['*']);
+    assert.equal(bobGrants.length, 2);
+    // Restricting ann's grant hides it from bob and blocks ordering/selection.
+    assert.equal((await action('bob', 'sharing', { accountId: company.id, sharedWith: [] })).status, 403);
+    assert.equal((await action('ann', 'sharing', { accountId: company.id, owner: 'ann', sharedWith: [] })).status, 200);
+    assert.equal((await action('bob', 'account-order', { order: [company.id] })).status, 400);
+    assert.equal((await action('bob', 'select-account', { pin: company.id })).json().account.id, own.id);
+    assert.equal((await action('ann', 'sharing', { accountId: company.id, owner: 'company', sharedWith: ['bob'] })).status, 200);
+    assert.equal((await list('bob')).length, 2);
+    assert.equal((await action('bob', 'account-order', { order: [company.id, own.id] })).status, 200);
+    const selected = (await action('bob', 'select-account', {})).json().account;
+    assert.equal(selected.id, company.id);
+    assert.deepEqual(Object.keys(selected).sort(), ['id','owner','sharedWith','source']);
+    assert.equal((await action('ann', 'sharing', { accountId: company.id, sharedWith: [] })).status, 200);
+    assert.equal((await action('bob', 'select-account', { pin: company.id })).json().account.id, own.id);
+    assert.equal((await list('bob')).length, 1);
+  });
 
   test('a request from another tailnet device acts as its login', async () => {
     const r = await req({ socketPath: svc.sock }, 'GET', '/api/me', serve(REMOTE));

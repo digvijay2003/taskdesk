@@ -16,12 +16,19 @@ export type GuardAnswer = { block?: string; input?: Record<string, unknown> } | 
 
 type SettingsHooks = { hooks?: Record<string, { matcher?: string; hooks?: { type?: string; command?: string; timeout?: number }[] }[]> };
 
-/** The PreToolUse command hooks Claude Code would run in `cwd`: the person's settings, then the project's (from the
- *  repository root up to `cwd`: .claude/settings.json and settings.local.json). */
+/** The PreToolUse command hooks to run in `cwd`: the person's settings, then the project's (from the
+ *  repository root up to `cwd`: .taskdesk/settings.json and .claude/settings.json + settings.local.json). */
 export function preToolHooks(cwd: string, home = os.homedir()): HookEntry[] {
-  const files = [path.join(home, '.claude', 'settings.json')];
+  const files = [path.join(home, '.taskdesk', 'settings.json'), path.join(home, '.claude', 'settings.json')];
   for (let d = path.resolve(cwd); ; d = path.dirname(d)) {
-    if (d !== home) files.push(path.join(d, '.claude', 'settings.json'), path.join(d, '.claude', 'settings.local.json'));
+    if (d !== home) {
+      files.push(
+        path.join(d, '.taskdesk', 'settings.json'),
+        path.join(d, '.taskdesk', 'settings.local.json'),
+        path.join(d, '.claude', 'settings.json'),
+        path.join(d, '.claude', 'settings.local.json'),
+      );
+    }
     if (fs.existsSync(path.join(d, '.git')) || d === home || path.dirname(d) === d) break;
   }
   const out: HookEntry[] = [];

@@ -48,7 +48,7 @@ test('nightly: skips (never fails) when nothing qualifies', () => {
   assert.match(pickNightly({ commits: [{ sha: 'a'.repeat(40), desktop: 'complete', ci: 'pending' }], filesSince: () => app }).skip, /pending/)
   assert.match(pickNightly({ commits: [{ sha: 'a'.repeat(40), desktop: 'complete', ci: 'green' }], filesSince: () => quiet }).skip, /no user-visible change/)
   assert.match(pickNightly({ commits: [{ sha: 'a'.repeat(40), desktop: 'running' }, { sha: 'b'.repeat(40), desktop: 'incomplete' }] }).skip, /no commit.*complete desktop build.*running, incomplete/)
-  // The tag check (no RELEASE_TOKEN and other workflow files than master's) ends the night with its reason.
+  // The tag check (no release token and other workflow files than master's) ends the night with its reason.
   assert.match(pickNightly({ commits: [{ sha: 'a'.repeat(40), desktop: 'complete', ci: 'green' }], filesSince: () => app, tagOk: () => 'no RELEASE_TOKEN' }).skip, /no RELEASE_TOKEN/)
 })
 

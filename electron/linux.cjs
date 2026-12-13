@@ -150,7 +150,7 @@ function integrate({ kind, icon, env = process.env, home = os.homedir(), log = (
 }
 
 /**
- * How the app starts itself again on Linux (a join, Change Server, a new port, the Allow panel's restart, the
+ * How the app starts itself again on Linux (a join, a server switch, a new port, the Allow panel's restart, the
  * AppImage's Update Now). Not through Electron's app.relaunch + app.exit: its relauncher only starts the new process
  * once this one ended cleanly, and app.exit() could die in a Chromium CHECK (SIGTRAP) while it tore the windows down
  * right after a join: the app was gone and never came back (#1110). Instead a small `sh` of its own session (detached:

@@ -59,7 +59,7 @@ test('cancels a compact request without waiting for the engine', async () => {
 });
 
 test('uses the completed Codex turn as the inclusive native fork boundary', async () => {
-  const turn = await lastCodexTurn(appServer(), 'thread');
+  const turn = (await lastCodexTurn(appServer(), 'thread'))?.id;
   assert.equal(turn, 'previous');
   assert.equal(await forkCodexThread(appServer(), 'thread', turn), 'new-thread');
   assert.equal(await forkCodexThread(appServer(), 'thread', 'unknown'), undefined);

@@ -17,6 +17,10 @@ test("the api tool loads every route module the HTTP server registers, but error
   const served = new Set(list[1].split(',').map((n) => names.get(n.trim())).filter((f): f is string => !!f));
   assert.ok(served.size > 10);
   served.delete('errors');
+  // Person-only: agents cannot create, change or revoke incoming webhook tokens.
+  served.delete('webhooks');
+  // Person-only: agents cannot add people to the server.
+  served.delete('peopleadmin');
   const tools = read('tools.ts');
   const body = /async function api\(\)[\s\S]*?Promise\.all\(\[([\s\S]*?)\]\)/.exec(tools);
   assert.ok(body, 'tools.ts api() imports its route modules in one Promise.all');

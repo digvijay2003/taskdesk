@@ -4,6 +4,7 @@
 // before (the automatic model's route).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { until } from './testuntil.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -22,14 +23,6 @@ process.env.TASKDESK_CLAUDE = fake;
 const store = await import('./store.ts');
 const { send } = await import('./runner.ts');
 
-const until = async (fn: () => boolean, what: string, ms = 10_000) => {
-  const end = Date.now() + ms;
-  while (!fn()) {
-    if (Date.now() > end) throw new Error(`timed out: ${what}`);
-    await new Promise((r) => setTimeout(r, 25));
-  }
-};
-
 for (const route of [null, { pick: 'opus' as const }]) {
   test(`back on Claude from another engine: a new session, not --resume of the other one (route: ${route ? 'auto' : 'none'})`, async () => {
     fs.rmSync(argv, { force: true });
@@ -37,10 +30,10 @@ for (const route of [null, { pick: 'opus' as const }]) {
     store.addEvent(t.id, { kind: 'user', text: 'Merge the Care PR', by: 'person', mode: 'continue' });
     store.updateTask(t.id, { sessionId: 'agy-session-1', sessionProvider: 'antigravity', status: 'input', pending: null });
     void send(t.id, 'Continue where you stopped.', 'continue', 'system');
-    await until(() => fs.existsSync(argv) && fs.readFileSync(argv, 'utf8').length > 0, 'claude started');
+    await until('claude started', () => fs.existsSync(argv) && fs.readFileSync(argv, 'utf8').length > 0);
     const args = fs.readFileSync(argv, 'utf8');
     assert.doesNotMatch(args, /agy-session-1/, 'the Antigravity session id never reaches Claude Code');
     assert.doesNotMatch(args, /--resume/);
-    await until(() => !store.getTask(t.id)?.busy, 'turn ended');
+    await until('turn ended', () => !store.getTask(t.id)?.busy);
   });
 }

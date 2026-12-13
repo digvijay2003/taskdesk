@@ -21,7 +21,7 @@ test('botFrom: name and job needed for a new Bot; defaults; a change keeps the r
   if ('error' in b) return;
   assert.equal(b.budget, 0, 'no company budget unless given');
   assert.equal(b.level, 1);
-  assert.equal(b.dir, '~/.claude/bots/ci-keeper-abcdef');
+  assert.equal(b.dir, '~/.taskdesk/bots/ci-keeper-abcdef');
   assert.ok(b.face);
   const c = bots.botFrom({ level: 2, metric: 'green' }, b, 'abcdef12', 2000);
   assert.ok(!('error' in c));
@@ -130,7 +130,7 @@ test('the wake-up note names the folder, the level rule and the status call, and
   if ('error' in b) throw new Error(b.error);
   const a = bots.botNote({ id: 'task1234', title: 'x', bot: b }, 'Alice');
   assert.equal(a, bots.botNote({ id: 'task1234', title: 'x', bot: b }, 'Alice'));
-  assert.match(a, /~\/\.claude\/bots\/oss-manager-task12/);
+  assert.match(a, /~\/\.taskdesk\/bots\/oss-manager-task12/);
   assert.match(a, /Run our open-source repo\./);
   assert.match(a, /messages to other people are cards/);
   assert.match(a, /POST \/api\/tasks\/task1234\/bot/);

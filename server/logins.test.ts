@@ -127,7 +127,41 @@ test('summarize: groups by how a connector signs in, its keys as secret ids, a m
   );
   assert.deepEqual(by.code.keys, ['taskdesk/CODE_TOKEN']);
   assert.equal(by['home-mail'].email, 'me@home.example');
-  assert.deepEqual(s.broken.map((b) => [b.id, b.reason]), [['connector:chat', 'Key missing: CHAT_TOKEN']]);
+  // A phone-held account (until 2027-06-30) waits for its sign-in again on the server.
+  assert.deepEqual(s.broken.map((b) => [b.id, b.reason]), [['connector:chat', 'Key missing: CHAT_TOKEN'], ['connector:home-mail', 'Sign in again on the server']]);
+});
+
+test('levels: a phone sign-in asks you (or is off), every other connector fills at once (or is off); off needs nobody', () => {
+  // Every connector fills at once by default and can be set to any level on a shared server.
+  assert.deepEqual(L.levelOf({}, true), { level: 'free', levels: ['free', 'approval', 'never'] });
+  assert.deepEqual(L.levelOf({ level: 'never' }, true), { level: 'never', levels: ['free', 'approval', 'never'] });
+  assert.deepEqual(L.levelOf({ level: 'approval' }, true), { level: 'approval', levels: ['free', 'approval', 'never'] });
+  // Without a shared server there is no approval path: "Asks you" only to change a connector already at it.
+  assert.deepEqual(L.levelOf({}, false), { level: 'free', levels: ['free', 'never'] });
+  assert.deepEqual(L.levelOf({ level: 'approval' }, false), { level: 'approval', levels: ['free', 'approval', 'never'] });
+  assert.deepEqual(L.levelOf({ name: 'My.Server_1' }, true), { level: 'free', levels: ['free', 'never'] });
+  assert.deepEqual(L.levelOf({ name: 'linear' }, true), { level: 'free', levels: ['free', 'approval', 'never'] });
+  assert.deepEqual(L.levelOf({ protected: 'google' }), { level: 'approval', levels: ['approval', 'never'] });
+  assert.deepEqual(L.levelOf({ protected: 'google', level: 'never' }), { level: 'never', levels: ['approval', 'never'] });
+  const st = L.withVaultLevels(
+    {
+      person: 'alice',
+      port: 7391,
+      connectors: [
+        { name: 'google-home', kind: 'local', email: 'me@home.example', protected: 'google' },
+        { name: 'microsoft-home', kind: 'local', email: 'me@home.example', protected: 'microsoft', level: 'never' as const },
+        { name: 'bank', kind: 'login', signedIn: true, state: 'error' as const, level: 'never' as const },
+        { name: 'code', kind: 'key', keys: ['CODE_TOKEN'], level: 'never' as const },
+      ],
+    },
+    // The phone's accounts hold the level of their connectors; the kit's word for them does not count.
+    [{ connector: 'google-home', off: true }, { connector: 'microsoft-home' }],
+  );
+  const s = L.summarize(st, []);
+  const by = Object.fromEntries(s.connectors.map((c) => [c.name, c.level]));
+  assert.deepEqual(by, { 'google-home': 'never', 'microsoft-home': 'approval', bank: 'never', code: 'never' });
+  // Off needs nobody; the phone-held one still in use waits for its sign-in again on the server.
+  assert.deepEqual(s.broken.map((b) => [b.id, b.reason]), [['connector:microsoft-home', 'Sign in again on the server']]);
 });
 
 test('summarize: a Google account the kit keeps is broken when signed out, with "Sign in again" and its end', () => {
@@ -146,15 +180,16 @@ test('summarize: a Google account the kit keeps is broken when signed out, with 
     s.connectors.map((c) => [c.name, c.state, c.canLogin, c.group, c.expiresAt ?? null]),
     [
       ['google-new', 'needs-login', true, 'account', null],
+      ['google-phone', 'needs-login', true, 'protected', null],
       ['google-work', 'needs-login', true, 'account', '2026-12-09T00:56:00.000Z'],
       ['google-home', 'ok', true, 'account', '2026-12-09T00:56:00.000Z'],
-      ['google-phone', 'ok', false, 'protected', null],
     ],
   );
   assert.deepEqual(
     s.broken.map((b) => [b.id, b.reason]),
     [
       ['connector:google-new', 'Not signed in'],
+      ['connector:google-phone', 'Sign in again on the server'],
       ['connector:google-work', 'Sign-in ended (7 days)'],
     ],
   );
@@ -168,6 +203,9 @@ test('a newly broken login also goes to WhatsApp once, with where to fix it', as
   await L.refreshLogins(carol);
   await L.refreshLogins(carol);
   assert.deepEqual(lines, ['carol: 🔑 google-work: Sign-in ended (7 days). Sign in again in Taskdesk › Connectors.']);
-  assert.equal(L.chatText([{ kind: 'connector', id: 'x', name: 'x', reason: 'Not signed in' }], 'td.example.ts.net'), '🔑 x: Not signed in. Sign in again in Taskdesk › Connectors: https://td.example.ts.net/');
+  // A tailnet or Taskdesk network name is left out (a phone on the other network cannot open it); a public one stays.
+  assert.equal(L.chatText([{ kind: 'connector', id: 'x', name: 'x', reason: 'Not signed in' }], 'td.example.ts.net'), '🔑 x: Not signed in. Sign in again in Taskdesk › Connectors.');
+  assert.equal(L.chatText([{ kind: 'connector', id: 'x', name: 'x', reason: 'Not signed in' }], 'taskdesk.mesh.internal'), '🔑 x: Not signed in. Sign in again in Taskdesk › Connectors.');
+  assert.equal(L.chatText([{ kind: 'connector', id: 'x', name: 'x', reason: 'Not signed in' }], 'td.example.com'), '🔑 x: Not signed in. Sign in again in Taskdesk › Connectors: https://td.example.com/');
   L.resetLogins();
 });

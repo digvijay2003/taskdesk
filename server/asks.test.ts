@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChatEvent } from './store.ts';
-import { afterCardCommand, answerNote, asksQuestion, cardBeforeAnswer, closedNote, commandNotShown, commandsLeft, leftNote, replacedUnseen, sudoCardError, usesSudo } from './asks.ts';
+import { afterCardCommand, answerNote, asksQuestion, cardBeforeAnswer, closedNote, commandNotShown, commandsLeft, leftNote, leftOutOfCard, leftOutText, replacedUnseen, sudoCardError, usesSudo } from './asks.ts';
 
 const ask = (over: Partial<Extract<ChatEvent, { kind: 'ask' }>> = {}): ChatEvent => ({
   id: 'a1',
@@ -163,4 +163,17 @@ test('replacedUnseen: a card the agent replaces before the person wrote anything
   // A message the person took back does not count.
   assert.equal(replacedUnseen([ask('a1', 2), { ...user('u2', 3), hidden: 'cancelled' } as ChatEvent, ask('a2', 4)], { id: 'a1' }), true);
   assert.equal(replacedUnseen(turn, { id: 'gone' }), false);
+});
+
+test('leftOutOfCard: links and codes the chat above names but the card leaves out', () => {
+  const ev = (kind: string, text: string, by?: string) => ({ id: Math.random().toString(), at: 1, kind, text, ...(by ? { by, mode: 'continue' } : {}) }) as never;
+  const events = [
+    ev('assistant', 'old turn: https://old.example/x `OLD-CODE-1234`'),
+    ev('user', 'go on', 'person'),
+    ev('assistant', 'Open https://dashboard.stripe.com/confirm?t=abc and check `TNRK-RPHG`. I changed `web/App.tsx` with `pnpm test` in `queue`.'),
+  ];
+  assert.deepEqual(leftOutOfCard(events, { question: 'Approve it', context: 'Open the link' }), ['https://dashboard.stripe.com/confirm?t=abc', 'TNRK-RPHG']);
+  assert.deepEqual(leftOutOfCard(events, { question: 'Approve it', context: 'https://dashboard.stripe.com/confirm?t=abc\n\n`TNRK-RPHG`' }), []);
+  assert.deepEqual(leftOutOfCard(events, { question: 'Approve it', links: [{ url: 'https://dashboard.stripe.com/confirm?t=abc' }], context: 'Code: `TNRK-RPHG`' }), []);
+  assert.match(leftOutText(['TNRK-RPHG'], 'Tim'), /"TNRK-RPHG".*call ask_user again unchanged/s);
 });

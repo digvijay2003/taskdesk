@@ -164,3 +164,15 @@ test('passkeys in the person’s own Chrome: only a named profile, only the list
   mb.saveConf({ passkeyProfile: '', passkeySites: [] });
   assert.equal(mb.ownPasskeyProfile('login.acme.de'), null);
 });
+
+test('Send login goes to the server set here, else the one the desktop app shows (on the Taskdesk network with the proxy secret)', async () => {
+  const conf = { server: '', ssh: '', passkeyProfile: '', passkeySites: [], passkeyRelayPort: 5711 };
+  const secret = (s: string): Record<string, string> => (s === 'http://127.0.0.1:31000' ? { 'X-Taskdesk-Net': 'ab'.repeat(16) } : {});
+  assert.deepEqual(mb.sendTarget(conf, 'http://127.0.0.1:31000', secret), { server: 'http://127.0.0.1:31000', headers: { 'X-Taskdesk-Net': 'ab'.repeat(16) } });
+  assert.deepEqual(mb.sendTarget(conf, 'https://td.example.com', secret), { server: 'https://td.example.com', headers: {} });
+  assert.deepEqual(mb.sendTarget({ ...conf, server: 'https://myserver.tailxxxx.ts.net' }, 'http://127.0.0.1:31000', secret), { server: 'https://myserver.tailxxxx.ts.net', headers: {} }, 'the address set here wins');
+  assert.equal(mb.sendTarget(conf, null, secret), null);
+  await assert.rejects(mb.sendToServer('td-test.example', 'default', fetch, null), /Connect the desktop app/);
+  assert.equal(mb.serverUrl('https://td.example.com/x'), 'https://td.example.com');
+  assert.equal(mb.serverUrl('http://td.example.com'), null, 'never plain http over the internet');
+});

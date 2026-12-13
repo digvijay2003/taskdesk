@@ -52,8 +52,8 @@ fun BesideLayout(split: Panes.Split, chat: @Composable () -> Unit, preview: @Com
 /** A page of the preview across the activity's restart (folding, unfolding, rotating). */
 val PreviewRefSaver: androidx.compose.runtime.saveable.Saver<dev.taskdesk.mobile.api.TaskItem.PreviewRef?, Any> =
     androidx.compose.runtime.saveable.listSaver(
-        save = { if (it == null) emptyList() else listOf(it.url, it.label, it.at) },
-        restore = { l -> if (l.size == 3) dev.taskdesk.mobile.api.TaskItem.PreviewRef(l[0] as String, l[1] as String, l[2] as Double) else null },
+        save = { if (it == null) emptyList() else listOf(it.url, it.label, it.at, it.path.orEmpty()) },
+        restore = { l -> if (l.size >= 3) dev.taskdesk.mobile.api.TaskItem.PreviewRef(l[0] as String, l[1] as String, l[2] as Double, (l.getOrNull(3) as? String)?.ifEmpty { null }) else null },
     )
 
 /** The window's [Panes.Split] for the preview beside the chat, or null (full screen). */

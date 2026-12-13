@@ -3,21 +3,30 @@
 // or copies the claude.ai sign-in of a Chrome profile into it (desktop app, through window.taskdeskApp;
 // only the Mac's Chrome profiles can be read: Chrome on Windows binds its cookies to Chrome itself).
 // claude.ai blocks iframes (CSP frame-ancestors), so outside the desktop app "View" opens a new browser tab.
-import { createElement, useEffect, useRef, useState } from "react";
-import type { Link } from "./api.ts";
+import { createElement, useEffect, useMemo, useRef, useState } from "react";
+import { api, type Link } from "./api.ts";
 import { I } from "./icons.tsx";
-import { Button, IconButton, Select } from "./ui.tsx";
+import { Button, Dot, Empty, IconButton, Select, Kbd } from "./ui.tsx";
+import { Button as UiButton } from "./components/ui/button.tsx";
+import { Textarea } from "./components/ui/textarea.tsx";
 import { linkTarget } from "./mode.ts";
 import { openLink, PREVIEW_OK, previewNavKey } from "./links.ts";
+import { previewUrlHere } from "./netlinks.ts";
 import { FrameHost, framePlace, frameShot, frameSrc, isFilePreview } from "./framehost.ts";
 import { pickScript, type Picked } from "./picker.ts";
 import { isTyping } from "./typing.ts";
 import { t, useT, useTN } from "./i18n.ts";
+import { previewAddress, previewFailure, restartAsk } from "./previews.ts";
+import { devFixAsk, devServerFor, logTail, type DevServer } from "./devservers.ts";
 
 /** A picked element for a task's reply box (Chat listens): `{ taskId, pick, file }`, `file` its screenshot or null. */
 export const PICKED_EVENT = "taskdesk:picked";
 /** P, ⌘K "Pick an element in the preview": the shown preview starts or stops picking. */
 export const ELEMENT_PICK = "taskdesk:element-pick";
+/** ⌥⇧R, ⌘K "Restart the preview's dev server": the shown preview restarts the dev server its page belongs to. */
+export const DEV_RESTART = "taskdesk:dev-restart";
+/** The key of DEV_RESTART: ⌥⇧R (by key code: ⌥ changes the letter on a Mac). */
+export const isDevRestartKey = (e: { altKey: boolean; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean; code: string }) => e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey && e.code === "KeyR";
 export type PickedDetail = { taskId: string; pick: Picked; file: File | null; note?: string };
 
 export const inElectron = navigator.userAgent.includes("Electron");
@@ -71,7 +80,7 @@ function ChromeSignIn({ onDone }: { onDone: (profile: string) => void }) {
     <span className="preview-signin">
       <span>{tr("Use the sign-in of Chrome profile")}</span>
       <Select value={dir} onChange={setDir} disabled={busy} ariaLabel={tr("Chrome profile")} options={profiles.map((p) => ({ value: p.dir, label: p.lastUsed ? tr("{name} (last used)", { name: p.name }) : p.name }))} />
-      <Button variant="primary" size="sm" onClick={go} disabled={busy || !dir}>
+      <Button busy={busy} variant="primary" size="sm" onClick={go} disabled={busy || !dir}>
         {busy ? tr("Copying…") : tr("Use Chrome sign-in")}
       </Button>
       {busy && <span className="preview-hint">{tr("If macOS asks for Keychain access, click “Allow”, not “Always Allow”.")}</span>}
@@ -91,7 +100,10 @@ export const isArtifact = (url: string) => ARTIFACT_RE.test(url);
  *  this device's, and an https page cannot frame http). */
 const TAILNET = /^https:\/\/[\w-]+\.[\w-]+\.ts\.net(:\d+)?(\/|$)/;
 /** In an <iframe> (not the desktop app's webview): a task's files everywhere, tailnet pages in a browser. */
-const inFrame = (url: string) => isFilePreview(url) || (!inElectron && TAILNET.test(url));
+/** A share link of the server (server/meshshare.ts) on this page's own origin: `/s/<id>/`, which the server sends on to
+ *  the share's tailnet address or serves in a sandbox (a browser; the desktop app shows it in its webview). */
+const sharePage = (url: string) => !inElectron && typeof location !== "undefined" && /^\/s\/[a-f0-9]{12,32}(\/|$)/.test(url.startsWith(location.origin) ? url.slice(location.origin.length) : url);
+const inFrame = (url: string) => isFilePreview(url) || sharePage(url) || (!inElectron && TAILNET.test(url));
 /** A task's files (/preview/…) show in every client, tailnet pages in a browser too; the rest only in the desktop
  *  app's webview (links.ts `PREVIEW_OK`). */
 export const canPreview = (url: string) => inFrame(url) || (inElectron && PREVIEW_OK.test(url));
@@ -117,7 +129,7 @@ export type Preview = Link;
 
 /** Opens the preview pane (App listens). Outside the desktop app the artifact opens in a new browser tab. */
 export function viewArtifact(l: Link) {
-  if (!inElectron && !inFrame(l.url)) {
+  if (!inElectron && !inFrame(previewUrlHere(l.url, location.origin))) {
     openLink(l.url);
     return;
   }
@@ -137,8 +149,9 @@ export function ArtifactCards({ items }: { items: Link[] }) {
           <span className="artifact-icon">
             <I.artifact />
           </span>
-          <button
+          <UiButton
             type="button"
+            variant="ghost"
             className="artifact-main"
             onClick={() => viewArtifact(a)}
             title={a.url}
@@ -148,7 +161,7 @@ export function ArtifactCards({ items }: { items: Link[] }) {
             </span>
             {/* i18n-ignore */}
             <span className="artifact-sub">claude.ai · {shortId(a.url)}</span>
-          </button>
+          </UiButton>
           <Button
             variant="primary" size="sm"
             onClick={() => viewArtifact(a)}
@@ -156,16 +169,11 @@ export function ArtifactCards({ items }: { items: Link[] }) {
           >
             {tr("View")}
           </Button>
-          <a
-            className="icon-btn"
-            href={a.url}
-            target="_blank"
-            rel="noreferrer"
-            data-here=""
-            data-tip={openIn(tr)}
-          >
-            <I.external />
-          </a>
+          <UiButton asChild variant="ghost" size="icon" className="icon-btn">
+            <a href={a.url} target="_blank" rel="noreferrer" data-here="" data-tip={openIn(tr)} aria-label={openIn(tr)}>
+              <I.external />
+            </a>
+          </UiButton>
         </div>
       ))}
     </div>
@@ -211,7 +219,9 @@ async function shotOf(wv: WebviewEl, p: Picked, n: number): Promise<File | null>
 
 
 /** `onFail`: whether the page failed to load (App forgets such a preview on close, so no chip points to a dead page). */
-export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { preview: Preview; onClose: () => void; hidden?: boolean; onFail?: (failed: boolean) => void; taskId: string }) {
+export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId }: { preview: Preview; onClose: () => void; hidden?: boolean; onFail?: (failed: boolean) => void; taskId: string }) {
+  // A share link (taskdesk://netshare/<id>, web/netlinks.ts) shows at this client's own address for it.
+  const preview = useMemo(() => ({ ...given, url: previewUrlHere(given.url, location.origin) }), [given]);
   const tr = useT();
   const tn = useTN();
   const ref = useRef<WebviewEl | null>(null);
@@ -257,9 +267,6 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
       pending.current = true;
     }
   };
-  useEffect(() => {
-    onFail?.(!!failed);
-  }, [failed, onFail]);
 
   // The element picker (picker.ts): P or the pointer button; a click in the page puts the element into the reply box.
   // Each run has its number: a page that navigates away mid-pick never answers, and a late answer of an old run is dropped.
@@ -463,16 +470,24 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
       if (f.isMainFrame === false || f.errorCode === -3) return;
       setFailed(f.errorDescription || "the page did not load");
     };
+    // tailscale serve returns HTTP 502 with an empty body when the local dev server is not running: Electron does not
+    // emit did-fail-load for HTTP errors, only did-navigate with httpResponseCode. Show the dead-server state instead
+    // of a blank white pane.
+    const onNavigate = (e: Event) => {
+      const code = (e as Event & { httpResponseCode?: number }).httpResponseCode;
+      if (code === 502 || code === 503 || code === 504) setFailed(`HTTP_${code}`);
+      sync();
+    };
     wv.addEventListener("dom-ready", onReady);
     wv.addEventListener("page-title-updated", onTitle);
     wv.addEventListener("did-start-loading", onStart);
     wv.addEventListener("did-stop-loading", onStop);
     wv.addEventListener("did-fail-load", onFail);
-    wv.addEventListener("did-navigate", sync);
+    wv.addEventListener("did-navigate", onNavigate);
     wv.addEventListener("did-navigate-in-page", sync);
     return () => {
       wv.removeEventListener("dom-ready", onReady);
-      wv.removeEventListener("did-navigate", sync);
+      wv.removeEventListener("did-navigate", onNavigate);
       wv.removeEventListener("did-navigate-in-page", sync);
       wv.removeEventListener("page-title-updated", onTitle);
       wv.removeEventListener("did-start-loading", onStart);
@@ -498,6 +513,83 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
   };
   const goRef = useRef(go);
   goRef.current = go;
+
+  const reloadRef = useRef(reload);
+  reloadRef.current = reload;
+  // The dev server this page belongs to (the task's .taskdesk/launch.json, server/devservers.ts): Taskdesk starts and
+  // restarts it in one click. Looked up again when the page fails or when entering the chat, so a running server counts.
+  const [dev, setDev] = useState<DevServer | null>(null);
+  const [devBusy, setDevBusy] = useState<"" | "start" | "restart">("");
+  const [devErr, setDevErr] = useState<{ error: string; log: string } | null>(null);
+  useEffect(() => {
+    setDevErr(null);
+    if (framed || !shown || !taskId || !/^https?:\/\//.test(preview.url)) return setDev(null);
+    let gone = false;
+    api.devServers(taskId).then((l) => !gone && setDev(devServerFor(preview.url, l.servers)), () => !gone && setDev(null));
+    return () => {
+      gone = true;
+    };
+  }, [taskId, preview.url, framed, shown, failed !== "", !!hidden]);
+  const runDev = async (kind: "start" | "restart") => {
+    if (!dev || devBusy) return;
+    setDevBusy(kind);
+    setDevErr(null);
+    try {
+      const r = kind === "start" ? await api.devServerStart(taskId, dev.name) : await api.devServerRestart(taskId, dev.name);
+      if (r.ok) {
+        setFailed("");
+        setDev((d) => (d ? { ...d, running: true, url: r.url ?? d.url, port: r.port ?? d.port } : d));
+        let moved = false;
+        if (r.url && r.url !== preview.url && PREVIEW_OK.test(r.url)) {
+          try {
+            moved = new URL(r.url).port !== new URL(preview.url).port;
+          } catch {
+            moved = false;
+          }
+        }
+        if (moved && r.url) void ref.current?.loadURL(r.url).catch(() => {});
+        else reload();
+      } else setDevErr({ error: r.error ?? tr("The server did not start."), log: logTail(r.log) });
+    } catch (e) {
+      setDevErr({ error: (e as Error).message, log: "" });
+    } finally {
+      setDevBusy("");
+    }
+  };
+  const dead = Boolean(failed || (dev && !dev.running));
+  useEffect(() => {
+    onFail?.(dead);
+  }, [dead, onFail]);
+  // Returning to a chat whose preview failed to load (e.g. brief offline/reconnect): try reloading once automatically.
+  const wasHidden = useRef(!!hidden);
+  useEffect(() => {
+    const entered = wasHidden.current && !hidden;
+    wasHidden.current = !!hidden;
+    if (entered && shown && dead) reloadRef.current();
+  }, [hidden, shown, dead]);
+  useEffect(() => {
+    if (hidden || !shown || !dead) return;
+    const onOnline = () => reloadRef.current();
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, [hidden, shown, dead]);
+  const runDevRef = useRef(runDev);
+  runDevRef.current = runDev;
+  useEffect(() => {
+    if (hidden || !dev) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (isTyping(e) || !isDevRestartKey(e)) return;
+      e.preventDefault();
+      void runDevRef.current("restart");
+    };
+    const onEv = () => void runDevRef.current("restart");
+    window.addEventListener("keydown", onKey);
+    window.addEventListener(DEV_RESTART, onEv);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener(DEV_RESTART, onEv);
+    };
+  }, [hidden, dev]);
   // Full screen (the expand button, ⇧V): the pane covers the whole window; Esc or the button again ends it.
   const [full, setFull] = useState(false);
   useEffect(() => {
@@ -556,7 +648,7 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
         <span className="preview-title" title={preview.url}>
           {title}
         </span>
-        {loading && <span className="spin sm" />}
+        {loading && <span className="art-loading td-shimmer" role="status" aria-label={tr("Loading")} />}
         <IconButton disabled={!nav.back} onClick={() => go("back")} tip={tr("Back · ⌘[ or ⌘←")} label={tr("Back")}>
           <I.back />
         </IconButton>
@@ -572,28 +664,31 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
           <I.home />
         </IconButton>
         {desktop && !framed && isArtifact(preview.url) && (
-          <button
-            type="button"
-            className={`icon-btn${account ? " on" : ""}`}
-            onClick={() => setAccount((a) => !a)}
-            data-tip={tr("Change claude.ai account")}
-            aria-label={tr("Change claude.ai account")}
-          >
+          <IconButton on={account} className={account ? "on" : undefined} onClick={() => setAccount((a) => !a)} label={tr("Change claude.ai account")}>
             <I.user />
-          </button>
+          </IconButton>
         )}
         {shown && (
-          <button
-            type="button"
-            className={`icon-btn${picking ? " on" : ""}`}
+          <IconButton
+            on={picking}
+            className={picking ? "on" : undefined}
             disabled={!ready || (framed && !talks)}
             onClick={togglePick}
-            data-tip={picking ? tr("Stop picking · esc") : tr("Pick an element for your reply · P")}
-            aria-label={picking ? tr("Stop picking") : tr("Pick an element for your reply")}
-            aria-pressed={picking}
+            tip={picking ? tr("Stop picking · esc") : tr("Pick an element for your reply · P")}
+            label={picking ? tr("Stop picking") : tr("Pick an element for your reply")}
           >
             <I.pick />
-          </button>
+          </IconButton>
+        )}
+        {dev && (
+          <IconButton
+            disabled={!!devBusy}
+            onClick={() => void runDev("restart")}
+            tip={tr("Restart server “{name}” · ⌥⇧R", { name: dev.name })}
+            label={tr("Restart server")}
+          >
+            <I.server />
+          </IconButton>
         )}
         <IconButton disabled={!ready} onClick={() => reload()} tip={tr("Reload")} label={tr("Reload")}>
           <I.reload />
@@ -605,28 +700,30 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
         >
           <I.external />
         </IconButton>
-        <button
-          type="button"
-          className={`icon-btn${full ? " on" : ""}`}
+        <IconButton
+          on={full}
+          className={full ? "on" : undefined}
           onClick={() => setFull((f) => !f)}
-          data-tip={full ? tr("Back next to the chat · ⇧V or Esc") : tr("Full screen · ⇧V")}
-          aria-label={full ? tr("Exit full screen") : tr("Full screen")}
-          aria-pressed={full}
+          tip={full ? tr("Back next to the chat · ⇧V or Esc") : tr("Full screen · ⇧V")}
+          label={full ? tr("Exit full screen") : tr("Full screen")}
         >
           {full ? <I.shrink /> : <I.expand />}
-        </button>
-        <IconButton onClick={onClose} tip={tr("Close preview · V")} label={tr("Close preview")}>
-          <I.close />
         </IconButton>
+        {/* Beside the chat the panel's tab has the ×; full screen has no tab strip, so it keeps its own. */}
+        {full && (
+          <IconButton onClick={onClose} tip={tr("Close preview · V")} label={tr("Close preview")}>
+            <I.close />
+          </IconButton>
+        )}
       </div>
       {picking && (
         <div className="preview-note pick-note">
           <span>
             {tn("{click}, then say what to change. {up} {down}: parent, child · {esc}: stop", {
               click: <b>{tr("Click an element or drag over an area")}</b>,
-              up: <kbd>↑</kbd>,
-              down: <kbd>↓</kbd>,
-              esc: <kbd>esc</kbd>,
+              up: <Kbd>↑</Kbd>,
+              down: <Kbd>↓</Kbd>,
+              esc: <Kbd>esc</Kbd>,
             })}
           </span>
           <Button size="sm" onClick={stopPick}>
@@ -655,16 +752,67 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
           {tr("Signed in with Chrome profile “{name}”.", { name: done })}
         </div>
       )}
-      {shown && failed && (
-        <div className="preview-note">
-          {/^https?:\/\/(localhost|127\.0\.0\.1)/.test(preview.url)
-            ? `${tr("This page on your computer does not answer ({error}). Is its server still running?", { error: failed })} `
-            : `${tr("This page did not load ({error}).", { error: failed })} `}
-          <Button size="sm" onClick={() => reload()}>
-            {tr("Reload")}
-          </Button>
-        </div>
-      )}
+      {shown && dead && (() => {
+        // The page did not load (or its configured dev server is stopped): an empty state in the pane's place.
+        const why = failed ? previewFailure(preview.url, failed) : "stopped";
+        const where = previewAddress(preview.url);
+        return (
+          <Empty
+            page
+            className="preview-dead"
+            icon={<I.unplugged />}
+            title={why === "stopped" ? tr("This page's server is not running") : why === "local" ? tr("This page on your computer does not answer") : tr("This page did not load")}
+            actions={
+              <>
+                {dev && devErr && (
+                  <div className="preview-dead-fail" role="alert">
+                    <span>{devErr.error}</span>
+                    {devErr.log && <pre>{devErr.log}</pre>}
+                  </div>
+                )}
+                {dev ? (
+                  <div className="preview-dead-row">
+                    <Button variant="primary" size="sm" icon={<I.play />} busy={devBusy === "start"} disabled={devBusy === "restart"} onClick={() => void runDev("start")}>
+                      {devBusy ? tr("Starting…") : tr("Start server")}
+                    </Button>
+                    {devErr ? (
+                      <Button size="sm" icon={<I.sparkle />} onClick={() => window.dispatchEvent(new CustomEvent("taskdesk:draft", { detail: { taskId, text: devFixAsk({ name: dev.name, url: preview.url, ...devErr }) } }))}>
+                        {tr("Ask the agent to fix it")}
+                      </Button>
+                    ) : (
+                      <Button size="sm" icon={<I.sparkle />} onClick={() => window.dispatchEvent(new CustomEvent("taskdesk:send", { detail: { taskId, text: restartAsk({ url: preview.url, label: preview.label ?? "" }) } }))}>
+                        {tr("Ask the agent to start it")}
+                      </Button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="preview-dead-row">
+                    <Button variant="primary" size="sm" icon={<I.sparkle />} onClick={() => window.dispatchEvent(new CustomEvent("taskdesk:send", { detail: { taskId, text: restartAsk({ url: preview.url, label: preview.label ?? "" }) } }))}>
+                      {tr("Ask the agent to start it")}
+                    </Button>
+                  </div>
+                )}
+                <Button variant="ghost" size="sm" onClick={onClose}>
+                  {tr("Close preview")}
+                </Button>
+              </>
+            }
+          >
+            {!dev && (
+              <>
+                {why === "stopped" && tr("Nothing answers at its address any more. The task that started it may have stopped it when it was done.")}
+                {why === "local" && tr("Is its server still running?")}
+              </>
+            )}
+            {where && (
+              <span className="preview-dead-addr" title={preview.url}>
+                <Dot tone="warn" size="sm" />
+                {where}
+              </span>
+            )}
+          </Empty>
+        );
+      })()}
       {!shown && (
         <div className="preview-note">
           {tr("This page can't be shown here.")}{" "}
@@ -697,7 +845,7 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
         src: preview.url,
         partition: "persist:claude",
         allowpopups: "true",
-        className: "preview-view",
+        className: dead ? "preview-view is-dead" : "preview-view",
       })}
     </aside>
   );
@@ -732,7 +880,8 @@ function PickComment({ pick, view, onDone }: { pick: Picked; view: HTMLElement |
         <span className="pick-comment-icon" aria-hidden="true">
           <I.pick />
         </span>
-        <textarea
+        <Textarea
+          bare
           ref={input}
           rows={1}
           value={text}
@@ -750,9 +899,9 @@ function PickComment({ pick, view, onDone }: { pick: Picked; view: HTMLElement |
             }
           }}
         />
-        <button type="button" className="pick-comment-send" onClick={send} data-tip={tr("Add to your reply · ↵")} aria-label={tr("Add to your reply")}>
+        <IconButton size="sm" className="pick-comment-send" onClick={send} tip={tr("Add to your reply · ↵")} label={tr("Add to your reply")}>
           <I.arrowUp />
-        </button>
+        </IconButton>
       </div>
     </div>
   );

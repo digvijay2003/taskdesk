@@ -27,276 +27,145 @@
     "color-raw": 1
   },
   "web/AccountRow.tsx": {
-    "button-raw": 3,
+    "button-raw": 1,
     "inline-style": 1
   },
   "web/App.tsx": {
-    "button-raw": 22,
-    "part-class": 1,
+    "button-raw": 10,
     "svg-inline": 1
   },
-  "web/AppsBox.tsx": {
-    "button-raw": 3
-  },
   "web/Artifact.tsx": {
-    "btn-class": 4,
-    "button-raw": 2
+    "btn-class": 1
   },
   "web/Artifacts.tsx": {
-    "button-raw": 2
+    "button-raw": 1
   },
   "web/Attach.tsx": {
-    "button-raw": 3
+    "button-raw": 2
   },
   "web/BotFace.tsx": {
-    "button-raw": 4,
     "color-raw": 8,
     "svg-inline": 2
   },
   "web/Bots.tsx": {
-    "button-raw": 9
+    "button-raw": 4
   },
   "web/Browser.tsx": {
-    "button-raw": 4,
+    "button-raw": 1,
     "color-raw": 1,
+    "control-raw": 1,
     "svg-inline": 2
   },
-  "web/BugReport.tsx": {
-    "btn-class": 3,
-    "dialog-raw": 1
-  },
   "web/Chat.tsx": {
-    "btn-class": 14,
-    "button-raw": 44,
-    "dialog-raw": 1,
-    "menu-raw": 3,
-    "part-class": 1,
+    "button-raw": 4,
     "svg-inline": 1
   },
-  "web/ChatFind.tsx": {
-    "btn-class": 3
-  },
-  "web/ConnectorCatalog.tsx": {
-    "btn-class": 5
-  },
-  "web/Connectors.tsx": {
-    "btn-class": 6
-  },
-  "web/CopySignInLink.tsx": {
-    "btn-class": 1
-  },
-  "web/DatePick.tsx": {
-    "dialog-raw": 1
+  "web/DesignGallery.tsx": {
+    "control-raw": 1
   },
   "web/Dock.tsx": {
-    "btn-class": 16,
-    "button-raw": 7,
-    "menu-raw": 2,
+    "button-raw": 2,
     "part-class": 1
   },
   "web/FolderRef.tsx": {
-    "button-raw": 1,
-    "dialog-raw": 1
+    "button-raw": 1
   },
   "web/HireBot.tsx": {
-    "button-raw": 5,
-    "dialog-raw": 1
-  },
-  "web/ImportComputer.tsx": {
-    "part-class": 1
-  },
-  "web/InboxPage.tsx": {
-    "btn-class": 3,
     "button-raw": 3
   },
+  "web/InboxPage.tsx": {
+    "button-raw": 2,
+    "control-raw": 3
+  },
   "web/Issues.tsx": {
-    "btn-class": 1,
-    "button-raw": 6,
+    "button-raw": 2,
     "color-raw": 2,
     "svg-inline": 4
   },
   "web/Lightbox.tsx": {
-    "button-raw": 1,
-    "dialog-raw": 1
+    "button-raw": 1
   },
   "web/LinkChoice.tsx": {
-    "button-raw": 3,
-    "dialog-raw": 1
+    "button-raw": 2
   },
   "web/LinkPicker.tsx": {
-    "btn-class": 1,
     "button-raw": 1
-  },
-  "web/Logins.tsx": {
-    "btn-class": 11,
-    "button-raw": 1
-  },
-  "web/Mac.tsx": {
-    "button-raw": 3
-  },
-  "web/Memory.tsx": {
-    "btn-class": 8,
-    "button-raw": 1,
-    "part-class": 1
-  },
-  "web/Messenger.tsx": {
-    "btn-class": 5,
-    "part-class": 2
   },
   "web/ModelPicker.tsx": {
     "svg-inline": 2
   },
-  "web/Models.tsx": {
-    "button-raw": 1
-  },
-  "web/ModelsPage.tsx": {
-    "button-raw": 1
-  },
-  "web/Network.tsx": {
-    "btn-class": 4
-  },
   "web/NewSession.tsx": {
-    "btn-class": 1,
-    "button-raw": 5,
-    "dialog-raw": 1
-  },
-  "web/Onboarding.tsx": {
-    "button-raw": 1,
-    "svg-inline": 1
-  },
-  "web/Page.tsx": {
     "button-raw": 1
-  },
-  "web/PairPhone.tsx": {
-    "btn-class": 3
   },
   "web/Panel.tsx": {
-    "btn-class": 1,
-    "button-raw": 5
+    "button-raw": 1
   },
   "web/PasswordVaults.tsx": {
-    "btn-class": 23,
-    "button-raw": 3,
-    "part-class": 1
-  },
-  "web/Passwords.tsx": {
-    "btn-class": 2
-  },
-  "web/Peek.tsx": {
-    "btn-class": 2
+    "button-raw": 1
   },
   "web/Places.tsx": {
-    "btn-class": 4,
-    "button-raw": 1,
-    "dialog-raw": 1
+    "button-raw": 1
   },
   "web/ProviderCard.tsx": {
     "button-raw": 1
   },
+  "web/ProviderEmail.tsx": {
+    "control-raw": 1
+  },
   "web/Repeat.tsx": {
-    "btn-class": 1,
-    "button-raw": 1,
-    "dialog-raw": 1
-  },
-  "web/RowMenu.tsx": {
-    "btn-class": 1,
-    "button-raw": 2
-  },
-  "web/SessionMenu.tsx": {
-    "button-raw": 2
-  },
-  "web/Settings.tsx": {
-    "button-raw": 5
-  },
-  "web/SetupChecklist.tsx": {
-    "btn-class": 4,
     "button-raw": 1
   },
-  "web/Side.tsx": {
-    "btn-class": 2
-  },
-  "web/SidePane.tsx": {
-    "button-raw": 3
-  },
-  "web/SideSort.tsx": {
-    "btn-class": 1,
-    "button-raw": 4
+  "web/SendTiming.tsx": {
+    "control-raw": 2
   },
   "web/SideTabs.tsx": {
-    "button-raw": 2
+    "button-raw": 1
   },
   "web/SlashMenu.tsx": {
     "button-raw": 1,
     "part-class": 1
   },
+  "web/Snippets.tsx": {
+    "control-raw": 6
+  },
   "web/SoundPick.tsx": {
-    "button-raw": 2
+    "control-raw": 1
   },
   "web/StarPrompt.tsx": {
-    "button-raw": 3,
-    "color-raw": 1,
-    "dialog-raw": 1
-  },
-  "web/Steps.tsx": {
-    "button-raw": 1
+    "color-raw": 1
   },
   "web/TaskPages.tsx": {
     "button-raw": 2
   },
-  "web/Team.tsx": {
-    "btn-class": 5
-  },
   "web/Terminal.tsx": {
-    "btn-class": 2,
-    "button-raw": 1,
     "color-raw": 2
   },
-  "web/Toast.tsx": {
-    "button-raw": 3
-  },
   "web/Todos.tsx": {
-    "button-raw": 6
-  },
-  "web/UpdateProgress.tsx": {
-    "btn-class": 1
-  },
-  "web/Usage.tsx": {
-    "btn-class": 2,
-    "button-raw": 1
+    "button-raw": 4
   },
   "web/Voice.tsx": {
-    "btn-class": 2,
-    "button-raw": 1
+    "spinner": 1
   },
-  "web/WhatsApp.tsx": {
-    "btn-class": 2,
-    "part-class": 2
+  "web/VoiceSettings.tsx": {
+    "control-raw": 1
   },
   "web/Widget.tsx": {
-    "btn-class": 1,
-    "button-raw": 1,
-    "color-raw": 8,
-    "dialog-raw": 1
+    "color-raw": 8
   },
   "web/WorkList.tsx": {
-    "btn-class": 4,
-    "button-raw": 3
+    "button-raw": 1
   },
   "web/css/agent-cites.css": {
     "radius-raw": 1
   },
-  "web/css/head-menu-icons.css": {
-    "selector-dup": 1
-  },
   "web/css/modelpicker.css": {
     "font-size-raw": 1
   },
-  "web/css/new-divider.css": {
+  "web/css/motion.css": {
     "selector-dup": 1
   },
-  "web/css/page-card.css": {
-    "color-raw": 1,
-    "z-index-raw": 1
+  "web/css/new-divider.css": {
+    "selector-dup": 1
   },
   "web/css/panel-sections.css": {
     "selector-dup": 3
@@ -308,9 +177,7 @@
     "radius-raw": 1
   },
   "web/css/reactions.css": {
-    "radius-raw": 2,
-    "selector-dup": 17,
-    "z-index-raw": 2
+    "radius-raw": 1
   },
   "web/css/segmented.css": {
     "color-raw": 1,
@@ -337,28 +204,19 @@
     "radius-raw": 2,
     "z-index-raw": 3
   },
-  "web/css/working-line.css": {
-    "selector-dup": 6
-  },
   "web/dialogs.tsx": {
     "button-raw": 2
-  },
-  "web/jobs.tsx": {
-    "button-raw": 2
-  },
-  "web/main.tsx": {
-    "btn-class": 2
   },
   "web/md.tsx": {
     "svg-inline": 2
   },
   "web/styles.css": {
-    "color-raw": 140,
-    "css-unset": 12,
+    "color-raw": 136,
+    "css-unset": 6,
     "font-size-raw": 23,
-    "radius-raw": 129,
-    "selector-dup": 11,
-    "styles-rule": 2664,
-    "z-index-raw": 36
+    "radius-raw": 123,
+    "selector-dup": 10,
+    "styles-rule": 2544,
+    "z-index-raw": 29
   }
 }

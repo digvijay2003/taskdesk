@@ -190,7 +190,7 @@ if [ "$BEFORE" = "$NEW" ] && [ "$SERVES_HERE" = 1 ] && [ "$FIRST" = 0 ] && [ "${
   progress latest
   exit 0
 fi
-if [ "$FIRST" = 0 ] && [ "$BEFORE" != "$NEW" ] && ! g merge-base --is-ancestor "$BEFORE" "$NEW"; then
+if [ "$FIRST" = 0 ] && [ "$BEFORE" != "$NEW" ] && ! td_update_is_forward g "$BEFORE" "$NEW"; then
   fail_say "$WHAT ($(g rev-parse --short "$NEW")) is not newer than the running copy ($(g rev-parse --short "$BEFORE")): not going back."
   exit 3
 fi

@@ -1,7 +1,8 @@
 // What mesh.sh says and does when Let's Encrypt gave no certificate for the Taskdesk network's name (scripts/server/lib.sh:
 // le_kind, le_problem, le_fallback; #1198). Its limit of 5 certificates per name in 7 days (reached by reinstalls on one
 // IP, as the default <ip>.sslip.io name stays the same) is named, with another name and the date Let's Encrypt gives;
-// the 443/tcp hint only for a connection error; a default name whose limit is used up moves to <ip>.nip.io by itself.
+// connection errors and unclear failures point to the firewall; too many failed tries report the retry delay.
+// A default name whose limit is used up moves to <ip>.nip.io.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -12,7 +13,7 @@ const LIB = path.join(path.dirname(fileURLToPath(import.meta.url)), 'server', 'l
 
 function sh(call, env) {
   const r = spawnSync('bash', ['-c', `set -euo pipefail; . "${LIB}"; ${call}`], {
-    env: { PATH: process.env.PATH, ...env },
+    env: { PATH: process.env.PATH, TASKDESK_PROVIDER: 'hetzner', ...env },
     encoding: 'utf8',
   })
   assert.equal(r.status, 0, r.stderr)
@@ -61,17 +62,23 @@ test('without a public IPv4 the other name says where the address goes', () => {
   assert.match(problem('mesh.example.com', '', RATE_LIMITED), /TASKDESK_MESH_HOST=<public IPv4>\.nip\.io/)
 })
 
-test('a connection error gets the 443/tcp hint, and only that', () => {
+const HETZNER_FIX = /Open 443\/tcp, 8444\/tcp, 3478\/udp and 41642\/udp in the firewall in front of the server \(Hetzner\): In the Hetzner Cloud Console open Firewalls/
+
+test('a connection error says 443/tcp is blocked from outside, with the setup page\'s Hetzner steps', () => {
   assert.equal(kind(CLOSED_PORT), 'connection')
   const msg = problem('192-0-2-10.sslip.io', '192.0.2.10', CLOSED_PORT)
-  assert.match(msg, /443\/tcp is closed in front of it\. Open 443\/tcp, 3478\/udp and 41642\/udp/)
+  assert.match(msg, /^443\/tcp is blocked from outside this server: a firewall in front of it \(the provider's cloud firewall/)
+  assert.match(msg, HETZNER_FIX)
   assert.doesNotMatch(msg, /too many|TASKDESK_MESH_HOST/)
 })
 
-test('too many failed tries points at the closed port, with the time of the next try', () => {
+test('too many failed tries reports the pause and makes the firewall advice conditional', () => {
   assert.equal(kind(FAILED_AUTHS), 'failedauth')
   const msg = problem('192-0-2-10.sslip.io', '192.0.2.10', FAILED_AUTHS)
-  assert.match(msg, /443\/tcp is closed/)
+  assert.match(msg, /^Let's Encrypt paused certificate requests for 192-0-2-10\.sslip\.io after 5 failed authorization attempts/)
+  assert.match(msg, /If the provider firewall still blocks 443\/tcp/)
+  assert.doesNotMatch(msg, /443\/tcp is blocked from outside/)
+  assert.match(msg, HETZNER_FIX)
   assert.match(msg, /after 2026-12-10 10:02 UTC\./)
   assert.doesNotMatch(msg, /TASKDESK_MESH_HOST/)
 })
@@ -79,15 +86,16 @@ test('too many failed tries points at the closed port, with the time of the next
 test('another ACME error is named, without the 443/tcp hint', () => {
   const msg = problem('mesh.example.com', '192.0.2.10', CAA)
   assert.match(msg, /refused a certificate for mesh\.example\.com \(caa\)/)
-  assert.doesNotMatch(msg, /443\/tcp is closed|too many/)
+  assert.doesNotMatch(msg, /443\/tcp|too many/)
 })
 
-test('no ACME error in the log: no diagnosis, only what to check', () => {
+test('no ACME error in the log: the blocked port is the first thing to check, with the steps', () => {
   for (const log of ['', 'Dec 10 09:12:03 vps headscale[812]: listening and serving HTTPS on 192.0.2.10:443']) {
     assert.equal(kind(log), 'none')
     const msg = problem('192-0-2-10.sslip.io', '192.0.2.10', log)
-    assert.match(msg, /log names no reason/)
-    assert.doesNotMatch(msg, /is closed|too many/)
+    assert.match(msg, /log names no reason\. Most often 443\/tcp is blocked from outside this server/)
+    assert.match(msg, HETZNER_FIX)
+    assert.doesNotMatch(msg, /too many/)
   }
 })
 
@@ -119,7 +127,7 @@ test('accountDoesNotExist and "No such authorization" are passing errors, not a 
   assert.doesNotMatch(msg, /refused/)
   assert.match(msg, /passing error \(No such authorization\)/)
   assert.match(msg, /Headscale tries again by itself/)
-  assert.doesNotMatch(problem('192-0-2-10.sslip.io', '192.0.2.10', NO_ACCOUNT), /refused|443\/tcp is closed/)
+  assert.doesNotMatch(problem('192-0-2-10.sslip.io', '192.0.2.10', NO_ACCOUNT), /refused/)
 })
 
 test('a limit still wins over a passing error in the same lines', () => {
@@ -177,4 +185,57 @@ test('passing errors that never end stop at the overall limit', () => {
 test('a certificate that comes at once needs no wait', () => {
   const r = wait({ CERT_AFTER: '0', LOG: '' })
   assert.deepEqual([r.rc, r.slept, r.reports], [0, 0, 0])
+})
+
+// #1198 retest on beta.2: a Hetzner cloud firewall without 443/tcp. Headscale's journal then has only "No such
+// authorization" and, every few seconds, the TLS handshake of mesh.sh's own check of the certificate; later the
+// failed tries add up to Let's Encrypt's limit of 5 per hour.
+const HANDSHAKE = 'Dec 11 09:31:12 vps headscale[812]: 2026/12/11 09:31:12 http: TLS handshake error from 192.0.2.10:51234: acme/autocert: missing certificate'
+const HANDSHAKE_EOF = 'Dec 11 09:31:17 vps headscale[812]: 2026/12/11 09:31:17 http: TLS handshake error from 192.0.2.10:51240: EOF'
+const FAILED_AUTHS_HS =
+  'Dec 11 09:33:40 vps headscale[812]: 2026/12/11 09:33:40 http: TLS handshake error from 192.0.2.10:51302: 429 urn:ietf:params:acme:error:rateLimited: ' +
+  'too many failed authorizations (5) for "192-0-2-10.sslip.io" in the last 1h0m0s, retry after 2026-12-11 10:20:00 UTC: see https://letsencrypt.org/docs/rate-limits/#authorization-failures-per-hostname-per-account'
+// Let's Encrypt's own words for a closed port, for TLS-ALPN-01 and HTTP-01 (Boulder's "likely firewall problem").
+const ALPN_TIMEOUT =
+  'Dec 11 09:32:02 vps headscale[812]: http: TLS handshake error from 192.0.2.10:51260: acme/autocert: unable to satisfy "https://acme-v02.api.letsencrypt.org/acme/authz/1/2" ' +
+  'for domain "192-0-2-10.sslip.io": no viable challenge type found'
+const ALPN_DETAIL = 'Dec 11 09:32:02 vps headscale[812]:         tls-alpn-01: 400 urn:ietf:params:acme:error:connection: 192.0.2.10: Timeout during connect (likely firewall problem)'
+const REFUSED = 'Dec 11 09:32:02 vps headscale[812]: acme: authorization error for 192-0-2-10.sslip.io: 400 urn:ietf:params:acme:error:connection: 192.0.2.10: Connection refused'
+const HTTP01 =
+  'Dec 11 09:32:02 vps headscale[812]: acme: authorization error for 192-0-2-10.sslip.io: 400 urn:ietf:params:acme:error:connection: ' +
+  '192.0.2.10: Fetching http://192-0-2-10.sslip.io/.well-known/acme-challenge/abc: Timeout during connect (likely firewall problem)'
+const TLS_ERR = 'Dec 11 09:32:02 vps headscale[812]: acme: authorization error for 192-0-2-10.sslip.io: 400 urn:ietf:params:acme:error:tls: 192.0.2.10: Error getting validation data'
+
+test('the handshakes of mesh.sh\'s own check are noise, not Let\'s Encrypt\'s answer (the beta.2 retest)', () => {
+  assert.equal(kind(`${NO_AUTHZ}\n${HANDSHAKE}\n${HANDSHAKE_EOF}\n${HANDSHAKE}`), 'passing', 'waits on, does not stop as a refusal')
+  assert.equal(kind(`${HANDSHAKE}\n${HANDSHAKE_EOF}`), 'none')
+  assert.equal(sh('printf "%s\\n" "$L" | le_lines', { L: `${NO_AUTHZ}\n${HANDSHAKE}\n${HANDSHAKE_EOF}\n${FAILED_AUTHS_HS}` }), `${NO_AUTHZ}\n${FAILED_AUTHS_HS}`)
+  const msg = problem('192-0-2-10.sslip.io', '192.0.2.10', `${NO_AUTHZ}\n${HANDSHAKE}`)
+  assert.doesNotMatch(msg, /refused/)
+  assert.match(msg, /443\/tcp is most likely blocked from outside this server/)
+  assert.match(msg, HETZNER_FIX)
+})
+
+test('the failed tries in a Headscale log show the pause, Hetzner steps and the next try', () => {
+  const log = `${NO_AUTHZ}\n${HANDSHAKE}\n${FAILED_AUTHS_HS}\n${HANDSHAKE}`
+  assert.equal(kind(log), 'failedauth')
+  const msg = problem('192-0-2-10.sslip.io', '192.0.2.10', log)
+  assert.match(msg, /^Let's Encrypt paused certificate requests/)
+  assert.match(msg, HETZNER_FIX)
+  assert.match(msg, /after 2026-12-11 10:20 UTC\./)
+})
+
+test('Let\'s Encrypt\'s connection errors are a closed port, final, even next to passing errors', () => {
+  for (const log of [`${ALPN_TIMEOUT}\n${ALPN_DETAIL}`, REFUSED, HTTP01, TLS_ERR, `${NO_AUTHZ}\n${ALPN_DETAIL}\n${HANDSHAKE}`]) {
+    assert.equal(kind(log), 'connection', log)
+    assert.match(problem('192-0-2-10.sslip.io', '192.0.2.10', log), /^443\/tcp is blocked from outside this server[\s\S]*\(Hetzner\)/)
+    const r = wait({ CERT_AFTER: '1000', LOG: log })
+    assert.equal(r.rc, 1)
+    assert.ok(r.slept >= 90 && r.slept < 100, `slept ${r.slept}s`)
+  }
+})
+
+test('each provider gets its own steps, and an unknown one the general line', () => {
+  assert.match(sh('fw_fix', { TASKDESK_PROVIDER: 'aws' }), /\(AWS\): In the EC2 console/)
+  assert.match(sh('fw_fix', { TASKDESK_PROVIDER: 'other' }), /\(your provider\): Your provider’s firewall/)
 })

@@ -65,6 +65,13 @@ export function rowMark(t: RowTask, view: string, needsYou: boolean): RowMark {
   return ({ need: 'question', bad: 'error', limit: 'limit', done: 'done', later: 'later', flow: 'workflow' } as const)[kind];
 }
 
+/** The spoken label of a limit mark when the wait is no usage limit (#1361): no model connected, or a login that
+ * expired; null keeps the mark's own label ("Limit"). The gauge itself stays, the same in the phone apps. */
+export function rowMarkLabel(t: RowTask, mark: RowMark): string | null {
+  if (mark !== 'limit') return null;
+  return t.limitNoModel ? ROW_WORD_TEXT.noModel : t.limitLogin ? ROW_WORD_TEXT.loginExpired : null;
+}
+
 /** The plain English text of a word without a time ("Your turn", "Error", …); `now`, `back`, `nextRun` need theirs. */
 export const ROW_WORD_TEXT: Record<RowWord, string> = {
   room: 'Waiting for room', now: 'Working', passkey: 'Passkey', back: 'Later', later: 'Later', nextRun: 'Workflow',

@@ -58,6 +58,8 @@ const MAX = 500;
 const DEDUPE_MS: Record<FailureKind, number> = { 'run-failed': 6 * 3600_000, 'gate-error': 6 * 3600_000, 'gate-timeout': 6 * 3600_000, paused: 6 * 3600_000, stuck: 24 * 3600_000, 'turn-error': 6 * 3600_000 };
 /** A queued repair that found no free moment in this time is dropped (the nightly run sweeps it). */
 export const REPAIR_WAIT_MS = 2 * 3600_000;
+/** Immediate repairs per person and day (each is an agent turn). */
+export const REPAIRS_PER_DAY = 3;
 /** Kinds that start an immediate repair (a scheduled job's own failure). */
 const REPAIRABLE: FailureKind[] = ['run-failed', 'gate-error', 'gate-timeout', 'paused', 'turn-error'];
 
@@ -92,7 +94,10 @@ export function addFailure(file: CareFile, input: FailureInput, now = Date.now()
  *  and that job had no repair today. */
 export function wantsRepair(file: CareFile, f: Failure, on: boolean, now = Date.now()): boolean {
   if (!on || !f.job || !REPAIRABLE.includes(f.kind) || f.repair) return false;
-  return file.repairs[`${f.task}:${f.job}`] !== dayOf(now);
+  const today = dayOf(now);
+  // A few a day per person: more failures than that wait for the nightly care run (one turn for all of them).
+  if (Object.values(file.repairs).filter((d) => d === today).length >= REPAIRS_PER_DAY) return false;
+  return file.repairs[`${f.task}:${f.job}`] !== today;
 }
 
 /** Marks a failure's repair as queued (pure; call when wantsRepair said yes). */

@@ -1,0 +1,27 @@
+/* The old look of .btn and .icon-btn, for the places that still write className="btn …" by hand instead of <Button>
+   (scripts/design-lint.mjs, btn-class, counts them). In Tailwind's components layer: <Button> and <IconButton> are
+   shadcn's Button (web/components/ui/button.tsx), whose utilities win over these; a page's own unlayered rule wins
+   over both. Goes when the last hand-written .btn is gone. */
+@layer components {
+.btn { display: inline-flex; align-items: center; gap: 6px; height: var(--control-h); padding: 0 12px; background: var(--surface); color: var(--ink); font-weight: 500; white-space: nowrap; border: 1px solid var(--line-soft); border-radius: var(--radius-sm); box-shadow: 0 1px 2px rgb(var(--ink-rgb) / 0.05); transition: background 0.12s, color 0.12s, box-shadow 0.12s; }
+.btn:hover:not(:disabled) { background: var(--surface-hover); }
+.btn:disabled { opacity: 0.4; }
+.btn.sm { height: var(--control-h-sm); font-size: var(--fs-sm); padding: 0 12px; }
+.btn.primary { background: var(--action); color: var(--on-action); border-color: transparent; box-shadow: 0 1px 2px rgb(var(--ink-rgb) / 0.12); }
+.btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--action) 88%, var(--surface)); }
+.btn.primary kbd { background: transparent; border-color: color-mix(in srgb, var(--on-action) 30%, transparent); color: inherit; opacity: 0.85; }
+.btn.ghost { box-shadow: none; background: transparent; border-color: transparent; color: var(--ink); }
+.btn.ghost:hover:not(:disabled) { color: var(--ink); }
+.btn.danger { color: var(--danger); box-shadow: none; background: transparent; }
+.icon-btn { display: inline-grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink-muted); }
+.icon-btn:hover, .icon-btn.on { background: var(--surface-hover); color: var(--ink); }
+.icon-btn.sm { width: 22px; height: 22px; margin-right: 2px; font-size: var(--fs-sm); }
+.icon-btn.sm svg { width: 15px; height: 15px; }
+.btn.lg { height: 40px; padding: 0 16px; font-size: var(--fs-md); }
+.icon-btn:disabled, .icon-btn:disabled:hover { background: none; color: var(--ink-disabled); }
+.icon-btn.danger { color: var(--danger); background: var(--danger-soft); }
+.btn.ghost:hover:not(:disabled) { background: var(--surface-hover); }
+.btn.danger:hover:not(:disabled) { background: var(--danger-soft); }
+.btn.primary.danger, .btn.danger.solid { background: var(--danger); color: var(--on-action); }
+.btn:focus-visible, .icon-btn:focus-visible { outline: none; box-shadow: 0 0 0 1px var(--ink-faint), 0 0 0 4px color-mix(in srgb, var(--ink-faint) 25%, transparent); }
+}

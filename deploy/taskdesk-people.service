@@ -1,0 +1,17 @@
+# Adds the person an admin asked for in the app (scripts/server/people-request.sh): the Linux user, the entry in
+# people.json, the connector gateway, then install-server.sh (the service restarts once) and, on a Taskdesk network
+# server, the person's first invite link. Started by taskdesk-people.path. Installed by scripts/install-server.sh to
+# /etc/systemd/system/ with the deploy checkout and the data folder filled in.
+# State for the app: /var/lib/taskdesk-people/status.json; the last run's output: last.log there.
+
+[Unit]
+Description=Taskdesk add a person
+Documentation=https://github.com/taskdeskdev/taskdesk/blob/master/SETUP.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=@CHECKOUT@/scripts/server/people-request.sh @DATA@
+TimeoutStartSec=3600

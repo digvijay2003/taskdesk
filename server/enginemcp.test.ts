@@ -50,6 +50,26 @@ test('a registered connector answers with the caller\'s id; unknown ones and not
   assert.deepEqual(engineServerNames('t1'), []);
 });
 
+test('the end of a turn drops only its own set, not a newer turn\'s', async () => {
+  const older = {};
+  const newer = {};
+  registerEngineServers('t5', { browser: fake('browser') }, older);
+  // A newer turn starts while the older one is still ending (e.g. a message right after a phone approval).
+  registerEngineServers('t5', { browser: fake('browser'), 'google-x': fake('google-x') }, newer);
+  dropEngineServers('t5', older);
+  assert.deepEqual(engineServerNames('t5'), ['browser', 'google-x']);
+  const call = await handleEngineMcp('t5', CALLER, { id: 1, method: 'tools/call', params: { name: 'call_tool', arguments: { server: 'google-x', tool: 'search' } } });
+  assert.equal((call!.result as { content: { text: string }[] }).content[0].text, 'google-x:search');
+  dropEngineServers('t5', newer);
+  assert.deepEqual(engineServerNames('t5'), []);
+  // An older turn with an owner also never drops a set that has no owner.
+  registerEngineServers('t5', { browser: fake('browser') });
+  dropEngineServers('t5', older);
+  assert.deepEqual(engineServerNames('t5'), ['browser']);
+  dropEngineServers('t5');
+  assert.deepEqual(engineServerNames('t5'), []);
+});
+
 test('splitMcpTool reads server names with "_" whole', () => {
   assert.deepEqual(splitMcpTool('mcp_cua_mac_click', ['taskdesk', 'cua_mac', 'browser']), { server: 'cua_mac', tool: 'click' });
   assert.deepEqual(splitMcpTool('mcp_browser_new_page', ['browser', 'browser_mac']), { server: 'browser', tool: 'new_page' });

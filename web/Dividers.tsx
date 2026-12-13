@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useState } from "react";
-import { PANES, OLD_DOCK_KEY, dragWidth, keyWidth, readWidth, type PaneId } from "./panes.ts";
+import { PANES, OLD_DOCK_KEY, dragWidth, giveOf, keyWidth, readWidth, type PaneId } from "./panes.ts";
 import { useT } from "./i18n.ts";
 
 // The draggable vertical dividers between the app's columns: sidebar | chat, chat | details panel, and the left
-// edge of the pane right of the chat (artifact preview, side pane, docked browser). Rendered once in the app; each
+// edge of the right panel (RightPanel.tsx: its tabs). Rendered once in the app; each
 // handle sits over the edge of the column it resizes (found in the page, so a pane needs nothing of its own) and
 // sets that column's CSS variable (panes.ts). Drag, ← → (⇧ for bigger steps), Home; double-click resets.
 
+// The right panel takes the details panel's width (and divider) while Details or Background jobs shows, else the
+// pane's. The setup checklist is a `.panel` of its own; Settings beside the chat is a `.preview`.
 const SELECTORS: Record<PaneId, string> = {
   side: ".app > .side",
-  panel: ".app > .panel",
-  pane: ".app > .preview:not([hidden]):not(.full)",
+  panel: ".app > .rpanel.narrow, .app > .panel",
+  pane: ".app > .rpanel:not(.off):not(.narrow), .app > .preview:not([hidden]):not(.full)",
 };
 const ORDER: PaneId[] = ["side", "panel", "pane"];
 
@@ -41,7 +43,7 @@ function shownRect(el: Element | null): DOMRect | null {
 function edges(): Edge[] {
   const app = document.querySelector(".app");
   // The phone has one column; a pane in full screen covers the others.
-  if (!app || app.classList.contains("phone") || app.querySelector(":scope > .preview.full")) return [];
+  if (!app || app.classList.contains("phone") || app.querySelector(".preview.full")) return [];
   const out: Edge[] = [];
   for (const id of ORDER) {
     const r = shownRect(document.querySelector(SELECTORS[id]));
@@ -53,6 +55,18 @@ function edges(): Edge[] {
 
 function chatWidth(): number {
   return document.querySelector(".app > main")?.getBoundingClientRect().width ?? 0;
+}
+
+/** Room the other columns can give the pane: only the docked browser's layout lets the sidebar and the details panel
+ *  shrink to their minimums for it (styles.css, "docked right of the chat"); elsewhere only the chat gives room. */
+function giveFor(id: PaneId): number {
+  if (id !== "pane" || !document.querySelector(".app.with-browser")) return 0;
+  const cols: { id: PaneId; width: number }[] = [];
+  for (const other of ["side", "panel"] as const) {
+    const r = shownRect(document.querySelector(SELECTORS[other]));
+    if (r) cols.push({ id: other, width: r.width });
+  }
+  return giveOf(cols);
 }
 
 function setWidth(id: PaneId, w: number | null) {
@@ -132,13 +146,14 @@ export function Dividers() {
     const start = edge.width;
     const x0 = e.clientX;
     const chat = chatWidth();
+    const give = giveFor(edge.id);
     setDrag(edge.id);
     document.body.classList.add("pane-dragging");
     let last = start;
     const move = (ev: PointerEvent) => {
       // The button was let go somewhere we did not see: end the drag, so the resize cursor never sticks.
       if (ev.buttons === 0) return up();
-      last = dragWidth(edge.id, start, x0, ev.clientX, chat);
+      last = dragWidth(edge.id, start, x0, ev.clientX, chat, give);
       root().style.setProperty(PANES[edge.id].cssVar, `${last}px`);
     };
     const up = () => {
@@ -162,7 +177,7 @@ export function Dividers() {
 
   const onKey = (e: React.KeyboardEvent<HTMLDivElement>, edge: Edge) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    const w = keyWidth(edge.id, edge.width, e.key, e.shiftKey, chatWidth());
+    const w = keyWidth(edge.id, edge.width, e.key, e.shiftKey, chatWidth(), giveFor(edge.id));
     if (w === null) return;
     e.preventDefault();
     e.stopPropagation();

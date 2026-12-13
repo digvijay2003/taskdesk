@@ -56,6 +56,15 @@ final class VoiceOutbox: ObservableObject {
         var failed: String?
         /// The item starts a task (New task): how.
         var newTask: NewTask?
+        /// Dictated text sent before it was ready (DictationJobs): the chat shows a plain message, no audio.
+        var asText: Bool?
+        /// With `asText`: this phone makes the text (Apple's speech to text) before it goes out; `heard` is the live
+        /// text, which tells the language.
+        var onDevice: Bool?
+        var heard: String?
+        /// The saved server it was recorded for (Servers.swift); it goes only there, also after a switch. nil: an
+        /// older build's item (the current server).
+        var sid: String?
 
         struct NewTask: Codable, Equatable {
             var cwd: String
@@ -65,7 +74,7 @@ final class VoiceOutbox: ObservableObject {
 
         var event: ChatEvent {
             ChatEvent(id: VoiceOutbox.prefix + id, at: at, kind: "user", text: typed, by: "person", mode: "continue", person: person,
-                      voice: ChatEvent.VoiceInfo(id: voiceId ?? "", seconds: seconds, state: "pending"))
+                      voice: ChatEvent.VoiceInfo(id: voiceId ?? "", seconds: seconds, state: "pending", asText: asText))
         }
     }
 
@@ -105,10 +114,19 @@ final class VoiceOutbox: ObservableObject {
 
     /// Takes a finished recording (Dictation.finishRecording) and sends it in the background. `onFail` runs when it
     /// finally failed (the caller puts back what it took away, e.g. an answered card).
+    /// `asText`: dictated text, sent before it was ready (DictationJobs.take): with Taskdesk transcribing, Taskdesk waits
+    /// for the text; with Apple's speech to text on this phone, the phone makes it first. `voiceId`: already uploaded.
     func send(taskId: String, file: URL, typed: String, askId: String? = nil, newTask: Item.NewTask? = nil, store: Store,
-              onFail: (@MainActor (String) -> Void)? = nil) {
-        let item = Item(id: UUID().uuidString, taskId: taskId, file: file.lastPathComponent, typed: typed, askId: askId,
+              asText: Bool = false, heard: String = "", voiceId: String? = nil, onFail: (@MainActor (String) -> Void)? = nil) {
+        var item = Item(id: UUID().uuidString, taskId: taskId, file: file.lastPathComponent, typed: typed, askId: askId,
                         seconds: Self.seconds(of: file), at: Date().timeIntervalSince1970 * 1000, person: store.me?.person, newTask: newTask)
+        if asText {
+            item.asText = true
+            item.onDevice = SpeechToText.onDevice
+            item.heard = heard
+            if !SpeechToText.onDevice { item.voiceId = voiceId }
+        }
+        item.sid = store.pairing?.id
         items.append(item)
         Task { await run(item.id, store: store, onFail: onFail) }
     }
@@ -130,11 +148,22 @@ final class VoiceOutbox: ObservableObject {
     func settle(taskId: String, events: [ChatEvent]) {
         let shown = Set(events.compactMap { $0.kind == "user" ? $0.voice?.id : nil })
         guard !shown.isEmpty else { return }
-        items.removeAll { $0.taskId == taskId && $0.voiceId.map(shown.contains) == true }
+        // Only when one went: `items` is @Published, and the chat calls this on every poll.
+        let gone: (Item) -> Bool = { $0.taskId == taskId && $0.voiceId.map(shown.contains) == true }
+        if items.contains(where: gone) { items.removeAll(where: gone) }
     }
 
     private func run(_ id: String, store: Store, onFail: (@MainActor (String) -> Void)?) async {
-        guard let api = store.api else { fail(id, APIError.notPaired.errorDescription ?? tr("Not connected yet."), store: store, onFail: onFail); return }
+        guard var api = store.api else { fail(id, APIError.notPaired.errorDescription ?? tr("Not connected yet."), store: store, onFail: onFail); return }
+        // Recorded for another saved server than the one the app is on now: it goes there, with that server's token.
+        // A server on the Taskdesk network is reached only while the app is on it (one node at a time): it waits.
+        if let sid = items.first(where: { $0.id == id })?.sid, sid != api.pairing.id {
+            guard let p = Pairing.load(id: sid), p.mesh == nil else {
+                fail(id, tr("Not sent: switch to its server to send it."), store: store, onFail: onFail)
+                return
+            }
+            api = API(pairing: p)
+        }
         do {
             guard let first = items.first(where: { $0.id == id }) else { return }
             // In the task's send order: a message typed after this one waits for its upload (SendOrder).
@@ -143,7 +172,9 @@ final class VoiceOutbox: ObservableObject {
             // Taskdesk has the recording and the message: the local copy of the audio is no longer needed.
             try? FileManager.default.removeItem(at: Self.dir.appendingPathComponent(it.file))
             update(id) { $0.sent = true }
-            // The chat normally shows it within a second (settle); this is only for a screen that was closed.
+            // The chat normally shows it within a second (settle); this is only for a screen that was closed. Text made on
+            // this phone went out as a plain message (no recording id to settle by): it leaves once the chat reloaded.
+            if it.onDevice == true { items.removeAll { $0.id == id }; return }
             Task { try? await Task.sleep(for: .seconds(30)); items.removeAll { $0.id == id && $0.sent } }
         } catch {
             log.error("Voice message not sent: \(error.localizedDescription, privacy: .public)")
@@ -154,6 +185,22 @@ final class VoiceOutbox: ObservableObject {
     /// The upload and the reply (or the new task) of one item.
     private func deliver(_ id: String, api: API, store: Store) async throws {
         guard var it = items.first(where: { $0.id == id }) else { return }
+        // Dictated text made on this phone: Apple's speech to text and the clean-up, then a plain message.
+        if it.asText == true, it.onDevice == true {
+            let said = try await DictationJobs.deviceText(file: Self.dir.appendingPathComponent(it.file), heard: it.heard ?? "", api: api)
+            let text = [it.typed.trimmingCharacters(in: .whitespacesAndNewlines), said].filter { !$0.isEmpty }.joined(separator: "\n\n")
+            guard !text.isEmpty else { throw APIError.http(0, tr("Nothing heard")) }
+            if let n = it.newTask {
+                let taskId = it.taskId
+                _ = try await Self.retrying { try await api.newTask(prompt: text, cwd: n.incognito ? "" : n.cwd, place: n.place, id: taskId, incognito: n.incognito) }
+                _ = await store.refresh()
+            } else {
+                let taskId = it.taskId, askId = it.askId
+                try await Self.retrying { try await store.mutate(taskId, .reply("continue")) { try await api.reply(taskId, text: text, mode: "continue", askId: askId) } }
+                await store.refresh()
+            }
+            return
+        }
         if it.voiceId == nil {
             let wav = try Data(contentsOf: Self.dir.appendingPathComponent(it.file))
             // One key per recording: a try whose answer was lost saves it once (server/idempotency.ts).
@@ -163,16 +210,16 @@ final class VoiceOutbox: ObservableObject {
         }
         guard let voiceId = it.voiceId else { return }
         if let n = it.newTask {
-            let typed = it.typed, taskId = it.taskId
+            let typed = it.typed, taskId = it.taskId, asText = it.asText == true
             _ = try await Self.retrying {
-                try await api.newTask(prompt: typed, cwd: n.incognito ? "" : n.cwd, place: n.place, id: taskId, incognito: n.incognito, voice: voiceId)
+                try await api.newTask(prompt: typed, cwd: n.incognito ? "" : n.cwd, place: n.place, id: taskId, incognito: n.incognito, voice: voiceId, voiceText: asText)
             }
             _ = await store.refresh()
         } else {
-            let typed = it.typed, taskId = it.taskId, askId = it.askId
+            let typed = it.typed, taskId = it.taskId, askId = it.askId, asText = it.asText == true
             try await Self.retrying {
                 try await store.mutate(taskId, .reply("continue")) {
-                    try await api.reply(taskId, text: typed, mode: "continue", askId: askId, voice: voiceId)
+                    try await api.reply(taskId, text: typed, mode: "continue", askId: askId, voice: voiceId, voiceText: asText)
                 }
             }
             await store.refresh()

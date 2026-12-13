@@ -29,4 +29,11 @@ function describe(raw) {
   };
 }
 
-module.exports = { PANES, KINDS, paneUrl, describe };
+/**
+ * Whether the Mac's fn helper (native/fnkey.swift) runs: only on a Mac while the person's voice input is on (Settings ›
+ * Behavior). It never asks macOS for a permission by itself, and its start checks only Input Monitoring, never
+ * Accessibility: AXIsProcessTrusted() alone puts Taskdesk into the Accessibility list (#1426).
+ */
+const wantsFnHelper = ({ platform, voiceOff = false, quitting = false }) => platform === 'darwin' && !voiceOff && !quitting;
+
+module.exports = { PANES, KINDS, paneUrl, describe, wantsFnHelper };

@@ -74,6 +74,13 @@ test('only loopback and Tailscale (100.64/10) addresses are listened on', () => 
   assert.deepEqual(gw.tailnetAddresses(ifaces), ['100.64.0.34'])
 })
 
+test('validPerson: a lowercase name of up to 40 characters', () => {
+  for (const p of ['alice', 'a', 'a1', 'a-b', 'a'.repeat(40)])
+    assert.equal(gw.validPerson(p), true, String(p))
+  for (const p of ['Alice', '-alice', 'a_b', 'a.b', 'a b', '..', '', 'a'.repeat(41), 42, null])
+    assert.equal(gw.validPerson(p), false, String(p))
+})
+
 test('the bearer key is required; health says nothing else', async () => {
   const { g, base, u } = await start({ a: { type: 'stdio' } })
   try {
@@ -138,10 +145,13 @@ test('a local connector: one shared process; every client gets its own initializ
 
 /** A service with OAuth (RFC 9728 + 8414 metadata) whose refresh tokens rotate. */
 async function service() {
-  const s = { valid: 'at-1', refresh: 'rt-1', refreshes: 0, seen: [] }
+  const s = { valid: 'at-1', refresh: 'rt-1', refreshes: 0, seen: [], paths: [], down: false }
   const srv = http.createServer((req, res) => {
     const json = (st, b, h = {}) => res.writeHead(st, { 'content-type': 'application/json', ...h }).end(JSON.stringify(b))
     const origin = `http://127.0.0.1:${srv.address().port}`
+    s.paths.push(req.url)
+    // `down`: its metadata is out for a moment (a restart, a proxy in front of it).
+    if (s.down && req.url.startsWith('/.well-known/')) return json(503, { error: 'unavailable' })
     if (req.url === '/.well-known/oauth-protected-resource/mcp') return json(200, { resource: `${origin}/mcp`, authorization_servers: [`${origin}/auth`] })
     if (req.url === '/.well-known/oauth-authorization-server/auth') return json(200, { issuer: `${origin}/auth`, token_endpoint: `${origin}/auth/token` })
     let body = ''
@@ -194,6 +204,28 @@ test("an OAuth connector: the server's login, renewed only by the gateway (rotat
     const bad = await post(`${base}/mcp/oa`, { jsonrpc: '2.0', id: 3, method: 'ping' })
     assert.equal(bad.status, 502)
     assert.match((await bad.json()).error.message, /taskdesk gateway login oa --person alice/)
+  } finally {
+    await g.close()
+    await s.close()
+  }
+})
+
+test('an OAuth connector: a renewal while the service is out for a moment works again once it is back, without a guessed address', async () => {
+  const s = await service()
+  const { g, u: base, store } = await start({ oa: { type: 'http', url: s.url } })
+  store.saveLogin('oa', { serverUrl: s.url, clientId: 'cid', accessToken: 'at-old', refreshToken: 'rt-1', expiresAt: Date.now() + 3600e3 })
+  try {
+    s.down = true
+    const out = await post(`${base}/mcp/oa`, { jsonrpc: '2.0', id: 1, method: 'ping' })
+    assert.equal(out.status, 502, 'no renewal while the service is out')
+    assert.match((await out.json()).error.message, /could not be renewed/)
+    s.down = false
+    const back = await post(`${base}/mcp/oa`, { jsonrpc: '2.0', id: 2, method: 'ping' })
+    assert.equal(back.status, 200, 'renewed once the service is back, without restarting the gateway')
+    assert.equal(s.refreshes, 1)
+    assert.equal(store.logins().oa.accessToken, 'at-2')
+    assert.equal(store.logins().oa.error, undefined, 'the login no longer shows as broken')
+    assert.ok(!s.paths.includes('/token'), 'the refresh token never went to a guessed endpoint')
   } finally {
     await g.close()
     await s.close()
@@ -376,6 +408,89 @@ test('authServer: the resource the server names wins over its URL; else the URL'
   assert.equal((await gw.authServer('https://plain.example.com/mcp', meta())).resource, 'https://plain.example.com/mcp')
 })
 
+test('authServer: a lookup that got no answer is not kept; a server without metadata gets the default paths, kept', async () => {
+  // A connector whose sign-in server is another host (RFC 9728), and that host's metadata (RFC 8414).
+  const found = async u => {
+    const { host, pathname: p } = new URL(u)
+    if (host !== 'auth.example.com' && p === '/.well-known/oauth-protected-resource/mcp') return Response.json({ resource: `https://${host}`, authorization_servers: ['https://auth.example.com'] })
+    if (host === 'auth.example.com' && p === '/.well-known/oauth-authorization-server') return Response.json({ token_endpoint: 'https://auth.example.com/token' })
+    return new Response('', { status: 404 })
+  }
+  const back = async (url, flaky) => {
+    let fail = flaky
+    const f = u => (fail ? fail(u) : found(u))
+    await assert.rejects(gw.authServer(url, f), /no answer from the sign-in server/)
+    fail = null
+    const m = await gw.authServer(url, f)
+    assert.equal(m.token_endpoint, 'https://auth.example.com/token', 'asked again once it answers')
+    assert.equal(m.resource, new URL(url).origin)
+  }
+  // No network (a gateway that starts before the network is up), a body cut off, a 503, a bot check in front of it.
+  await back('https://net.example.com/mcp', () => Promise.reject(new TypeError('fetch failed')))
+  const cut = () => new Response(new ReadableStream({ start: c => c.error(new TypeError('terminated')) }), { status: 200 })
+  await back('https://cut.example.com/mcp', async u => (new URL(u).pathname.endsWith('/mcp') ? cut() : new Response('', { status: 404 })))
+  await back('https://busy.example.com/mcp', async () => new Response('', { status: 503 }))
+  await back('https://edge.example.com/mcp', async () => new Response('<html>', { status: 403, headers: { 'cf-mitigated': 'challenge' } }))
+
+  // The resource's own lookup got no answer while the host's root names another sign-in server: no pick between them.
+  await back('https://half.example.com/mcp', async u => {
+    const { host, pathname: p } = new URL(u)
+    if (host === 'half.example.com' && p === '/.well-known/oauth-protected-resource/mcp') return new Response('', { status: 503 })
+    if (host === 'half.example.com' && p === '/.well-known/oauth-protected-resource') return Response.json({ resource: 'https://half.example.com', authorization_servers: ['https://other.example.com'] })
+    if (host === 'other.example.com') return Response.json({ token_endpoint: 'https://other.example.com/token' })
+    return new Response('', { status: 404 })
+  })
+
+  // The sign-in server is known (with a path); its first lookup got no answer, another of its addresses did: used, not
+  // kept. Next time the first one says no and the other answers: kept.
+  let calls = 0
+  let busy = true
+  const once = async u => {
+    calls++
+    const { host, pathname: p } = new URL(u)
+    if (host === 'once.example.com' && p === '/.well-known/oauth-protected-resource/mcp') return Response.json({ resource: 'https://once.example.com', authorization_servers: ['https://auth.example.com/tenant'] })
+    if (host === 'auth.example.com' && p === '/.well-known/oauth-authorization-server/tenant') return new Response('', { status: busy ? 503 : 404 })
+    if (host === 'auth.example.com' && p === '/tenant/.well-known/oauth-authorization-server') return Response.json({ token_endpoint: 'https://auth.example.com/tenant/token' })
+    return new Response('', { status: 404 })
+  }
+  assert.equal((await gw.authServer('https://once.example.com/mcp', once)).token_endpoint, 'https://auth.example.com/tenant/token')
+  busy = false
+  let asked = calls
+  assert.equal((await gw.authServer('https://once.example.com/mcp', once)).token_endpoint, 'https://auth.example.com/tenant/token')
+  assert.ok(calls > asked, 'asked again')
+  asked = calls
+  await gw.authServer('https://once.example.com/mcp', once)
+  assert.equal(calls, asked, 'kept once every lookup answered')
+
+  // A server that answers every lookup with a definite no (404, or a page that is not JSON): default paths, asked once.
+  calls = 0
+  const none = async u => (calls++, new URL(u).pathname.endsWith('openid-configuration') ? new Response('<html>', { status: 200 }) : new Response('', { status: 404 }))
+  assert.equal((await gw.authServer('https://old.example.com/mcp', none)).token_endpoint, 'https://old.example.com/token')
+  asked = calls
+  assert.equal((await gw.authServer('https://old.example.com/mcp', none)).token_endpoint, 'https://old.example.com/token')
+  assert.equal(calls, asked, 'kept: no second lookup')
+})
+
+test('checkConnector: a healthy answer is ok, as JSON or as an SSE data line', async () => {
+  const opts = { person: 'alice', token: 'tok', port: 7399 }
+  const json = async () => ({ ok: true, status: 200, text: async () => '{"jsonrpc":"2.0","id":1,"result":{}}' })
+  const sse = async () => ({ ok: true, status: 200, text: async () => 'data: {"jsonrpc":"2.0","id":1,"result":{}}' })
+  assert.deepEqual(await gw.checkConnector('oa', { ...opts, f: json }), { name: 'oa', ok: true })
+  assert.deepEqual(await gw.checkConnector('oa', { ...opts, f: sse }), { name: 'oa', ok: true })
+})
+
+test('checkConnector: an error answer, an unreachable gateway and missing setup say why', async () => {
+  const opts = { person: 'alice', token: 'tok', port: 7399 }
+  const sseError = async () => ({ ok: true, status: 200, text: async () => 'data: {"jsonrpc":"2.0","id":1,"error":{"message":"boom: taskdesk gateway login oa --person alice"}}' })
+  assert.deepEqual(await gw.checkConnector('oa', { ...opts, f: sseError }), { name: 'oa', ok: false, error: 'boom' })
+  const plain = async () => ({ ok: false, status: 503, text: async () => 'nope' })
+  assert.deepEqual(await gw.checkConnector('oa', { ...opts, f: plain }), { name: 'oa', ok: false, error: 'the gateway answered 503' })
+  const down = async () => { throw new Error('ECONNREFUSED') }
+  assert.deepEqual(await gw.checkConnector('oa', { ...opts, f: down }), { name: 'oa', ok: false, error: 'gateway not reachable (ECONNREFUSED)' })
+  await assert.rejects(gw.checkConnector('oa', { ...opts, person: '', f: down }), /runs as a person/)
+  await assert.rejects(gw.checkConnector('oa', { ...opts, token: '', f: down }), /no TASKDESK_KIT_GATEWAY_TOKEN here/)
+})
+
 /** A service with OAuth discovery, client registration and the authorization-code grant (PKCE checked). */
 async function loginService() {
   const s = { registered: [], codes: new Map() }
@@ -501,6 +616,56 @@ test('gateway login --start / --finish: no terminal needed, a redirect of our ch
   }
 })
 
+test('gateway login --finish: the token endpoint the sign-in started with, also while discovery gets no answer', async () => {
+  // A service without metadata (the default paths). By the time the browser comes back, its discovery answers 503.
+  const s = { down: false, paths: [] }
+  const srv = http.createServer((req, res) => {
+    const json = (st, b) => res.writeHead(st, { 'content-type': 'application/json' }).end(JSON.stringify(b))
+    let body = ''
+    req.on('data', d => (body += d))
+    req.on('end', () => {
+      s.paths.push(req.url)
+      if (req.url.startsWith('/.well-known/')) return json(s.down ? 503 : 404, {})
+      if (req.url === '/register') return json(201, { client_id: 'cid-1' })
+      const p = new URLSearchParams(body)
+      if (req.url === '/token') return p.get('code') === 'code-1' && p.get('client_id') === 'cid-1' ? json(200, { access_token: 'AT-1', refresh_token: 'RT-1', expires_in: 3600 }) : json(400, { error: 'invalid_grant' })
+      json(404, {})
+    })
+  })
+  srv.listen(0, '127.0.0.1')
+  await listening(srv)
+  const url = `http://127.0.0.1:${srv.address().port}/mcp`
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cklogin-')))
+  const cdir = path.join(home, '.config', 'taskdesk')
+  fs.mkdirSync(cdir, { recursive: true })
+  fs.writeFileSync(path.join(cdir, 'connectors.json'), JSON.stringify({ connectors: { old: { type: 'http', url } } }))
+  const env = { ...process.env, HOME: home, TASKDESK_KIT_SECRETS: 'file' }
+  delete env.TASKDESK_KIT_HOME
+  const kit = args => new Promise(resolve => {
+    const p = require_spawn(process.execPath, [BIN, ...args], { env })
+    let out = ''
+    p.stdout.on('data', d => (out += d))
+    p.on('exit', status => resolve({ status, out }))
+  })
+  try {
+    const redirect = 'https://taskdesk.example.com/oauth/cb/alice/old'
+    const st = await kit(['gateway', 'login', 'old', '--start', '--redirect', redirect])
+    assert.equal(st.status, 0, st.out)
+    const back = new URL(redirect)
+    back.searchParams.set('code', 'code-1')
+    back.searchParams.set('state', JSON.parse(st.out).state)
+    s.down = true
+    s.paths = []
+    const fin = await kit(['gateway', 'login', 'old', '--finish', back.toString()])
+    assert.equal(fin.status, 0, fin.out)
+    assert.deepEqual(s.paths, ['/token'], 'straight to the token endpoint of the start, no new lookup')
+    assert.equal(JSON.parse(fs.readFileSync(path.join(cdir, 'gateway-logins.json'), 'utf8')).old.accessToken, 'AT-1')
+  } finally {
+    await new Promise(r => srv.close(r))
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
+
 test('gateway login, interactive: the pasted address still works (default localhost redirect)', async () => {
   const s = await loginService()
   fs.mkdirSync(process.env.TASKDESK_KIT_HOME, { recursive: true })
@@ -609,7 +774,7 @@ test('a protected connector: tools list without approval, calls only with one, r
     assert.deepEqual(list.result.tools.map(t => t.name), ['peek', 'poke'])
     assert.ok(fs.existsSync(path.join(store.dir, 'protected-cache', 'priv.json')), 'the list is kept for later sessions')
     const blocked = await (await post(url, { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'peek', arguments: {} } })).json()
-    assert.match(blocked.error.message, /protected/)
+    assert.match(blocked.error.message, /Asks you.*approves it on their phone/)
     const grant = { 'x-taskdesk-grant': 'grant_abc123', 'x-taskdesk-grant-token': 'access-token-xyz', 'x-taskdesk-grant-mode': 'read', 'x-taskdesk-grant-expires': String(Date.now() + 60_000) }
     const peek = await (await post(url, { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'peek', arguments: {} } }, TOKEN, grant)).json()
     assert.deepEqual(JSON.parse(peek.result.content[0].text), { MS365_MCP_OAUTH_TOKEN: 'access-token-xyz' })
@@ -624,21 +789,103 @@ test('a protected connector: tools list without approval, calls only with one, r
   }
 })
 
-test('protect add writes a protected connector that is never registered for Claude Code', async () => {
-  const { protectConnector, grantEnv } = await import('../lib/protected.mjs')
-  let saved = {}
-  const c = protectConnector({ provider: 'google', name: 'google-private', email: 'Me@Example.com' }, { load: () => ({}), save: x => (saved = x) })
-  assert.equal(c.protected.email, 'me@example.com')
-  assert.equal(saved['google-private'].env.USER_GOOGLE_EMAIL, 'me@example.com')
-  assert.throws(() => protectConnector({ provider: 'google', name: 'google-acme', email: 'a@b.example' }, { load: () => ({ 'google-acme': { type: 'stdio' } }), save: () => {} }), /open connector/)
+test('a phone-held account: the access of its approval as environment; protect move makes it the server account at "Asks you"', async () => {
+  const { moveToServer, grantEnv, PHONE_ACCOUNTS_UNTIL } = await import('../lib/protected.mjs')
+  const entry = { type: 'stdio', command: 'uvx', args: ['workspace-mcp@2.7.0'], env: { USER_GOOGLE_EMAIL: 'me@example.com' }, email: 'me@example.com', protected: { provider: 'google', email: 'me@example.com' } }
   const dir = path.join(root, 'grant-g')
-  const e = grantEnv(saved['google-private'], 'tok', { dir, scopes: ['https://www.googleapis.com/auth/drive.readonly'] })
+  const e = grantEnv(entry, 'tok', { dir, scopes: ['https://www.googleapis.com/auth/drive.readonly'] })
   const file = JSON.parse(fs.readFileSync(path.join(dir, 'me@example.com.json'), 'utf8'))
   assert.equal(file.token, 'tok')
   assert.equal(file.refresh_token, null)
   assert.deepEqual(file.scopes, ['https://www.googleapis.com/auth/drive.readonly'])
   assert.equal(e.env.WORKSPACE_MCP_CREDENTIALS_DIR, dir)
   assert.equal((fs.statSync(path.join(dir, 'me@example.com.json')).mode & 0o777).toString(8), '600')
+  // The move: the same name and address, the server's recipe, "Asks you" from the start.
+  const added = []
+  const add = async (input, o) => added.push([input, o])
+  const hasKey = () => true
+  // Google without a client on the server: nothing changes, the phone's sign-in stays.
+  await assert.rejects(moveToServer('google-private', { load: () => ({ 'google-private': entry }), add, hasKey: () => false }), /no Google sign-in set up yet/)
+  assert.equal(added.length, 0)
+  assert.deepEqual(await moveToServer('google-private', { load: () => ({ 'google-private': entry }), add, hasKey }), { name: 'google-private', provider: 'google', email: 'me@example.com' })
+  assert.deepEqual(added[0], ['google', { name: 'google-private', email: 'me@example.com', level: 'approval', noPrompt: true, quiet: true }])
+  await moveToServer('microsoft-home', { load: () => ({ 'microsoft-home': { protected: { provider: 'microsoft', email: 'Me@Example.org' } } }), add })
+  assert.equal(added[1][0], 'ms365')
+  assert.equal(added[1][1].email, 'me@example.org')
+  // One at "Never for agents" stays there.
+  await moveToServer('microsoft-off', { load: () => ({ 'microsoft-off': { protected: { provider: 'microsoft', email: 'x@example.org' } } }), add, level: 'never' })
+  assert.equal(added[2][1].level, 'never')
+  // Moved already (a second click): done, nothing added again.
+  assert.equal((await moveToServer('google-private', { load: () => ({ 'google-private': { recipe: 'google', type: 'stdio', email: 'me@example.com', level: 'approval' } }), add, hasKey })).moved, true)
+  assert.equal(added.length, 3)
+  await assert.rejects(moveToServer('slack', { load: () => ({ slack: { type: 'http' } }), add }), /not an account whose sign-in is on the phone/)
+  // Old phone-held accounts work until this day; then this kind goes (server/vault.ts, the phones' approval code).
+  assert.equal(PHONE_ACCOUNTS_UNTIL, '2027-06-30')
+  assert.ok(Date.now() < Date.parse('2027-07-01'), 'remove the phone-held accounts (protected connectors) now: kit/lib/protected.mjs, server/vault.ts, the phones')
+})
+
+test('addConnector with a level: "Asks you" from the start, never registered for sessions', async () => {
+  const { addConnector } = await import('../lib/connectors.mjs')
+  await assert.rejects(addConnector('https://example.com/mcp', { name: 'x', level: 'sometimes', noPrompt: true, quiet: true }), /level: free, approval, never/)
+})
+
+test('a connector at "Never for agents": not listed, every call refused; setLevel takes it out of Claude Code and back', async () => {
+  const { g, u: base } = await start({ on: { type: 'stdio', command: process.execPath, args: [fakeServer] }, off: { type: 'stdio', command: process.execPath, args: [fakeServer], level: 'never' } })
+  try {
+    const list = await (await fetch(`${base}/connectors`, { headers: { authorization: `Bearer ${TOKEN}` } })).json()
+    assert.deepEqual(list.connectors, ['on'])
+    const r = await (await post(`${base}/mcp/off`, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {} } })).json()
+    assert.match(r.error.message, /turned off for agents/)
+  } finally {
+    await g.close()
+  }
+  const { setLevel } = await import('../lib/connectors.mjs')
+  let all = { slack: { type: 'http', url: 'https://mcp.example.com/mcp' }, 'google-private': { type: 'stdio', protected: { provider: 'google' } } }
+  const calls = []
+  const io = { load: () => structuredClone(all), store: x => (all = x), reg: n => calls.push(`reg ${n}`), unreg: n => calls.push(`unreg ${n}`) }
+  assert.equal(setLevel('slack', 'never', io), 'never')
+  assert.equal(all.slack.level, 'never')
+  assert.equal(setLevel('slack', 'free', io), 'free')
+  assert.equal(all.slack.level, undefined)
+  assert.deepEqual(calls, ['unreg slack', 'reg slack'])
+  // "Asks you": out of Claude Code too (Taskdesk hands it to a task after an approval); back to free registers it.
+  assert.equal(setLevel('slack', 'approval', io), 'approval')
+  assert.equal(all.slack.level, 'approval')
+  setLevel('slack', 'free', io)
+  assert.deepEqual(calls, ['unreg slack', 'reg slack', 'unreg slack', 'reg slack'])
+  assert.throws(() => setLevel('slack', 'sometimes', io), /level: free, approval, never/)
+  // A protected connector's level is Taskdesk's (server/vault.ts).
+  assert.throws(() => setLevel('google-private', 'never', io), /phone/)
+  assert.throws(() => setLevel('nope', 'never', io), /No connector/)
+})
+
+test('a connector at "Asks you": not listed; without an approval only its tool list, with one every call', async () => {
+  const { g, u: base } = await start({ asks: { type: 'stdio', command: process.execPath, args: [fakeServer], level: 'approval' }, on: { type: 'stdio', command: process.execPath, args: [fakeServer] } })
+  try {
+    const list = await (await fetch(`${base}/connectors`, { headers: { authorization: `Bearer ${TOKEN}` } })).json()
+    assert.deepEqual(list.connectors, ['on'], 'Taskdesk hands it to a task, never the session list')
+    const init = await (await post(`${base}/mcp/asks`, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {} } })).json()
+    assert.ok(init.result, 'initialize answers without an approval')
+    const tools = await (await post(`${base}/mcp/asks`, { jsonrpc: '2.0', id: 2, method: 'tools/list' })).json()
+    assert.ok(Array.isArray(tools.result?.tools), 'the tool list answers without an approval')
+    const call = { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'echo', arguments: { text: 'hi' } } }
+    const refused = await (await post(`${base}/mcp/asks`, call)).json()
+    assert.match(refused.error.message, /asks you first/)
+    // A batch with one call in it: every answer is the refusal.
+    const batch = await (await post(`${base}/mcp/asks`, [{ jsonrpc: '2.0', id: 4, method: 'tools/list' }, call])).json()
+    assert.equal(batch.length, 2)
+    assert.ok(batch.every(a => /asks you first/.test(a.error?.message)))
+    // No JSON-RPC message at all (a broken body): refused too, nothing passes without an approval.
+    const raw = await (await fetch(`${base}/mcp/asks`, { method: 'POST', headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' }, body: 'not json' })).json()
+    assert.match(raw.error.message, /asks you first/)
+    assert.deepEqual(gw.asksRefusal('x', Buffer.from('{"jsonrpc":"2.0","method":"notifications/initialized"}')), null)
+    // With an approval's headers (Taskdesk sends them after the person approved): the call runs with the kit's own key.
+    const ok = await (await post(`${base}/mcp/asks`, call, TOKEN, { 'x-taskdesk-grant': 'grant_0123456789ab', 'x-taskdesk-grant-token': 'k'.repeat(40), 'x-taskdesk-grant-mode': 'write' })).json()
+    assert.equal(ok.error, undefined)
+    assert.ok(ok.result)
+  } finally {
+    await g.close()
+  }
 })
 
 test('ensureToken: a server set up without a Mac makes its own gateway key, once; never without a gateway of its own', () => {
@@ -654,4 +901,31 @@ test('ensureToken: a server set up without a Mac makes its own gateway key, once
   // Another writer made one at the same moment and won: the stored key comes back, not the one made here.
   let stored = null
   assert.equal(gw.ensureToken({ get: () => stored, set: () => (stored = 'the-other-writers'), person: 'alice' }), 'the-other-writers')
+})
+
+test('a stdio connector that does not start or exits at once: the call fails fast and the gateway keeps running', async () => {
+  const dispatch = path.join(root, 'dispatch.sh')
+  // `<runCommand> <name>`: "gone" execs a binary that is not there, "quits" exits before reading, "ok" is the fake server.
+  fs.writeFileSync(dispatch, `#!/bin/sh\ncase "$1" in\n  gone) exec ${JSON.stringify(path.join(root, 'no-such-binary'))} ;;\n  quits) exit 3 ;;\n  *) exec ${JSON.stringify(process.execPath)} ${JSON.stringify(fakeServer)} ;;\nesac\n`, { mode: 0o755 })
+  const { g, u } = await start({ gone: { type: 'stdio', command: 'x' }, quits: { type: 'stdio', command: 'x' }, ok: { type: 'stdio', command: 'x' } }, {
+    runCommand: () => [dispatch],
+  })
+  const notThere = { gone: { type: 'stdio', command: 'x' } }
+  const missing = await start(notThere, { runCommand: () => [path.join(root, 'no-such-binary')] })
+  try {
+    const init = { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'c', version: '1' } } }
+    const t0 = Date.now()
+    const gone = await (await post(`${missing.u}/mcp/gone`, init)).json()
+    assert.ok(Date.now() - t0 < 10_000, 'a spawn error fails the call at once, not after the 120 s initialize timeout')
+    assert.match(gone.error?.message ?? '', /did not start|stopped/, JSON.stringify(gone))
+    await post(`${u}/mcp/gone`, init)
+    await post(`${u}/mcp/quits`, init)
+    // Give an EPIPE on the dead child's stdin a moment to surface.
+    await new Promise(r => setTimeout(r, 200)) // allow: negative check that a late EPIPE does not end the gateway
+    const ok = await (await post(`${u}/mcp/ok`, init)).json()
+    assert.equal(ok.result.serverInfo.name, 'fake', 'the gateway still serves its other connectors')
+  } finally {
+    await g.close()
+    await missing.g.close()
+  }
 })

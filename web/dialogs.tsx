@@ -1,10 +1,13 @@
+import { ProviderEmailForm } from './ProviderEmail.tsx';
+import { useAntigravitySignIn } from './AntigravitySignIn.tsx';
 import { keyText, modKey } from './keys.ts';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Logo } from './Logo.tsx';
 import { ProviderWizard } from './ProviderWizard.tsx';
+import { mergeProvider } from './providerwizard.ts';
 import { I } from './icons.tsx';
-import { Badge, Button, Empty, InfoTip, Notice, Progress } from './ui.tsx';
-import { api, logoKey, signsIn, type Account, type Model, type ProviderKind, type ProviderStatus, type ServerAccount, type Task, type Use, type UsageWindow } from './api.ts';
+import { Badge, Button, Empty, InfoTip, Notice, Progress, Shimmer, Skeleton, Kbd } from './ui.tsx';
+import { api, logoKey, signsIn, type Account, type Fallback, type Model, type ProviderKind, type ProviderStatus, type ProviderStub, type ServerAccount, type Task, type Use, type UsageWindow } from './api.ts';
 import { record, recordCant } from './undo.ts';
 import { ModelPicker } from './ModelPicker.tsx';
 import { AUTO_PICK, modelName, refreshModels, setCachedUse, useModels } from './Models.tsx';
@@ -13,9 +16,13 @@ import { amAdmin, isMultiplayer } from './team.ts';
 import type { ReactNode } from 'react';
 import { at, DAY, nextWeekday, suggestWhen, tomorrowAt } from './when.ts';
 import { CloseButton, Surface, keyAway } from './surface.tsx';
+import { Input } from './components/ui/input.tsx';
+import { Checkbox } from './components/ui/checkbox.tsx';
+import { Label } from './components/ui/label.tsx';
 import { has, helpRowShown, serverCaps, type Caps } from './caps.ts';
 import { NO_PROVIDER, VENDORS, byVendor, providerLimit, providerWins, vendorOf, vendorOrder, type Win } from './vendors.ts';
 import { rowMenuOpen, type Item } from './RowMenu.tsx';
+import { SecretLink } from './secretlink.tsx';
 import { ProviderCard, type KeyHint } from './ProviderCard.tsx';
 import { SetTitle } from './Settings.tsx';
 import { SubscriptionOrder, type OrderHandle } from './SubscriptionOrder.tsx';
@@ -24,15 +31,15 @@ import { englishOf, serverText, uiLocale, t, useT, whenAt } from './i18n.ts';
 const inElectron = navigator.userAgent.includes('Electron');
 
 /** A key column text ("⇧1 – ⇧9, then ⇧↵") with its keys as keycaps; words between them stay text. */
-const KEY = /^(?:[⌘⇧⌥⌃]*[A-Z0-9↵↑↓\\`?]|[⌘⇧⌥⌃]+,|esc)$/;
+const KEY = /^(?:[⌘⇧⌥⌃]*(?:[A-Z0-9↵↑↓\\`?]|Tab)|[⌘⇧⌥⌃]+,|esc)$/;
 export function keycaps(text: string): ReactNode {
-  if (text === '/') return <kbd>/</kbd>;
+  if (text === '/') return <Kbd>/</Kbd>;
   return text.split(/\s+/).filter(Boolean).map((part, i) => {
     const comma = part.endsWith(',') && part.length > 1 && !/^[⌘⇧⌥⌃]+,$/.test(part); // "⌘," is the settings key
     const word = comma ? part.slice(0, -1) : part;
     return (
       <span key={i} className="keys-part">
-        {KEY.test(word) ? <kbd>{word}</kbd> : word === 'or' ? t('or') : word === 'then' ? t('then') : keyText(word)}
+        {KEY.test(word) ? <Kbd>{word}</Kbd> : word === 'or' ? t('or') : word === 'then' ? t('then') : keyText(word)}
         {comma ? ',' : ''}
       </span>
     );
@@ -51,6 +58,8 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['⇧T', 'New to-do'], ['⇧J', 'To-dos beside the task (again: hide)'],
     ['G M', 'Inbox: mail and chats'],
     ['⌘K', 'All commands'],
+    ['G S', 'Switch server: your saved servers'],
+    ['⌥⌘1 – ⌥⌘9', 'Switch to your first to ninth saved server'],
     ['G I   or   ⌘1', 'Needs you'],
     ['G W   or   ⌘2', 'Working'],
     ['G A   or   ⌘3', 'Archive'],
@@ -58,10 +67,13 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['G F   or   ⌘5', 'Scheduled: tasks that repeat'],
     ['G D', 'Design system: tokens and shared parts'],
     ['G L', 'Load: is this machine big enough?'],
+    ['G P', 'Passwords: website logins of your vaults'],
+    ['G K', 'Secrets: keys and tokens for agents, connectors and models'],
     ['⇧⌘E', 'New scheduled task (on New task: Repeat)'],
     ['J / K   or   ↓ / ↑', 'Next / previous task'],
     ['#Inbox', ''],
     ['J / K', 'Next / previous conversation'],
+    ['Tab / ⇧Tab', 'Next / previous split (the tabs: Important, Other, …)'],
     ['/', 'Search every conversation and your mailbox (Esc closes)'],
     ['↵', 'Open the conversation'],
     ['⌘↵', 'Send the draft'],
@@ -76,8 +88,15 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['E', 'Archive (with its session)'],
     ['H', 'Later (with its session)'],
     ['C', 'New mail: ⌘↵ sends, Esc closes and keeps the draft'],
+    ['⌘;  or  ;name', 'Insert a snippet in a reply or new mail; Tab moves to its next field'],
+    ['⌘K › Manage snippets', 'Make, change and delete snippets (N new, ↵ edit, ⌫ delete)'],
+    ['⌘⇧↵', 'Send later: tomorrow 8:00, Monday 8:00, in 1 hour or a time you type'],
+    ['⇧H   or   ⌘⇧H  (in a reply or New mail)', 'Remind me if no reply: 1 day, 3 days, 1 week or a time'],
+    ['Z  (after Send)', 'Undo send: the text goes back into the compose'],
     ['U', 'Mark read or unread (in the list)'],
     ['⇧O', 'Open in Gmail or Slack'],
+    ['0', 'Calendar: show or hide the day’s agenda (in the list)'],
+    ['← / →   T', 'Calendar: previous / next day, today'],
     ['⌘K', 'Inbox commands for the selected conversation'],
     ['#Scheduled page', ''],
     ['J / K, ↵', 'Move, open its task'],
@@ -95,6 +114,16 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['G / O / R / 0  (in Display)', 'Next grouping / ordering, reverse the order, back to the defaults'],
     ['⌫, then Z', 'Delete, undo'],
     ['V', 'List or board'],
+    ...(isMultiplayer()
+      ? ([
+          ['#Connectors', ''],
+          ['R', 'Read again'],
+          ['/', 'Search the catalog'],
+          ['F', 'Per folder'],
+          ['L', 'Level of the row under the pointer (else the first): Fills at once, Asks you, Never for agents'],
+          ['1 / 2 / 3  (level open)', 'Fills at once / Asks you / Never for agents'],
+        ] as [string, string][])
+      : []),
     ...(caps.bots ? ([['#Bots', ''], ['G B', 'All Bots'], ['⇧N', 'Hire a Bot'], ['⇧G  (on a Bot)', 'Bot settings: name, job, budget, level'], ['⇧E  (on a Bot)', 'Add work to its work list']] as [string, string][]) : []),
     ['#New task', ''],
     ['↵', 'Start##verb'],
@@ -143,8 +172,11 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['⇧C', 'Compact the session: the agent summarizes and goes on from the summary'],
     ['⇧F', 'Workflow: run the next scheduled run now (without its gate)'],
     ['⇧Z', 'Workflow: pause or resume the scheduled runs'],
-    ['D', 'Side pane: Changes (the folder\'s uncommitted diff)'],
-    ['F', 'Side pane: Files of the task folder (markdown rendered, edit saves by itself)'],
+    ['+', 'Side panel: open a tool (preview, browser, changes, files, terminal, background jobs, details)'],
+    ['−', 'Side panel: close the tab on screen'],
+    ['← / →  (a tab focused)', 'Side panel: the tab before or after'],
+    ['D', 'Side panel: Changes (the folder\'s uncommitted diff)'],
+    ['F', 'Side panel: Files of the task folder (markdown rendered, edit saves by itself)'],
     ['T   or   ⌃`', 'Terminal'],
     ['L, then 1 – 9', tr('Open a link in {where}', { where: tr(linkTarget()) })],
     ...(isServerMode() ? [['L, then ⌥↵', 'Choose again where the link opens'] as [string, string]] : []),
@@ -153,6 +185,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['⇧V', 'Preview: full screen (Esc goes back)'],
     ['Drag a divider', 'Column width; double-click resets; ← → when focused'],
     ['P', 'Pick an element in the preview (desktop app)'],
+    ['⌥⇧R', 'Preview: restart its dev server'],
     ['⌘[ / ⌘]   or   ⌘← / ⌘→', 'Preview: back / forward'],
     ['⌘↑', 'Preview: back to the page the agent opened'],
     ['Click an image', 'Full size: ← / → move, + / − / 0 zoom'],
@@ -184,6 +217,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['⇧D, C', "I'm closing my computer: its tasks push their work and go on on this server"],
     ['⇧D, A', 'Run on my computer without asking (or ask again)'],
     ['⇧D, U', 'Use my computer for tasks: Off, When the server is busy, Prefer my computer'],
+    ['⇧D, − + 0', 'Tasks on my computer at once: fewer, more, or no limit'],
     ['⇧D, W', 'Show or hide what ran on my computer'],
     ...(server ? ([['⇧D, I', 'Import from your computer: connectors, keys, memory and rules']] as [string, string][]) : []),
     ['⇧I', 'Connect phone'],
@@ -214,8 +248,8 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['I  (Passwords)', 'Import passwords from another password manager'],
     ['R  (Passwords, a vault open)', 'Rename the vault'],
     ['C  (Passwords)', 'Set up this computer for your vaults (or give the linked phone its vaults)'],
-    ['C  (Taskdesk network)', 'A join code for the desktop app on another computer'],
-    ['P  (Taskdesk network)', 'A join code for the iPhone app'],
+    ['C  (Taskdesk network)', 'An invite link for the desktop app on another computer'],
+    ['P  (Taskdesk network)', 'An invite link for the phone app'],
     ['esc', 'Leave a field, close dialogs'],
   ] as [string, string][]).filter(([k]) => helpRowShown(k, caps));
   const [q, setQ] = useState('');
@@ -228,11 +262,10 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     return false;
   });
   return (
-    <div className="scrim" onMouseDown={onClose}>
-      <div className="dialog help" onMouseDown={(e) => e.stopPropagation()}>
+    <Surface className="help" onClose={onClose}>
         <div className="help-head">
           <h2>{tr('Keyboard shortcuts')}</h2>
-          <input className="help-filter" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr('Filter')} aria-label={tr('Filter the keys')} spellCheck={false} />
+          <Input bare className="help-filter" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr('Filter')} aria-label={tr('Filter the keys')} spellCheck={false} />
           <CloseButton onClose={onClose} />
         </div>
         <div className="help-body" role="region" tabIndex={0} aria-label={tr("All keys")}>
@@ -254,8 +287,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
             </tbody>
           </table>
         </div>
-      </div>
-    </div>
+    </Surface>
   );
 }
 
@@ -267,14 +299,16 @@ export function resetText(ms: number | null): string {
   if (left <= 0) return t('resets now');
   if (left < 24 * 3600_000) {
     const mins = Math.round(left / 60_000);
+    if (mins <= 0) return t('resets now');
     const h = Math.floor(mins / 60);
     const m = mins % 60;
-    return t('resets in {time}', { time: `${h ? `${h}h` : ''}${h && m ? ' ' : ''}${m || !h ? `${m}m` : ''}` });
+    const at = new Intl.DateTimeFormat(uiLocale(), { hour: 'numeric', minute: '2-digit' }).format(ms);
+    return t('resets in {time} · {at}', { time: `${h ? `${h}h` : ''}${h && m ? ' ' : ''}${m || !h ? `${m}m` : ''}`, at });
   }
   return t('resets {when}', { when: new Intl.DateTimeFormat(uiLocale(), { weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(ms) });
 }
 
-export function Bar({ label, w }: { label: string; w: UsageWindow | null }) {
+export function Bar({ label, w, tip }: { label: string; w: UsageWindow | null; /** The tooltip instead of the reset time (OneBar: every window). */ tip?: string }) {
   const tr = useT();
   if (!w)
     return (
@@ -291,7 +325,7 @@ export function Bar({ label, w }: { label: string; w: UsageWindow | null }) {
   const used = Math.max(0, Math.min(100, Math.round(w.pct)));
   return (
     // The same as the iPhone: the bar fills with what is used, the number says the same, red from 90 %.
-    <div className={`ubar ${used >= 90 ? 'full' : ''}`} title={w.resetsAt ? `${label}: ${resetText(w.resetsAt)}` : undefined}>
+    <div className={`ubar ${used >= 90 ? 'full' : ''}`} title={tip ?? (w.resetsAt ? `${label}: ${resetText(w.resetsAt)}` : undefined)}>
       <div className="ubar-top">
         <span>
           {label} <b>{tr('{n}% used', { n: used })}</b>
@@ -319,6 +353,30 @@ export function UsageBars({ usage }: { usage: NonNullable<Account['usage']> }) {
       {usage.scoped?.map((s) => <Bar key={s.label} label={tr('{model} · week', { model: s.label })} w={s} />)}
     </span>
   );
+}
+
+/** One bar for an account or provider: the window that limits now (the fullest: 5 h, week or a model group), every
+ *  window with its reset time in the tooltip. Nothing when it reports none. */
+export function OneBar({ wins }: { wins: Win[] }) {
+  const tr = useT();
+  const w = wins.reduce<Win | null>((best, x) => (!best || x.pct > best.pct ? x : best), null);
+  if (!w) return null;
+  const cap = (n: string) => n[0].toUpperCase() + n.slice(1);
+  const tip = wins.map((x) => `${cap(x.name)}: ${tr('{n}% used', { n: Math.round(x.pct) })}${x.resetsAt ? ` · ${resetText(x.resetsAt)}` : ''}`).join('\n');
+  return (
+    <span className="acct-bars">
+      <Bar label={cap(w.name)} w={{ pct: w.pct, resetsAt: w.resetsAt }} tip={tip} />
+    </span>
+  );
+}
+
+/** A Claude account's windows for OneBar: 5 h (none when Claude reports only a weekly limit), week, per-model weeks. */
+export function claudeWins(usage: NonNullable<Account['usage']>): Win[] {
+  return [
+    !usage.noFiveHour && usage.fiveHour ? { name: '5 h', pct: usage.fiveHour.pct, resetsAt: usage.fiveHour.resetsAt ?? null } : null,
+    usage.sevenDay ? { name: t('Week'), pct: usage.sevenDay.pct, resetsAt: usage.sevenDay.resetsAt ?? null } : null,
+    ...(usage.scoped ?? []).map((x) => ({ name: t('{model} · week', { model: x.label }), pct: x.pct, resetsAt: x.resetsAt ?? null })),
+  ].filter((x): x is Win => !!x);
 }
 
 /** A provider's usage windows as bars (Antigravity per model group, Codex 5 h and week); nothing when it reports none. */
@@ -381,7 +439,13 @@ export function AccountSwitch({
   const tr = useT();
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [fromServer, setFromServer] = useState<{ on: boolean; reachable: boolean; accounts: ServerAccount[] } | null>(null);
+  const [stubs, setStubs] = useState<ProviderStub[] | null>(null);
   const [providers, setProviders] = useState<ProviderStatus[]>([]);
+  const [loadedIds, setLoadedIds] = useState<Set<string>>(() => new Set());
+  const [fastSubs, setFastSubs] = useState<string[] | undefined>(undefined);
+  const [fastFallback, setFastFallback] = useState<Fallback | undefined>(undefined);
+  const [providersLoading, setProvidersLoading] = useState(true);
+  const loadSeq = useRef(0);
   const [use, setUse] = useState<Use>(null);
   const [models, setModels] = useState<Model[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -392,8 +456,10 @@ export function AccountSwitch({
   const [choose, setChoose] = useState<ProviderStatus | null>(null);
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [accountsLoading, setAccountsLoading] = useState(true);
+  const loading = accountsLoading || providersLoading;
   // Shared server: each person types their own provider key here (no terminal, no env file).
+  const [emailFor, setEmailFor] = useState<string | null>(null);
   const [keyFor, setKeyFor] = useState<ProviderStatus | null>(null);
   const [keyValue, setKeyValue] = useState('');
   // Mac only: the email of a Claude account to add (taskdesk signs it in, in a terminal). null = the form is closed.
@@ -401,7 +467,16 @@ export function AccountSwitch({
 
   // In vendor sections (Google, OpenAI, open source), the order the keys and the numbers follow too.
   // Vendors in the one order of vendors.ts: Claude first (its own block), then ready ones, then by name.
-  const others = vendorOrder(byVendor(providers.filter((p) => p.id !== 'claude')).map((s) => ({ id: s.vendor.id, label: s.vendor.label, ready: s.providers.some((p) => p.ready), list: s.providers }))).flatMap((s) => s.list);
+  const otherStubs = (stubs ?? providers).filter((p) => p.id !== 'claude');
+  const providerById = new Map(providers.map((p) => [p.id, p]));
+  const vendorSections = vendorOrder(
+    byVendor(otherStubs).map(({ vendor, providers: vStubs }) => {
+      const secLoading = vStubs.some((s) => !loadedIds.has(s.id));
+      const list = vStubs.map((s) => providerById.get(s.id)).filter((p): p is ProviderStatus => !!p);
+      return { id: vendor.id, label: vendor.label, ready: secLoading ? true : list.some((p) => p.ready), list, stubs: vStubs, loading: secLoading };
+    }),
+  );
+  const others = vendorSections.flatMap((s) => (s.loading ? [] : s.list));
   const shownAccounts = providersOnly ? [] : (accounts ?? []);
   const claudeRows: Row[] = shownAccounts.map((a) => ({ type: 'acct' as const, a }));
   const provRows: Row[] = others.map((p) => ({ type: 'prov' as const, p }));
@@ -410,24 +485,83 @@ export function AccountSwitch({
   const rows: Row[] = [...claudeRows, ...provRows];
   const canAddAccount = !!accounts && !server && !providersOnly;
 
+  const providersReq = useRef(0);
+  const [checkingIds, setCheckingIds] = useState<string[]>([]);
   const loadProviders = useCallback(() => {
+    const seq = ++loadSeq.current;
+    setProvidersLoading(true);
+    api.models().then((m) => seq === loadSeq.current && setModels(m)).catch(() => undefined);
     api
-      .providers()
-      .then((r) => {
-        setProviders(r.providers);
-        setUse(r.use);
+      .providersFast()
+      .then(async (fast) => {
+        if (seq !== loadSeq.current) return;
+        setStubs(fast.providers);
+        setUse(fast.use);
+        setFastSubs(fast.subscriptions ?? []);
+        setFastFallback(fast.fallback);
+        const validIds = new Set(fast.providers.map((p) => p.id));
+        setProviders((prev) => prev.filter((p) => validIds.has(p.id)));
+        const claudeStub = fast.providers.find((p) => p.id === 'claude');
+        const vendorGroups = byVendor(fast.providers.filter((p) => p.id !== 'claude'));
+        const claudeTask = claudeStub
+          ? api
+              .providerStatus(claudeStub.id)
+              .then((st) => {
+                if (seq !== loadSeq.current) return;
+                setProviders((prev) => [...prev.filter((x) => x.id !== st.id), st]);
+                setLoadedIds((prev) => new Set(prev).add(st.id));
+              })
+              .catch(() => {})
+          : Promise.resolve();
+        const vendorTasks = vendorGroups.map(({ providers: groupStubs }) =>
+          Promise.all(groupStubs.map((p) => api.providerStatus(p.id)))
+            .then((statuses) => {
+              if (seq !== loadSeq.current) return;
+              const ids = new Set(statuses.map((s) => s.id));
+              setProviders((prev) => [...prev.filter((x) => !ids.has(x.id)), ...statuses]);
+              setLoadedIds((prev) => {
+                const next = new Set(prev);
+                for (const s of statuses) next.add(s.id);
+                return next;
+              });
+              setCheckingIds((prev) => prev.filter((id) => !ids.has(id)));
+            })
+            .catch((e) => seq === loadSeq.current && setError((e as Error).message)),
+        );
+        await Promise.all([claudeTask, ...vendorTasks]);
+        if (seq === loadSeq.current) setCheckingIds([]);
       })
-      .catch((e) => setError((e as Error).message));
-    api.models().then(setModels).catch(() => undefined);
+      .catch(() =>
+        api
+          .providers()
+          .then((r) => {
+            if (seq !== loadSeq.current) return;
+            setStubs(r.providers.map((p) => ({ id: p.id, kind: p.kind, name: p.name, ...(p.agent ? { agent: p.agent } : {}) })));
+            setProviders(r.providers);
+            setLoadedIds(new Set(r.providers.map((p) => p.id)));
+            setCheckingIds([]);
+            setFastSubs(r.subscriptions ?? []);
+            setFastFallback(r.fallback);
+            setUse(r.use);
+          })
+          .catch((e) => {
+            if (seq !== loadSeq.current) return;
+            setCheckingIds([]);
+            setError((e as Error).message);
+          }),
+      )
+      .finally(() => {
+        if (seq === loadSeq.current) setProvidersLoading(false);
+      });
   }, []);
   const load = useCallback(() => {
     setError(null);
-    setLoading(true);
+    setAccountsLoading(true);
     loadProviders();
     if (privateSide) api.serverAccounts().then(setFromServer).catch(() => setFromServer(null));
     api
       .accounts()
-      .finally(() => setLoading(false))
+      .finally(() => setAccountsLoading(false))
       .then((a) => {
         setAccounts(a);
         // Start on the usable account with the most 5-hour room (weekly room for an account without a 5-hour limit).
@@ -481,7 +615,12 @@ export function AccountSwitch({
       .catch((e) => setError((e as Error).message));
   };
 
+  const googleLogin = useAntigravitySignIn((provider) => {
+    setCheckingIds((ids) => (ids.includes(provider.id) ? ids : [...ids, provider.id]));
+    load();
+  });
   const terminal = (p: ProviderStatus, what: 'key' | 'login') => {
+    if (what === 'login' && p.kind === 'antigravity') return void googleLogin.start(p);
     if (what === 'key' && server && isMultiplayer()) {
       setKeyFor(p);
       setKeyValue('');
@@ -572,7 +711,7 @@ export function AccountSwitch({
   };
 
   useEffect(() => {
-    if (choose || adding || keyFor || newEmail !== null) return;
+    if (googleLogin.dialog || emailFor || choose || adding || keyFor || newEmail !== null) return;
     const onKey = (e: KeyboardEvent) => {
       if (keyAway() || rowMenuOpen()) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -606,14 +745,21 @@ export function AccountSwitch({
     return () => window.removeEventListener('keydown', onKey, true);
   });
 
+  if (googleLogin.dialog) return googleLogin.dialog;
   if (adding)
     return (
       <ProviderWizard
-        onClose={() => {
+        onClose={(result) => {
           setAdding(false);
+          if (result?.provider) {
+            const updated = result.provider;
+            setProviders((l) => mergeProvider(l, updated));
+            if (result.checking && !updated.ready) {
+              setCheckingIds((ids) => (ids.includes(updated.id) ? ids : [...ids, updated.id]));
+            }
+          }
           loadProviders();
         }}
-        onAdded={() => loadProviders()}
       />
     );
 
@@ -707,9 +853,11 @@ export function AccountSwitch({
           }}
         >
           <Logo kind="claude" />
-          <input
+          <Input
+            bare
             autoFocus
             type="email"
+            aria-label={tr('Email of the Claude account')}
             placeholder={tr('Email of the Claude account')}
             value={newEmail}
             onChange={(e) => setNewEmail(e.target.value)}
@@ -743,60 +891,85 @@ export function AccountSwitch({
   );
   const providerBlock = () => (
     <>
-      {accounts &&
-        others.map((p, j) => {
-          const i = num() - 1;
-          const isUse = use?.provider === p.id;
-          const section = j === 0 || vendorOf(others[j - 1].kind, others[j - 1].agent) !== vendorOf(p.kind, p.agent) ? VENDORS.find((v) => v.id === vendorOf(p.kind, p.agent))!.label : null;
-          const wins = p.ready ? providerWins(p.usage) : [];
-          const limit = p.ready ? providerLimit(p) : null;
-          const kindLabel = KIND_INFO.find((k) => k.kind === p.kind)?.label;
-          // The model count, unless the status line says it already ("Signed in · 3 models").
-          const count = models.filter((m) => m.provider === p.id).length;
-          const sub = p.name !== kindLabel && kindLabel ? tr(kindLabel) : '';
-          const statusLine = [serverText(p.status), count && !/\bmodels?\b/i.test(p.status) ? (count === 1 ? tr('1 model') : tr('{n} models', { n: count })) : ''].filter(Boolean).join(' · ');
-          const keyLabel = p.ready && !/sign|ChatGPT/i.test(p.status) ? tr('new key') : tr('enter key');
-          const loginLabel = p.signIn ? tr('sign in with {how}', { how: p.signIn }) : tr('sign in');
-          const items: Item[] = [
-            ...(p.ready ? [{ label: tr('Choose a model'), keys: '↵', run: () => pickProvider(p) }] : []),
-            ...(p.loginCommand ? [{ label: p.signIn ? tr('Sign in with {with}', { with: p.signIn }) : tr('Sign in'), keys: 'S', run: () => terminal(p, 'login') }] : []),
-            ...(p.key ? [{ label: p.ready && !/sign|ChatGPT/i.test(p.status) ? tr('Replace key') : tr('Enter key'), keys: 'Y', run: () => terminal(p, 'key') }] : []),
-            ...(admin ? [{ label: tr('Remove'), keys: '⌫', danger: true, confirm: tr('Click again to remove'), run: () => removeProviderNow(p) }] : []),
-          ];
-          return (
-            <Fragment key={p.id}>
-              {section && <div className="acct-section pcards-vendor">{tr(section)}</div>}
-              <ProviderCard
-                num={i}
-                on={i === active}
-                current={isUse}
-                disabled={!!busy}
-                onHover={() => setActive(i)}
-                onPick={() => pickProvider(p)}
-                logo={<Logo kind={logoKey(p)} />}
-                name={p.name}
-                badges={
-                  <>
-                    {!p.ready ? <Badge tone="bad">{tr('Not ready')}</Badge> : limit ? <Badge tone="bad">{tr('Limited')}{limit.resetsAt ? ` · ${resetText(limit.resetsAt)}` : ''}</Badge> : <Badge tone="ok">{tr('Ready')}</Badge>}
-                    {isUse && <Badge tone="now">{tr('New tasks')} · {modelName(models, providers, use!).split(' · ')[0]}</Badge>}
-                    {busy === p.id && <Badge>{tr('Switching…')}</Badge>}
-                  </>
-                }
-                sub={sub}
-                note={removing === p.id ? tr('Press ⌫ again to remove this provider (the key stays in {where}).', { where: isServerMode() ? '/etc/taskdesk/env' : tr('the Keychain') }) : statusLine}
-                noteBad={!p.ready}
-                bars={removing !== p.id && <WinBars wins={wins} />}
-                keys={[
-                  ...(p.ready ? [['↵', tr('choose a model')] as KeyHint] : []),
-                  ...(p.loginCommand ? [['S', loginLabel] as KeyHint] : []),
-                  ...(p.key ? [['Y', keyLabel] as KeyHint] : []),
-                  ...(admin ? [['⌫', tr('remove')] as KeyHint] : []),
-                ]}
-                items={items}
-              />
-            </Fragment>
-          );
-        })}
+      {vendorSections.map((sec) => (
+        <Fragment key={sec.id}>
+          <div className="acct-section pcards-vendor">{tr(sec.label)}</div>
+          {sec.loading ? (
+            <div role="status" aria-busy="true" aria-label={tr('Loading…')}>
+              {sec.stubs.map((s, k) => (
+                <div key={s.id} className="pcard pcard-skel" aria-hidden="true">
+                  <span className="pcard-pick static">
+                    <span className="acct-head">
+                      <Skeleton shape="circle" className="pcard-skel-logo" />
+                      <Skeleton className={k % 2 ? 'pcard-skel-name short' : 'pcard-skel-name'} />
+                      <Skeleton className="pcard-skel-badge" />
+                    </span>
+                    <Skeleton className={k % 2 ? 'pcard-skel-sub wide' : 'pcard-skel-sub'} />
+                    <Skeleton className="pcard-skel-bar" />
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            sec.list.map((p) => {
+              const i = num() - 1;
+              const isUse = use?.provider === p.id;
+              const wins = p.ready ? providerWins(p.usage) : [];
+              const limit = p.ready ? providerLimit(p) : null;
+              const kindLabel = KIND_INFO.find((k) => k.kind === p.kind)?.label;
+              const sub = p.name !== kindLabel && kindLabel ? tr(kindLabel) : '';
+              const keyLabel = p.ready && !/sign|ChatGPT/i.test(p.status) ? tr('new key') : tr('enter key');
+              const loginLabel = p.signIn ? tr('sign in with {how}', { how: p.signIn }) : tr('sign in');
+              const items: Item[] = [
+                ...(!p.emailReported ? [{ label: tr('Account email'), run: () => setEmailFor(p.id) }] : []),
+                ...(p.ready ? [{ label: tr('Choose a model'), keys: '↵', run: () => pickProvider(p) }] : []),
+                ...(p.loginCommand ? [{ label: p.signIn ? tr('Sign in with {with}', { with: p.signIn }) : tr('Sign in'), keys: 'S', run: () => terminal(p, 'login') }] : []),
+                ...(p.key ? [{ label: p.ready && !/sign|ChatGPT/i.test(p.status) ? tr('Replace key') : tr('Enter key'), keys: 'Y', run: () => terminal(p, 'key') }] : []),
+                ...(admin ? [{ label: tr('Remove'), keys: '⌫', danger: true, confirm: tr('Click again to remove'), run: () => removeProviderNow(p) }] : []),
+              ];
+              return (
+                <ProviderCard
+                  key={p.id}
+                  className="td-enter"
+                  num={i}
+                  on={i === active}
+                  current={isUse}
+                  disabled={!!busy}
+                  onHover={() => setActive(i)}
+                  onPick={() => pickProvider(p)}
+                  logo={<Logo kind={logoKey(p)} />}
+                  name={p.name}
+                  badges={
+                    <>
+                      {!p.ready && checkingIds.includes(p.id) ? <Badge>{tr('Checking…')}</Badge> : !p.ready ? <Badge tone="bad">{tr('Not ready')}</Badge> : limit ? <Badge tone="bad">{tr('Limited')}{limit.resetsAt ? ` · ${resetText(limit.resetsAt)}` : ''}</Badge> : <Badge tone="ok">{tr('Ready')}</Badge>}
+                      {isUse && <Badge tone="now">{tr('New tasks')} · {modelName(models, providers, use!).split(' · ')[0]}</Badge>}
+                      {busy === p.id && <Badge>{tr('Switching…')}</Badge>}
+                    </>
+                  }
+                  sub={[p.email, sub].filter(Boolean).join(' · ')}
+                  note={removing === p.id ? tr('Press ⌫ again to remove this provider (its key stays on Settings › Secrets).') : !p.ready && checkingIds.includes(p.id) ? <Shimmer>{tr('Sign-in complete. Checking your connection…')}</Shimmer> : !p.ready ? serverText(p.status) : undefined}
+                  noteBad={!p.ready && !checkingIds.includes(p.id)}
+                  bars={removing !== p.id && <WinBars wins={wins} />}
+                  keys={[
+                    ...(p.ready ? [['↵', tr('choose a model')] as KeyHint] : []),
+                    ...(p.loginCommand ? [['S', loginLabel] as KeyHint] : []),
+                    ...(p.key ? [['Y', keyLabel] as KeyHint] : []),
+                    ...(admin ? [['⌫', tr('remove')] as KeyHint] : []),
+                  ]}
+                  items={items}
+                >
+                  {p.key && p.kind !== 'claude' && (
+                    <div className="pcard-secret">
+                      <SecretLink name={p.key} />
+                    </div>
+                  )}
+                  {emailFor === p.id && <ProviderEmailForm provider={p} onClose={() => setEmailFor(null)} onSaved={loadProviders} />}
+                </ProviderCard>
+              );
+            })
+          )}
+        </Fragment>
+      ))}
     </>
   );
   return (
@@ -824,7 +997,7 @@ export function AccountSwitch({
         }
       >
         <span className="pcards-head-acts">
-          <Button variant="ghost" size="sm" className={`acct-refresh ${loading ? 'busy' : ''}`} icon={loading ? <span className="spin sm" /> : <I.refresh />} onClick={() => !loading && !busy && load()} tip={tr('Check the usage again · R')} aria-label={tr('Refresh')}>
+          <Button variant="ghost" size="sm" className="acct-refresh" busy={loading} icon={<I.refresh />} onClick={() => !busy && load()} tip={tr('Check the usage again · R')} aria-label={tr('Refresh')}>
             <span>{loading ? tr('Checking usage…') : tr('Refresh')}</span>
           </Button>
           <Button variant="primary" size="sm" icon={<I.plus />} kbd="A" onClick={() => setAdding(true)} tip={tr('Google Antigravity, OpenAI Codex, OpenRouter, Ollama, LM Studio, any endpoint · A')}>
@@ -835,22 +1008,21 @@ export function AccountSwitch({
       <div className="pcards-title">{tr('Providers')}</div>
       <div className={`pick-list pcards ${loading && accounts ? 'refreshing' : ''}`}>
         {!accounts && !error && !providersOnly && (
-          <>
+          <div role="status" aria-busy="true" aria-label={tr('Loading…')}>
             {[0, 1].map((k) => (
-              <div key={k} className="pcard skel" aria-hidden>
-                <span className="pcard-pick">
-                  <span className="kbd-space" />
+              <div key={k} className="pcard pcard-skel" aria-hidden="true">
+                <span className="pcard-pick static">
                   <span className="acct-head">
-                    <span className="skel-line w40" />
+                    <Skeleton shape="circle" className="pcard-skel-logo" />
+                    <Skeleton className={k % 2 ? 'pcard-skel-name short' : 'pcard-skel-name'} />
+                    <Skeleton className="pcard-skel-badge" />
                   </span>
-                  <span className="acct-bars">
-                    <span className="skel-bar" />
-                    <span className="skel-bar" />
-                  </span>
+                  <Skeleton className={k % 2 ? 'pcard-skel-sub wide' : 'pcard-skel-sub'} />
+                  <Skeleton className="pcard-skel-bar" />
                 </span>
               </div>
             ))}
-          </>
+          </div>
         )}
         {privateSide && fromServer?.on && !providersOnly && (
           <>
@@ -882,7 +1054,7 @@ export function AccountSwitch({
         )}
         {claudeBlock()}
         {providerBlock()}
-        {accounts && !rows.length && newEmail === null && (
+        {accounts && !providersLoading && !rows.length && !vendorSections.length && newEmail === null && (
           <div className="pcard pcard-empty">
             <span className="acct-note">{tr(NO_PROVIDER)}</span>
             <Button variant="primary" size="sm" icon={<I.plus />} kbd="A" onClick={() => setAdding(true)}>
@@ -893,7 +1065,7 @@ export function AccountSwitch({
       </div>
       {keyFor && (
         <div className="team-keyform acct-keyform">
-          <input
+          <Input
             className="plain"
             type="password"
             value={keyValue}
@@ -907,7 +1079,7 @@ export function AccountSwitch({
             autoComplete="off"
             aria-label={tr('Your key for {name}', { name: keyFor.name })}
           />
-          <Button variant="primary" size="sm" kbd="↵" disabled={!keyValue.trim() || !!busy} onClick={saveKey}>
+          <Button variant="primary" size="sm" kbd="↵" busy={busy === `key:${keyFor.id}`} disabled={!keyValue.trim() || !!busy} onClick={saveKey}>
             {busy === `key:${keyFor.id}` ? tr('Checking…') : tr('Save')}
           </Button>
           <Button variant="ghost" size="sm" kbd="esc" onClick={() => setKeyFor(null)}>
@@ -919,22 +1091,23 @@ export function AccountSwitch({
       {!providersOnly && accounts && accounts.length > 1 && server && <p className="acct-note">{tr('New tasks use the account in use; running tasks keep theirs. At a usage limit Taskdesk moves on to the next account by itself.')}</p>}
       {accounts && accounts.length > 1 && !server && (
         <div className="acct-opts">
-          <label>
-            <input type="checkbox" checked={chrome} onChange={(e) => setChrome(e.target.checked)} /> {tr('Also switch Claude in Chrome (restarts Chrome)')} <kbd>C</kbd>
-          </label>
+          <span className="acct-opt">
+            <Checkbox id="acct-chrome" checked={chrome} onCheckedChange={(v) => setChrome(v === true)} />
+            <Label htmlFor="acct-chrome">{tr('Also switch Claude in Chrome (restarts Chrome)')}</Label> <Kbd>C</Kbd>
+          </span>
         </div>
       )}
       {!providersOnly && !privateSide && (
-        <SubscriptionOrder section ref={orderRef} providers={providers} claudeReady={!!accounts?.some((a) => !a.expired)} rev={providers} onSaved={onSwitched} onError={(e) => setError((e as Error).message)} />
+        <SubscriptionOrder section ref={orderRef} providers={providers} claudeReady={!!accounts?.some((a) => !a.expired)} rev={providers} initialSubs={fastSubs} initialFallback={fastFallback} onSaved={onSwitched} onError={(e) => setError((e as Error).message)} />
       )}
       <div className="dialog-bar">
         <span className="composer-hint">
-          <span className="hint-item"><kbd>1</kbd>–<kbd>9</kbd> {tr('pick')}</span>
-          <span className="hint-item"><kbd>↑</kbd><kbd>↓</kbd><kbd>↵</kbd> {tr('choose')}</span>
-          <span className="hint-item"><kbd>A</kbd> {tr('add a provider')}</span>
-          {!server && (<><span className="hint-item"><kbd>S</kbd> {tr('sign in again')}</span><span className="hint-item"><kbd>N</kbd> {tr('new account')}</span></>)}
-          <span className="hint-item"><kbd>R</kbd> {tr('refresh')}</span>
-          {!providersOnly && !privateSide && <span className="hint-item"><kbd>O</kbd> {tr('next subscription')}</span>}
+          <span className="hint-item"><Kbd>1</Kbd>–<Kbd>9</Kbd> {tr('pick')}</span>
+          <span className="hint-item"><Kbd>↑</Kbd><Kbd>↓</Kbd><Kbd>↵</Kbd> {tr('choose')}</span>
+          <span className="hint-item"><Kbd>A</Kbd> {tr('add a provider')}</span>
+          {!server && (<><span className="hint-item"><Kbd>S</Kbd> {tr('sign in again')}</span><span className="hint-item"><Kbd>N</Kbd> {tr('new account')}</span></>)}
+          <span className="hint-item"><Kbd>R</Kbd> {tr('refresh')}</span>
+          {!providersOnly && !privateSide && <span className="hint-item"><Kbd>O</Kbd> {tr('next subscription')}</span>}
         </span>
         <span style={{ flex: 1 }} />
         <CloseButton onClose={() => !busy && onClose()} />
@@ -961,16 +1134,15 @@ export function TaskModel({ task, onClose, onDone }: { task: Task; onClose: () =
   const tr = useT();
   const { models, providers } = useModels();
   return (
-    <div className="scrim" onMouseDown={onClose}>
-      <div className="dialog acct-dialog" onMouseDown={(e) => e.stopPropagation()}>
+    <Surface className="acct-dialog" onClose={onClose}>
         <h2>{tr('Model of this task')}</h2>
-        <p className="dialog-lede">{tr('Now: {model}.', { model: task.route && !task.provider ? (task.route.pick === 'pending' ? tr('Automatic') : tr('Automatic ({model})', { model: modelName(models, providers, { provider: 'claude', model: task.model }) })) : modelName(models, providers, { provider: task.provider ?? 'claude', model: task.model }) })} {task.incognito ? tr('An incognito task runs on Claude models only.') : tr('Another provider starts a new session with a handover of the chat.')}</p>
+        <p className="dialog-lede">{tr('Now: {model}.', { model: task.route && !task.provider ? (task.route.pick === 'pending' ? tr('Automatic') : tr('Automatic ({model})', { model: modelName(models, providers, { provider: 'claude', model: task.model }) })) : modelName(models, providers, { provider: task.provider ?? 'claude', model: task.model }) })} {task.incognito ? tr('An incognito task stays in its box: only agents that have one are listed.') : tr('Another provider starts a new session with a handover of the chat.')}</p>
         <div className="acct-models static">
           <ModelPicker
             className="pick"
             models={models}
             providers={providers}
-            only={task.incognito ? 'claude' : undefined}
+            incognito={task.incognito}
             auto
             current={task.route && !task.provider ? AUTO_PICK : { provider: task.provider ?? 'claude', model: task.model }}
             onClose={onClose}
@@ -985,14 +1157,13 @@ export function TaskModel({ task, onClose, onDone }: { task: Task; onClose: () =
         </div>
         <div className="dialog-bar">
           <span className="composer-hint">
-            <span className="hint-item"><kbd>↑</kbd><kbd>↓</kbd> {tr('choose')}</span>
-            <span className="hint-item"><kbd>↵</kbd> {tr('set')}</span>
+            <span className="hint-item"><Kbd>↑</Kbd><Kbd>↓</Kbd> {tr('choose')}</span>
+            <span className="hint-item"><Kbd>↵</Kbd> {tr('set')}</span>
           </span>
           <span style={{ flex: 1 }} />
           <CloseButton onClose={onClose} />
         </div>
-      </div>
-    </div>
+    </Surface>
   );
 }
 
@@ -1009,7 +1180,7 @@ function score(cmd: PaletteCommand, q: string): number {
   return label.startsWith(words[0]) ? 3 : label.split(/\s+/).some((w) => w.startsWith(words[0])) ? 2 : 1;
 }
 
-export function CommandPalette({ commands, extra, onRun, onClose }: { commands: PaletteCommand[]; extra?: (q: string) => PaletteCommand[]; onRun: (id: string) => void; onClose: () => void }) {
+export function CommandPalette({ commands, extra, onRun, onClose, placeholder }: { commands: PaletteCommand[]; extra?: (q: string) => PaletteCommand[]; onRun: (id: string) => void; onClose: () => void; /** The field's hint (G S: "Switch to a server"); default "Search commands". */ placeholder?: string }) {
   const tr = useT();
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
@@ -1054,9 +1225,8 @@ export function CommandPalette({ commands, extra, onRun, onClose }: { commands: 
 
   let lastGroup = '';
   return (
-    <div className="scrim" onMouseDown={onClose}>
-      <div className="dialog palette" onMouseDown={(e) => e.stopPropagation()}>
-        <input autoFocus className="pal-input" value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr('Search commands')} spellCheck={false} />
+    <Surface className="palette" onClose={onClose} aria-label={tr('Command palette')}>
+        <Input bare autoFocus className="pal-input" value={q} onChange={(e) => setQ(e.target.value)} placeholder={placeholder ?? tr('Search commands')} aria-label={placeholder ?? tr('Search commands')} spellCheck={false} />
         <div className="pick-list pal-list" ref={listRef}>
           {shown.length === 0 && <Empty center>{tr('No command matches.')}</Empty>}
           {shown.map((c, i) => {
@@ -1075,7 +1245,7 @@ export function CommandPalette({ commands, extra, onRun, onClose }: { commands: 
                         <span key={g} className="pal-keygroup">
                           {g > 0 && <span className="pal-then">{tr('then')}</span>}
                           {group.split(' ').filter(Boolean).map((k, j) => (
-                            <kbd key={j}>{k}</kbd>
+                            <Kbd key={j}>{k}</Kbd>
                           ))}
                         </span>
                       ))}
@@ -1086,8 +1256,7 @@ export function CommandPalette({ commands, extra, onRun, onClose }: { commands: 
             );
           })}
         </div>
-      </div>
-    </div>
+    </Surface>
   );
 }
 
@@ -1173,15 +1342,16 @@ export function RemindDialog({ title, current, onPick, onClear, onClose, heading
   });
 
   return (
-    <div className="scrim" onMouseDown={onClose}>
-      <div className="dialog remind-dialog" onMouseDown={(e) => e.stopPropagation()}>
+    <Surface className="remind-dialog" onClose={onClose}>
         <h2>{tr(heading ?? 'Remind me')}</h2>
         <p className="dialog-lede">
           {tr(lede ?? '“{title}” comes back to Needs you at this time.', { title })}{current ? ` ${tr('Now set for {when}.', { when: whenAt(current) })}` : ''}
         </p>
-        <label className="remind-custom">
-          <input
+        <div className="remind-custom">
+          <Input
+            bare
             ref={inputRef}
+            aria-label={tr('Type a time')}
             value={custom}
             onChange={(e) => setCustom(e.target.value)}
             placeholder={tr('Type a time: 2 days, 3h, tomorrow evening, fri 3pm, next week, 24.12.')}
@@ -1189,7 +1359,7 @@ export function RemindDialog({ title, current, onPick, onClear, onClose, heading
             autoFocus
           />
           {q && rows.length === 0 && <span className="remind-preview bad">{tr('Not a time')}</span>}
-        </label>
+        </div>
         <div className="pick-list remind-list">
           {rows.map((r, i) => (
             <button type="button" key={r.key} className={`pal-row ${i === sel ? 'on' : ''}`} onMouseMove={() => setActive(i)} onClick={r.run}>
@@ -1200,14 +1370,13 @@ export function RemindDialog({ title, current, onPick, onClear, onClose, heading
         </div>
         <div className="dialog-bar">
           <span className="composer-hint">
-            <span className="hint-item"><kbd>↑</kbd><kbd>↓</kbd> {tr('choose')}</span>
-            <span className="hint-item"><kbd>↵</kbd> {tr('set')}</span>
+            <span className="hint-item"><Kbd>↑</Kbd><Kbd>↓</Kbd> {tr('choose')}</span>
+            <span className="hint-item"><Kbd>↵</Kbd> {tr('set')}</span>
           </span>
           <span style={{ flex: 1 }} />
           <CloseButton onClose={onClose} />
         </div>
-      </div>
-    </div>
+    </Surface>
   );
 }
 

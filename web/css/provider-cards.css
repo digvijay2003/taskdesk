@@ -31,3 +31,5 @@
 .pcard-more { padding: 0 14px 12px 46px; }
 .pcard-more .mrow-form { margin: 0; }
 .models-page .pcards { display: flex; flex-direction: column; gap: 8px; }
+.scrim:has(> .pcards-page) { overflow-y: auto; padding-bottom: 16px; }
+.pcard .acct-sub { overflow-wrap: anywhere; }

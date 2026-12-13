@@ -4,28 +4,41 @@
 
 export type Addr = { name: string; email: string };
 
+/** Split on recipient separators, keeping the unfinished entry after the last comma. */
+export function splitAddressList(value: string): string[] {
+  const entries: string[] = [];
+  let start = 0;
+  let quoted = false;
+  let angle = false;
+  for (let i = 0; i < value.length; i++) {
+    const ch = value[i];
+    if (quoted && ch === "\\") {
+      i++; // An escaped quote is part of the name.
+      continue;
+    }
+    if (ch === '"') quoted = !quoted;
+    if (quoted) continue;
+    if (ch === "<") angle = true;
+    if (ch === ">") angle = false;
+    if (ch === "," && !angle) {
+      entries.push(value.slice(start, i));
+      start = i + 1;
+    }
+  }
+  entries.push(value.slice(start));
+  return entries;
+}
+
 /** Splits an address header ("A <a@x>, \"Doe, Max\" <m@x>") into names and addresses; commas inside quotes kept. */
 export function parseAddrs(v: string | undefined): Addr[] {
   const out: Addr[] = [];
-  let cur = "";
-  let quoted = false;
-  let angle = false;
-  const push = () => {
-    const s = cur.trim();
-    cur = "";
-    if (!s) return;
+  for (const entry of splitAddressList(String(v ?? ""))) {
+    const s = entry.trim();
+    if (!s) continue;
     const m = s.match(/^\s*"?([^"<]*?)"?\s*<([^>]+)>\s*$/);
     if (m) out.push({ name: m[1].trim(), email: m[2].trim() });
     else out.push({ name: "", email: s.replace(/^"|"$/g, "") });
-  };
-  for (const ch of String(v ?? "")) {
-    if (ch === '"') quoted = !quoted;
-    if (ch === "<") angle = true;
-    if (ch === ">") angle = false;
-    if (ch === "," && !quoted && !angle) push();
-    else cur += ch;
   }
-  push();
   return out.filter((a) => a.email || a.name);
 }
 

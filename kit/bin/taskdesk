@@ -1,16 +1,18 @@
 #!/usr/bin/env node
 // taskdesk: Claude Code without anything tied to one Claude account. See README.md.
 import fs from 'node:fs'
+import crypto from 'node:crypto'
 import path from 'node:path'
 import { directory, search } from '../lib/catalog.mjs'
-import { protectConnector } from '../lib/protected.mjs'
-import { addConnector, annotate, renameConnector, applyAll, blockers, describe, loadConnectors, printHeaders, removeConnector, runServer, secretsOf } from '../lib/connectors.mjs'
-import { DEFAULT_SERVICE, checkItem, deleteItem, deleteSecret, getItem, listItems, listSecrets, ownSecret, promptSecret, secretBackend, setItem, setSecret, setSecrets } from '../lib/secrets.mjs'
+import { addConnector, annotate, renameConnector, applyAll, blockers, describe, loadConnectors, saveConnectors, printHeaders, removeConnector, runServer, secretsOf } from '../lib/connectors.mjs'
+import { exportCred, sealable } from '../lib/credseal.mjs'
+import { DEFAULT_SERVICE, checkItem, getItem, listItems, listSecrets, localValues, ownSecret, promptSecret, readValueOrThrow, removeKey, secretBackend, setItem, setLink, setSecret, setSecrets, tidyNow, vaultLink } from '../lib/secrets.mjs'
+import { LINK_NAME, callLink } from '../lib/vaultlink.mjs'
 import { builtinSecret } from '../lib/googleclient.mjs'
 import { checkSecret, hasCheck } from '../lib/secretcheck.mjs'
 import { COMPUTER_PARTS, computerBundle, exportTo, importBundle, importFromComputer, useLocal, useServer } from '../lib/export.mjs'
 import { TOKEN_NAME, checkConnector, ensureToken, loginState, finishLogin, gatewayConfig, gatewayPort, isOpen, loadLogins, login as gatewayLogin, ownPerson, serveWhenReady, startLogin } from '../lib/gateway.mjs'
-import { LOG, agentStatus, watchStatus, availableProfiles, loadConfig, needs, setup, strictMode, strictState } from '../lib/setup.mjs'
+import { LOG, WATCH_LOG, agentStatus, watchStatus, availableProfiles, loadConfig, needs, setup, strictMode, strictState } from '../lib/setup.mjs'
 import { applyStrict, strictSeenAt } from '../lib/strict.mjs'
 import { focusState } from '../lib/focus.mjs'
 import { awakeState, recheckAwake } from '../lib/awake.mjs'
@@ -35,6 +37,7 @@ import { BIN, CONFIG_DIR, HOME, KIT, NODE, readJson, tryRun, writeJson } from '.
 import { missingNote, profileDir, profileJson } from '../lib/profiles.mjs'
 import { budgetLines } from '../lib/budget.mjs'
 import { plansCommand } from '../lib/plans.mjs'
+import { sessionsCommand } from '../lib/sessions.mjs'
 import { inboxSyncCommand } from '../lib/inboxsync.mjs'
 import { doctorLine as leftoversLine, leftoversCommand } from '../lib/leftovers.mjs'
 import { doctorLine as partnerLine, partnerCommand } from '../lib/partner.mjs'
@@ -63,6 +66,10 @@ Connectors
   remove <name>              disconnect it
   rename <old> <new>         rename it (e.g. notion → notion-work), keeping its login
   list [--json]              your connectors and whether their keys are set
+  level <name> [free|approval|never]
+                             its level: free (Fills at once, the default), approval (Asks you: a task gets it
+                             only after you approve on your phone, through Taskdesk) or never (Never for agents:
+                             the gateway refuses it); without a level: prints it
   login <name> [--fresh]     log a connector in now and check it works (e.g. a Google account); --fresh:
                              through the browser again although the sign-in still works
   max-age <name> <days|off> [--signed-in-at <time>]
@@ -88,7 +95,8 @@ Connectors
                              JSON (redirect: https, or http on localhost), --finish takes the address the browser
                              ended on and saves the login
 
-Keys (macOS Keychain, service "taskdesk"; on Linux ~/.config/taskdesk/secrets.json, mode 600)
+Keys: in your Taskdesk vaults (Settings › Secrets) once Taskdesk linked this kit; before that, and as the kit's own
+store, the macOS Keychain (service "taskdesk") or ~/.config/taskdesk/secrets.json (mode 600) elsewhere
   secret set <NAME>          store a key (hidden input;
                              --stdin reads it from a pipe)
   secret list [--json|--all] names of stored keys (never values); --all: every service; --json: every service,
@@ -96,7 +104,12 @@ Keys (macOS Keychain, service "taskdesk"; on Linux ~/.config/taskdesk/secrets.js
   secret get <NAME>          the value on stdout, for $(…) in scripts and agents (--service s: a Keychain-style service)
   secret check <NAME>        one cheap request to the service: does the key still work? (secret-checks.json, prefixes)
   secret import <file>       store a Google OAuth client file (client_secret_….json)
-  secret rm <NAME>           delete a key
+  secret rm <NAME>           delete a key kept on this computer (one in your vaults: Settings › Secrets)
+  secret where               where keys are kept now
+  secret link [--stdin|--hash]  the link to Taskdesk's vaults (Taskdesk sets it; --hash prints the key's hash and address)
+  secret migrate [--json]    move this computer's own keys into the vaults (Taskdesk runs it; again changes nothing)
+  secret tidy                delete old copies the vaults replaced, raised or deleted (Taskdesk runs it)
+  A read of a key that asks you waits for your approval in that task; exit 3 when it is not given (yet) or never is.
 
 GitHub (Taskdesk's GitHub App: only the repositories you pick, lib/github.mjs)
   github login [--wait]      sign in with a one-time code (enough for bug reports), hand the token to gh and git;
@@ -140,6 +153,8 @@ Accounts
   memory setup <ssh host> [--user u] [--remote dir] [--local dir] | memory off | memory
                              where it syncs to (export-to sets it); memory: show the setting
   memory list|get|search|brief|save|forget|restore|reindex|lint|import [--adopt] [--json]
+  sessions list [--days n] | sessions show <claude|codex|antigravity> <id>
+                             this computer's own Claude Code, Codex and Antigravity sessions as JSON (Taskdesk takes them over)
                              the memory store every engine shares (~/.taskdesk/memory, docs/memory.md); input as JSON on stdin
 
 Setup
@@ -213,7 +228,7 @@ const opt = f => {
   const i = rest.indexOf(f)
   return i >= 0 ? rest[i + 1] : undefined
 }
-const positional = () => rest.filter((a, i) => !a.startsWith('--') && !rest[i - 1]?.match(/^--(name|profile|user|memory|person|port|redirect|finish|account|email|note|where|url|pr|repo|by|session|minutes|coordinator-dir|coordinator-port|usage-threshold|context-window|context-threshold|partner-name|partner-slack|partner-dm|partner-interval|at|signed-in-at|service|remote|local|host|slug|client-id)$/))
+const positional = () => rest.filter((a, i) => !a.startsWith('--') && !rest[i - 1]?.match(/^--(name|profile|user|memory|person|port|redirect|finish|account|email|note|where|url|pr|repo|by|session|minutes|coordinator-dir|coordinator-port|usage-threshold|context-window|context-threshold|partner-name|partner-slack|partner-dm|partner-interval|at|signed-in-at|hash|service|remote|local|host|slug|client-id)$/))
 
 async function listAccounts() {
   const all = await accounts.list()
@@ -223,6 +238,14 @@ async function listAccounts() {
   )
   if (all.some(a => a.blockedUntil)) console.log(`\nLimits come from Claude's limit messages and each account's live usage (checked every 5 minutes). ${RESET_HINT} Switch anyway: taskdesk use <account> --force`)
   return
+}
+
+/** `taskdesk secret rm`: deletes the copy on this computer; one in the vaults is the person's click to delete. */
+function removeCommand(service, name) {
+  const label = service === DEFAULT_SERVICE ? name : `${service}/${name}`
+  const r = removeKey(service, name)
+  if (r.inVault) throw new Error(`${label} is in your vaults: deleting it is your click in Settings › Secrets.${r.local ? ' Its old copy on this computer is deleted.' : ''}`)
+  return console.log(r.local ? `Deleted ${label}` : `No key ${label}`)
 }
 
 async function main() {
@@ -261,16 +284,62 @@ async function main() {
       await addConnector(input, { name: opt('--name'), account: opt('--account'), email: opt('--email'), clientId: opt('--client-id'), clientSecretKey: opt('--client-secret-key') })
       return
     }
+    case 'cred': {
+      // A connector's credential (lib/credseal.mjs), for Taskdesk only (server/connseal.ts): export prints it in the
+      // clear (null when there is nothing here), drop deletes the clear copies once Taskdesk sealed them (only while
+      // they are what was sealed, --hash), import writes them back from stdin (the person chose "Fills at once").
+      const [sub, name] = positional()
+      const all = loadConnectors()
+      const c = all[name]
+      if (!c) throw new Error(`taskdesk: no connector ${name}`)
+      const { exportCred, dropCred, importCred, credHash, defOf } = await import('../lib/credseal.mjs')
+      if (sub === 'export') {
+        const b = exportCred(name, c)
+        // Its keys, and those another connector that does not ask uses too (they stay where they are).
+        const keys = secretsOf(c)
+        const shared = keys.filter(k => Object.entries(all).some(([n, o]) => n !== name && o.level !== 'approval' && secretsOf(o).includes(k)))
+        return console.log(JSON.stringify({ ...(b ? { bundle: b, hash: credHash(b) } : { bundle: null }), keys, shared, def: defOf(c) }))
+      }
+      if (sub === 'drop') {
+        const dropped = dropCred(name, c, { hash: opt('--hash') })
+        // Sealed once nothing is left here in the clear (a connector with keys only has nothing to drop).
+        if (dropped || !exportCred(name, c)) {
+          all[name] = { ...c, sealed: { at: new Date().toISOString() } }
+          saveConnectors(all)
+        }
+        return console.log(JSON.stringify({ dropped, sealed: dropped || !exportCred(name, c) }))
+      }
+      if (sub === 'import') {
+        const raw = fs.readFileSync(0, 'utf8')
+        importCred(name, c, JSON.parse(raw))
+        const { sealed: _s, ...rest } = c
+        all[name] = rest
+        saveConnectors(all)
+        return console.log(JSON.stringify({ ok: true }))
+      }
+      throw new Error('taskdesk cred export|drop|import <name>')
+    }
     case 'protect': {
-      // Protected connectors (lib/protected.mjs): Taskdesk runs `protect add` when the person adds an account on
-      // their iPhone; the sign-in itself stays on the phone.
-      const [sub, provider] = positional()
-      if (sub === 'add') {
-        const c = protectConnector({ provider, name: opt('--name'), email: opt('--email') })
-        return console.log(JSON.stringify(c))
+      // Phone-held accounts (lib/protected.mjs, until PHONE_ACCOUNTS_UNTIL): no new ones; `move` turns one into the
+      // server's own account connector at "Asks you" (Taskdesk runs it when the person signs it in again).
+      const [sub, name] = positional()
+      if (sub === 'move') {
+        const { moveToServer } = await import('../lib/protected.mjs')
+        // --never: the account was at "Never for agents" and stays there.
+        return console.log(JSON.stringify(await moveToServer(name, { level: flag('never') ? 'never' : 'approval' })))
       }
       if (sub === 'list') return console.log(JSON.stringify({ connectors: Object.entries(loadConnectors()).filter(([, c]) => c.protected).map(([name, c]) => ({ name, ...c.protected })) }))
-      throw new Error('taskdesk protect add <google|microsoft> --name <name> --email <address> | protect list')
+      throw new Error('taskdesk protect move <name> | protect list')
+    }
+    case 'level': {
+      // A connector's level (lib/connectors.mjs setLevel): free (Fills at once), approval (Asks you) or never (Never
+      // for agents).
+      const [name, level] = positional()
+      const { setLevel } = await import('../lib/connectors.mjs')
+      if (!name) throw new Error('taskdesk level <name> [free|approval|never]')
+      if (!level) return console.log(loadConnectors()[name]?.level ?? 'free')
+      setLevel(name, level)
+      return console.log(`${name}: ${level === 'never' ? 'Never for agents' : level === 'approval' ? 'Asks you' : 'Fills at once'}`)
     }
     case 'remove':
     case 'rm': {
@@ -286,7 +355,7 @@ async function main() {
         // For tools (Taskdesk): offline, names and states only, never a key.
         const list = Object.entries(loadConnectors()).sort(([a], [b]) => a.localeCompare(b)).map(([name, c]) => {
           const missing = blockers(c)
-          return { name, type: c.type, kind: c.type === 'stdio' ? 'local' : secretsOf(c).length ? 'key' : 'login', state: missing.length ? 'waiting' : registered[name] ? 'registered' : 'not registered', waitsFor: missing, describe: describe(c), ...(c.email ? { email: c.email } : {}), ...(c.protected ? { protected: c.protected } : {}) }
+          return { name, type: c.type, kind: c.type === 'stdio' ? 'local' : secretsOf(c).length ? 'key' : 'login', state: c.level === 'never' ? 'off' : missing.length ? 'waiting' : c.level === 'approval' && !c.protected ? 'asks' : registered[name] ? 'registered' : 'not registered', waitsFor: missing, describe: describe(c), ...(c.email ? { email: c.email } : {}), ...(c.protected ? { protected: c.protected } : {}), ...(c.level === 'never' || (c.level === 'approval' && !c.protected) ? { level: c.level } : {}) }
         })
         return console.log(JSON.stringify({ connectors: list }, null, 2))
       }
@@ -294,7 +363,7 @@ async function main() {
       if (!all.length) return console.log('No connectors yet. Try: taskdesk search slack')
       for (const [name, c] of all.sort()) {
         const missing = blockers(c)
-        const state = missing.length ? `waits for: ${missing.join(', ')}` : registered[name] ? 'registered' : 'not registered'
+        const state = c.level === 'never' ? 'off for agents' : missing.length ? `waits for: ${missing.join(', ')}` : c.level === 'approval' && !c.protected ? 'asks you (through Taskdesk)' : registered[name] ? 'registered' : 'not registered'
         console.log(`${name.padEnd(20)} ${state.padEnd(15)} ${describe(c)}${c.email ? ` (${c.email})` : ''}`)
       }
       return
@@ -363,19 +432,25 @@ async function main() {
           if (c.source === 'github-app') {
             const t = loadToken()
             const ok = !!appTokenAt()
-            return { name: n, kind: 'login', signedIn: ok, state: ok ? 'ok' : 'needs-login', ...(t?.expires_at ? { expiresAt: new Date(t.expires_at).toISOString() } : {}), renews: !!t?.refresh_token, ...(ok ? {} : { error: 'not signed in to GitHub: taskdesk github login', errorAt: new Date().toISOString() }) }
+            return { name: n, kind: 'login', ...(c.level === 'never' || c.level === 'approval' ? { level: c.level } : {}), signedIn: ok, state: ok ? 'ok' : 'needs-login', ...(t?.expires_at ? { expiresAt: new Date(t.expires_at).toISOString() } : {}), renews: !!t?.refresh_token, ...(ok ? {} : { error: 'not signed in to GitHub: taskdesk github login', errorAt: new Date().toISOString() }) }
           }
           // open: a server that answers without a sign-in (and none was made, and it has not asked for one since).
           const kind = c.type === 'stdio' ? 'local' : secretsOf(c).length ? 'key' : isOpen(c, l) ? 'open' : 'login'
           // keys: the names of the stored keys it uses (Logins offers "Replace" right on the connector); email: the
           // account a Google/Microsoft connector signs in to; protected: its sign-in lives on the person's iPhone.
           const keys = secretsOf(c).filter(k => ownSecret(k) || builtinSecret(k, () => null) == null)
-          const extra = { ...(keys.length ? { keys } : {}), ...(c.email ? { email: c.email } : {}), ...(c.protected ? { protected: c.protected.provider ?? true } : {}) }
+          const extra = { ...(keys.length ? { keys } : {}), ...(c.email ? { email: c.email } : {}), ...(c.protected ? { protected: c.protected.provider ?? true } : {}), ...(c.level === 'never' || (c.level === 'approval' && !c.protected) ? { level: c.level } : {}) }
           // A Google account (lib/signin.mjs): signed in while its token file is there; past its maximum age the
           // file goes here. loginable: Taskdesk can sign it in again (taskdesk login in the server browser).
           const g = signinState(n, c)
-          const google = g ? { loginable: true, signedIn: g.signedIn, ...(g.signedInAt ? { signedInAt: g.signedInAt } : {}), ...(g.maxAgeDays ? { maxAgeDays: g.maxAgeDays } : {}), ...(g.expiresAt ? { expiresAt: g.expiresAt } : {}) } : {}
-          return { name: n, kind, ...extra, ...google, ...(kind === 'login' ? { signedIn: !!l?.accessToken, state: loginState(l), ...(l?.expiresAt ? { expiresAt: new Date(l.expiresAt).toISOString() } : {}), renews: !!(l?.refreshToken && l?.clientId), ...(l?.refreshedAt ? { refreshedAt: new Date(l.refreshedAt).toISOString() } : {}), ...(l?.error ? { error: l.error, errorAt: new Date(l.errorAt ?? Date.now()).toISOString() } : {}) } : {}) }
+          // Sealed (lib/credseal.mjs): its sign-in is in the person's vault that asks, not here; `clear`: a sign-in in
+          // the clear that Taskdesk seals next (a new sign-in, or one from before).
+          // A connector with keys only is "clear" until Taskdesk moved its keys and marked it sealed.
+          const clear = c.level === 'approval' && sealable(c) && (!!exportCred(n, c) || (!c.sealed && secretsOf(c).length > 0))
+          const sealedNow = !!c.sealed && !clear
+          const seal = { ...(sealedNow ? { sealed: true } : {}), ...(clear ? { clear: true } : {}) }
+          const google = g ? { loginable: true, signedIn: g.signedIn || sealedNow, ...(g.signedInAt ? { signedInAt: g.signedInAt } : {}), ...(g.maxAgeDays ? { maxAgeDays: g.maxAgeDays } : {}), ...(g.expiresAt ? { expiresAt: g.expiresAt } : {}) } : {}
+          return { name: n, kind, ...extra, ...google, ...seal, ...(kind === 'login' ? { signedIn: !!l?.accessToken || sealedNow, state: sealedNow ? 'ok' : loginState(l), ...(l?.expiresAt ? { expiresAt: new Date(l.expiresAt).toISOString() } : {}), renews: !!(l?.refreshToken && l?.clientId), ...(l?.refreshedAt ? { refreshedAt: new Date(l.refreshedAt).toISOString() } : {}), ...(l?.error ? { error: l.error, errorAt: new Date(l.errorAt ?? Date.now()).toISOString() } : {}) } : {}) }
         })
         if (flag('--json')) {
           const cfg = gatewayConfig()
@@ -415,14 +490,22 @@ async function main() {
     case 'secret': {
       const [sub, name] = positional()
       const service = opt('--service') ?? DEFAULT_SERVICE
-      if (sub === 'list' && flag('--json')) return console.log(JSON.stringify({ backend: secretBackend(), names: listSecrets(), items: listItems().map(i => ({ ...i, checkable: hasCheck(i.service, i.name) })) }))
+      if (sub === 'list' && flag('--json')) return console.log(JSON.stringify({ backend: secretBackend(), names: listSecrets(), items: listItems().map(i => ({ ...i, checkable: typeof i.checkable === 'boolean' ? i.checkable : i.level ? false : hasCheck(i.service, i.name) })) }))
       if (sub === 'list' && flag('--all')) return console.log(listItems().map(i => (i.service === DEFAULT_SERVICE ? i.name : `${i.service}/${i.name}`)).join('\n') || '(none)')
       if (sub === 'list') return console.log(listSecrets().join('\n') || '(none)')
       if (sub === 'get') {
         // For scripts and agents: value=$(taskdesk secret get NAME [--service s]). Only to stdout, never to a terminal
         // by accident: on a terminal it needs --show.
         if (!name) throw new Error('taskdesk secret get <NAME> [--service s]')
-        const v = getItem(service, name)
+        checkItem(service, name)
+        let v
+        try {
+          v = readValueOrThrow(service, name)
+        } catch (e) {
+          // The vaults refused: the key asks the person first (run again once approved), or never goes to agents.
+          console.error(e.message)
+          return process.exit(3)
+        }
         if (v === null) {
           console.error(`No key ${service === DEFAULT_SERVICE ? name : `${service}/${name}`}`)
           return process.exit(1)
@@ -434,19 +517,58 @@ async function main() {
       if (sub === 'check') {
         if (!name) throw new Error('taskdesk secret check <NAME> [--service s] [--json]')
         const r = await checkSecret(service, name)
+        // The vaults keep the result too (Settings › Secrets shows it).
+        if (vaultLink()) callLink(vaultLink(), '/kitapi/secret/checked', { body: { name, service, ok: r.ok, detail: r.detail } })
         if (flag('--json')) return console.log(JSON.stringify(r))
         return console.log(`${r.ok === true ? 'ok' : r.ok === false ? 'FAILED' : '?'}  ${r.detail}`)
       }
       if (service !== DEFAULT_SERVICE && (sub === 'set' || sub === 'rm')) {
         if (!name) throw new Error(`taskdesk secret ${sub} <NAME> --service s`)
-        if (sub === 'rm') return console.log(deleteItem(service, name) ? `Deleted ${service}/${name}` : `No key ${service}/${name}`)
+        if (sub === 'rm') return removeCommand(service, name)
         if (!flag('--stdin')) throw new Error('A key in another service goes in with --stdin.')
         const value = fs.readFileSync(0, 'utf8').replace(/\r?\n$/, '')
         if (!value) throw new Error('Nothing stored (empty input).')
         setItem(service, name, value)
         return console.log(`Stored ${service}/${name}.`)
       }
-      if (sub === 'where') return console.log(secretBackend() === 'keychain' ? 'macOS Keychain, service "taskdesk"' : path.join(CONFIG_DIR, 'secrets.json'))
+      if (sub === 'where') return console.log(vaultLink() ? `Taskdesk's vaults (Settings › Secrets), through ${vaultLink().url}` : secretBackend() === 'keychain' ? 'macOS Keychain, service "taskdesk"' : path.join(CONFIG_DIR, 'secrets.json'))
+      if (sub === 'link') {
+        // Taskdesk hands the kit its link (server/kitlink.ts): the address and the person's key, on stdin.
+        if (flag('--stdin')) {
+          setLink(fs.readFileSync(0, 'utf8').trim())
+          return console.log('Linked to Taskdesk.')
+        }
+        // Only the key's hash (Taskdesk checks whether the kit still has the key it gave), never the key.
+        // With the address it points at, so Taskdesk renews a link to another port.
+        if (flag('--hash')) {
+          const l = vaultLink()
+          return console.log(l ? `${crypto.createHash('sha256').update(l.key, 'utf8').digest('hex')} ${l.url}` : '')
+        }
+        const l = vaultLink()
+        if (!l) return console.log('Not linked: keys stay in this computer\'s own store.')
+        const r = callLink(l, '/kitapi/ping', {})
+        return console.log(r.status === 200 ? `Linked to Taskdesk at ${l.url}: keys are in your vaults (Settings › Secrets).` : `Linked to ${l.url}, but it ${r.status === 0 ? 'does not answer' : `answered ${r.status}`}: keys are read from this computer's old copies until it does.`)
+      }
+      if (sub === 'tidy') {
+        // Taskdesk runs it after a key changed in the vaults (another level, a new value, deleted): the old copy here goes.
+        const n = tidyNow()
+        return console.log(n ? `Deleted ${n} old cop${n === 1 ? 'y' : 'ies'} on this computer.` : 'Nothing to tidy.')
+      }
+      if (sub === 'migrate') {
+        // The one-time move of this store's keys into the vaults (server/secretmigrate.ts starts it; running it again
+        // changes nothing). The copies here stay, read only, until Taskdesk removes the old stores.
+        const l = vaultLink()
+        if (!l) throw new Error('Not linked to Taskdesk yet (it links this kit when it starts).')
+        const items = localValues()
+        const r = items.length ? callLink(l, '/kitapi/secret/import', { body: { items, from: secretBackend() === 'keychain' ? 'keychain' : 'kit' }, timeoutMs: 60_000 }) : { status: 200, body: { results: [] } }
+        if (r.status !== 200) throw new Error(r.body?.error ?? (r.status === 0 ? 'Taskdesk does not answer.' : `Taskdesk answered ${r.status}.`))
+        const results = r.body?.results ?? []
+        if (flag('--json')) return console.log(JSON.stringify({ results: results.map(({ service, name, status, error }) => ({ service, name, status, ...(error ? { error } : {}) })) }))
+        const n = (st) => results.filter((x) => x.status === st).length
+        console.log(`Moved ${n('added')} key${n('added') === 1 ? '' : 's'} into your vaults; ${n('kept')} were there already${n('conflict') ? `; ${n('conflict')} had another value there (kept the vaults' one, see Settings › Secrets)` : ''}${n('error') ? `; ${n('error')} failed (run again)` : ''}.`)
+        for (const x of results.filter((x) => x.status === 'error')) console.error(`  ${x.service === DEFAULT_SERVICE ? x.name : `${x.service}/${x.name}`}: ${x.error}`)
+        return
+      }
       if (sub === 'import') {
         // A Google OAuth client file (client_secret_….json from the Cloud Console): stores ID and secret.
         const file = positional()[1]
@@ -461,6 +583,7 @@ async function main() {
       }
       if (!name) throw new Error('taskdesk secret set|rm <NAME>')
       checkItem(DEFAULT_SERVICE, name)
+      if (name === LINK_NAME) throw new Error(`${LINK_NAME} is Taskdesk's link: taskdesk secret link.`)
       if (sub === 'set' && rest.includes('--from-gh')) {
         // The GitHub CLI holds the GitHub App's 8-hour token now (lib/github.mjs); a copy as a key would stop working.
         throw new Error('GitHub needs no key: taskdesk github login signs in git, gh and the github connector together.')
@@ -477,7 +600,7 @@ async function main() {
         console.log(`Stored ${name}. Run taskdesk apply to connect what was waiting for it.`)
         return
       }
-      if (sub === 'rm') return console.log(deleteSecret(name) ? `Deleted ${name}` : `No key ${name}`)
+      if (sub === 'rm') return removeCommand(DEFAULT_SERVICE, name)
       throw new Error('taskdesk secret set|get|check|list|rm')
     }
     case 'rename':
@@ -596,6 +719,11 @@ async function main() {
     }
     case 'statusline':
       return statusline()
+    case 'codex-usage': {
+      const { codexUsageRows } = await import('../lib/codexusage.mjs')
+      console.log(JSON.stringify(await codexUsageRows(...rest.slice(0, 3))))
+      return
+    }
     case 'usage': {
       const [sub, label, percent, resetsAt] = positional()
       if (sub === 'report') {
@@ -624,6 +752,9 @@ async function main() {
     case 'plans':
       // Taskdesk's Usage page: the plan this person's own sign-ins are on (Google for now), as JSON.
       return plansCommand()
+    case 'sessions':
+      // Taskdesk's "Bring your sessions": this computer's Claude Code, Codex and Antigravity sessions (lib/sessions.mjs), JSON.
+      return sessionsCommand(rest)
     case 'switch': {
       // Desktop app: run after logging in to the other account there, so it shows every session.
       restartApp()
@@ -847,7 +978,7 @@ async function doctor() {
   console.log(`Coordinator: ${cs === 'on' ? `on, skill subagents, status page ${pageUrl()}, state ${tilde(stateDir())}${style() === 'ste' ? ', ASD-STE100' : ''}` : cs === 'partly' ? 'partly set up (taskdesk setup --coordinator)' : 'off (taskdesk setup --coordinator)'}`)
   console.log(`Partner:   ${partnerLine()}`)
   console.log(`Sync job:  ${agentStatus()} (log ${LOG.replace(HOME, '~')})`)
-  console.log(`Watcher:   ${watchStatus()} (log ~/Library/Logs/taskdesk-watch.log)`)
+  console.log(`Watcher:   ${watchStatus()} (log ${WATCH_LOG.replace(HOME, '~')})`)
   const saved = await accounts.list()
   console.log(`Terminal:  ${saved.find(a => a.active)?.email ?? (await accounts.current())?.email ?? 'not logged in'}; ${saved.length} saved login(s)`)
   try {

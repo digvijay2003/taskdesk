@@ -3,6 +3,7 @@
 // with number, logo, name, badges, the plan or kind, the status and the usage bars; the key hints of the card under
 // the keyboard; a ⋯ menu in the corner with every action and its key; forms (key, cap, edit, sharing) below.
 import { Children, type ReactNode } from 'react';
+import { Kbd } from './ui.tsx';
 import { RowMenu, type Item } from './RowMenu.tsx';
 
 export type KeyHint = [key: string, label: string];
@@ -56,7 +57,7 @@ export function ProviderCard({
 }) {
   const body = (
     <>
-      {num === undefined ? null : num < 9 ? <kbd>{num + 1}</kbd> : <span className="kbd-space" />}
+      {num === undefined ? null : num < 9 ? <Kbd>{num + 1}</Kbd> : <span className="kbd-space" />}
       <span className="acct-head">
         {logo}
         <span className="acct-email">{name}</span>
@@ -70,7 +71,7 @@ export function ProviderCard({
         <span className="pcard-keys">
           {keys.map(([k, label]) => (
             <span key={k}>
-              <kbd>{k}</kbd> {label}
+              <Kbd>{k}</Kbd> {label}
             </span>
           ))}
         </span>

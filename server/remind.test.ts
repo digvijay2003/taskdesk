@@ -37,8 +37,10 @@ test('remindAtOf: relative from the click, ISO, words; never the past', () => {
   const now = new Date(2026, 10, 20, 12, 8).getTime(); // Friday
   assert.equal(remindAtOf('+2h', now), now + 2 * H);
   assert.equal(remindAtOf('+30m', now), now + 30 * 60_000);
-  assert.equal(remindAtOf('+3d', now), now + 72 * H);
-  assert.equal(remindAtOf('+1w', now), now + 168 * H);
+  const nine = (ms: number) => { const d = new Date(ms); d.setHours(9, 0, 0, 0); return d.getTime(); };
+  assert.equal(remindAtOf('+3d', now), nine(now + 72 * H));
+  assert.equal(remindAtOf('+1w', now), nine(now + 168 * H));
+  assert.equal(remindAtOf('+1.5d', now), now + 36 * H);
   assert.equal(remindAtOf('2026-11-24T09:00:00+01:00', now), Date.parse('2026-11-24T09:00:00+01:00'));
   assert.equal(remindAtOf('2020-01-01T09:00:00Z', now), null);
   assert.equal(remindAtOf('tomorrow 9:00', now), new Date(2026, 10, 21, 9).getTime());
@@ -178,6 +180,28 @@ test("an option in words keeps the time the app read in the person's zone; relat
   assert.equal(store.getTask(t.id)!.remindAt, at);
   const row = store.getEvents(t.id).find((e) => e.kind === 'activity' && e.act === 'remind') as { text: string };
   assert.match(row.text, /Mon 2 Mar, 09:00/);
+});
+
+test('a reminder in words picked on the iPhone is set: its until 0 counts as a click without a time', async () => {
+  // ios/Taskdesk/TaskDetailView.swift remindFrom sends `until: RemindTime.of(at) ?? 0`, and RemindTime.of reads only
+  // relative and ISO times, so a step or option in words comes with `until: 0`.
+  const t = newTask();
+  await tools(t.id)('report_done').handler({ summary: 'Waiting', next_steps: [{ label: 'Check tomorrow', description: 'd', kind: 'remind', at: 'tomorrow 9:00', reply: 'Check the ticket again' }] });
+  const now = Date.now();
+  assert.deepEqual(resolveRemind(t, { step: 0, until: 0 }, now), { until: remindAtOf('tomorrow 9:00', now), then: { reply: 'Check the ticket again' } });
+  const before = Date.now();
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/remind`, { step: 0, until: 0 })).status, 200);
+  assert.equal(store.getTask(t.id)!.remindAt, remindAtOf('tomorrow 9:00', before));
+
+  const o = newTask();
+  await tools(o.id)('ask_user').handler({ question: 'Telnyx replied?', options: [{ label: 'Yes' }, { label: 'Monday 9:00', kind: 'remind', at: 'mon 9:00', reply: 'Look at the ticket' }] });
+  const ask = store.getEvents(o.id).find((e) => e.kind === 'ask')!;
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${o.id}/remind`, { askId: ask.id, option: 1, until: 0 })).status, 200);
+  assert.equal(new Date(store.getTask(o.id)!.remindAt!).getDay(), 1);
+  assert.deepEqual(store.getTask(o.id)!.remindThen, { reply: 'Look at the ticket', askId: ask.id });
+
+  // A plain `until: 0`, with no step or option to read, is still no time.
+  assert.ok('error' in resolveRemind(t, { until: 0 }, now));
 });
 
 test("remindLabel: the app's time zone, else the server's", () => {

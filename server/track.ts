@@ -62,8 +62,20 @@ export function buildsOfNotes(notes: string | null | undefined): PhoneBuilds {
 /** The builds of the newest release (stable) and of the newest beta-or-release (beta), out of GitHub's release list. */
 export function channelBuilds(releases: { tag_name?: string; body?: string | null }[]): ChannelBuilds {
   const tags = releases.map((r) => r.tag_name ?? '');
-  const notes = (tag: string | null) => buildsOfNotes(releases.find((r) => r.tag_name === tag)?.body);
-  return { stable: notes(newestRelease(tags)), beta: notes(newestBeta(tags)) };
+  const notes = (tag: string | null) => releases.find((r) => r.tag_name === tag)?.body;
+  const stableNotes = notes(newestRelease(tags));
+  const stable = buildsOfNotes(stableNotes);
+  if (!/^Platforms: server,desktop(?:,|$)/m.test(stableNotes ?? '')) {
+    return { stable, beta: buildsOfNotes(notes(newestBeta(tags))) };
+  }
+  // The public phone beta may still be live when a desktop stable sorts above its tag.
+  const betaTag = newestBeta(tags.filter((tag) => /-beta\.\d+$/.test(tag)));
+  const beta = buildsOfNotes(notes(betaTag));
+  for (const phone of ['ios', 'android'] as const) {
+    const build = stable[phone];
+    if (build !== undefined && (beta[phone] ?? 0) < build) beta[phone] = build;
+  }
+  return { stable, beta };
 }
 
 /**

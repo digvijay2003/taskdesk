@@ -79,7 +79,7 @@ export function loopIntro(cwd: string, person: string): string {
 
 export const LOOP_NOTE = `
 ## In this session (Taskdesk agent loop)
-Your own tools: Bash (a shell command in the task folder; each call is a new shell), Read, Write, Edit (exact text replacement; Read first), Glob and Grep. The Taskdesk tools above are functions named mcp__taskdesk__<tool> (mcp__taskdesk__ask_user, mcp__taskdesk__report_done, …). The task's connectors are functions named mcp__<connector>__<tool>; when a connector's tools are not in your list, mcp__connectors__call_tool reaches them (\`server\`, \`tool\`, \`arguments\`; without \`tool\` it lists them). Skills, subagents, web search and TaskCreate do not exist here: skip what you do not have and say so in your summary.
+Your own tools: Bash (a shell command in the task folder; each call is a new shell), Read, Write, Edit (exact text replacement; Read first), Glob, Grep, and TodoWrite (update the live step list next to the chat). The Taskdesk tools above are functions named mcp__taskdesk__<tool> (mcp__taskdesk__ask_user, mcp__taskdesk__report_done, …). The task's connectors are functions named mcp__<connector>__<tool>; when a connector's tools are not in your list, mcp__connectors__call_tool reaches them (\`server\`, \`tool\`, \`arguments\`; without \`tool\` it lists them). Skills, subagents and web search do not exist here: skip what you do not have and say so in your summary.
 `;
 
 /** At most this many characters of instructions files in the loop's system prompt (about 18k tokens): the person's
@@ -114,9 +114,13 @@ const capped = (file: string, text: string, max: number) =>
  */
 export function loopInstructions(cwd: string, home = os.homedir()): string {
   const parts: string[] = [];
-  const own = path.join(home, '.claude', 'CLAUDE.md');
-  const mine = withImports(own).trim();
-  if (mine) parts.push(`Contents of ${own} (the person's own instructions for all projects):\n\n${capped(own, mine, INSTRUCTIONS_MAX.person)}`);
+  for (const own of [path.join(home, '.taskdesk', 'AGENTS.md'), path.join(home, '.claude', 'CLAUDE.md')]) {
+    const mine = withImports(own).trim();
+    if (mine) {
+      parts.push(`Contents of ${own} (the person's own instructions for all projects):\n\n${capped(own, mine, INSTRUCTIONS_MAX.person)}`);
+      break;
+    }
+  }
   const dirs: string[] = [];
   for (let d = path.resolve(cwd); ; d = path.dirname(d)) {
     dirs.unshift(d);

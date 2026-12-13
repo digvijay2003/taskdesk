@@ -8,6 +8,9 @@
 # stop answering. These are ceilings, not reservations: each part may use up to its cap, together they may add up to
 # more than the RAM. MemoryHigh slows a part down (reclaim) before MemoryMax ends it (OOM inside that part only).
 #
+# - The server browser (taskdesk-browser.service, every person's Chrome): taskdesk-browser.service.d/50-limits.conf,
+#   BROWSER_MEMORY_HIGH / _MAX (default 30% / 40% of the RAM). At the ceiling the kernel ends one Chrome process (a
+#   tab), not the unit (OOMPolicy=continue in its unit file).
 # - taskdesk.service (the service, the server browser host is separate, and single-user agents, which run inside the
 #   service): taskdesk.service.d/50-limits.conf, TASKDESK_MEMORY_HIGH / _MAX (default 55% / 65% of the RAM), plus
 #   NODE_OPTIONS=--max-old-space-size (NODE_HEAP_MB, default 4096) and VITEST_MAX_WORKERS (VITEST_WORKERS, default 4)
@@ -40,6 +43,8 @@ AG_HIGH="$(mem_share "${AGENTS_MEMORY_HIGH:-55%}")"
 AG_MAX="$(mem_share "${AGENTS_MEMORY_MAX:-65%}")"
 DK_HIGH="$(mem_share "${DOCKER_MEMORY_HIGH:-40%}")"
 DK_MAX="$(mem_share "${DOCKER_MEMORY_MAX:-50%}")"
+BR_HIGH="$(mem_share "${BROWSER_MEMORY_HIGH:-30%}")"
+BR_MAX="$(mem_share "${BROWSER_MEMORY_MAX:-40%}")"
 PS_HIGH="$(mem_share "${PERSON_MEMORY_HIGH:-40%}")"
 PS_MAX="$(mem_share "${PERSON_MEMORY_MAX:-50%}")"
 NODE_HEAP_MB="${NODE_HEAP_MB:-4096}"
@@ -59,6 +64,17 @@ MemoryMax=$TD_MAX
 EOF
 changed && reload=1
 ok "taskdesk.service: MemoryHigh $TD_HIGH, MemoryMax $TD_MAX (from its next restart)"
+
+step "Server browser"
+write_file /etc/systemd/system/taskdesk-browser.service.d/50-limits.conf <<EOF
+# Written by Taskdesk's scripts/server/limits.sh: memory ceiling for every person's Chrome in the server browser.
+[Service]
+MemoryAccounting=yes
+MemoryHigh=$BR_HIGH
+MemoryMax=$BR_MAX
+EOF
+changed && reload=1
+ok "taskdesk-browser.service: MemoryHigh $BR_HIGH, MemoryMax $BR_MAX (applies after the reload, no restart)"
 
 step "Agents of several people (td-* units)"
 write_file /etc/systemd/system/taskdesk-agents.slice <<EOF

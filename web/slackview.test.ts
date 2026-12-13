@@ -40,13 +40,21 @@ test("inline: Slack's entities", () => {
 test("inline: emoji with skin tones", () => {
   assert.deepEqual(inline("ok :thumbsup::skin-tone-3: :party-parrot:"), [
     { k: "text", text: "ok " },
-    { k: "emoji", name: "thumbsup", skin: 3 },
+    { k: "emoji", name: "thumbsup", skin: 3, text: ":thumbsup::skin-tone-3:" },
     { k: "text", text: " " },
-    { k: "emoji", name: "party-parrot" },
+    { k: "emoji", name: "party-parrot", text: ":party-parrot:" },
   ]);
   const map = { wave: "👋", "skin-tone-3": "🏼" };
   assert.equal(emojiChar(map, "wave", 3), "👋🏼");
   assert.equal(emojiChar(map, "nope"), null);
+});
+
+test("inline: a :Word: that is no emoji keeps its text as written", () => {
+  // Looked up in lower case, shown as written when nothing has the name ("Foo::Bar::Baz.new" stays as it is).
+  const kids = inline("Call Foo::Bar::Baz.new or :Thumbsup:");
+  assert.deepEqual(kids[1], { k: "emoji", name: "bar", text: ":Bar:" });
+  assert.deepEqual(kids.at(-1), { k: "emoji", name: "thumbsup", text: ":Thumbsup:" });
+  assert.equal(kids.map((x) => (x.k === "emoji" ? x.text : x.k === "text" ? x.text : "")).join(""), "Call Foo::Bar::Baz.new or :Thumbsup:");
 });
 
 test("parseMrkdwn: code blocks, quotes and paragraphs", () => {
@@ -114,4 +122,30 @@ test("compose: mention query, match, insert, Slack's form, wrap", async () => {
   assert.deepEqual(wrapSelection("make *bold*", 6, 10, "*"), { text: "make bold", s: 5, e: 9 });
   assert.equal(hasMarkup("plain words"), false);
   assert.equal(hasMarkup("a *b*"), true);
+});
+
+test("inline: link labels and text entities unescape once without re-parsing angle brackets", () => {
+  assert.deepEqual(inline("<https://docs.example.com|Array&lt;string&gt;>"), [
+    { k: "link", href: "https://docs.example.com", kids: [{ k: "text", text: "Array<string>" }] },
+  ]);
+  assert.deepEqual(inline("<https://example.com|use &lt;@U1&gt;>"), [
+    { k: "link", href: "https://example.com", kids: [{ k: "text", text: "use <@U1>" }] },
+  ]);
+  assert.deepEqual(inline("<https://example.com|a &amp;lt; b>"), [
+    { k: "link", href: "https://example.com", kids: [{ k: "text", text: "a &lt; b" }] },
+  ]);
+  assert.deepEqual(inline("<!date^123^{date}|a &amp;lt; b>"), [
+    { k: "text", text: "a &lt; b" },
+  ]);
+  assert.deepEqual(inline("<https://example.com|*bold* &amp; _it_>"), [
+    {
+      k: "link",
+      href: "https://example.com",
+      kids: [
+        { k: "b", kids: [{ k: "text", text: "bold" }] },
+        { k: "text", text: " & " },
+        { k: "i", kids: [{ k: "text", text: "it" }] },
+      ],
+    },
+  ]);
 });

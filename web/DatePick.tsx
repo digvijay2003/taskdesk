@@ -1,9 +1,10 @@
 // The app's own date and time pickers (instead of the browser's native date and time inputs, which look different in
 // every browser): DatePick is a button that opens a month calendar with quick days; TimePick is a Select with times.
 // Labels and placeholders come in English (the callers' keys) and are translated here.
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { I } from "./icons.tsx";
 import { Button, Chip, IconButton, Select } from "./ui.tsx";
+import { Popover, PopoverContent, PopoverTrigger } from "./components/ui/popover.tsx";
 import { langLocale, useLang, useT } from "./i18n.ts";
 import { dayKey, dayLabel, monthGrid, parseDay as parse, plusDays as plus, timeOptions } from "./calendar.ts";
 
@@ -16,46 +17,14 @@ export function DatePick({ value, onChange, ariaLabel = "Date", placeholder = "S
   const today = new Date();
   const [hi, setHi] = useState<Date>(sel ?? today);
   const [month, setMonth] = useState<Date>(sel ?? today);
-  const [at, setAt] = useState<{ left: number; top: number }>({ left: 0, top: 0 });
-  const box = useRef<HTMLSpanElement>(null);
   const uid = useId();
   const grid = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
-    document.addEventListener("mousedown", away);
-    return () => document.removeEventListener("mousedown", away);
-  }, [open]);
-  useEffect(() => {
-    if (open) grid.current?.focus();
-  }, [open]);
   const days = useMemo(() => monthGrid(month), [month]);
   const weekdays = useMemo(() => Array.from({ length: 7 }, (_, i) => plus(new Date(2024, 0, 1), i).toLocaleDateString(loc, { weekday: "narrow" })), [loc]);
-  // Fixed position from the button, so a scrolling or clipping parent (the to-do panel) never cuts the calendar off:
-  // below the button when it fits, else above; kept inside the window.
-  const place = () => {
-    const r = box.current?.getBoundingClientRect();
-    if (!r) return;
-    const w = 280, h = (box.current?.querySelector(".date-pop") as HTMLElement | null)?.offsetHeight || 356, m = 8;
-    const left = Math.max(m, Math.min(r.left, window.innerWidth - w - m));
-    const below = r.bottom + 4 + h <= window.innerHeight - m;
-    setAt({ left, top: below ? r.bottom + 4 : Math.max(m, r.top - 4 - h) });
-  };
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: Event) => !(e.target instanceof Node && box.current?.contains(e.target)) && setOpen(false);
-    window.addEventListener("resize", place);
-    window.addEventListener("scroll", close, true);
-    return () => {
-      window.removeEventListener("resize", place);
-      window.removeEventListener("scroll", close, true);
-    };
-  }, [open]);
   const show = () => {
     const d = sel ?? today;
     setHi(d);
     setMonth(d);
-    place();
     setOpen(true);
   };
   const pick = (d: Date | null) => {
@@ -97,18 +66,21 @@ export function DatePick({ value, onChange, ariaLabel = "Date", placeholder = "S
     ["Tomorrow", plus(today, 1)],
     ["Next week", plus(today, 7 - ((today.getDay() + 6) % 7))],
   ];
+  // shadcn's Popover: Radix places the calendar below the button (above when there is no room), keeps it in the
+  // window, closes it on Esc or a click outside and gives the focus back to the button. The grid takes the focus.
   return (
-    <span ref={box} className={`select date-pick ${open ? "open" : ""} ${className}`}>
-      {/* design-lint: allow Select's own trigger (the same .select-btn as Select in web/ui.tsx), opening a calendar */}
-      <button type="button" className="select-btn" aria-haspopup="dialog" aria-expanded={open} aria-labelledby={`${uid}n ${uid}v`} onClick={() => (open ? setOpen(false) : show())} onKeyDown={(e) => !open && e.key === "ArrowDown" && (e.preventDefault(), show())}>
-        <I.calendar />
-        <span id={`${uid}n`} hidden>
-          {tr(ariaLabel)}
-        </span>
-        <span id={`${uid}v`} className={`select-val ${value ? "" : "ph"}`}>{value ? dayLabel(value) : tr(placeholder)}</span>
-      </button>
-      {open && (
-        <div className="date-pop" role="dialog" aria-label={tr(ariaLabel)} style={{ left: at.left, top: at.top }}>
+    <span className={`select date-pick ${open ? "open" : ""} ${className}`}>
+      <Popover open={open} onOpenChange={(o) => (o ? show() : setOpen(false))}>
+        <PopoverTrigger asChild>
+          <Button size="sm" className="select-btn" aria-labelledby={`${uid}n ${uid}v`} onKeyDown={(e) => !open && e.key === "ArrowDown" && (e.preventDefault(), show())}>
+            <I.calendar />
+            <span id={`${uid}n`} hidden>
+              {tr(ariaLabel)}
+            </span>
+            <span id={`${uid}v`} className={`select-val ${value ? "" : "ph"}`}>{value ? dayLabel(value) : tr(placeholder)}</span>
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent className="date-pop" aria-label={tr(ariaLabel)} onOpenAutoFocus={(e) => (e.preventDefault(), grid.current?.focus())}>
           <div className="date-head">
             <IconButton size="sm" className="date-nav" label={tr("Previous month")} onClick={() => shiftMonth(-1)}>
               <span className="flip"><I.chevron /></span>
@@ -126,7 +98,7 @@ export function DatePick({ value, onChange, ariaLabel = "Date", placeholder = "S
               const k = dayKey(d);
               const cls = [d.getMonth() !== month.getMonth() && "out", k === tk && "today", value === k && "on", k === dayKey(hi) && "hi"].filter(Boolean).join(" ");
               return (
-                // design-lint: allow a day cell of the calendar grid (role gridcell, roving focus)
+                // design-lint: allow a day cell of the calendar grid (role gridcell, roving focus via aria-activedescendant)
                 <button type="button" key={k} id={`d-${k}`} tabIndex={-1} role="gridcell" aria-selected={value === k} className={`date-day ${cls}`} onMouseEnter={() => setHi(d)} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(d)}>
                   {d.getDate()}
                 </button>
@@ -141,8 +113,8 @@ export function DatePick({ value, onChange, ariaLabel = "Date", placeholder = "S
               <Button variant="ghost" size="sm" className="date-clear" onClick={() => pick(null)}>{tr("Clear")}</Button>
             )}
           </div>
-        </div>
-      )}
+        </PopoverContent>
+      </Popover>
     </span>
   );
 }

@@ -1216,8 +1216,8 @@ export class LiveView {
     const f = this.fitOf();
     let w = 0, h = 0;
     if (f) {
-      w = f.w * f.dpr;
-      h = f.h * f.dpr;
+      w = f.w;
+      h = f.h;
     } else {
       const r = await this.cdp.call<{ result?: { value?: [number, number] } }>('Runtime.evaluate', { expression: '[innerWidth * devicePixelRatio, innerHeight * devicePixelRatio]', returnByValue: true }, s, INPUT_MS).catch(() => null);
       [w, h] = r?.result?.value ?? [1280, 800];
@@ -1272,8 +1272,11 @@ export class LiveView {
     // A phone's layout is a touch screen too: pages offer their touch controls (swipe, drag) to its touches.
     await this.cdp.call('Emulation.setTouchEmulationEnabled', { enabled: !!f?.mobile, maxTouchPoints: 5 }, s).catch(() => {});
     if (this.video.active) setTimeout(() => void this.updateVideo(), 300);
-    const metrics = f ? `${f.w}x${f.h}@${f.dpr}${f.mobile ? 'm' : ''}` : '';
-    if (f) await this.cdp.call('Emulation.setDeviceMetricsOverride', { width: f.w, height: f.h, deviceScaleFactor: f.dpr, mobile: f.mobile }, s).catch(() => {});
+    const metrics = f ? `${f.w}x${f.h}${f.mobile ? 'm' : ''}` : '';
+    // Keep Chrome's deviceScaleFactor at 1: overriding DPR > 1 on a DPR-1 display causes Chromium to clip
+    // cross-origin OOPIFs (e.g. reCAPTCHA, Stripe Elements) to 1/dpr width & height in screencasts and screenshots.
+    // Sharp Retina stills are still captured via Page.captureScreenshot's clip.scale in sendStill().
+    if (f) await this.cdp.call('Emulation.setDeviceMetricsOverride', { width: f.w, height: f.h, deviceScaleFactor: 1, mobile: f.mobile }, s).catch(() => {});
     else await this.cdp.call('Emulation.clearDeviceMetricsOverride', {}, s).catch(() => {});
     // A new pixel ratio stops Chrome's screencast frames: start it again at the new size.
     if (metrics !== this.metricsKey) {
@@ -1466,9 +1469,8 @@ export class LiveView {
     try {
       const m = await this.cdp.call<{ cssVisualViewport: { pageX: number; pageY: number; clientWidth: number; clientHeight: number } }>('Page.getLayoutMetrics', {}, s, INPUT_MS);
       const vv = m.cssVisualViewport;
-      const dpr = this.fitOf()?.dpr ?? 1;
-      // The capture renders css × scale × device pixel ratio pixels.
-      const scale = Math.min(4, want / (Math.max(vv.clientWidth, vv.clientHeight) * dpr));
+      // Emulation.setDeviceMetricsOverride keeps DPR at 1 (see applyFit), so clip.scale renders directly at want pixels.
+      const scale = Math.min(4, want / Math.max(vv.clientWidth, vv.clientHeight));
       if (!(scale > 0) || gen !== this.stillGen || this.session !== s) return;
       const shot = await this.cdp.call<{ data: string }>('Page.captureScreenshot', { format: 'jpeg', quality: STILL_QUALITY, clip: { x: vv.pageX, y: vv.pageY, width: vv.clientWidth, height: vv.clientHeight, scale } }, s, 6_000);
       // Something moved meanwhile (a frame that is not the capture's own repaint): this picture is already old.

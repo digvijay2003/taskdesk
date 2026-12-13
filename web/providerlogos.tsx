@@ -1,4 +1,4 @@
-// Cloud provider logos for the server setup (web/TourWhere.tsx): the glyphs of Simple Icons (https://simpleicons.org,
+// Hosting company logos for the setup wizard (web/ServerWizard.tsx): the glyphs of Simple Icons (https://simpleicons.org,
 // CC0 1.0, simple-icons 16.40.0), white on each brand's color in a small rounded tile, so they read on light and dark.
 // AWS is not in Simple Icons (its owner asked for removal): its tile and "Other provider" show a plain mark instead.
 import type { ReactNode } from 'react';

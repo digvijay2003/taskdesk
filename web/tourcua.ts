@@ -6,8 +6,8 @@
 import type { CuaPermissions } from './api.ts';
 
 /** `cu`: the answer of the 'computer' screen (null: not picked yet). `cua`: 'none' on a server (its service has no
- *  Cua Driver for this computer), else null or this Mac's state. A Cua Driver that is not installed yet still shows the screen on a Mac: the yes starts
- *  its install, and the screen has Install too. */
+ *  Cua Driver for this computer), else null or this Mac's state. A Cua Driver that is not installed yet still shows the screen on a Mac: its Install (or
+ *  Next) installs it; the yes before it installs nothing, and its Skip leaves computer use off (#1373). */
 export function accessShown(cu: boolean | null, cua: CuaPermissions | 'none' | null): boolean {
   return cu !== false && cua !== 'none';
 }

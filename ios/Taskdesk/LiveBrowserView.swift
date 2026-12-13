@@ -111,7 +111,19 @@ final class LiveBrowser: ObservableObject {
         videoOn = false
     }
 
+    /// The in-app demo's browser (DemoLive.swift): sample pages, nothing leaves the phone.
+    private var demo: DemoLive?
+
     private func connect() async {
+        if api.pairing.isDemo {
+            let d = DemoLive(startURL: startURL, onState: { [weak self] s in self?.apply(.state(s)) },
+                             onFrame: { [weak self] img in self?.frame = img; self?.page = DemoLive.size; self?.status = "Connected" }, // i18n-ignore: shown through tr()
+                             onFocus: { [weak self] f in self?.focus = f })
+            demo = d
+            startURL = nil
+            d.show()
+            return
+        }
         generation += 1
         let gen = generation
         status = "Connecting…" // i18n-ignore: shown through tr()
@@ -235,6 +247,7 @@ final class LiveBrowser: ObservableObject {
     }
 
     func send(_ m: [String: Any]) {
+        if let demo { demo.input(m); return }
         guard let task, let data = try? JSONSerialization.data(withJSONObject: m), let s = String(data: data, encoding: .utf8) else { return }
         task.send(.string(s)) { _ in }
     }
@@ -765,7 +778,7 @@ struct LiveBrowserView: View {
         Task {
             try? await Task.sleep(for: .milliseconds(550))
             guard drag.longPress(id, rect: rect, browser: browser) else { return }
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            Haptics.medium()
         }
     }
 
@@ -1093,7 +1106,7 @@ struct LiveBrowserButton: View {
             .background(Palette.ink, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .contentShape(Rectangle())
         }
-        .buttonStyle(PressStyle())
+        .buttonStyle(PressableStyle())
         .fullScreenCover(isPresented: $open) { if let api = store.api { LiveBrowserView(api: api, url: url) } }
     }
 }

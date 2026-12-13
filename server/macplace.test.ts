@@ -4,6 +4,7 @@
 // Taskdesk's own steps (the folder, a card's file) work, and only the owner's Mac is their place.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { until } from './testuntil.ts';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -52,13 +53,6 @@ server.on('upgrade', (req, socket, head) => {
 });
 await new Promise<void>((r) => server.listen(sock, r));
 
-const until = async (fn: () => boolean, what: string, ms = 8_000) => {
-  const end = Date.now() + ms;
-  while (!fn()) {
-    if (Date.now() > end) throw new Error(`timed out: ${what}`);
-    await new Promise((r) => setTimeout(r, 25));
-  }
-};
 const exited = (p: import('node:events').EventEmitter) => new Promise<[number | null, string | null]>((r) => p.once('exit', (c, s) => r([c, s])));
 const read = (s: NodeJS.ReadableStream) => {
   let t = '';
@@ -74,9 +68,9 @@ after(() => {
 test('no paired Mac: no place; paired and online: "my-mac" for its owner only', async () => {
   assert.equal(places.listPlaces('ann').some((p) => p.id === mp.MAC_PLACE), false);
   agent.startMacAgent();
-  await until(() => agent.macAgentStatus().state === 'waiting-for-ok', 'pending');
+  await until('pending', () => agent.macAgentStatus().state === 'waiting-for-ok');
   mc.answerPairing('ann', true);
-  await until(() => mc.macCanSpawn('ann'), 'connected with spawn');
+  await until('connected with spawn', () => mc.macCanSpawn('ann'));
   const mine = places.listPlaces('ann').find((p) => p.id === mp.MAC_PLACE);
   assert.ok(mine?.mac);
   assert.equal(places.listPlaces('bob').some((p) => p.id === mp.MAC_PLACE), false, 'not in another person’s list');
@@ -90,7 +84,8 @@ test('a session runs on the Mac: argv, token, a clean environment, stdin and std
   const cwd = path.join(dir, 'work');
   fs.mkdirSync(cwd, { recursive: true });
   const ac = new AbortController();
-  const spawn = mp.macSpawner('ann', 't1', cwd, 'tok-123');
+  let handed = '';
+  const spawn = mp.macSpawner('ann', 't1', cwd, 'tok-123', null, (d) => (handed += d));
   const p = spawn({ command: '/server/claude', args: ['--model', 'opus', 'a b'], cwd: '/server/cwd', env: { CLAUDE_CODE_ENTRYPOINT: 'sdk-ts', SERVER_ONLY: 'x', PATH: '/server/bin' }, signal: ac.signal });
   const out = read(p.stdout);
   const err = read((p as unknown as { stderr: NodeJS.ReadableStream }).stderr);
@@ -107,6 +102,7 @@ test('a session runs on the Mac: argv, token, a clean environment, stdin and std
   assert.match(out(), /^got:\{"type":"user"\}$/m);
   assert.ok(out().includes(`got:${'x'.repeat(1_500_000)}`), 'a large write arrives whole');
   assert.match(err(), /bye/);
+  assert.match(handed, /bye/, 'its stderr goes to the turn too: the reason of a bare exit (stderrtail.ts)');
   assert.equal(mc.macLog('ann')[0].command, 'Claude Code session');
   assert.equal(JSON.stringify(mc.macLog('ann')).includes('tok-123'), false, 'the token is never logged');
 });
@@ -127,21 +123,21 @@ test('a stop (the abort signal) ends it on the Mac', async () => {
   const ac = new AbortController();
   const p = mp.macSpawner('ann', 't2', dir, null)({ command: 'claude', args: [], env: {}, signal: ac.signal });
   const done = exited(p as never);
-  await until(() => agent._procs.size === 1, 'running on the Mac');
+  await until('running on the Mac', () => agent._procs.size === 1);
   ac.abort();
   const [code, signal] = await done;
   assert.ok(code !== 0 || signal, 'it did not end normally');
-  await until(() => agent._procs.size === 0, 'gone on the Mac');
+  await until('gone on the Mac', () => agent._procs.size === 0);
 });
 
 test('the Mac going offline ends its sessions on both ends; offline it cannot start', async () => {
   const p = mc.spawnOnMac('ann', { argv: [], script: 'sleep 30', cwd: '~', taskId: 't3', label: 'sleep' });
   const done = exited(p);
-  await until(() => agent._procs.size === 1, 'running');
+  await until('running', () => agent._procs.size === 1);
   agent.stopMacAgent();
   const [code] = await done;
   assert.equal(code, 1);
-  await until(() => agent._procs.size === 0, 'ended on the Mac');
+  await until('ended on the Mac', () => agent._procs.size === 0);
   const q = mc.spawnOnMac('ann', { argv: ['claude'], cwd: '~', taskId: 't3', label: 'x' });
   const errs: Error[] = [];
   q.on('error', (e) => errs.push(e));
@@ -152,7 +148,7 @@ test('the Mac going offline ends its sessions on both ends; offline it cannot st
   assert.equal(st.ok, false);
   assert.match(st.error ?? '', /offline/);
   agent.startMacAgent();
-  await until(() => mc.macCanSpawn('ann'), 'back');
+  await until('back', () => mc.macCanSpawn('ann'));
 });
 
 test('the folder: the same path below home on the Mac, made when it is missing', async () => {

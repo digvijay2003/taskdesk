@@ -1,0 +1,7 @@
+/* Settings on shadcn parts (web/components/ui/): a Label next to its Checkbox keeps the row's own text size and
+   weight, not the Label's; the preferred model's picker sits in a Popover and draws its own card. */
+.bug-part > label, .mcp-all > label, .pw-check > label { font-size: inherit; font-weight: inherit; line-height: inherit; cursor: pointer; }
+.pw-check { display: inline-flex; align-items: center; gap: 6px; }
+.mpicker > .pick { position: static; width: 100%; }
+/* The picked section is marked by its background (↑ ↓ move the pick and the focus together): no ring on it too. */
+.settings-item.sel:focus-visible { box-shadow: none; }

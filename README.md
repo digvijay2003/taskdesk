@@ -13,9 +13,8 @@
 <p align="center">
   <a href="https://github.com/taskdeskdev/taskdesk/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/taskdeskdev/taskdesk/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a>
-  <a href="https://github.com/taskdeskdev/taskdesk/releases"><img alt="Release" src="https://img.shields.io/github/v/tag/taskdeskdev/taskdesk?filter=v*&label=release"></a>
+  <a href="https://github.com/taskdeskdev/taskdesk/releases/latest"><img alt="Latest stable release" src="https://img.shields.io/github/v/release/taskdeskdev/taskdesk?label=stable&color=brightgreen"></a>
   <img alt="Runs on Linux, Windows, macOS, iOS and Android" src="https://img.shields.io/badge/runs%20on-Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20iOS%20%7C%20Android-lightgrey">
-  <img alt="Status: beta" src="https://img.shields.io/badge/status-beta-yellow">
 </p>
 
 <p align="center">
@@ -75,8 +74,7 @@ Do every step yourself; stop only for my clicks, my sign-ins and my passwords. N
 Agents keep working around the clock, also while your computer sleeps. You need an Ubuntu 24.04 machine (4 vCPU and
 8 GB RAM is a good start; Hetzner, DigitalOcean, Vultr, AWS, Google Cloud or your own box), nothing else: no account anywhere. The
 server brings its own private network ([docs/mesh.md](docs/mesh.md)); you open it with the desktop app or the phone app
-and the join code it shows at the end (and on every SSH login until your first device joined). The web UI is never on the public internet. Already on Tailscale? It can use
-your tailnet instead ([docs/deploy.md](docs/deploy.md)). The setup session of a desktop-app install offers the same
+and the invite link it shows at the end (and on every SSH login until your first device joined). The web UI is never on the public internet. The setup session of a desktop-app install offers the same
 step by step, and the desktop app can create the machine for you (File › Set Up a New Server…).
 
 On a fresh server, as root:
@@ -89,7 +87,7 @@ That installs the newest stable release. To start on the beta instead:
 `curl -fsSL https://taskdesk.dev/install.sh | sudo env TASKDESK_UPDATE_CHANNEL=beta bash`.
 
 Or paste [deploy/cloud-init.yaml](deploy/cloud-init.yaml) into the "user data" field when you create the server, and
-it sets itself up on first boot. Then join with that code; the same welcome tour and setup session follow. Step by step, per hosting provider: [docs/deploy.md](docs/deploy.md).
+it sets itself up on first boot. Then connect with the invite link it gives you; the same welcome tour and setup session follow. Step by step, per hosting provider: [docs/deploy.md](docs/deploy.md).
 
 From source on a Mac: `git clone https://github.com/taskdeskdev/taskdesk.git && cd taskdesk && ./scripts/install.sh`
 (macOS, Node 22.18+, pnpm, Claude Code). Every step and option: [SETUP.md](SETUP.md).
@@ -102,7 +100,7 @@ From source on a Mac: `git clone https://github.com/taskdeskdev/taskdesk.git && 
 | macOS | [Apple silicon](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-arm64.dmg) or [Intel](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-x64.dmg) (one download each, about 220 MB), updates itself. Carries Taskdesk itself: it runs on this computer with nothing else to install, or connects to your server. `./scripts/install.sh` builds the app of a checkout instead. |
 | Windows | [TaskdeskSetup.exe](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/TaskdeskSetup.exe), updates itself. Connects to your server. |
 | Linux desktop | [Taskdesk-x86_64.AppImage](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-x86_64.AppImage) (also [arm64](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-aarch64.AppImage)), updates itself; or [.deb](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/taskdesk_amd64.deb) / [.rpm](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/taskdesk-x86_64.rpm). Carries Taskdesk itself (it runs while the app is open), or connects to your server. |
-| iPhone and iPad | Public beta on [TestFlight](https://testflight.apple.com/join/5MjGPRa6), with a demo to try it without a Taskdesk. Push notifications from your own Taskdesk come end-to-end encrypted through our [push relay](push-relay/README.md); or build it yourself with Xcode ([docs/iphone.md](docs/iphone.md)). |
+| iPhone and iPad | [App Store](https://apps.apple.com/app/id6838464799) (plus a [beta on TestFlight](https://testflight.apple.com/join/5MjGPRa6)), with a demo to try it without a Taskdesk. Push notifications from your own Taskdesk come end-to-end encrypted through our [push relay](push-relay/README.md); or build it yourself with Xcode ([docs/iphone.md](docs/iphone.md)). |
 | Android | Google Play (coming soon): every feature of the iPhone app, the server browser's live view included. Until then testers get it through our internal test on Google Play (ask us in an [issue](https://github.com/taskdeskdev/taskdesk/issues)), or build it yourself ([SETUP.md](SETUP.md#6b1-android-app-optional), [docs/android.md](docs/android.md)). |
 
 ## What it does
@@ -149,7 +147,7 @@ local model at no cost. Several at once work too: tasks move between them when o
 **Does it need a Mac?** No. A Linux server with the web app, the Windows or Linux desktop app or the phones works on its own. A Mac
 adds the macOS app, computer use and Touch ID approvals.
 
-**Can my team use it?** Yes: one server, each person with their own join code (or their own Tailscale login). See "Several people" in
+**Can my team use it?** Yes: one server, each person with their own invite link. See "Several people" in
 [SETUP.md](SETUP.md#several-people).
 
 **Where does my data go?** Tasks, chats and keys stay on your machine. Taskdesk talks only to the model providers and
@@ -174,6 +172,8 @@ Found a bug or want a feature? Open an [issue](https://github.com/taskdeskdev/ta
 `TASKDESK_INSTALL_HERE=1 ./scripts/install.sh` runs your checkout, `pnpm watch` rebuilds the UI on save,
 `pnpm typecheck && pnpm test` before you commit. See [CONTRIBUTING.md](CONTRIBUTING.md). Questions and ideas:
 [Discussions](https://github.com/taskdeskdev/taskdesk/discussions). Security issues: [SECURITY.md](SECURITY.md).
+
+If Taskdesk is useful to you, a star helps other people find it.
 
 ## License
 

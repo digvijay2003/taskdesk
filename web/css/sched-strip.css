@@ -1,0 +1,9 @@
+/* Non-Bot task with active recurring jobs: slim strip under the header so stray crons never hide silently. */
+.sched-strip { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 7px 20px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--warn) 8%, var(--surface)); font-size: var(--fs-xs); color: var(--ink); }
+.sched-strip-main { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 220px; }
+.sched-strip-main svg { width: 14px; height: 14px; flex: none; color: var(--warn); }
+.sched-strip-text { min-width: 0; line-height: 1.35; }
+.sched-strip-acts { display: flex; align-items: center; gap: 6px; flex: none; }
+.sched-strip-stop { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); color: var(--warn); }
+.sched-strip-stop:hover:not(:disabled) { background: color-mix(in srgb, var(--warn) 12%, var(--surface)); }
+@media (max-width: 640px) { .sched-strip { padding: 7px 12px; } }

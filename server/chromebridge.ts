@@ -585,21 +585,70 @@ function forgetSessions(b: PersonBridge) {
   b.internal.clear();
 }
 
-/** Upgrades a /chromebridge WebSocket from the person's Chrome extension. */
+/** The relay's own port, which the desktop app's Chrome relay adds to what it forwards (electron/chromerelay.cjs). */
+export const RELAY_PORT_HEADER = 'x-taskdesk-chrome-relay-port';
+const relayPortOf = (req: http.IncomingMessage): number | null => {
+  const v = req.headers[RELAY_PORT_HEADER];
+  const n = Number(Array.isArray(v) ? v[0] : v);
+  return Number.isInteger(n) && n >= 1024 && n <= 65535 ? n : null;
+};
+
+/**
+ * The proof a v2 extension sends for a challenge: HMAC-SHA256 with its bridge token over the nonce and the address it
+ * connected to (127.0.0.1:<relay port>). The token never goes on the wire, and an answer made for another port (a program
+ * that took the relay's old port and passes the challenge on to the real relay) does not fit. The extension computes
+ * the same in chrome-extension/extension/shared.js (bridgeProof); the test checks both against each other.
+ */
+export function bridgeProof(token: string, nonce: string, hostPort: string): string {
+  return crypto.createHmac('sha256', token).update(`taskdesk-bridge-v2|${nonce}|${hostPort}`).digest('hex');
+}
+const AUTH_MS = 10_000;
+
+/**
+ * Upgrades a /chromebridge WebSocket from the person's Chrome extension. v1 (Tailscale, https): the token in the
+ * address, over TLS. v2 (`?v=2`, only through the desktop app's relay on the Taskdesk network): no token on the wire; the
+ * server sends {challenge}, the extension answers {auth: bridgeProof(token, challenge, 127.0.0.1:<relay port>)}, and
+ * only then it is attached ({authed: true}).
+ */
 export function handleChromeBridgeUpgrade(req: http.IncomingMessage, socket: Duplex, head: Buffer, ctx: Ctx) {
   const origin = req.headers.origin ?? '';
   if (!allowedBridgeOrigin(origin)) {
     socket.end('HTTP/1.1 403 Forbidden\r\nconnection: close\r\ncontent-length: 0\r\n\r\n');
     return;
   }
-  let token = '';
+  let params: URLSearchParams;
   try {
-    token = new URL(req.url ?? '/', 'http://x').searchParams.get('token') ?? '';
+    params = new URL(req.url ?? '/', 'http://x').searchParams;
   } catch {
     socket.destroy();
     return;
   }
-  if (!verifyBridgeToken(ctx.person, token)) {
+  if (params.get('v') === '2') {
+    const port = relayPortOf(req);
+    const token = getBridgeToken(ctx.person);
+    if (!port || !token || params.has('token')) {
+      socket.end('HTTP/1.1 401 Unauthorized\r\nconnection: close\r\ncontent-length: 0\r\n\r\n');
+      return;
+    }
+    extWss.handleUpgrade(req, socket, head, (ws) => {
+      const nonce = crypto.randomBytes(32).toString('hex');
+      const want = Buffer.from(bridgeProof(token, nonce, `127.0.0.1:${port}`));
+      const timer = setTimeout(() => ws.close(4001, 'no answer'), AUTH_MS);
+      ws.once('message', (raw) => {
+        clearTimeout(timer);
+        let got = Buffer.alloc(0);
+        try {
+          got = Buffer.from(String((JSON.parse(String(raw)) as { auth?: unknown }).auth ?? ''));
+        } catch {}
+        if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return void ws.close(4001, 'unauthorized');
+        ws.send(JSON.stringify({ authed: true }));
+        attachBridgeExtension(ctx.person, ws);
+      });
+      ws.send(JSON.stringify({ challenge: nonce }));
+    });
+    return;
+  }
+  if (!verifyBridgeToken(ctx.person, params.get('token') ?? '')) {
     socket.end('HTTP/1.1 401 Unauthorized\r\nconnection: close\r\ncontent-length: 0\r\n\r\n');
     return;
   }
@@ -1003,11 +1052,37 @@ export function bridgeWsUrl(host: string): string {
   return `${local ? 'ws' : 'wss'}://${clean}/chromebridge`;
 }
 
+/** The header the desktop app adds to its own /api/chromebridge calls over the Taskdesk network: its Chrome relay. */
+export const RELAY_HEADER = 'x-taskdesk-chrome-relay';
+const RELAY_URL = /^ws:\/\/127\.0\.0\.1:(\d{4,5})\/chromebridge\/v2$/;
+
+/**
+ * The address the extension connects to, for a request on `host`. On the server's Taskdesk network name (`mesh`) Chrome
+ * cannot resolve that name and the app's proxy wants a secret Chrome never gets, so the desktop app relays exactly the
+ * bridge on a loopback port of its own (electron/chromerelay.cjs, ws://127.0.0.1:<port>/chromebridge/v2: the v2
+ * challenge, never the token on the wire; an older extension refuses this address, so it never sends its token there)
+ * and names it in RELAY_HEADER; without it (a browser,
+ * an older app) there is no address: ''. Any other host: wss://<host>/chromebridge as before.
+ */
+export function bridgeUrlFor(host: string, relay: string | string[] | undefined, mesh: string | null): string {
+  const name = host.trim().replace(/^https?:\/\//i, '').replace(/[:/].*$/, '').toLowerCase();
+  if (mesh && name === mesh.toLowerCase()) {
+    const r = (Array.isArray(relay) ? relay[0] : relay ?? '').trim();
+    const m = RELAY_URL.exec(r);
+    return m && Number(m[1]) >= 1024 && Number(m[1]) <= 65535 ? r : '';
+  }
+  return bridgeWsUrl(host);
+}
+
+/** What the person reads when there is no address for the extension (Taskdesk network, not from the desktop app). */
+export const NO_RELAY_TEXT =
+  'Over the Taskdesk network, Chrome reaches Taskdesk through the desktop app. Connect Chrome from the desktop app on the computer with that Chrome (update the app if this stays).';
+
 // ---------------------------------------------------------------------------------------------------------------
 // Pairing the Chrome Web Store extension (one build for every server): the person's Settings click makes a one-time
 // code; the extension's own confirm page (connect.html) trades it for the person's bridge token at /chromebridge/pair.
 // The code never gives access by itself: it is single use, lives 10 minutes, and the trade must come from a Chrome
-// extension origin with the same person (Tailscale login) as the one who made it.
+// extension origin with the same person (Tailscale or Taskdesk network login) as the one who made it.
 
 /** The published extension's id (Chrome Web Store); empty until it is published. TASKDESK_CHROME_EXTENSION_ID overrides. */
 export const CHROME_STORE_ID = 'jpkmdhkhpgpjgnnbnnfinhlchanjhpho';
@@ -1022,18 +1097,22 @@ export function chromeStoreUrl(): string {
 
 const PAIR_MS = 10 * 60_000;
 const PAIR_TRIES = 5;
-type PairCode = { code: string; until: number; tries: number };
+type PairCode = { code: string; until: number; tries: number; relayPort: number | null };
 const pairCodes = new Map<string, PairCode>();
 
 /** A new one-time pairing code for `person` (replaces an older one). */
-export function issuePairCode(person: string | null | undefined, now = Date.now()): { code: string; expiresAt: number } {
+export function issuePairCode(person: string | null | undefined, now = Date.now(), relayPort: number | null = null): { code: string; expiresAt: number } {
   const code = crypto.randomBytes(16).toString('hex');
-  pairCodes.set(keyOf(person), { code, until: now + PAIR_MS, tries: 0 });
+  pairCodes.set(keyOf(person), { code, until: now + PAIR_MS, tries: 0, relayPort });
   return { code, expiresAt: now + PAIR_MS };
 }
 
-/** Trades `person`'s pairing code for their bridge token; null when it is wrong, used or expired. Five wrong tries end the code. */
-export function redeemPairCode(person: string | null | undefined, given: string, now = Date.now()): string | null {
+/**
+ * Trades `person`'s pairing code for their bridge token; null when it is wrong, used or expired. Five wrong tries end the
+ * code. A code made for the desktop app's relay counts only through that relay's port (`relayPort`, the port the relay
+ * names itself), so a program on another port cannot pass it on.
+ */
+export function redeemPairCode(person: string | null | undefined, given: string, now = Date.now(), relayPort: number | null = null): string | null {
   const k = keyOf(person);
   const p = pairCodes.get(k);
   if (!p || now > p.until) {
@@ -1042,7 +1121,7 @@ export function redeemPairCode(person: string | null | undefined, given: string,
   }
   const a = Buffer.from(String(given ?? ''));
   const b = Buffer.from(p.code);
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b) || p.relayPort !== relayPort) {
     if (++p.tries >= PAIR_TRIES) pairCodes.delete(k);
     return null;
   }
@@ -1052,7 +1131,8 @@ export function redeemPairCode(person: string | null | undefined, given: string,
 
 /** What Settings shows for "Connect": the code, the extension's confirm page (when the store id is known) and a paste code. */
 export function pairOffer(person: string | null | undefined, serverWssUrl: string, now = Date.now()) {
-  const { code, expiresAt } = issuePairCode(person, now);
+  const relay = RELAY_URL.exec(serverWssUrl);
+  const { code, expiresAt } = issuePairCode(person, now, relay ? Number(relay[1]) : null);
   const pasteCode = `tdc1.${Buffer.from(JSON.stringify({ s: serverWssUrl, c: code })).toString('base64url')}`;
   const id = chromeStoreId();
   const hash = `s=${encodeURIComponent(serverWssUrl)}&c=${code}`;
@@ -1080,7 +1160,7 @@ export async function handleChromeBridgePair(req: http.IncomingMessage, res: htt
   } catch {
     return send(400, { error: 'bad request' });
   }
-  const token = redeemPairCode(ctx.person, code);
+  const token = redeemPairCode(ctx.person, code, Date.now(), relayPortOf(req));
   if (!token) return send(401, { error: 'This connect code is wrong, used or expired. Click Connect in Taskdesk again.' });
   return send(200, { token });
 }

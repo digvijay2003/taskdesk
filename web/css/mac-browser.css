@@ -1,0 +1,3 @@
+/* The Taskdesk Chrome dialog (MacBrowserDialog in web/Browser.tsx): each field is a Label over its Input. */
+.mac-browser .fields .field { flex: 1; display: flex; flex-direction: column; align-items: stretch; gap: 4px; min-width: 0; }
+.mac-browser .fields .field label { font-size: var(--fs-xs); font-weight: 400; color: var(--ink-muted); }

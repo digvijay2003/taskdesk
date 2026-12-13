@@ -1,0 +1,284 @@
+{
+  "about": "The saved servers of one device (the desktop app, the browser, the phone apps): one list, one current entry. Run by web/servers.test.ts, ios/TaskdeskTests/ServersTests.swift and android .../ServersTest.kt. An entry is {id, name, host}; id is the device's own key of the server (servers.ts key() for an address, \"net:<control host>\" for one on the Taskdesk network).",
+  "key": [
+    {
+      "name": "plain https",
+      "in": "https://home.example.com",
+      "out": "https://home.example.com"
+    },
+    {
+      "name": "case and trailing slash",
+      "in": "  HTTPS://home.example.com/ ",
+      "out": "https://home.example.com"
+    },
+    {
+      "name": "default https port",
+      "in": "https://home.example.com:443/",
+      "out": "https://home.example.com"
+    },
+    {
+      "name": "default http port",
+      "in": "http://192.0.2.10:80",
+      "out": "http://192.0.2.10"
+    },
+    {
+      "name": "other port stays",
+      "in": "http://127.0.0.1:5270",
+      "out": "http://127.0.0.1:5270"
+    },
+    {
+      "name": "path and query go",
+      "in": "https://home.example.com/settings?x=1#y",
+      "out": "https://home.example.com"
+    },
+    {
+      "name": "no scheme: https",
+      "in": "home.example.com",
+      "out": "https://home.example.com"
+    },
+    {
+      "name": "phone host and port",
+      "in": "phone://tailXXXX.ts.net:5271",
+      "out": "phone://tailxxxx.ts.net:5271"
+    }
+  ],
+  "upsert": [
+    {
+      "name": "first one",
+      "list": [],
+      "add": {
+        "id": "a",
+        "name": "Home",
+        "host": "a.example.com"
+      },
+      "out": [
+        {
+          "id": "a",
+          "name": "Home",
+          "host": "a.example.com"
+        }
+      ]
+    },
+    {
+      "name": "new one goes last",
+      "list": [
+        {
+          "id": "a",
+          "name": "A",
+          "host": "a.example.com"
+        }
+      ],
+      "add": {
+        "id": "b",
+        "name": "B",
+        "host": "b.example.com"
+      },
+      "out": [
+        {
+          "id": "a",
+          "name": "A",
+          "host": "a.example.com"
+        },
+        {
+          "id": "b",
+          "name": "B",
+          "host": "b.example.com"
+        }
+      ]
+    },
+    {
+      "name": "known one keeps its place, new name",
+      "list": [
+        {
+          "id": "a",
+          "name": "A",
+          "host": "a.example.com"
+        },
+        {
+          "id": "b",
+          "name": "B",
+          "host": "b.example.com"
+        }
+      ],
+      "add": {
+        "id": "a",
+        "name": "Office",
+        "host": "a.example.com"
+      },
+      "out": [
+        {
+          "id": "a",
+          "name": "Office",
+          "host": "a.example.com"
+        },
+        {
+          "id": "b",
+          "name": "B",
+          "host": "b.example.com"
+        }
+      ]
+    },
+    {
+      "name": "empty name keeps the old one",
+      "list": [
+        {
+          "id": "a",
+          "name": "A",
+          "host": "a.example.com"
+        }
+      ],
+      "add": {
+        "id": "a",
+        "name": "",
+        "host": "a.example.com"
+      },
+      "out": [
+        {
+          "id": "a",
+          "name": "A",
+          "host": "a.example.com"
+        }
+      ]
+    }
+  ],
+  "remove": [
+    {
+      "name": "another one",
+      "list": [
+        "a",
+        "b",
+        "c"
+      ],
+      "current": "a",
+      "remove": "c",
+      "out": {
+        "list": [
+          "a",
+          "b"
+        ],
+        "current": "a"
+      }
+    },
+    {
+      "name": "the current one: the next",
+      "list": [
+        "a",
+        "b",
+        "c"
+      ],
+      "current": "b",
+      "remove": "b",
+      "out": {
+        "list": [
+          "a",
+          "c"
+        ],
+        "current": "c"
+      }
+    },
+    {
+      "name": "the current last one: the one before",
+      "list": [
+        "a",
+        "b",
+        "c"
+      ],
+      "current": "c",
+      "remove": "c",
+      "out": {
+        "list": [
+          "a",
+          "b"
+        ],
+        "current": "b"
+      }
+    },
+    {
+      "name": "the only one",
+      "list": [
+        "a"
+      ],
+      "current": "a",
+      "remove": "a",
+      "out": {
+        "list": [],
+        "current": null
+      }
+    },
+    {
+      "name": "unknown id",
+      "list": [
+        "a",
+        "b"
+      ],
+      "current": "a",
+      "remove": "x",
+      "out": {
+        "list": [
+          "a",
+          "b"
+        ],
+        "current": "a"
+      }
+    }
+  ],
+  "labels": [
+    {
+      "name": "names as they are",
+      "list": [
+        {
+          "id": "a",
+          "name": "Home",
+          "host": "a.example.com"
+        },
+        {
+          "id": "b",
+          "name": "Office",
+          "host": "b.example.com"
+        }
+      ],
+      "out": [
+        "Home",
+        "Office"
+      ]
+    },
+    {
+      "name": "no name: the host",
+      "list": [
+        {
+          "id": "a",
+          "name": "",
+          "host": "a.example.com"
+        }
+      ],
+      "out": [
+        "a.example.com"
+      ]
+    },
+    {
+      "name": "same name twice: the host after it",
+      "list": [
+        {
+          "id": "a",
+          "name": "Taskdesk",
+          "host": "a.example.com"
+        },
+        {
+          "id": "b",
+          "name": "Taskdesk",
+          "host": "b.example.com"
+        },
+        {
+          "id": "c",
+          "name": "Other",
+          "host": "c.example.com"
+        }
+      ],
+      "out": [
+        "Taskdesk (a.example.com)",
+        "Taskdesk (b.example.com)",
+        "Other"
+      ]
+    }
+  ]
+}

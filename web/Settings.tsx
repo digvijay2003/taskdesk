@@ -2,18 +2,22 @@
 // iPhone's Settings. Left the sections, right the open one. The heavy sections are the existing dialogs
 // (accounts, connectors, Your Mac, places, iPhone pairing, Taskdesk Chrome), drawn inside <Embedded> so they keep
 // their own state and calls; App passes them in `panes`. The small switches live here and call App's toggles.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { useT } from "./i18n.ts";
-import { api } from "./api.ts";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { t as tt, useT } from "./i18n.ts";
+import { api, type ProfilePicture } from "./api.ts";
+import { Avatar } from "./Team.tsx";
+import { myId } from "./team.ts";
 import { forgetLinkChoice, linkChoice, rememberLinkChoice, type LinkHow } from "./links.ts";
 import { canNotify } from "./notify.ts";
 import { ensureWebPush, stopWebPush, webPushPossible } from "./webpush.ts";
 import { I } from "./icons.tsx";
 import { Embedded, keyAway } from "./surface.tsx";
 import { catalogEntries, findRow, hitWhere, markParts, searchSettings, settingsRows, type SearchCtx } from "./settingssearch.ts";
-import { Badge, Button, InfoTip, Segmented, shortNote } from "./ui.tsx";
+import { Badge, Button, InfoTip, Segmented, Switch, shortNote, Kbd } from "./ui.tsx";
 import { IconButton } from "./ui/parts.tsx";
 import { isTyping } from "./typing.ts";
+import { Input } from "./components/ui/input.tsx";
+import { Label } from "./components/ui/label.tsx";
 
 export type SettingsId =
   | "accounts"
@@ -21,8 +25,10 @@ export type SettingsId =
   | "behavior"
   | "logins"
   | "passwords"
-  | "github"
+  | "secrets"
+  | "connector-github"
   | "connectors"
+  | "webhooks"
   | "folders"
   | "mac"
   | "import"
@@ -43,6 +49,7 @@ export type SettingsId =
   | "browser"
   | "reports"
   | "care"
+  | "people"
   | "general"
   | "features";
 
@@ -232,10 +239,10 @@ export function Settings({
     <div ref={rootRef} className={beside ? "settings beside preview" : "settings"} role={beside ? "complementary" : "dialog"} aria-label={tr("Settings")}>
       <div className="settings-top">
         {!beside && (
-          <button type="button" className="page-back" onClick={onClose} data-tip={tr("Back · esc")}>
+          <Button variant="ghost" size="sm" className="page-back" onClick={onClose} tip={tr("Back · esc")}>
             <I.back />
             <span>{tr("Back")}</span>
-          </button>
+          </Button>
         )}
         <h1>{tr("Settings")}</h1>
         {onBeside && (
@@ -251,9 +258,11 @@ export function Settings({
       </div>
       <div className="settings-body">
         <nav className="settings-nav" ref={navRef} aria-label={tr("Sections")}>
-          <label className={`settings-search ${q ? "on" : ""}`} data-tip={tr("Search all settings · / or ⌘F")}>
+          {/* A click anywhere on the box puts the cursor in its field (it is no <label>: the clear button sits in it). */}
+          <div className={`settings-search ${q ? "on" : ""}`} data-tip={tr("Search all settings · / or ⌘F")} onMouseDown={(e) => e.target === e.currentTarget && (e.preventDefault(), searchRef.current?.focus())}>
             <I.search />
-            <input
+            <Input
+              bare
               ref={searchRef}
               value={q}
               onChange={(e) => setQ(e.target.value)}
@@ -267,29 +276,28 @@ export function Settings({
               aria-activedescendant={hits[active] ? `settings-hit-${active}` : undefined}
             />
             {q ? (
-              <button
-                type="button"
+              <IconButton
+                size="xs"
                 className="search-clear"
-                aria-label={tr("Clear search")}
-                data-tip={tr("Clear · esc")}
-                onClick={(e) => {
-                  e.preventDefault();
+                label={tr("Clear search")}
+                tip={tr("Clear · esc")}
+                onClick={() => {
                   setQ("");
                   searchRef.current?.focus();
                 }}
               >
                 <I.close />
-              </button>
+              </IconButton>
             ) : (
-              <kbd>/</kbd>
+              <Kbd>/</Kbd>
             )}
-          </label>
+          </div>
           {q.trim() ? (
             <div className="settings-hits" id="settings-hits" role="listbox" aria-label={tr("Settings found")}>
               {hits.length === 0 && <div className="settings-none">{tr("Nothing found for “{q}”.", { q: q.trim() })}</div>}
               {hits.map((h, i) => (
-                <button
-                  type="button"
+                // An option of the combobox's list (aria-activedescendant): ↑ ↓ and Enter in the field pick it, so no tab stop.
+                <div
                   key={h.key}
                   id={`settings-hit-${i}`}
                   role="option"
@@ -303,7 +311,7 @@ export function Settings({
                     {markParts(tr(h.label), q).map(([t, m], j) => (m ? <mark key={j}>{t}</mark> : <span key={j}>{t}</span>))}
                   </span>
                   <span className="settings-hit-where">{hitWhere(h, (x) => tr(x))}</span>
-                </button>
+                </div>
               ))}
             </div>
           ) : (
@@ -311,8 +319,9 @@ export function Settings({
             <div className="settings-group" key={g.name}>
               <div className="settings-group-name">{tr(g.name)}</div>
               {g.items.map((s) => (
-                <button
-                  type="button"
+                <Button
+                  variant="ghost"
+                  size="sm"
                   key={s.id}
                   data-id={s.id}
                   className={`settings-item ${s.id === marked ? "sel" : ""}`}
@@ -322,7 +331,7 @@ export function Settings({
                   <span className="settings-item-label">{tr(s.label)}</span>
                   {s.state && <span className={`settings-item-state ${s.warn ? "warn" : ""}`}>{tr(s.state)}</span>}
                   {s.keys && !s.state && <span className="settings-item-keys">{s.keys}</span>}
-                </button>
+                </Button>
               ))}
             </div>
           ))
@@ -331,10 +340,10 @@ export function Settings({
         <div className="settings-pane" ref={paneRef}>
           <div className="settings-pane-inner" key={current.id}>
             {parent && (
-              <button type="button" className="page-back set-parent" onClick={() => onSection(parent.id)} data-tip={tr("Back to {section}", { section: tr(parent.label) })}>
+              <Button variant="ghost" size="sm" className="page-back set-parent" onClick={() => onSection(parent.id)} tip={tr("Back to {section}", { section: tr(parent.label) })}>
                 <I.back />
                 <span>{tr(parent.label)}</span>
-              </button>
+              </Button>
             )}
             <Embedded.Provider value={true}>{children}</Embedded.Provider>
           </div>
@@ -372,15 +381,16 @@ export function SetGroup({ title, tip, note, actions, children }: { title?: Reac
  *  label shows it on hover or focus (a click on the ⓘ does not toggle the switch). */
 export function SetSwitch({ label, on, onChange, keys, disabled, tip }: { label: string; on: boolean; onChange: (on: boolean) => void; keys?: string; disabled?: boolean; tip?: string }) {
   const tr = useT();
+  const id = useId();
   return (
-    <label className={`mrow set-row ${disabled ? "off" : ""}`} data-tip={!tip && keys ? keys : undefined}>
+    <Label htmlFor={id} className={`mrow set-row ${disabled ? "off" : ""}`} data-tip={!tip && keys ? keys : undefined}>
       <span className="set-label">
-        {tr(label)}
+        <span id={`${id}l`}>{tr(label)}</span>
         {tip && <RowInfo tip={tip} />}
-        {keys && <kbd>{keys}</kbd>}
+        {keys && <Kbd>{keys}</Kbd>}
       </span>
-      <input type="checkbox" role="switch" className="switch" checked={on} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
-    </label>
+      <Switch id={id} aria-labelledby={`${id}l`} checked={on} disabled={disabled} onCheckedChange={onChange} />
+    </Label>
   );
 }
 
@@ -553,6 +563,68 @@ export function WebPushRow() {
 }
 
 /** The name agents use for you: each person's own (on a shared server it is saved in the team list, people.json). */
+/** Make a picture square and small (256 px, cut from the middle) before it goes to the server. */
+export async function squarePicture(file: File, size = 256): Promise<string> {
+  const bmp = await createImageBitmap(file);
+  const side = Math.min(bmp.width, bmp.height);
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size;
+  const g = canvas.getContext("2d");
+  if (!g) throw new Error(tt("This browser cannot read the picture."));
+  g.imageSmoothingQuality = "high";
+  g.drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, size, size);
+  bmp.close();
+  const webp = canvas.toDataURL("image/webp", 0.9);
+  return webp.startsWith("data:image/webp") ? webp : canvas.toDataURL("image/png");
+}
+
+/** Shared server: the person's profile picture (server/avatars.ts): the sign-in account's picture, one of their own,
+ *  or the initial. Everyone sees it next to the person's tasks and messages. */
+export function ProfilePictureField({ onSaved }: { onSaved: (m: string) => void }) {
+  const tr = useT();
+  const [pic, setPic] = useState<ProfilePicture | null>(null);
+  const [busy, setBusy] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    api.profilePicture().then(setPic).catch(() => setPic({ mode: "initials", sso: false }));
+  }, []);
+  const save = async (body: Parameters<typeof api.setProfilePicture>[0], done: string) => {
+    setBusy(true);
+    try {
+      setPic(await api.setProfilePicture(body));
+      onSaved(done);
+    } catch (e) {
+      onSaved((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const upload = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      await save({ data: await squarePicture(file) }, tr("Profile picture saved"));
+    } catch (e) {
+      onSaved((e as Error).message || tr("Not a picture"));
+    }
+  };
+  return (
+    <SetRow label={tr("Profile picture")} tip={tr("Everyone on this server sees it next to your tasks and messages. Without a picture they see your initial.")}>
+      <span className="pp-now">
+        <Avatar person={myId()} size={28} />
+      </span>
+      <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={(e) => void upload(e.target.files?.[0]).finally(() => (e.target.value = ""))} />
+      <Button size="sm" variant="outline" disabled={busy || !pic} onClick={() => fileRef.current?.click()} tip={tr("Choose a picture from this device")}>
+        {tr("Upload…")}
+      </Button>
+      {pic?.sso && pic.mode !== "sso" && (
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => void save({ mode: "sso" }, tr("Using the picture of your sign-in account"))} tip={tr("The picture of the account you sign in with (Google or GitHub)")}>
+          {tr("Use account picture")}
+        </Button>
+      )}
+    </SetRow>
+  );
+}
+
 export function NameField({ onSaved }: { onSaved: (m: string) => void }) {
   const tr = useT();
   const [name, setName] = useState<string | null>(null);
@@ -579,7 +651,7 @@ export function NameField({ onSaved }: { onSaved: (m: string) => void }) {
   };
   return (
     <SetRow label={tr("Your name")}>
-      <input
+      <Input
         className="set-input"
         value={name ?? ""}
         disabled={name === null}

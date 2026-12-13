@@ -7,7 +7,7 @@
 // of the app's service job (electron/localservice.cjs): no job while a service run by hand answers on the port, the
 // job once it is gone. GitHub's macOS runners only; it removes what it made.
 import { createRequire } from 'node:module';
-import { execFile, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -36,8 +36,8 @@ const signed = (app) => {
 // GitHub's API with the job's token (a shared runner's address hits the anonymous limit); downloads go without it.
 const token = process.env.GH_TOKEN;
 const fetchImpl = (url, opts = {}) => (token && String(url).startsWith('https://api.github.com/') ? fetch(url, { ...opts, headers: { ...opts.headers, authorization: `Bearer ${token}` } }) : fetch(url, opts));
-const keeperFor = ({ apps, home, consent = async () => true, run, name = 'state' }) =>
-  cua.createKeeper({ platform: 'mac', appsDir: apps, home, stateFile: path.join(root, `${name}.json`), fetchImpl, consent, ...(run ? { run } : {}), log: (m) => console.log(`  cua: ${m}`) });
+const keeperFor = ({ apps, home, consent = async () => true, run, read, name = 'state' }) =>
+  cua.createKeeper({ platform: 'mac', appsDir: apps, home, stateFile: path.join(root, `${name}.json`), fetchImpl, consent, ...(run ? { run } : {}), ...(read ? { read } : {}), log: (m) => console.log(`  cua: ${m}`) });
 const mkdirs = (...p) => {
   const d = path.join(...p);
   fs.mkdirSync(d, { recursive: true });
@@ -86,14 +86,18 @@ step('update from an older version');
   fs.writeFileSync(path.join(root, 's2.json'), JSON.stringify({ checked: 0, version: '0.0.1' }));
   const inode = fs.statSync(appIn(apps)).ino;
   let faked = false;
-  const run = async (bin, args, opts) => {
-    if (!faked && bin === appBin(apps) && args[0] === '--version') {
-      faked = true;
-      return { code: 0, out: 'cua-driver 0.0.1\n' };
+  // The Mac reads the installed version from Info.plist (#1425), so the fake older version comes through `read`.
+  const plist = path.join(appIn(apps), 'Contents', 'Info.plist');
+  const read = (f) => {
+    let t;
+    try {
+      t = fs.readFileSync(f, 'utf8');
+    } catch {
+      return null;
     }
-    return runReal(bin, args, opts);
+    return f === plist && !faked ? ((faked = true), t.replace(/(<key>CFBundleShortVersionString<\/key>\s*<string>)[^<]*/, (_, k) => `${k}0.0.1`)) : t;
   };
-  const r = await keeperFor({ apps, home, consent: async () => false, run, name: 's2' }).check();
+  const r = await keeperFor({ apps, home, consent: async () => false, read, name: 's2' }).check();
   console.log(JSON.stringify(r));
   ok(r.did === 'updated' && r.version === version, `updated 0.0.1 → ${r.version}`);
   ok(fs.statSync(appIn(apps)).ino !== inode, 'the app was replaced');
@@ -136,6 +140,8 @@ step('an unsigned app in place');
   const a = mkdirs(root, 'apps-own');
   const bin = path.join(mkdirs(appIn(a), 'Contents', 'MacOS'), 'cua-driver');
   fs.writeFileSync(bin, '#!/bin/sh\necho "cua-driver 0.0.1"\n', { mode: 0o755 });
+  // The Mac reads the installed version from Info.plist (#1425): give the unsigned app a readable older version so the check reaches codesign.
+  fs.writeFileSync(path.join(appIn(a), 'Contents', 'Info.plist'), '<plist><dict><key>CFBundleShortVersionString</key><string>0.0.1</string></dict></plist>\n');
   const before = fs.readFileSync(bin, 'utf8');
   const r = await keeperFor({ apps: a, home: mkdirs(root, 'home-own'), consent: async () => true, name: 's4' }).check();
   ok(r.did === 'failed' && /not Cua AI's signed release/.test(r.error || ''), `refused: ${JSON.stringify(r)}`);
@@ -229,11 +235,3 @@ step('launchd job of the app\'s service');
 
 fs.rmSync(root, { recursive: true, force: true });
 console.log(`\nall Mac checks passed (Cua Driver ${version})`);
-
-function runReal(bin, args, opts = {}) {
-  return new Promise((resolve) => {
-    execFile(bin, args, { env: { ...process.env, ...opts.env }, timeout: opts.timeout, maxBuffer: 8 << 20 }, (err, stdout, stderr) => {
-      resolve({ code: err ? (typeof err.code === 'number' ? err.code : null) : 0, out: `${stdout || ''}${stderr || ''}`, error: err && typeof err.code !== 'number' ? err.message : null });
-    });
-  });
-}

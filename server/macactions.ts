@@ -30,6 +30,8 @@ export const ACTIONS: Record<string, ActionDef> = {
   'chrome.profiles': { about: 'Which Chrome profiles a switch touches (space-separated names, or "all").', args: ['profiles'], argv: (a) => ['chrome', 'profiles', ...a.profiles.split(/\s+/).filter(Boolean)], writes: true },
   'jobs.setup': { about: "Install or update the kit's launchd jobs (taskdesk setup).", args: [], argv: () => ['setup'], writes: true },
   'kit.doctor': { about: "Check the kit's setup on the Mac.", args: [], argv: () => ['doctor'], writes: false },
+  'sessions.list': { about: "The computer's own Claude Code, Codex and Antigravity sessions (titles, folders, times) as JSON, to bring into Taskdesk.", args: ['days?'], argv: (a) => ['sessions', 'list', ...(a.days ? ['--days', a.days] : []), '--json'], writes: false },
+  'sessions.show': { about: 'One of those sessions with its messages (the last 80) as JSON.', args: ['engine', 'id'], argv: (a) => ['sessions', 'show', a.engine, a.id, '--json'], writes: false },
   'file.read': { about: 'Read a text file on the computer (at most 200 KB).', args: ['path'], argv: null, writes: false },
   'file.write': { about: 'Write a text file on the computer (creates folders). Asks first unless the person lets their computer run without asking.', args: ['path', 'content'], argv: null, writes: true },
 };

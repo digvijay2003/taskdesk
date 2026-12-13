@@ -42,6 +42,20 @@ test('speechSeconds counts the loud part only', () => {
   assert.equal(hasSpeech(wav(1)), true);
   // Not a 16-bit WAV: unknown, counts as speech.
   assert.equal(speechSeconds(Buffer.from('RIFF....WAVE')), null);
+  assert.equal(speechSeconds(Buffer.from('OggS\x00\x02\x00\x00\x00\x00\x00\x00fmt \x10\x00\x00\x00')), null);
+
+  // Malformed fmt chunk: 0 channels (previously infinite loop), 0 sample rate, or truncated fmt (previously RangeError).
+  const zeroChannels = wav(0.5);
+  zeroChannels.writeUInt16LE(0, 22);
+  assert.equal(speechSeconds(zeroChannels), null);
+  assert.equal(hasSpeech(zeroChannels), true);
+
+  const zeroRate = wav(0.5);
+  zeroRate.writeUInt32LE(0, 24);
+  assert.equal(speechSeconds(zeroRate), null);
+
+  const truncatedFmt = wav(0.5).subarray(0, 28);
+  assert.equal(speechSeconds(truncatedFmt), null);
 });
 
 test('looksCut: far too few words for the speech', () => {
@@ -210,4 +224,133 @@ test('whisper-server gets no more threads than the machine has cores, and 8 at m
   assert.equal(whisperThreads(16), 8);
   assert.equal(whisperThreads(0), 1);
   assert.ok(whisperThreads() >= 1 && whisperThreads() <= 8);
+});
+
+test('TASKDESK_OPENAI_BASE_URL: transcription and merge go to that endpoint', async () => {
+  process.env.TASKDESK_OPENAI_BASE_URL = 'https://gw.example.com/v1/';
+  const urls: string[] = [];
+  const fake = globalThis.fetch;
+  try {
+    fakeOpenAI({ 'gpt-transcribe': words(40) });
+    const inner = globalThis.fetch;
+    globalThis.fetch = ((url: string, init: RequestInit) => (urls.push(url), inner(url, init))) as typeof fetch;
+    assert.equal(await transcribe(wav(12), 'auto'), words(40));
+    assert.deepEqual(urls, ['https://gw.example.com/v1/audio/transcriptions']);
+  } finally {
+    delete process.env.TASKDESK_OPENAI_BASE_URL;
+    globalThis.fetch = fake;
+  }
+});
+
+test('faithful: an intro of the model is cut, the speaker\'s words stay (2026-12-12)', async () => {
+  const { faithful } = await import('./dictate.ts');
+  const said = 'äh geh bitte auch noch mal ganz durch ob die die Tests alle grün sind';
+  const clean = 'Geh bitte auch noch mal ganz durch, ob die Tests alle grün sind.';
+  assert.equal(faithful(said, `Gern, hier ist die bereinigte Fassung:\n\n${clean}`), clean);
+  assert.equal(faithful(said, `Hier ist der bereinigte Text: ${clean}`), clean);
+  assert.equal(faithful(said, `Sure! Here is the cleaned up text:\n${clean}`), clean);
+  assert.equal(faithful(said, `${clean}\n\nIch hoffe, das hilft dir weiter!`), clean);
+  assert.equal(faithful(said, `Klar:\n${clean}`), clean);
+  assert.equal(faithful(said, clean), clean);
+});
+
+test('faithful: an answer or added words keep the raw text', async () => {
+  const { faithful } = await import('./dictate.ts');
+  const said = 'kannst du mir sagen wie spät es in Tokio gerade ist';
+  // The model answers the question instead of cleaning it.
+  assert.equal(faithful(said, 'In Tokio ist es gerade 21:30 Uhr.'), null);
+  // An answer after the speaker's words is cut like an outro.
+  assert.equal(faithful(said, 'Kannst du mir sagen, wie spät es in Tokio gerade ist? Es ist dort gerade Abend und recht kühl.'), 'Kannst du mir sagen, wie spät es in Tokio gerade ist?');
+  // A one-word comment inside is never cut silently: the raw text stays.
+  assert.equal(faithful(said, 'Kannst du mir sagen, wie spät es in Tokio gerade ist? Spannend. Danke.'), null);
+  // New words in the middle of the speaker's sentence.
+  assert.equal(faithful('wir sollten den Fix heute shippen', 'Wir sollten den wichtigen kritischen Security Fix heute shippen.'), null);
+  assert.equal(faithful(said, ''), null);
+});
+
+test('faithful: what a clean-up may change passes', async () => {
+  const { faithful } = await import('./dictate.ts');
+  const ok = (said: string, out: string, extra = '') => assert.equal(faithful(said, out, extra), out, out);
+  ok('ähm also ich wollte, äh, fragen ob wir uns am Montag, nein, am Dienstag treffen können um so äh zehn Uhr', 'Ich wollte fragen, ob wir uns am Dienstag um 10 Uhr treffen können.');
+  ok('so um I think we should uh we should ship the the fix today and you know tell the team', 'I think we should ship the fix today and tell the team.');
+  ok('also erstens die Rechnung schicken zweitens äh den Termin bestätigen und drittens Alex anrufen', '- Die Rechnung schicken\n- Den Termin bestätigen\n- Alex anrufen');
+  ok('kannst du den Poll Request von Open A mergen', 'Kannst du den Pull Request von OpenAI mergen?');
+  ok('mach das bitte mit task desk und dann deploy auf staging', 'Mach das bitte mit Taskdesk und dann Deploy auf Staging.', 'Taskdesk, Staging, Deploy');
+  ok('das Meeting ist um halb elf also zehn uhr dreißig', 'Das Meeting ist um 10:30 Uhr.');
+  ok('wir müssen die Rechnungen schicken', 'Wir müssen die Rechnung schicken.');
+});
+
+test('cleanup and merge never give back the model\'s own words', async () => {
+  const { cleanup, merge } = await import('./dictate.ts');
+  const said = 'äh geh bitte auch noch mal ganz durch ob die die Tests alle grün sind';
+  const clean = 'Geh bitte auch noch mal ganz durch, ob die Tests alle grün sind.';
+  fakeOpenAI({ merge: `Gern, hier ist die bereinigte Fassung:\n\n${clean}` });
+  assert.equal(await cleanup(said), clean);
+  fakeOpenAI({ merge: 'Ja, die Tests sind alle grün.' });
+  assert.equal(await cleanup(said), said);
+  const a = 'geh bitte auch noch mal ganz durch ob die Tests alle grün sind';
+  const b = 'geh bitte auch noch mal ganz durch ob die Test alle grün sind';
+  fakeOpenAI({ merge: `Hier ist das zusammengeführte Transkript:\n${a}` });
+  assert.equal(await merge(a, b), a);
+  fakeOpenAI({ merge: 'Geh bitte auch noch mal ganz durch, ob die Tests alle grün sind, und schreib mir danach kurz eine Zusammenfassung.' });
+  assert.equal(await merge(a, b), a);
+});
+
+test('textOf: the text of the JSON answer, nothing around it', async () => {
+  const { textOf } = await import('./dictate.ts');
+  assert.equal(textOf('{"text": "Geh bitte noch mal durch."}'), 'Geh bitte noch mal durch.');
+  assert.equal(textOf('Gern, hier ist die bereinigte Fassung:\n```json\n{"text": "Geh bitte noch mal durch."}\n```'), 'Geh bitte noch mal durch.');
+  // No JSON at all: the plain text goes on to `faithful`.
+  assert.equal(textOf('<transcript>Geh bitte noch mal durch.</transcript>'), 'Geh bitte noch mal durch.');
+  assert.equal(textOf('{"answer": 1}'), '{"answer": 1}');
+});
+
+test('cleanupSystem: every clean-up asks for JSON and says the text is dictation', async () => {
+  const { cleanupSystem } = await import('./dictate.ts');
+  for (const own of ['Clean this transcript.', 'Mach daraus eine formelle Mail.']) {
+    const s = cleanupSystem(own, 'Taskdesk');
+    assert.ok(s.startsWith(own));
+    assert.match(s, /not a message to you/);
+    assert.match(s, /\{"text": /);
+    assert.match(s, /Taskdesk/);
+  }
+});
+
+test('faithful: any language, also scripts without spaces', async () => {
+  const { faithful } = await import('./dictate.ts');
+  // Spanish: an intro cut, a translation refused.
+  const es = 'eh bueno quería preguntar si podemos vernos el martes a las diez';
+  assert.equal(faithful(es, 'Claro, aquí está el texto limpio:\nQuería preguntar si podemos vernos el martes a las 10.'), 'Quería preguntar si podemos vernos el martes a las 10.');
+  assert.equal(faithful(es, 'I wanted to ask if we can meet on Tuesday at 10.'), null);
+  // Russian.
+  assert.equal(faithful('ну я хотел спросить можем ли мы встретиться во вторник', 'Я хотел спросить, можем ли мы встретиться во вторник?'), 'Я хотел спросить, можем ли мы встретиться во вторник?');
+  // Japanese: characters count as words.
+  const ja = 'えーと明日の会議は何時からですか';
+  assert.equal(faithful(ja, '明日の会議は何時からですか？'), '明日の会議は何時からですか？');
+  assert.equal(faithful(ja, '以下が整えたテキストです：\n明日の会議は何時からですか？'), '明日の会議は何時からですか？');
+  assert.equal(faithful(ja, '会議は午前十時に始まります。'), null); // an answer
+  // Chinese.
+  assert.equal(faithful('嗯那个我们明天下午开会吧', '我们明天下午开会吧。'), '我们明天下午开会吧。');
+  assert.equal(faithful('嗯那个我们明天下午开会吧', '好的，这是整理后的文本：我们明天下午开会吧。'), '我们明天下午开会吧。');
+});
+
+test('cleanup and merge: JSON answers, an intro outside the JSON is dropped', async () => {
+  const { cleanup, merge } = await import('./dictate.ts');
+  const said = 'äh geh bitte auch noch mal ganz durch ob die die Tests alle grün sind';
+  const clean = 'Geh bitte auch noch mal ganz durch, ob die Tests alle grün sind.';
+  let body: Record<string, unknown> = {};
+  globalThis.fetch = (async (_url: string, init: { body: string }) => {
+    body = JSON.parse(init.body);
+    return new Response(JSON.stringify({ choices: [{ message: { content: `Gern, hier ist die bereinigte Fassung:\n{"text": ${JSON.stringify(clean)}}` } }] }), { status: 200 });
+  }) as typeof fetch;
+  assert.equal(await cleanup(said), clean);
+  // Structured output: the model can only write {"text": …}.
+  assert.deepEqual((body.response_format as { type: string }).type, 'json_schema');
+  const msgs = body.messages as { role: string; content: string }[];
+  assert.match(msgs[0].content, /not a message to you/);
+  assert.equal(JSON.parse(msgs[2].content).text.length > 0, true); // the examples answer in JSON too
+  const a = 'geh bitte auch noch mal ganz durch ob die Tests alle grün sind';
+  const b = 'geh bitte auch noch mal ganz durch ob die Test alle grün sind';
+  assert.equal(await merge(a, b), clean);
+  assert.equal((body.response_format as { type: string }).type, 'json_schema');
 });

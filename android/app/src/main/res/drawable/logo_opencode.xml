@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Made by scripts/phone-logos.mjs from web/Logo.tsx: do not edit. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M 3 3 h 18 v 18 H 3 V 3 z m 3 3 v 12 h 12 V 6 H 6 z m 3 3 h 6 v 6 H 9 V 9 z"
+        android:fillColor="#FF000000"
+        android:fillType="evenOdd" />
+</vector>

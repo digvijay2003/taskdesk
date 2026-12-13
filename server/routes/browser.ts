@@ -1,10 +1,11 @@
 // The server browser (server mode), the Chrome extension bridge, and the Taskdesk Chrome profile on the Mac.
 import type { Router } from './router.ts';
-import { json, readBody, requestHost, route } from './router.ts';
+import { json, meshName, readBody, requestHost, route } from './router.ts';
+import { linkedServer, meshHeaders } from '../private.ts';
 import { caps, isServer, publicHosts } from '../mode.ts';
 import { browserRoutes, browserStatus, hasProfile, importInto, issueTicket, ownedProfile, sensitiveStatus, setBrowserRoute, setSensitive } from '../browser.ts';
-import { listSites, macBrowserStatus, openChrome, preview as previewLogin, saveConf as saveMacBrowser, sendToServer, startShare, stopShare } from '../macbrowser.ts';
-import { bridgeWsUrl, chromeBridgeOnline, chromeStoreUrl, pairOffer, chromeBridgeStatus, extensionExtra, extensionFiles, extensionZip, getOrCreateBridgeToken, listChromeTabs, reloadBridgeExtension, rotateBridgeToken, shareChromeTab, unshareChromeTab } from '../chromebridge.ts';
+import { getConf as macBrowserConf, listSites, macBrowserStatus, openChrome, preview as previewLogin, saveConf as saveMacBrowser, sendTarget, sendToServer, startShare, stopShare } from '../macbrowser.ts';
+import { NO_RELAY_TEXT, RELAY_HEADER, bridgeUrlFor, chromeBridgeOnline, chromeStoreUrl, pairOffer, chromeBridgeStatus, extensionExtra, extensionFiles, extensionZip, getOrCreateBridgeToken, listChromeTabs, reloadBridgeExtension, rotateBridgeToken, shareChromeTab, unshareChromeTab } from '../chromebridge.ts';
 import { getTask } from '../store.ts';
 import { can } from '../authz.ts';
 import { installChromeOnMac, macStatus } from '../macchannel.ts';
@@ -61,12 +62,13 @@ export function register(router: Router) {
       const agent = ctx.actor.kind === 'agent' || !!ctx.via;
       // A request without a Host (an agent's in-process call) still gets the server's public name, not wss:///.
       const host = requestHost(req) || publicHosts()[0] || '';
-      const wssUrl = bridgeWsUrl(host);
+      const wssUrl = bridgeUrlFor(host, req.headers[RELAY_HEADER], meshName());
       if (method === 'GET' && parts.length === 2) {
         return json(res, 200, { ...chromeBridgeStatus(ctx.person), macOnline: macStatus(ctx.person).online, dir: '~/.taskdesk/chrome-extension', serverUrl: wssUrl, storeUrl: chromeStoreUrl() });
       }
       if (method === 'GET' && parts[2] === 'download' && parts.length === 3) {
         if (agent) return json(res, 403, { error: 'Only the person can download the Chrome extension bundle.' });
+        if (!wssUrl) return json(res, 409, { error: NO_RELAY_TEXT });
         const token = getOrCreateBridgeToken(ctx.person);
         const zip = extensionZip(wssUrl, token);
         res.writeHead(200, {
@@ -80,6 +82,7 @@ export function register(router: Router) {
       }
       if (method === 'POST' && parts[2] === 'install' && parts.length === 3) {
         if (agent) return json(res, 403, { error: 'Only the person can install the Chrome extension, in Settings › Your computer.' });
+        if (!wssUrl) return json(res, 409, { error: NO_RELAY_TEXT });
         const body = await readBody(req);
         const token = getOrCreateBridgeToken(ctx.person);
         const files = extensionFiles(wssUrl, token);
@@ -104,6 +107,7 @@ export function register(router: Router) {
       }
       if (method === 'POST' && parts[2] === 'code' && parts.length === 3) {
         if (agent) return json(res, 403, { error: 'Only the person can connect Chrome, in Settings › Your computer.' });
+        if (!wssUrl) return json(res, 409, { error: NO_RELAY_TEXT });
         return json(res, 200, pairOffer(ctx.person, wssUrl));
       }
       if (method === 'POST' && parts[2] === 'reload' && parts.length === 3) {
@@ -138,8 +142,10 @@ export function register(router: Router) {
     }
     // The Taskdesk Chrome profile (Mac mode): send one site's login to the server, share it over a tunnel.
     if (parts[1] === 'macbrowser' && caps.chromeLocal) {
+      // appServer: the desktop app shows a server, so the address may stay empty (sendTarget).
+      const mbStatus = async () => ({ ...(await macBrowserStatus()), appServer: !!linkedServer() });
       try {
-        if (method === 'GET' && parts.length === 2) return json(res, 200, await macBrowserStatus());
+        if (method === 'GET' && parts.length === 2) return json(res, 200, await mbStatus());
         if (method === 'POST' && parts[2] === 'settings') {
           const body = await readBody(req);
           saveMacBrowser({
@@ -149,24 +155,26 @@ export function register(router: Router) {
             ...(Array.isArray(body.passkeySites) ? { passkeySites: body.passkeySites.map(String) } : {}),
             ...(typeof body.passkeyRelayPort === 'number' ? { passkeyRelayPort: body.passkeyRelayPort } : {}),
           });
-          return json(res, 200, await macBrowserStatus());
+          return json(res, 200, await mbStatus());
         }
         if (method === 'POST' && parts[2] === 'open') {
           const body = await readBody(req);
           await openChrome(typeof body.url === 'string' && /^https?:\/\//.test(body.url) ? body.url : undefined);
-          return json(res, 200, await macBrowserStatus());
+          return json(res, 200, await mbStatus());
         }
         if (method === 'GET' && parts[2] === 'sites') return json(res, 200, await listSites());
         if (method === 'GET' && parts[2] === 'preview') return json(res, 200, await previewLogin(url.searchParams.get('site') ?? ''));
         if (method === 'POST' && parts[2] === 'send') {
           const body = await readBody(req);
-          return json(res, 200, await sendToServer(String(body.site ?? ''), typeof body.profile === 'string' && body.profile ? body.profile : 'default'));
+          // The server set here, else the one the desktop app shows (its Taskdesk network proxy with its secret too).
+          const target = sendTarget(macBrowserConf(), linkedServer(), meshHeaders);
+          return json(res, 200, await sendToServer(String(body.site ?? ''), typeof body.profile === 'string' && body.profile ? body.profile : 'default', fetch, target));
         }
         if (method === 'POST' && parts[2] === 'share') {
           const body = await readBody(req);
           if (body.on) await startShare();
           else stopShare();
-          return json(res, 200, await macBrowserStatus());
+          return json(res, 200, await mbStatus());
         }
       } catch (e) {
         return json(res, 400, { error: (e as Error).message });

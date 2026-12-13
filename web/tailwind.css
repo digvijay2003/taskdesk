@@ -1,0 +1,128 @@
+/* Tailwind v4 with Taskdesk's tokens as its theme (docs/design-system.md). The shared parts in web/components/ui/ are
+   shadcn components; their utility classes read the names below, which all point at web/tokens.css (generated from
+   design/tokens.json), so light and dark follow the tokens by themselves.
+
+   Cascade: Tailwind's layers sit below the app's own CSS (web/styles.css, web/css/*.css), which stays unlayered. A
+   page's own rule (`.chat-head .btn { … }`) still wins over a part's utilities, so the parts keep their hook classes
+   (btn, icon-btn, badge, chip-btn, seg, select-btn, …) for those rules. The element resets that would beat the parts'
+   utilities live in the base layer here, not in styles.css. No Preflight: styles.css has its own base. */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@import "tw-animate-css";
+/* Only the parts are scanned: the app's own class names (flex, hidden, card, …) must not turn into utilities. A page
+   that moves to utility classes adds its file here. */
+@source "./components";
+@source "./ui";
+@source "./ui.tsx";
+@source "./surface.tsx";
+@source "./lib";
+
+/* Dark mode follows the system, like web/tokens.css. */
+@custom-variant dark (@media (prefers-color-scheme: dark));
+
+@theme inline {
+  /* shadcn's names */
+  --color-background: var(--bg);
+  --color-foreground: var(--ink);
+  --color-card: var(--surface);
+  --color-card-foreground: var(--ink);
+  --color-popover: var(--surface);
+  --color-popover-foreground: var(--ink);
+  --color-primary: var(--action);
+  --color-primary-foreground: var(--on-action);
+  --color-secondary: var(--surface-hover);
+  --color-secondary-foreground: var(--ink);
+  --color-muted: var(--surface-hover);
+  --color-muted-foreground: var(--ink-muted);
+  --color-accent: var(--surface-hover);
+  --color-accent-foreground: var(--ink);
+  --color-destructive: var(--danger);
+  --color-destructive-soft: var(--danger-soft);
+  --color-border: var(--line);
+  --color-input: var(--line-soft);
+  --color-ring: var(--ring);
+  /* ours */
+  --color-surface: var(--surface);
+  --color-surface-hover: var(--surface-hover);
+  --color-surface-strong: var(--surface-strong);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-hover: var(--sidebar-hover);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-ink-faint: var(--ink-faint);
+  --color-ink-disabled: var(--ink-disabled);
+  --color-line: var(--line);
+  --color-line-soft: var(--line-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-warn: var(--warn);
+  --color-live: var(--live);
+  --color-prio: var(--prio);
+  --color-prio-soft: var(--prio-soft);
+  --color-glass: var(--glass);
+  --color-glass-hover: var(--glass-hover);
+  --color-on-glass: var(--on-glass);
+
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+
+  /* Type: Tailwind's steps as shadcn means them (text-sm = 14 px, the app's body size), on our scale; text-2xs and
+     text-13 for our two in-between steps. */
+  --text-2xs: var(--fs-2xs);
+  --text-2xs--line-height: 16px;
+  --text-xs: var(--fs-xs);
+  --text-xs--line-height: 16px;
+  --text-13: var(--fs-sm);
+  --text-13--line-height: 18px;
+  --text-sm: var(--fs-md);
+  --text-sm--line-height: 20px;
+  --text-base: var(--fs-base);
+  --text-base--line-height: 22px;
+  --text-lg: var(--fs-lg);
+  --text-lg--line-height: 24px;
+  --text-xl: var(--fs-xl);
+  --text-xl--line-height: 26px;
+  --text-2xl: var(--fs-2xl);
+  --text-2xl--line-height: 28px;
+
+  --radius-2xs: var(--radius-2xs);
+  --radius-xs: var(--radius-xs);
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+  --radius-xl: var(--radius-bubble);
+
+  --shadow-xs: 0 1px 2px rgb(var(--ink-rgb) / 0.05);
+  --shadow-card: var(--shadow-card);
+  --shadow-md: var(--shadow-pop);
+  --shadow-lg: var(--shadow-dialog);
+
+  --ease-out: var(--ease);
+}
+
+@layer base {
+  /* Moved here from web/styles.css, so a part's utilities (text-primary-foreground on a <button>) win over them. */
+  button { font: inherit; color: inherit; cursor: pointer; }
+  /* The focus ring of every element; a part draws its own instead (outline-none + focus-visible:focus-ring). */
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+  /* shadcn parts assume Tailwind Preflight resets on their own elements (no browser default button padding/border/margin). */
+  [data-slot] { box-sizing: border-box; margin: 0; padding: 0; border: 0 solid var(--color-border); }
+  [data-slot] * { border-color: var(--color-border); }
+  /* Fields take the page's font (browsers give <textarea> a monospace one); the parts' text-* utilities set the size. */
+  [data-slot=input], [data-slot=textarea] { font: inherit; }
+  /* A closed Collapsible stays in the page with `hidden`; a page's own `display` must not show it. */
+  [data-slot=collapsible-content][hidden] { display: none !important; }
+}
+
+/* z-index layers of the tokens (z-dropdown, z-popover, …). */
+@utility z-dropdown { z-index: var(--z-dropdown); }
+@utility z-popover { z-index: var(--z-popover); }
+@utility z-overlay { z-index: var(--z-overlay); }
+@utility z-dialog { z-index: var(--z-dialog); }
+@utility z-menu { z-index: var(--z-menu); }
+@utility z-toast { z-index: var(--z-toast); }
+@utility z-tooltip { z-index: var(--z-tooltip); }
+@utility h-control { height: var(--control-h); }
+@utility h-control-sm { height: var(--control-h-sm); }
+@utility focus-ring { outline: none; box-shadow: 0 0 0 1px var(--ink-faint), 0 0 0 4px color-mix(in srgb, var(--ink-faint) 25%, transparent); }

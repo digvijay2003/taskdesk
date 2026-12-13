@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
-import { Acp, BRIDGE, Updates, allowPermission, rejectPermission, bridgeServer, parseModels, parseUsage, toolEvent, type ToolEv } from './antigravity.ts';
+import { Acp, BRIDGE, Updates, allowPermission, rejectPermission, bridgeServer, parseModels, parseUsage, toolEvent, type AcpPromptResult, type ToolEv } from './antigravity.ts';
 
 test('parseModels reads the id and label lines of agy models', () => {
   const out = 'Fetching available models...\ngemini-4-neon-high\tGemini 4 Neon (High)\ngemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\n';
@@ -57,6 +57,26 @@ test('toolEvent maps shell, edits, the plan and MCP tools; the taskdesk tools ar
   assert.equal(toolEvent({ name: 'mcp_linear_list_issues', status: 'in_progress', rawInput: { query: 'x' } })?.name, 'mcp__linear__list_issues');
 });
 
+test('toolEvent: Grok Build todo_write is left to the plan, search_tool is short, use_tool reads the MCP tool', () => {
+  const meta = (name: string) => ({ _meta: { 'x.ai/tool': { name, namespace: 'grok_build' } } });
+  assert.equal(toolEvent({ ...meta('todo_write'), status: 'completed', rawInput: { todos: [{ id: '1', content: 'A', status: 'pending' }], merge: false } }), null);
+  const big = JSON.stringify({ tools: [{ tool_name: 'taskdesk__report_done', description: 'x'.repeat(5000) }, { tool_name: 'linear__list_issues', description: 'y' }] });
+  const search = toolEvent({ ...meta('search_tool'), status: 'completed', rawInput: { variant: 'SearchTool', query: 'taskdesk report_done', limit: 3 }, content: [{ type: 'content', content: { type: 'text', text: big } }] });
+  assert.equal(search?.name, 'ToolSearch');
+  assert.equal(search?.summary, 'taskdesk report_done');
+  assert.equal(search?.result, 'taskdesk__report_done\nlinear__list_issues');
+  assert.equal(toolEvent({ ...meta('use_tool'), status: 'in_progress', rawInput: { variant: 'UseTool', tool_name: 'taskdesk__report_done', tool_input: { summary: 'x' } } }), null);
+  const use = toolEvent({ ...meta('use_tool'), status: 'in_progress', rawInput: { variant: 'UseTool', tool_name: 'linear__list_issues', tool_input: { query: 'grok' } } });
+  assert.equal(use?.name, 'mcp__linear__list_issues');
+  assert.match(String(use?.input), /"query": "grok"/);
+  const read = toolEvent({ ...meta('read_file'), status: 'completed', rawInput: { variant: 'ReadFile', target_file: '/w/a.txt' }, content: [{ type: 'content', content: { type: 'text', text: '1→hello' } }] });
+  assert.equal(read?.name, 'Read');
+  assert.equal(read?.file, '/w/a.txt');
+  assert.equal(toolEvent({ ...meta('grep'), status: 'in_progress', rawInput: { variant: 'Grep', pattern: 'bye', path: '/w' } })?.summary, 'bye');
+  // Without Grok's namespace the names keep their old meaning.
+  assert.equal(toolEvent({ name: 'todo_write', status: 'completed', rawInput: {} })?.name, 'todo_write');
+});
+
 test('Updates: text collects into one message per step, tools and context go to the sink', () => {
   const seen: string[] = [];
   const tools: [string, ToolEv, boolean][] = [];
@@ -92,7 +112,7 @@ rl.on('line',(l)=>{const m=JSON.parse(l);
     out({jsonrpc:'2.0',method:'session/update',params:{sessionId:'s1',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'echo:'+m.params.prompt[0].text}}}});
     out({jsonrpc:'2.0',id:900,method:'session/request_permission',params:{options:[{optionId:'ok',kind:'allow_once'}]}});}
   else if(m.id===900){out({jsonrpc:'2.0',method:'session/update',params:{sessionId:'s1',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:' perm='+m.result.outcome.optionId}}}});
-    out({jsonrpc:'2.0',id:promptId,result:{stopReason:'end_turn'}});}
+    out({jsonrpc:'2.0',id:promptId,result:{stopReason:'end_turn',usage:{totalTokens:42}}});}
   else if(m.method==='session/cancel'){out({jsonrpc:'2.0',id:promptId,result:{stopReason:'cancelled'}});}
   else if(m.method==='boom')out({jsonrpc:'2.0',id:m.id,error:{code:-32000,message:'no such thing'}});
   else if(m.method==='die')process.exit(3);
@@ -112,8 +132,9 @@ test('Acp: requests, updates, agent requests, errors and the exit of the agent',
   const s = await acp.request<{ sessionId: string; mcp: number }>('session/new', { cwd: '/', mcpServers: [bridgeServer(process.execPath, 'http://127.0.0.1:1/mcp/x', null)] });
   assert.equal(s.sessionId, 's1');
   assert.equal(s.mcp, 1);
-  const r = await acp.request<{ stopReason: string }>('session/prompt', { sessionId: 's1', prompt: [{ type: 'text', text: 'hi' }] });
+  const r = await acp.request<AcpPromptResult>('session/prompt', { sessionId: 's1', prompt: [{ type: 'text', text: 'hi' }] });
   assert.equal(r.stopReason, 'end_turn');
+  assert.equal(r.usage?.totalTokens, 42);
   assert.equal(text, 'echo:hi perm=ok');
   await assert.rejects(acp.request('boom', {}), /no such thing/);
   await assert.rejects(acp.request('die', {}), /Antigravity ended \(exit 3\)/);
@@ -192,13 +213,13 @@ test('Acp.adopt: a reattach waits for the answer to the prompt an earlier client
   const sent: string[] = [];
   child.stdin.on('data', (d: Buffer) => sent.push(d.toString()));
   const acp = new Acp(child, () => {});
-  const prompt = acp.adopt<{ stopReason: string }>(5, 6);
+  const prompt = acp.adopt<AcpPromptResult>(5, 6);
   void acp.request('session/cancel', {}).catch(() => {});
   assert.equal(JSON.parse(sent[0]).id, 7);
   child.emit('stderr', 'warn from the relay');
   assert.match(acp.stderr, /warn from the relay/);
-  child.stdout.write('{"jsonrpc":"2.0","id":5,"result":{"stopReason":"end_turn"}}\n');
-  assert.deepEqual(await prompt, { stopReason: 'end_turn' });
+  child.stdout.write('{"jsonrpc":"2.0","id":5,"result":{"stopReason":"end_turn","usage":{"totalTokens":42}}}\n');
+  assert.deepEqual(await prompt, { stopReason: 'end_turn', usage: { totalTokens: 42 } });
   const u = new Updates({ text: () => {}, tool: () => {}, context: () => {} });
   u.on({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'world' } });
   u.restore('hello ');
@@ -233,4 +254,30 @@ test('the bridge waits for Taskdesk while it restarts: a refused connection and 
   assert.equal(code, 0);
   assert.equal(calls, 2);
   assert.deepEqual(JSON.parse(out), { jsonrpc: '2.0', id: 1, result: { ok: true } });
+});
+
+test('Grok Build: partial tool updates keep the name and input of the row (a real sequence)', () => {
+  const tools: [string, ToolEv, boolean][] = [];
+  const u = new Updates({ text: () => {}, tool: (id, ev, done) => tools.push([id, ev, done]), context: () => {} });
+  const meta = (name: string) => ({ 'x.ai/tool': { version: 1, name, kind: 'execute', namespace: 'grok_build' } });
+  u.on({ sessionUpdate: 'tool_call', toolCallId: 'c1', title: 'run_terminal_command', rawInput: { command: 'cat a.txt', description: 'Print a.txt' }, _meta: meta('run_terminal_command') });
+  u.on({ sessionUpdate: 'tool_call_update', toolCallId: 'c1', kind: 'execute', title: 'Execute `cat a.txt`', rawInput: { variant: 'Bash', command: 'cat a.txt' } });
+  u.on({ sessionUpdate: 'tool_call_update', toolCallId: 'c1', status: 'in_progress', content: [{ type: 'content', content: { type: 'text', text: 'hello\n' } }], rawOutput: { type: 'Bash', output: [104, 105], exit_code: 0 } });
+  u.on({ sessionUpdate: 'tool_call_update', toolCallId: 'c1', status: 'completed', content: [{ type: 'content', content: { type: 'text', text: 'hello\n' } }], rawOutput: { type: 'Bash', output: [104, 105], exit_code: 0 } });
+  // An edit: the file only in rawInput.file_path and locations.
+  u.on({ sessionUpdate: 'tool_call', toolCallId: 'c2', title: 'search_replace', rawInput: { file_path: '/w/a.txt', old_string: 'hello', new_string: 'bye' }, _meta: meta('search_replace') });
+  u.on({ sessionUpdate: 'tool_call_update', toolCallId: 'c2', kind: 'edit', title: 'Edit `/w/a.txt`', locations: [{ path: '/w/a.txt' }] });
+  u.on({ sessionUpdate: 'tool_call_update', toolCallId: 'c2', status: 'completed' });
+  const last = (id: string) => tools.filter((t) => t[0] === id).at(-1)!;
+  const [, bash, done] = last('c1');
+  assert.equal(done, true);
+  assert.equal(bash.name, 'Bash');
+  assert.equal(bash.summary, 'cat a.txt');
+  assert.match(bash.result ?? '', /hello/);
+  assert.equal(bash.isError, false);
+  // No update of the call ever showed as a bare "tool" row.
+  assert.ok(tools.every(([, ev]) => ev.name !== 'tool'), JSON.stringify(tools.map(([, ev]) => ev.name)));
+  const [, edit] = last('c2');
+  assert.equal(edit.name, 'Edit');
+  assert.equal(edit.file, '/w/a.txt');
 });

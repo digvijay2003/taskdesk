@@ -1,0 +1,45 @@
+/* Snippets in the Inbox (web/Snippets.tsx, docs/inbox.md "Snippets"), like Superhuman's: the picker fades and scales
+   in from 0.98 in about 120 ms (ease-out); with reduced motion it is simply there. */
+.snip-picker { position: fixed; z-index: var(--z-popover); display: flex; flex-direction: column; width: min(380px, calc(100vw - 16px)); max-height: 320px; background: var(--surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-pop), 0 0 0 1px var(--line); overflow: hidden; transform-origin: top left; animation: snip-in var(--dur-fast) ease-out; }
+.snip-picker.up { transform-origin: bottom left; }
+@keyframes snip-in { from { opacity: 0; transform: scale(0.98); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .snip-picker { animation: none; } }
+.snip-search { flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px; height: 38px; border-bottom: 1px solid var(--line); color: var(--ink-faint); }
+.snip-search input { flex: 1; min-width: 0; height: 36px; border: 0; outline: 0; background: none; font: inherit; font-size: var(--fs-sm); color: var(--ink); }
+.snip-typed { flex: none; padding: 8px 12px 4px; font-size: var(--fs-2xs); text-transform: uppercase; letter-spacing: 0.04em; }
+.snip-typed b { color: var(--ink); text-transform: none; letter-spacing: 0; }
+.snip-list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px; }
+.snip-opt { display: flex; flex-direction: column; gap: 1px; padding: 6px 10px; border-radius: var(--radius-xs); cursor: default; box-shadow: inset 3px 0 0 transparent; }
+.snip-opt.on { background: var(--surface-hover); box-shadow: inset 3px 0 0 var(--action); }
+.snip-name { font-size: var(--fs-sm); font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.snip-prev { font-size: var(--fs-xs); color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.snip-none { padding: 10px; font-size: var(--fs-xs); }
+.snip-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-top: 1px solid var(--line); font-size: var(--fs-2xs); }
+.snip-foot a { color: var(--ink-muted); text-decoration: none; }
+.snip-foot a:hover { color: var(--ink); text-decoration: underline; }
+.snip-sp { flex: 1; }
+
+/* Save as snippet (a small dialog) */
+.snip-dialog { width: min(480px, calc(100vw - 32px)); }
+.snip-field { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; font-size: var(--fs-xs); color: var(--ink-faint); }
+.snip-field input, .snip-field textarea { width: 100%; padding: 7px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); font: inherit; font-size: var(--fs-sm); color: var(--ink); outline: 0; }
+.snip-field textarea { resize: vertical; line-height: 20px; }
+.snip-field input:focus, .snip-field textarea:focus { border-color: var(--line-soft); box-shadow: 0 0 0 3px color-mix(in srgb, var(--action) 12%, transparent); }
+.snip-check { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: var(--fs-sm); color: var(--ink-muted); }
+.snip-peek { max-height: 140px; overflow: auto; margin: 12px 0 0; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface-hover); font: inherit; font-size: var(--fs-xs); color: var(--ink-muted); white-space: pre-wrap; }
+.snip-err { margin: 8px 0 0; font-size: var(--fs-xs); color: var(--danger); }
+
+/* The Snippets page (#/inbox/snippets) */
+.snip-bar { display: flex; align-items: center; gap: 12px; }
+.snip-keys { font-size: var(--fs-2xs); }
+.snip-edit { margin-top: 14px; padding: 4px 0 14px; border-bottom: 1px solid var(--line); }
+.snip-rcpt { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.snip-vars { margin: 8px 0 0; font-size: var(--fs-xs); line-height: 18px; }
+.snip-acts { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.snip-rows { margin-top: 10px; }
+.snip-row { display: grid; grid-template-columns: 180px minmax(0, 1fr); column-gap: 14px; align-items: baseline; padding: 8px 10px; border-radius: var(--radius-xs); cursor: default; box-shadow: inset 3px 0 0 transparent; }
+.snip-row.on { background: var(--surface-hover); box-shadow: inset 3px 0 0 var(--action); }
+.snip-row-name { font-size: var(--fs-sm); font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.snip-row-prev { font-size: var(--fs-sm); color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.snip-row-to { grid-column: 2; font-size: var(--fs-2xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 720px) { .snip-rcpt { grid-template-columns: 1fr; } .snip-row { grid-template-columns: 1fr; } .snip-row-to { grid-column: 1; } }

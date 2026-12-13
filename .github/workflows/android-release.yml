@@ -25,7 +25,7 @@ on:
         default: completed
         required: true
   push:
-    branches: [master]
+    branches: [master, 'release/*']
     paths:
       - 'android/**'
       - 'mesh/**'
@@ -53,6 +53,9 @@ jobs:
     runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-ubuntu-24.04' || 'ubuntu-24.04' }}
     timeout-minutes: 30
     environment: play
+    env:
+      # The Play track: a run by hand picks it, release/* branches feed alpha, everything else internal testing (edge).
+      PLAY_TRACK: ${{ inputs.track || (startsWith(github.ref_name, 'release/') && 'alpha' || 'internal') }}
     defaults:
       run:
         working-directory: android
@@ -75,7 +78,7 @@ jobs:
           REPO: ${{ github.repository }}
           TAG_MARK: 'android-release: tag of an uploaded build'
         run: |
-          # A tag "Tag the release" made with RELEASE_TOKEN starts this run too: its build is on Play already. Read the tag
+          # A tag "Tag the build" made with the release token starts this run too: its build is on Play already. Read the tag
           # from the API (the checkout may turn an annotated tag into a plain one).
           if [ "$REF_TYPE" = tag ]; then
             obj="$(gh api "repos/$REPO/git/ref/tags/$REF_NAME" --jq '.object.type + " " + .object.sha')"
@@ -171,28 +174,69 @@ jobs:
           workload_identity_provider: ${{ vars.PLAY_WIF_PROVIDER }}
           service_account: ${{ vars.PLAY_SERVICE_ACCOUNT }}
       - name: Upload to Google Play
+        # Internal testing needs no Play review, and nothing in this edit may send the Console's waiting changes (a saved
+        # store listing, a release for review) on to review. So internal uploads first commit with
+        # changesNotSentForReview=true: Play then never sends anything for review. Play only accepts that while it holds
+        # changes back (after a rejected submission or with changes not yet sent): otherwise it answers "Changes are
+        # sent for review automatically. The query parameter changesNotSentForReview must not be set." and the next step
+        # commits the same upload without it. Play only takes that commit when nothing waits to be sent (else it answers
+        # "Changes cannot be sent for review automatically"), so neither try sends a draft or restarts an open review.
+        # Other tracks need the review and commit without it.
+        id: upload
         if: steps.play.outputs.upload == 'true'
+        continue-on-error: ${{ env.PLAY_TRACK == 'internal' }}
         uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
         with:
           serviceAccountJson: ${{ steps.gauth.outputs.credentials_file_path }}
           packageName: dev.taskdesk.mobile
           releaseFiles: android/app/build/outputs/bundle/release/app-release.aab
           mappingFile: android/app/build/outputs/mapping/release/mapping.txt
-          track: ${{ inputs.track || 'internal' }}
+          track: ${{ env.PLAY_TRACK }}
           status: ${{ inputs.status || 'completed' }}
+          changesNotSentForReview: ${{ env.PLAY_TRACK == 'internal' }}
           releaseName: ${{ env.VERSION_NAME }} (build ${{ env.VERSION_CODE }})
           whatsNewDirectory: ${{ runner.temp }}/whatsnew
+      - name: Upload to Google Play (Play sends changes on its own)
+        # Only after the internal try above failed (see there). A failure here fails the run.
+        id: upload-auto
+        if: steps.play.outputs.upload == 'true' && steps.upload.outcome == 'failure'
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
+        with:
+          serviceAccountJson: ${{ steps.gauth.outputs.credentials_file_path }}
+          packageName: dev.taskdesk.mobile
+          releaseFiles: android/app/build/outputs/bundle/release/app-release.aab
+          mappingFile: android/app/build/outputs/mapping/release/mapping.txt
+          track: ${{ env.PLAY_TRACK }}
+          status: ${{ inputs.status || 'completed' }}
+          changesNotSentForReview: false
+          releaseName: ${{ env.VERSION_NAME }} (build ${{ env.VERSION_CODE }})
+          whatsNewDirectory: ${{ runner.temp }}/whatsnew
+      - name: Release app token
+        # The GitHub App "Taskdesk Release" (docs/RELEASING.md, "Release token"), once the variable
+        # RELEASE_APP_CLIENT_ID is set: a token for this repository only, valid for an hour. If it fails, the step
+        # below still tags with RELEASE_TOKEN, and "Release app token failed" turns the run red.
+        id: app-token
+        if: vars.RELEASE_APP_CLIENT_ID != '' && steps.play.outputs.upload == 'true' && github.ref_type != 'tag' && (inputs.status || 'completed') == 'completed'
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
       - name: Tag the build
         # Only after a real upload, and not for a run that started from a tag. android-b<versionCode>: one tag per build
         # (the versionName is the same for many builds; scripts/release-gh.mjs reads it from package.json at the tag).
         # First with GITHUB_TOKEN: a tag it makes starts no workflow run. GitHub refuses that when master got a workflow
         # change during the build ("refusing to allow a GitHub App to create or update workflow", android-v1.0.202);
-        # then RELEASE_TOKEN (Contents + Workflows write), when set, makes it, like promote.yml (#524) and
-        # testflight.yml (#1034). That tag is annotated with TAG_MARK, so a run started from it stops at "Anything new".
+        # then the release app's token (Contents + Workflows write) makes it, or RELEASE_TOKEN until the app is set, like
+        # promote.yml (#524) and testflight.yml (#1034). Unlike GITHUB_TOKEN, both start workflow runs: that tag is
+        # annotated with TAG_MARK, so a run started from it stops at "Anything new".
         if: steps.play.outputs.upload == 'true' && github.ref_type != 'tag' && (inputs.status || 'completed') == 'completed'
         working-directory: .
         env:
-          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          # Empty when neither is set (no fallback to GITHUB_TOKEN: the push above already tried it).
+          RELEASE_TOKEN: ${{ steps.app-token.outputs.token || secrets.RELEASE_TOKEN }}
           REPO: ${{ github.repository }}
           TAG_MARK: 'android-release: tag of an uploaded build'
         run: |
@@ -204,13 +248,22 @@ jobs:
           cat "$RUNNER_TEMP/push.err"
           hand="git tag -a $TAG -m \"$TAG_MARK (run $GITHUB_RUN_ID)\" $GITHUB_SHA && git push origin $TAG"
           if [ -z "$RELEASE_TOKEN" ]; then
-            echo "::error::Could not tag $TAG and RELEASE_TOKEN is not set. The build is uploaded; tag it by hand (annotated, so the run the tag starts uploads nothing): $hand"
+            echo "::error::Could not tag $TAG, and neither the release app (variable RELEASE_APP_CLIENT_ID) nor RELEASE_TOKEN is set. The build is uploaded; tag it by hand (annotated, so the run the tag starts uploads nothing): $hand"
             exit 1
           fi
           if obj="$(GH_TOKEN="$RELEASE_TOKEN" gh api "repos/$REPO/git/tags" -f tag="$TAG" -f message="$TAG_MARK (run $GITHUB_RUN_ID)" \
                 -f object="$GITHUB_SHA" -f type=commit --jq .sha)" \
              && GH_TOKEN="$RELEASE_TOKEN" gh api "repos/$REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$obj" --silent; then :; else
-            echo "::error::Could not tag $TAG with RELEASE_TOKEN either. The build is uploaded; tag it by hand (annotated, so the run the tag starts uploads nothing): $hand"
+            echo "::error::Could not tag $TAG with the release token either. The build is uploaded; tag it by hand (annotated, so the run the tag starts uploads nothing): $hand"
             exit 1
           fi
-          echo "Tagged $TAG ($VERSION_NAME) on ${GITHUB_SHA:0:8} with RELEASE_TOKEN (master's workflows changed during the build; edge: Play internal testing)." >> "$GITHUB_STEP_SUMMARY"
+          echo "Tagged $TAG ($VERSION_NAME) on ${GITHUB_SHA:0:8} with the release token (master's workflows changed during the build; edge: Play internal testing)." >> "$GITHUB_STEP_SUMMARY"
+      - name: Release app token failed
+        # RELEASE_APP_CLIENT_ID is set, but no app token could be made (a wrong ID or key, the app not installed on
+        # this repository, GitHub down). The tag above went on with the fallback; this makes the broken setup visible
+        # instead of quietly using RELEASE_TOKEN or GITHUB_TOKEN for good.
+        if: ${{ !cancelled() && steps.app-token.outcome == 'failure' }}
+        working-directory: .
+        run: |
+          echo "::error::The release app's token could not be made (step \"Release app token\"): check the variable RELEASE_APP_CLIENT_ID, the secret RELEASE_APP_KEY and the app's installation (docs/RELEASING.md, \"Release token\")."
+          exit 1

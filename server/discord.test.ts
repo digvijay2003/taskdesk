@@ -3,6 +3,7 @@
 // text rules.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { until } from './testuntil.ts';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -12,6 +13,8 @@ import { WebSocketServer, type WebSocket } from 'ws';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-dc-'));
 fs.mkdirSync(path.join(dir, 'data', 'events'), { recursive: true });
 process.env.TASKDESK_DATA = path.join(dir, 'data');
+// Bot tokens are vault secrets (docs/secrets.md): a vault's token file goes here, never to the server's /srv path.
+process.env.TASKDESK_SECRETS_DIR = path.join(dir, 'secrets');
 process.env.HOME = dir;
 process.env.TASKDESK_MOBILE = '0';
 
@@ -78,13 +81,6 @@ after(() => {
   api.close();
 });
 
-const until = async (ok: () => boolean, ms = 3000) => {
-  const end = Date.now() + ms;
-  while (!ok()) {
-    if (Date.now() > end) throw new Error('timed out');
-    await new Promise((r) => setTimeout(r, 20));
-  }
-};
 let n = 0;
 const event = (t: string, d: unknown) => sock!.send(JSON.stringify({ op: 0, s: ++seq, t, d }));
 const dm = (user: string, content: string, extra: Record<string, unknown> = {}) =>
@@ -129,8 +125,8 @@ test('connect, register commands, link with a code, then only the linked user is
   assert.match(link.code!, /^TD-[0-9A-F]{8}$/);
   assert.equal(link.link, `https://discord.com/users/${BOT_ID}`);
   dm(ADA, link.code!);
-  await until(() => dc.discordStatus(null).allow.length === 1);
-  await until(() => posted().some((c) => /Linked/.test((c.body as { content: string }).content)));
+  await until('discord user allowed', () => dc.discordStatus(null).allow.length === 1, 3000);
+  await until('linked reply posted', () => posted().some((c) => /Linked/.test((c.body as { content: string }).content)), 3000);
   assert.equal(dc.discordStatus(null).names[ADA], 'Ada Lovelace');
   assert.equal(dc.discordChannel.live(null), true);
 
@@ -163,7 +159,7 @@ test('a server message to the bot (a mention, or in a small private server) gets
   assert.equal(calls.length, 0, 'nothing for a stranger, nothing for a message in a busy server that is not to the bot');
   dm(ADA, '', { ...G, mentions: [{ id: BOT_ID }] });
   dm(ADA, '', { ...G, mentions: [{ id: BOT_ID }] });
-  await until(() => posted().length === 1);
+  await until('discord message posted', () => posted().length === 1, 3000);
   await new Promise((r) => setTimeout(r, 200));
   assert.deepEqual(calls.find((c) => c.route === '/users/@me/channels')!.body, { recipient_id: ADA });
   assert.equal(posted().length, 1, 'one hint, not one per message');
@@ -173,13 +169,13 @@ test('a server message to the bot (a mention, or in a small private server) gets
 test('a button press takes the buttons off; strangers and servers get a private no', async () => {
   calls.length = 0;
   event('INTERACTION_CREATE', { id: '110000000000000001', token: 'itok', type: 3, channel_id: DM, user: { id: ADA }, data: { custom_id: 'abc123:2' }, message: { id: '1' } });
-  await until(() => calls.some((c) => /\/interactions\/110000000000000001\/itok\/callback$/.test(c.route)));
+  await until('interaction callback', () => calls.some((c) => /\/interactions\/110000000000000001\/itok\/callback$/.test(c.route)), 3000);
   assert.deepEqual(calls.find((c) => /callback$/.test(c.route))!.body, { type: 7, data: { components: [] } });
 
   calls.length = 0;
   event('INTERACTION_CREATE', { id: '110000000000000002', token: 'itok2', type: 2, channel_id: DM, user: { id: ZED }, data: { name: 'new' } });
   event('INTERACTION_CREATE', { id: '110000000000000003', token: 'itok3', type: 2, guild_id: '800000000000000001', channel_id: '1', member: { user: { id: ADA } }, data: { name: 'new' } });
-  await until(() => calls.filter((c) => /callback$/.test(c.route)).length === 2);
+  await until('second interaction callback', () => calls.filter((c) => /callback$/.test(c.route)).length === 2, 3000);
   assert.deepEqual(calls.find((c) => /itok2\/callback$/.test(c.route))!.body, { type: 4, data: { content: 'This bot answers only its owner, in a direct message.', flags: 64 } });
   assert.deepEqual(calls.find((c) => /itok3\/callback$/.test(c.route))!.body, { type: 4, data: { content: 'I answer only in a direct message: I opened one for you.', flags: 64 } });
 });
@@ -187,9 +183,9 @@ test('a button press takes the buttons off; strangers and servers get a private 
 test('a slash command from the owner shows as their line and runs', async () => {
   calls.length = 0;
   event('INTERACTION_CREATE', { id: '110000000000000004', token: 'itok4', type: 2, channel_id: DM, user: { id: ADA }, data: { name: 'help' } });
-  await until(() => calls.some((c) => /itok4\/callback$/.test(c.route)));
+  await until('itok4 callback', () => calls.some((c) => /itok4\/callback$/.test(c.route)), 3000);
   assert.deepEqual(calls.find((c) => /itok4\/callback$/.test(c.route))!.body, { type: 4, data: { content: '/help' } });
-  await until(() => posted().some((c) => /new/.test((c.body as { content: string }).content)));
+  await until('new task reply posted', () => posted().some((c) => /new/.test((c.body as { content: string }).content)), 3000);
 });
 
 test('the allowlist takes user ids only', () => {
@@ -204,7 +200,7 @@ test('Disconnect forgets the token, who may write and open link codes', async ()
   assert.deepEqual(st.allow, []);
   assert.throws(() => dc.discordLink(null), /token first/);
   await dc.setToken(null, TOKEN);
-  await until(() => !!sock && sock.readyState === 1);
+  await until('gateway socket open', () => !!sock && sock.readyState === 1, 3000);
   dm(ZED, code!);
   await new Promise((r) => setTimeout(r, 200));
   assert.deepEqual(dc.discordStatus(null).allow, []);

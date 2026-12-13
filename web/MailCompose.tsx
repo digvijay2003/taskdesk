@@ -3,16 +3,26 @@
 // ⌘↵ sends it in code (POST /api/inbox/compose, the person's own click only), Esc closes and keeps the draft on this
 // device (`inbox:compose`). The rules are in mailcompose.ts; App.tsx mounts it while the Inbox shows.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { inOverlay } from "./typing.ts";
 import { api } from "./api.ts";
 import { Button, CloseX, IconButton, Select } from "./ui.tsx";
+import { Popover, PopoverAnchor, PopoverContent } from "./components/ui/popover.tsx";
+import { Input } from "./components/ui/input.tsx";
+import { Textarea } from "./components/ui/textarea.tsx";
+import { Label } from "./components/ui/label.tsx";
 import { I } from "./icons.tsx";
 import { useT } from "./i18n.ts";
 import { INBOX_COMPOSE } from "./inboxcommands.ts";
 import { emailsIn, emptyDraft, isBlank, lastPart, mailSources, matchContacts, pickInto, recipientsProblem, sendingSource, type Contact, type MailDraft } from "./mailcompose.ts";
 import { channelName, type InboxSource } from "./inbox-rules.ts";
+import { SnippetBox, snippetPickerOpen, type SnippetApply } from "./Snippets.tsx";
+import { addRecipients } from "./snippets.ts";
+import { RemindControl, sendTimed, TimePicker } from "./SendTiming.tsx";
+import { endAttempt, type Remind } from "./sendlater.ts";
+import { whenAt } from "./i18n.ts";
 
 const KEY = "inbox:compose";
-const newKey = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`).replace(/[^\w-]/g, "");
+const COMPOSE_SCOPE = "compose";
 const readDraft = (): MailDraft | null => {
   try {
     const raw = localStorage.getItem(KEY);
@@ -56,35 +66,41 @@ function Recipients({ field, label, value, onChange, contacts, taken, inputRef }
   const id = `mc-${field}`;
   return (
     <div className="mc-row">
-      <label htmlFor={id} className="mc-label">
+      <Label htmlFor={id} className="mc-label">
         {label}
-      </label>
-      <div className="mc-field">
-        <input
-          id={id}
-          ref={inputRef}
-          value={value}
-          onChange={(e) => (onChange(e.target.value), setFocus(true))}
-          onFocus={() => setFocus(true)}
-          onBlur={() => window.setTimeout(() => setFocus(false), 120)}
-          onKeyDown={onKey}
-          autoComplete="off"
-          spellCheck={false}
-          role="combobox"
-          aria-expanded={hits.length > 0}
-          aria-controls={`${id}-list`}
-        />
-        {hits.length > 0 && (
-          <div className="mc-suggest" role="listbox" id={`${id}-list`}>
-            {hits.map((c, i) => (
-              <div key={c.email} role="option" aria-selected={i === active} className={`mc-opt ${i === active ? "on" : ""}`} onMouseDown={(e) => (e.preventDefault(), pick(c))} onMouseMove={() => setActive(i)}>
-                <span className="mc-opt-name">{c.name || c.email}</span>
-                {c.name && <span className="mc-opt-mail">{c.email}</span>}
-              </div>
-            ))}
+      </Label>
+      {/* The suggestions: a listbox attached to the field (a popover under it); the focus stays in the field. */}
+      <Popover open={hits.length > 0} onOpenChange={(o) => o || setFocus(false)}>
+        <PopoverAnchor asChild>
+          <div className="mc-field">
+            <Input
+              bare
+              id={id}
+              ref={inputRef}
+              value={value}
+              onChange={(e) => (onChange(e.target.value), setFocus(true))}
+              onFocus={() => setFocus(true)}
+              onBlur={() => window.setTimeout(() => setFocus(false), 120)}
+              onKeyDown={onKey}
+              autoComplete="off"
+              spellCheck={false}
+              role="combobox"
+              aria-expanded={hits.length > 0}
+              aria-controls={`${id}-list`}
+              aria-autocomplete="list"
+              aria-activedescendant={hits.length ? `${id}-o${active}` : undefined}
+            />
           </div>
-        )}
-      </div>
+        </PopoverAnchor>
+        <PopoverContent className="mc-suggest" role="listbox" id={`${id}-list`} aria-label={label} alignOffset={-8} onOpenAutoFocus={(e) => e.preventDefault()} onEscapeKeyDown={(e) => e.preventDefault()} onCloseAutoFocus={(e) => e.preventDefault()} onInteractOutside={(e) => e.target === inputRef?.current && e.preventDefault()}>
+          {hits.map((c, i) => (
+            <div key={c.email} id={`${id}-o${i}`} role="option" aria-selected={i === active} className={`mc-opt ${i === active ? "on" : ""}`} onMouseDown={(e) => (e.preventDefault(), pick(c))} onMouseMove={() => setActive(i)}>
+              <span className="mc-opt-name">{c.name || c.email}</span>
+              {c.name && <span className="mc-opt-mail">{c.email}</span>}
+            </div>
+          ))}
+        </PopoverContent>
+      </Popover>
     </div>
   );
 }
@@ -93,11 +109,11 @@ export function MailCompose({ sources, filtered, flash, onSent }: { sources: Inb
   const tr = useT();
   const [draft, setDraft] = useState<MailDraft | null>(null);
   const [contacts, setContacts] = useState<Contact[]>([]);
-  const [posting, setPosting] = useState(false);
-  // One key per send attempt: the service answers a repeat with the first answer and never sends twice. After a send
-  // that may have left ("Not sure it went out") only "Send anyway" makes a new attempt.
-  const attempt = useRef(newKey());
   const [unsure, setUnsure] = useState<string | null>(null);
+  // Send timing (SendTiming.tsx): "Remind me if no reply" (⌘⇧H) and Send later (⌘⇧↵).
+  const [remind, setRemind] = useState<Remind | null>(null);
+  const [remindOpen, setRemindOpen] = useState(false);
+  const [laterOpen, setLaterOpen] = useState(false);
   const refs = { to: useRef<HTMLInputElement>(null), cc: useRef<HTMLInputElement>(null), bcc: useRef<HTMLInputElement>(null) };
   const subject = useRef<HTMLInputElement>(null);
   const body = useRef<HTMLTextAreaElement>(null);
@@ -134,10 +150,13 @@ export function MailCompose({ sources, filtered, flash, onSent }: { sources: Inb
   const set = (f: Partial<MailDraft>) => setDraft((d) => (d ? { ...d, ...f } : d));
   const close = useCallback(() => (setDraft(null), setUnsure(null)), []);
   const discard = () => (keepDraft(null), setDraft(null), flash(tr("Draft discarded")));
-  const send = (anyway = false) => {
-    if (!draft || posting) return;
+  // ⌘↵ sends after the person's undo window, held on the service (Undo puts the draft back here); `at`: Send later.
+  const send = (anyway = false, at?: number) => {
+    if (!draft) return;
     if (unsure && !anyway) return flash(tr("Check your Sent mail first: it may have gone out. Send anyway sends it again."));
-    if (anyway) (attempt.current = newKey(), setUnsure(null));
+    // One key per send attempt (`scope` in sendTimed): the service answers a repeat with the first answer and never
+    // sends twice. After a send that may have left ("Not sure it went out") only "Send anyway" makes a new attempt.
+    if (anyway) (endAttempt(COMPOSE_SCOPE), setUnsure(null));
     if (!draft.source) return flash(tr("Add a Gmail channel under Channels and style to send mail."));
     const bad = recipientsProblem(draft);
     if (bad) {
@@ -146,26 +165,32 @@ export function MailCompose({ sources, filtered, flash, onSent }: { sources: Inb
       return flash(bad.bad ? tr("Not a mail address: {text}", { text: bad.bad }) : tr("Name who it goes to."));
     }
     if (!draft.text.trim() && !draft.subject.trim()) return flash(tr("Nothing to send: write a subject or a text.")), body.current?.focus();
-    setPosting(true);
     const clean = (v: string) => v.trim().replace(/,\s*$/, "");
-    api.inboxCompose({ key: attempt.current, source: draft.source, to: clean(draft.to), cc: clean(draft.cc), bcc: clean(draft.bcc), subject: draft.subject, text: draft.text }).then(
+    const who = clean(draft.to);
+    const source = draft.source;
+    const snap = { ...draft };
+    const rem = remind;
+    // Instant close: the toast tracks the send in the background; Undo or a failure brings the draft back.
+    keepDraft(null);
+    setDraft(null);
+    setRemind(null);
+    if (at) flash(tr("Scheduled for {when}", { when: whenAt(at) }), { undo: true });
+    sendTimed({ kind: "compose", scope: COMPOSE_SCOPE, source, body: { to: who, cc: clean(snap.cc), bcc: clean(snap.bcc), subject: snap.subject, text: snap.text }, sendAt: at, remind: rem, what: tr("Sent {name}", { name: snap.subject.trim() ? `“${snap.subject.trim().slice(0, 40)}”` : who }), snapshot: snap }).then(
       (r) => {
-        setPosting(false);
-        attempt.current = newKey();
-        keepDraft(null);
-        setDraft(null);
-        flash(tr("Sent to {who}", { who: (r.to ?? []).join(", ") || clean(draft.to) }));
-        onSent?.(r.thread?.id ?? null);
+        onSent?.(r.item.thread ?? null);
       },
-      (e: Error) => {
-        setPosting(false);
-        if (/^Not sure it went out/.test(e.message)) return setUnsure(e.message);
-        attempt.current = newKey();
+      (e: Error & { unsure?: boolean; network?: boolean }) => {
+        if (e.unsure || /^Not sure it went out/.test(e.message)) return setUnsure(e.message);
+        // No answer: the service may have the send. The same key again returns it, never a second mail.
+        if (e.network) return flash(e.message);
         flash(tr("Not sent: {error}", { error: e.message }));
       },
     );
   };
   const onKey = (e: React.KeyboardEvent) => {
+    if (document.querySelector(".snd-menu")) return;
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && e.shiftKey) return e.preventDefault(), e.stopPropagation(), !unsure && setLaterOpen(true);
+    if ((e.key === "h" || e.key === "H") && (e.metaKey || e.ctrlKey) && e.shiftKey) return e.preventDefault(), e.stopPropagation(), setRemindOpen((x) => !x);
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) return e.preventDefault(), e.stopPropagation(), send();
     if (e.key === "Escape") return e.preventDefault(), e.stopPropagation(), close();
   };
@@ -173,13 +198,18 @@ export function MailCompose({ sources, filtered, flash, onSent }: { sources: Inb
   useEffect(() => {
     if (!draft) return;
     const on = (e: KeyboardEvent) => {
-      if (!panel.current?.contains(document.activeElement)) return;
+      if (!panel.current?.contains(document.activeElement) || inOverlay(e)) return;
+      // The snippet picker, Send later's picker and the Remind me menu close themselves first.
+      if (snippetPickerOpen() || document.querySelector(".snd-menu") || document.activeElement?.closest(".snd-picker")) return;
       if (e.key === "Escape" && !document.activeElement?.closest(".mc-field")) (e.preventDefault(), e.stopImmediatePropagation(), close());
     };
     window.addEventListener("keydown", on, true);
     return () => window.removeEventListener("keydown", on, true);
   }, [draft, close]);
 
+  // A snippet's To, Cc and Bcc join the fields; its subject goes in only while the subject is empty.
+  const applySnippet = useCallback((a: SnippetApply) =>
+    setDraft((d) => d && { ...d, to: addRecipients(d.to, a.to), cc: addRecipients(d.cc, a.cc), bcc: addRecipients(d.bcc, a.bcc), subject: d.subject.trim() || !a.subject ? d.subject : a.subject, extra: d.extra || !!a.cc || !!a.bcc }), []);
   const taken = useMemo(() => (draft ? new Set([...emailsIn(draft.to), ...emailsIn(draft.cc), ...emailsIn(draft.bcc)]) : new Set<string>()), [draft]);
   if (!draft) return null;
   const from = mail.find((s) => s.id === draft.source);
@@ -216,29 +246,36 @@ export function MailCompose({ sources, filtered, flash, onSent }: { sources: Inb
       {draft.extra && <Recipients field="cc" label={tr("Cc")} value={draft.cc} onChange={(v) => set({ cc: v })} contacts={contacts} taken={taken} inputRef={refs.cc} />}
       {draft.extra && <Recipients field="bcc" label={tr("Bcc")} value={draft.bcc} onChange={(v) => set({ bcc: v })} contacts={contacts} taken={taken} inputRef={refs.bcc} />}
       <div className="mc-row">
-        <label htmlFor="mc-subject" className="mc-label">
+        <Label htmlFor="mc-subject" className="mc-label">
           {tr("Subject")}
-        </label>
-        <input id="mc-subject" ref={subject} className="mc-subject" value={draft.subject} onChange={(e) => set({ subject: e.target.value })} spellCheck />
+        </Label>
+        <Input bare id="mc-subject" ref={subject} className="mc-subject" value={draft.subject} onChange={(e) => set({ subject: e.target.value })} spellCheck />
       </div>
-      <textarea ref={body} className="mc-body" value={draft.text} onChange={(e) => set({ text: e.target.value })} aria-label={tr("Text")} placeholder={tr("Write your mail…")} />
+      <Textarea bare ref={body} className="mc-body" value={draft.text} onChange={(e) => set({ text: e.target.value })} aria-label={tr("Text")} placeholder={tr("Write your mail…")} />
       <footer className="mc-foot">
         {unsure ? (
           <>
             <span className="mc-unsure">{tr("Not sure it went out. Check your Sent mail before you send again.")}</span>
-            <Button variant="outline" size="sm" disabled={posting} onClick={() => send(true)}>
+            <Button variant="outline" size="sm" onClick={() => send(true)}>
               {tr("Send anyway")}
             </Button>
           </>
         ) : (
           <>
-            <Button variant="primary" size="sm" kbd="⌘↵" disabled={posting || !draft.source} onClick={() => send()}>
-              {posting ? tr("Sending…") : tr("Send")}
+            <Button variant="primary" size="sm" kbd="⌘↵" disabled={!draft.source} onClick={() => send()}>
+              {tr("Send")}
             </Button>
+            <IconButton size="sm" label={tr("Send later")} tip={tr("Send later · ⌘⇧↵")} disabled={!draft.source} onClick={() => setLaterOpen(true)}>
+              <I.clock />
+            </IconButton>
+            <RemindControl value={remind} onChange={setRemind} open={remindOpen} setOpen={setRemindOpen} keyHint="⌘⇧H" />
             <span className="mc-note muted">{tr("Esc closes, the draft stays.")}</span>
+            <span className="mc-sp" />
+            <SnippetBox box={body} text={draft.text} setText={(v) => set({ text: v })} to={draft.to} onApply={applySnippet} saveFrom={() => ({ subject: draft.subject, to: draft.to, cc: draft.cc, bcc: draft.bcc })} />
           </>
         )}
       </footer>
+      {laterOpen && <TimePicker onPick={(r) => (setLaterOpen(false), r.at && send(false, r.at))} onClose={() => setLaterOpen(false)} />}
     </div>
   );
 }

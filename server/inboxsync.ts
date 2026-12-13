@@ -2,24 +2,42 @@
 // channels itself, with their own connectors' sign-ins, and writes the threads into their Inbox. No agent, no model
 // call: the reading is the kit's `taskdesk inbox-sync` (kit/lib/inboxsync.mjs), run as the person on a shared server
 // (it reads their token files and keys), in this process elsewhere. Each channel keeps its cursor (`source.sync`), so a
-// run reads only what is new. A new message from someone else starts that conversation's session (research in
-// routes/inbox.ts), as before; automatic mail (notifications, newsletters that reach the inbox) comes as FYI and
-// starts nothing. TASKDESK_INBOX_SYNC=off turns it off; TASKDESK_INBOX_SYNC_MS sets the interval (default 2 minutes).
-import { composeMail, fetchThread, gmailAction, mirrorAction, readable, readMail, runSync, searchMail, sendReply, type ComposeInput, type ComposeResult, type FetchedThread, type GmailLabel, type SearchHit, type MailMessage, type MailInput, type MirrorAction, type MirrorInput, type Readable, type SendInput, type SendResult, type SyncResult, type SyncSource } from '../kit/lib/inboxsync.mjs';
+// run reads only what is new. New messages go to the Inbox manager (server/inboxmanager.ts) in rounds, when it is on;
+// no conversation gets a session of its own unless the person opens one. TASKDESK_INBOX_SYNC=off turns it off; TASKDESK_INBOX_SYNC_MS sets the interval (default 2 minutes).
+import { composeMail, fetchThread, gmailAction, mirrorAction, readable, readAgenda, readMail, runSync, searchMail, sendReply, type AgendaInput, type AgendaEvent, type ComposeInput, type ComposeResult, type FetchedThread, type GmailLabel, type SearchHit, type MailMessage, type MailInput, type MirrorAction, type MirrorInput, type Readable, type SendInput, type SendResult, type SyncResult, type SyncSource } from '../kit/lib/inboxsync.mjs';
 import { slackReplyTarget, type InboxThread } from '../web/inbox-rules.ts';
-import { answeredToDone, applyMirror, autoOf, markMirrored, readInbox, retireAgent, rulesOf, setSourceSync, upsertThread } from './inbox.ts';
-import { getTask } from './store.ts';
+import { answeredToDone, applyMirror, markMirrored, readInbox, retireAgent, setSourceSync, upsertThread } from './inbox.ts';
+import { getTask, updateTask } from './store.ts';
+import { isNudged, settleFollowUps } from './inboxsend.ts';
 import { send } from './runner.ts';
+import { managerRound } from './inboxmanager.ts';
 import { kitJson } from './kit.ts';
 import { slackView, type SlackView, type SlackViewInput } from '../kit/lib/slackview.mjs';
 import { getPerson, isMultiplayer, listPeople } from './people.ts';
 import type { InboxSource } from '../web/inbox-rules.ts';
 
-/** New sessions one run starts at most; the rest wait in Needs you, where "Draft it for me" starts one. */
-export const MAX_SESSIONS = 5;
-
 export const syncOn = (env: NodeJS.ProcessEnv = process.env) => env.TASKDESK_INBOX_SYNC !== 'off';
 export const syncEvery = (env: NodeJS.ProcessEnv = process.env) => Math.max(30_000, Number(env.TASKDESK_INBOX_SYNC_MS) || 120_000);
+
+/**
+ * A conversation archived in Gmail (the person's own Done there, applyMirror): its session goes to the archive too, so
+ * it does not wait in Needs you or open as the next task (#1597). Not while it works or a card waits for the person;
+ * it comes back with the conversation (routes/inbox.ts toThread, followSession).
+ */
+export function archiveIdleSession(t: Pick<InboxThread, 'task'>): boolean {
+  const task = t.task ? getTask(t.task) : undefined;
+  if (!task || task.status === 'archived' || task.busy || task.status === 'working' || task.asking) return false;
+  updateTask(task.id, { status: 'archived', pending: null, remindAt: null });
+  return true;
+}
+
+/** Moved back into the Gmail inbox: the session put away with it comes back (like back from Done in the Inbox). */
+export function unarchiveSession(t: Pick<InboxThread, 'task'>): boolean {
+  const task = t.task ? getTask(t.task) : undefined;
+  if (!task || task.status !== 'archived') return false;
+  updateTask(task.id, { status: 'input', pending: null });
+  return true;
+}
 
 /** The channels a run reads: mail and Slack with a connector; one the kit found no adapter for waits until its
  *  connector changes. Pure, tested. */
@@ -55,6 +73,7 @@ async function kit(person: string | null, input: Record<string, unknown>): Promi
   if (input.slack) return slackView(input.slack as SlackViewInput);
   if (input.search) return searchMail(input.search as Parameters<typeof searchMail>[0]);
   if (input.fetch) return fetchThread(input.fetch as MailInput);
+  if (input.agenda) return readAgenda(input.agenda as AgendaInput);
   return input.list ? readable() : runSync(input as { sources: SyncSource[] });
 }
 
@@ -101,6 +120,17 @@ export async function readMailInCode(person: string | null, t: Pick<InboxThread,
     while (mailCache.size > 40) mailCache.delete(mailCache.keys().next().value as string);
   }
   return v;
+}
+
+/** One Google account's calendar events between two instants (the Inbox's calendar pane, server/inboxcalendar.ts),
+ *  read as the person in code like the mail. */
+export async function agendaInCode(person: string | null, s: InboxSource, from: number, to: number): Promise<{ ok: boolean; events?: AgendaEvent[]; error?: string; unsupported?: boolean }> {
+  if (s.channel !== 'email' || !s.connector) return { ok: false, unsupported: true };
+  try {
+    return (await kit(person, { agenda: { connector: s.connector, account: s.account, from: new Date(from).toISOString(), to: new Date(to).toISOString() } })) as { ok: boolean; events?: AgendaEvent[]; error?: string };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
 }
 
 /** A Slack conversation as it looks in Slack (names, avatars, files, reactions, custom emoji), read when the person
@@ -310,31 +340,11 @@ export async function readableConnectors(person: string | null): Promise<Readabl
 
 /**
  * Writes one run's results into the Inbox: the threads (merged by message id), each channel's cursor and state.
- * Returns the threads with a new message from someone else that need their session (not automatic mail).
+ * Returns the threads to archive again in the channel (automatic mail already sorted to Done that came back). New
+ * messages need nothing here: the Inbox manager's queue finds them (managerQueue in web/inbox-rules.ts).
  */
-/** Sorting turns for automatic mail cost a model call each: at most SORTING_PER_DAY per person and day; the rest waits in
- *  FYI (the person sorts it with E, or the next day's turns). */
-export const SORTING_PER_DAY = 80;
-const sortingDay = new Map<string, { day: string; n: number }>();
-const dayOf = (now: number) => new Date(now).toISOString().slice(0, 10);
-function sortingLeft(person: string | null, now: number): number {
-  const c = sortingDay.get(person ?? '');
-  return SORTING_PER_DAY - (c && c.day === dayOf(now) ? c.n : 0);
-}
-function countSorting(person: string | null, n: number, now: number) {
-  if (!n) return;
-  const c = sortingDay.get(person ?? '');
-  sortingDay.set(person ?? '', { day: dayOf(now), n: (c && c.day === dayOf(now) ? c.n : 0) + n });
-}
-
-export function applyResults(person: string | null, results: SyncResult[], now = Date.now()): { id: string; triage?: boolean; archive?: boolean }[] {
-  const research: { id: string; triage?: boolean; archive?: boolean }[] = [];
-  const sorting: { id: string; triage: true }[] = [];
+export function applyResults(person: string | null, results: SyncResult[], now = Date.now()): { id: string; archive: true }[] {
   const archive: { id: string; archive: true }[] = [];
-  // With sorting rules (Inbox › Channels and style), automatic mail gets a short turn too: its agent sorts it by them
-  // (FYI or done and archived); without rules it only lands in FYI.
-  const triage = !!rulesOf(person);
-  let capped = 0;
   const sources = readInbox(person).sources;
   for (const r of results) {
     const src = sources.find((s) => s.id === r.id);
@@ -358,16 +368,10 @@ export function applyResults(person: string | null, results: SyncResult[], now =
           // last waits on the others: Handled.
           ...(t.auto ? { state: before ? before.state : 'fyi' } : !before && t.mine ? { state: 'handled' } : {}),
         });
-        // A catch-up (first run, an outage) is history: no turn now; the backlog (backlogOf) gives it one later.
         if (up.incoming && t.auto && before?.state === 'done') {
           // Recurring automatic mail already sorted to Done: Gmail put it in the inbox again, so out it goes again.
           archive.push({ id: up.id, archive: true });
           markMirrored(person, up.id, now); // the mirror below must not open it again before the archive runs
-        } else if (up.incoming && !r.catchup && !t.history) {
-          if (!t.auto) {
-            if (research.length < MAX_SESSIONS) research.push({ id: up.id });
-            else capped++;
-          } else if (triage && sortingLeft(person, now) > sorting.length) sorting.push({ id: up.id, triage: true });
         }
       } catch (e) {
         failed = true;
@@ -375,7 +379,12 @@ export function applyResults(person: string | null, results: SyncResult[], now =
       }
     }
     // The mirror: archived or read in Gmail is the same here (inbox.ts applyMirror).
-    if (r.inbox) applyMirror(person, src.id, { inbox: r.inbox, unread: r.unread ?? [], complete: !!r.inboxComplete, unreadComplete: !!r.unreadComplete }, now);
+    // Archived in Gmail is the person's Done: the conversation's own session leaves Needs you too (#1597).
+    if (r.inbox) {
+      const m = applyMirror(person, src.id, { inbox: r.inbox, unread: r.unread ?? [], complete: !!r.inboxComplete, unreadComplete: !!r.unreadComplete }, now);
+      for (const t of m.done) archiveIdleSession(t);
+      for (const t of m.back) unarchiveSession(t);
+    }
     // A thread that could not be written is read again next time: the cursor stays.
     // Gmail's quota can end a run early: the threads it did not read wait in `pending` (the cursor still moves on).
     const pending = failed ? [...(src.sync?.pending ?? []), ...(r.pending ?? [])].filter((x, i, a) => a.findIndex((y) => y.id === x.id) === i) : (r.pending ?? []);
@@ -389,37 +398,13 @@ export function applyResults(person: string | null, results: SyncResult[], now =
       ...(r.limited ? { limited: true } : {}),
     });
   }
-  if (capped) console.log(`[inbox-sync] ${person ?? 'this computer'}: ${capped} more new conversations wait without a session (at most ${MAX_SESSIONS} per run)`);
-  // Sorting turns for automatic mail come after the people's messages and only in the room left.
-  const sorted = sorting.slice(0, Math.max(0, MAX_SESSIONS - research.length));
-  countSorting(person, sorted.length, now);
-  return [...research, ...sorted, ...archive];
-}
-
-/**
- * The backlog: open conversations that never had their agent (a catch-up, mail mirrored in from the Gmail inbox, a run
- * that was full). Each sync gives the newest of them a turn in the room left, so every open conversation gets sorted
- * (archived by the person's rules, FYI, or researched and drafted) within the hour. FYI ones only get sorted (triage).
- * At most MAX_SESSIONS turns run at a time (a turn still researching counts, up to BUSY_FOR).
- */
-const BUSY_FOR = 30 * 60_000;
-export function backlogOf(person: string | null, started: number, now = Date.now()): { id: string; triage?: boolean }[] {
-  const d = readInbox(person);
-  const busy = d.threads.filter((t) => t.researching && now - t.researching < BUSY_FOR).length;
-  const room = MAX_SESSIONS - busy - started;
-  if (room <= 0) return [];
-  const level = new Map(d.sources.map((s) => [s.id, s.level]));
-  return d.threads
-    .filter((t) => t.state !== 'done' && !(t.snoozeUntil && t.snoozeUntil > now) && !t.task && !t.researching && t.draft?.state !== 'sending' && level.get(t.source) !== 0)
-    .sort((a, b) => (b.lastAt ?? b.updatedAt) - (a.lastAt ?? a.updatedAt))
-    .slice(0, room)
-    .map((t) => (t.state === 'fyi' ? { id: t.id, triage: true } : { id: t.id }));
+  return archive;
 }
 
 const running = new Set<string>();
 
-/** One run for one person: read every channel, write the threads, start the sessions of new messages. */
-export async function syncPerson(person: string | null, research: (person: string | null, threadId: string, force?: boolean, triage?: boolean) => Promise<unknown>): Promise<void> {
+/** One run for one person: read every channel, write the threads, then the Inbox manager's next round. */
+export async function syncPerson(person: string | null): Promise<void> {
   const k = person ?? '';
   if (!syncOn() || running.has(k)) return;
   const sources = syncSources(readInbox(person).sources, readInbox(person).threads);
@@ -427,22 +412,22 @@ export async function syncPerson(person: string | null, research: (person: strin
   running.add(k);
   try {
     const out = (await kit(person, { sources })) as { results?: SyncResult[] };
-    const jobs = applyResults(person, out.results ?? []);
+    const jobs: { id: string; archive: true }[] = applyResults(person, out.results ?? []);
+    // "Remind me if no reply" (inboxsend.ts): a reply that came in with this run ends it; one that came due stays in the Inbox.
+    await settleFollowUps(person).catch((e: Error) => console.error(`[inbox-sync] reminders: ${e.message}`));
     // Answered last by the person: out of the Inbox and out of the Gmail inbox (Slack: read).
-    for (const t of answeredToDone(person)) {
+    for (const t of answeredToDone(person, Date.now(), (t) => isNudged(person, t.id))) {
       markMirrored(person, t.id);
       jobs.push({ id: t.id, archive: true });
     }
-    if (autoOf(person).on) jobs.push(...backlogOf(person, jobs.filter((j) => !j.archive).length));
     for (const r of jobs) {
-      if (r.archive) {
-        const t = readInbox(person).threads.find((x) => x.id === r.id);
-        const s = t && readInbox(person).sources.find((x) => x.id === t.source);
-        if (t && s) await mirrorInCode(person, t, s, ['archive']);
-        continue;
-      }
-      await research(person, r.id, false, r.triage).catch((e: Error) => console.error(`[inbox-sync] research ${r.id}: ${e.message}`));
+      const t = readInbox(person).threads.find((x) => x.id === r.id);
+      const s = t && readInbox(person).sources.find((x) => x.id === t.source);
+      if (t && s) await mirrorInCode(person, t, s, ['archive']);
     }
+    // New messages: no session per conversation. The Inbox manager (when on) takes the next round of everything it has
+    // not looked at yet (inboxmanager.ts).
+    await managerRound(person).catch((e: Error) => console.error(`[inbox-manager] ${person ?? 'this computer'}: ${e.message}`));
   } catch (e) {
     console.error(`[inbox-sync] ${person ?? 'this computer'}: ${(e as Error).message}`);
   } finally {
@@ -455,13 +440,13 @@ export async function syncPerson(person: string | null, research: (person: strin
  *  a short while). Repeated calls in that time start nothing more. */
 export const SOON = [5_000, 40_000];
 const soon = new Map<string, ReturnType<typeof setTimeout>[]>();
-export function syncSoon(person: string | null, research: Parameters<typeof syncPerson>[1], delays = SOON): void {
+export function syncSoon(person: string | null, delays = SOON): void {
   const k = person ?? '';
   if (!syncOn() || soon.has(k)) return;
   const timers = delays.map((d, i) =>
     setTimeout(() => {
       if (i === delays.length - 1) soon.delete(k);
-      void syncPerson(person, research);
+      void syncPerson(person);
     }, d),
   );
   for (const t of timers) t.unref?.();
@@ -469,7 +454,7 @@ export function syncSoon(person: string | null, research: Parameters<typeof sync
 }
 
 /** Every person's channels, every 2 minutes (first run 20 s after the start). */
-export function startInboxSync(research: (person: string | null, threadId: string, force?: boolean, triage?: boolean) => Promise<unknown>) {
+export function startInboxSync() {
   if (!syncOn()) return;
   const people = () => (isMultiplayer() ? listPeople().map((p) => p.id) : [null]);
   // An Inbox agent of before would fill the Inbox a second time: tell it once to stop.
@@ -480,7 +465,7 @@ export function startInboxSync(research: (person: string | null, threadId: strin
       void send(t.id, 'Taskdesk now reads Gmail and Slack into the Inbox itself (docs/inbox.md, "Sync"). Stop writing threads to /api/inbox/threads: end the schedule jobs that only did that (unschedule) and keep only other work. Reply in one line what you changed.', 'continue', 'system').catch(() => {});
   }
   const all = () => {
-    for (const p of people()) void syncPerson(p, research);
+    for (const p of people()) void syncPerson(p);
   };
   setTimeout(all, 20_000).unref();
   setInterval(all, syncEvery()).unref();

@@ -15,7 +15,7 @@ name: TestFlight
 # (the beta channel; testFlightInternalTestingOnly stays false so it can) or the App Store (stable).
 on:
   push:
-    branches: [master]
+    branches: [master, 'release/*']
     paths:
       - 'ios/**'
       - 'server/vaultops.cjs'
@@ -93,12 +93,30 @@ jobs:
           mkdir -p "$RUNNER_TEMP/asc"
           printf '%s' "$ASC_KEY_P8_B64" | base64 --decode > "$RUNNER_TEMP/asc/key.p8"
           echo "ASC_KEY_FILE=$RUNNER_TEMP/asc/key.p8" >> "$GITHUB_ENV"
+      - name: Taskdesk network from the cache
+        # The same cache as ios.yml (same key): the gomobile build of mesh/ is the same for the simulator build there and
+        # the archive here, so a batch builds it once. scripts/mesh-ios.sh builds again only when its stamp does not
+        # match, so a missing or stale cache only means a fresh build (about 6 min).
+        id: meshcache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ios/TaskdeskNet.xcframework
+          key: mesh-ios-${{ runner.os }}-${{ hashFiles('mesh/**/*.go', 'mesh/go.mod', 'mesh/go.sum', 'scripts/mesh-go.sh', 'scripts/mesh-ios.sh') }}
       - name: Project
         working-directory: ios
         run: |
           brew install xcodegen >/dev/null
           "$(git rev-parse --show-toplevel)/scripts/onepassword-sdk-ios.sh"  # the 1Password SDK the app bundles
           "$(git rev-parse --show-toplevel)/scripts/mesh-ios.sh"  # the Taskdesk network (gomobile, pinned Go)
+      - name: Taskdesk network into the cache
+        if: steps.meshcache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ios/TaskdeskNet.xcframework
+          key: ${{ steps.meshcache.outputs.cache-primary-key }}
+      - name: Project file
+        working-directory: ios
+        run: |
           TASKDESK_TEAM="$TEAM" TASKDESK_BUNDLE_ID="$BUNDLE_ID" TASKDESK_ENTITLEMENTS=Taskdesk/Taskdesk.entitlements TASKDESK_NOTIFY_ENTITLEMENTS=TaskdeskNotify/TaskdeskNotify.entitlements TASKDESK_AUTOFILL_ENTITLEMENTS=TaskdeskAutoFill/TaskdeskAutoFill.entitlements TASKDESK_SHARE_ENTITLEMENTS=TaskdeskShare/TaskdeskShare.entitlements xcodegen generate --quiet
       - name: Old signing certificates
         env:
@@ -146,14 +164,28 @@ jobs:
             -exportPath "$RUNNER_TEMP/export" -allowProvisioningUpdates \
             -authenticationKeyPath "$ASC_KEY_FILE" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" | tail -40
           echo "Uploaded $VERSION (build $BUILD). It shows in TestFlight after Apple has processed it (about 5 to 15 minutes)." >> "$GITHUB_STEP_SUMMARY"
+      - name: Release app token
+        # The GitHub App "Taskdesk Release" (docs/RELEASING.md, "Release token"), once the variable
+        # RELEASE_APP_CLIENT_ID is set: a token for this repository only, valid for an hour. If it fails, the step
+        # below still tags with RELEASE_TOKEN, then GITHUB_TOKEN, and "Release app token failed" turns the run red.
+        id: app-token
+        if: vars.RELEASE_APP_CLIENT_ID != ''
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
       - name: Tag the build
         # ios-b<build> on the commit it was built from (scripts/release-status.mjs and promote.yml read it). No workflow
         # runs on ios-b tags. GITHUB_TOKEN may not tag a commit whose workflow files differ from master's (master moved
         # on with a workflow change during the build: "refusing to allow a GitHub App to create or update workflow",
-        # build 2139); RELEASE_TOKEN (Contents + Workflows write), when set, can, like in promote.yml (#524). The tag is
-        # made through the REST API, so the checkout's own credentials do not get in the way.
+        # build 2139); the release app's token (Contents + Workflows write) can, and RELEASE_TOKEN until the app is set,
+        # like in promote.yml (#524). The tag is made through the REST API, so the checkout's own credentials do not get
+        # in the way.
         env:
-          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.RELEASE_TOKEN || github.token }}
           REPO: ${{ github.repository }}
         run: |
           TAG="ios-b$BUILD"
@@ -177,3 +209,11 @@ jobs:
       - name: Remove the key
         if: always()
         run: rm -rf "$RUNNER_TEMP/asc"
+      - name: Release app token failed
+        # RELEASE_APP_CLIENT_ID is set, but no app token could be made (a wrong ID or key, the app not installed on
+        # this repository, GitHub down). The tag above went on with the fallback; this makes the broken setup visible
+        # instead of quietly using RELEASE_TOKEN or GITHUB_TOKEN for good.
+        if: ${{ !cancelled() && steps.app-token.outcome == 'failure' }}
+        run: |
+          echo "::error::The release app's token could not be made (step \"Release app token\"): check the variable RELEASE_APP_CLIENT_ID, the secret RELEASE_APP_KEY and the app's installation (docs/RELEASING.md, \"Release token\")."
+          exit 1

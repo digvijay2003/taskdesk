@@ -30,10 +30,14 @@ const same = (a: string, b: string) => a.trim() === b.trim();
 
 /** The service's copy of a local message: a new event (not there when it was sent) from the person with the same text. */
 export function isEcho(e: ChatEvent, l: Pick<PendingMsg, "ev" | "seen">): boolean {
-  if (l.seen.has(e.id) || e.kind !== "user") return false;
-  // A voice message: the first new voice event (its text changes once the transcript is ready).
-  if (l.ev.voice) return !!e.voice;
-  if (e.by !== "person") return false;
+  if (l.seen.has(e.id) || e.kind !== "user" || e.by !== "person") return false;
+  // In a team task the service's copy names its author: another person's text or voice message is never the copy
+  // of mine, also not of a dictated message sent as text before its transcript was ready.
+  if (l.ev.person !== undefined && e.person !== l.ev.person) return false;
+  // A voice message: the first new voice event (its text changes once the transcript is ready). Dictated text sent
+  // before it was ready (`asText`): with Apple Speech the app sends the finished text as a plain message, so the
+  // first new message of the person counts too (its text was not known when the bubble showed).
+  if (l.ev.voice) return !!e.voice || !!l.ev.voice.asText;
   const t = l.ev.text.trim();
   return same(e.text, t) || e.text.startsWith(`${t}\n\nAttached files`) || e.text.startsWith(`${t}\n\nElements picked in the preview`);
 }
@@ -51,14 +55,22 @@ export function isLost(e: unknown): boolean {
 
 /**
  * The local messages that still show, given the service's events of the task. `synced`: when the last full load of
- * the chat finished (null: none since). An echoed message goes (any state: a send that failed on the way back reached
- * the service); a `sent` one goes after a full load that came later than its OK, or after SENT_KEEP_MS while online.
+ * the chat finished (null: none since). Each service echo settles at most one local send, in send order. An echoed
+ * message goes in any state; a `sent` one also goes after a full load that came later than its OK, or after
+ * SENT_KEEP_MS while online.
  */
 export function settle(msgs: PendingMsg[], evs: ChatEvent[], now: number, synced: number | null, online: boolean): PendingMsg[] {
-  return msgs.filter((m) => {
-    if (evs.some((e) => isEcho(e, m))) return false;
+  const consumed = new Set<string>();
+  const remaining = msgs.filter((m) => {
+    const echo = evs.find((e) => !consumed.has(e.id) && isEcho(e, m));
+    if (echo) {
+      consumed.add(echo.id);
+      return false;
+    }
     if (m.state !== "sent") return true;
     if (synced !== null && synced - m.at >= SYNC_GRACE_MS) return false;
     return !(online && now - m.at > SENT_KEEP_MS);
   });
+  // Once the matched bubble is gone, a reconnect may still show its echo to the remaining sends.
+  return consumed.size ? remaining.map((m) => ({ ...m, seen: new Set([...m.seen, ...consumed]) })) : remaining;
 }

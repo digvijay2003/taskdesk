@@ -1,0 +1,79 @@
+/* card-parts: loaded after styles.css (main.tsx imports every file in web/css).
+   Card parts (web/cardparts.ts): hairline borders, soft corners, faint tints, quiet ghost icon buttons, ink text. */
+.md .card-link-line { list-style: none; }
+.md li.card-link-line { margin-left: -2px; }
+.md a.card-link { display: flex; align-items: center; gap: 12px; min-height: 52px; margin: 6px 0; padding: 8px; border: 0.5px solid var(--line-soft); border-radius: var(--radius-lg); background: var(--surface); color: var(--ink); text-decoration: none; transition: background 0.12s, border-color 0.12s; }
+.md a.card-link:hover { background: var(--surface-hover); }
+.md .card-link-icon { flex: none; display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: var(--radius-sm); border: 0.5px solid var(--line-soft); background: var(--surface-hover); font-size: var(--fs-sm); font-weight: 600; color: var(--ink-muted); }
+.md .card-link-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; line-height: 18px; }
+.md .card-link-label { font-size: var(--fs-sm); font-weight: 500; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.md .card-link-place { font-size: var(--fs-xs); color: var(--ink-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.md .card-link-open { flex: none; pointer-events: none; height: 28px; padding: 0 10px; border-radius: var(--radius-xs); border: 0.5px solid var(--line-soft); background: var(--surface); box-shadow: none; color: var(--ink); font-size: var(--fs-xs); font-weight: 500; }
+.md a.card-link:hover .card-link-open { background: var(--surface-strong); }
+/* Steps: a plain numbered list, the numbers quiet, a control under its step. */
+.md ol.card-steps { list-style: none; counter-reset: card-step; padding-left: 0; margin: 8px 0; }
+.md ol.card-steps > li { counter-increment: card-step; position: relative; padding: 0 0 10px 24px; margin: 0; color: var(--ink); }
+.md ol.card-steps > li:last-child { padding-bottom: 0; }
+.md ol.card-steps > li::before { content: counter(card-step) "."; position: absolute; left: 0; top: 0; min-width: 16px; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.md ol.card-steps > li > p { margin: 0 0 4px; }
+.md ol.card-steps > li .copy-line, .md ol.card-steps > li a.card-link { margin-top: 6px; }
+/* Callouts: neutral, the colored mark only; the text stays ink. */
+.md blockquote.card-callout { position: relative; margin: 8px 0; padding: 10px 12px 10px 38px; border: 0.5px solid var(--line-soft); border-radius: var(--radius-lg); background: var(--surface); color: var(--ink); }
+.md blockquote.card-callout::before { content: "i"; position: absolute; left: 13px; top: 12px; width: 15px; height: 15px; display: grid; place-items: center; border-radius: 50%; border: 1.5px solid var(--info); color: var(--info); font: 700 9px/1 var(--font-sans); } /* design-lint: allow 9px glyph inside 15px callout circle */
+.md blockquote.card-callout-warning::before, .md blockquote.card-callout-important::before { content: "!"; border-color: var(--warn); color: var(--warn); }
+.md blockquote.card-callout-caution { border-color: color-mix(in srgb, var(--danger) 35%, var(--line-soft)); background: color-mix(in srgb, var(--danger) 5%, var(--surface)); }
+.md blockquote.card-callout-caution::before { content: "!"; border-color: var(--danger); color: var(--danger); }
+.md blockquote.card-callout-tip::before { content: "✓"; border-color: var(--add); color: var(--add); }
+.md blockquote.card-callout > p { margin: 0; }
+/* A text to copy whole (a message to send): like a code block, in the text's own font, Copy as a ghost icon. */
+.md blockquote.card-quote { position: relative; margin: 8px 0; padding: 10px 42px 10px 14px; border: 0.5px solid var(--line-soft); border-radius: var(--radius-lg); background: var(--surface-hover); color: var(--ink); }
+.md blockquote.card-quote > p { margin: 0 0 6px; }
+.md blockquote.card-quote > p:last-child { margin-bottom: 0; }
+.md blockquote.card-quote > .code-copy { top: 6px; right: 6px; border: 0; box-shadow: none; background: transparent; }
+.md blockquote.card-quote > .code-copy:hover { background: var(--surface-strong); }
+/* Facts: hairline rows in a rounded box. */
+.md table.card-facts { width: 100%; font-size: var(--fs-sm); border-collapse: separate; border-spacing: 0; border: 0.5px solid var(--line-soft); border-radius: var(--radius-lg); overflow: hidden; }
+.md table.card-facts th, .md table.card-facts td { border: 0; padding: 7px 12px; text-align: left; vertical-align: top; color: var(--ink); }
+.md table.card-facts tr + tr > td, .md table.card-facts thead + tbody tr:first-child > td { border-top: 0.5px solid var(--line-soft); }
+.md table.card-facts th { background: var(--surface-hover); color: var(--ink-muted); font-weight: 500; }
+.md table.card-facts td:first-child { width: 1%; color: var(--ink-muted); white-space: nowrap; }
+.dock-text .md ol.card-steps > li { color: var(--ink); }
+/* A card's small form (ask_user `fields`, CardFields in Dock.tsx). */
+.card-fields { display: flex; flex-direction: column; gap: 12px; margin: 2px 0; }
+.card-field { display: flex; flex-direction: column; gap: 6px; }
+.card-field-label { font-size: var(--fs-xs); font-weight: 500; color: var(--ink); }
+.card-field input, .card-field textarea { width: 100%; min-height: 36px; padding: 7px 11px; border: 0.5px solid var(--line-soft); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-sm); resize: vertical; transition: border-color 0.12s, box-shadow 0.12s; }
+.card-field input::placeholder, .card-field textarea::placeholder { color: var(--ink-faint); }
+.card-field input:hover, .card-field textarea:hover { border-color: var(--ink-faint); }
+.card-field input:focus, .card-field textarea:focus { outline: none; border-color: var(--ink-faint); box-shadow: 0 0 0 3px rgb(var(--ink-rgb) / 0.07); }
+.card-field.code input { max-width: 200px; font-family: var(--font-mono); font-size: var(--fs-md); letter-spacing: 0.08em; }
+.card-fields-foot { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
+.card-fields-hint { font-size: var(--fs-xs); color: var(--ink-faint); margin-right: auto; }
+/* Cards: hairline border, 12px corners, soft shadow. */
+.dock-card { border: 0.5px solid var(--line-soft); border-radius: var(--radius-bubble); box-shadow: 0 4px 20px rgb(var(--ink-rgb) / 0.035); } /* design-lint: allow card border override */
+/* Options: one grouped list, rows split by a hairline, the number quiet on the left. */
+.dock-card .dock-opts { gap: 0; border: 0.5px solid var(--line-soft); border-radius: var(--radius-lg); overflow: hidden; }
+.dock-card .dock-opts > .dock-opt-wrap { gap: 0; align-items: center; padding-right: 6px; transition: background 0.12s; }
+.dock-card .dock-opts > .dock-opt-wrap + .dock-opt-wrap { border-top: 0.5px solid var(--line-soft); }
+.dock-card .dock-opts > .dock-opt-wrap:hover { background: var(--surface-hover); }
+.dock-card .dock-opts .dock-opt, .dock-card .dock-opts .dock-opt.first { border: 0; border-radius: 0; background: transparent; color: var(--ink); padding: 10px 12px; }
+.dock-card .dock-opts .dock-opt:hover, .dock-card .dock-opts .dock-opt.first:hover { background: transparent; }
+.dock-card .dock-opts .dock-opt kbd, .dock-card .dock-opts .dock-opt.first kbd { background: transparent; color: var(--ink-faint); border-color: var(--line-soft); }
+.dock-card .dock-opts .dock-opt.first .step-kind { background: var(--surface-hover); color: var(--ink-muted); }
+.dock-card .dock-opts .dock-rec { opacity: 1; color: var(--ink-faint); font-size: var(--fs-xs); }
+.dock-card .dock-opts > .dock-opt-wrap.picked { background: var(--surface-hover); }
+.dock-card .dock-opts > .dock-opt-wrap.picked > .dock-opt { box-shadow: inset 2px 0 0 var(--ink); }
+.dock-card .dock-opts > .dock-opt-wrap > .opt-explain { box-shadow: none; background: transparent; }
+.dock-card .dock-opts > :not(.dock-opt-wrap) { border-top: 0.5px solid var(--line-soft); padding: 8px 12px; }
+.dock-card .dock-opts .opt-desc { color: var(--ink-muted); opacity: 1; }
+.dock-card .copy-line { border: 0.5px solid var(--line-soft); border-radius: var(--radius-lg); box-shadow: none; }
+.dock-card .copy-line .code-copy { border: 0; box-shadow: none; background: transparent; }
+.dock-card .copy-line .code-copy:hover { background: var(--surface-strong); }
+/* The recommended (first) option stays the black one, as a full row at the top of the list. */
+.dock-card .dock-opts > .dock-opt-wrap:has(> .dock-opt.first) { background: var(--action); }
+.dock-card .dock-opts > .dock-opt-wrap:has(> .dock-opt.first):hover { background: color-mix(in srgb, var(--action) 90%, var(--surface)); }
+.dock-card .dock-opts .dock-opt.first, .dock-card .dock-opts .dock-opt.first .opt-desc, .dock-card .dock-opts .dock-opt.first .dock-rec { color: var(--on-action); }
+.dock-card .dock-opts .dock-opt.first .opt-desc, .dock-card .dock-opts .dock-opt.first .dock-rec { opacity: 0.72; }
+.dock-card .dock-opts .dock-opt.first kbd { color: inherit; border-color: color-mix(in srgb, var(--on-action) 30%, transparent); }
+.dock-card .dock-opts > .dock-opt-wrap:has(> .dock-opt.first) > .opt-explain { color: var(--on-action); }
+.dock-card .dock-opts > .dock-opt-wrap:has(> .dock-opt.first) + .dock-opt-wrap { border-top-color: transparent; }

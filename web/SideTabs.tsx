@@ -3,9 +3,9 @@
 // Each tab shows its chat's state with the sidebar's row mark (working, needs you, done, error).
 import type { Task } from "./api.ts";
 import { needsYou, viewOf } from "./view.ts";
-import { rowMark, type RowMark as RowMarkKind } from "./rowstatus.ts";
-import { RowMark } from "./icons.tsx";
-import { CloseX } from "./ui.tsx";
+import { rowMark, rowMarkLabel, type RowMark as RowMarkKind } from "./rowstatus.ts";
+import { I, RowMark } from "./icons.tsx";
+import { CloseX, IconButton } from "./ui.tsx";
 import { serverText, useT } from "./i18n.ts";
 
 /** A tab's mark, the sidebar rows' rule (rowMark): a check once the chat is done, also a side chat that only ended with
@@ -26,7 +26,7 @@ export function SideTabs({ main, sides, current, onOpen, onNew, onClose }: Props
     return (
     <div key={t.id} role="tab" aria-selected={t.id === current} className={`side-tab${t.id === current ? " on" : ""}`}>
       <button type="button" className="side-tab-open" onClick={() => onOpen(t.id)} data-tip={`${serverText(t.title)} · ⇧← / ⇧→`}>
-        {mark && <RowMark mark={mark} />}
+        {mark && <RowMark mark={mark} label={rowMarkLabel(t, mark)} />}
         <span className="side-tab-title">{serverText(t.title)}</span>
       </button>
       {side && t.status !== "archived" && (
@@ -40,9 +40,9 @@ export function SideTabs({ main, sides, current, onOpen, onNew, onClose }: Props
       {tab(main, false)}
       {sides.map((s) => tab(s, true))}
       {onNew && (
-        <button type="button" className="side-tab-new" onClick={onNew} data-tip={tr("New side chat · N")} aria-label={tr("New side chat")}>
-          +
-        </button>
+        <IconButton size="sm" className="side-tab-new" onClick={onNew} tip={tr("New side chat · N")} label={tr("New side chat")}>
+          <I.plus />
+        </IconButton>
       )}
     </div>
   );

@@ -34,7 +34,7 @@ type Operation =
   | { kind: 'fork'; lastTurnId: string }
   | { kind: 'revert'; beforeTurnId: string };
 
-type Result = { usage?: ContextUsage; id?: string };
+type Result = { usage?: ContextUsage; id?: string; rollout?: string };
 
 export async function readCodexContext(child: ChildProcess, threadId: string) {
   return (await threadOperation(child, threadId, { kind: 'context' }))?.usage;
@@ -45,7 +45,8 @@ export async function compactCodexThread(child: ChildProcess, threadId: string, 
 }
 
 export async function lastCodexTurn(child: ChildProcess, threadId: string) {
-  return (await threadOperation(child, threadId, { kind: 'lastTurn' }))?.id;
+  const result = await threadOperation(child, threadId, { kind: 'lastTurn' });
+  return result?.id ? { id: result.id, rollout: result.rollout } : undefined;
 }
 
 export async function forkCodexThread(child: ChildProcess, threadId: string, lastTurnId: string) {
@@ -69,6 +70,7 @@ async function threadOperation(child: ChildProcess, threadId: string, operation:
     let finished = false;
     let usage: ContextUsage | undefined;
     let compactTurn: string | undefined;
+    let rollout: string | undefined;
     const abort = () => finish();
     const finish = (result?: Result) => {
       if (finished) return;
@@ -99,6 +101,7 @@ async function threadOperation(child: ChildProcess, threadId: string, operation:
         } else if (m.id === 2 && m.result && compact) {
           send({ id: 3, method: 'thread/compact/start', params: { threadId } });
         } else if (m.id === 2 && m.result && operation.kind === 'lastTurn') {
+          if (m.result.thread?.id === threadId && typeof m.result.thread.path === 'string') rollout = m.result.thread.path;
           send({ id: 3, method: 'thread/turns/list', params: { threadId, limit: 1 } });
         } else if (m.id === 2 && m.result && operation.kind === 'revert') {
           send({ id: 3, method: 'thread/revert', params: { threadId, beforeTurnId: operation.beforeTurnId } });
@@ -107,7 +110,7 @@ async function threadOperation(child: ChildProcess, threadId: string, operation:
         } else if (m.id === 3 && m.result && (operation.kind === 'lastTurn' || operation.kind === 'fork')) {
           const turn = m.result.data?.[0];
           const id = operation.kind === 'fork' ? m.result.thread?.id : turn?.status === 'completed' ? turn.id : null;
-          finish(typeof id === 'string' && id && id !== threadId ? { id } : undefined);
+          finish(typeof id === 'string' && id && id !== threadId ? { id, ...(rollout && { rollout }) } : undefined);
         } else if (m.error && (m.id === 1 || m.id === 2 || m.id === 3)) {
           finish();
         } else if (m.method === 'thread/tokenUsage/updated') {

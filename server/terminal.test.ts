@@ -77,3 +77,12 @@ test('archiving or deleting a task kills its terminals, not those of other tasks
   killTerminal(o.id);
   await within(o.exited, 10_000);
 });
+
+test('the requester can attach to an account sign-in terminal', async () => {
+  const { openAccountTerminal } = await import('./routes/accounts.ts');
+  const { canAttachTerminal } = await import('./authz.ts');
+  const requester = { person: 'alice', actor: { kind: 'person' as const, person: 'alice' } };
+  const id = openAccountTerminal(requester, { cwd: dir, command: 'true' });
+  assert.equal(canAttachTerminal(requester, id), true);
+  assert.equal(canAttachTerminal({ person: 'bob', actor: { kind: 'person', person: 'bob' } }, id), false);
+});

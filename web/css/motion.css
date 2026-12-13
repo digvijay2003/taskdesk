@@ -1,0 +1,37 @@
+/* Loading and motion: one system (docs/ui.md, "Loading and motion"; tokens --dur-fast, --dur, --dur-slow, --ease).
+   - Waiting: a shimmer. `.td-shimmer` a placeholder block (Skeleton), `.td-shimmer-text` text that waits (Shimmer, a
+     busy button). No spinners, no bouncing dots.
+   - Coming in: `td-enter` (fade + 4 px rise, --dur-slow) for things that appear (toasts, cards, banners, a new row);
+     `td-pop` (fade + scale from 95 %, --dur; the same as the shadcn overlays) for things that open over the page (menus, popovers, dialogs).
+   - Going: fade out, --dur-fast. Hover and press: colour only, --dur-fast.
+   - prefers-reduced-motion: everything stands still (the shimmer becomes a flat tone). */
+.td-shimmer { background: linear-gradient(90deg, var(--surface-strong) 0%, var(--surface-hover) 50%, var(--surface-strong) 100%); background-size: 200% 100%; animation: td-shimmer 1.4s linear infinite; }
+.td-shimmer-text { -webkit-text-fill-color: transparent; background: linear-gradient(90deg, var(--ink-muted) 0%, var(--ink-muted) 35%, var(--ink-faint) 50%, var(--ink-muted) 65%, var(--ink-muted) 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; animation: td-shimmer 1.6s linear infinite; }
+@keyframes td-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@keyframes td-enter { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes td-pop { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: none; } }
+@keyframes td-fade { from { opacity: 0; } to { opacity: 1; } }
+.td-enter { animation: td-enter var(--dur-slow) var(--ease) both; }
+.td-pop { animation: td-pop var(--dur) var(--ease) both; }
+/* A busy button (<Button busy>): its label shimmers, it takes no clicks, its size does not change. */
+[data-slot=button][aria-busy=true] { pointer-events: none; }
+/* A busy button may also be disabled (no second submit); it keeps its full colour, the shimmer says it waits. */
+[data-slot=button][aria-busy=true]:disabled { opacity: 1; }
+[data-slot=button][aria-busy=true] > .btn-label { -webkit-text-fill-color: transparent; background: linear-gradient(90deg, currentColor 0%, currentColor 35%, color-mix(in srgb, currentColor 35%, transparent) 50%, currentColor 65%, currentColor 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; animation: td-shimmer 1.6s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .td-shimmer, .td-shimmer-text, [data-slot=button][aria-busy=true] > .btn-label, .td-enter, .td-pop, .skeleton-rows div, .skeleton-lines div { animation: none; }
+  .td-shimmer-text, [data-slot=button][aria-busy=true] > .btn-label { -webkit-text-fill-color: currentColor; background: none; }
+}
+/* Settings group and QR placeholders while async data loads. */
+.set-skel { padding: 12px 14px; }
+.set-skel-val { width: 132px; height: 14px; border-radius: var(--radius-2xs); }
+.pair-qr-skel { width: 180px; height: 180px; border-radius: var(--radius-sm); }
+.pair-qr-skel-lg { width: 220px; height: 220px; border-radius: var(--radius-sm); }
+/* Small shimmer marks inside a row (an install step that runs). */
+.tour-check-mark [data-slot=skeleton] { width: 14px; height: 14px; }
+.subagent-mark [data-slot=skeleton] { width: 12px; height: 12px; }
+.tour-check-mark [data-slot=skeleton] { width: 12px; height: 12px; }
+.sc-sm [data-slot=skeleton] { width: 12px; height: 12px; }
+/* The preview pane's title bar while its page loads: a short shimmering bar in the spinner's old place. */
+.art-loading { display: inline-block; width: 28px; height: 6px; flex: none; border-radius: 999px; }
+[data-slot=button][aria-busy=true] > .btn-label kbd { -webkit-text-fill-color: currentColor; }

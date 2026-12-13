@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { create, missing, pickLocale, parseScore, bestScore } = require('./applespeech.cjs');
+const { create, missing, pickLocale, parseScore, bestScore, pcmToWav } = require('./applespeech.cjs');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-applespeech-app-'));
 test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -79,4 +79,49 @@ test('transcribe: clear errors', async () => {
   await assert.rejects(create(fake(`[ "$1" = available ] && echo '{"value":"fr-FR"}'`)).transcribe(Buffer.alloc(8), ['de']), /does not support your language/);
   await assert.rejects(create(fake(`[ "$1" = available ] && echo '{"value":"de-DE"}' && exit 0; exit 2`)).transcribe(Buffer.alloc(8), ['de']), /does not support this language/);
   await assert.rejects(create({ platform: 'darwin', release: '24.0.0', env: {} }).transcribe(Buffer.alloc(8), ['de']), /needs macOS 26/);
+});
+
+test('startLive: streams live text lines with all detect locales and stops cleanly', async () => {
+  const argsLog = path.join(dir, 'stream-args.log');
+  const o = fake(`case "$1" in
+  available) echo '{"value":"de-DE,en-US"}' ;;
+  prepare) echo "{\\"value\\":\\"$2\\"}" ;;
+  stream)
+    shift
+    echo "$@" > ${argsLog}
+    echo '{"live":"Hallo"}'
+    cat >/dev/null
+    ;;
+esac`);
+  const a = create(o);
+  const seen = [];
+  const live = await a.startLive(['en', 'de'], ['en', 'de'], (t) => seen.push(t));
+  assert.ok(live);
+  live.push(Buffer.alloc(3200));
+  for (let i = 0; i < 40 && !seen.length; i++) await new Promise((r) => setTimeout(r, 25));
+  assert.deepEqual(seen, ['Hallo']);
+  assert.equal(fs.readFileSync(argsLog, 'utf8').trim(), 'en-US de-DE');
+  await live.stop();
+});
+
+test('startLive: falls back to periodic transcribe when an older helper has no stream', async () => {
+  const o = {
+    ...fake(`case "$1" in
+  available) echo '{"value":"de-DE,en-US"}' ;;
+  prepare) echo "{\\"value\\":\\"$2\\"}" ;;
+  transcribe) echo '{"value":"Fallback text"}' ;;
+  *) echo usage >&2; exit 1 ;;
+esac`),
+    liveFallbackMs: 40,
+  };
+  const a = create(o);
+  const seen = [];
+  const live = await a.startLive(['de'], [], (t) => seen.push(t));
+  assert.ok(live);
+  // Push >= 0.5 s of 16 kHz mono 16-bit PCM (16000 bytes).
+  live.push(Buffer.alloc(16000, 1));
+  for (let i = 0; i < 40 && !seen.length; i++) await new Promise((r) => setTimeout(r, 25));
+  assert.deepEqual(seen, ['Fallback text']);
+  await live.stop();
+  assert.equal(pcmToWav(Buffer.alloc(8)).slice(0, 4).toString(), 'RIFF');
 });

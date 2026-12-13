@@ -1,0 +1,87 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { addRecipients, cleanSnippet, fillSnippet, firstNameOf, fullNameOf, insertAt, matchSnippets, nextField, triggerAt, varsFor, varsIn } from "./snippets.ts";
+
+test("firstNameOf / fullNameOf: from how a mail names a person", () => {
+  assert.equal(firstNameOf("Jane Doe <jane@example.com>"), "Jane");
+  assert.equal(firstNameOf('"Doe, Jane" <jane@example.com>'), "Jane");
+  assert.equal(firstNameOf("jane.doe@example.com"), "Jane");
+  assert.equal(firstNameOf("info@example.com"), "");
+  assert.equal(firstNameOf("noreply@example.com"), "");
+  assert.equal(firstNameOf("Bob"), "Bob");
+  assert.equal(firstNameOf("Ana Lima"), "Ana");
+  assert.equal(fullNameOf("Ana Lima"), "Ana Lima");
+  assert.equal(fullNameOf('"Doe, Jane" <jane@example.com>'), "Jane Doe");
+  assert.equal(fullNameOf("Ana Lima <ana@example.com>"), "Ana Lima");
+});
+
+test("varsFor: the first recipient, the person's name, the date", () => {
+  const v = varsFor("Ana Lima <ana@example.com>, bo@example.com", "Sam Lee", new Date(2026, 11, 10), "en-US");
+  assert.deepEqual(v, { date: "December 10, 2026", my_name: "Sam Lee", first_name: "Ana", name: "Ana Lima" });
+  assert.deepEqual(Object.keys(varsFor("", "", new Date(2026, 0, 1), "en-US")), ["date"]);
+});
+
+test("fillSnippet: known variables filled, fields and unknown ones stay, case-insensitive", () => {
+  const r = fillSnippet({ body: "Hi {first_name},\n\nWe meet {Day} at {time}. {first_name}, see you!\n{my_name}", subject: "{company} x {my_name}" }, { first_name: "Ana", my_name: "Sam" });
+  assert.equal(r.body, "Hi Ana,\n\nWe meet {Day} at {time}. Ana, see you!\nSam");
+  assert.equal(r.subject, "{company} x Sam");
+  assert.deepEqual(r.fields, ["day", "time"]);
+  // A variable without a value is a field like any other.
+  assert.deepEqual(fillSnippet({ body: "Hi {first_name}" }, {}).fields, ["first_name"]);
+  assert.deepEqual(varsIn("{a} {b} {a} {not a var} {}"), ["a", "b"]);
+});
+
+test("nextField: forward with wrap-around, back, none left", () => {
+  const t = "A {x} B {y} C {x}";
+  assert.deepEqual(nextField(t, 0, ["x", "y"]), [2, 5]);
+  assert.deepEqual(nextField(t, 5, ["x", "y"]), [8, 11]);
+  assert.deepEqual(nextField(t, 16, ["x", "y"]), [2, 5]);
+  assert.deepEqual(nextField(t, 8, ["x", "y"], true), [2, 5]);
+  assert.deepEqual(nextField(t, 0, ["x", "y"], true), [14, 17]);
+  assert.equal(nextField("done", 0, ["x"]), null);
+  assert.equal(nextField(t, 0, []), null);
+});
+
+test("triggerAt: ';' at a word's start before the cursor", () => {
+  assert.deepEqual(triggerAt(";thx", 4), { start: 0, query: "thx" });
+  assert.deepEqual(triggerAt("Hi ;fo", 6), { start: 3, query: "fo" });
+  assert.deepEqual(triggerAt("Hi ;", 4), { start: 3, query: "" });
+  assert.equal(triggerAt("a;b", 3), null, "inside a word");
+  assert.equal(triggerAt("Hi ;fo bar", 10), null, "a space ended it");
+  assert.equal(triggerAt("Hi ;fo", 5)?.query, "f");
+});
+
+test("matchSnippets: name start, word start, fuzzy letters, then the text", () => {
+  const all = [
+    { name: "Follow-up", body: "Just checking in" },
+    { name: "Intro call", body: "Happy to talk" },
+    { name: "Thanks", body: "Thank you for the follow up" },
+    { name: "Pricing", body: "Our plans" },
+  ];
+  assert.deepEqual(matchSnippets(all, "").map((s) => s.name), ["Follow-up", "Intro call", "Pricing", "Thanks"]);
+  assert.deepEqual(matchSnippets(all, "fo").map((s) => s.name), ["Follow-up", "Thanks"]);
+  assert.deepEqual(matchSnippets(all, "call").map((s) => s.name), ["Intro call"]);
+  assert.deepEqual(matchSnippets(all, "fup").map((s) => s.name), ["Follow-up"]);
+  assert.deepEqual(matchSnippets(all, "plans").map((s) => s.name), ["Pricing"]);
+  assert.deepEqual(matchSnippets(all, "zzz"), []);
+});
+
+test("addRecipients: each address once, the field's own first", () => {
+  assert.equal(addRecipients("", "Ana <ana@example.com>"), "Ana <ana@example.com>");
+  assert.equal(addRecipients("ana@example.com, ", "Ana <ana@example.com>, bo@example.com"), "ana@example.com, bo@example.com");
+  assert.equal(addRecipients("x@example.com", undefined), "x@example.com");
+});
+
+test("insertAt: replaces the typed ';name' and puts the cursor after the text", () => {
+  assert.deepEqual(insertAt("Hi ;th!", 3, 6, "Thanks"), { text: "Hi Thanks!", caret: 9 });
+});
+
+test("cleanSnippet: a name and some text; too long is refused, never cut; no line breaks in headers", () => {
+  assert.deepEqual(cleanSnippet({ name: "  Thanks  ", body: "Thank you\r\n" }, "s1", 5), { snippet: { id: "s1", name: "Thanks", body: "Thank you\n", at: 5 } });
+  assert.deepEqual(cleanSnippet({ name: "x", body: "y", subject: "a\nb", to: "a@example.com,\n", cc: "", bcc: " " }, "s2", 1), { snippet: { id: "s2", name: "x", body: "y", subject: "a b", to: "a@example.com", at: 1 } });
+  assert.match((cleanSnippet({ body: "x" }, "s") as { error: string }).error, /name/);
+  assert.match((cleanSnippet({ name: "x" }, "s") as { error: string }).error, /no text/);
+  assert.match((cleanSnippet({ name: "x", body: "y".repeat(20_001) }, "s") as { error: string }).error, /too long/);
+  assert.match((cleanSnippet({ name: "x", body: 3 }, "s") as { error: string }).error, /text/);
+  assert.match((cleanSnippet({ name: "x", body: "y", to: "a".repeat(2001) }, "s") as { error: string }).error, /too long/);
+});

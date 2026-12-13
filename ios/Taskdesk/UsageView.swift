@@ -30,7 +30,10 @@ struct AccountUsage: Codable, Identifiable {
     }
 
     var id: String { accountId ?? email }
-    var title: String { name ?? email }
+    var title: String {
+        guard let name, !name.isEmpty else { return email }
+        return email.isEmpty || name == email ? name : "\(name) · \(email)"
+    }
     /// The state as a shared server says it; a single-user Mac (no `state`): from the other fields.
     var effectiveState: String {
         if let state { return state }
@@ -48,6 +51,9 @@ struct ProviderUsage: Codable, Identifiable {
     var id: String
     var kind: String
     var name: String
+    /// An ACP provider's agent (its own logo in the model picker).
+    var agent: String?
+    var email: String?
     var ready: Bool
     var status: String
     var usage: [UsageWindow]?
@@ -347,6 +353,7 @@ private struct ProviderUsageCard: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(provider.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1).truncationMode(.middle)
+                    if let email = provider.email { Text(email).font(.caption).textSelection(.enabled) }
                     if !provider.status.isEmpty {
                         Text(provider.status).font(.caption).foregroundStyle(provider.ready ? Palette.inkFaint : Palette.danger)
                             .fixedSize(horizontal: false, vertical: true)
@@ -468,11 +475,11 @@ private struct UsageCard: View {
                 HStack(spacing: 10) {
                     if let onRelogin {
                         Button(action: onRelogin) { CardButtonLabel(text: tr("Sign in again"), primary: onUse == nil) }
-                            .buttonStyle(PressStyle()).disabled(busy)
+                            .buttonStyle(PressableStyle()).disabled(busy)
                     }
                     if let onUse {
                         Button(action: onUse) { CardButtonLabel(text: busy ? tr("Switching…") : tr("Use this account"), primary: true) }
-                            .buttonStyle(PressStyle()).disabled(busy)
+                            .buttonStyle(PressableStyle()).disabled(busy)
                     }
                     Spacer(minLength: 0)
                 }

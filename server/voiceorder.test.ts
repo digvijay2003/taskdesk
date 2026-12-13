@@ -2,6 +2,7 @@
 // the voice message and reaches the agent after it (the chat's order is the order things were sent, like WhatsApp).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { until } from './testuntil.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -35,10 +36,6 @@ const wav = (seconds: number) => {
   b.writeUInt32LE(data, 40);
   return b;
 };
-const until = async (ok: () => boolean) => {
-  for (let i = 0; i < 300 && !ok(); i++) await new Promise((r) => setTimeout(r, 10));
-};
-
 test('folder "auto" + voice message: a text sent while it is transcribed shows below it', async () => {
   let release!: () => void;
   const slow = new Promise<void>((r) => (release = r));
@@ -52,15 +49,15 @@ test('folder "auto" + voice message: a text sent while it is transcribed shows b
   const id = (r.body as { id: string }).id;
   const users = () => store.getEvents(id).filter((e) => e.kind === 'user');
   // The voice message shows at once, before anything sent after it.
-  await until(() => users().length === 1);
+  await until('first user event', () => users().length === 1, 3000);
   assert.ok(users()[0].kind === 'user' && users()[0].voice);
   assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${id}/reply`, { text: 'Für Taskdesk', mode: 'continue' })).status, 200);
-  await until(() => users().length === 2);
+  await until('second user event', () => users().length === 2, 3000);
   assert.equal(users()[1].kind === 'user' && users()[1].text, 'Für Taskdesk');
   // Nothing reached an agent yet: the text waits for the voice message.
   assert.equal(store.getEvents(id).some((e) => e.kind === 'activity' && e.act === 'provider'), false);
   release();
-  await until(() => {
+  await until('voice message transcribed', () => {
     const e = users()[0];
     return e.kind === 'user' && e.voice?.state === 'done';
   });

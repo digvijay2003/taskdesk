@@ -4,7 +4,7 @@
 .wdg { margin: 10px 0; }
 .wdg-card { border-radius: calc(var(--radius-md) + 2px); box-shadow: 0 0 0 1px var(--line); background: var(--surface); overflow: hidden; }
 .wdg-head { display: flex; align-items: center; gap: 2px; height: 40px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--line); color: var(--ink); font-size: var(--fs-sm); font-weight: 500; }
-.wdg-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 100%; border: 0; background: none; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.wdg-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 100%; border: 0; background: none; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; justify-content: flex-start; font-weight: inherit; }
 .wdg-open > svg { width: 15px; height: 15px; flex: none; color: var(--ink-muted); }
 .wdg-open:hover .wdg-title { text-decoration: underline; text-underline-offset: 3px; }
 .wdg-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -20,7 +20,7 @@
 .wdg-page .wdg-body .wdg-frame { height: 100%; }
 .wdg-frame { display: block; width: 100%; border: 0; background: transparent; }
 /* Full screen: the page over the whole window, Comment (C) pins notes to elements, "Add to reply" sends them to the reply box. */
-.wdg-full { position: fixed; inset: 0; z-index: 80; display: flex; flex-direction: column; background: var(--surface); }
+.wdg-full { position: fixed; inset: 0; z-index: 80; display: flex; flex-direction: column; background: var(--surface); width: auto; max-width: none; padding: 0; gap: 0; border-radius: 0; box-shadow: none; }
 .wdg-full-head { display: flex; align-items: center; gap: 8px; height: 48px; flex: none; padding: 0 10px 0 18px; border-bottom: 1px solid var(--line); font-size: var(--fs-sm); font-weight: 600; }
 .wdg-full-title { font-weight: 600; font-size: var(--fs-md); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wdg-ver { border: 0; background: transparent; color: var(--ink-muted); font: inherit; font-weight: 400; cursor: pointer; padding: 2px 4px; border-radius: 6px; }

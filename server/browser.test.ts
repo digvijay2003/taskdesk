@@ -2,6 +2,7 @@
 // the shared pipe connection, the agent endpoint, the live view, "Send login to server" and a crash restart.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { until as pollUntil } from './testuntil.ts';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
@@ -50,14 +51,8 @@ async function start() {
   return mux;
 }
 
-const until = async (fn: () => boolean | Promise<boolean>, ms = 15_000) => {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    if (await fn()) return true;
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  return false;
-};
+const until = (fn: () => boolean | Promise<boolean>, ms = 15_000) =>
+  pollUntil('browser condition', fn, ms, { poll: 100 }).then(() => true, () => false);
 
 test('address bar: http(s) only', () => {
   assert.equal(navUrl('stripe.com'), 'https://stripe.com/');
@@ -307,6 +302,7 @@ test('live view: a still page shows at once, also for a second viewer; clicks an
   const evalNum = async (e: string) => (await probe.cdp.call<{ result: { value: number } }>('Runtime.evaluate', { expression: e, returnByValue: true }, sessionId)).result.value;
   assert.ok(await until(async () => (await evalNum('innerWidth')) === 390));
   assert.ok(await until(async () => (await evalNum('navigator.maxTouchPoints')) === 5), 'the phone layout is a touch screen');
+  assert.equal(await evalNum('devicePixelRatio'), 1, 'deviceScaleFactor stays 1 so cross-origin OOPIFs (e.g. reCAPTCHA) are not clipped');
   // A finger: a touch tap focuses the field (and reports it), a touch drag scrolls the page.
   await evalNum('(document.activeElement.blur(), document.body.style.height = "5000px", 0)');
   v2.got.length = 0;
@@ -564,7 +560,8 @@ test('live view video: the viewed tab arrives as WebRTC video at full pixel size
     await new Promise((r) => setTimeout(r, 100));
   }
   assert.ok(stats.decoded > 20, `no video frames: ${JSON.stringify(stats)} ${JSON.stringify(v.got.filter((x) => x.t === 'error' || x.t === 'notice'))}`);
-  assert.ok(stats.w > 1000 && stats.h > 1800, `video at the phone's pixels (1179x2100), got ${stats.w}x${stats.h}`);
+  // Emulation keeps deviceScaleFactor at 1 so cross-origin OOPIFs (e.g. reCAPTCHA) are not clipped on a DPR-1 display.
+  assert.ok(stats.w >= 390 && stats.h >= 690, `video at the fitted viewport (393x700), got ${stats.w}x${stats.h}`);
   // The video plays: no more pictures for this viewer, only the page size.
   v.send({ t: 'rtc-playing', on: true });
   assert.ok(await until(() => v.got.some((x) => x.t === 'meta' && x.w > 0)));

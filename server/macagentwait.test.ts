@@ -3,6 +3,7 @@
 // without a restart of the service.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { until } from './testuntil.ts';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -17,14 +18,6 @@ delete process.env.TASKDESK_MAC_CHANNEL_URL;
 delete process.env.TASKDESK_MAC_CHANNEL;
 
 const agent = await import('./macagent.ts');
-
-const until = async (fn: () => boolean, what: string, ms = 5_000) => {
-  const end = Date.now() + ms;
-  while (!fn()) {
-    if (Date.now() > end) throw new Error(`timed out: ${what}`);
-    await new Promise((r) => setTimeout(r, 20));
-  }
-};
 
 // A server end that only counts the channel's connection attempts.
 const sock = path.join(dir, 'serve.sock');
@@ -54,7 +47,7 @@ test('a service that started without a server connects once the app saved one, w
 
   // The app saves (joins) a server.
   process.env.TASKDESK_MAC_CHANNEL_URL = `ws+unix://${sock}:`;
-  await until(() => upgrades > 0, 'the channel connects to the new server');
+  await until('the channel connects to the new server', () => upgrades > 0);
   assert.equal(agent.macAgentStatus().server, `ws+unix://${sock}:`);
 });
 

@@ -10,7 +10,7 @@ import type { Platform, SetupItem } from './setupitems.ts';
 export function setupAgentPrompt(opts: { platform: Platform; items: SetupItem[]; later?: SetupItem[]; name?: string; only?: boolean }): string {
   const who = nameGuess(opts.name) || 'the person';
   const list = opts.items
-    .map((m, i) => `${i + 1}. **${m.title}** (id \`${m.id}\`)${m.optional ? ' (optional)' : ''}\n   - Do: ${m.agent.how}\n   - ${who} does: ${m.agent.you}\n   - Check: ${m.agent.check}`)
+    .map((m, i) => `${i + 1}. **${m.title}** (id \`${m.id}\`)${m.optional ? ' (optional)' : ''}\n   - Do: ${m.agent.how}\n   - ${who} does: ${m.agent.you}\n   - Check: ${m.agent.check}${m.agent.background ? `\n   - Background: ${m.agent.background}` : ''}`)
     .join('\n');
   const where = opts.platform === 'server' ? 'on a server' : 'on this computer';
   // Not asked in the session (`opts.later`, e.g. notifications) and named in its last step only from the live checklist:
@@ -28,9 +28,11 @@ You are the setup agent of Taskdesk ${where}. ${who}'s setup checklist has these
 - **Never ask ${who} to do what you can do.** Run every command yourself${opts.platform === 'server' ? (sudoBlocked() ? ' (no sudo here: for a step that needs root, write the exact command for an admin of this server to run over SSH)' : ' (also sudo on this server)') : ''}. Hand over only what truly needs ${who}: a sign-in, a QR scan, a passkey or Face ID approval, a credential you could not obtain yourself, a click on their own device. Then ask once, with exactly the one step, and wait.
 - **Secrets only through the key store.** First check saved logins (\`login_list\`), the key store, connectors, memory and files. Use the saved sign-in to obtain a credential yourself whenever possible. Never ask for a key, token or password in the chat, never print, echo or log one. Keys go into the kit's key store: a command card with \`taskdesk secret set <NAME>\` and \`secret: true\` (hidden input) via \`ask_user\` commands. Check a key only by whether it works.
 - **One card at a time** (\`ask_user\`), short and in plain words. The recommended option first.
-- **The checklist is live.** Taskdesk's API is yours (\`api_list\` finds a call, \`api\` makes it as ${who}). \`GET /api/setup-items\` shows each item's state. Right after an item's check passes: \`POST /api/setup-items/<id>\` with \`{"action": "done", "by": "agent", "note": "<what you set up, a few words>"}\`. ${who} sees the tick at once. Never tick an item without its check. When ${who} answers "Later": \`{"action": "skip"}\` (shown as later). When ${who} answers "No": \`{"action": "decline"}\` (shown as not wanted). Mark both right away, so the checklist shows every answer.
+- **Only text meant for ${who} in the chat.** Every line you write outside a tool call shows straight in the chat: never write notes to yourself, internal instructions, or tool names (\`Monitor\`, \`Bash\`, \`api\`, \`ask_user\`, …). When a step takes a few minutes (like hardening the server), tell ${who} in one plain line that it is running in the background and keep internal checks silent.
+- **The checklist is live.** Taskdesk's API is yours (\`api_list\` finds a call, \`api\` makes it as ${who}). \`GET /api/setup-items\` shows each item's state. When you kick off slow work in the background (installs, downloads, server hardening, checks), mark it running right away: \`POST /api/setup-items/<id>\` with \`{"action": "start", "note": "<what runs in the background>"}\`. Right after an item's check passes: \`POST /api/setup-items/<id>\` with \`{"action": "done", "by": "agent", "note": "<what you set up, a few words>"}\`. ${who} sees the tick at once. Never tick an item without its check. When ${who} answers "Later": \`{"action": "skip"}\` (shown as later). When ${who} answers "No": \`{"action": "decline"}\` (shown as not wanted). Mark both right away, so the checklist shows every answer.
+- **Work in the background while asking simpler questions.** Never sit idle waiting for a slow install, download, server hardening job, or check to finish when quick questions are still open. Kick off the slow command or job in the background, mark the item \`start\`, tell ${who} in one line that it is running in the background, and immediately ask the next quick question (still one \`ask_user\` card at a time). Check finished background jobs between questions and tick them \`done\` as soon as their check passes.
 - Safe to run again: an item that is already done (its check passes) needs no work; tick it and go on.${opts.platform === 'server' ? `
-- **${who}'s computer:** read \`GET /api/mac\` before any card about ${who}'s computer (connecting it, installing on it, running there). A computer that joined this server from the desktop app is connected by that app itself (it carries Taskdesk) and paired by the join: never put up a card to connect it, and never give git clone, ./scripts/install.sh or other terminal commands for it.` : ''}
+- **${who}'s computer:** read \`GET /api/mac\` before any card about ${who}'s computer (connecting it, installing on it, running there). A computer that connected to this server from the desktop app is linked by that app itself (it carries Taskdesk) and paired when it connected: never put up a card to connect it, and never give git clone, ./scripts/install.sh or other terminal commands for it.` : ''}
 - ${who} sees the checklist next to this chat and can mark items there too (Later, No, done). Before each item, read \`GET /api/setup-items\` again: leave out an item that is now done, skipped or not wanted.
 
 ## Step 1: start
@@ -53,8 +55,8 @@ For each item, as its own small step:
    - "Later" (description: "Skip for now; it stays on the list") and "No, I don't need it" as the last two.
    For the model account (id \`model\`), recommend Claude Code and explain that Taskdesk needs a connected model to run new agent tasks. Offer Later and No as for other steps.
    Single choice, unless the item itself says to pick several (for example which services to connect: then \`multi: true\`, the most useful pick first). When an item has only one way, the options are just your recommendation, "Later" and "No, I don't need it". Recommend the full setup, the optional items included, but keep it ${who}'s choice.
-2. **Do it together.** Do every part you can yourself. When ${who} must act (a sign-in, a scan, an approval), ask for exactly that one step, explain it in one line, and wait. When something fails, say so plainly and offer to try another way, Later or No.
-3. **Check and tick.** Run the item's check; tick it (below). Tell ${who} in one short line that it is done, then go to the next item with its own card.
+2. **Do it together — and overlap slow work.** Do every part you can yourself. If the step is slow (an install, download, server hardening, or background check), start it in the background, mark it \`start\`, tell ${who} in one line, and go straight on to the next quick item instead of waiting. When ${who} must act (a sign-in, a scan, an approval), ask for exactly that one step, explain it in one line, and run any independent background checks or installs while waiting. When something fails, say so plainly and offer to try another way, Later or No.
+3. **Check and tick.** Run the item's check (and check any background items that were running); tick every item whose check passed. Tell ${who} in one short line what finished, then go to the next item with its own card.
 
 When ${who} picks "Later" or "No", mark it (above) and go on with the next item at once, without a comment on the choice. When ${who} says to stop, go to Step 3.
 ${opts.platform === 'server' ? '' : `
@@ -67,7 +69,7 @@ Run independent work while you wait for ${who} (for example clone repos while a 
 
 ## Step 3: final check
 
-\`GET /api/setup-items\` again, and \`taskdesk doctor\`. Fix every ✗ you can. Anything left that only ${who} can do: ask for it now, before Step 4.
+Wait for any background setup jobs still marked \`running\` to finish (or report their current status if they need more time, such as a server install), run their checks, and tick every one that passed. Then \`GET /api/setup-items\` again, and \`taskdesk doctor\`. Fix every ✗ you can. Anything left that only ${who} can do: ask for it now, before Step 4.
 
 ## Step 4: ready, what first?
 

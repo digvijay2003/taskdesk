@@ -10,7 +10,7 @@ import path from 'node:path';
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-identity-'));
 process.env.TASKDESK_DATA = data;
-const { resolveCtx, forwardedHost } = await import('./identity.ts');
+const { resolveCtx, forwardedHost, viaTailscale } = await import('./identity.ts');
 const { isServer } = await import('./mode.ts');
 const { LOCAL_CTX } = await import('./ctx.ts');
 const { reloadPeople } = await import('./people.ts');
@@ -43,7 +43,7 @@ function setPeople(content: unknown) {
 function serve(listen: (s: http.Server, ready: () => void) => void): Promise<http.Server> {
   const s = http.createServer((req, res) => {
     res.setHeader('content-type', 'application/json');
-    res.end(JSON.stringify({ ctx: resolveCtx(req), host: forwardedHost(req) ?? null }));
+    res.end(JSON.stringify({ ctx: resolveCtx(req), host: forwardedHost(req) ?? null, tailscale: viaTailscale(req) }));
   });
   return new Promise((resolve) => listen(s, () => resolve(s)));
 }
@@ -65,7 +65,7 @@ after(() => {
 /** Sends GET / with exactly these header lines and returns the parsed answer. Over the socket it adds the
  *  X-Forwarded-For of another tailnet device, as serve does (CI runs this in server mode too, where a request without
  *  one counts as started on this machine: identity.ts localRefused). */
-function send(via: 'unix' | 'tcp', headers: [string, string][]): Promise<{ ctx: unknown; host: string | null }> {
+function send(via: 'unix' | 'tcp', headers: [string, string][]): Promise<{ ctx: unknown; host: string | null; tailscale: boolean }> {
   if (via === 'unix' && !headers.some(([k]) => k.toLowerCase() === 'x-forwarded-for')) headers = [...headers, ['X-Forwarded-For', '100.64.0.79']];
   return new Promise((resolve, reject) => {
     const sock = via === 'unix' ? net.connect(sockPath) : net.connect(tcpPort, '127.0.0.1');
@@ -167,6 +167,15 @@ test('forwardedHost: X-Forwarded-Host over the socket, Host over TCP', async () 
   assert.equal((await send('tcp', [['Host', '127.0.0.1:5270']])).host, '127.0.0.1:5270');
   // Over TCP a client-set X-Forwarded-Host is ignored.
   assert.equal((await send('tcp', [['Host', '127.0.0.1:5270'], ['X-Forwarded-Host', 'evil.example.com']])).host, '127.0.0.1:5270');
+});
+
+test('viaTailscale: a real Tailscale login over the socket, never the Taskdesk network or TCP (TAS-298 banner)', async () => {
+  setPeople(null);
+  assert.equal((await send('unix', viaServe('ana@example.com'))).tailscale, true);
+  assert.equal((await send('unix', viaServe('ana@taskdesk.invalid'))).tailscale, false);
+  assert.equal((await send('unix', viaServe('ANA@TASKDESK.INVALID'))).tailscale, false);
+  assert.equal((await send('unix', viaServe())).tailscale, false);
+  assert.equal((await send('tcp', [['Host', '127.0.0.1:5270'], ['Tailscale-User-Login', 'ana@example.com']])).tailscale, false);
 });
 
 test('a request through serve from this machine: nobody in server mode, as before on the Mac', async () => {

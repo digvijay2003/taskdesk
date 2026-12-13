@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { channelLabel, deviceId, deviceRows, versionLabel, type SeenDevice } from "./devices.ts";
+import { channelLabel, desktopReporter, deviceId, deviceRows, versionLabel, type SeenDevice } from "./devices.ts";
 
 const at = 1;
 const server: SeenDevice = { id: "self", kind: "server", name: "box", version: "0.4.0", commit: "1ea5f97", channel: "edge", at };
@@ -40,4 +40,65 @@ test("deviceId: made once, then kept", () => {
   const a = deviceId(store);
   assert.match(a, /^d-[a-z0-9]+$/);
   assert.equal(deviceId(store), a);
+});
+
+test("desktopReporter: re-reads channel on each call so an external file edit updates Versions (#1347)", async () => {
+  let ch: string | null = "beta";
+  const sent: Array<{ kind: "desktop"; id: string; name: string; version: string; build: number | null; channel: string | null }> = [];
+  let failNext = false;
+  const report = desktopReporter({
+    version: async () => ({ version: "0.4.0", build: 127 }),
+    channel: async () => ch,
+    send: async (d) => {
+      if (failNext) {
+        failNext = false;
+        throw new Error("offline");
+      }
+      sent.push(d);
+    },
+    id: () => "d-win",
+    name: () => "Desktop app on PC",
+  });
+
+  // Initial report on beta.
+  assert.equal(await report(), true);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].channel, "beta");
+
+  // Unchanged channel is skipped unless forced.
+  assert.equal(await report(), false);
+  assert.equal(sent.length, 1);
+
+  // Editing the channel file outside the UI to edge triggers a fresh report.
+  ch = "edge";
+  assert.equal(await report(), true);
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].channel, "edge");
+
+  // A failed send is not cached as reported and retries on the next call.
+  ch = "stable";
+  failNext = true;
+  assert.equal(await report(), false);
+  assert.equal(sent.length, 2);
+  assert.equal(await report(), true);
+  assert.equal(sent.length, 3);
+  assert.equal(sent[2].channel, "stable");
+
+  // Opening Settings › General › Versions forces a fresh report before GET /api/devices.
+  assert.equal(await report(true), true);
+  assert.equal(sent.length, 4);
+  assert.equal(sent[3].channel, "stable");
+});
+
+test("desktopReporter: no-op in a browser without appVersion", async () => {
+  let called = 0;
+  const report = desktopReporter({
+    version: async () => null,
+    channel: async () => "beta",
+    send: async () => void called++,
+    id: () => "d-1",
+    name: () => "Desktop app",
+  });
+  assert.equal(await report(true), false);
+  assert.equal(called, 0);
 });

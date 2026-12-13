@@ -23,8 +23,18 @@ test("notifications granted in this browser count as done", () => {
 test("state lines say who did it", () => {
   assert.equal(stateLine(item("a", "done", { by: "agent", detail: "3 repos" })), "Done by the setup agent · 3 repos");
   assert.equal(stateLine(item("a", "done", { by: "person" })), "Done by you");
+  assert.equal(stateLine(item("a", "running", { detail: "Hardening server" })), "Running in background · Hardening server");
   assert.equal(stateLine(item("a", "todo", { optional: true })), "Optional");
   assert.equal(nextOpen([item("a", "todo"), item("b", "done"), item("c", "todo")], 0), 2);
+});
+
+test("running background items stay counted as open until done", () => {
+  const items = [item("security", "running", { detail: "Hardening" }), item("model", "done")];
+  assert.deepEqual(progress(items), { done: 1, total: 2, open: 1, skipped: 0, declined: 0 });
+  assert.equal(showSetup({ platform: "server", items, open: 1, agentTask: null }), true);
+  const g = railGroups(items);
+  assert.deepEqual(g.open.map((i) => i.id), ["security"]);
+  assert.deepEqual(g.finished.map((i) => i.id), ["model"]);
 });
 
 test("forDevice: every computer can pair; this device's steps come first", async () => {

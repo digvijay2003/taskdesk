@@ -1,0 +1,78 @@
+/* The Inbox list like Superhuman's (web/InboxPage.tsx, docs/inbox.md "Splits"): split tabs as plain text across the
+   top, one thin row per conversation, quiet actions on hover, short ease-out motion that never bounces. */
+
+/* Split tabs: "Important 3 · Other 12 · Slack 4"; the active one dark, the others grey. */
+.ib-tabs { flex: none; display: flex; align-items: center; gap: 2px; min-height: 44px; padding: 0 14px 0 22px; overflow-x: auto; scrollbar-width: none; }
+.ib-tabs::-webkit-scrollbar { display: none; }
+.ib-tab { flex: none; display: inline-flex; align-items: baseline; gap: 4px; height: 28px; padding: 0 4px; border: 0; background: none; font: inherit; font-size: var(--fs-lg); color: var(--ink-faint); cursor: pointer; border-radius: var(--radius-2xs); white-space: nowrap; line-height: 28px; }
+.ib-tab:hover { color: var(--ink-muted); }
+.ib-tab.on { color: var(--ink); font-weight: 550; }
+.ib-tab:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.ib-tab-n { font-size: var(--fs-xs); font-weight: 400; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.ib-tab-dot { flex: none; color: var(--ink-disabled); font-size: var(--fs-sm); padding: 0 3px; user-select: none; }
+.ib-tabs-tools { display: inline-flex; align-items: center; gap: 2px; margin-left: 8px; }
+.ib-tabs-tools .icon-btn { width: 26px; height: 26px; color: var(--ink-faint); }
+.ib-tabs-tools svg { width: 14px; height: 14px; }
+
+/* Edit splits: in place under the tabs, no dialog. */
+.ib-splits-edit { flex: none; display: flex; flex-direction: column; gap: 6px; margin: 0 22px 10px; padding: 10px 12px; border-radius: var(--radius-md); background: var(--surface-hover); font-size: var(--fs-sm); }
+.ib-se-row { display: grid; grid-template-columns: minmax(0, 180px) minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.ib-se-row input { min-width: 0; height: 28px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--radius-xs); background: var(--bg); color: var(--ink); font: inherit; font-size: var(--fs-sm); }
+.ib-se-row input:focus { outline: none; box-shadow: var(--focus-ring); }
+.ib-se-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-faint); }
+.ib-se-acts { display: inline-flex; gap: 2px; }
+.ib-se-acts .icon-btn { width: 26px; height: 26px; }
+.ib-se-acts svg { width: 14px; height: 14px; }
+.ib-se-foot { display: flex; align-items: center; gap: 8px; padding-top: 4px; color: var(--ink-faint); font-size: var(--fs-xs); }
+@media (max-width: 640px) { .ib-se-row { grid-template-columns: minmax(0, 1fr) auto; } .ib-se-what { display: none; } }
+
+/* Group headings inside a split: small grey words, no rules. */
+.ib-group { position: sticky; top: 0; z-index: 1; font-size: var(--fs-xs); font-weight: 500; color: var(--ink-faint); padding: 14px 22px 6px; background: var(--bg); }
+
+/* Rows: one line of about 32 px: unread dot · logo · sender · subject + grey snippet · date (or the actions). */
+.ib-row { position: relative; display: grid; grid-template-columns: 6px 15px minmax(100px, 190px) minmax(0, 1fr) 84px; gap: 10px; align-items: center; height: 32px; margin: 0 8px; padding: 0 10px 0 12px; border-radius: var(--radius-xs); cursor: pointer; font-size: var(--fs-sm); }
+.ib-row:hover { background: var(--surface-hover); }
+.ib-row.sel { background: color-mix(in srgb, var(--info) 10%, transparent); }
+.ib-row.sel::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; border-radius: var(--radius-2xs) 0 0 var(--radius-2xs); background: var(--info); }
+.ib-udot { width: 6px; height: 6px; border-radius: 50%; }
+.ib-row.unread .ib-udot { background: var(--info); }
+.ib-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.ib-row.unread .ib-who { font-weight: 650; }
+.ib-line { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; overflow: hidden; }
+.ib-subj { flex: 0 1 auto; max-width: 60%; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
+.ib-row.unread .ib-subj { font-weight: 600; }
+.ib-pv { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink-faint); }
+.ib-end { display: flex; align-items: center; justify-content: flex-end; min-width: 0; }
+.ib-time { white-space: nowrap; font-size: var(--fs-xs); color: var(--ink-faint); font-variant-numeric: tabular-nums; text-transform: uppercase; letter-spacing: 0.02em; }
+.ib-row.unread .ib-time { color: var(--ink-muted); }
+/* Hover and the selected row: quiet icons for done, remind and the agent instead of the date. */
+.ib-acts { display: none; gap: 2px; }
+.ib-row:hover .ib-acts, .ib-row.sel .ib-acts { display: flex; }
+.ib-row:hover .ib-time, .ib-row.sel .ib-time { display: none; }
+.ib-acts .icon-btn { width: 26px; height: 26px; color: var(--ink-faint); }
+.ib-acts .icon-btn:hover { color: var(--ink); }
+.ib-acts svg { width: 15px; height: 15px; }
+
+/* Done or later, like Superhuman: the row's height folds up while it fades out (150 ms, ease-out); the selection is on
+   the next row from the first frame. J/K moves the selection with no motion at all. */
+.ib-row-wrap.leaving { pointer-events: none; }
+.ib-row-wrap.leaving .ib-row { animation: ib-leave var(--dur) cubic-bezier(0, 0, 0.2, 1) forwards; overflow: hidden; }
+@keyframes ib-leave {
+  from { opacity: 1; height: 32px; }
+  to { opacity: 0; height: 0; }
+}
+/* Opening a conversation: it fades in with a small slide from the right (120 ms). */
+.ib-split > .ib-thread { animation: ib-open var(--dur-fast) cubic-bezier(0, 0, 0.2, 1); }
+@keyframes ib-open {
+  from { opacity: 0; transform: translateX(8px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ib-row-wrap.leaving .ib-row, .ib-split > .ib-thread { animation: none; }
+}
+/* A narrow list (a window of about 800 px with the sidebar, or the thread beside it): a shorter sender column. */
+.ib-colmain > .ib-list { container-type: inline-size; }
+@container (max-width: 640px) {
+  .ib-row { grid-template-columns: 6px 15px minmax(64px, 118px) minmax(0, 1fr) 84px; gap: 8px; }
+  .ib-subj { max-width: 72%; }
+}

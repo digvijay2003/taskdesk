@@ -95,6 +95,7 @@ test('cloud: each provider gets its own address, key header and fields', () => {
 
 test('words: filler words out, the dictionary spells names', () => {
   assert.equal(removeSpeechFillerWords('Um, I think, uh, we should go.', 'en'), 'I think, we should go.');
+  assert.equal(removeSpeechFillerWords('Hm, ähm, ich wollte öhm kurz fragen, ähem.', 'de'), 'ich wollte kurz fragen,');
   const fix = makeSpeechTextCorrector(['Taskdesk'], [{ term: 'Taskdesk', aliases: ['task desk'] }]);
   assert.equal(fix('Open task desk now'), 'Open Taskdesk now');
 });
@@ -211,4 +212,46 @@ test('checkWav: one second of 16 kHz mono 16-bit audio', async () => {
   assert.equal(w.toString('ascii', 0, 4), 'RIFF');
   assert.equal(w.readUInt32LE(24), 16000);
   assert.equal(w.length, 44 + 32000);
+});
+
+test('fitsMachine: large models are not offered on a computer without a GPU', async () => {
+  const { fitsMachine, speechModel } = await import('./catalog.ts');
+  const large = speechModel('handy-computer/whisper-large-v3-gguf')!;
+  const small = speechModel('handy-computer/parakeet-tdt-0.6b-v3-gguf')!;
+  assert.equal(fitsMachine(large, 'cpu'), false);
+  assert.equal(fitsMachine(small, 'cpu'), true);
+  assert.equal(fitsMachine(small, undefined), false);
+});
+
+test('prefsOf: snippets and learned words are normalized and deduplicated', async () => {
+  const { prefsOf } = await import('./prefs.ts');
+  const p = prefsOf({
+    words: [
+      { term: 'AcmeCorp', aliases: [], learned: true },
+      { term: 'acmecorp', aliases: [] },
+      { term: 'Taskdesk', aliases: [], learned: true },
+    ],
+    snippets: [
+      { cue: 'my link', text: 'https://example.com' },
+      { cue: 'MY LINK', text: 'https://duplicate.example.com' },
+      { cue: 'x', text: 'too short cue' },
+      { cue: 'empty text', text: '   ' },
+    ],
+  });
+  assert.deepEqual(p.words, [{ term: 'AcmeCorp', aliases: [], learned: true }]);
+  assert.deepEqual(p.snippets, [{ cue: 'my link', text: 'https://example.com' }]);
+});
+
+test('learnSpeechWords: adds cleaned words, skips builtins, keeps hand-added casing', async () => {
+  const { learnSpeechWords, setSpeechPrefs, speechPrefs } = await import('./prefs.ts');
+  setSpeechPrefs(null, { words: [{ term: 'MyBrand', aliases: [] }] });
+  const r1 = learnSpeechWords(null, ['AcmeCorp.', 'mybrand', 'Taskdesk', 'a', 'one two three four five']);
+  assert.deepEqual(r1.added, ['AcmeCorp']);
+  assert.deepEqual(speechPrefs(null).words, [
+    { term: 'MyBrand', aliases: [] },
+    { term: 'AcmeCorp', aliases: [], learned: true },
+  ]);
+  const r2 = learnSpeechWords(null, ['acmecorp']);
+  assert.deepEqual(r2.added, []);
+  assert.equal(speechPrefs(null).words[1]?.term, 'acmecorp');
 });

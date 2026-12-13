@@ -56,47 +56,157 @@ enum IssueRules {
     /// Last done first (web/issues.ts byDone).
     static func byDone(_ a: Issue, _ b: Issue) -> Bool { (a.doneAt ?? a.updatedAt) > (b.doneAt ?? b.updatedAt) }
 
-    /// How open to-dos are ordered, like Linear's Display › Ordering (web/issues.ts ORDERINGS, `sorter`); Priority by
-    /// default. Done stays last done first.
+    /// How to-dos are ordered, like Linear's Display › Ordering (web/issues.ts ORDER_FIELDS, `orderSorter`); Priority by
+    /// default. Each has fixed tie-breakers; the direction flips only the first key, no priority and no date stay last.
     enum OrderBy: String, CaseIterable, Identifiable {
-        case priority, manual, due, created, updated, title
+        case priority, due, updated, created, status, title, manual
         var id: String { rawValue }
-        var name: String { switch self { case .priority: tr("Priority"); case .manual: tr("Manual"); case .due: tr("Due date"); case .created: tr("Created"); case .updated: tr("Updated"); case .title: tr("Title") } }
-        var icon: String { switch self { case .priority: "chart.bar"; case .manual: "hand.draw"; case .due: "calendar"; case .created: "plus.circle"; case .updated: "clock.arrow.circlepath"; case .title: "textformat" } }
-    }
-
-    /// The compare of an ordering (web/issues.ts `sorter`): ties go by priority, then the manual order.
-    static func sorter(_ o: OrderBy) -> (Issue, Issue) -> Bool {
-        switch o {
-        case .priority: return byPriority
-        case .manual: return manual
-        case .due:
-            return { a, b in
-                switch (a.due, b.due) {
-                case let (x?, y?) where x != y: return x < y
-                case (.some, nil): return true
-                case (nil, .some): return false
-                default: return byPriority(a, b)
-                }
-            }
-        case .created: return { a, b in a.at != b.at ? a.at > b.at : manual(a, b) }
-        case .updated: return { a, b in a.updatedAt != b.updatedAt ? a.updatedAt > b.updatedAt : manual(a, b) }
-        case .title:
-            return { a, b in
-                let c = a.text.localizedStandardCompare(b.text)
-                return c == .orderedSame ? byPriority(a, b) : c == .orderedAscending
+        var name: String { switch self { case .priority: tr("Priority"); case .due: tr("Due date"); case .updated: tr("Last updated"); case .created: tr("Last created"); case .status: tr("Status"); case .title: tr("Title"); case .manual: tr("Manual") } }
+        var icon: String { switch self { case .priority: "chart.bar"; case .due: "calendar"; case .updated: "clock.arrow.circlepath"; case .created: "plus.circle"; case .status: "circle.lefthalf.filled"; case .title: "textformat"; case .manual: "hand.draw" } }
+        /// Manual has no direction (Linear's rule).
+        var hasDirection: Bool { self != .manual }
+        /// web/issues.ts TIE_BREAKERS.
+        var keys: [OrderBy] {
+            switch self {
+            case .priority: [.priority, .due, .updated]
+            case .due: [.due, .priority, .updated]
+            case .updated: [.updated, .priority]
+            case .created: [.created, .priority]
+            case .status: [.status, .priority, .due]
+            case .title: [.title, .priority]
+            case .manual: [.manual]
             }
         }
     }
 
+    private static let statusRank = ["progress": 0, "review": 1, "todo": 2, "backlog": 3, "done": 4, "canceled": 5]
+    private static func missing(_ f: OrderBy, _ x: Issue) -> Bool { f == .priority ? x.priority == 0 : f == .due ? (x.due ?? "").isEmpty : false }
+    private static func sign<T: Comparable>(_ a: T, _ b: T) -> Int { a < b ? -1 : a > b ? 1 : 0 }
+    /// One key in its natural order (urgent first, soonest first, newest first, A to Z, doing first, your order).
+    private static func field(_ f: OrderBy, _ a: Issue, _ b: Issue) -> Int {
+        switch f {
+        case .priority: return sign(a.priority, b.priority)
+        case .due: return sign(a.due ?? "", b.due ?? "")
+        case .updated: return sign(b.updatedAt, a.updatedAt)
+        case .created: return sign(b.at, a.at)
+        case .title:
+            switch a.text.compare(b.text, options: [.caseInsensitive, .diacriticInsensitive, .numeric]) { case .orderedAscending: return -1; case .orderedDescending: return 1; default: return 0 }
+        case .status: return sign(statusRank[a.status] ?? 9, statusRank[b.status] ?? 9)
+        case .manual: return sign(a.order ?? 0, b.order ?? 0)
+        }
+    }
+
+    /// The compare of an ordering and its direction (web/issues.ts `orderSorter`): its tie-breakers, then the manual
+    /// order, then newest.
+    static func sorter(_ o: OrderBy, desc: Bool = false) -> (Issue, Issue) -> Bool {
+        { a, b in
+            for (n, k) in o.keys.enumerated() {
+                let ma = missing(k, a), mb = missing(k, b)
+                if ma != mb { return mb }
+                if ma { continue }
+                let c = field(k, a, b)
+                if c != 0 { return (n == 0 && desc && o.hasDirection ? -c : c) < 0 }
+            }
+            return manual(a, b)
+        }
+    }
+
+    /// Inside a group: open ones by `cmp`, done and "won't do" after them, last done first (web/issues.ts doneLast).
+    static func doneLast(_ cmp: @escaping (Issue, Issue) -> Bool) -> (Issue, Issue) -> Bool {
+        { a, b in
+            let ca = closed(a), cb = closed(b)
+            if ca != cb { return cb }
+            return ca ? byDone(a, b) : cmp(a, b)
+        }
+    }
+
     /// A lane's issues: Done last done first, the others in the chosen ordering (Priority by default).
-    static func inLane(_ lane: Lane, _ all: [Issue], order: OrderBy = .priority) -> [Issue] {
+    static func inLane(_ lane: Lane, _ all: [Issue], order: OrderBy = .priority, desc: Bool = false) -> [Issue] {
         let items = all.filter { self.lane($0) == lane }
-        return lane == .done ? items.sorted(by: byDone) : items.sorted(by: sorter(order))
+        return lane == .done ? items.sorted(by: byDone) : items.sorted(by: sorter(order, desc: desc))
     }
 
     /// Done shows the last 14 days unless "Show older" (web/Issues.tsx recentDone).
     static func recentDone(_ i: Issue, now: Double = Date().timeIntervalSince1970 * 1000) -> Bool { now - (i.doneAt ?? i.updatedAt) < 14 * 86_400_000 }
+    /// Open ones always; done and won't do for 14 days (web/issues.ts recentEnough).
+    static func recentEnough(_ i: Issue, now: Double = Date().timeIntervalSince1970 * 1000) -> Bool { !closed(i) || recentDone(i, now: now) }
+
+    /// Display › Grouping (web/issues.ts GROUPINGS): the list's sections and the board's columns, saved per layout. On
+    /// the board "Who does it" is its classic lanes; the board has no "No grouping".
+    enum GroupBy: String, CaseIterable, Identifiable {
+        case status, who, priority, label, group, none
+        var id: String { rawValue }
+        var name: String { switch self { case .status: tr("Status"); case .who: tr("Who does it"); case .priority: tr("Priority"); case .label: tr("Label"); case .group: tr("Group"); case .none: tr("No grouping") } }
+        /// The groupings a layout offers.
+        static func forLayout(board: Bool) -> [GroupBy] { allCases.filter { !board || $0 != .none } }
+        /// The default of a layout: the list by status, the board by who does it (its lanes).
+        static func defaultFor(board: Bool) -> GroupBy { board ? .who : .status }
+        /// Every column always shows on the board (web/issues.ts FIXED_KEYS).
+        var fixed: Bool { self == .status || self == .priority }
+    }
+
+    static let noLabel = "\u{0}none"
+    /// What a grouping needs: who I am, the people and groups in their order, the known labels.
+    struct GroupCtx { var me: String; var people: [String]; var groups: [String]; var labels: [String] }
+
+    /// The keys an issue falls under (web/issues.ts groupKeys): a label grouping gives one per label, `noLabel` without.
+    static func groupKeys(_ i: Issue, _ by: GroupBy) -> [String] {
+        switch by {
+        case .status: return [i.status]
+        case .priority: return [String(i.priority)]
+        case .who: return [i.assignee ?? ""]
+        case .group: return [i.group ?? ""]
+        case .label:
+            if i.labels.isEmpty { return [noLabel] }
+            var seen: [String] = []
+            for l in i.labels.map({ $0.lowercased() }) where !seen.contains(l) { seen.append(l) }
+            return seen
+        case .none: return ["all"]
+        }
+    }
+
+    private static func unique(_ xs: [String]) -> [String] { var out: [String] = []; for x in xs where !out.contains(x) { out.append(x) }; return out }
+    private static func keyOrder(_ by: GroupBy, _ ctx: GroupCtx, _ seen: [String]) -> [String] {
+        switch by {
+        case .status: return ["progress", "review", "todo", "backlog", "done", "canceled"]
+        case .priority: return ["1", "2", "3", "4", "0"]
+        case .who: return unique(["agent", ctx.me] + ctx.people + seen.filter { !$0.isEmpty }) + [""]
+        case .group: return unique(ctx.groups + seen.filter { !$0.isEmpty }) + [""]
+        case .label:
+            let all = unique(ctx.labels.map { $0.lowercased() } + seen.filter { $0 != noLabel })
+            return all.sorted { $0.compare($1, options: [.caseInsensitive, .numeric]) == .orderedAscending } + [noLabel]
+        case .none: return ["all"]
+        }
+    }
+
+    /// The groups in the grouping's order, each sorted by `cmp` (Done and Won't do under status: last done first).
+    /// Empty groups only with `empty` (none: always its one group).
+    static func groupIssues(_ items: [Issue], _ by: GroupBy, _ ctx: GroupCtx, _ cmp: @escaping (Issue, Issue) -> Bool, empty: Bool = false) -> [(key: String, items: [Issue])] {
+        var map: [String: [Issue]] = [:]
+        var seen: [String] = []
+        for i in items { for k in groupKeys(i, by) { if map[k] == nil { seen.append(k) }; map[k, default: []].append(i) } }
+        return keyOrder(by, ctx, seen).map { k in
+            (key: k, items: (map[k] ?? []).sorted(by: by == .status && (k == "done" || k == "canceled") ? byDone : cmp))
+        }.filter { !$0.items.isEmpty || empty || by == .none }
+    }
+
+    /// A group's name (a label keeps its own case).
+    static func groupName(_ by: GroupBy, _ key: String, _ list: IssueList?) -> String {
+        switch by {
+        case .status: return name(key)
+        case .priority: return tr(priorities[Int(key) ?? 0])
+        case .who:
+            if key == "agent" { return tr("Agent") }
+            if key.isEmpty { return tr("Nobody yet") }
+            if key == list?.me { return tr("You") }
+            return list?.people.first { $0.id == key }?.name ?? key
+        case .group: return list?.groups.first { $0.id == key }?.name ?? tr("No group")
+        case .label:
+            if key == noLabel { return tr("No label") }
+            return list?.labels.first { $0.name.lowercased() == key }?.name ?? list?.issues.flatMap(\.labels).first { $0.lowercased() == key } ?? key
+        case .none: return tr("To-dos")
+        }
+    }
 
     /// What a move into a lane changes (web/issues.ts dropInto); the agents' lane is "Start with an agent" instead.
     static func moveInto(_ lane: Lane, _ i: Issue, me: String) -> [String: Any] {
@@ -155,12 +265,16 @@ enum IssueRules {
 
 extension Store {
     /// Loads the issue list; a server without the tracker (404, or a phone listener that refuses it) hides the tab.
+    /// Always the whole list (no ETag sent): after an edit the list on screen may hold a local change the server did
+    /// not take. Its ETag goes to the list poll (Store.loadAlongside).
     func loadIssues() async {
         guard let api else { return }
         do {
-            let l = try await api.issues()
-            if l != issueList { issueList = l }
+            let r = try await api.issues(etag: nil)
+            issuesEtag = r.etag
+            if let l = r.value, l != issueList { issueList = l }
         } catch APIError.http(let code, _) where code == 404 || code == 403 {
+            issuesEtag = nil
             if issueList != nil { issueList = nil }
         } catch {
             // Offline or slow: keep what was there.
@@ -250,6 +364,12 @@ struct IssuesView: View {
     @AppStorage("issueGroupFilter") private var groupFilter = "all"
     /// How open to-dos are ordered (Linear's Display › Ordering; web/issues.ts ORDERINGS): Priority by default.
     @AppStorage("issueOrderBy") private var orderRaw = IssueRules.OrderBy.priority.rawValue
+    @AppStorage("issueOrderDesc") private var desc = false
+    /// Display › Grouping per layout (web/issues.ts DEFAULT_GROUP): the list by status, the board by who does it.
+    @AppStorage("issueListGroup") private var listGroupRaw = IssueRules.GroupBy.status.rawValue
+    @AppStorage("issueBoardGroup") private var boardGroupRaw = IssueRules.GroupBy.who.rawValue
+    /// The board's open column under a grouping other than "Who does it" (its lanes are `lane`).
+    @State private var column: String?
     @State private var query = ""
     @State private var editing: Issue?
     @State private var adding = false
@@ -259,6 +379,27 @@ struct IssuesView: View {
     private var me: String { store.issueList?.me ?? "me" }
     private var currentLane: IssueRules.Lane { IssueRules.Lane(rawValue: lane) ?? .people }
     private var orderBy: IssueRules.OrderBy { IssueRules.OrderBy(rawValue: orderRaw) ?? .priority }
+    private var isBoard: Bool { view != "list" }
+    private var groupBy: IssueRules.GroupBy {
+        let g = IssueRules.GroupBy(rawValue: isBoard ? boardGroupRaw : listGroupRaw)
+        return g.flatMap { IssueRules.GroupBy.forLayout(board: isBoard).contains($0) ? $0 : nil } ?? .defaultFor(board: isBoard)
+    }
+    private var groupBinding: Binding<String> {
+        Binding(get: { groupBy.rawValue }, set: { if isBoard { boardGroupRaw = $0 } else { listGroupRaw = $0 }; column = nil })
+    }
+    /// The board shows its classic lanes (grouped by who does it).
+    private var lanes: Bool { isBoard && groupBy == .who }
+    private var ctx: IssueRules.GroupCtx {
+        let l = store.issueList
+        return .init(me: l?.me ?? "me", people: l?.people.map(\.id) ?? [], groups: l?.groups.map(\.id) ?? [], labels: l?.labels.map(\.name) ?? [])
+    }
+    private var cmp: (Issue, Issue) -> Bool { IssueRules.sorter(orderBy, desc: desc) }
+    private var isDefault: Bool { orderBy == .priority && !desc && listGroupRaw == IssueRules.GroupBy.status.rawValue && boardGroupRaw == IssueRules.GroupBy.who.rawValue }
+    /// The board's columns by another grouping, one at a time (picked in a row of chips).
+    private func columns(_ all: [Issue]) -> [(key: String, items: [Issue])] {
+        IssueRules.groupIssues(all.filter { showOlder || IssueRules.recentEnough($0) }, groupBy, ctx, IssueRules.doneLast(cmp), empty: groupBy.fixed)
+            .filter { $0.key != "canceled" || !$0.items.isEmpty }
+    }
 
     private var shown: [Issue] {
         guard let l = store.issueList else { return [] }
@@ -271,10 +412,11 @@ struct IssuesView: View {
 
     var body: some View {
         let all = shown
+        let cols = isBoard && !lanes ? columns(all) : []
         List {
             Section {
-                if view != "list" {
-                    Picker(tr("Lane"), selection: $lane) {
+                if lanes {
+                    Picker(tr("Lane"), selection: Haptics.ticking($lane)) {
                         ForEach(IssueRules.Lane.allCases) { Text($0.name).tag($0.rawValue) }
                     }
                     .pickerStyle(.segmented)
@@ -285,8 +427,11 @@ struct IssuesView: View {
                 if !store.issueGroups.isEmpty {
                     groupChips.listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden)
                 }
+                if isBoard && !lanes {
+                    columnChips(cols).listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden)
+                }
             }
-            if view == "list" { listSections(all) } else { laneSection(all) }
+            if !isBoard { listSections(all) } else if lanes { laneSection(all) } else { columnSection(all, cols) }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -296,21 +441,38 @@ struct IssuesView: View {
         .refreshable { await store.refresh() }
         .navigationTitle(tr("To-dos"))
         .onChange(of: lane) { _, _ in showOlder = false }
+        .onChange(of: view) { _, _ in showOlder = false; column = nil }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
+                // Display (Linear's Display options, web/issues.ts): layout, grouping, ordering with its direction.
                 Menu {
-                    Picker(tr("View"), selection: $view) {
-                        Label(tr("Lanes"), systemImage: "rectangle.split.3x1").tag("lanes")
+                    Picker(tr("Layout"), selection: $view) {
                         Label(tr("List"), systemImage: "list.bullet").tag("list")
+                        Label(tr("Board"), systemImage: "rectangle.split.3x1").tag("lanes")
                     }
-                    Toggle(isOn: $onlyMine) { Label(tr("Only mine"), systemImage: "person") }
-                    Section(tr("Ordering")) {
-                        Picker(tr("Ordering"), selection: $orderRaw) {
-                            ForEach(IssueRules.OrderBy.allCases) { o in Label(o.name, systemImage: o.icon).tag(o.rawValue) }
+                    .pickerStyle(.inline)
+                    Picker(selection: groupBinding) {
+                        ForEach(IssueRules.GroupBy.forLayout(board: isBoard)) { g in Text(g.name).tag(g.rawValue) }
+                    } label: { Label(isBoard ? tr("Columns") : tr("Grouping"), systemImage: "square.grid.2x2") }
+                    .pickerStyle(.menu)
+                    Picker(selection: $orderRaw) {
+                        ForEach(IssueRules.OrderBy.allCases) { o in Label(o.name, systemImage: o.icon).tag(o.rawValue) }
+                    } label: { Label(tr("Ordering"), systemImage: "arrow.up.arrow.down") }
+                    .pickerStyle(.menu)
+                    if orderBy.hasDirection {
+                        Button { desc.toggle() } label: {
+                            Label(desc ? tr("Descending") : tr("Ascending"), systemImage: desc ? "arrow.up" : "arrow.down")
                         }
                     }
+                    Toggle(isOn: $onlyMine) { Label(tr("Only mine"), systemImage: "person") }
+                    if !isDefault {
+                        Button {
+                            orderRaw = IssueRules.OrderBy.priority.rawValue; desc = false
+                            listGroupRaw = IssueRules.GroupBy.status.rawValue; boardGroupRaw = IssueRules.GroupBy.who.rawValue
+                        } label: { Label(tr("Reset to default"), systemImage: "arrow.counterclockwise") }
+                    }
                 } label: {
-                    Label(tr("View"), systemImage: onlyMine || orderBy != .priority ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                    Label(tr("Display"), systemImage: onlyMine || !isDefault ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
@@ -330,14 +492,20 @@ struct IssuesView: View {
         .sheet(item: $editing) { i in IssueEditor(issue: i, openTask: openTask).environmentObject(store) }
         .sheet(isPresented: $adding) {
             // A new issue goes where the person looks: their own lane gets it for them, every other place the backlog.
-            IssueEditor(issue: nil, defaultGroup: groupFilter == "all" ? nil : groupFilter, mine: view != "list" && currentLane == .people, openTask: openTask).environmentObject(store)
+            // A board column gives its status, priority, group or label.
+            let col = isBoard && !lanes ? (columns(shown).first { $0.key == column } ?? columns(shown).first)?.key : nil
+            let colGroup = groupBy == .group ? col.flatMap { $0.isEmpty ? nil : $0 } : nil
+            let colLabel = groupBy == .label ? col.flatMap { k in k == IssueRules.noLabel ? nil : (store.issueList?.labels.first { $0.name.lowercased() == k }?.name ?? k) } : nil
+            IssueEditor(issue: nil, defaultGroup: colGroup ?? (groupFilter == "all" ? nil : groupFilter), mine: lanes && currentLane == .people,
+                        defaultStatus: groupBy == .status ? col : nil, defaultPriority: groupBy == .priority ? col.flatMap { Int($0) } : nil,
+                        defaultLabel: colLabel, openTask: openTask).environmentObject(store)
         }
     }
 
     /// One lane of the board (web/Issues.tsx board): its issues in the web's order; Done the last 14 days, "Show older".
     @ViewBuilder private func laneSection(_ all: [Issue]) -> some View {
         let l = currentLane
-        let items = IssueRules.inLane(l, all, order: orderBy)
+        let items = IssueRules.inLane(l, all, order: orderBy, desc: desc)
         let recent = l == .done && !showOlder ? items.filter { IssueRules.recentDone($0) } : items
         let hint = switch l {
         case .backlog: tr("Not sorted yet")
@@ -381,29 +549,30 @@ struct IssuesView: View {
         }
     }
 
-    /// The list by status (web/Issues.tsx, List by status): active work first, Done and Canceled folded.
+    /// The list (web/Issues.tsx): one section per group of the grouping; under Status, Done and Won't do fold below.
+    /// Done ones for the last 14 days.
     @ViewBuilder private func listSections(_ all: [Issue]) -> some View {
-        ForEach(IssueRules.open, id: \.self) { s in
-            let rows = all.filter { $0.status == s }.sorted(by: IssueRules.sorter(orderBy))
-            if !rows.isEmpty {
-                Section {
-                    ForEach(rows) { row($0) }
-                } header: { header(s, rows.count) }
-            }
-        }
-        let done = all.filter(IssueRules.closed).sorted(by: IssueRules.byDone)
-        if !done.isEmpty {
+        let byStatus = groupBy == .status
+        let groups = IssueRules.groupIssues(all.filter { IssueRules.recentEnough($0) }, groupBy, ctx, IssueRules.doneLast(cmp))
+        ForEach(groups, id: \.key) { g in
+            let folds = byStatus && (g.key == "done" || g.key == "canceled")
             Section {
-                if showDone { ForEach(done.prefix(50)) { row($0) } }
+                if !folds || showDone { ForEach(g.items) { row($0) } }
             } header: {
-                Button { withAnimation(.snappy) { showDone.toggle() } } label: {
-                    HStack(spacing: 6) {
-                        header("done", done.count)
-                        Image(systemName: showDone ? "chevron.down" : "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(Palette.inkFaint)
+                if groupBy != .none {
+                    if folds {
+                        Button { withAnimation(.snappy) { showDone.toggle() } } label: {
+                            HStack(spacing: 6) {
+                                groupHeader(g.key, g.items.count)
+                                Image(systemName: showDone ? "chevron.down" : "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(Palette.inkFaint)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(showDone ? tr("Hide done to-dos") : tr("Show done to-dos"))
+                    } else {
+                        groupHeader(g.key, g.items.count)
                     }
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(showDone ? tr("Hide done to-dos") : tr("Show done to-dos"))
             }
         }
         if all.filter({ !IssueRules.closed($0) }).isEmpty {
@@ -414,10 +583,67 @@ struct IssuesView: View {
         }
     }
 
-    private func header(_ status: String, _ n: Int) -> some View {
+    /// One board column of another grouping than "Who does it", with "Show older" for done ones.
+    @ViewBuilder private func columnSection(_ all: [Issue], _ cols: [(key: String, items: [Issue])]) -> some View {
+        let items = (cols.first { $0.key == column } ?? cols.first)?.items ?? []
+        let older = all.filter { !IssueRules.recentEnough($0) }.count
+        Section {
+            ForEach(items) { row($0) }
+            if items.isEmpty {
+                Text(query.isEmpty ? tr("Nothing here.") : tr("No to-do matches."))
+                    .font(.subheadline).foregroundStyle(Palette.inkMuted)
+                    .frame(maxWidth: .infinity, alignment: .center).padding(.vertical, 24)
+                    .listRowBackground(Color.clear).listRowSeparator(.hidden)
+            }
+            if older > 0 {
+                Button { withAnimation(.snappy) { showOlder.toggle() } } label: {
+                    Text(showOlder ? tr("Only the last 14 days") : tr("Show {n} older", ["n": older]))
+                        .font(.subheadline.weight(.medium)).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderless)
+                .listRowBackground(Color.clear).listRowSeparator(.hidden)
+            }
+        }
+    }
+
+    /// The board's columns as chips (name and count), like the group chips.
+    private func columnChips(_ cols: [(key: String, items: [Issue])]) -> some View {
+        let on = (cols.first { $0.key == column } ?? cols.first)?.key
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(cols, id: \.key) { c in
+                    Button { column = c.key } label: {
+                        HStack(spacing: 4) {
+                            groupMark(c.key)
+                            Text(IssueRules.groupName(groupBy, c.key, store.issueList))
+                            if !c.items.isEmpty { Text("\(c.items.count)").foregroundStyle(Palette.inkFaint) }
+                        }
+                        .padding(.horizontal, 10).frame(height: 28)
+                    }
+                    .buttonStyle(ChipStyle(on: on == c.key))
+                }
+            }
+            .font(.footnote)
+            .padding(.horizontal, 16)
+        }
+    }
+
+    /// The small mark in front of a group's name: its status or priority icon, a group's color.
+    @ViewBuilder private func groupMark(_ key: String) -> some View {
+        switch groupBy {
+        case .status: Image(systemName: IssueRules.statusIcon(key)).foregroundStyle(IssueRules.statusColor(key))
+        case .priority: Image(systemName: IssueRules.priorityIcon(Int(key) ?? 0)).foregroundStyle(Palette.inkMuted)
+        case .group: Circle().fill(Color(personHex: store.issueList?.groups.first { $0.id == key }?.color ?? "") ?? Palette.inkFaint).frame(width: 7, height: 7)
+        case .label where key != IssueRules.noLabel:
+            Circle().fill(Color(personHex: store.issueList?.labels.first { $0.name.lowercased() == key }?.color ?? "") ?? Palette.inkFaint).frame(width: 7, height: 7)
+        default: EmptyView()
+        }
+    }
+
+    private func groupHeader(_ key: String, _ n: Int) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: IssueRules.statusIcon(status)).foregroundStyle(IssueRules.statusColor(status))
-            Text(IssueRules.name(status)).foregroundStyle(Palette.ink)
+            groupMark(key)
+            Text(IssueRules.groupName(groupBy, key, store.issueList)).foregroundStyle(Palette.ink)
             Text("\(n)").foregroundStyle(Palette.inkFaint)
         }
         .font(.footnote.weight(.semibold))
@@ -448,12 +674,12 @@ struct IssuesView: View {
     private func row(_ i: Issue) -> some View {
         // A card with room to the screen's edges (16 pt, like the group chips above it).
         Button { editing = i } label: {
-            IssueRow(issue: i)
+            IssueRow(issue: i, store: store).equatable()
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
                 .background(Color.clear.raisedCard())
         }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableStyle())
             .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
@@ -476,15 +702,38 @@ struct IssuesView: View {
     }
 
     private func done(_ i: Issue) {
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Haptics.selection()
         Task { _ = await store.editIssue(i, ["status": "done"]) }
     }
 }
 
 /// One issue in the list: priority, key, title; below its labels, who does it (an agent's live state) and the due date.
-struct IssueRow: View {
-    @EnvironmentObject var store: Store
+/// It gets what it shows from the Store when it is made and does not observe the Store itself, and it is Equatable on
+/// that (`.equatable()` in the list): a change elsewhere redraws no issue row.
+struct IssueRow: View, Equatable {
+    struct LabelDot: Equatable { let name: String; let color: Color }
     let issue: Issue
+    /// The task of the agent that does it (an agent's issue whose task is in the list).
+    let agent: TaskItem?
+    /// Who does it, when the row names them (nil: not shown).
+    let assignee: String?
+    let labels: [LabelDot]
+    let groupName: String?
+    let due: (text: String, tone: TodoRules.Tone)?
+
+    @MainActor init(issue: Issue, store: Store) {
+        self.issue = issue
+        agent = issue.assignee == "agent" ? issue.agentTask.flatMap { store.task($0) } : nil
+        assignee = (issue.assignee != nil || (store.issueList?.people.count ?? 0) > 1) ? store.assigneeName(issue.assignee) : nil
+        labels = issue.labels.prefix(3).map { LabelDot(name: $0, color: store.labelColor($0)) }
+        groupName = store.issueGroup(issue.group)?.name
+        due = issue.due.map { TodoRules.label($0) }
+    }
+
+    static func == (a: IssueRow, b: IssueRow) -> Bool {
+        a.issue == b.issue && a.agent == b.agent && a.assignee == b.assignee && a.labels == b.labels && a.groupName == b.groupName
+            && a.due?.text == b.due?.text && a.due?.tone == b.due?.tone
+    }
 
     var body: some View {
         let closed = IssueRules.closed(issue)
@@ -498,7 +747,6 @@ struct IssueRow: View {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(issue.text).font(.body).foregroundStyle(closed ? Palette.inkFaint : Palette.ink).strikethrough(issue.status == "canceled").multilineTextAlignment(.leading)
                 }
-                let agent = issue.assignee == "agent" ? issue.agentTask.flatMap { store.task($0) } : nil
                 HStack(spacing: 8) {
                     // Linear's rows lead with the key.
                     Text(issue.key).monospacedDigit().foregroundStyle(Palette.inkFaint)
@@ -510,30 +758,28 @@ struct IssueRow: View {
                         }
                         .fontWeight(.medium)
                         .foregroundStyle(st.color)
-                    } else if issue.assignee != nil || store.issueList?.people.count ?? 0 > 1 {
-                        Label(store.assigneeName(issue.assignee), systemImage: issue.assignee == "agent" ? "sparkle" : "person")
+                    } else if let assignee {
+                        Label(assignee, systemImage: issue.assignee == "agent" ? "sparkle" : "person")
                             .labelStyle(.titleAndIcon).foregroundStyle(Palette.inkMuted)
                     }
-                    if let due = issue.due, !closed {
-                        let d = TodoRules.label(due)
+                    if let d = due, !closed {
                         Text(d.text).fontWeight(.medium).foregroundStyle(TodoRules.color(d.tone))
                     }
-                    ForEach(issue.labels.prefix(3), id: \.self) { l in
+                    ForEach(labels, id: \.name) { l in
                         HStack(spacing: 3) {
-                            Circle().fill(store.labelColor(l)).frame(width: 6, height: 6)
-                            Text(l)
+                            Circle().fill(l.color).frame(width: 6, height: 6)
+                            Text(l.name)
                         }
                         .foregroundStyle(Palette.inkFaint)
                     }
-                    if let g = store.issueGroup(issue.group) {
-                        Text(g.name).foregroundStyle(Palette.inkFaint).lineLimit(1)
+                    if let g = groupName {
+                        Text(g).foregroundStyle(Palette.inkFaint).lineLimit(1)
                     }
                 }
                 .font(.caption)
                 .lineLimit(1)
                 // A working agent's Now line (web: the card's `is-now`).
-                if !closed, let agent = issue.assignee == "agent" ? issue.agentTask.flatMap({ store.task($0) }) : nil,
-                   agent.busy || agent.status == "working", let now = agent.now?.text, !now.isEmpty {
+                if !closed, let agent, agent.busy || agent.status == "working", let now = agent.now?.text, !now.isEmpty {
                     Text(now).font(.caption).foregroundStyle(Palette.inkFaint).lineLimit(1)
                 }
             }
@@ -554,6 +800,10 @@ struct IssueEditor: View {
     var defaultGroup: String?
     /// A new issue from the Mine view: for me (else the backlog).
     var mine = false
+    /// From a board column (Display › Columns): its status, priority or label.
+    var defaultStatus: String? = nil
+    var defaultPriority: Int? = nil
+    var defaultLabel: String? = nil
     let openTask: (String) -> Void
 
     @State private var text = ""
@@ -760,13 +1010,16 @@ struct IssueEditor: View {
             .frame(minHeight: 46)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableStyle())
     }
 
     private func fill() {
         guard let i = issue else {
             group = defaultGroup
             if mine, let me = store.issueList?.me { assignee = me; status = "todo" }
+            if let s = defaultStatus { status = s }
+            if let p = defaultPriority { priority = p }
+            if let l = defaultLabel { labels = [l] }
             return
         }
         text = i.text

@@ -1,0 +1,133 @@
+// Send timing's pure rules (web/sendlater.ts): the scheduler with a fake clock, presets in the person's own time zone,
+// reminders that end on a reply.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { cleanRemind, cleanSendAt, cleanZone, DAY, dueSends, followUpStep, HOUR, LATE_MAX, noReplyFirst, noReplyIds, partsIn, pruneItems, remindAt, scheduledList, scheduledOf, secondsLeft, sendLaterPresets, tooLate, undoSecondsOf, zonedTime, type FollowUp, type OutItem } from "./sendlater.ts";
+
+const item = (over: Partial<OutItem>): OutItem => ({ id: "k1234567", kind: "reply", thread: "t1", source: "s1", body: { text: "hi" }, createdAt: 0, sendAt: 10_000, undo: true, state: "waiting", ...over });
+
+test("the undo window: 0, 5, 10 or 20 s, 10 by default", () => {
+  assert.equal(undoSecondsOf(undefined), 10);
+  assert.equal(undoSecondsOf(0), 0);
+  assert.equal(undoSecondsOf(20), 20);
+  assert.equal(undoSecondsOf(7), 10);
+  assert.equal(undoSecondsOf(null), 10);
+});
+
+test("the scheduler: due sends go oldest first, only while waiting; a fake clock moves them", () => {
+  const items = [item({ id: "a", sendAt: 5000 }), item({ id: "b", sendAt: 3000 }), item({ id: "c", sendAt: 9000 }), item({ id: "d", sendAt: 1000, state: "cancelled" }), item({ id: "e", sendAt: 1000, state: "sending" })];
+  let now = 0;
+  assert.deepEqual(dueSends(items, now).map((i) => i.id), []);
+  now = 5000;
+  assert.deepEqual(dueSends(items, now).map((i) => i.id), ["b", "a"]);
+  now = 9000;
+  assert.deepEqual(dueSends(items, now).map((i) => i.id), ["b", "a", "c"]);
+  assert.equal(secondsLeft(10_000, 1), 10);
+  assert.equal(secondsLeft(10_000, 9_001), 1);
+  assert.equal(secondsLeft(10_000, 20_000), 0);
+});
+
+test("a send due long ago (the service was off) is too late to go unasked", () => {
+  assert.equal(tooLate({ sendAt: 0, undo: false }, LATE_MAX), false);
+  assert.equal(tooLate({ sendAt: 0, undo: false }, LATE_MAX + 1), true);
+});
+
+test("Scheduled: only send laters, soonest first; a conversation's next one", () => {
+  const items = [item({ id: "u", undo: true }), item({ id: "l2", undo: false, sendAt: 9 }), item({ id: "l1", undo: false, sendAt: 5 }), item({ id: "x", undo: false, state: "sent" })];
+  assert.deepEqual(scheduledList(items).map((i) => i.id), ["l1", "l2"]);
+  assert.equal(scheduledOf(items, "t1")?.id, "l1");
+  assert.equal(scheduledOf(items, "t2"), null);
+});
+
+test("old sends leave the file after 7 days; waiting ones stay", () => {
+  const now = 30 * DAY;
+  const kept = pruneItems([item({ id: "old", state: "sent", sentAt: 1, sendAt: 1 }), item({ id: "w", sendAt: 1 }), item({ id: "new", state: "sent", sentAt: now - DAY, sendAt: now - DAY })], now);
+  assert.deepEqual(kept.map((i) => i.id), ["w", "new"]);
+});
+
+test("send later's time: from now to a year ahead", () => {
+  assert.equal(cleanSendAt(1000, 1000), 1000);
+  assert.equal(cleanSendAt(990, 1000), 1000, "a moment ago counts as now");
+  assert.equal(cleanSendAt(-HOUR, 0), null);
+  assert.equal(cleanSendAt(400 * DAY, 0), null);
+  assert.equal(cleanSendAt("1", 0), null);
+});
+
+test("presets are wall-clock times in the person's zone, whatever the service's zone", () => {
+  // Wed 2026-12-09 22:30 in Berlin = 21:30 UTC; in New York it is 16:30 the same Wednesday.
+  const now = Date.UTC(2026, 11, 9, 21, 30);
+  const berlin = sendLaterPresets(now, "Europe/Berlin");
+  assert.equal(berlin[0].at, Date.UTC(2026, 11, 10, 7, 0), "tomorrow 8:00 in Berlin is 07:00 UTC");
+  assert.equal(berlin[1].at, Date.UTC(2026, 11, 14, 7, 0), "Monday 8:00 in Berlin");
+  assert.equal(berlin[2].at, now + HOUR);
+  const ny = sendLaterPresets(now, "America/New_York");
+  assert.equal(ny[0].at, Date.UTC(2026, 11, 10, 13, 0), "tomorrow 8:00 in New York is 13:00 UTC");
+  // Tokyo is already on Thursday 06:30: tomorrow is Friday.
+  const tokyo = sendLaterPresets(now, "Asia/Tokyo");
+  assert.equal(tokyo[0].at, Date.UTC(2026, 11, 10, 23, 0), "Friday 8:00 in Tokyo");
+  const p = partsIn(tokyo[1].at, "Asia/Tokyo");
+  assert.deepEqual([p.wd, p.h, p.mi], [1, 8, 0], "Monday 8:00 in Tokyo");
+});
+
+test("a Monday asks for next Monday; across a clock change the time stays 8:00", () => {
+  // Monday 2026-03-23 09:00 Berlin; next Monday 2026-03-30 is after the change to summer time (29 March).
+  const now = zonedTime(2026, 3, 23, 9, 0, "Europe/Berlin");
+  const [, monday] = sendLaterPresets(now, "Europe/Berlin");
+  assert.equal(monday.at, Date.UTC(2026, 2, 30, 6, 0), "8:00 CEST = 06:00 UTC");
+  assert.equal(zonedTime(2026, 1, 32, 8, 0, "Europe/Berlin"), Date.UTC(2026, 1, 1, 7, 0), "day 32 of January rolls over to 1 February");
+  assert.equal(cleanZone("Nowhere/Else"), "UTC");
+  assert.equal(cleanZone("Europe/Berlin"), "Europe/Berlin");
+});
+
+test("remind me: 1 hour to 60 days after the real send, or a time typed", () => {
+  assert.deepEqual(cleanRemind({ after: DAY }, 0), { after: DAY });
+  assert.equal(cleanRemind({ after: 1 }, 0), null);
+  assert.deepEqual(cleanRemind({ at: 5 * DAY }, 0), { at: 5 * DAY });
+  assert.equal(cleanRemind({ at: -1 }, 0), null);
+  assert.equal(remindAt({ after: 3 * DAY }, 1000), 1000 + 3 * DAY, "counted from the send, not from the click");
+  assert.equal(remindAt({ at: 500 }, 1000), 1000 + HOUR, "a typed time before a late send: an hour after it");
+  assert.equal(remindAt(undefined, 1000), null);
+});
+
+test("a reminder: a reply from someone else ends it; due when nobody wrote; it stays until the person acts", () => {
+  const f: FollowUp = { id: "f", thread: "t1", source: "s", since: 100, at: 1000, state: "waiting", createdAt: 100 };
+  const mine = [{ fromMe: true, at: 100 }];
+  assert.equal(followUpStep(f, { messages: mine, state: "done" }, 500), "keep");
+  assert.equal(followUpStep(f, { messages: [...mine, { at: 600 }], state: "needs" }, 900), "drop", "someone answered");
+  assert.equal(followUpStep(f, { messages: [{ at: 50 }, ...mine], state: "done" }, 1000), "due", "only messages after the send count");
+  assert.equal(followUpStep(f, null, 0), "drop");
+  const due: FollowUp = { ...f, state: "due", dueAt: 1000 };
+  assert.equal(followUpStep(due, { messages: mine, state: "needs" }, 2000), "keep");
+  assert.equal(followUpStep(due, { messages: mine, state: "done" }, 2000), "drop", "archived by the person");
+  assert.equal(followUpStep(due, { messages: [...mine, { fromMe: true, at: 1500 }], state: "needs" }, 2000), "drop", "the person wrote again");
+  assert.equal(followUpStep(due, { messages: mine, state: "needs", snoozeUntil: 5000 }, 2000), "drop", "snoozed");
+});
+
+test('"No reply yet" conversations go to the top, newest reminder first', () => {
+  const list = [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }];
+  const fs: FollowUp[] = [
+    { id: "1", thread: "c", source: "s", since: 0, at: 0, state: "due", dueAt: 10, createdAt: 0 },
+    { id: "2", thread: "d", source: "s", since: 0, at: 0, state: "due", dueAt: 20, createdAt: 0 },
+    { id: "3", thread: "a", source: "s", since: 0, at: 0, state: "waiting", createdAt: 0 },
+  ];
+  assert.deepEqual(noReplyFirst(list, fs).map((x) => x.id), ["d", "c", "a", "b"]);
+  assert.deepEqual([...noReplyIds(fs)], ["c", "d"]);
+  assert.equal(noReplyFirst(list, []), list);
+});
+
+test("send keys: one per attempt, kept after a lost answer, new after an answer or a changed text", async () => {
+  const { attemptKey, endAttempt, isNetworkError } = await import("./sendlater.ts");
+  const a = attemptKey("reply:t1", "hello");
+  assert.equal(attemptKey("reply:t1", "hello"), a, "a retry after no answer sends the same key: the service returns the same send");
+  assert.notEqual(attemptKey("reply:t2", "hello"), a, "another conversation has its own");
+  const b = attemptKey("reply:t1", "hello, edited");
+  assert.notEqual(b, a, "a changed text is a new attempt");
+  endAttempt("reply:t1");
+  assert.notEqual(attemptKey("reply:t1", "hello, edited"), b, "after an answer the next Send is a new attempt");
+  // Only a lost answer keeps the key; an error the service gave ends it.
+  assert.equal(isNetworkError(new TypeError("Failed to fetch")), true);
+  assert.equal(isNetworkError(new DOMException("timed out", "TimeoutError")), true);
+  assert.equal(isNetworkError(new Error("HTTP 502")), true, "a proxy's bare 502: the service may have it");
+  assert.equal(isNetworkError(new Error("The conversation is gone.")), false);
+  assert.equal(isNetworkError(new Error("HTTP 400")), false);
+});

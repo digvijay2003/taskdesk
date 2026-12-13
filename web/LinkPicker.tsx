@@ -6,6 +6,7 @@ import { isServerMode, linkTarget } from './mode.ts';
 import { linkChoice, openLink, openLinkAs, previewLink } from './links.ts';
 import { LinkChoicePopup } from './LinkChoice.tsx';
 import { useT, useTN } from './i18n.ts';
+import { Button, Dialog, Kbd } from './ui.tsx';
 
 /** Links the agent offered (newest card first), then other web links from the agent's recent messages. */
 export function taskLinks(events: ChatEvent[]): Link[] {
@@ -77,8 +78,7 @@ export function LinkPicker({ links, onClose }: { links: Link[]; onClose: () => v
   });
 
   return (
-    <div className="scrim" onMouseDown={onClose}>
-      <div className="dialog links-dialog" onMouseDown={(e) => e.stopPropagation()}>
+    <Dialog className="links-dialog" onClose={onClose}>
         <h2>{tr('Links')}</h2>
         {links.length === 0 ? (
           <p className="muted">{tr('This task has no links yet.')}</p>
@@ -92,7 +92,7 @@ export function LinkPicker({ links, onClose }: { links: Link[]; onClose: () => v
                 onMouseEnter={() => setActive(i)}
                 onClick={(e) => open(l, e.altKey)}
               >
-                {i < 9 ? <kbd>{i + 1}</kbd> : <span className="kbd-space" />}
+                {i < 9 ? <Kbd>{i + 1}</Kbd> : <span className="kbd-space" />}
                 <span className="pick-name">{l.label}</span>
                 <span className="pick-path">{host[i]}</span>
                 <I.external />
@@ -112,22 +112,21 @@ export function LinkPicker({ links, onClose }: { links: Link[]; onClose: () => v
           <span className="composer-hint">
           {server ? (
             <>
-              <span className="hint-item">{tn('{range} or {enter} open', { range: <><kbd>1</kbd>–<kbd>9</kbd></>, enter: <kbd>↵</kbd> })}</span>
-              {linkChoice() ? <span className="hint-item"><kbd>⌥↵</kbd> {tr('choose again')}</span> : null}
+              <span className="hint-item">{tn('{range} or {enter} open', { range: <><Kbd>1</Kbd>–<Kbd>9</Kbd></>, enter: <Kbd>↵</Kbd> })}</span>
+              {linkChoice() ? <span className="hint-item"><Kbd>⌥↵</Kbd> {tr('choose again')}</span> : null}
             </>
           ) : (
             <>
-              <span className="hint-item">{tn('{range} open in {target}', { range: <><kbd>1</kbd>–<kbd>9</kbd></>, target: tr(linkTarget()) })}</span>
-              <span className="hint-item"><kbd>↑</kbd><kbd>↓</kbd><kbd>↵</kbd> {tr('choose')}</span>
+              <span className="hint-item">{tn('{range} open in {target}', { range: <><Kbd>1</Kbd>–<Kbd>9</Kbd></>, target: tr(linkTarget()) })}</span>
+              <span className="hint-item"><Kbd>↑</Kbd><Kbd>↓</Kbd><Kbd>↵</Kbd> {tr('choose')}</span>
             </>
           )}
           </span>
           <span style={{ flex: 1 }} />
-          <button type="button" className="btn ghost" onClick={onClose}>
-            {tr('Close')} <kbd>esc</kbd>
-          </button>
+          <Button variant="ghost" onClick={onClose} kbd="esc">
+            {tr('Close')}
+          </Button>
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }

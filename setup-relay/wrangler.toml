@@ -1,4 +1,4 @@
-# Taskdesk setup relay: a new server set up without SSH reports its install and, at the end, a join code here; the
+# Taskdesk setup relay: a new server set up without SSH reports its install and, at the end, an invite link here; the
 # person's desktop app or the website's /setup page reads it. Everything is sealed on the server with a key the relay
 # never sees; the relay only keeps the newest blob per setup for 48 hours. Spec: setup-relay/README.md.
 name = "taskdesk-setup-relay"

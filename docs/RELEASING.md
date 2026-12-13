@@ -73,8 +73,8 @@ Every install updates itself (Mac: the launchd job `dev.taskdesk.update` every 5
 
 | Channel | Installs | For |
 | --- | --- | --- |
-| `stable` | the newest release tag `vX.Y.Z` that is on `master` | everyone; the default for new installs from the public repository |
-| `beta` | the newest tag `vX.Y.Z-beta.N` on `master`, or the newest `vX.Y.Z` when that is newer: people on beta get every release too | a small group that tries builds a few days before stable, and anyone who opts in |
+| `stable` | the newest release tag `vX.Y.Z` on `master` or its hotfix branch `release/X.Y` | everyone; the default for new installs from the public repository |
+| `beta` | the newest tag `vX.Y.Z-beta.N` on `master` (or `release/X.Y`), or the newest `vX.Y.Z` when that is newer: people on beta get every release too | a small group that tries builds a few days before stable, and anyone who opts in |
 | `edge` | the newest commit of `master`: every merge within minutes | the people who build Taskdesk (their channel file says `edge`; a local, untracked `scripts/update-channel.default` with `edge` does the same for a new install) and every install made before channels existed |
 
 `trunk` is the old name of `edge` and stays accepted everywhere (channel files, `TASKDESK_UPDATE_CHANNEL`, `update-channel.default`, the server's status and the app's requests; keep it until at least 2027-06-30). A file Taskdesk writes says `edge`. Versions compare as versions: `v0.10.0` is newer than `v0.9.0`, `v0.4.0-beta.10` newer than `v0.4.0-beta.2`, and a release `vX.Y.Z` newer than all of its `vX.Y.Z-beta.N`. Other pre-release tags (`-rc1`) are left out. The beta and release tags are made by the promotion workflow.
@@ -90,7 +90,22 @@ Server, desktop app and phone app belong on the same channel: SERVER = DESKTOP =
 
 ## Channels and promotion
 
-Three release channels with the same names on every platform. A build starts on `edge` and only moves on when it is promoted: to `beta` every night by the workflow itself (the nightly beta), to `stable` by the release agent on the release train below.
+Server, desktop and phones share one version line. Each stable or beta ships server and desktop. A manual beta
+can also include iPhone, Android, or both, after Janik approves the selected platforms. The stable promotion
+inherits the exact selection and phone builds from its source beta. Edge builds keep their usual cadence.
+
+A phone stays on its current store version until a release includes it. For example, a server and desktop on
+0.5.0 may work with iPhone 0.4.0. The next iPhone release takes the version of its selected commit, so gaps are
+expected. The release agent proposes a phone release for a user-facing fix, a group of phone features, or a
+server change that needs an updated phone app. Check the store review state before proposing it.
+
+The server supports every phone build on a production store or public beta channel, even across minor versions.
+Keep requests and responses compatible, and check for server capabilities before using a new one. Keep the
+existing routes in the mobile listener's allowlist and test them. Remove an old route only after the replacement
+phone app has reached every supported store track and one full stable cycle has passed.
+
+The release notes list the included platforms and keep the last build of each unselected phone on that channel.
+The server uses these build numbers to report the phone's channel.
 
 | Channel | Service (Mac, server) | iPhone | Android | Desktop app (Mac, Windows, Linux) |
 | --- | --- | --- | --- | --- |
@@ -109,12 +124,14 @@ Who is on which channel: `edge` is the maintainers (their installs follow every 
 - the commit: the newest `master` commit with a complete desktop build of its own (its `desktop-v*` release with the macOS files) and green checks; a newer commit without one (its desktop build still runs or failed, or the merge did not change the app) is passed over for the newest older commit that qualifies, as long as it is newer than the current beta; the plan names the commits it passed over. When the newest commit with its own desktop build has red or unfinished checks, the night is skipped. At night "green" means the commit's own required checks on `master` finished (`nightlyCi`): while they still run, the passed checks of its pull request are not enough;
 - user-visible changes since the last beta: a changed file outside `docs/`, top-level Markdown, CI, tests and the release scripts (`userVisible`). Markdown elsewhere ships and is read at run time (the kit profiles' `CLAUDE.md`, `kit/retro/*.md`, skills' `SKILL.md`) and counts;
 - no open issue labelled `regression`;
-- without the secret `RELEASE_TOKEN`, a commit whose workflow files differ from `master`'s is skipped (GitHub would refuse its tag, below).
+- without a release token (the release app or the secret `RELEASE_TOKEN`, "Release token" below), a commit whose workflow files differ from `master`'s is skipped (GitHub would refuse its tag, below).
 
-There is no "24 hours on edge" rule any more: the night is the cadence. When nothing qualifies the run is green and its summary says "No beta tonight" and why; it then only submits the current beta's iPhone build to Apple's beta review again (Apple reviews one build of an app at a time, so a build that met another one in review waits in "Public Beta" with a warning and the next night tries again; a build submitted before is only reported; an expired one only warns; with no beta tag at all nothing is submitted). On a night with a beta, the iPhone and Android jobs start only after its tag exists. Google's review of the Play `beta` track and Apple's review take their time; a build in review is fine.
+The nightly run promotes server and desktop. When nothing qualifies it ends green and gives the reason. Use an
+approved manual beta to submit a phone build. If Apple is still reviewing another build, retry that beta's iPhone
+job after review ends.
 
 - **Pause it:** set the repository variable `NIGHTLY_BETA` to `off` (also `false` or `0`, any case; Settings › Secrets and variables › Actions › Variables, or `gh variable set NIGHTLY_BETA --body off`); delete it (or set anything else) to start again. A paused night's run is green and says so. Hand-made promotions still work.
-- **Hold Android only:** set the repository variable `PLAY_PROMOTE` to `off` (also `false` or `0`, any case) and every promotion, nightly or by hand, skips its Android job; service, desktop and iPhone go on. Google reviews all of an app's tracks as one submission, so a new open-testing release cancels a production release that is still in review and Google starts over: hold Android while a production release waits. Delete the variable to go on.
+- **Hold Android only:** set `PLAY_PROMOTE` to `off` while a Play submission is in review. The planner refuses releases that selected Android while the hold is active. Promotions that omit Android can continue. A new Play submission can restart the running review.
 - **Try it:** `gh workflow run promote.yml -f to=beta -f nightly=true -f dry_run=true` runs exactly the scheduled path (without the hour check; the 20-hour guard holds, so right after a beta it says so) and only prints the plan or the reason to skip; without `dry_run` it promotes like the night.
 
 **Stable: the release train.** Promotions to `stable` run on a fixed timetable, twice a week, so `stable` moves every few days and nobody has to decide when. The release agent (the Bot that runs the public repository) runs the train; the owner gave it a standing OK for every promotion whose gates hold, so it promotes without a card and reports afterwards. It asks first only when a gate fails and it still thinks the promotion should go, for a hotfix, and for a release that breaks setup or data ("Versions" below). Right after each stable it merges the version bump (`queue:hotfix`, "Version names").
@@ -125,7 +142,7 @@ Train days: **Monday and Thursday, 09:30 (Europe/Berlin)**. Never on a Friday or
 
 - on `beta` for at least 72 hours (on Monday the beta of Friday 04:00 or older, on Thursday the one of Monday 04:00 or older);
 - no open issue labelled `regression` at all (also one opened earlier and labelled later: nobody knows which betas carry it), and the error watch saw no new error group that came with it;
-- its phone builds passed review: the iPhone build is approved for "Public Beta" and the Android build is live on open testing (a build still in review is not tested by anyone yet). GitHub cannot see this; the agent checks it before it promotes.
+- only for selected phones, the beta builds passed review: the iPhone build is approved for "Public Beta" and the Android build is live on open testing (a build still in review is not tested by anyone yet). GitHub cannot see this; the agent checks it before it promotes.
 
 - **Newer betas of the same version.** Stable usually takes an older beta (`v0.4.0` from `v0.4.0-beta.4` while `-beta.5` … `-beta.7` came later), and the beta channel sorts a release after all of its betas, so a beta install gets the older stable code. The newest beta's commit is tagged again as the first beta of the next minor (`v0.5.0-beta.1`) only when its `package.json` already says that version (`retagAfterStable`), which a beta of `0.4.0` never does: a tag never names another version than its builds. So the plan warns, and the beta channel gets the newest code again with the first beta after the version bump is merged (the next night). Another reason to merge the bump at once.
 
@@ -133,14 +150,15 @@ So a change usually reaches `beta` the night after its merge and `stable` 3 to 7
 
 - **Versions.** Every regular stable raises the middle number: `0.4.0`, `0.5.0`, `0.6.0`, …; the betas before it count up (`0.5.0-beta.1`, `-beta.2`), and right after the stable `master` moves to the next minor (the bump above). A regular minor stable follows the train under the standing OK. Only a release with a change that breaks setup or data (changed setup steps, a data migration that cannot go back, a removed feature people rely on) needs the owner's OK on a card and a full week on `beta`; its CHANGELOG entry says what breaks and what to do. A hotfix raises the last number (`0.4.1`, `0.4.2`) and never touches `master`'s version. No four-part versions: Apple allows only three numbers.
 - **A skipped train.** A failed gate skips only that train. The agent says why in its report and fixes forward: it opens or chases the fix, and the next train carries it. When `stable` would skip a second train in a row, it asks the owner on a card.
-- **Hotfix.** A fix for a regression on `stable` (or a security fix) goes out the same day: merged, then beta at once (by hand, not waiting for the night), then stable after at least 2 hours on beta without a new error, each with the owner's OK on a card. It is the next patch of the stable it fixes, made on a short release branch, so it carries only the fix and not what `master` has since:
+- **Hotfix.** Regular work moves forward on `master` toward the next minor (`0.5.0`): fixes for a `beta` just merge to `master` and ship as the next beta (`0.5.0-beta.N+1`). A hotfix is only for a regression or security fix on the **current `stable` version** (`0.4.0 → 0.4.1`) that must ship the same day without pulling unready `master` (`0.5.0`) work or touching `edge`. It goes out via a short `release/X.Y` branch, beta at once, then stable after at least 2 hours on beta without a new error, each with the owner's OK on a card:
   1. Fix it on `master` first (a normal pull request, `queue:hotfix`), so the next minor has it too.
   2. Branch `release/X.Y` off the stable's tag (`git switch -c release/0.4 v0.4.0`; a later hotfix of the same stable reuses it), cherry-pick the fix, and raise `package.json`, `ios/project.yml` and `android/VERSION` to the next patch (`0.4.1`) with its CHANGELOG section, in a pull request into `release/0.4`.
-  3. Builds of the branch's head for the iPhone, Android and the desktop app (see below: not automated yet).
-  4. Tag `v0.4.1-beta.1` on the branch's head (beta: services, desktop app, TestFlight's public beta, Play open testing), then `v0.4.1` (stable: services, desktop app, the App Store, Play production) after the 2 hours.
-  5. `master` stays on its next minor (`0.5.0`); only its CHANGELOG gets the `0.4.1` section (a small pull request).
-
-  Not automated yet (follow-up of #1008): `promote.yml` plans only from `master` (`release-gh.mjs`: the commit must be on `RELEASE_BRANCH`, and the beta must be newer than the last beta, which a branch off an older stable is not); the build workflows run on `master` (by hand on another ref, `desktop-release.yml` would make the newest `desktop-v*` build and so move the desktop app's edge channel back to the hotfix's older code); and the services' stable and beta channels take only release tags on `master` (`scripts/update-channel.sh`, `merge-base --is-ancestor`). Until these know release branches, a hotfix ships the regular way: from `master` as the next minor's beta by hand, then its stable after the 2 hours.
+  3. Builds of the branch's head run on push to `release/X.Y` (`ci.yml`, `desktop-release.yml`, `testflight.yml`, `android-release.yml`) without touching `edge`: `desktop-release.yml` marks the release with `<!-- release-branch: release/X.Y -->` so desktop apps on `edge` skip it (`electron/updater.cjs`) while `desktop-beta` / `desktop-stable` still take it; `android-release.yml` uploads to the Play `alpha` track instead of `internal`; `testflight.yml` builds with the patch version (`0.4.1`), which stays below `master`'s minor (`0.5.0`) in TestFlight. (The GitHub environments `desktop-release`, `testflight` and `play` allow `release/*` alongside `master`.)
+  4. Promote from the release branch (server and desktop by default; include a phone only with `-f platforms=ios|android|all` after separate approval for that platform, and stable inherits that exact selection):
+     - `gh workflow run promote.yml -f to=beta -f branch=release/0.4` (or add `-f platforms=ios|android|all`) — tags `v0.4.1-beta.1` on the branch's head, ignoring newer-minor betas on `master` and pre-stable `0.4.0` betas.
+     - After at least 2 hours on beta without a new error: `gh workflow run promote.yml -f to=stable -f branch=release/0.4` — tags `v0.4.1` and promotes the same platforms selected on its source beta.
+  5. The hotfix's betas (`v0.4.1-beta.N`, an older minor than `master`'s `package.json`) are not on `master`: the next beta from `master` (by hand or nightly) never counts them as its last beta (`trunkTags` in `release-lib.mjs`), so it is not refused as "older than the last beta" and its notes start at the last stable on `master`'s line.
+  6. `master` stays on its next minor (`0.5.0`); `promote.yml`'s `changelog` job pushes `changelog-v0.4.1` with only the `0.4.1` section added to `master`'s CHANGELOG (without changing `package.json`, `ios/project.yml` or `android/VERSION`). Services on `stable` and `beta` accept tags on `origin/release/X.Y` (`scripts/update-channel.sh`) and move forward from `v0.4.1` to `v0.5.0` when the next minor ships, while installs on `edge` or a newer minor beta never go back to a hotfix.
 - **Regressions.** Anyone on `beta` or `edge` who finds something that worked before opens an issue with the label `regression` (or tells the agent, who does). It blocks the train until it is fixed or the owner says it may ship.
 
 **How to promote:** `.github/workflows/promote.yml` (Actions › Promote, or `gh`):
@@ -148,26 +166,151 @@ So a change usually reaches `beta` the night after its merge and `stable` 3 to 7
 ```
 gh workflow run promote.yml -f to=beta -f nightly=true -f dry_run=true   # the nightly path, only the plan
 gh workflow run promote.yml -f to=beta -f dry_run=true     # only the plan, in the run's summary
-gh workflow run promote.yml -f to=beta                     # newest master commit with green checks and its own desktop build that holds the newest edge builds
+gh workflow run promote.yml -f to=beta                     # newest master commit with green checks and its own desktop build
 gh workflow run promote.yml -f to=beta -f commit=<sha>     # a commit of your choice
-gh workflow run promote.yml -f to=stable                   # the newest beta that is 72 h old becomes vX.Y.Z
-gh workflow run promote.yml -f to=stable -f commit=<sha>   # the beta on that commit
+gh workflow run promote.yml -f to=beta -f platforms=ios -f commit=<sha> # after approval for iPhone
+gh workflow run promote.yml -f to=beta -f branch=release/0.4           # hotfix beta from release/0.4 (server + desktop)
+gh workflow run promote.yml -f to=stable                               # the newest beta that is 72 h old becomes vX.Y.Z
+gh workflow run promote.yml -f to=stable -f branch=release/0.4         # hotfix stable from release/0.4 (2 h on beta)
+gh workflow run promote.yml -f to=stable -f commit=<sha>               # the beta on that commit
 ```
 
-- `beta`: tags `v<version>-beta.<N>` (version: `package.json`'s at the commit; refused while that version is already released, above; N counts up per version) with a GitHub pre-release whose notes are the commits since the last beta, then where the Beta and Stable downloads are and that Edge is the switch in Settings › Care › Channel; puts the newest iPhone build whose `ios-b*` tag is on or before the commit into "Public Beta" and submits it to Apple's beta review (`scripts/testflight-public.mjs <build>`); makes the newest Android build on or before it the Play `beta` track's release (`scripts/play-promote.mjs`, Play Developer API edits, the same keyless sign-in as `android-release.yml`). Play keeps a build only while a track holds it: when a newer upload replaced that build on internal, the step takes the newest older build a track still holds and says so. The desktop build of that commit (`desktop-v*`) goes on the desktop's beta channel (`desktop-channel.yml`, below); the plan refuses a desktop build older than the commit (the app carries the service, so an older build is an older app: v0.3.1 went out with the app from before its last fixes, tagged while its own build still ran) and one without its macOS files (a cancelled macOS job). `-f older_desktop=true` allows an older build when nothing after it changed the app.
-- `stable`: only a commit that was a beta. Tags `vX.Y.Z` on the beta's commit with a GitHub release (Latest) whose notes are the CHANGELOG entries that were under "Unreleased" at that commit. iPhone: the App Store (`scripts/appstore-release.mjs`), which says "not on the App Store yet" and skips until the first App Store release was made by hand. Desktop app: its build goes on the stable channel, and the download links and the apt/dnf repositories get it (`desktop-channel.yml`, below). Android: Play production; the Play service account may only release to testing tracks unless it was given "Release to production", and the step then says which right is missing. Last, the job pushes a branch `changelog-v<version>` that moves those entries into `## X.Y.Z (date)` and sets `package.json`, `ios/project.yml` and `android/VERSION` to the next minor (never back: after a hotfix `master` is already past it); the agent opens its pull request with `queue:hotfix` (one opened by the workflow would get no CI) and gets it merged right away (no beta can be made until it is in, "Version names").
-- The tag: the workflow's `GITHUB_TOKEN` may not make a tag on a commit whose `.github/workflows` differ from `master`'s (a commit behind `master` after a workflow change). The secret `RELEASE_TOKEN` (a token with Contents and Workflows write), when set, is used instead (the nightly beta needs it, since it often takes a commit a few merges behind `master`; without it the night skips such a commit); without it the step fails and prints the command that makes the tag with your own `gh` login (`node scripts/promote.mjs release --plan <the run's plan artifact>`). The step skips a tag that exists already, so a re-run is safe.
-- The build tags (`ios-b<build>` from `testflight.yml`, `android-v<versionName>` from `android-release.yml`) hit the same rule when `master` gets a workflow change during the build. Both then make the tag with `RELEASE_TOKEN`. Android tries `GITHUB_TOKEN` first: a tag from `RELEASE_TOKEN` starts `android-release.yml` again (it runs on `android-v*` tags), so that tag is annotated with the marker "android-release: tag of an uploaded build" and the run it starts stops at "Anything new" instead of uploading the build again. A hand-made build tag needs the same marker (the step prints the command); a plain `android-v*` tag still builds and uploads that version.
-- Each platform is a job of its own (service, iPhone in the environment `testflight`, Android in `play`): one failing does not stop the others, but the run ends red. Every job reports in the run's summary. Logic: `scripts/promote.mjs`, `scripts/release-gh.mjs`, the pure rules in `scripts/release-lib.mjs` (tested in `release-lib.test.mjs`).
+- `beta`: tags `v<version>-beta.<N>` (version: `package.json`'s at the commit; refused while that version is already released, above; N counts up per version) with a GitHub pre-release whose notes are the commits since the last beta, then where the Beta and Stable downloads are and that Edge is the switch in Settings › Care › Channel; with `platforms=ios` or `all`, puts the newest iPhone build whose `ios-b*` tag is on or before the commit into "Public Beta" and submits it to Apple's beta review (`scripts/testflight-public.mjs <build>`); with `platforms=android` or `all`, makes the newest Android build on or before it the Play `beta` track's release (`scripts/play-promote.mjs`, Play Developer API edits, the same keyless sign-in as `android-release.yml`). Play keeps a build only while a track holds it: when a newer upload replaced that build on internal, the job fails and asks for a candidate with a build Play still holds. The desktop build of that commit (`desktop-v*`) goes on the desktop's beta channel (`desktop-channel.yml`, below); the plan refuses a desktop build older than the commit (the app carries the service, so an older build is an older app: v0.3.1 went out with the app from before its last fixes, tagged while its own build still ran) and one without its macOS files (a cancelled macOS job). `-f older_desktop=true` allows an older build when nothing after it changed the app.
+- `stable`: only a commit that was a beta. Tags `vX.Y.Z` on the beta's commit with a GitHub release (Latest) whose notes are the CHANGELOG entries that were under "Unreleased" at that commit. If the source beta selected iPhone: the App Store (`scripts/appstore-release.mjs`), which says "not on the App Store yet" and skips until the first App Store release was made by hand. Desktop app: its build goes on the stable channel, and the download links and the apt/dnf repositories get it (`desktop-channel.yml`, below). If the source beta selected Android: Play production; the Play service account may only release to testing tracks unless it was given "Release to production", and the step then says which right is missing. Last, the job pushes a branch `changelog-v<version>` that moves those entries into `## X.Y.Z (date)` and sets `package.json`, `ios/project.yml` and `android/VERSION` to the next minor (never back: after a hotfix `master` is already past it); the agent opens its pull request with `queue:hotfix` (one opened by the workflow would get no CI) and gets it merged right away (no beta can be made until it is in, "Version names").
+- The tag: the workflow's `GITHUB_TOKEN` may not make a tag on a commit whose `.github/workflows` differ from `master`'s (a commit behind `master` after a workflow change). A release token ("Release token" below: the release app's, else the secret `RELEASE_TOKEN`) is used instead (the nightly beta needs one, since it often takes a commit a few merges behind `master`; without one the night skips such a commit); without one the step fails and prints the command that makes the tag with your own `gh` login (`node scripts/promote.mjs release --plan <the run's plan artifact>`). The step skips a tag that exists already, so a re-run is safe.
+- The build tags (`ios-b<build>` from `testflight.yml`, `android-b<versionCode>` from `android-release.yml`; `android-v<versionName>` before #1008) hit the same rule when `master` gets a workflow change during the build. Both then make the tag with the release token. Android tries `GITHUB_TOKEN` first: unlike `GITHUB_TOKEN`, a release token (the app's as well as `RELEASE_TOKEN`) starts workflow runs, and a run of `android-release.yml` started from its tag must not upload again, so that tag is annotated with the marker "android-release: tag of an uploaded build" and the run it starts stops at "Anything new" instead of uploading the build again. A hand-made build tag needs the same marker (the step prints the command); a plain `android-v*` tag still builds and uploads that version.
+- Each platform is a job of its own (service, iPhone in the environment `testflight`, Android in `play`, the Chrome extension in `chrome-web-store`): one failing does not stop the others, but the run ends red. Every job reports in the run's summary. Logic: `scripts/promote.mjs`, `scripts/release-gh.mjs`, the pure rules in `scripts/release-lib.mjs` (tested in `release-lib.test.mjs`).
+
+### The Chrome extension
+
+The Taskdesk extension (`chrome-extension/extension`, the Chrome Web Store item `CHROME_STORE_ID` in
+`server/chromebridge.ts`) rides on the same promotions, with a version line of its own: `version` in its
+`manifest.json` (`1.2.0`, …), not `package.json`'s. A promotion takes it along by itself when the commit's manifest
+version is newer than the last version sent to the store, the newest tag `chrome-v<version>` (`chromeChoice` in
+`release-lib.mjs`); otherwise the store keeps its version and the plan says so. Raise the version in the same pull
+request as the change: when the extension's files changed since that tag and the version did not, a beta warns and
+leaves the extension out, and a stable refuses, so a change never stays behind quietly.
+
+| Channel | Chrome extension |
+| --- | --- |
+| `edge` | none: maintainers load `chrome-extension/extension` unpacked or use Settings › Your Chrome's developer install |
+| `beta` | the package is submitted to the store's review as staged (`STAGED_PUBLISH`): once approved it waits, not live; the file `chrome-extension-<version>.zip` is on the beta's GitHub release for a developer install |
+| `stable` | the approved version goes live at once; one still in review is submitted again to go live once approved; the commit gets the tag `chrome-v<version>` and the file is on the release |
+
+The job (`chrome-store.yml`, called by `promote.yml`; `scripts/chrome-store.mjs`, its rules in `chromeStoreSteps`)
+leaves a running review alone when a later beta carries the same package (same version, same sha256 as a file on an
+earlier release), so nightly betas do not restart it; a changed package of the same unreleased version is sent again.
+A rejected version fails the job with the dashboard to look at. `node scripts/chrome-store.mjs status` (with the same
+environment) prints what is live and what is in review.
+
+Stores review: submit the extension with the beta it should ship with, and before a stable check in the developer
+dashboard that the version is "Staged" (approved). If it was still in review at the stable, it goes live on its own once
+approved; `gh workflow run chrome-store.yml -f channel=stable -f sha=<the stable's commit> -f version=<X.Y.Z>` runs
+the step again by hand. Extensions update in people's Chrome within hours of going live, so keep the extension
+compatible with the server versions still on `beta` and `stable` (it checks what the server offers, as the phone apps
+do).
+
+Sign-in, set once, no key: the GitHub environment `chrome-web-store` with the variables `CWS_WIF_PROVIDER` (a
+Workload Identity provider that trusts this repository's OIDC tokens, the same kind as `PLAY_WIF_PROVIDER`),
+`CWS_SERVICE_ACCOUNT` (a Google service account; the Chrome Web Store API enabled in its project) and
+`CWS_PUBLISHER_ID` (developer dashboard › Publisher › Settings). The service account's email is added in the
+developer dashboard under Account (one service account per publisher). Without these variables a beta still puts the
+file on its release and warns; a stable fails.
+
+### Release token
+
+Tags on a commit whose workflow files differ from `master`'s need a token with the Workflows permission, which `GITHUB_TOKEN` never has. That token is the GitHub App **Taskdesk Release**: installed only on this repository, with the repository permissions Contents (read and write), Workflows (read and write) and Metadata (read), nothing else, no webhook. Releases, betas and build tags then show the app as their author, not a person. Every job that tags (`promote.yml` "Service", `testflight.yml`, `android-release.yml`, `desktop-release.yml` "Publish") makes a token for this repository only with `actions/create-github-app-token`, right before the step that tags (it is valid for an hour), and uses the first that exists:
+
+1. the app's token, when the repository variable `RELEASE_APP_CLIENT_ID` is set. When it is set but no token could be made (a wrong ID or key, the app not installed), the tag still goes on with the next one below, and the step "Release app token failed" turns the run red, so a broken setup never goes on quietly with the fallback;
+2. the secret `RELEASE_TOKEN` (a maintainer's personal token with Contents and Workflows write; the old way, kept as the fallback until the app works);
+3. `GITHUB_TOKEN` (the step then fails on such a commit and prints the command to tag by hand; Android makes no second try with it).
+
+Set it up (a repository admin, once):
+
+1. GitHub › the organization's Settings › Developer settings › GitHub Apps › New GitHub App: name "Taskdesk Release", any homepage URL, Webhook off, the three permissions above, "Only on this account". Create it.
+2. On its page: note the Client ID (`Iv23…`, not the numeric App ID; `actions/create-github-app-token` takes the Client ID), generate a private key (a `.pem` file is downloaded), then Install App › only select repositories › `taskdesk`.
+3. In a checkout of this repository:
+
+```bash
+gh variable set RELEASE_APP_CLIENT_ID --body <the Client ID>
+gh secret set RELEASE_APP_KEY < key.pem   # from the file, never pasted into a command line
+rm key.pem                                # the key lives only in the secret; never in the repository, a log or a chat
+```
+
+4. Check it: the next tag-making run (or `gh workflow run promote.yml -f to=beta -f dry_run=true` for the plan) shows the step "Release app token" green, and the next release or build tag names the app as its author.
+5. Once the app has made a tag, delete the secret `RELEASE_TOKEN` (`gh secret delete RELEASE_TOKEN`) and revoke that personal token in its owner's GitHub settings.
+
+A new private key: generate one on the app's page, `gh secret set RELEASE_APP_KEY < key.pem`, then delete the old key there. Unset `RELEASE_APP_CLIENT_ID` (`gh variable delete RELEASE_APP_CLIENT_ID`) and the workflows go back to `RELEASE_TOKEN`, then `GITHUB_TOKEN`.
 
 ## A release
 
-A stable release is made by promotion (above). By hand, without the workflow:
+A stable release is made by promotion (above). How a minor release is driven from the cut-off through the betas and
+tests to stable (roles, phases, lessons): [release-round.md](release-round.md). By hand, without the workflow:
 
 1. On a branch: update `version` in `package.json` (and `ios/project.yml` if needed), move "Unreleased" in `CHANGELOG.md` to a new section `## X.Y.Z (date)`.
 2. Squash-merge it, then tag the merge commit on `master`: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 3. Create the GitHub release from the tag with the CHANGELOG section as its notes.
 
+## Release test strategy
+
+Releases are verified in five layers so promoting a beta does not depend on one long manual pass:
+
+1. **Fast (every PR):** `pnpm test` and `pnpm typecheck` (`ci.yml`). Flaky tests are fixed or quarantined within a day; a red `master` blocks the merge queue.
+2. **Server smoke on every beta (automated):** fresh install of the service on a clean Ubuntu environment (install script, setup session, first start, API health, version name matches across platforms), and an upgrade from the last stable release keeping tasks, cards, to-dos, bots, and passwords.
+3. **Desktop smoke on three OS (automated, `.github/workflows/desktop-smoke.yml`, `scripts/desktop-smoke.mjs`):** runs on macOS, Windows, and Linux runners after a promotion (`Promote` / `Desktop channel`) or by hand. Starts a real local Taskdesk server, launches the packaged app against it (`TASKDESK_SMOKE=1 TASKDESK_SMOKE_SERVICE=1`), checks that it reaches the server (service page, not the start page) and reports the expected version, and tests auto-update from the previous published build on all three platforms.
+4. **Phone connection tests (automated where possible):** iOS UI tests (`ios/TaskdeskUITests`) and Android instrumented tests covering pairing, new task, reopen while a request runs, network switch, and notification tap.
+5. **Manual release checklist (short, below):** only what cannot be automated — fresh Mac first start with macOS permissions, TestFlight and Google Play installs, store review notes, and screen recording.
+
+**Rules:**
+- Every bug found in a beta gets a test before or with the fix; open issues with the `regression` label block promotion to stable.
+- A beta is promoted to stable only when layers 1 to 4 are green and the manual checklist below is ticked.
+- Copy the checklist below into the release issue for each release.
+
+### Release test checklist (template)
+
+```markdown
+## Test matrix (on the X.Y.Z beta builds)
+
+**Automated layers (must be green)**
+- [ ] Layer 1: `ci.yml` green on the beta commit (`pnpm test`, `pnpm typecheck`)
+- [ ] Layer 2: server fresh-install and upgrade-from-stable smoke green
+- [ ] Layer 3: `Desktop smoke (Mac, Windows, Linux)` (`desktop-smoke.yml`) green on `desktop-beta`
+- [ ] Layer 4: iOS and Android connection tests green
+
+**Manual — fresh start / onboarding**
+- [ ] Taskdesk Cloud path in the tour ("Create my server")
+- [ ] Desktop app first start on a clean Mac (disk image, Install window, macOS permissions, connecting to a server)
+- [ ] iPhone: fresh install from TestFlight Public Beta, "Try the demo", pairing by QR, push, notification tap, reopen while loading, Wi-Fi ↔ mobile switch
+- [ ] Android: fresh install from Play open testing, same flow
+
+**Manual — daily use (existing installs updating to X.Y.Z)**
+- [ ] Phone apps on an updated server: Settings › Server shows the same version X.Y.Z
+- [ ] Task with a card, reply, done report, archive; to-dos; inbox; dictation
+
+**Store readiness**
+- [ ] App Store: version X.Y.Z with the X.Y.Z build, review notes, screen recording on a physical iPhone in demo mode, reply in Resolution Center if needed
+- [ ] Google Play: X.Y.Z to production + open testing in one submission, then hold changes until approved
+```
+
+### Server upgrade smoke test
+
+Use a disposable Ubuntu 24.04 VM with systemd for the upgrade check in the release checklist. Install the previous stable service in single-user mode, with automatic updates off so the baseline stays pinned during the test. Use no real Taskdesk data or provider credentials.
+
+```sh
+sudo git clone https://github.com/taskdeskdev/taskdesk.git /opt/taskdesk-deploy
+sudo git -C /opt/taskdesk-deploy checkout --detach v0.3.2
+sudo env TASKDESK_AUTO_UPDATE=0 SKIP_DOCKER=1 SKIP_TAILSCALE=1 WITH_DICTATION=0 \
+  /opt/taskdesk-deploy/scripts/install-server.sh
+```
+
+From a separate checkout containing the smoke test, pass the installed tag and the candidate tag or commit. If the candidate has just been published, fetch it into `/opt/taskdesk-deploy` first. For subsequent releases, use the previous stable tag in place of `v0.3.2`.
+
+```sh
+candidate_ref=origin/master # Or use a specific candidate tag or commit.
+sudo node scripts/smoke-server-upgrade.mjs --disposable-vm v0.3.2 "$candidate_ref"
+```
+
+The test seeds a task and done card, a to-do, a Bot, and a free vault with a synthetic password. It checks the records over the running service's API before updating. After `update-server.sh` deploys the candidate, it checks the version and reads the same records again, including decrypting the synthetic password. The command exits nonzero if the update or a verification fails. The records stay on the VM for diagnosis.
 ## The desktop app (Mac, Windows, Linux)
 
 The desktop app for macOS, Windows and Linux is built by CI without a person and moves through the same channels as
@@ -175,7 +318,7 @@ everything else. `.github/workflows/desktop-release.yml` publishes `desktop-v<ma
 "Taskdesk desktop <package.json version> (build <run number>)" (above, "Version names"), whenever the app changed on `master` (electron/, the icons, the build and packaging scripts, the Electron version, the
 service the Mac and Linux apps carry), never marked "Latest" (that stays the service's `vX.Y.Z`). One release carries
 every platform: the macOS `Taskdesk-arm64.dmg` and `Taskdesk-x64.dmg` with each one's zip and feed (`Taskdesk-darwin-<arch>.zip`,
-`RELEASES-darwin-<arch>.json`), and until 2027-03-09 the bridge `Taskdesk-darwin-universal.zip` + `RELEASES.json` (below); the Windows
+`RELEASES-darwin-<arch>.json`), and until 2026-12-20 the bridge `Taskdesk-darwin-universal.zip` + `RELEASES.json` (below); the Windows
 installer, zip, RELEASES and .nupkg; the Linux AppImages (x86_64, aarch64), .deb and .rpm (amd64/x86_64,
 arm64/aarch64); and `SHA256SUMS` of every file. A draft is filled first and published only when every file is there.
 After publishing, the previous release, installed from GitHub, updates itself to the new one on Windows and as an
@@ -296,7 +439,7 @@ Node twice. Each architecture now has its own dmg (about 220 MB, installed about
 website and README link both (Apple silicon, Intel). The app picks its feed by `process.arch` (`macAssets` in
 `electron/updater.cjs`). **The bridge:** apps installed from the earlier universal releases look for exactly
 `Taskdesk-darwin-universal.zip` and `RELEASES.json` in the newest release and would never update without them, so
-`desktop-release.yml` keeps building a universal app (zip and feed only, no dmg) until **2027-03-09**
+`desktop-release.yml` keeps building a universal app (zip and feed only, no dmg) until **2026-12-20**
 (`LEGACY_UNIVERSAL_UNTIL` in `scripts/mac-sign.mjs`, tested). That app already updates into its own architecture's
 zip. On that date delete the `universal` entry of the workflow's matrix, its two names in the publish step and
 `MAC_ZIP`/`MAC_FEED` in `electron/updater.cjs`. The old fixed link `Taskdesk.dmg` keeps working until

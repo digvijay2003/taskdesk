@@ -120,7 +120,7 @@ test('a turn with tool calls: writes a file, streams text, reports usage, saves 
   // Usage ids are unique per call, also when the API repeats its id.
   assert.equal(new Set(usage.map((u) => u.id)).size, 3);
   assert.equal(first.req.messages[0].role, 'system');
-  assert.deepEqual(first.req.tools!.map((t) => t.function.name), ['Bash', 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'mcp__taskdesk__set_title']);
+  assert.deepEqual(first.req.tools!.map((t) => t.function.name), ['Bash', 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'TodoWrite', 'mcp__taskdesk__set_title']);
   // The tool results went back with their call ids.
   const second = s.seen[1].req.messages;
   assert.deepEqual(second.filter((m) => m.role === 'tool').map((m) => (m as { tool_call_id: string }).tool_call_id), ['call_1_0', 'call_1_1']);
@@ -266,6 +266,18 @@ test('guard: a PreToolUse hook that exits 2 refuses the call; the Bot level is c
   assert.ok(fs.existsSync(path.join(work, 'keep')));
   assert.match(results[0], /no rm -rf/);
   assert.equal(results[1], 'two');
+});
+
+test('a tool output cut through an emoji still goes out as valid JSON', async () => {
+  // 1 + 20,000 emoji is 40,001 UTF-16 units: the cut to 30,000 keeps the first 15,000, which ends in half an emoji.
+  const s = await fakeServer([{ calls: [{ name: 'Bash', args: { command: `"${process.execPath}" -e "process.stdout.write('a' + '🎉'.repeat(20000))"` } }] }, { text: 'Seen.' }]);
+  const r = await runLoop(base(s.url, 'emoji'), 'Print emoji', 'loop-emoji');
+  await s.close();
+  assert.equal(r.lastText, 'Seen.');
+  const out = s.seen[1].req.messages.find((m) => m.role === 'tool') as { content: string };
+  assert.match(out.content, /characters cut/);
+  assert.doesNotMatch(out.content, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/, 'no half of a surrogate pair in the request');
+  assert.ok(out.content.includes('\uFFFD'));
 });
 
 test('Bash: a child started in the background does not hold the command; it keeps running', async () => {

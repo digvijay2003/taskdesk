@@ -34,7 +34,7 @@ test('the api tool registers every route module of the HTTP server (except the p
   const read = (f: string) => fs.readFileSync(new URL(f, import.meta.url), 'utf8');
   const served = [...read('./index.ts').matchAll(/import \* as \w+ from '\.\/routes\/(\w+)\.ts'/g)].map((m) => m[1]);
   const tool = new Set([...read('./tools.ts').matchAll(/import\('\.\/routes\/(\w+)\.ts'\)/g)].map((m) => m[1]));
-  // errors: the window's own error reports; reports: bug reports the person sends; router: not a module of routes.
-  const personOnly = new Set(['errors', 'reports', 'router']);
+  // errors: the window's own error reports; reports: bug reports the person sends; webhooks: person-only secret tokens; router: not a module of routes.
+  const personOnly = new Set(['errors', 'reports', 'webhooks', 'peopleadmin', 'router']);
   assert.deepEqual(served.filter((m) => !personOnly.has(m) && !tool.has(m)), []);
 });

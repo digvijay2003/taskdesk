@@ -6,6 +6,7 @@ const cc = require('./cloudcreate.cjs');
 const createFlowMod = require('./createflow.cjs');
 const { createFlow, memoryStore } = createFlowMod;
 const { memoryList, createdList } = require('./createdlist.cjs');
+const { until } = require('../server/testuntil.ts');
 
 // Made at run time, so the secret scan does not take a made-up token for a real one.
 const TOKEN = ['dop', 'v1', 'fake' + 'x'.repeat(16) + 'SECRET'].join('_');
@@ -94,9 +95,46 @@ test('a refused token: plain words, the token dropped, the field asked again', a
   await flow.act('token', q(''), async () => TOKEN);
   assert.equal(last().step, 'token');
   assert.match(last().error, /did not accept this API token/);
+  // Key + values for the phone apps' and the desktop app's tr(): no name inside the key.
+  assert.equal(last().errorKey, '{provider} did not accept this API token. Check that you copied all of it, and that it is not expired or deleted.');
+  assert.deepEqual(last().errorVars, { provider: 'DigitalOcean', message: 'Unable to authenticate you' });
   assert.equal(flow.hasToken(), false);
   await flow.act('token', q(''), async () => 'x');
   assert.match(last().error, /whole API token/);
+  assert.equal(last().errorKey, 'Paste the whole API token.');
+  assert.deepEqual(last().errorVars, {}, 'a new error drops the values of the one before');
+});
+
+test('busy and error texts go out as key + values: the English filled, the key with {placeholders}', async () => {
+  let release;
+  const gate = new Promise((r) => (release = r));
+  const slow = fakeDO();
+  const inner = slow.http;
+  slow.http = async (m, p, b) => (p.startsWith('/regions') && (await gate), inner(m, p, b));
+  const { flow, models, last } = setup({ fake: slow });
+  flow.start();
+  await flow.act('provider', q('id=digitalocean'));
+  await flow.act('next');
+  const reading = flow.act('token', q(''), async () => TOKEN);
+  await until('the busy text', () => last().busy);
+  assert.equal(last().busy, 'Reading your DigitalOcean account…');
+  assert.equal(last().busyKey, 'Reading your {provider} account…');
+  assert.deepEqual(last().busyVars, { provider: 'DigitalOcean' });
+  release();
+  await reading;
+  assert.equal(last().busy, '');
+  assert.equal(last().busyKey, '');
+  assert.deepEqual(last().busyVars, {});
+  await flow.act('create');
+  const steps = models.filter((x) => x.step === 'creating' && x.busyKey === 'Creating the server at {provider}');
+  assert.ok(steps.length, 'the create step as a key');
+  assert.equal(steps[0].busy, 'Creating the server at DigitalOcean');
+  assert.deepEqual(steps[0].busyVars, { provider: 'DigitalOcean' });
+  assert.ok(steps[0].progress.includes('Creating the server at DigitalOcean'), 'progress keeps the English for the desktop page');
+  for (const x of models) {
+    for (const f of ['busy', 'error']) assert.equal(x[f], cc.fill(x[f + 'Key'], x[f + 'Vars']), `${f} is its key filled`);
+    assert.ok(!/\{\w+\}/.test(x.busy + x.error), 'no placeholder left in the English');
+  }
 });
 
 test('a failed creation stays on the plan with the reason; Back and Cancel forget the token', async () => {
@@ -332,6 +370,8 @@ test('retry after a dropped answer the provider does not list yet: no create for
   assert.equal(created.length, 0);
   assert.equal(last().step, 'plan');
   assert.match(last().error, /may have made the server anyway/);
+  assert.match(last().errorKey, /^\{error\} It may have made the server anyway/);
+  assert.ok(last().errorVars.error && !last().errorVars.error.includes('{'), 'the provider error inside, filled');
   assert.ok(account.calls.filter((c) => c.path.startsWith('/droplets?tag_name=')).length >= 10, 'looked for it for a while');
   const rec = JSON.parse(fs.readFileSync(file, 'utf8'));
   assert.equal(rec.sent, true);
@@ -398,6 +438,8 @@ test('an unfinished try at another provider blocks Create there until it is chec
   await flow.act('create');
   assert.equal(account.posts(), 0);
   assert.match(last().error, /at Hetzner did not finish/);
+  assert.match(last().errorKey, /^A server creation at \{provider\} did not finish/);
+  assert.deepEqual(last().errorVars, { provider: 'Hetzner' });
   await flow.act('forget');
   assert.equal(last().confirmForget, true, 'asks first');
   assert.ok(last().pending);
@@ -470,6 +512,8 @@ test('a known server id is never created again: gone at the provider blocks Crea
   assert.equal(account.posts(), 0, 'no create');
   assert.equal(account.calls.filter((c) => c.path.startsWith('/droplets?tag_name=')).length, 0, 'not even a tag lookup: the id is known');
   assert.match(last().error, /does not show the server of the try before/);
+  assert.match(last().errorKey, /^\{provider\} does not show the server of the try before \(id \{id\}\)/);
+  assert.deepEqual(last().errorVars, { provider: 'DigitalOcean', id: '77' });
   assert.equal(store.read().blocked, 'gone');
   await flow.act('create');
   assert.equal(account.posts(), 0, 'still blocked');
@@ -577,4 +621,56 @@ test('Hostinger: the script with the setup token goes at the first report or aft
   assert.ok(calls.some((c) => c.method === 'DELETE' && c.path === '/api/vps/v1/post-install-scripts/3'));
   assert.equal(flow.holdsScriptToken(), false);
   assert.equal(list.read()[0].scriptDropped, true);
+});
+
+// The tour drives the flow over IPC (main.cjs create:*): Create is not awaited there, so `creating` must be true in the
+// view right after the call; the soon list and an unknown action change nothing (moved here when the separate create page was removed).
+test('IPC caller: creating is true at once after Create, Taskdesk Cloud stays coming soon, no token in a view', async () => {
+  const { flow, models, last } = setup();
+  flow.start({ provider: 'digitalocean' });
+  assert.equal(last().step, 'token');
+  assert.deepEqual(flow.view().soon.map((s) => s.id), ['taskdesk']);
+  assert.ok(!flow.view().providers.some((p) => p.id === 'taskdesk'));
+  await flow.act('token', q(''), async () => TOKEN);
+  assert.equal(last().step, 'plan');
+  const run = flow.act('create');
+  assert.equal(flow.view().creating, true);
+  assert.equal(flow.creating(), true);
+  // A second Create and a new start while it runs change nothing.
+  await flow.act('create');
+  flow.start({ provider: 'hetzner' });
+  assert.equal(flow.view().provider, 'digitalocean');
+  await run;
+  assert.equal(last().step, 'done');
+  assert.equal(await flow.act('nonsense'), undefined);
+  assert.ok(!JSON.stringify([...models, flow.view()]).includes('SECRET'));
+});
+
+// The wizard's key screen (web/ServerWizard.tsx S3) waits for the view main.cjs's create:token returns (act, then
+// view()) or emits: a good key must end at step 'plan', a bad one or a key out of turn with an error, never silence.
+test('create:token contract: a good key ends at plan, a bad or out-of-turn key ends with an error', async () => {
+  const token = async (flow, t) => {
+    await flow.act('token', q(''), async () => t);
+    return flow.view();
+  };
+  const good = setup();
+  good.flow.start({ provider: 'digitalocean' });
+  const ok = await token(good.flow, TOKEN);
+  assert.equal(ok.step, 'plan');
+  assert.equal(ok.error, '');
+  assert.equal(good.last().step, 'plan', 'emitted too');
+
+  const short = setup();
+  short.flow.start({ provider: 'digitalocean' });
+  const bad = await token(short.flow, 'x');
+  assert.notEqual(bad.step, 'plan');
+  assert.ok(bad.error);
+
+  const off = setup();
+  off.flow.start();
+  assert.equal(off.last().step, 'provider');
+  const early = await token(off.flow, TOKEN);
+  assert.notEqual(early.step, 'plan');
+  assert.match(early.error, /hosting company again/);
+  assert.deepEqual(off.tokens, [], 'the key is not used out of turn');
 });

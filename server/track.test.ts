@@ -70,3 +70,14 @@ test('edge means asking the team, stable the store', () => {
   assert.match((joinActions('android', 'stable')[0] as { url: string }).url, /play\.google\.com/);
   assert.match((joinActions('ios', 'stable')[0] as { url: string }).url, /^https:/);
 });
+
+test('desktop stable keeps the public phone beta above its stable builds', () => {
+  const b = channelBuilds([
+    { tag_name: 'v0.5.0', body: 'iPhone build: 2163. Android: 0.4.0 (223).\nPlatforms: server,desktop' },
+    { tag_name: 'v0.5.0-beta.3', body: 'iPhone build: 2200. Android: 0.4.0 (223).\nPlatforms: server,desktop' },
+    { tag_name: 'v0.5.0-beta.2', body: 'iPhone build: 2200. Android: 0.4.0 (223).\nPlatforms: server,desktop,ios' },
+  ]);
+  assert.deepEqual(b, { stable: { ios: 2163, android: 223 }, beta: { ios: 2200, android: 223 } });
+  assert.equal(trackReport('beta', 'ios', 2200, b, 'testflight').state, 'ok');
+  assert.equal(trackReport('stable', 'android', 223, b).state, 'ok');
+});

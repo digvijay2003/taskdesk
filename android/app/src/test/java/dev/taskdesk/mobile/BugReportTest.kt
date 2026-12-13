@@ -1,8 +1,10 @@
 package dev.taskdesk.mobile
 
+import dev.taskdesk.mobile.api.ApiException
 import dev.taskdesk.mobile.api.BugReportsPage
 import dev.taskdesk.mobile.api.ChatEvent
 import dev.taskdesk.mobile.api.json
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -179,5 +181,26 @@ class BugReportTest {
         // An offer card's "Fix it on GitHub" starts one too.
         val n = BugReports.newTaskOf(Demo.handle("/api/tasks/t1/reply", "POST", """{"text":"bug-github","askId":"a3"}"""))
         assertTrue(n != null && n != t)
+    }
+
+    /** #1417: a chat that does not load goes into the error log, and says whether it was the first load. */
+    @Test fun chatLoadLogLineAndState() {
+        val offline = ApiException(0, "Taskdesk is not reachable right now. Check your phone's connection.")
+        val first = ChatLoad.logLine("t1", loaded = false, error = offline)
+        assertTrue(first.startsWith("Chat t1 did not load (first load): "))
+        val later = ChatLoad.logLine("t1", loaded = true, error = offline)
+        assertTrue(later.startsWith("Chat t1 did not load: "))
+        val bad = SerializationException("bad json")
+        assertTrue(ChatLoad.logLine("t2", loaded = true, error = bad).startsWith("Chat t2 did not decode: "))
+
+        assertEquals(ChatLoad.State.LOADING, ChatLoad.state(loaded = false, hasEvents = false, loadError = null))
+        assertEquals(ChatLoad.State.FAILED, ChatLoad.state(loaded = false, hasEvents = false, loadError = "offline"))
+        assertEquals(ChatLoad.State.CONTENT, ChatLoad.state(loaded = false, hasEvents = true, loadError = null))
+        assertEquals(ChatLoad.State.CONTENT, ChatLoad.state(loaded = false, hasEvents = true, loadError = "offline"))
+        assertEquals(ChatLoad.State.CONTENT, ChatLoad.state(loaded = true, hasEvents = false, loadError = null))
+        assertEquals(ChatLoad.State.CONTENT, ChatLoad.state(loaded = true, hasEvents = false, loadError = "offline"))
+
+        assertEquals("Taskdesk is not reachable right now. Check your phone's connection.", ChatLoad.errorMessage(offline))
+        assertEquals("The chat did not load", ChatLoad.errorMessage(RuntimeException("")))
     }
 }

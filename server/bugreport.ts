@@ -20,6 +20,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { uploadMayGo } from './routes/media.ts';
+import { readSafe } from './safefile.ts';
 import { DATA_DIR, addEvent, getEvents, getTask, type ChatEvent, type Task } from './store.ts';
 import { getSettings, saveSettings } from './settings.ts';
 import { isMultiplayer, listPeople } from './people.ts';
@@ -36,6 +38,9 @@ const PER_HOUR = 10;
 const OFFER_GAP = 24 * 3600_000;
 const RETRY_DAYS = 7;
 const KEEP_DAYS = 90;
+/** A client's performance lines in a report: a summary of the last day and a few hang stacks. */
+const PERF_LINES = 6;
+const PERF_LINE_MAX = 2000;
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 export type ReportKind = 'bug' | 'idea';
@@ -278,6 +283,8 @@ export type BuildInput = {
   client?: ClientInfo;
   /** The client's own last errors (the phone apps keep theirs; the web's are already on the server). */
   clientErrors?: string[];
+  /** The client's performance lines (the iPhone app: MetricKit's last day and hangs); go with `errors`. */
+  clientPerf?: string[];
   screenshot?: string | null;
   id?: string;
   now?: number;
@@ -291,7 +298,7 @@ const cleanClient = (c: ClientInfo | undefined): ClientInfo | undefined => {
 };
 
 /** A screenshot as a data URL (PNG or JPEG, checked by its first bytes, under the size limit), else null. */
-export function screenshotOf(value: unknown): string | null {
+export function screenshotOf(value: unknown, person: string | null = null): string | null {
   if (typeof value !== 'string') return null;
   let bytes: Buffer;
   let type: string;
@@ -304,8 +311,11 @@ export function screenshotOf(value: unknown): string | null {
     const uploads = path.join(DATA_DIR, 'uploads');
     try {
       const file = fs.realpathSync(path.resolve(value));
-      if (!file.startsWith(fs.realpathSync(uploads) + path.sep)) return null;
-      bytes = fs.readFileSync(file);
+      // Multiplayer: only the reporter's own upload (a report leaves the server).
+      if (!file.startsWith(fs.realpathSync(uploads) + path.sep) || !uploadMayGo(file, [person])) return null;
+      const read = readSafe(file, { maxBytes: SCREENSHOT_MAX_BYTES });
+      if (!read) return null;
+      bytes = read;
     } catch {
       return null;
     }
@@ -357,12 +367,14 @@ export function buildReport(input: BuildInput): Report {
     };
   }
   if (include.errors) {
-    const client = [...clientErrorsOf(input.person), ...(input.clientErrors ?? []).filter((x) => typeof x === 'string').slice(-10).map((x) => x.slice(0, 2000))].map(m);
+    // The client's performance lines go after its errors, each marked `perf:` (the schema stays as the receiver knows it).
+    const perf = (input.clientPerf ?? []).filter((x) => typeof x === 'string' && x.trim()).slice(-PERF_LINES).map((x) => `perf: ${x.slice(0, PERF_LINE_MAX)}`);
+    const client = [...clientErrorsOf(input.person), ...(input.clientErrors ?? []).filter((x) => typeof x === 'string').slice(-10).map((x) => x.slice(0, 2000)), ...perf].map(m);
     const service = serviceLinesFor(task?.id).map(m);
     if (client.length || service.length) report.errors = { ...(client.length ? { client } : {}), ...(service.length ? { service } : {}) };
   }
   if (include.screenshot && input.screenshot) {
-    const shot = screenshotOf(input.screenshot);
+    const shot = screenshotOf(input.screenshot, input.person ?? null);
     if (shot) report.screenshot = shot;
   }
   return report;

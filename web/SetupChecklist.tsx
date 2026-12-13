@@ -6,7 +6,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type SetupAction, type SetupChecklist as Checklist, type SetupItemView } from "./api.ts";
 import { StarTick } from "./StarPrompt.tsx";
 import { I } from "./icons.tsx";
-import { Progress } from "./ui.tsx";
+import { Button, Progress, Skeleton, SkeletonRows } from "./ui.tsx";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
 import { SETUP_ITEMS_EVENT, forDevice, progress, progressLine, railGroups, stateLine, withBrowser } from "./setupItems.ts";
 import { clientOs } from "./device.ts";
 import { useT } from "./i18n.ts";
@@ -15,19 +16,38 @@ const permission = () => (typeof Notification === "undefined" ? null : Notificat
 
 /** The checklist, kept fresh: on the server's "setup-items" message, and every `pollMs`. */
 export function useSetupChecklist(pollMs: number): [Checklist | null, (c: Checklist) => void, () => void] {
-  const [data, setData] = useState<Checklist | null>(null);
-  const load = useCallback(() => {
-    api.setupItems().then(setData).catch(() => {});
+  const [data, setDataRaw] = useState<Checklist | null>(null);
+  const seqRef = useRef(0);
+  const inFlight = useRef(false);
+  // Any direct update (e.g. clicking Later / No / I did it) advances the sequence so an earlier poll cannot revert it.
+  const setData = useCallback((c: Checklist) => {
+    seqRef.current++;
+    setDataRaw(c);
   }, []);
+  const fetchItems = useCallback((force: boolean) => {
+    if (!force && inFlight.current) return;
+    const seq = ++seqRef.current;
+    inFlight.current = true;
+    api
+      .setupItems()
+      .then((c) => {
+        if (seq === seqRef.current) setDataRaw(c);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (seq === seqRef.current) inFlight.current = false;
+      });
+  }, []);
+  const load = useCallback(() => fetchItems(true), [fetchItems]);
   useEffect(() => {
-    load();
-    const t = setInterval(load, pollMs);
+    fetchItems(true);
+    const t = setInterval(() => fetchItems(false), pollMs);
     window.addEventListener(SETUP_ITEMS_EVENT, load);
     return () => {
       clearInterval(t);
       window.removeEventListener(SETUP_ITEMS_EVENT, load);
     };
-  }, [load, pollMs]);
+  }, [fetchItems, load, pollMs]);
   // Notifications allowed here: tell the server once, so the setup agent (which reads GET /api/setup-items, not this
   // browser) no longer names it as open, e.g. on its done card's "Set up the rest later".
   const notifyOpen = !!data?.items.some((i) => i.id === "notify" && (i.state === "todo" || i.state === "skipped"));
@@ -42,6 +62,7 @@ export function useSetupChecklist(pollMs: number): [Checklist | null, (c: Checkl
 }
 
 function Mark({ i }: { i: SetupItemView }) {
+  const tr = useT();
   if (i.state === "done")
     return (
       // One look for every done item, whoever ticked it: the line under the item says who did it.
@@ -49,6 +70,7 @@ function Mark({ i }: { i: SetupItemView }) {
         <I.check />
       </span>
     );
+  if (i.state === "running") return <Skeleton shape="circle" role="status" aria-hidden={false} aria-label={tr("Running in background")} />;
   if (i.state === "skipped") return <span className="sc-mark skip">–</span>;
   if (i.state === "declined") return <span className="sc-mark no">×</span>;
   return <span className="mark ring" />;
@@ -82,40 +104,41 @@ export function SetupRail({ onOpenSection, onTerminal, flash }: {
   const row = (i: SetupItemView) => {
     const shown = open === i.id;
     return (
-      <li key={i.id} className={`sr-item st-${i.state}${shown ? " open" : ""}`}>
-        <div className="sr-row">
-          <button type="button" className="sr-head" aria-expanded={shown} onClick={() => setOpen(shown ? null : i.id)}>
-            <span className="sc-sm">
-              <Mark i={i} />
-            </span>
-            <b>{tr(i.title)}</b>
-            {i.optional && i.state === "todo" && <span className={`sr-opt ${i.recommended ? "rec" : ""}`}>{i.recommended ? tr("recommended") : tr("optional")}</span>}
-            {i.state === "skipped" && <span className="sr-opt">{tr("later")}</span>}
-            {i.state === "declined" && <span className="sr-opt">{tr("not wanted")}</span>}
-          </button>
-          {i.state === "todo" ? (
-            <span className="sr-quick">
-              <button type="button" onClick={() => void act(i, "skip")} data-tip={tr("Later: skip for now")}>
-                {tr("Later")}
-              </button>
-              <button type="button" onClick={() => void act(i, "decline")} data-tip={tr("No: I don't need it")}>
-                {tr("No")}
-              </button>
-            </span>
-          ) : (
-            (i.state === "skipped" || i.state === "declined") && (
-              <span className="sr-quick">
-                <button type="button" onClick={() => void act(i, "unskip")} data-tip={tr("Put it back on the list")}>
-                  {tr("Undo")}
-                </button>
+      <Collapsible key={i.id} asChild open={shown} onOpenChange={(o) => setOpen(o ? i.id : null)}>
+        <li className={`sr-item st-${i.state}${shown ? " open" : ""}`}>
+          <div className="sr-row">
+            <CollapsibleTrigger className="sr-head">
+              <span className="sc-sm">
+                <Mark i={i} />
               </span>
-            )
-          )}
-        </div>
-        {shown && (
-          <div className="sr-more">
+              <b>{tr(i.title)}</b>
+              {i.optional && i.state === "todo" && <span className={`sr-opt ${i.recommended ? "rec" : ""}`}>{i.recommended ? tr("recommended") : tr("optional")}</span>}
+              {i.state === "running" && <span className="sr-opt td-shimmer-text">{tr("running")}</span>}
+              {i.state === "skipped" && <span className="sr-opt">{tr("later")}</span>}
+              {i.state === "declined" && <span className="sr-opt">{tr("not wanted")}</span>}
+            </CollapsibleTrigger>
+            {i.state === "todo" ? (
+              <span className="sr-quick">
+                <Button size="sm" onClick={() => void act(i, "skip")} tip={tr("Later: skip for now")}>
+                  {tr("Later")}
+                </Button>
+                <Button size="sm" onClick={() => void act(i, "decline")} tip={tr("No: I don't need it")}>
+                  {tr("No")}
+                </Button>
+              </span>
+            ) : (
+              (i.state === "skipped" || i.state === "declined") && (
+                <span className="sr-quick">
+                  <Button size="sm" onClick={() => void act(i, "unskip")} tip={tr("Put it back on the list")}>
+                    {tr("Undo")}
+                  </Button>
+                </span>
+              )
+            )}
+          </div>
+          <CollapsibleContent className="sr-more">
             <p>{tr(i.about)}</p>
-            {i.state !== "todo" && <p className={i.by === "agent" ? "agent" : ""}>{stateLine(i)}</p>}
+            {i.state !== "todo" && <p className={i.state === "running" ? "td-shimmer-text" : i.by === "agent" ? "agent" : ""}>{stateLine(i)}</p>}
             {i.state === "todo" && (
               <>
                 <ol className="sc-steps">
@@ -125,32 +148,32 @@ export function SetupRail({ onOpenSection, onTerminal, flash }: {
                 </ol>
                 <div className="sc-actions">
                   {i.manual.terminal && (
-                    <button type="button" className="btn sm primary" onClick={() => onTerminal(i.manual.terminal as "github", star)}>
+                    <Button variant="primary" size="sm" onClick={() => onTerminal(i.manual.terminal as "github", star)}>
                       {tr(i.manual.label)}
-                    </button>
+                    </Button>
                   )}
                   {i.manual.terminal === "github" && <StarTick on={star} onChange={setStar} />}
                   {i.manual.open && !i.manual.terminal && (
-                    <button type="button" className="btn sm" onClick={() => !onOpenSection(i.manual.open!) && flash(tr("{title}: follow the steps above.", { title: tr(i.title) }))}>
+                    <Button size="sm" onClick={() => !onOpenSection(i.manual.open!) && flash(tr("{title}: follow the steps above.", { title: tr(i.title) }))}>
                       {tr(i.manual.label)}
-                    </button>
+                    </Button>
                   )}
-                  <button type="button" className="btn sm" onClick={() => void act(i, "done")} data-tip={tr("Mark it done")}>
+                  <Button size="sm" onClick={() => void act(i, "done")} tip={tr("Mark it done")}>
                     {tr("I did it")}
-                  </button>
+                  </Button>
                 </div>
               </>
             )}
             {i.state === "done" && i.by !== "detected" && (
               <div className="sc-actions">
-                <button type="button" className="btn sm ghost" onClick={() => void act(i, "undone")} data-tip={tr("Back to To do")}>
+                <Button variant="ghost" size="sm" onClick={() => void act(i, "undone")} tip={tr("Back to To do")}>
                   {tr("Not done")}
-                </button>
+                </Button>
               </div>
             )}
-          </div>
-        )}
-      </li>
+          </CollapsibleContent>
+        </li>
+      </Collapsible>
     );
   };
   return (
@@ -167,13 +190,19 @@ export function SetupRail({ onOpenSection, onTerminal, flash }: {
         </div>
         <Progress className="sc-bar" tone="ok" size="sm" value={p.total ? (100 * p.done) / p.total : 0} label={tr("Setup progress")} />
       </div>
-      <ul className="sr-list">{groups.open.map(row)}</ul>
-      {groups.finished.length > 0 && (
+      {data === null ? (
+        <SkeletonRows rows={5} meta={false} label={tr("Loading…")} className="set-skel" />
+      ) : (
         <>
-          {groups.open.length > 0 && <hr className="sr-divider" />}
-          <ul className="sr-list sr-finished" aria-label={tr("Done or skipped")}>
-            {groups.finished.map(row)}
-          </ul>
+          <ul className="sr-list td-enter">{groups.open.map(row)}</ul>
+          {groups.finished.length > 0 && (
+            <>
+              {groups.open.length > 0 && <hr className="sr-divider" />}
+              <ul className="sr-list sr-finished td-enter" aria-label={tr("Done or skipped")}>
+                {groups.finished.map(row)}
+              </ul>
+            </>
+          )}
         </>
       )}
     </aside>

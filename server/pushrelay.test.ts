@@ -18,7 +18,7 @@ delete process.env.TASKDESK_SECRET_FCM_KEY;
 delete process.env.TASKDESK_FCM_KEY;
 delete process.env.TASKDESK_FCM_KEY_FILE;
 
-const { notifyTest, registerPhone, removeDevice, wantsRelay } = await import('./push.ts');
+const { forDevice, groupId, notifyTest, registerPhone, removeDevice, wantsRelay } = await import('./push.ts');
 const { open, opaqueId, relayBody, seal, tokenHash, MAX_SEALED, AAD } = await import('./pushrelay.ts');
 const { fcmData } = await import('./fcm.ts');
 const relayMod = './../push-relay/src/index.js';
@@ -211,4 +211,37 @@ test('the vector the Android test opens is current', () => {
   const file = path.join(import.meta.dirname, 'pushseal.fcm.cases.json');
   if (process.env.UPDATE_CASES === '1') fs.writeFileSync(file, `${JSON.stringify(want, null, 1)}\n`);
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), want);
+});
+
+test('several servers on one phone: through the relay the sid rides inside the blob, the collapse id is per server', async () => {
+  const SID = 'phone://example.com:4280';
+  await registerPhone({ token: TOKEN, env: 'production', name: 'iPhone', bundle: 'com.example.taskdesk', key: KEY, sid: SID }, 'ann');
+  await assert.rejects(registerPhone({ token: TOKEN, env: 'production', bundle: 'com.example.taskdesk', key: KEY, sid: 'x'.repeat(257) }, 'ann'), /Bad sid/);
+  apple.length = 0;
+  relayCalls.length = 0;
+  assert.equal((await notifyTest('ann')).sent, 1);
+  const key = Buffer.from(KEY, 'base64');
+  assert.deepEqual(open(key, apple[0].body.e!), { aps: { alert: { title: 'Taskdesk', body: 'Notifications work.' }, sound: 'default' }, sid: SID });
+  const sent = JSON.parse(relayCalls.find((c) => c.includes('"type"'))!) as { collapse: string };
+  assert.equal(sent.collapse, opaqueId(key, groupId(SID, 'test')));
+  assert.ok(!relayCalls.join('').includes('example.com'), 'the relay never sees the sid');
+  removeDevice(TOKEN);
+  await new Promise((r) => setTimeout(r, 50)); // allow: lets the fire-and-forget relay unregister of removeDevice finish before the next test
+});
+
+test('badgeSum through the relay: the count only inside the sealed blob, a badge-only push goes as a silent one', async () => {
+  const key = randomBytes(32);
+  const d = { sid: 'phone://example.com:4280', badgeSum: true as const };
+  const a = forDevice(d, { aps: { alert: { title: 'T', body: 'B' }, badge: 2, 'thread-id': 't1' }, taskId: 't1' }, 'alert');
+  const alert = relayBody(key, a.payload, 't1', a.type)!;
+  assert.equal(alert.type, 'alert');
+  assert.equal(alert.badge, undefined, 'no aps.badge at Apple');
+  assert.equal((open(key, alert.sealed!) as { badge: number }).badge, 2);
+  const b = forDevice(d, { aps: { badge: 3 } }, 'alert');
+  const silent = relayBody(key, b.payload, 'b', b.type)!;
+  assert.equal(silent.type, 'background');
+  assert.deepEqual(open(key, silent.sealed!), { aps: { 'content-available': 1 }, badge: 3, sid: d.sid });
+  // Without badgeSum: the badge-only push as before.
+  const c = forDevice({ sid: d.sid }, { aps: { badge: 3 } }, 'alert');
+  assert.deepEqual(relayBody(key, c.payload, 'b', c.type), { type: 'badge', badge: 3 });
 });

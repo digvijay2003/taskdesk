@@ -1,8 +1,8 @@
 // Server first, then the person's computer (server mode). When a task starts or an idle task gets a message, and the
 // server is busy (CPU over 80 % of its cores for 5 minutes, less than 20 % of its memory free (at least 1 GB), or high
 // memory pressure), the turn goes to the owner's paired computer ("my-mac", macplace.ts) when it is online and has
-// room: its CPU under 80 % over the last minute, under 80 % of its memory in use, and fewer than 3 Taskdesk tasks
-// there, so the person can still use it. Each person picks how (`useMac`, ⇧D): Off, When the server is busy, or Prefer my
+// room: its CPU under 80 % over the last minute, under 80 % of its memory in use, and fewer Taskdesk tasks there than
+// the person's limit (`macTasks`, 3 by default, 1 to 999, or null for no task-count limit), so the person can still use it. Each person picks how (`useMac`, ⇧D): Off, When the server is busy, or Prefer my
 // computer. Tasks that need the server stay: Bots, workflows, the WhatsApp chat, incognito, browser work (the server
 // browser and its logins), another engine than Claude Code, a folder without an origin, and a session whose folder has
 // work that is not pushed (it would stay behind). A task never moves in the middle of a step: only before a turn that
@@ -38,7 +38,7 @@ export const LIMITS = {
   macMemPct: 80,
   /** Room on the computer when it does not say its total memory: at least this much free (MB). */
   macMemMb: 8 * 1024,
-  /** Room on the computer: fewer Taskdesk tasks working there than this. */
+  /** Room on the computer: fewer Taskdesk tasks working there than this, unless the person set their own (`macTasks`). */
   macTasks: 3,
 };
 
@@ -60,7 +60,7 @@ export function busyReason(l: ServerLoad, lim = LIMITS): string | null {
   return null;
 }
 
-export type MacState = { paired: boolean; online: boolean; canSpawn: boolean; memAvailableMb?: number; memTotalMb?: number; cpuPct?: number; load?: number; cpus?: number; tasks: number };
+export type MacState = { paired: boolean; online: boolean; canSpawn: boolean; memAvailableMb?: number; memTotalMb?: number; cpuPct?: number; load?: number; cpus?: number; tasks: number; maxTasks?: number | null };
 
 /** The computer's CPU in percent: its own 1-minute average (a Mac), else the load average per core (Linux; Windows
  *  has no load average, so it says 0 and counts as unknown). */
@@ -81,7 +81,8 @@ export function macRoom(m: MacState, lim = LIMITS): string | null {
   } else if (m.memAvailableMb !== undefined && m.memAvailableMb < lim.macMemMb) return `your computer has only ${gb(m.memAvailableMb)} GB of memory free`;
   const cpu = macCpu(m);
   if (cpu !== null && cpu >= lim.macCpuPct) return `your computer's CPU is ${Math.round(cpu)} % busy`;
-  if (m.tasks >= lim.macTasks) return `${m.tasks} tasks already work on your computer`;
+  const max = m.maxTasks === undefined ? lim.macTasks : m.maxTasks;
+  if (max !== null && m.tasks >= max) return `${m.tasks} of ${max} tasks already work on your computer`;
   return null;
 }
 

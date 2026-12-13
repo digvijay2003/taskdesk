@@ -4,7 +4,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type ChannelId, type ChannelStatus } from "./api.ts";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
-import { Notice } from "./ui.tsx";
+import { Notice, Button, Badge, SkeletonRows } from "./ui.tsx";
+import { Input } from "./components/ui/input.tsx";
 import { t, tNodes, useT, useTN } from "./i18n.ts";
 
 /** What differs per messenger: the words, the key field and the steps to get it. */
@@ -217,13 +218,18 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
   const filled = spec.keys.every((k) => k.optional || keys[k.name]?.trim());
   const [add, setAdd] = useState("");
   const live = useRef(true);
+  const reqSeq = useRef(0);
+  const inFlight = useRef(false);
 
   const load = useCallback(
-    () =>
-      api
+    (force = true) => {
+      if (!force && inFlight.current) return;
+      const seq = ++reqSeq.current;
+      inFlight.current = true;
+      return api
         .channel(id)
         .then((s) => {
-          if (!live.current) return;
+          if (!live.current || seq !== reqSeq.current) return;
           setSt((old) => {
             // The code was used: the account is linked now.
             if (old?.code && s.allow.length > old.allow.length) {
@@ -235,30 +241,36 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
             return old?.code && (old.until ?? 0) > Date.now() ? { ...s, code: old.code, link: old.link, until: old.until } : s;
           });
         })
-        .catch((e) => live.current && setError((e as Error).message)),
+        .catch((e) => live.current && seq === reqSeq.current && setError((e as Error).message))
+        .finally(() => {
+          if (seq === reqSeq.current) inFlight.current = false;
+        });
+    },
     [id, onChanged, flash, spec.label],
   );
   useEffect(() => {
     live.current = true;
     setSt(null);
-    void load();
+    void load(true);
     return () => {
       live.current = false;
     };
   }, [load]);
   // While a link code waits (or the bot connects), look again every 2 s.
+  const polling = Boolean(st && (st.code || (st.bot && st.state === "connecting")));
   useEffect(() => {
-    if (!st || !(st.code || (st.bot && st.state === "connecting"))) return;
-    const t = setInterval(() => void load(), 2000);
+    if (!polling) return;
+    const t = setInterval(() => void load(false), 2000);
     return () => clearInterval(t);
-  }, [st, load]);
+  }, [polling, load]);
 
   const run = (p: Promise<ChannelStatus>, done?: string) => {
     setBusy(true);
     setError("");
+    const seq = ++reqSeq.current;
     return p
       .then((s) => {
-        setSt(s);
+        if (seq === reqSeq.current) setSt(s);
         onChanged();
         if (done) flash(done);
         return true;
@@ -283,7 +295,13 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
     return (
       <>
         <SetTitle title={name} />
-        {error ? <Notice tone="danger" inline as="p" className="mrow">{error}</Notice> : <span className="skel-line w40" />}
+        {error ? (
+          <Notice tone="danger" inline as="p" className="mrow">{error}</Notice>
+        ) : (
+          <SetGroup>
+            <SkeletonRows rows={3} label={tr("Loading…")} className="set-skel" />
+          </SetGroup>
+        )}
       </>
     );
   }
@@ -303,8 +321,8 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
   return (
     <>
       <SetTitle title={name}>
-        <span className={`badge ${state.tone}`} data-testid="ch-state">
-          {state.text}
+        <span data-testid="ch-state">
+          <Badge tone={state.tone || "neutral"}>{state.text}</Badge>
         </span>
       </SetTitle>
       <AssistantNote mail={spec.email} />
@@ -328,7 +346,7 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
           </div>
           {spec.keys.map((k, i) => (
             <SetRow key={k.name} label={tr(k.label)} tip={tr(k.tip ?? "It stays on this server, readable only by Taskdesk")}>
-              <input
+              <Input
                 className="set-input mono"
                 type={k.text ? "text" : "password"}
                 autoComplete="off"
@@ -341,9 +359,9 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
                 data-testid={`ch-key-${k.name}`}
               />
               {i === spec.keys.length - 1 && (
-                <button type="button" className="btn sm primary" onClick={() => void connect()} disabled={busy || !filled} data-testid="ch-connect">
+                <Button busy={busy} variant="primary" size="sm" onClick={() => void connect()} disabled={busy || !filled} data-testid="ch-connect">
                   {busy ? tr("Connecting…") : tr("Connect")}
-                </button>
+                </Button>
               )}
             </SetRow>
           ))}
@@ -354,10 +372,10 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
             label={<span className="mono">{spec.botWord(st.bot)}{st.team ? <span className="ch-id"> · {st.team}</span> : null}</span>}
             tip={kind === "mailbox" ? tr("The mailbox Taskdesk answers as") : kind === "app" ? tr("The app Taskdesk answers as") : tr("The bot Taskdesk answers as")}
           >
-            <span className={`badge ${st.state === "connected" ? "ok" : st.state === "error" ? "bad" : ""}`}>{st.state === "connected" ? tr("Connected") : st.state === "error" ? tr("Problem") : tr("Connecting…")}</span>
-            <button type="button" className="btn sm" onClick={unlink} disabled={busy} data-tip={tr("Forget the bot's token and who may write")}>
+            <Badge tone={st.state === "connected" ? "ok" : st.state === "error" ? "bad" : "neutral"}>{st.state === "connected" ? tr("Connected") : st.state === "error" ? tr("Problem") : tr("Connecting…")}</Badge>
+            <Button size="sm" onClick={unlink} disabled={busy} tip={tr("Forget the bot's token and who may write")}>
               {tr("Disconnect")}
-            </button>
+            </Button>
           </SetRow>
           {st.error && <Notice tone="danger" inline as="p" className="mrow">{st.error}</Notice>}
         </SetGroup>
@@ -386,9 +404,9 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
             </div>
           ) : (
             <SetRow label="">
-              <button type="button" className={`btn sm ${st.allow.length ? "" : "primary"}`} onClick={() => void run(api.channelLink(id))} disabled={busy || st.state !== "connected"} data-testid="ch-link">
+              <Button variant={st.allow.length ? "outline" : "primary"} size="sm" onClick={() => void run(api.channelLink(id))} disabled={busy || st.state !== "connected"} data-testid="ch-link">
                 {st.allow.length ? (spec.email ? tr("Link another address") : tr("Link another account")) : spec.email ? tr("Link my address") : tr("Link my {name}", { name })}
-              </button>
+              </Button>
             </SetRow>
           )}
         </SetGroup>
@@ -407,13 +425,13 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
               }
               tip={tr(spec.idWord)}
             >
-              <button type="button" className="btn sm ghost" onClick={() => void saveAllow(st.allow.filter((x) => x !== n))} disabled={busy} data-tip={spec.email ? tr("Remove this address") : tr("Remove this account")}>
+              <Button variant="ghost" size="sm" onClick={() => void saveAllow(st.allow.filter((x) => x !== n))} disabled={busy} tip={spec.email ? tr("Remove this address") : tr("Remove this account")}>
                 {tr("Remove")}
-              </button>
+              </Button>
             </SetRow>
           ))}
           <SetRow label={spec.email ? tr("Add an address") : tr("Add an account by ID")} tip={tr("A {id}; linking with a code is easier", { id: tr(spec.idWord) })}>
-            <input
+            <Input
               className="set-input mono"
               value={add}
               onChange={(e) => setAdd(e.target.value)}
@@ -424,9 +442,9 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
               aria-label={spec.email ? tr("Add an address") : tr("Add an account by ID")}
               spellCheck={false}
             />
-            <button type="button" className="btn sm" onClick={() => void saveAllow([...st.allow, add.trim()]).then((ok) => ok && setAdd(""))} disabled={busy || !add.trim()}>
+            <Button size="sm" onClick={() => void saveAllow([...st.allow, add.trim()]).then((ok) => ok && setAdd(""))} disabled={busy || !add.trim()}>
               {tr("Add")}
-            </button>
+            </Button>
           </SetRow>
         </SetGroup>
       )}

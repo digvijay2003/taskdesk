@@ -1,19 +1,24 @@
-// "Install what Taskdesk needs" (the welcome tour's install step, server/installer.ts): one calm list instead of a
-// terminal. Each item shows a spinner while it installs and a tick when it is there; items already there are ticked at
+// What Taskdesk installs, as an inline list where it is needed (server/installer.ts): the AI account step installs
+// Claude Code when Claude is picked, the GitHub step the GitHub CLI (and on a Mac offers Apple's Command Line Tools).
+// One calm list instead of a terminal. Each item shows a spinner while it installs and a tick when it is there; items already there are ticked at
 // once. A progress bar and one line say what happens now; the installers' own output stays behind "Details". An item
 // that failed says why, with Retry. An optional item (Apple's Command Line Tools on a Mac) has its own Install (G) in
-// its row and never holds the step up. A fresh computer has nothing installed: without this step the tester did not know
+// its row (key G, or `extraKey`) and never holds the step up. A fresh computer has nothing installed: without this step the tester did not know
 // Claude Code was being installed, and the sign-in failed because it was not there yet.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type InstallItem, type InstallStatus } from './api.ts';
 import { I } from './icons.tsx';
-import { Button, Spinner } from './ui/parts.tsx';
+import { Button } from './ui/parts.tsx';
+import { Skeleton } from './components/ui/skeleton.tsx';
+import { TourMore } from './TourChoice.tsx';
 import { serverText, t, useT } from './i18n.ts';
 
 /** `only`: just these items (the model step installs Claude Code alone). `onStatus`: every status, for the tour.
  *  `onReady`: once, when the items shown turn ready (never again on every poll).
- *  `enterStarts`: Enter installs too (the install step, where Install is the screen's main action). */
-export function InstallList({ only, onStatus, onReady, autoStart = false, enterStarts = false }: { only?: InstallItem['id'][]; onStatus?: (s: InstallStatus) => void; onReady?: () => void; autoStart?: boolean; enterStarts?: boolean }) {
+ *  `enterStarts`: Enter installs too. `quiet`: the setup wizard's install step, whose footer has the screen's one main
+ *  button: Install and Retry here are plain buttons (I, R). `extraKey`: the optional item's key (G; the GitHub step,
+ *  where G signs in, uses T). */
+export function InstallList({ only, onStatus, onReady, autoStart = false, enterStarts = false, quiet = false, extraKey = 'g' }: { only?: InstallItem['id'][]; onStatus?: (s: InstallStatus) => void; onReady?: () => void; autoStart?: boolean; enterStarts?: boolean; quiet?: boolean; extraKey?: string }) {
   const tr = useT();
   const [st, setSt] = useState<InstallStatus | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -68,7 +73,7 @@ export function InstallList({ only, onStatus, onReady, autoStart = false, enterS
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement | null)?.tagName === 'INPUT') return;
       const k = e.key.toLowerCase();
-      if (k === 'g' && !e.shiftKey && extra && ready && shown && !shown.running) {
+      if (k === extraKey && !e.shiftKey && extra && ready && shown && !shown.running) {
         e.preventDefault();
         e.stopImmediatePropagation();
         startExtra(extra.id);
@@ -83,7 +88,7 @@ export function InstallList({ only, onStatus, onReady, autoStart = false, enterS
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [shown, ready, start, enterStarts, extra, startExtra]);
+  }, [shown, ready, start, enterStarts, extra, startExtra, extraKey]);
 
   if (!shown) return err ? <p className="tm-note" role="alert">{err}</p> : <p className="muted">{tr('Checking this computer…')}</p>;
   const needed = counted(shown.items);
@@ -97,39 +102,41 @@ export function InstallList({ only, onStatus, onReady, autoStart = false, enterS
         {shown.items.map((i) => (
           <li key={i.id} className={`tour-check ${markOf(i)}`}>
             <span className="tour-check-mark">
-              {i.state === 'running' ? <Spinner size="sm" label={tr('Installing {name}', { name: i.title })} /> : i.state === 'present' || i.state === 'done' ? <I.check /> : i.state === 'failed' ? '!' : null}
+              {i.state === 'running' ? <Skeleton shape="circle" role="status" aria-hidden={false} aria-label={tr('Installing {name}', { name: i.title })} /> : i.state === 'present' || i.state === 'done' ? <I.check /> : i.state === 'failed' ? '!' : null}
             </span>
             <span className="tour-check-text">
               <b>{i.title}</b>
               <span>{lineOf(i)}</span>
             </span>
             {i.optional && (i.state === 'missing' || i.state === 'failed') && ready && !shown.running && (
-              <Button size="sm" className="tour-check-act" kbd="G" onClick={() => startExtra(i.id)} tip={tr('Opens Apple’s own installer in its window (G)')}>
+              <Button size="sm" className="tour-check-act" kbd={extraKey.toUpperCase()} onClick={() => startExtra(i.id)} tip={tr('Opens Apple’s own installer in its window ({key})', { key: extraKey.toUpperCase() })}>
                 {i.state === 'failed' ? tr('Try again') : tr('Install')}
               </Button>
             )}
           </li>
         ))}
       </ul>
+      {/* Only an optional item left to offer (Apple's tools on the GitHub step): no bar, nothing runs. */}
+      {needed.length > 0 && (
       <div className="ti-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={tr('Install progress')}>
         <div className="coach-bar">
           <div style={{ width: `${pct}%` }} />
         </div>
         <p className="tm-note" role="status">{apple ? tr('Waiting for Apple’s installer: finish it in its own window. This takes 5 to 15 minutes.') : ready ? tr('Everything is installed.') : shown.running ? `${nowOf(needed)} ${tr('This takes a minute or two.')}` : failed ? tr('Something did not install. Check the internet connection, then try again.') : tr('{n} of {total} to install. Nothing needs an admin password.', { n: missing, total: needed.length })}</p>
       </div>
+      )}
       {!ready && !shown.running && (
         <div className="tm-actions">
-          <Button variant="primary" kbd={enterStarts ? '↵' : failed ? 'R' : 'I'} onClick={start} tip={failed ? tr('Try again (R)') : tr('Install what is missing (I)')}>
+          <Button variant={quiet ? 'outline' : 'primary'} kbd={quiet ? undefined : enterStarts ? '↵' : failed ? 'R' : 'I'} onClick={start} tip={failed ? tr('Try again (R)') : tr('Install what is missing (I)')}>
             {failed ? tr('Retry') : missing === needed.length ? tr('Install') : tr('Install the rest')}
           </Button>
         </div>
       )}
       {err && <p className="tm-note" role="alert">{err}</p>}
       {shown.log && (
-        <details className="tm-alternatives">
-          <summary>{tr('Details')}</summary>
+        <TourMore summary={tr('Details')}>
           <pre className="ti-log">{shown.log.trim()}</pre>
-        </details>
+        </TourMore>
       )}
     </div>
   );

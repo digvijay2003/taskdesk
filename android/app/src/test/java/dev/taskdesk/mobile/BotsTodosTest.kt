@@ -55,7 +55,7 @@ class BotsTodosTest {
         assertFalse(same.changed(info))
         val e = same.copy(name = "Finder", budget = "")
         assertTrue(e.changed(info))
-        assertEquals(mapOf("face" to "🔭", "name" to "Finder", "job" to "Finds customers", "budget" to 0.0, "level" to 1), e.body())
+        assertEquals(mapOf("face" to "🔭", "name" to "Finder", "job" to "Finds customers", "budget" to 0.0, "level" to 1, "company" to "", "unit" to ""), e.body())
         assertEquals("🔭 Finder", e.title("🔭 Scout", info))
         assertNull("a title the person changed stays", e.title("Lead finder", info))
         // A drawn glyph face has no text form: the title is just the name, and its color comes from the face.
@@ -71,6 +71,9 @@ class BotsTodosTest {
         repeat(50) { assertTrue(NewTaskRules.newId().matches(Regex("^[0-9a-f]{8}$"))) }
         assertEquals("New task", NewTaskRules.title("  \n"))
         assertEquals("Fix the login", NewTaskRules.title("Fix the login\nand the tests"))
+        assertEquals("Fix the login", NewTaskRules.title("[image #1] [image #2] Fix the login"))
+        assertEquals("Fix the login", NewTaskRules.title("[image #1]\n\nFix the login"))
+        assertEquals("New task", NewTaskRules.title("[image #1]"))
         assertEquals("x".repeat(77) + "…", NewTaskRules.title("x".repeat(100)))
     }
 

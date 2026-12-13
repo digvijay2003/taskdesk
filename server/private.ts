@@ -145,26 +145,34 @@ export function privateServers<T>(servers: Record<string, T>, host: string | nul
   return { kept, dropped };
 }
 
+/** Resolves symlinks through the nearest existing ancestor, so a new file in a not-yet-created subfolder still matches. */
+function realAncestor(p: string): string {
+  const abs = path.resolve(p);
+  const tail: string[] = [];
+  let cur = abs;
+  for (;;) {
+    try {
+      const base = fs.realpathSync(cur);
+      return tail.length ? path.join(base, ...tail.reverse()) : base;
+    } catch {
+      const parent = path.dirname(cur);
+      if (parent === cur) return abs;
+      tail.push(path.basename(cur));
+      cur = parent;
+    }
+  }
+}
+
 /** file.read / file.write from the server: never the private side's data (tasks, chats, uploads, memory). */
 export function refusePrivatePath(file: string, dataDir = DATA_DIR): string | null {
-  const abs = path.resolve(file.replace(/^~(?=\/|$)/, os.homedir()));
-  let real = abs;
-  try {
-    real = fs.realpathSync(abs);
-  } catch {
-    // a new file: its folder decides
-    try {
-      real = path.join(fs.realpathSync(path.dirname(abs)), path.basename(abs));
-    } catch {}
-  }
-  const root = (() => {
-    try {
-      return fs.realpathSync(dataDir);
-    } catch {
-      return path.resolve(dataDir);
-    }
-  })();
-  const inside = (p: string) => real === p || real.startsWith(p + path.sep);
+  const real = realAncestor(file.replace(/^~(?=\/|$)/, os.homedir()));
+  const root = realAncestor(dataDir);
+  const norm = (s: string) => (process.platform === 'darwin' || process.platform === 'win32' ? s.toLowerCase() : s);
+  const r = norm(real);
+  const inside = (p: string) => {
+    const q = norm(p);
+    return r === q || r.startsWith(q + path.sep);
+  };
   if (PRIVATE_PARTS.some((part) => inside(path.join(root, part)))) return `${file} is private Taskdesk data on this Mac; the server may not read or write it.`;
   return null;
 }

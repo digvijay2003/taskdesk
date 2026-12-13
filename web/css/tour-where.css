@@ -1,4 +1,4 @@
-/* The desktop app's first screens (web/TourWhere.tsx): where agents live, setting up the server, the provider picker,
+/* The setup wizard's screens (web/ServerWizard.tsx, web/Onboarding.tsx): where agents live, setting up the server, the provider picker,
    the install live; the three short cards after a server's setup (web/Onboarding.tsx). */
 .tour-card.tw-wide { width: min(820px, 100%); }
 
@@ -31,17 +31,12 @@
 .tw-flash { color: var(--live); }
 .tw-agent { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px 14px; border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-card); font-size: var(--fs-sm); color: var(--ink-muted); }
 .tw-agent b { color: var(--ink); }
-/* The first choice on the provider screen: one prompt for any coding agent, any provider or a server the person has. */
-.tw-agent.tw-agent-top { flex-direction: row; align-items: center; gap: 14px; padding: 14px 16px; box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--action) 45%, transparent); }
-.tw-agent-icon { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--action) 14%, transparent); color: var(--action); }
-.tw-agent-icon svg { width: 18px; height: 18px; }
-.tw-agent-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; line-height: 1.45; }
-.tw-agent-text b { font-size: var(--fs-md); }
-.tw-agent-top > .btn { flex: none; }
-@media (max-width: 640px) { .tw-agent.tw-agent-top { flex-wrap: wrap; } .tw-agent-top > .btn { width: 100%; } }
-/* "or do it yourself": a quiet divider between the agent's way and the provider picker. */
-.tw-or { display: flex; align-items: center; gap: 12px; margin: 2px 0; color: var(--ink-faint); font-size: var(--fs-sm); }
-.tw-or::before, .tw-or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+/* The provider list's two groups: the ones Taskdesk creates with an API key ("Automatic"), then the ones with steps. */
+.tw-prov-group { margin: 6px 0 0; font-size: var(--fs-2xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-faint); }
+.tw-prov-group:first-child { margin-top: 0; }
+/* One quiet line under the providers: the prompt for a coding agent (a server the person has, or any provider). */
+.tw-agent-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.tw-agent-line svg { width: 14px; height: 14px; color: var(--ink-faint); }
 /* Provider logos (web/providerlogos.tsx): white marks on the brand's color, in the list and the chosen one's head. */
 .pv-logo { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--radius-sm); color: #fff; } /* design-lint: allow white on the brand's color */
 .pv-logo svg { width: 16px; height: 16px; }

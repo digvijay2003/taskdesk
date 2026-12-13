@@ -1,37 +1,10 @@
 name: Promote
 
-# Promotes a build from one release channel to the next (docs/RELEASING.md, "Channels and promotion"): edge → beta or
-# beta → stable, for the service, the iPhone, the Android app and the desktop app at once.
-# Nightly beta: every night at 04:00 Europe/Berlin the schedule promotes edge → beta by itself. Actions cron is UTC and
-# Berlin has summer time, so it runs at 02:17 and 03:17 UTC and the Gate step lets only the run that is 04:xx in Berlin
-# go on (by the run's own cron line, so a late start still counts once; a beta less than 20 h old means no second one). It takes the newest master commit with green
-# checks, a complete desktop build of its own and user-visible changes since the last beta; a newest commit whose
-# desktop build still runs or failed is passed over for the newest older one that qualifies. No open `regression` issue.
-# When nothing qualifies the run says why in its summary and ends green; it then only submits the current beta's iPhone
-# build to Apple's review again (Apple reviews one build at a time). Pause it: the repository variable NIGHTLY_BETA=off
-# (or false, 0; any case).
-# Stable stays on the release train (Monday and Thursday, the release agent): the newest beta that is 72 h old.
-# Hold it: the repository variable STABLE_PROMOTE=off (or false, 0; any case) refuses every promotion to stable.
-#   gh workflow run promote.yml -f to=beta -f nightly=true [-f dry_run=true]   exactly what the schedule runs
-#   gh workflow run promote.yml -f to=beta [-f commit=<sha>] [-f dry_run=true]
-#   gh workflow run promote.yml -f to=stable [-f commit=<sha of a beta>] [-f dry_run=true]
-# beta: the newest master commit with green checks and a complete desktop build of its own that holds the newest edge
-# builds (or `commit`) gets the tag
-# v<version>-beta.<N> and a GitHub pre-release with the commits since the last beta; the newest iPhone build on or
-# before it (tag ios-b<build>) goes to the TestFlight group "Public Beta" + Apple's beta review; the newest Android build
-# on or before it (tag android-b<versionCode>; android-v<versionName> before #1008) becomes the Play track `beta` (open testing); the desktop build of
-# that commit (tag desktop-v<version>, with its macOS files; an older one only with older_desktop) goes on the
-# desktop's beta channel (desktop-channel.yml).
-# stable (none while a `regression` issue is open): the newest beta that is at least 72 h old (or the beta on `commit`)
-# gets vX.Y.Z and a GitHub release with its CHANGELOG entries; the
-# iPhone build goes to the App Store (skipped while the app is not on the App Store yet), the Android build to Play
-# production, the desktop build to the stable channel, the download links and the apt/dnf repositories; then a branch moves CHANGELOG "Unreleased" into the release and raises package.json, ios/project.yml and android/VERSION, for a pull request to merge right away.
-# A tag never names another version than its commit's builds (docs/RELEASING.md, "Version names"): a beta is
-# package.json's version and is refused while that is already a stable; a stable is refused when its commit or its
-# iPhone build is another version. A newer beta is tagged again as the next minor's first beta only when its commit
-# already carries that version (release-lib retagAfterStable).
-# Each platform is a job of its own: one failing does not stop the others, but the run ends red. dry_run only prints
-# the plan. The logic lives in scripts/promote.mjs, release-gh.mjs and release-lib.mjs (tested).
+# Service and desktop promote on every release (docs/RELEASING.md). Manual betas can also opt into iPhone,
+# Android, or both. Stable inherits the exact phone builds and platform selection of its source beta.
+# Scheduled runs only promote service and desktop from master. They skip on regressions, missing builds or checks, or
+# when the last beta is under 20 hours old. NIGHTLY_BETA and STABLE_PROMOTE pause their respective channels.
+# Hotfixes for an older stable promote from release/X.Y via inputs.branch without touching edge.
 on:
   schedule:
     - cron: '17 2 * * *' # 04:17 in Berlin in summer (CEST); off the full hour, when GitHub's schedules are busiest
@@ -44,10 +17,19 @@ on:
         options: [beta, stable]
         default: beta
         required: true
-      commit:
-        description: 'Commit (beta: any master commit; stable: a commit that was a beta). Empty: the newest that fits.'
+      branch:
+        description: 'Branch to promote from (empty: master; release/X.Y for a hotfix)'
         required: false
         default: ''
+      commit:
+        description: 'Commit (beta: any commit on branch; stable: a commit that was a beta). Empty: the newest that fits.'
+        required: false
+        default: ''
+      platforms:
+        description: 'Manual beta only. Service and desktop ship with every selection.'
+        type: choice
+        options: ["server,desktop", ios, android, all]
+        default: 'server,desktop'
       older_desktop:
         description: 'Allow a desktop build older than the commit (only when nothing after it changed the app)'
         type: boolean
@@ -91,6 +73,7 @@ jobs:
       android_name: ${{ steps.plan.outputs.android_name }}
       android_code: ${{ steps.plan.outputs.android_code }}
       desktop_tag: ${{ steps.plan.outputs.desktop_tag }}
+      chrome_version: ${{ steps.plan.outputs.chrome_version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
@@ -129,10 +112,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TO: ${{ inputs.to || 'beta' }}
+          BRANCH: ${{ inputs.branch }}
           COMMIT: ${{ inputs.commit }}
+          PLATFORMS: ${{ inputs.platforms || 'server,desktop' }}
+          PLAY_PROMOTE: ${{ vars.PLAY_PROMOTE }}
           NIGHTLY: ${{ (github.event_name == 'schedule' || inputs.nightly) && '--nightly' || '' }}
-          HAS_RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN != '' }}
-        run: node scripts/promote.mjs plan --to "$TO" --commit "$COMMIT" --out "$RUNNER_TEMP/plan.json" $NIGHTLY ${{ inputs.older_desktop && '--older-desktop' || '' }} ${{ inputs.dry_run && '--dry-run' || '' }}
+          # A token that may tag such a commit: the release app or RELEASE_TOKEN (docs/RELEASING.md, "Release token").
+          HAS_RELEASE_TOKEN: ${{ vars.RELEASE_APP_CLIENT_ID != '' || secrets.RELEASE_TOKEN != '' }}
+        run: node scripts/promote.mjs plan --to "$TO" ${BRANCH:+--branch "$BRANCH"} --commit "$COMMIT" --platforms "$PLATFORMS" --out "$RUNNER_TEMP/plan.json" $NIGHTLY ${{ inputs.older_desktop && '--older-desktop' || '' }} ${{ inputs.dry_run && '--dry-run' || '' }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.plan.outcome == 'success'
         with:
@@ -157,19 +144,39 @@ jobs:
         with:
           name: plan
           path: ${{ runner.temp }}
+      - name: Release app token
+        # The GitHub App "Taskdesk Release" (docs/RELEASING.md, "Release token"), once the variable
+        # RELEASE_APP_CLIENT_ID is set: a token for this repository only, valid for an hour. If it fails, the step
+        # below still tags with RELEASE_TOKEN, then GITHUB_TOKEN, and "Release app token failed" turns the run red.
+        id: app-token
+        if: vars.RELEASE_APP_CLIENT_ID != ''
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
       - name: Tag and release
         env:
           # GITHUB_TOKEN may not tag a commit whose workflow files differ from master's (a beta behind master after a
-          # workflow change, #524); RELEASE_TOKEN (Contents + Workflows write), when set, can. Without it the step
-          # fails with the command to make the tag by hand.
-          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+          # workflow change, #524); the release app's token (Contents + Workflows write) can, and RELEASE_TOKEN until
+          # the app is set. Without either the step fails with the command to make the tag by hand.
+          GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.RELEASE_TOKEN || github.token }}
         run: node scripts/promote.mjs release --plan "$RUNNER_TEMP/plan.json"
+      - name: Release app token failed
+        # RELEASE_APP_CLIENT_ID is set, but no app token could be made (a wrong ID or key, the app not installed on
+        # this repository, GitHub down). The tag above went on with the fallback; this makes the broken setup visible
+        # instead of quietly using RELEASE_TOKEN or GITHUB_TOKEN for good.
+        if: ${{ !cancelled() && steps.app-token.outcome == 'failure' }}
+        run: |
+          echo "::error::The release app's token could not be made (step \"Release app token\"): check the variable RELEASE_APP_CLIENT_ID, the secret RELEASE_APP_KEY and the app's installation (docs/RELEASING.md, \"Release token\")."
+          exit 1
 
-  # A beta's phone builds go out only once its tag exists (needs release). A night without a beta (skip) still retries
-  # the current beta's iPhone build; stable keeps its phones independent of the tag job.
+  # Phone jobs require their explicit build in the plan and a published release.
   ios:
     needs: [plan, release]
-    if: ${{ always() && needs.plan.result == 'success' && !inputs.dry_run && needs.plan.outputs.ios_build != '' && (needs.release.result == 'success' || needs.plan.outputs.skip == 'true' || needs.plan.outputs.to == 'stable') }}
+    if: ${{ always() && needs.plan.result == 'success' && !inputs.dry_run && needs.plan.outputs.ios_build != '' && needs.release.result == 'success' }}
     name: iPhone
     environment: testflight
     runs-on: ubuntu-24.04
@@ -193,7 +200,6 @@ jobs:
           TO: ${{ needs.plan.outputs.to }}
           # Stable: the App Store version must be the release's version (appstore-release.mjs refuses another build).
           RELEASE_VERSION: ${{ needs.plan.outputs.version }}
-          RETRY: ${{ needs.plan.outputs.skip == 'true' && '1' || '' }}
         run: |
           printf '%s' "$ASC_KEY_P8_B64" | base64 --decode > "$RUNNER_TEMP/key.p8"
           export ASC_KEY_FILE="$RUNNER_TEMP/key.p8"
@@ -210,7 +216,7 @@ jobs:
 
   android:
     needs: [plan, release]
-    if: ${{ always() && needs.plan.result == 'success' && !inputs.dry_run && needs.plan.outputs.skip != 'true' && needs.plan.outputs.android_code != '' && !contains(fromJSON('["off","false","0"]'), vars.PLAY_PROMOTE) && (needs.release.result == 'success' || needs.plan.outputs.to == 'stable') }}
+    if: ${{ always() && needs.plan.result == 'success' && !inputs.dry_run && needs.plan.outputs.skip != 'true' && needs.plan.outputs.android_code != '' && needs.release.result == 'success' }}
     name: Android
     environment: play
     runs-on: ubuntu-24.04
@@ -262,6 +268,23 @@ jobs:
       channel: ${{ needs.plan.outputs.to }}
       tag: ${{ needs.plan.outputs.desktop_tag }}
       service: ${{ needs.plan.outputs.tag }}
+    secrets: inherit
+
+  # The Chrome extension: only when the commit's manifest version is newer than the last one sent to the store (Plan's
+  # chrome_version; docs/RELEASING.md, "The Chrome extension").
+  chrome:
+    needs: [plan, release]
+    if: ${{ !inputs.dry_run && needs.plan.outputs.chrome_version != '' }}
+    name: Chrome extension
+    permissions:
+      contents: write
+      id-token: write
+    uses: ./.github/workflows/chrome-store.yml
+    with:
+      channel: ${{ needs.plan.outputs.to }}
+      sha: ${{ needs.plan.outputs.sha }}
+      version: ${{ needs.plan.outputs.chrome_version }}
+      release: ${{ needs.plan.outputs.tag }}
     secrets: inherit
 
   changelog:

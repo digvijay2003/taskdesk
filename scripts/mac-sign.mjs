@@ -41,6 +41,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DMG_FORMAT } from './desktop-mac.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -55,8 +56,8 @@ export function macNames(arch) {
   if (arch !== 'arm64' && arch !== 'x64') throw new Error(`Unknown Mac architecture "${arch}" (arm64, x64 or universal).`);
   return { zip: `Taskdesk-darwin-${arch}.zip`, feed: `RELEASES-darwin-${arch}.json`, dmg: `Taskdesk-${arch}.dmg` };
 }
-/** The day the bridge for the earlier universal releases goes (three months after the split, 2026-12-09). */
-export const LEGACY_UNIVERSAL_UNTIL = '2027-03-09';
+/** The day the bridge for the earlier universal releases goes (set on 2026-12-10; every update moves universal installs to their own architecture build). */
+export const LEGACY_UNIVERSAL_UNTIL = '2026-12-20';
 
 /** Where to read the signing certificate and the notarization key from; throws on anything missing. */
 export function signConfig(env = process.env) {
@@ -203,7 +204,7 @@ export function dmgSpec({ app, background, icon, layout = DMG_LAYOUT }) {
     'icon-size': layout.iconSize,
     'text-size': layout.textSize,
     window: { position: { x: layout.window.x, y: layout.window.y }, size: { width: layout.window.width, height: layout.window.height } },
-    format: 'UDZO',
+    format: DMG_FORMAT,
     filesystem: 'HFS+',
     contents: [
       { x: layout.app.x, y: layout.app.y, type: 'file', path: app, name },
@@ -337,7 +338,7 @@ function makeDmg(app, dmg, tmp, root) {
     run('ditto', [app, path.join(stage, path.basename(app))]);
     fs.symlinkSync('/Applications', path.join(stage, 'Applications'));
     fs.rmSync(dmg, { force: true });
-    run('hdiutil', ['create', '-volname', 'Taskdesk', '-srcfolder', stage, '-fs', 'HFS+', '-format', 'UDZO', '-ov', dmg]);
+    run('hdiutil', ['create', '-volname', 'Taskdesk', '-srcfolder', stage, '-fs', 'HFS+', '-format', DMG_FORMAT, '-ov', dmg]);
     return { laidOut: false };
   }
 }

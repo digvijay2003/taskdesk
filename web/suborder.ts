@@ -1,4 +1,4 @@
-// The subscription order in the Models page's provider list (DragList.tsx): the order while an item is dragged or moved with
+// The subscription chips of the Models page (SubChips.tsx): the order while a chip is dragged or moved with
 // ⌥← ⌥→, and the live order of "Most room left" (the same rule as server/fallback.ts roomOf/byRoom). Pure, tested.
 
 /** `ids` with the item at `from` moved to index `to` (clamped). */

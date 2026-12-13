@@ -6,6 +6,7 @@
 //   #/welcome                the welcome tour
 //   #/todos                  To-dos (G T); #/issues is the same page (an old name)
 //   #/inbox[/<thread id>]    the Inbox (G I), one conversation
+//   #/inbox/snippets         the Inbox's snippets (⌘K › Manage snippets)
 //   #/later                  Later: tasks put away until a time (G R)
 //   #/scheduled              Scheduled: tasks that run again on a schedule (G F); the old #/workflows still opens it
 //   #/bots                   All Bots (G B)
@@ -13,7 +14,8 @@
 //   #/bots/<task id>         a Bot's settings (⇧G)
 //   #/design                 the design system: tokens and shared parts (G D, docs/design-system.md)
 //
-// Old links (#settings=iphone) still open their section; renamed sections (iphone → phone) keep their old address.
+// Old links (#settings=iphone) still open their section; renamed sections (iphone → phone, github → connector-github)
+// keep their old address.
 
 export type Route =
   | { page: "home" }
@@ -21,6 +23,7 @@ export type Route =
   | { page: "welcome" }
   | { page: "todos" }
   | { page: "inbox"; thread?: string }
+  | { page: "snippets" }
   | { page: "later" }
   | { page: "workflows" }
   | { page: "bots" }
@@ -30,7 +33,12 @@ export type Route =
 
 const HOME: Route = { page: "home" };
 /** Settings sections that got a new id: the old one still opens them (links in docs, chats and older servers). */
-const RENAMED: Record<string, string> = { iphone: "phone" };
+const RENAMED: Record<string, string> = {
+  iphone: "phone",
+  // Settings › GitHub became the GitHub row's detail inside Connectors (2026-12). Its old address goes after 2027-06-30
+  // (CLAUDE.md "Renames keep the old name working"; tested in route.test.ts).
+  github: "connector-github",
+};
 const section = (s: string) => RENAMED[s] ?? s;
 const word = /^[A-Za-z0-9_-]+$/;
 
@@ -50,6 +58,7 @@ export function parseRoute(hash: string): Route {
   if (a === "settings") return { page: "settings", section: section(b || "general") };
   if (a === "welcome" && !b) return { page: "welcome" };
   if ((a === "todos" || a === "issues") && !b) return { page: "todos" };
+  if (a === "inbox" && b === "snippets" && !c) return { page: "snippets" };
   if (a === "inbox" && !c) return b ? { page: "inbox", thread: b } : { page: "inbox" };
   if (a === "later" && !b) return { page: "later" };
   if (a === "design" && !b) return { page: "design" };
@@ -75,6 +84,8 @@ export function routeHash(r: Route): string {
       return "#/todos";
     case "inbox":
       return r.thread ? `#/inbox/${encodeURIComponent(r.thread)}` : "#/inbox";
+    case "snippets":
+      return "#/inbox/snippets";
     case "later":
       return "#/later";
     case "design":
@@ -103,6 +114,8 @@ export function routeTitle(r: Route): string | null {
       return "To-dos";
     case "inbox":
       return "Inbox";
+    case "snippets":
+      return "Snippets";
     case "later":
       return "Later";
     case "design":

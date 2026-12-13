@@ -2,6 +2,7 @@
 // bubble says Stopped (Transcribe again sends it), the task stays stopped.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { until } from './testuntil.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -42,10 +43,6 @@ const voice = await import('./voice.ts');
 const { send, stop, retryVoiceMessage } = await import('./runner.ts');
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const until = async (ok: () => boolean, ms = 10_000) => {
-  for (const end = Date.now() + ms; Date.now() < end; await wait(25)) if (ok()) return true;
-  return false;
-};
 const reads = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean) : []);
 const wav = (seconds: number) => {
   const data = Math.round(seconds * 16000) * 2;
@@ -110,7 +107,7 @@ test('Transcribe again after a Stop: the agent gets the whole voice message, as 
   release();
   const ev = userEv(id)!;
   assert.equal(retryVoiceMessage(id, ev.id), null);
-  assert.ok(await until(() => reads().length > 0), 'Transcribe again did not reach the agent');
+  await until('Transcribe again reached the agent', () => reads().length > 0);
   assert.match(reads()[0], /please list the build folder/);
   assert.doesNotMatch(reads()[0], /was transcribed again/, 'the agent never read it before');
 });
@@ -125,7 +122,7 @@ test('a message typed after Stop, while the voice message is still transcribed, 
   // A send that starts a turn resolves only when the turn has ended: the test waits for what the agent read.
   void sending;
   void typed;
-  assert.ok(await until(() => reads().length > 0), 'the message sent after Stop did not reach the agent');
+  await until('the message sent after Stop reached the agent', () => reads().length > 0);
   await wait(500);
   // Only the typed message is sent; the voice message is at most in the conversation a new session is handed.
   assert.equal(reads().length, 1);
@@ -138,7 +135,7 @@ test('a voice message with no Stop reaches the agent once it is transcribed', as
   await wait(200);
   release();
   void sending;
-  assert.ok(await until(() => reads().length > 0), 'the agent never read the voice message');
+  await until('the agent read the voice message', () => reads().length > 0);
   assert.match(reads()[0], /please list the build folder/);
   assert.equal(stoppedRows(id), 0);
 });

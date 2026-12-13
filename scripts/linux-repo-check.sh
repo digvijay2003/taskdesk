@@ -179,7 +179,9 @@ in_ td-dnf "
   [ -f /etc/pki/rpm-gpg/RPM-GPG-KEY-taskdesk ] || curl -fsSLo /etc/pki/rpm-gpg/RPM-GPG-KEY-taskdesk $SITE/linux/taskdesk.asc
   # Without its key dnf would skip the repository and still exit 0; this makes it fail instead.
   if rpm -q taskdesk >/dev/null; then cmd=upgrade; else cmd=install; fi
-  dnf \$cmd -y -q --refresh --setopt=taskdesk.skip_if_unavailable=False taskdesk >/dev/null" || fail "dnf from the real repository"
+  # dnf can exit 0 without updating (#233): its output and what the repository offers show why in the log.
+  echo \"taskdesk repository offers: \$(dnf repoquery -y -q --refresh --repo=taskdesk --setopt=taskdesk.skip_if_unavailable=False taskdesk)\"
+  dnf \$cmd -y --refresh --setopt=taskdesk.skip_if_unavailable=False taskdesk" || fail "dnf from the real repository"
 rpm_ok td-dnf "$VB"
 ok "dnf: taskdesk $VB from $SITE/rpm/${PREV:+ (updated from $PREV)}"
 echo "All repository checks passed."

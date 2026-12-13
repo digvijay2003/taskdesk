@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import { api, type LoadHistory } from "./api.ts";
 import { SetGroup, SetTitle } from "./Settings.tsx";
-import { Badge } from "./ui.tsx";
+import { Badge, Segmented, SkeletonRows } from "./ui.tsx";
 import { isTyping } from "./typing.ts";
 import { getLang, langLocale, useT } from "./i18n.ts";
 
@@ -126,18 +126,10 @@ export function LoadPage({ server }: { server: boolean }) {
   return (
     <>
       <SetTitle title={tr("Load")} sub={server ? tr("Is this server big enough for its agents?") : tr("Is this computer big enough for its agents?")}>
-        {/* design-lint: allow the same segmented day switch as Settings › Usage (.seg), no shared part for it yet */}
-        <span className="seg">
-          {DAYS.map((d) => (
-            // design-lint: allow the same segmented day switch as Settings › Usage (.seg)
-            <button key={d} className={d === days ? "on" : ""} onClick={() => setDays(d)} data-tip={tr("The last {n} days · D", { n: d })}>
-              {d === 1 ? tr("1 day") : tr("{n} days", { n: d })}
-            </button>
-          ))}
-        </span>
+        <Segmented label={tr("Days")} value={String(days)} onChange={(v) => setDays(Number(v) as typeof days)} options={DAYS.map((d) => ({ value: String(d), label: d === 1 ? tr("1 day") : tr("{n} days", { n: d }), tip: tr("The last {n} days · D", { n: d }) }))} />
       </SetTitle>
       {error && <p className="muted">{error}</p>}
-      {!h && !error && <p className="muted">{tr("Loading…")}</p>}
+      {!h && !error && <SkeletonRows rows={4} label={tr("Loading…")} />}
       {h && s && (
         <>
           <Verdict h={h} server={server} />

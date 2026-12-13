@@ -4,6 +4,7 @@
 // Agents get 403; no key value shows in an API answer.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { until } from './testuntil.ts';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -38,6 +39,26 @@ fs.mkdirSync(bin, { recursive: true });
 fs.symlinkSync(KIT, path.join(bin, 'taskdesk'));
 // node itself too: on CI it is not in /usr/bin, and the kit starts with `env node`.
 process.env.PATH = `${bin}:${path.dirname(process.execPath)}:/usr/bin:/bin`;
+// The computer's Claude Code: a fake that is signed in (`auth status`) and makes a key with `setup-token` when its
+// code comes (no real sign-in); its config names the account, so the desktop app's hello says so.
+const KEY = `sk-ant-oat01-${'K'.repeat(60)}`;
+const PASTE = 'https://claude.com/cai/oauth/authorize?code=true&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&state=s';
+fs.writeFileSync(
+  path.join(bin, 'claude'),
+  `#!${process.execPath}
+const a = process.argv.slice(2);
+if (a[0] === 'auth') { console.log(JSON.stringify({ loggedIn: true, email: 'ann@example.com' })); process.exit(0); }
+if (a[0] !== 'setup-token' || !process.stdin.isTTY) process.exit(3);
+console.log(${JSON.stringify(PASTE)});
+let b = '';
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', (d) => { b += d; if (/\\r|\\n/.test(b)) { console.log(b.trim() === 'good-code-123' ? ${JSON.stringify(KEY)} : 'OAuth error: That code wasn\\'t accepted'); setInterval(() => {}, 1000); } });
+`,
+  { mode: 0o755 },
+);
+fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ oauthAccount: { accountUuid: 'u-ann', emailAddress: 'ann@example.com' } }));
+process.env.TASKDESK_SECRETS_DIR = path.join(dir, 'secrets');
+delete process.env.CLAUDE_CONFIG_DIR;
 fs.writeFileSync(
   path.join(data, 'people.json'),
   JSON.stringify({ people: [{ id: 'ann', name: 'Ann', logins: ['ann@example.com'], linuxUser: 'td-ann', admin: true, git: { name: 'ann', email: 'ann@example.com' }, gateway: { port: 7400 }, accountOrder: [], allowAgentWake: 'no' }] }),
@@ -68,14 +89,6 @@ after(() => {
   server.close();
   ci.setKitRunner(null);
 });
-const until = async (fn: () => boolean, what: string, ms = 8_000) => {
-  const end = Date.now() + ms;
-  while (!fn()) {
-    if (Date.now() > end) throw new Error(`timed out: ${what}`);
-    await new Promise((r) => setTimeout(r, 25));
-  }
-};
-
 const here = (o: Partial<import('./computerimport.ts').HereState> = {}): import('./computerimport.ts').HereState => ({ platform: 'mac', model: { ready: true, which: ['Claude'] }, github: null, vaults: [], memory: true, ...o });
 
 test('the scan: lines to what was found; only export files of a password manager', () => {
@@ -102,6 +115,7 @@ test('the scan: lines to what was found; only export files of a password manager
   assert.equal(typeof s.kit === 'object' && s.kit.connectors?.names.length, 2);
   assert.deepEqual(s.pwFiles.map((f) => f.name), ['Chrome Passwords.csv', 'bitwarden_export_20261201.json', '1PasswordExport-ABC.1pux']);
   assert.equal(ghLogin('Logged in to github.com as old-style (oauth_token)'), 'old-style');
+  assert.equal(ghLogin('  ✓ Logged in to github.com account alex-example_acme (keyring)'), 'alex-example_acme');
   assert.equal(ghLogin('You are not logged into any GitHub hosts.'), null);
   assert.deepEqual(claudeStatus('not json'), { loggedIn: null, email: null });
   assert.equal(kitNamesOf('none'), 'none');
@@ -279,9 +293,9 @@ test('a person imports from their Linux desktop; an agent cannot; no key in an a
   const a = computer.createAgent({ server: `ws+unix://${sock}:`, platform: 'linux', host: 'anns-linux', home, WebSocketImpl: WebSocket, confirm: async (q: unknown) => (asked.push(q), true) });
   agents.push(a);
   a.start();
-  await until(() => a.status().state === 'waiting-for-ok', 'pending');
+  await until('pending', () => a.status().state === 'waiting-for-ok');
   mc.answerPairing('ann', true, 'nLinux');
-  await until(() => a.status().state === 'connected', 'connected');
+  await until('connected', () => a.status().state === 'connected');
 
   const st = await call(ann, 'GET', '/api/import-computer');
   assert.equal(st.status, 200);
@@ -354,4 +368,87 @@ test('the list shows what a local connector that is not a tested recipe would st
   assert.deepEqual(ci.newCommands(run, ['kept']), ['mine: node /home/a/mcp/server.js --token …', 'odd: sh -c "curl x | sh"']);
   const raw = { ...parseScan('kit\tnone\n'), kit: { connectors: { names: ['mine'], keys: [], missing: [], signIn: [], stay: [], run: { mine: run.mine } } } };
   assert.deepEqual(partsOf(raw, here()).find((x) => x.id === 'connectors')?.runs, ['mine: node /home/a/mcp/server.js --token …']);
+});
+
+test('a scan that stops before its last line failed: never "nothing found"; a part with nothing says so', async () => {
+  const { scanFailure } = await import('./routes/computerimport.ts');
+  assert.equal(parseScan('host\tx\nkit\tnone\n').complete, false);
+  assert.equal(parseScan('host\tx\nend\t1\n').complete, true);
+  assert.match(scanSh(false), /p end 1\nexit 0\n$/);
+  assert.match(scanSh(true), /p end 1\nexit 0\n$/);
+  assert.match(SCAN_PS, /P end 1\n$/);
+  assert.equal(scanFailure("At line:3 char:12\n+ Unexpected token '}' in expression or statement.\n"), "+ Unexpected token '}' in expression or statement.");
+  assert.match(scanFailure(''), /stopped before its end/);
+  assert.equal(scanFailure('host\tx\nclaude\t{}'), 'the scan stopped before its end. Try again; if it fails again, update the desktop app there.');
+  // Found nothing: `none`, told apart from a part that cannot come for a reason (`why`).
+  const empty = partsOf(parseScan('kit\t{"v":1,"connectors":{"names":[],"keys":[],"missing":[],"signIn":[],"stay":[]},"memory":{"notes":0}}\npwlook\t1\nend\t1\n'), here({ platform: 'linux' }));
+  for (const id of ['connectors', 'memory', 'claudeMd', 'git', 'passwords']) assert.equal(empty.find((x) => x.id === id)?.none, true, id);
+  const win = partsOf(parseScan('kit\tnone\nend\t1\n'), here({ platform: 'windows' }));
+  assert.equal(win.find((x) => x.id === 'connectors')?.none, undefined);
+  assert.match(win.find((x) => x.id === 'connectors')?.why ?? '', /Not from Windows yet/);
+});
+
+const PWSH = ['pwsh', '/tmp/pwsh/pwsh'].find((p) => spawnSync(p, ['-NoProfile', '-Command', 'exit 0']).status === 0);
+test('the Windows scan runs in PowerShell (pwsh here) to its last line and finds Claude Code, CLAUDE.md and git', { skip: PWSH ? false : 'needs pwsh' }, () => {
+  const r = spawnSync(PWSH!, ['-NoProfile', '-NonInteractive', '-Command', `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; ${SCAN_PS}`], { encoding: 'utf8', env: { ...process.env, HOME: home } });
+  const s = parseScan(r.stdout);
+  assert.equal(s.complete, true, r.stdout + r.stderr);
+  assert.deepEqual(s.claude, { installed: true, loggedIn: true, email: 'ann@example.com' });
+  assert.ok(s.pwLooked);
+});
+
+test('Use Claude from your computer: offered by the hello, the person’s click only, a key made there becomes their account; never the key in an answer', async () => {
+  const ann = { person: 'ann', actor: { kind: 'person', person: 'ann' } };
+  const agent = { person: 'ann', actor: { kind: 'agent', taskId: 't1', person: 'ann' } };
+  const call = async (ctx: unknown, method: string, p: string, body?: Record<string, unknown>) => (await callApi(ctx as never, method as never, p, body)) as { status: number; body: Record<string, unknown> };
+  const acc = await import('./accounts.ts');
+  acc._setProfileFetch((async () => new Response('', { status: 403 })) as never);
+  for (const [m, p] of [['GET', '/api/import-computer/claude'], ['POST', '/api/import-computer/claude'], ['POST', '/api/import-computer/claude/code']] as const) assert.equal((await call(agent, m, p, {})).status, 403, `${m} ${p}`);
+  const st = await call(ann, 'GET', '/api/import-computer/claude');
+  assert.equal(st.status, 200, JSON.stringify(st.body));
+  assert.deepEqual(st.body.offer, { computer: { id: 'nLinux', name: 'anns-linux', platform: 'linux' }, email: 'ann@example.com' });
+  const started = await call(ann, 'POST', '/api/import-computer/claude', {});
+  assert.equal(started.status, 200, JSON.stringify(started.body));
+  const id = String(started.body.id);
+  const flow = async () => (await call(ann, 'GET', '/api/import-computer/claude')).body.flow as { state: string; url: string | null; message: string; detail: string | null };
+  await until('the paste link', async () => (await flow())?.url === PASTE, 20_000);
+  const coded = await call(ann, 'POST', '/api/import-computer/claude/code', { id, code: 'good-code-123' });
+  assert.equal(coded.status, 200, JSON.stringify(coded.body));
+  await until('done', async () => (await flow())?.state === 'done', 20_000, { detail: async () => JSON.stringify(await flow()) });
+  const reg = JSON.parse(fs.readFileSync(path.join(data, 'accounts.json'), 'utf8')) as { accounts: { id: string; email: string; owner: string }[] };
+  const mine = reg.accounts.find((a) => a.email === 'ann@example.com');
+  assert.equal(mine?.owner, 'ann', 'the person’s own account');
+  assert.equal(fs.readFileSync(path.join(dir, 'secrets', 'claude', `${mine!.id}.token`), 'utf8').trim(), KEY);
+  const all = JSON.stringify([st.body, started.body, coded.body, await flow()]) + fs.readFileSync(path.join(data, 'mac-log.jsonl'), 'utf8');
+  assert.doesNotMatch(all, /sk-ant-/);
+});
+
+test('Sign in on your computer: the page of the server’s own Codex sign-in opens in the computer’s browser (xdg-open), with its code; agents get 403, foreign pages never open', async () => {
+  const ann = { person: 'ann', actor: { kind: 'person', person: 'ann' } };
+  const agent = { person: 'ann', actor: { kind: 'agent', taskId: 't1', person: 'ann' } };
+  const call = async (ctx: unknown, method: string, p: string, body?: Record<string, unknown>) => (await callApi(ctx as never, method as never, p, body)) as { status: number; body: Record<string, unknown> };
+  // The computer's default browser: a fake xdg-open that notes what it was asked to open.
+  const opened = path.join(dir, 'opened.txt');
+  fs.writeFileSync(path.join(bin, 'xdg-open'), `#!/bin/sh\nprintf '%s\\n' "$1" >> '${opened}'\n`, { mode: 0o755 });
+  const routes = await import('./routes/computerimport.ts');
+  const out: Record<string, string> = {
+    codex: '\x1b[2m$ codex login --device-auth\x1b[0m\r\nFollow these steps to sign in with ChatGPT using device code authorization:\r\n\r\n1. Open this link in your browser and sign in to your account\r\n   \x1b[94mhttps://auth.openai.com/codex/device\x1b[0m\r\n\r\n2. Enter this one-time code \x1b[90m(expires in 15 minutes)\x1b[0m\r\n   \x1b[94mABCD-12345\x1b[0m\r\n',
+    evil: 'Open this link\r\n   https://evil.example.com/codex/device\r\nEnter this one-time code\r\n   ABCD-12345\r\n',
+  };
+  routes._test.setTerminalReader((_ctx, id) => out[id] ?? null);
+  for (const [m, p] of [['GET', '/api/import-computer/signin'], ['POST', '/api/import-computer/signin']] as const) assert.equal((await call(agent, m, p, { provider: 'codex', terminalId: 'codex' })).status, 403, `${m} ${p}`);
+  const st = await call(ann, 'GET', '/api/import-computer/signin');
+  assert.deepEqual(st.body, { computer: { id: 'nLinux', name: 'anns-linux', platform: 'linux' } });
+  const r = await call(ann, 'POST', '/api/import-computer/signin', { provider: 'codex', terminalId: 'codex' });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(r.body, { computer: 'anns-linux', code: 'ABCD-12345' });
+  await until('the page opened there', () => fs.existsSync(opened) && fs.readFileSync(opened, 'utf8').includes('https://auth.openai.com/codex/device'));
+  // A page that is not the provider's, a sign-in that is gone, a provider that has none: nothing opens.
+  const evil = await call(ann, 'POST', '/api/import-computer/signin', { provider: 'codex', terminalId: 'evil' });
+  assert.equal(evil.status, 400);
+  assert.match(String(evil.body.error), /not there yet/);
+  assert.match(String((await call(ann, 'POST', '/api/import-computer/signin', { provider: 'codex', terminalId: 'gone' })).body.error), /has ended/);
+  assert.equal((await call(ann, 'POST', '/api/import-computer/signin', { provider: 'claude' })).status, 400);
+  assert.doesNotMatch(fs.readFileSync(opened, 'utf8'), /evil/);
+  routes._test.setTerminalReader(() => null);
 });

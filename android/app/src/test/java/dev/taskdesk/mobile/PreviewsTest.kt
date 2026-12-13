@@ -87,6 +87,45 @@ class PreviewsTest {
         val t = json.decodeFromString(TaskItem.serializer(), """{"id":"t1","previews":[{"url":"/preview/a/x.html","label":"X","at":5}],"other":1}""")
         assertEquals(listOf(TaskItem.PreviewRef("/preview/a/x.html", "X", 5.0)), t.previews)
         assertNull(json.decodeFromString(TaskItem.serializer(), """{"id":"t2"}""").previews)
+        val f = json.decodeFromString(TaskItem.serializer(), """{"id":"t3","previews":[{"url":"/preview/a/index.html","label":"index.html","at":7,"path":"/srv/work/site/index.html"}]}""")
+        assertEquals("/srv/work/site/index.html", f.previews!![0].path)
+    }
+
+    // #1413: the agent's newest page waits until it is opened on this phone; pages from before the app tracked it do not.
+    @Test
+    fun unseenIsTheNewestPageUntilOpened() {
+        val a = TaskItem.PreviewRef("/preview/t/a.html", "A", 200.0)
+        val b = TaskItem.PreviewRef("https://box.tailXXXX.ts.net/", "B", 100.0)
+        assertEquals(a, PreviewSeen.unseen(listOf(a, b), seen = null, since = 50.0))
+        assertEquals(a, PreviewSeen.unseen(listOf(a, b), seen = 100.0, since = 50.0))
+        assertNull(PreviewSeen.unseen(listOf(a, b), seen = 200.0, since = 50.0))
+        assertNull(PreviewSeen.unseen(listOf(a, b), seen = null, since = 300.0))
+        assertNull(PreviewSeen.unseen(emptyList(), seen = null, since = 0.0))
+    }
+
+    // #1413: a tapped server path opens the task's preview of it, else a note; other links go the usual way.
+    @Test
+    fun aTappedServerPath() {
+        val site = TaskItem.PreviewRef("/preview/tok1/index.html", "Pricing", 300.0, "/home/td-alice/work/site/index.html")
+        val folder = TaskItem.PreviewRef("/preview/tok2/", "docs", 200.0, "/home/td-alice/work/docs")
+        val old = TaskItem.PreviewRef("/preview/tok3/My%20Plan.md", "My Plan.md", 100.0)
+        val web = TaskItem.PreviewRef("https://box.tailXXXX.ts.net:8443/", "App", 50.0)
+        val all = listOf(site, folder, old, web)
+        assertEquals(PreviewTap.Result.Open(site), PreviewTap.of("/home/td-alice/work/site/index.html", all))
+        assertEquals(PreviewTap.Result.Open(site), PreviewTap.of("file:///home/td-alice/work/site/index.html", all))
+        assertEquals(PreviewTap.Result.Open(site), PreviewTap.of("~/work/site/index.html", all))
+        assertEquals(PreviewTap.Result.Open(folder), PreviewTap.of("/home/td-alice/work/docs/", all))
+        assertEquals(PreviewTap.Result.Open(folder), PreviewTap.of("/home/td-alice/work/docs/index.html", all))
+        // An older server sent no path: the same file name.
+        assertEquals(PreviewTap.Result.Open(old), PreviewTap.of("/tmp/out/My%20Plan.md", all))
+        assertEquals(PreviewTap.Result.Open(site), PreviewTap.of("/preview/tok1/index.html", all))
+        assertEquals(PreviewTap.Result.ServerFile, PreviewTap.of("/home/td-alice/work/notes.txt", all))
+        assertEquals(PreviewTap.Result.ServerFile, PreviewTap.of("file:///etc/hosts", emptyList()))
+        for (u in listOf("https://example.com/a.html", "mailto:a@example.com", "//cdn.example.com/x", "relative/a.html", "/", "/preview/other/x.html")) {
+            assertEquals(u, PreviewTap.Result.Other, PreviewTap.of(u, all))
+        }
+        assertEquals("/tmp/a b.html", PreviewTap.serverPath("file://localhost/tmp/a%20b.html"))
+        assertEquals("This file is on the server; ask the agent to open it in the preview.", PreviewTap.NOTE)
     }
 }
 

@@ -31,8 +31,8 @@ When you add a remote server, taskdesk reads its public OAuth metadata and tells
 
 - **browser login:** run `/mcp` in Claude Code, pick the server, Authenticate. The login is stored on this Mac, not in the claude.ai account.
 - **needs an OAuth app of your own:** the service doesn't let apps register themselves (Slack, HubSpot, GitHub, DocuSign). Use the recipe if there is one, or see [Own OAuth app](#own-oauth-app) (or [Client metadata document](#client-metadata-document) when the service takes one).
-  GitHub is one login for everything: `taskdesk github login` signs in through Taskdesk's GitHub App, limited to the repositories you pick, for git, `gh` and the connector alike. The login adds the connector `github` (GitHub's own MCP server, `Authorization: Bearer ${GITHUB_APP_TOKEN}`): `GITHUB_APP_TOKEN` is not a stored key but the app's current token, read from `github-app.json` at every call and renewed by Taskdesk every 30 minutes. One per person, across all your organizations: it removes any other connector to GitHub's MCP server and the keys only those used (a personal access token reaches every repository). Your own GitHub App instead of Taskdesk's: `taskdesk github app set --slug <slug> --client-id <Iv23…>` (or Settings › GitHub; changing it signs you out, then sign in again), [docs/github-app.md](../../docs/github-app.md).
-- **key:** `add` asks for it with hidden input and stores it in the Keychain.
+  GitHub is one login for everything: `taskdesk github login` signs in through Taskdesk's GitHub App, limited to the repositories you pick, for git, `gh` and the connector alike. The login adds the connector `github` (GitHub's own MCP server, `Authorization: Bearer ${GITHUB_APP_TOKEN}`): `GITHUB_APP_TOKEN` is not a stored key but the app's current token, read from `github-app.json` at every call and renewed by Taskdesk every 30 minutes. One per person, across all your organizations: it removes any other connector to GitHub's MCP server and the keys only those used (a personal access token reaches every repository). Your own GitHub App instead of Taskdesk's: `taskdesk github app set --slug <slug> --client-id <Iv23…>` (or Settings › Connectors › GitHub; changing it signs you out, then sign in again), [docs/github-app.md](../../docs/github-app.md).
+- **key:** `add` asks for it with hidden input and stores it in your vaults (Settings › Secrets, [docs/secrets.md](../../docs/secrets.md)); without Taskdesk running, in the kit's own store (the Keychain on a Mac).
 
 Local packages from the registry declare the keys they need; `add` asks for exactly those.
 
@@ -40,7 +40,7 @@ Any other MCP server URL works too.
 
 ## Several accounts of one service
 
-A personal Microsoft mailbox (outlook.com, live.de, hotmail) works the same way: `taskdesk add ms365 --account private --email <your-address>`, then `taskdesk login ms365-private` (a device code: open the link, enter the code, sign in). On a Taskdesk Cloud server the connector signs in with Taskdesk's own Entra app (docs/cloud-clients.md, saved into the connector as `MS365_MCP_CLIENT_ID` at its first sign-in); elsewhere with the package's own app, or yours when you set `MS365_MCP_CLIENT_ID`. A work tenant with security defaults may block the device code sign-in (Entra error 530035) for any app; the protected variant on the phone signs in without a device code. The protected variant on the iPhone is the other way to connect it.
+A personal Microsoft mailbox (outlook.com, live.de, hotmail) works the same way: `taskdesk add ms365 --account private --email <your-address>`, then `taskdesk login ms365-private` (a device code: open the link, enter the code, sign in). On a Taskdesk Cloud server the connector signs in with Taskdesk's own Entra app (docs/cloud-clients.md, saved into the connector as `MS365_MCP_CLIENT_ID` at its first sign-in); elsewhere with the package's own app, or yours when you set `MS365_MCP_CLIENT_ID`. A work tenant with security defaults may block the device code sign-in (Entra error 530035) for any app.
 
 `--account` works for every connector, not just Google: a second Slack workspace, another Linear team, a client's Notion.
 
@@ -73,6 +73,34 @@ After setting a key, `apply` connects everything that was waiting for it. Your c
 - HTTP servers get them through Claude Code's `headersHelper` (`taskdesk headers <name>`) each time they connect.
 - Local servers are started by `taskdesk run <name>` with the keys in their environment.
 - On a Taskdesk server, `taskdesk headers <name> --gateway` prints the person's gateway key instead, for any kind of connector: the server uses it when it points a session at the gateway itself (a folder limit, a fresh scheduled run).
+
+## Levels
+
+A connector has a level, the same three words as passwords and secrets (docs/passwords.md):
+
+| Level | What it means | Which connectors |
+| --- | --- | --- |
+| Fills at once | Agents use it without asking you (the default). | Every connector. |
+| Asks you | Each task asks you on one of your devices first (Face ID or Touch ID), read only or with writing; the approval holds for that task only. Its sign-in is sealed to your devices. | Every connector, on a shared Taskdesk server, once your phone app or computer is set up for Passwords. |
+| Never for agents | Turned off for agents: no session gets it, the gateway refuses its calls. | Every connector. |
+
+```bash
+taskdesk level slack never     # off for agents
+taskdesk level slack approval  # asks you first, per task
+taskdesk level slack free      # back on (the default)
+taskdesk level slack         # prints its level
+```
+
+`level never` is kept in `connectors.json` (`"level": "never"`): the connector leaves Claude Code's `~/.claude.json`, `taskdesk list` shows it as off, and the gateway leaves it out of its list and answers every call with an error. In Taskdesk, Settings › Connectors sets it per row (the level next to the access); a phone-held account (below) keeps its level with its account on the server, not with the kit. Only the person sets a level in Taskdesk, never an agent.
+
+`level approval` ("Asks you") is kept the same way (`"level": "approval"`) for every connector: a key connector, a browser sign-in, a Google or Microsoft account the kit signs in, or GitHub. The connector leaves `~/.claude.json` too, and the gateway leaves it out of its `/connectors` list. Without an approval it answers only `initialize`, `ping` and `tools/list` (the tool names, no data) and refuses every other call with the reason. Taskdesk gives each task the connector through its own approval endpoint (`/vaultmcp/<task>/<connector>`): the tool list is free, and each call needs that task's approval on the phone, read only for tools marked `readOnlyHint`, with writing for the others. The call waits 45 s; the agent can also ask ahead (`protected_access`). An approval holds for that task for the approved minutes (30 by default, 5 to 60), ends with the task, and is gone on a restart or when the level changes. Its calls then reach the gateway with the approval's headers and run with the key or sign-in the kit keeps: nothing is minted at the provider, the credential never leaves the server. A Bot reaches the connectors at "Asks you" of its manager and team the same way (a connector at "Fills at once" stays its owner's own), and each approval goes to the phone of the person whose connector it is.
+
+Limits: "Asks you" needs a shared server (the approval path runs there; on a computer for one person, and for a task on the Mac or an SSH place, the connector is simply not there). Like "Never", it keeps the connector out of a session, not out of a shell running as the same person: the kit's store and the gateway key are that person's, and the gateway checks only that approval headers are there (Taskdesk's `/gateway/` route drops them from outside clients). GitHub's level covers the GitHub connector only: `gh` and git on the server keep using the same GitHub App sign-in. The name must be 2 to 40 lowercase letters, digits or dashes.
+
+**Where the sign-ins live.** At "Fills at once" a connector's key or sign-in is on the server (or this computer), in the kit's store. At "Asks you" Taskdesk seals it to the person's devices (`server/connseal.ts`, `lib/credseal.mjs`): `taskdesk cred export <name>` prints the sign-in (gateway-logins.json entry, Google or Microsoft token files) for Taskdesk, which stores it in the person's vault that asks; `taskdesk cred drop <name> --hash <h>` then deletes the clear copies (only while they are what was sealed) and marks the connector `"sealed"` once nothing is left in the clear (a connector with keys only is marked right away); `taskdesk cred import <name>` (stdin) writes it back when the person takes it to "Fills at once" after an approval on a device. Its own keys follow it to "Asks you" unless a connector that does not ask uses them too. Without an approval the gateway answers `initialize` and `tools/list` from the answers it kept before sealing. With one, Taskdesk hands the opened sign-in to the gateway once (`POST /u/<person>/grant`, loopback; `-32050` asks for it again after a gateway restart): a remote connector uses it in memory, a local one gets its own server with its token files in the approval's folder on tmpfs (`TASKDESK_KIT_GRANT_ENV`, its keys in `TASKDESK_KIT_GRANT_KEYS`). A renewed token goes back to Taskdesk at once (`/kitapi/connector/reseal`) and is sealed again. The bundle names what it was sealed for (`def`: a remote connector's URL, a local one's command and arguments without version pins); the gateway refuses it for a connector changed since. Setting the level in a terminal (`level free`), renaming or removing the connector makes Taskdesk forget its seal at the next read: it then needs a new sign-in. A new sign-in at "Asks you" is in the clear until Taskdesk's next read of the person's connectors seals it; until then it is used as usual. `level free` drops the `sealed` mark. While an approval runs, the clear sign-in is in memory and on tmpfs: that limit stays (docs/security-model.md).
+
+**Phone-held accounts (until 2027-06-30).** Earlier, a Google or Microsoft account could be added in the phone app with its sign-in on the phone (code name `protected`). Nothing adds new ones now. Existing ones keep working until 2027-06-30 (`PHONE_ACCOUNTS_UNTIL` in `server/vault.ts` and `kit/lib/protected.mjs`) and show in Connectors with "Sign in again on the server". That button runs `taskdesk protect move <name>`, which makes the kit's own `google` or `ms365` connector under the same name and address at "Asks you". The phone-held account is then gone, and the person signs in on the server: Google in the server browser, Microsoft with a device code in a terminal. `TASKDESK_VAULT_GOOGLE_CLIENT_ID` and `TASKDESK_VAULT_MICROSOFT_CLIENT_ID` only serve these accounts and go with them.
+
 
 ## Recipes
 
@@ -115,11 +143,11 @@ The *sensitive* and *highly sensitive* variants only unlock properties marked as
 
 One local server (`workspace-mcp`) covers Gmail, Calendar, Drive, Docs, Sheets and Slides, for as many Google accounts as you like. It needs `uv` (`brew install uv`) and, for now, one OAuth client per team (below).
 
-**Taskdesk Cloud has its own client; a self-hosted install uses one of its own.** Google's API terms ([developers.google.com/terms](https://developers.google.com/terms), 4(b)(1)) say a developer's OAuth credentials identify that developer's API client, must not be used by other API clients and may not be embedded in open source projects. So Taskdesk's own clients (a Desktop client for this connector, an iPhone client for the phone app's protected Google connectors, `server/vault.ts`) are not in this repository: only Taskdesk Cloud servers have them, as the operator's file `/etc/taskdesk/oauth/google.json` ([docs/cloud-clients.md](../../docs/cloud-clients.md); `TASKDESK_GOOGLE_CLIENT=off` turns it off). Every other install makes its own client, as below; the person's own client always wins.
+**Taskdesk Cloud has its own client; a self-hosted install uses one of its own.** Google's API terms ([developers.google.com/terms](https://developers.google.com/terms), 4(b)(1)) say a developer's OAuth credentials identify that developer's API client, must not be used by other API clients and may not be embedded in open source projects. So Taskdesk's own clients (a Desktop client for this connector) are not in this repository: only Taskdesk Cloud servers have them, as the operator's file `/etc/taskdesk/oauth/google.json` ([docs/cloud-clients.md](../../docs/cloud-clients.md); `TASKDESK_GOOGLE_CLIENT=off` turns it off). Every other install makes its own client, as below; the person's own client always wins.
 
 It runs with the full tool set (`--tool-tier complete`), so Claude can do what you do in Gmail: archive, label, mark read, draft, read threads and attachments, manage filters. The same goes for Calendar, Drive and the rest.
 
-**Your own client.** Store `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` and the kit uses them, never half of each (`kit/lib/googleclient.mjs`); on a server, `TASKDESK_VAULT_GOOGLE_CLIENT_ID` does the same for protected connectors. `TASKDESK_GOOGLE_CLIENT=off` turns Taskdesk's clients off altogether (`TASKDESK_VAULT_GOOGLE_CLIENT_ID=off` only the protected one).
+**Your own client.** Store `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` and the kit uses them, never half of each (`kit/lib/googleclient.mjs`). `TASKDESK_GOOGLE_CLIENT=off` turns Taskdesk's clients off altogether.
 
 **Make your own client (once, by an admin; today the way for everyone):**
 
@@ -161,11 +189,11 @@ taskdesk login google-work
 
 While the client is not verified by Google, the login shows a warning once: click **Advanced**, then **Go to Taskdesk**. The tokens stay in `~/.config/taskdesk/google`. Up to 100 people can use one unverified client.
 
-**Signed in for at most N days.** `taskdesk max-age google-work 7` keeps an account signed in for 7 days at a time (`off` removes the limit; `--signed-in-at <time>` sets when the last sign-in was). The kit notes each browser sign-in of `taskdesk login` in `~/.config/taskdesk/signins.json` (the token file's date is no use: the server rewrites it at every token refresh). After N days it deletes the token file (never a revoke at Google: the same OAuth project holds the iPhone's protected sign-ins, and a revoke would end those too), the gateway stops the running server, and `gateway status --json` says `signedIn: false` with `signedInAt` and `expiresAt` (every Google account row has `loginable: true`). A token without a noted sign-in (copied by `export-to`) starts its clock when the kit first sees it. Taskdesk then tells the person (notice, push, WhatsApp) and its Connectors page signs in again: it runs `taskdesk login <name> --fresh` and clicks through Google's pages in the person's server browser. `--fresh` signs in through the browser although the token still works; the old token comes back when the new sign-in does not finish.
+**Signed in for at most N days.** `taskdesk max-age google-work 7` keeps an account signed in for 7 days at a time (`off` removes the limit; `--signed-in-at <time>` sets when the last sign-in was). The kit notes each browser sign-in of `taskdesk login` in `~/.config/taskdesk/signins.json` (the token file's date is no use: the server rewrites it at every token refresh). After N days it deletes the token file (never a revoke at Google: the same OAuth project may hold other sign-ins of the person, and a revoke would end those too), the gateway stops the running server, and `gateway status --json` says `signedIn: false` with `signedInAt` and `expiresAt` (every Google account row has `loginable: true`). A token without a noted sign-in (copied by `export-to`) starts its clock when the kit first sees it. Taskdesk then tells the person (notice, push, WhatsApp) and its Connectors page signs in again: it runs `taskdesk login <name> --fresh` and clicks through Google's pages in the person's server browser. `--fresh` signs in through the browser although the token still works; the old token comes back when the new sign-in does not finish.
 
 ### Own OAuth app
 
-Some vendors (Asana, Box, Zoom, MongoDB, PagerDuty, DocuSign) only accept OAuth apps registered with them. Create an app in their developer console with the redirect URL of your sign-in (on a Taskdesk server: `https://<server>/oauth/cb/<your person id>/<connector name>`; on your own computer: `http://localhost:8765/callback`), keep its client secret in the key store, then add the connector with the app's id:
+Some vendors (Asana, Box, Zoom, MongoDB, PagerDuty, DocuSign) only accept OAuth apps registered with them. Create an app in their developer console with the redirect URL of your sign-in (on a Taskdesk server: the one its Connectors page shows, `GET /api/logins/redirect?name=<connector>`; with the Taskdesk network that is the server's own sign-in address `https://<network name>:8444/oauth/cb/<your person id>/<connector name>`, else `https://<server>/oauth/cb/<your person id>/<connector name>`; on your own computer: `http://localhost:8765/callback`), keep its client secret in the key store, then add the connector with the app's id:
 
 ```bash
 taskdesk secret set ZOOM_OAUTH_CLIENT_SECRET
@@ -173,6 +201,8 @@ taskdesk add https://mcp.zoom.us/mcp/meeting/streamable --name zoom --client-id 
 ```
 
 The gateway then signs in with that app instead of registering one. In Taskdesk, Connect on such a service starts a task that does all of this for you.
+
+The redirect changes once when a server gets its own sign-in address (the Taskdesk network's public name on port 8444, docs/mesh.md "Sign-ins", replaces the public name it used before): add the new address to the app (keep the old one: the desktop app still uses the public name, or its own loopback listener, when it offers one), or the provider refuses the next sign-in from a phone or browser with a redirect mismatch. A client the gateway registered by itself needs nothing: it keeps one client per redirect and registers a new one for the new address.
 
 ### Client metadata document
 
@@ -182,14 +212,14 @@ Some services (ElevenLabs) let no app register and have no developer console, bu
 {
   "client_id": "https://you.github.io/taskdesk-oauth/elevenlabs.json",
   "client_name": "Taskdesk",
-  "redirect_uris": ["https://<server>/oauth/cb/<your person id>/elevenlabs", "http://localhost:53682/callback"],
+  "redirect_uris": ["https://<network name>:8444/oauth/cb/<your person id>/elevenlabs", "http://localhost:53682/callback"],
   "grant_types": ["authorization_code", "refresh_token"],
   "response_types": ["code"],
   "token_endpoint_auth_method": "none"
 }
 ```
 
-`client_id` is the file's own address; the redirects are the server's sign-in (it may be a tailnet name: only the browser goes there) and `taskdesk gateway login` on your own computer. Then add the connector with that address as its client id (no secret):
+`client_id` is the file's own address; the redirects are the server's sign-in (the one the Connectors page shows: on a server with the Taskdesk network its own sign-in address on port 8444, else its public name, which may be a tailnet name: only the browser goes there; when the server's address changes, list the new one too) and `taskdesk gateway login` on your own computer. Then add the connector with that address as its client id (no secret):
 
 ```bash
 taskdesk add https://api.us.elevenlabs.io/v1/mcp --name elevenlabs --client-id https://you.github.io/taskdesk-oauth/elevenlabs.json

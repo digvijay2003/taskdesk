@@ -32,6 +32,10 @@
     { "name": "Taskdesk network", "in": true, "out": "Taskdesk network" },
     { "name": "Tailscale", "in": false, "out": "Tailscale" }
   ],
+  "tailscaleNotice": [
+    { "name": "on the Taskdesk network: nothing", "in": false, "out": null },
+    { "name": "over Tailscale: support ends, join the Taskdesk network", "in": true, "out": "Taskdesk stops supporting Tailscale with the next release. Join this server's Taskdesk network now: on a device that is in already, make a code in Settings › Places › Taskdesk network." }
+  ],
   "appVersion": [
     { "name": "version and build", "in": { "version": "0.3.3", "build": "195" }, "out": "0.3.3 (build 195)" },
     { "name": "no build", "in": { "version": "0.3.3", "build": null }, "out": "0.3.3" },

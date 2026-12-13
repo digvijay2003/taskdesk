@@ -4,6 +4,7 @@
 // whisper-server (TASKDESK_WHISPER_BIN) stands in for the real one.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { until } from './testuntil.ts';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -76,10 +77,6 @@ const alive = (pid: number) => {
     return false;
   }
 };
-const until = async (ok: () => boolean, ms = 3000) => {
-  for (let t = 0; t < ms && !ok(); t += 20) await new Promise((r) => setTimeout(r, 20));
-  return ok();
-};
 const resetBench = () => {
   fs.rmSync(path.join(process.env.TASKDESK_DATA!, 'speech', 'bench.json'), { force: true });
   bench._resetBench();
@@ -103,12 +100,12 @@ test('Cancel stops whisper-server: the next request starts a fresh one instead o
   resetBench();
   const ctrl = new AbortController();
   const p = transcribe(wav(2), 'de', { signal: ctrl.signal });
-  assert.ok(await until(() => pids().length > 0));
+  await until('whisper-server started', () => pids().length > 0, 3000);
   const before = pids();
   const pid = before[before.length - 1];
   setTimeout(() => ctrl.abort(), 200);
   await assert.rejects(p, /Cancelled/);
-  assert.ok(await until(() => !alive(pid)), 'whisper-server ended');
+  await until('whisper-server ended', () => !alive(pid), 3000);
   // A cancel says nothing about speed.
   assert.equal(bench.isSlow(bench.WHISPER_CPP), false);
   assert.equal(await transcribe(wav(2), 'en'), 'Hello there.');
@@ -121,7 +118,7 @@ test('a short clip that runs out of time marks whisper.cpp too slow: a clear mes
   await assert.rejects(transcribe(wav(0.7), 'de'), /Local speech to text is too slow on this server/);
   const pid = pids()[pids().length - 1];
   assert.ok(pids().length >= before.length);
-  assert.ok(await until(() => !alive(pid)), 'whisper-server ended, so nothing queues behind the dead request');
+  await until('whisper-server ended, so nothing queues behind the dead request', () => !alive(pid), 3000);
   assert.equal(bench.isSlow(bench.WHISPER_CPP), true);
   const r = speechRoute(null);
   assert.equal(r.engine, 'none');
@@ -149,7 +146,16 @@ test('a mark counts only for the cores it was measured with', () => {
   assert.equal(bench.tooSlow(5_000, 3), false);
 });
 
-test('first run on a CPU-only server: the CPU model is set up even with whisper.cpp there, then timed', async () => {
+test('first run downloads nothing unless an admin set TASKDESK_SPEECH_AUTO=on', async () => {
+  resetBench();
+  const got: string[] = [];
+  await speechFirstRun({ tier: async () => 'cpu', get: async (m) => void got.push(m.id), time: async () => {} });
+  assert.deepEqual(got, []);
+});
+
+test('first run on a CPU-only server: the CPU model is set up even with whisper.cpp there, then timed', async (t) => {
+  process.env.TASKDESK_SPEECH_AUTO = 'on';
+  t.after(() => delete process.env.TASKDESK_SPEECH_AUTO);
   resetBench();
   const fakeGet = async (m: (typeof SPEECH_MODELS)[number]) => {
     fs.mkdirSync(store.MODELS_DIR, { recursive: true });

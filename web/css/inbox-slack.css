@@ -35,24 +35,76 @@ img.sl-av { object-fit: cover; border-radius: var(--radius-sm); background: var(
 .sl-reactions .react-chip:disabled { cursor: default; }
 .sl-reactions .react-chip:not(:disabled) { cursor: pointer; }
 .sl-reactions .react-chip.mine { background: var(--info-soft); box-shadow: inset 0 0 0 1px var(--info); color: var(--ink); }
-.sl-react-wrap { position: relative; display: inline-flex; }
 .sl-react-add { opacity: 0; transition: opacity 120ms; }
 .sl-msg:hover .sl-react-add, .sl-react-add[aria-expanded="true"], .sl-react-add:focus-visible { opacity: 1; }
-.menu.sl-react-pick { width: 292px; min-width: 0; gap: 6px; right: 0; }
-.sl-reactions .menu.sl-react-pick { right: auto; left: 0; }
-.sl-react-q { height: 30px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--radius-xs); background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-sm); }
+/* The reaction picker (SlackReact.tsx): a popover with the field and the grid. */
+.sl-react-pick { display: grid; gap: 6px; width: 292px; padding: 6px; }
+.sl-react-q { height: 30px; }
 .sl-react-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; max-height: 220px; overflow-y: auto; }
-.menu .sl-react-grid button { justify-content: center; width: 32px; height: 32px; padding: 0; font-size: var(--fs-lg); }
-.menu .sl-react-grid button.on { background: var(--surface-hover); }
+.sl-react-opt { display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--radius-xs); font-size: var(--fs-lg); cursor: pointer; }
+.sl-react-opt.on { background: var(--surface-hover); }
 .sl-react-grid .sl-emoji-img { width: 20px; height: 20px; }
 /* The reply box of a Slack conversation (web/SlackCompose.tsx). */
 .sl-compose { position: relative; display: grid; gap: 6px; }
 .sl-compose:empty { display: none; }
-.menu.sl-mentions { left: 0; right: auto; width: min(360px, 100%); max-height: 300px; overflow-y: auto; }
-.menu.sl-mentions button { height: 34px; }
-.menu.sl-mentions button[data-on] { background: var(--surface-hover); }
-.menu.sl-mentions button .muted { overflow: hidden; text-overflow: ellipsis; }
+/* The people to mention: a list attached to the reply box (a popover above it; the focus stays in the box). */
+.sl-mentions { width: min(360px, var(--radix-popover-trigger-width)); max-height: 300px; padding: 4px; }
+.sl-mentions [role="option"] { height: 34px; }
+.sl-mentions [role="option"] .muted { overflow: hidden; text-overflow: ellipsis; }
 .sl-mention-av { flex: none; width: 22px; height: 22px; border-radius: var(--radius-2xs); background: var(--surface-strong); object-fit: cover; }
 .sl-preview { padding: 6px 10px; border-left: 3px solid var(--line-soft); display: grid; gap: 2px; }
 .sl-preview .sl-text { font-size: var(--fs-md); }
 .sl-broadcast { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-sm); color: var(--ink-muted); cursor: pointer; width: fit-content; }
+.sl-broadcast-label { font-size: var(--fs-sm); font-weight: 400; color: var(--ink-muted); cursor: pointer; }
+.sl-reactions .react-chip { font-weight: 400; }
+
+/* While the first read of a conversation's Slack look runs (slackcache.ts): quiet placeholder rows in its place,
+   so the plain text does not show first and then jump. */
+.sl-wait {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 8px 0 16px;
+}
+.sl-wait-row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.sl-wait-av {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-sm);
+  flex: none;
+}
+.sl-wait-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  padding-top: 4px;
+}
+.sl-wait-lines span {
+  height: 10px;
+  border-radius: var(--radius-xs);
+  width: 30%;
+}
+.sl-wait-lines span + span {
+  width: 75%;
+}
+.sl-wait-av,
+.sl-wait-lines span {
+  background: var(--surface-hover);
+  animation: sl-wait 1.2s ease-in-out infinite alternate;
+}
+@keyframes sl-wait {
+  to {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sl-wait-av,
+  .sl-wait-lines span {
+    animation: none;
+  }
+}

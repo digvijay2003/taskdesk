@@ -54,6 +54,8 @@ export function openTerminal(opts: {
   cwd: string;
   taskId?: string;
   command?: string;
+  /** Shared server: another sign-in of Codex or Antigravity for this terminal (the wrapper's --account). */
+  account?: string;
   onExit?: (code: number, output: string) => void;
 }): string {
   const id = randomUUID().slice(0, 8);
@@ -64,7 +66,7 @@ export function openTerminal(opts: {
     person = terminalPerson(opts.taskId);
     unit = `td-term-${id}`;
     // The wrapper runs `bash -l` with these arguments; it sets HOME, PATH and the rest itself.
-    const cmd = runAsCommand(person, 'pty', opts.command ? ['-i', '-c', opts.command] : [], { cwd: opts.cwd, env: { TERM: 'xterm-256color', COLUMNS: '100', LINES: '24' }, unit, ...(opts.taskId ? { tmp: tmpKeyForTask(opts.taskId) } : {}) });
+    const cmd = runAsCommand(person, 'pty', opts.command ? ['-i', '-c', opts.command] : [], { cwd: opts.cwd, env: { TERM: 'xterm-256color', COLUMNS: '100', LINES: '24' }, unit, ...(opts.taskId ? { tmp: tmpKeyForTask(opts.taskId) } : {}), ...(opts.account ? { account: opts.account } : {}) });
     proc = pty.spawn(cmd.file, cmd.args, { name: 'xterm-256color', cols: 100, rows: 24, cwd: '/', env: { PATH: '/usr/sbin:/usr/bin:/sbin:/bin', LANG: process.env.LANG || 'C.UTF-8', TERM: 'xterm-256color' } });
   } else {
     // A systemd service has no SHELL: bash on a server.
@@ -118,6 +120,14 @@ export function attachTerminal(id: string, ws: WebSocket) {
     term.sockets.delete(ws);
     armIdle(term);
   });
+}
+
+/** A terminal's output so far and whether it ended, for a reader without a WebSocket (the phone app's GitHub sign-in,
+ *  routes/setup.ts; the caller checks `canAttachTerminal` first). null: no such terminal. */
+export function terminalOutput(id: string): { output: string; exitCode: number | null } | null {
+  const term = terms.get(id);
+  if (!term) return null;
+  return { output: term.buffer, exitCode: term.exitCode };
 }
 
 export function killTerminal(id: string) {

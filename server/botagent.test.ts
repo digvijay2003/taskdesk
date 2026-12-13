@@ -90,7 +90,7 @@ test('a new Bot gets its folder on disk, and its agent reads it with GET /api/ta
 
   const made = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/bot`, { name: 'Docs Bot', job: 'Keep the docs current.' });
   assert.equal(made.status, 200, JSON.stringify(made.body));
-  const want = `~/.claude/bots/docs-bot-${t.id.slice(0, 6)}`;
+  const want = `~/.taskdesk/bots/docs-bot-${t.id.slice(0, 6)}`;
   assert.equal(store.getTask(t.id)!.bot!.dir, want);
   assert.ok(fs.statSync(path.join(dir, want.slice(2))).isDirectory(), 'the folder exists before the agent writes bot.md');
 

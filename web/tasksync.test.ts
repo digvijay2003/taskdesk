@@ -56,3 +56,25 @@ test('mergeSome: a page adds new tasks and replaces older copies, never a newer 
   assert.deepEqual(out.map((x) => `${x.id}:${x.updatedAt}`), ['a:6', 'b:9', 'c:1']);
   assert.equal(mergeSome(live, []), live);
 });
+
+test('a slim reload at the same updatedAt keeps full archived prompt and brief', () => {
+  const fullPrompt = 'x'.repeat(900);
+  const fullBrief = 'b'.repeat(750);
+  const live = [{ ...t('a', 1, 10, 'archived'), prompt: fullPrompt, brief: fullBrief, commands: ['c'] }];
+  const slim = [{ ...t('a', 1, 10, 'archived'), prompt: fullPrompt.slice(0, 600), brief: fullBrief.slice(0, 600) }];
+
+  const afterLoaded = mergeLoaded(live, slim, 20, false)[0] as Record<string, unknown>;
+  assert.equal(afterLoaded.prompt, fullPrompt);
+  assert.equal(afterLoaded.brief, fullBrief);
+  assert.deepEqual(afterLoaded.commands, ['c']);
+
+  const afterSome = mergeSome(live, slim)[0] as Record<string, unknown>;
+  assert.equal(afterSome.prompt, fullPrompt);
+  assert.equal(afterSome.brief, fullBrief);
+
+  // When updatedAt advances, the newer server copy wins even if shorter.
+  const edited = [{ ...t('a', 1, 11, 'archived'), prompt: 'short', brief: 'short' }];
+  const afterEdit = mergeLoaded(live, edited, 20, false)[0] as Record<string, unknown>;
+  assert.equal(afterEdit.prompt, 'short');
+  assert.equal(afterEdit.brief, 'short');
+});

@@ -1,9 +1,11 @@
 import SwiftUI
 
-/// A Bot's page on the phone (docs/bots.md; the web's Bot settings): its state, its work list (read only: what it does
-/// now, what waits, Done folded), its routines (what each checks, the last run; pause, resume, run now),
-/// its name, face, job, budget and level, and End Bot. Opens from the stat tiles over a Bot's chat. Every change is a
-/// task action (`bot`, `rename`, `pause-job`, `resume-job`, `run-job`), the same calls as the web.
+/// A Bot's page on the phone (docs/bots.md; the web's Bot settings, web/Bots.tsx BotSettings): its state, its work list
+/// (read only: what it does now, what waits, Done folded), its routines (what each checks, the last run; pause, resume,
+/// run now), its name, face, job, company and team in the org, budget and level, and End Bot. On a shared server also
+/// its people (who works with it, who it asks), its owner (hand it over to someone on its team) and, for the person it
+/// is offered to, Take it over / No. Opens from the stat tiles over a Bot's chat. Every change is a task action (`bot`,
+/// `take-bot`, `rename`, `pause-job`, `resume-job`, `run-job`), the same calls as the web.
 struct BotSheet: View {
     let taskId: String
     @EnvironmentObject var store: Store
@@ -14,6 +16,13 @@ struct BotSheet: View {
     @State private var job = ""
     @State private var budget = ""
     @State private var level = 1
+    @State private var company = ""
+    @State private var unit = ""
+    /// Shared server: the other people on its team, who it asks and how (web Team), and whose it is (web Owner).
+    @State private var team: [String] = []
+    @State private var manager = ""
+    @State private var notify = "manager"
+    @State private var owner = ""
     @State private var loaded = false
     @State private var busy: String?
     @State private var confirmEnd = false
@@ -21,11 +30,37 @@ struct BotSheet: View {
     private var b: BotStats? { store.bot(taskId) }
     private var task: TaskItem? { store.task(taskId) }
     private var jobs: [TaskItem.Workflow.Job] { task?.workflow?.jobs ?? [] }
+    /// The routines with a stable row id: their own id, else their place.
+    private var jobRows: [(key: String, job: TaskItem.Workflow.Job)] {
+        jobs.enumerated().map { i, j in (key: j.id.map { id in "id:\(id)" } ?? "#\(i)", job: j) }
+    }
     private var budgetValue: Double? { budget.trimmingCharacters(in: .whitespaces).isEmpty ? 0 : Double(budget.replacingOccurrences(of: ",", with: ".")) }
     private var changed: Bool {
         guard let b else { return false }
-        return face != b.bot.face || name.trimmingCharacters(in: .whitespaces) != b.bot.name || job.trimmingCharacters(in: .whitespacesAndNewlines) != b.bot.job || budgetValue != b.bot.budget || level != b.bot.level
+        if face != b.bot.face || name.trimmingCharacters(in: .whitespaces) != b.bot.name || job.trimmingCharacters(in: .whitespacesAndNewlines) != b.bot.job || budgetValue != b.bot.budget || level != b.bot.level { return true }
+        if company.trimmingCharacters(in: .whitespaces) != (b.bot.company ?? "") || unit.trimmingCharacters(in: .whitespaces) != (b.bot.unit ?? "") { return true }
+        guard store.multiplayer else { return false }
+        return Set(team) != Set(b.bot.team ?? []) || managerSent != b.bot.manager || notify != (b.bot.notify ?? "manager") || offer
     }
+    private var me: String? { store.me?.person }
+    private var taskOwner: String { task?.owner ?? "" }
+    /// Whose it is now, or whom it is offered to: what the Owner picker starts on.
+    private var ownerWas: String { task?.ownerOffer?.to ?? taskOwner }
+    /// Another owner: an offer, theirs once they take it over. Back to the owner: the offer is taken back.
+    private var offer: Bool { store.multiplayer && !owner.isEmpty && owner != ownerWas }
+    /// The manager as the server takes it: nil when it is the owner or not on the team (web Bots.tsx save).
+    private var managerSent: String? { !manager.isEmpty && manager != taskOwner && team.contains(manager) ? manager : nil }
+    /// The person the Bot is offered to sees Take it over / No.
+    private var offeredToMe: Bool { store.multiplayer && !taskOwner.isEmpty && me != nil && task?.ownerOffer?.to == me }
+    /// The owner may hand it over.
+    private var iOwnIt: Bool { store.multiplayer && !taskOwner.isEmpty && taskOwner == me }
+    private func personName(_ id: String) -> String { store.personName(id) ?? id }
+    /// The people of the server sorted by name, `keep` picks which.
+    private func people(_ keep: (String) -> Bool) -> [PersonItem] {
+        store.people.values.filter { keep($0.id) }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+    /// The person's own Bots (not the assistant) for the suggestions.
+    private var ownBots: [BotStats] { store.bots.filter { !$0.isAssistant } }
     private var valid: Bool { !name.trimmingCharacters(in: .whitespaces).isEmpty && !job.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && budgetValue != nil }
 
     var body: some View {
@@ -38,6 +73,7 @@ struct BotSheet: View {
                         LabeledContent(tr("Spend"), value: b.spendText)
                         if let c = b.aiCost { LabeledContent(tr("Claude use this week"), value: BotStats.money(c)) }
                     }
+                    if offeredToMe { takeOverSection }
                     Section {
                         let w = task?.workSorted ?? []
                         let open = w.filter { $0.status != "done" }, done = w.filter { $0.status == "done" }
@@ -49,7 +85,8 @@ struct BotSheet: View {
                     } header: { Text(tr("Work")) } footer: { Text(tr("The Bot keeps this list itself. Ask it in the chat to add or change work.")) }
                     Section {
                         if jobs.isEmpty { Text(tr("No routine: it wakes up only when you write to it.")).foregroundStyle(Palette.inkMuted) }
-                        ForEach(Array(jobs.enumerated()), id: \.offset) { _, j in routine(j) }
+                        // A routine's own id (its place only for one without): a routine removed above another never hands its row over.
+                        ForEach(jobRows, id: \.key) { r in routine(r.job) }
                     } header: { Text(tr("Routines")) } footer: { Text(tr("Run now starts a wake-up at once. A paused routine does not run and costs nothing.")) }
                     Section("Bot") {
                         HStack {
@@ -60,6 +97,24 @@ struct BotSheet: View {
                             TextField(tr("Name"), text: $name).textInputAutocapitalization(.words)
                         }
                         TextField(tr("What it owns, in one or two sentences"), text: $job, axis: .vertical).lineLimit(2 ... 6)
+                    }
+                    Section {
+                        LabeledContent(tr("Company")) {
+                            HStack(spacing: 6) {
+                                TextField(tr("e.g. Acme"), text: $company).multilineTextAlignment(.trailing).textInputAutocapitalization(.words)
+                                    .accessibilityLabel(tr("Company"))
+                                suggestions(BotSheet.companies(ownBots) + ["Personal"], label: tr("Company")) { company = $0 }
+                            }
+                        }
+                        LabeledContent(tr("Team")) {
+                            HStack(spacing: 6) {
+                                TextField(tr("e.g. Engineering / Platform"), text: $unit).multilineTextAlignment(.trailing).textInputAutocapitalization(.words)
+                                    .accessibilityLabel(tr("Team"))
+                                suggestions(BotSheet.units(ownBots), label: tr("Team")) { unit = $0 }
+                            }
+                        }
+                    } footer: {
+                        Text(tr("Group Bots by company or area on All Bots and in the sidebar") + ". " + tr("Its team in your org. Use / for a subteam, e.g. Engineering / Platform. All Bots shows each company as a tree of teams."))
                     }
                     Section {
                         HStack {
@@ -75,6 +130,8 @@ struct BotSheet: View {
                     } footer: {
                         Text(tr("Budget: company spend it may decide on (domains, tools), not Claude use; 0 = every payment is a card first. Level: what it may do without asking; everything above it becomes a card."))
                     }
+                    if iOwnIt { ownerSection }
+                    if store.multiplayer { teamSection }
                     Section {
                         Button(tr("End Bot…"), role: .destructive) { confirmEnd = true }.disabled(busy != nil)
                     } footer: { Text(tr("The task and its routines stay; it is a normal task again.")) }
@@ -94,7 +151,98 @@ struct BotSheet: View {
                 Button(tr("End Bot"), role: .destructive) { Task { await end() } }
             }
             .onAppear(perform: fill)
+            // Opened before the Bots were loaded (the app just started): fill once they are there.
+            .onChange(of: store.bots) { _, _ in fill() }
         }
+    }
+
+    /// The names in use as a menu next to a free-text field ("Company", "Team"); picking one fills the field.
+    @ViewBuilder private func suggestions(_ names: [String], label: String, pick: @escaping (String) -> Void) -> some View {
+        if !names.isEmpty {
+            Menu {
+                ForEach(names, id: \.self) { n in Button(n == "Personal" ? tr("Personal") : n) { pick(n) } }
+            } label: {
+                Image(systemName: "chevron.down.circle").foregroundStyle(Palette.inkMuted)
+            }
+            .accessibilityLabel(tr("Suggestions: {field}", ["field": label]))
+        }
+    }
+
+    /// The person the Bot was offered to: take it over, or say no (web Bots.tsx TakeOver).
+    private var takeOverSection: some View {
+        Section {
+            HStack(spacing: 10) {
+                Button { Task { await take(no: false) } } label: { Text(tr("Take it over")).frame(maxWidth: .infinity) }
+                    .buttonStyle(.borderedProminent)
+                Button { Task { await take(no: true) } } label: { Text(tr("No")).frame(maxWidth: .infinity) }
+                    .buttonStyle(.bordered)
+                if busy == "take" { ProgressView() }
+            }
+            .disabled(busy != nil)
+        } header: {
+            Text(tr("{name} hands this Bot over to you", ["name": personName(taskOwner)]))
+        } footer: {
+            Text(tr("It then runs as you, with your accounts and logins; its cards, approvals and to-dos come to you, and {name} leaves it. The open tasks it started for {name} come along. Its routines pause: resume them after a look.", ["name": personName(taskOwner)]))
+        }
+    }
+
+    /// Whose Bot it is: picking someone on its team offers it to them on Save (web Bots.tsx Owner).
+    private var ownerSection: some View {
+        let choices = people { $0 == taskOwner || team.contains($0) }
+        return Section {
+            Picker(tr("Owner"), selection: $owner) {
+                ForEach(choices) { p in Text(p.name).tag(p.id) }
+            }
+        } footer: {
+            Text(owner != taskOwner
+                ? tr("Save offers it to {name}. Once {name} takes it over, it runs as {name} with their accounts and logins, its cards, approvals and to-dos go to them, and you leave it. Files in your home stay there.", ["name": personName(owner)])
+                : choices.count > 1 ? tr("To hand it over, pick someone on its team.") : tr("To hand it over, put the person on its team first."))
+        }
+    }
+
+    /// Who works with the Bot (they see it and write in its thread like a group chat), who it asks, and whether it asks
+    /// only the manager or everyone on the team (web Bots.tsx Team).
+    private var teamSection: some View {
+        let others = people { $0 != taskOwner }
+        let crew = ([taskOwner] + team).filter { !$0.isEmpty }
+        return Group {
+            Section {
+                Toggle(isOn: .constant(true)) { Text(tr("{name} · owner", ["name": personName(taskOwner)])) }
+                    .disabled(true)
+                    .accessibilityHint(tr("The owner is always on the team"))
+                ForEach(others) { p in
+                    Toggle(p.name, isOn: Binding(get: { team.contains(p.id) }, set: { _ in flip(p.id) }))
+                }
+            } header: { Text(tr("People")) }
+            if !team.isEmpty {
+                Section {
+                    Picker(tr("Who it asks"), selection: $notify) {
+                        Text(tr("Ask the manager")).tag("manager")
+                        Text(tr("Ask everyone")).tag("team")
+                    }
+                    .pickerStyle(.segmented)
+                    if notify == "manager" {
+                        Picker(tr("Manager"), selection: $manager) {
+                            ForEach(crew, id: \.self) { id in Text(personName(id)).tag(id) }
+                        }
+                    }
+                } header: {
+                    Text(tr("When it needs someone"))
+                } footer: {
+                    Text(tr("Everyone on the team sees the Bot and writes in its thread like in a group chat; it knows who wrote what.") + " "
+                        + (notify == "manager" ? tr("Its cards go to {name}'s Needs you.", ["name": personName(manager.isEmpty ? taskOwner : manager)]) : tr("Its cards go to everyone's Needs you; the first answer counts.")))
+                }
+            }
+        }
+    }
+
+    /// On or off the team; a manager who leaves it gives the job back to the owner, as on the web.
+    private func flip(_ id: String) {
+        let next = team.contains(id) ? team.filter { $0 != id } : team + [id]
+        team = next
+        if !next.contains(manager), manager != taskOwner { manager = taskOwner }
+        // An owner pick who left the team: back to whose it is.
+        if owner != taskOwner, !next.contains(owner) { owner = taskOwner }
     }
 
     private func routine(_ j: TaskItem.Workflow.Job) -> some View {
@@ -148,6 +296,12 @@ struct BotSheet: View {
         job = b.bot.job
         budget = b.bot.budget == 0 ? "" : BotStats.money(b.bot.budget).replacingOccurrences(of: "$", with: "")
         level = b.bot.level
+        company = b.bot.company ?? ""
+        unit = b.bot.unit ?? ""
+        team = b.bot.team ?? []
+        manager = b.bot.manager ?? taskOwner
+        notify = b.bot.notify ?? "manager"
+        owner = ownerWas
     }
 
     private func act(_ action: String, _ jobId: String) async {
@@ -161,10 +315,44 @@ struct BotSheet: View {
         busy = "save"
         defer { busy = nil }
         let f = face.trimmingCharacters(in: .whitespaces), n = name.trimmingCharacters(in: .whitespaces)
-        guard await store.run(taskId, "bot", body: ["face": f, "name": n, "job": job.trimmingCharacters(in: .whitespacesAndNewlines), "budget": budgetValue, "level": level]) else { return }
+        var body: [String: Any] = ["face": f, "name": n, "job": job.trimmingCharacters(in: .whitespacesAndNewlines), "budget": budgetValue, "level": level,
+                                   "company": company.trimmingCharacters(in: .whitespaces), "unit": unit.trimmingCharacters(in: .whitespaces)]
+        if store.multiplayer {
+            body["team"] = team
+            body["manager"] = managerSent ?? NSNull()
+            body["notify"] = notify
+            if offer { body["owner"] = owner }
+        }
+        guard await store.run(taskId, "bot", body: body) else { return }
         // The title follows the name while it is still the Bot's own ("🤖 Name"), like when the Bot was made.
         if let t = task, t.title == BotGlyph.title(b.bot.face, b.bot.name), BotGlyph.title(f, n) != t.title { await store.run(taskId, "rename", body: ["title": BotGlyph.title(f, n)]) }
         dismiss()
+    }
+
+    /// Take the offered Bot over, or say no (`take-bot`, server handover.ts).
+    private func take(no: Bool) async {
+        busy = "take"
+        defer { busy = nil }
+        if await store.run(taskId, "take-bot", body: no ? ["no": true] : [:]) { dismiss() }
+    }
+
+    /// The companies in use, A-Z ("Personal" not counted: it has its own group; web Bots.tsx companiesOf).
+    static func companies(_ bots: [BotStats]) -> [String] {
+        let names = bots.compactMap { $0.bot.company?.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && $0.lowercased() != "personal" }
+        return Array(Set(names)).sorted { $0.localizedCompare($1) == .orderedAscending }
+    }
+
+    /// The teams in use with every level above them ("Engineering" and "Engineering / Platform"), A-Z (web unitsOf).
+    static func units(_ bots: [BotStats]) -> [String] {
+        var out: [String] = []
+        for b in bots {
+            let parts = (b.bot.unit ?? "").split(separator: "/").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            for i in parts.indices {
+                let u = parts[0 ... i].joined(separator: " / ")
+                if !out.contains(where: { $0.lowercased() == u.lowercased() }) { out.append(u) }
+            }
+        }
+        return out.sorted { $0.localizedCompare($1) == .orderedAscending }
     }
 
     private func end() async {

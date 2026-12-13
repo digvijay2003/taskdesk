@@ -4,7 +4,7 @@
 // own service uses (native/applespeech.swift, server/speech/apple.ts): in the app's bundle
 // (Resources/service/bin/taskdesk-applespeech) or built by install.sh (~/.taskdesk/bin/taskdesk-applespeech). macOS 26.
 // The choice is this Mac's own (~/.taskdesk/dictation.json `speech: "apple"`), like the iPhone's Speech to text.
-const { execFile } = require('node:child_process');
+const { execFile, spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -87,8 +87,29 @@ function bestScore(results) {
   return results.reduce((best, r) => (r && (!best || r.confidence > best.confidence) ? r : best), null);
 }
 
+/** 16 kHz mono 16-bit PCM bytes wrapped in a 44-byte WAV header (for the live fallback when an older helper has no `stream`). */
+function pcmToWav(pcm) {
+  const h = Buffer.alloc(44);
+  h.write('RIFF', 0);
+  h.writeUInt32LE(36 + pcm.length, 4);
+  h.write('WAVE', 8);
+  h.write('fmt ', 12);
+  h.writeUInt32LE(16, 16);
+  h.writeUInt16LE(1, 20);
+  h.writeUInt16LE(1, 22);
+  h.writeUInt32LE(16000, 24);
+  h.writeUInt32LE(32000, 28);
+  h.writeUInt16LE(2, 32);
+  h.writeUInt16LE(16, 34);
+  h.write('data', 36);
+  h.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([h, pcm]);
+}
+
 /** At most this many languages are tried at once: each one runs Apple's model on the whole recording. */
 const MAX_DETECT = 3;
+const LIVE_FALLBACK_MS = 900;
+const LIVE_MAX_BYTES = 16000 * 2 * 60; // 60 s of 16 kHz mono 16-bit PCM
 
 function create(o = {}) {
   let locales = null;
@@ -173,7 +194,136 @@ function create(o = {}) {
     }
   }
 
-  return { status, transcribe };
+  /** Live on-device transcription while recording: streams 16 kHz mono 16-bit PCM into `taskdesk-applespeech stream`,
+   *  falling back to periodic `transcribe` when an older helper binary has no `stream` subcommand yet. Returns null
+   *  when Apple Speech is unavailable here. `stop()` waits until the recognizer has exited so the final transcription
+   *  never hits macOS's concurrent-recognizer limit. */
+  async function startLive(wanted, detect = [], onText = () => {}) {
+    const bin = helper(o);
+    if (!bin) return null;
+    const avail = await available();
+    const options = [...new Set(detect.map((d) => pickLocale(avail, [d])).filter(Boolean))].slice(0, MAX_DETECT);
+    const localesToRun = options.length > 1 ? options : [pickLocale(avail, wanted)].filter(Boolean);
+    if (!localesToRun.length) return null;
+    const readyList = [];
+    for (const l of localesToRun) {
+      const r = await prepare(bin, l).catch(() => null);
+      if (r) readyList.push(r);
+    }
+    if (!readyList.length) return null;
+
+    let stopped = false;
+    let streamOk = false;
+    let pcmChunks = [];
+    let pcmBytes = 0;
+    let lastFallbackBytes = 0;
+    let fallbackBusy = false;
+    let fallbackLang = null;
+    let fallbackTimer = null;
+    let fallbackInFlight = null;
+    let stopPromise = null;
+
+    const child = spawn(bin, ['stream', ...readyList], { stdio: ['pipe', 'pipe', 'pipe'] });
+    child.stdin.on('error', () => {});
+    let outBuf = '';
+    const exited = new Promise((resolve) => child.once('close', (code) => resolve(code)));
+
+    const runFallback = () => {
+      if (stopped || fallbackBusy || pcmBytes <= lastFallbackBytes || pcmBytes < 16000) return;
+      fallbackBusy = true;
+      lastFallbackBytes = pcmBytes;
+      const wav = pcmToWav(Buffer.concat(pcmChunks));
+      const p = transcribe(wav, fallbackLang ? [fallbackLang] : wanted, fallbackLang ? [] : detect)
+        .then((r) => {
+          if (stopped) return;
+          if (r?.locale) fallbackLang = r.locale;
+          if (r?.text) onText(r.text);
+        })
+        .catch(() => {})
+        .finally(() => {
+          fallbackBusy = false;
+          if (fallbackInFlight === p) fallbackInFlight = null;
+        });
+      fallbackInFlight = p;
+    };
+
+    child.stdout.on('data', (chunk) => {
+      outBuf += String(chunk);
+      let nl;
+      while ((nl = outBuf.indexOf('\n')) >= 0) {
+        const line = outBuf.slice(0, nl).trim();
+        outBuf = outBuf.slice(nl + 1);
+        if (!line) continue;
+        try {
+          const v = JSON.parse(line);
+          if (v && typeof v.live === 'string') {
+            if (!streamOk) {
+              streamOk = true;
+              pcmChunks = [];
+              pcmBytes = 0;
+            }
+            if (!stopped) onText(v.live);
+          }
+        } catch {}
+      }
+    });
+
+    void exited.then((code) => {
+      if (stopped || streamOk || code === 0) return;
+      // Older helper binary without `stream`: fall back to periodic `transcribe`.
+      fallbackTimer = setInterval(runFallback, o.liveFallbackMs || LIVE_FALLBACK_MS);
+      fallbackTimer.unref?.();
+      runFallback();
+    });
+
+    return {
+      push(buf) {
+        if (stopped || !buf || !buf.length) return;
+        const b = Buffer.isBuffer(buf) ? buf : Buffer.from(buf);
+        if (!streamOk) {
+          pcmChunks.push(b);
+          pcmBytes += b.length;
+          while (pcmBytes > LIVE_MAX_BYTES && pcmChunks.length > 1) {
+            pcmBytes -= pcmChunks.shift().length;
+          }
+        }
+        if (!child.killed && child.exitCode === null && child.stdin.writable) {
+          try {
+            child.stdin.write(b);
+          } catch {}
+        }
+      },
+      stop() {
+        if (stopPromise) return stopPromise;
+        stopped = true;
+        if (fallbackTimer) {
+          clearInterval(fallbackTimer);
+          fallbackTimer = null;
+        }
+        pcmChunks = [];
+        pcmBytes = 0;
+        try {
+          child.stdin.end();
+        } catch {}
+        stopPromise = (async () => {
+          const killer = setTimeout(() => {
+            try {
+              if (child.exitCode === null) child.kill('SIGKILL');
+            } catch {}
+          }, 600);
+          killer.unref?.();
+          await exited;
+          clearTimeout(killer);
+          if (fallbackInFlight) {
+            await Promise.race([fallbackInFlight, new Promise((r) => setTimeout(r, 1500))]);
+          }
+        })();
+        return stopPromise;
+      },
+    };
+  }
+
+  return { status, transcribe, startLive };
 }
 
-module.exports = { create, missing, pickLocale, candidates, parseScore, bestScore };
+module.exports = { create, missing, pickLocale, candidates, parseScore, bestScore, pcmToWav };

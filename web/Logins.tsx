@@ -1,41 +1,63 @@
-// ⇧L (multiplayer): Connectors, my logins and keys on the server, from any device, grouped by how each connector signs
-// in (the same groups and words as the iPhone's Settings → Connectors). Every connector with its state (a login that broke,
-// e.g. a renewal the service refused, shows here with the service's reason) and every stored key by service and
-// name, when it was stored and its last check. Never a value: "Replace" sends a new one straight into my key store.
-// "Sign in again" opens the provider's sign-in; it comes back to /oauth/cb/… and then to /?connectorLogin=….
-// The one connector page (as on the iPhone): also search and add a connector (/), remove one (× twice), add a key by
-// name (Y), delete one of my own keys. The other keys fold by service; a group with a broken key opens by itself.
+// ⇧L (multiplayer): Connectors, my logins on the server, from any device, listed by state (Direction 1 of
+// Settings › Passwords and Secrets): what needs me on top, then every connector that works, by name; each row names its
+// access (a sign-in, or the key it uses as a link to Settings › Secrets with that key's level) and its level, the same
+// three as passwords and secrets (Fills at once, Asks you, Never for agents; server/logins.ts `levelOf` says which it can
+// have). A Google or Microsoft account whose sign-in stays on the phone is a connector like the others at "Asks you"
+// (code name protected, server/vault.ts). A login that broke shows the service's reason; "Sign in again" opens
+// the provider's sign-in, which comes back to /oauth/cb/… and then to /?connectorLogin=…; a missing key is added right in
+// the row (Add key). Keys themselves live on Settings › Secrets (docs/secrets.md). Also search and add a connector (/),
+// remove one (× twice).
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, type KitSearchHit, type LoginConnector, type LoginGroup, type LoginSecret, type LoginsPage } from './api.ts';
+import { api, type ConnectorLevel, type KitSearchHit, type LoginConnector, type LoginGroup, type LoginSecret, type LoginsPage } from './api.ts';
 import { ago } from './md.tsx';
 import { I } from './icons.tsx';
 import { CloseButton, Surface, keyAway } from './surface.tsx';
 import { RowMenu, rowMenuOpen, type Item } from './RowMenu.tsx';
-import { ConnectorCatalog, type KeyAsk, type RowNote } from './ConnectorCatalog.tsx';
-import { CATALOG, byAgent, connectedAs, newName as addedName, type CatalogEntry } from './connectorCatalog.ts';
-import { isTyping } from './typing.ts';
-import { Notice, Dot, Badge } from "./ui.tsx";
+import { ConnectorCatalog, ConnectorLogo, type KeyAsk, type RowNote } from './ConnectorCatalog.tsx';
+import { CATALOG, byAgent, connectedAs, entryOf, newName as addedName, type CatalogEntry } from './connectorCatalog.ts';
+import { isTyping, inOverlay } from './typing.ts';
+import { Notice, Dot, Badge, Button, IconButton, Kbd, Segmented, SkeletonRows } from "./ui.tsx";
+import { Input } from "./components/ui/input.tsx";
 import { t, uiLocale, useT } from './i18n.ts';
+import { SecretLink, openPasswords } from './secretlink.tsx';
 
 const STATE_TEXT: Record<LoginConnector['state'], string> = { ok: 'OK', error: 'Sign-in broken', expired: 'Sign-in expired', 'needs-login': 'Not signed in' };
 const label = (s: Pick<LoginSecret, 'service' | 'name'>) => (s.service === 'taskdesk' ? s.name : `${s.service} / ${s.name}`);
 const keyOf = (s: Pick<LoginSecret, 'service' | 'name'>) => `${s.service}/${s.name}`;
 const when = (iso?: string) => (iso ? ago(Date.parse(iso)) : '');
-/** My own key store (the kit's): keys I can add and delete here by name. */
-const OWN = 'taskdesk';
-const GATEWAY_KEY = 'TASKDESK_KIT_GATEWAY_TOKEN';
-const serviceTitle = (service: string) => (service === OWN ? t('Your keys') : service);
 
 /** The groups in their order, each with one line of what it is (the iPhone says the same). */
 const GROUPS: { id: LoginGroup; title: string; about: string }[] = [
   { id: 'login', title: 'Browser logins', about: 'You signed in once in the browser; the server renews the login by itself. When one breaks: Sign in again.' }, // i18n-ignore: translated at render
   { id: 'key', title: 'API keys', about: 'Sign in with a key you made at the service. When it expires or was revoked: Replace, with a new one from the service.' }, // i18n-ignore: translated at render
-  { id: 'account', title: 'Google and Microsoft accounts', about: "The connector keeps the account's sign-in on the server. When it runs out, an agent signs in again and sends you the link." }, // i18n-ignore: translated at render
-  { id: 'protected', title: 'Protected', about: 'Private accounts. Their sign-in stays on your phone; every task asks you there first, with your fingerprint or face (phone app: Settings → Protected).' }, // i18n-ignore: translated at render
+  { id: 'account', title: 'Account sign-in', about: "The connector keeps the account's sign-in on the server. When it runs out, an agent signs in again and sends you the link." }, // i18n-ignore: translated at render
+  { id: 'protected', title: 'Sign-in on your phone', about: 'A Google or Microsoft account an older Taskdesk signed in on your phone. It still works for now; sign it in again on the server: it keeps its name and stays at “Asks you”.' }, // i18n-ignore: translated at render
   { id: 'server', title: 'Without sign-in', about: 'Run on the server and need no login.' }, // i18n-ignore: translated at render
 ];
+/** How a connector gets in, in the row (Settings › Connectors lists by state; the access names the way in). */
+const ACCESS: Record<LoginGroup, string> = { login: 'Sign-in', key: 'Key', account: 'Account sign-in', protected: 'Sign-in on your phone', server: 'No sign-in' }; // i18n-ignore: translated at render
+const LEVEL_TEXT: Record<string, string> = { free: 'Fills at once', approval: 'Asks you', never: 'Never for agents' }; // i18n-ignore: translated at render
+/** A connector's levels, named and explained as on Settings › Secrets. */
+const LEVELS: { value: ConnectorLevel; label: string; tip: string }[] = [
+  { value: 'free', label: 'Fills at once', tip: 'Your agents use it without asking you' }, // i18n-ignore
+  { value: 'approval', label: 'Asks you', tip: 'Each task asks you first, on your phone (face or fingerprint)' }, // i18n-ignore
+  { value: 'never', label: 'Never for agents', tip: 'Turned off for agents: no task gets it' }, // i18n-ignore
+];
+/** Why a level is not open to a connector today (one line in its level form). */
+const levelOff = (c: LoginConnector, l: ConnectorLevel): string =>
+  l === 'free' ? 'Its sign-in stays on your phone, so a task always asks you there first.' : l === 'approval' ? (c.levelWhy ?? '“Asks you” needs Taskdesk on a shared server: the approval goes to your phone.') : '';
+const levelsOf = (c: LoginConnector): ConnectorLevel[] => c.levels ?? ['free', 'never'];
+const levelNow = (c: LoginConnector): ConnectorLevel => c.level ?? (groupOf(c) === 'protected' ? 'approval' : 'free');
 const groupOf = (c: LoginConnector): LoginGroup => c.group ?? (c.kind === 'login' ? 'login' : c.kind === 'key' ? 'key' : 'server');
 const keyName = (id: string) => id.replace(/^taskdesk\//, '');
+/** The person's one GitHub connector, signed in with the GitHub App (kit/lib/github.mjs `CONNECTOR_NAME`). */
+const GITHUB = 'github';
+const isGithub = (c: Pick<LoginConnector, 'name' | 'kind'>) => c.name === GITHUB && c.kind === 'login';
+/** A row's name: the catalog's title (HubSpot, not hubspot); an account whose sign-in is on the phone by its
+ *  provider (Google Workspace, Microsoft 365), like the open Google and Microsoft connectors. */
+const PROVIDER_ENTRY: Record<string, string> = { google: 'google', microsoft: 'ms365' };
+const entryFor = (c: Pick<LoginConnector, 'name' | 'provider'>) => CATALOG.find((e) => e.id === (c.provider ? PROVIDER_ENTRY[c.provider] : c.name)) ?? entryOf(c.name);
+const titleOf = (c: Pick<LoginConnector, 'name' | 'provider'>) => CATALOG.find((e) => e.id === (c.provider ? PROVIDER_ENTRY[c.provider] : c.name))?.title ?? c.name;
 /** A key a connector needs that is not stored yet: Replace stores it under that name. */
 const missingSecret = (id: string): LoginSecret => {
   const i = id.indexOf('/');
@@ -43,11 +65,26 @@ const missingSecret = (id: string): LoginSecret => {
 };
 
 function connectorSub(c: LoginConnector, secrets: LoginSecret[]): string {
+  const base = subOf(c, secrets);
+  // At “Asks you” its sign-in is sealed to your devices (server/connseal.ts): the server cannot read it alone.
+  return c.sealed && c.state === 'ok' && !c.unsealing ? `${base} · ${t('sealed to your devices')}` : base;
+}
+
+function subOf(c: LoginConnector, secrets: LoginSecret[]): string {
   if (c.state === 'error') return c.error ? c.error.replace(/^[^:]*: /, '') : t('The last renewal failed');
   if (c.state === 'expired') return t('The token ran out and cannot renew itself');
   // A Google account signed in for at most N days (kit max-age): the server forgot the sign-in.
   if (c.state === 'needs-login' && c.maxAgeDays && c.expiresAt && Date.parse(c.expiresAt) <= Date.now()) return `${c.email ? `${c.email} · ` : ''}${t('sign-in ended after {n} days', { n: c.maxAgeDays })}`;
+  // A phone-held account (until the date in its error, server/vault.ts PHONE_ACCOUNTS_UNTIL): it still works.
+  if (groupOf(c) === 'protected') {
+    const until = c.error?.match(/\d{4}-\d{2}-\d{2}/)?.[0];
+    const works = until ? t('works on your phone until {date}', { date: new Date(until).toLocaleDateString(uiLocale(), { day: 'numeric', month: 'short', year: 'numeric' }) }) : '';
+    return [c.email, works].filter(Boolean).join(' · ') || t('sign-in on your phone');
+  }
+  // Sealed to devices of which none is linked now (server/connseal.ts): only a new sign-in helps.
+  if (c.state === 'needs-login' && c.error?.startsWith('Sign in again: its sign-in was sealed')) return t('Sealed to devices that are no longer linked: sign in again');
   if (c.state === 'needs-login') return t('No login on the server yet');
+  if (c.unsealing) return t('Back to “Fills at once” once you approve on your phone or computer');
   switch (groupOf(c)) {
     case 'login':
       return c.refreshedAt ? t('Renews itself · renewed {when}', { when: when(c.refreshedAt) }) : t('Logged in · renews itself');
@@ -55,16 +92,20 @@ function connectorSub(c: LoginConnector, secrets: LoginSecret[]): string {
       return (c.keys ?? []).length
         ? (c.keys ?? [])
             .map((k) => {
+              // The row's key link names the key already: one key, only its state; several, each with its name.
+              const one = (c.keys ?? []).length === 1;
               const s = secrets.find((x) => keyOf(x) === k);
-              if (!s) return `${keyName(k)}: ${t('missing')}`;
-              return s.check && s.check.ok !== null ? `${keyName(k)} · ${s.check.ok ? t('works') : t('FAILED')} ${when(s.check.at)}` : keyName(k);
+              if (!s) return one ? t('Key missing') : `${keyName(k)}: ${t('missing')}`;
+              const state = s.check && s.check.ok !== null ? `${s.check.ok ? t('works') : t('FAILED')} ${when(s.check.at)}` : '';
+              return one ? (state ? state.charAt(0).toUpperCase() + state.slice(1) : t('Not checked yet')) : state ? `${keyName(k)} · ${state}` : keyName(k);
             })
             .join(', ')
         : t('Uses a key');
     case 'account':
       return `${c.email ?? t('Account on the server')}${c.expiresAt ? ` · ${t('signed in until {date}', { date: new Date(c.expiresAt).toLocaleDateString(uiLocale(), { day: 'numeric', month: 'short' }) })}` : ''}`;
     case 'protected':
-      return `${c.email ? `${c.email} · ` : ''}${t('sign-in on your phone')}`;
+      // The access already says "Sign-in on your phone"; the account tells two of them apart.
+      return c.email ?? t('sign-in on your phone');
     default:
       return c.kind === 'open' ? t('Works without a sign-in · Sign in is optional (menu)') : t('Runs on the server');
   }
@@ -133,12 +174,24 @@ export function Logins({
   notice,
   onFolders,
   onAgent,
+  onStartTerm,
+  openLevel,
+  onGithub,
+  onGithubSignIn,
 }: {
   onClose: () => void;
   notice?: { ok: boolean; text: string } | null;
   onFolders?: () => void;
   /** Hands a service to a new Taskdesk task that connects it (a key, an own OAuth app, an account, or a failed try). */
   onAgent?: (e: CatalogEntry, failed?: string) => Promise<void>;
+  /** A sign-in in an app terminal (a Microsoft account's device code): the label and the call that opens it. */
+  onStartTerm?: (label: string, open: () => Promise<{ terminalId: string }>) => void;
+  /** ⌘K "Connector level": open the first row's level form once the list is there. */
+  openLevel?: boolean;
+  /** The GitHub row's detail: its sign-in, the GitHub App it goes through and the repositories (web/GithubSettings.tsx). */
+  onGithub?: () => void;
+  /** GitHub's own sign-in (a device code in an app terminal), for the GitHub row and the catalog's GitHub. */
+  onGithubSignIn?: () => void;
 }) {
   const tr = useT();
   const [data, setData] = useState<LoginsPage | null>(null);
@@ -151,19 +204,26 @@ export function Logins({
   const [q, setQ] = useState('');
   const [hits, setHits] = useState<KitSearchHit[] | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
-  const [open, setOpen] = useState<Set<string>>(new Set());
-  const [newName, setNewName] = useState('');
-  const [newValue, setNewValue] = useState('');
   const searchRef = useRef<HTMLInputElement>(null);
   const [keyAsk, setKeyAsk] = useState<(KeyAsk & { name: string }) | null>(null);
   const [rowNote, setRowNote] = useState<RowNote | null>(null);
-  const newRef = useRef<HTMLInputElement>(null);
+  // The connector whose level form is open (one at a time, under its row).
+  const [leveling, setLeveling] = useState<string | null>(null);
+  // The row under the pointer or with the focus: L opens its level form (else the first row's).
+  const pointed = useRef<string | null>(null);
+  const firstRow = () => document.querySelector<HTMLElement>('.logins-dialog .mrow[data-connector]')?.dataset.connector ?? null;
 
   const load = useCallback(() => {
     setError('');
     api.logins().then(setData).catch((e) => setError((e as Error).message));
   }, []);
   useEffect(load, [load]);
+  const openedLevel = useRef(false);
+  useEffect(() => {
+    if (!openLevel || !data || openedLevel.current) return;
+    openedLevel.current = true;
+    requestAnimationFrame(() => setLeveling(firstRow()));
+  }, [openLevel, data]);
 
   const run = async (id: string, p: () => Promise<void>) => {
     setBusy(id);
@@ -212,6 +272,8 @@ export function Logins({
     onAgent ? () => (setRowNote(null), void run(e.id, () => onAgent(e, failed))) : undefined;
   const connect = (e: CatalogEntry) => {
     setRowNote(null);
+    // GitHub is one sign-in for git, gh and its connector (kit/lib/github.mjs): never a key; the sign-in adds the row.
+    if (e.id === GITHUB && onGithubSignIn) return onGithubSignIn();
     if (onAgent && byAgent(e)) return void run(e.id, () => onAgent(e));
     const popup = e.how === 'login' ? openSignInWindow() : null;
     void run(e.id, async () => {
@@ -253,24 +315,16 @@ export function Logins({
       setNote({ ok: true, text: tr('{name} removed.', { name }) });
     });
   };
-  const deleteKey = (s: LoginSecret) => {
-    const id = `key:${keyOf(s)}`;
-    setRemoving(null);
-    void run(id, async () => {
-      await api.deleteKey(s.name);
-      setData(await api.logins());
-      setNote({ ok: true, text: tr('{name} deleted.', { name: s.name }) });
-    });
-  };
-  const saveNew = () => {
-    const name = newName.trim();
-    if (!name || !newValue) return;
-    void run('new', async () => {
-      await api.setKey(name, newValue);
-      setNewName('');
-      setNewValue('');
-      setData(await api.logins());
-      setNote({ ok: true, text: tr('{name} saved. Connectors that waited for it are set up now.', { name }) });
+  const setLevel = (c: LoginConnector, level: ConnectorLevel) => {
+    if (level === levelNow(c)) return;
+    void run(`level:${c.name}`, async () => {
+      const r = await api.setConnectorLevel(c.name, level);
+      setData(r);
+      setLeveling(null);
+      const name = titleOf(c);
+      // Sealed: back to “Fills at once” waits for the approval on a device (server/connseal.ts).
+      if (r.pending) return setNote({ ok: true, text: tr('Approve on your phone or computer: {name} goes back to “Fills at once” then.', { name }) });
+      setNote({ ok: true, text: level === 'never' ? tr('{name} is turned off for agents. Tasks get it again once you set another level.', { name }) : tr('{name}: {level}. Tasks get it from their next turn.', { name, level: tr(LEVEL_TEXT[level]) }) });
     });
   };
   // A failed sign-in shows in its row (the page's error line is far above a long list: the click looked dead).
@@ -289,8 +343,17 @@ export function Logins({
       if (local) void app?.oauthCallbackCancel?.().catch(() => {});
       throw e;
     }
-    // The server took its public name (or a Google account's own page): no answer comes to the listener, the old way.
-    if (local && !r.loopback) void app?.oauthCallbackCancel?.().catch(() => {});
+    // The server took its own sign-in address or its public name (or a Google account's own page): no answer comes to
+    // the listener. The sign-in ends in the browser; this page reads the connectors again when the window gets focus.
+    if (local && !r.loopback) {
+      void app?.oauthCallbackCancel?.().catch(() => {});
+      popup?.close();
+      const text = tr('Sign in in your browser, then come back here: the list updates by itself.');
+      if (entry) setRowNote({ entry, ok: true, text });
+      else setNote({ ok: true, text: `${name}: ${text}` });
+      window.open(r.url, '_blank', 'noopener');
+      return;
+    }
     if (local && r.loopback) {
       await app?.oauthCallbackExpect?.(r.url);
       popup?.close();
@@ -317,6 +380,13 @@ export function Logins({
     }
     window.location.assign(r.url);
   };
+  // A Microsoft account on the server: a device code in an app terminal (the server moves a phone-held one first).
+  const deviceSignIn = (name: string) =>
+    onStartTerm?.(tr('Microsoft: sign in'), async () => {
+      const r = await api.loginDevice(name);
+      setData(await api.logins());
+      return r;
+    });
   const loginAgain = (name: string) => {
     const popup = openSignInWindow();
     return run(`login:${name}`, () =>
@@ -350,6 +420,12 @@ export function Logins({
       ch?.close();
       off?.();
     };
+  }, [load]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A sign-in that ended in another browser (the server's own sign-in address): the new state shows on coming back.
+  useEffect(() => {
+    const again = () => load();
+    window.addEventListener('focus', again);
+    return () => window.removeEventListener('focus', again);
   }, [load]); // eslint-disable-line react-hooks/exhaustive-deps
   // A real check, not only "the connector answers": the gateway's MCP handshake (for a browser login it reaches the
   // service with the token), then one request to the service with each key the connector uses, where a check is known.
@@ -385,13 +461,6 @@ export function Logins({
               : tr('it starts');
       setNote({ ok, text: `${c.name}: ${what}.` });
     });
-  const checkSecret = (s: LoginSecret) =>
-    run(`check:${keyOf(s)}`, () =>
-      api.checkLogin({ service: s.service, name: s.name }).then((r) => {
-        setData(r);
-        setNote({ ok: r.result.ok !== false, text: `${label(s)}: ${r.result.detail || (r.result.ok ? tr('works') : tr('no check known'))}` });
-      }),
-    );
   const replace = (s: LoginSecret) => {
     if (!value) return;
     void run(`replace:${keyOf(s)}`, () =>
@@ -407,7 +476,7 @@ export function Logins({
 
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if (keyAway()) return;
+      if (keyAway() || inOverlay(e)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === 'Escape') {
         if (rowMenuOpen()) return;
@@ -415,6 +484,7 @@ export function Logins({
         e.stopImmediatePropagation();
         const t = document.activeElement as HTMLElement | null;
         if (replacing) setReplacing(null);
+        else if (leveling) setLeveling(null);
         else if (removing) setRemoving(null);
         else if (t && t.tagName === 'INPUT') t.blur();
         else onClose();
@@ -424,35 +494,28 @@ export function Logins({
       const key = (fn: () => void) => (e.preventDefault(), e.stopImmediatePropagation(), fn());
       if (e.key === 'r') key(load);
       else if (e.key === '/') key(() => searchRef.current?.focus());
-      else if (e.key === 'y') key(() => newRef.current?.focus());
       else if (e.key === 'f' && onFolders) key(onFolders);
+      else if (e.key === 'l') key(() => setLeveling(leveling ? null : (pointed.current ?? firstRow())));
+      else if (leveling && data && (e.key === '1' || e.key === '2' || e.key === '3')) {
+        // 1 2 3 in an open level form: Fills at once, Asks you, Never for agents (a level it cannot have does nothing).
+        const c = data.connectors.find((x) => x.name === leveling);
+        const l = LEVELS[Number(e.key) - 1].value;
+        if (c && levelsOf(c).includes(l)) key(() => setLevel(c, l));
+      }
     };
     window.addEventListener('keydown', on, true);
     return () => window.removeEventListener('keydown', on, true);
-  }, [replacing, removing, onClose, load, onFolders]);
+  }, [replacing, leveling, removing, onClose, load, onFolders, data]);
 
   // What the sidebar's "A connector needs you" counts (the server's broken list): on top, out of its own group.
   const brokenSecrets = new Set((data?.broken ?? []).filter((b) => b.kind === 'secret').map((b) => b.id.slice('secret:'.length)));
   const brokenNames = new Set((data?.broken ?? []).filter((b) => b.kind === 'connector').map((b) => b.name));
   const needsRows = (data?.connectors ?? []).filter((c) => brokenNames.has(c.name) || (c.keys ?? []).some((k) => brokenSecrets.has(k)));
   const needsYou = new Set(needsRows.map((c) => c.name));
-  // Failed keys no connector row shows (a connector's own key is fixed in its row).
-  const brokenKeys = (data?.secrets ?? []).filter((x) => brokenSecrets.has(keyOf(x)) && !needsRows.some((c) => c.keys?.includes(keyOf(x))));
-  // Keys an "API keys" connector shows already are not listed again.
-  const shownKeys = new Set((data?.connectors ?? []).filter((c) => groupOf(c) === 'key').flatMap((c) => c.keys ?? []));
-  const otherKeys = (data?.secrets ?? []).filter((s) => !shownKeys.has(keyOf(s)) && !brokenKeys.includes(s));
-  // By service, my own keys first, then A–Z; each group folds, one with a broken key is open.
-  const services = [...new Set(otherKeys.map((s) => s.service))].sort((a, b) => Number(b === OWN) - Number(a === OWN) || a.localeCompare(b));
-  const isOpen = (svc: string, bad: number) => open.has(svc) !== (bad > 0);
-  const toggle = (svc: string) => setOpen((o) => {
-    const n = new Set(o);
-    if (n.has(svc)) n.delete(svc);
-    else n.add(svc);
-    return n;
-  });
+  // A failed key no connector uses needs you on Settings › Secrets, not here (docs/secrets.md).
   const keyForm = (s: LoginSecret) => (
     <div className="mrow-form team-keyform">
-      <input
+      <Input
         ref={valueRef}
         className="plain"
         type="password"
@@ -464,12 +527,12 @@ export function Logins({
         autoComplete="off"
         aria-label={tr('New value for {name}', { name: label(s) })}
       />
-      <button type="button" className="btn sm ghost" onClick={() => setReplacing(null)}>
+      <Button variant="ghost" size="sm" onClick={() => setReplacing(null)}>
         {tr('Cancel')}
-      </button>
-      <button type="button" className="btn sm primary" disabled={!value || !!busy} onClick={() => replace(s)}>
-        {busy === `replace:${keyOf(s)}` ? tr('Saving…') : tr('Save')} <kbd>↵</kbd>
-      </button>
+      </Button>
+      <Button variant="primary" size="sm" busy={busy === `replace:${keyOf(s)}`} disabled={!value || !!busy} onClick={() => replace(s)}>
+        {busy === `replace:${keyOf(s)}` ? tr('Saving…') : tr('Save')} <Kbd>↵</Kbd>
+      </Button>
     </div>
   );
 
@@ -483,35 +546,91 @@ export function Logins({
     // Never signed in on the server: "Sign in", not "again" (a Google sign-in that ran out was there before).
     const signInLabel = c.kind === 'open' || (c.state === 'needs-login' && !(c.maxAgeDays && c.expiresAt)) ? tr('Sign in') : tr('Sign in again');
     // The one fix, right in the row, only when it is broken; the menu then leaves it out (no second button).
-    const loginFix = bad && c.canLogin;
+    // GitHub's row: its own sign-in (a device code), and its detail page (the GitHub App, the repositories).
+    const gh = isGithub(c) && !!onGithubSignIn;
+    // A phone-held account (until 2027-06-30): "Sign in again on the server" moves it there, at "Asks you". Google
+    // signs in in the browser (the server moves it first); Microsoft with a code in an app terminal.
+    const phone = g.id === 'protected';
+    const device = phone && c.provider === 'microsoft' && !!onStartTerm;
+    const loginFix = bad && (c.canLogin || gh || device);
+    const login = () => (gh ? onGithubSignIn!() : device ? deviceSignIn(c.name) : void loginAgain(c.name));
     const items: Item[] = [
       ...(g.id !== 'protected' ? [{ label: tr('Check'), run: () => void checkConnector(c) }] : []),
       ...(g.id === 'key' ? keys.map((k) => ({ label: keyLabel(k), run: () => (setReplacing(k), setValue('')) })) : []),
-      ...(c.canLogin && !loginFix ? [{ label: signInLabel, run: () => void loginAgain(c.name) }] : []),
+      ...(isGithub(c) && onGithub ? [{ label: tr('GitHub App and repositories'), run: onGithub }] : []),
+      ...((c.canLogin || gh) && !loginFix ? [{ label: gh ? tr('Sign in to GitHub') : signInLabel, run: login }] : []),
       { label: tr('Remove'), danger: true, confirm: tr('Click again to remove'), run: () => remove(c.name) },
     ];
     const fix = bad && (loginFix ? (
-      <button type="button" className="btn sm primary" disabled={!!busy} onClick={() => void loginAgain(c.name)} data-tip={tr("Opens the provider's sign-in; it comes back here")}>
-        {busy === `login:${c.name}` ? tr('Opening…') : signInLabel}
-      </button>
+      <Button variant="primary" size="sm" busy={busy === `login:${c.name}`} disabled={!!busy} onClick={login} tip={gh ? tr('A one-time code in a terminal here, typed on github.com') : device ? tr('A one-time code in a terminal here, typed at Microsoft; it keeps its name and stays at “Asks you”') : phone ? tr('Signs it in on the server; it keeps its name and stays at “Asks you”') : tr("Opens the provider's sign-in; it comes back here")}>
+        {busy === `login:${c.name}` ? tr('Opening…') : gh ? tr('Sign in to GitHub') : phone ? tr('Sign in again on the server') : signInLabel}
+      </Button>
     ) : g.id === 'key' && keys[0] ? (
-      <button type="button" className="btn sm primary" disabled={!!busy} onClick={() => (setReplacing(keys[0]), setValue(''))} data-tip={tr('A new key from the service; it is checked right away')}>
+      <Button variant="primary" size="sm" disabled={!!busy} onClick={() => (setReplacing(keys[0]), setValue(''))} tip={tr('A new key from the service; it is checked right away')}>
         {keyLabel(keys[0])}
-      </button>
+      </Button>
     ) : null);
-    const sub = connectorSub(c, page.secrets) + (c.errorAt ? ` · ${when(c.errorAt)}` : '');
+    // GitHub not signed in: the badge says it and the button fixes it; no second line about a server login.
+    const sub = gh && c.state === 'needs-login' ? '' : connectorSub(c, page.secrets) + (c.errorAt ? ` · ${when(c.errorAt)}` : '');
+    const level = levelNow(c);
+    const open = leveling === c.name;
     return (
-      <div className="mrow" key={c.name}>
+      <div className="mrow" key={c.name} data-connector={c.name} onMouseEnter={() => (pointed.current = c.name)} onMouseLeave={() => pointed.current === c.name && (pointed.current = null)} onFocus={() => (pointed.current = c.name)}>
         <div className="mrow-main">
-          <Dot tone={g.id === 'protected' ? 'ok' : bad ? 'bad' : 'ok'} />
-          <span className="mrow-name">{c.name}</span>
-          {c.state !== 'ok' && <Badge tone="bad">{tr(STATE_TEXT[c.state])}</Badge>}
-          <span className="mrow-usage logins-desc" title={c.error ?? sub}>
-            {busy === `check:${c.name}` ? tr('Checking…') : sub}
+          <Dot tone={level === 'never' ? 'muted' : bad ? 'bad' : 'ok'} />
+          <ConnectorLogo name={c.name} entry={entryFor(c)} />
+          <span className="mrow-name" title={c.name}>{titleOf(c)}</span>
+          {c.state !== 'ok' && <Badge tone="bad">{phone ? tr('Phone sign-in ends') : tr(STATE_TEXT[c.state])}</Badge>}
+          <span className="logins-access" data-tip={tr(GROUPS.find((x) => x.id === g.id)?.about ?? '')}>
+            {g.id === 'key' && keys.length ? (
+              keys.map((k) => {
+                const lv = page.secrets.find((x) => keyOf(x) === k)?.level;
+                return (
+                  <span key={k} className="logins-key-link">
+                    <SecretLink name={keyName(k)} service={k.split('/')[0]} />
+                    {/* The connector's own level follows in the row; the key's only when it is not the usual one. */}
+                    {lv && lv !== 'free' && <span className="muted small">{tr('Key: {level}', { level: tr(LEVEL_TEXT[lv] ?? lv) })}</span>}
+                  </span>
+                );
+              })
+            ) : isGithub(c) && onGithub ? (
+              // GitHub's detail: the GitHub App the sign-in goes through and the repositories agents reach.
+              <Button variant="ghost" size="sm" className="secret-link" onClick={onGithub} tip={tr('The GitHub App and the repositories agents may use')}>
+                {tr('Sign-in, repositories')} ›
+              </Button>
+            ) : (
+              <span className="muted small">{tr(ACCESS[g.id])}</span>
+            )}
           </span>
+          <span className={`mrow-usage logins-desc ${bad ? 'bad' : ''}`} title={c.error ?? sub}>
+            {busy === `check:${c.name}` ? <span className="td-shimmer-text">{tr('Checking…')}</span> : sub}
+          </span>
+          <Button variant="ghost" size="sm" className={`logins-level ${level === 'never' ? 'off' : ''}`} aria-expanded={open} onClick={() => setLeveling(open ? null : c.name)} tip={tr('Level: who may use it, as for passwords and secrets · L')}>
+            {tr(LEVEL_TEXT[level])} <I.chevronDown />
+          </Button>
           {!formFor && fix}
           <RowMenu label={c.name} items={items} />
         </div>
+        {open && (
+          <div className="mrow-form logins-levelform td-enter">
+            <Segmented
+              label={tr('Level')}
+              value={level}
+              onChange={(l) => setLevel(c, l)}
+              options={LEVELS.map((l, i) => ({ value: l.value, label: tr(l.label), tip: levelsOf(c).includes(l.value) ? `${tr(l.tip)} · ${i + 1}` : tr(levelOff(c, l.value)), disabled: !levelsOf(c).includes(l.value) || busy === `level:${c.name}` }))}
+            />
+            <span className="muted small logins-levelwhy">
+              {tr(levelOff(c, LEVELS.map((l) => l.value).find((l) => !levelsOf(c).includes(l)) ?? 'never'))}
+              {/* No device for “Asks you” (server/connseal.ts): set one up on Settings › Passwords. */}
+              {c.levelWhy && (
+                <Button variant="ghost" size="sm" className="secret-link" onClick={openPasswords} tip={tr('Settings › Passwords › Your devices')}>
+                  {tr('Set up a device')} ›
+                </Button>
+              )}
+              {c.sealed && !c.levelWhy && tr('Its sign-in is sealed to your devices; back to “Fills at once” asks you there once.')}
+            </span>
+          </div>
+        )}
         {rowError?.name === c.name && <Notice tone="danger" inline>{rowError.text.charAt(0).toUpperCase() + rowError.text.slice(1)}</Notice>}
         {formFor && keyForm(page.secrets.find((x) => keyOf(x) === formFor) ?? missingSecret(formFor))}
       </div>
@@ -523,22 +642,22 @@ export function Logins({
       <div className="mpage-head">
         <h2>{tr('Connectors')}</h2>
         <span className="mrow-fill" />
-        <button type="button" className="btn sm ghost" onClick={load} data-tip={tr('Read again · R')}>
+        <Button variant="ghost" size="sm" onClick={load} tip={tr('Read again · R')}>
           <I.refresh /> {tr('Refresh')}
-        </button>
+        </Button>
         {onFolders && (
-          <button type="button" className="btn sm ghost" onClick={onFolders} data-tip={tr('Which connectors the sessions in a folder get · F')}>
+          <Button variant="ghost" size="sm" onClick={onFolders} tip={tr('Which connectors the sessions in a folder get · F')}>
             {tr('Per folder')}
-          </button>
+          </Button>
         )}
       </div>
       {hits && (
         <div className="mgroup">
           <div className="mgroup-head logins-found">
             <span>{tr('Found for “{q}”', { q: q.trim() })}</span>
-            <button type="button" className="icon-btn sm" data-tip={tr('Close · esc')} aria-label={tr('Close the results')} onClick={() => setHits(null)}>
+            <IconButton size="sm" tip={tr('Close · esc')} label={tr('Close the results')} onClick={() => setHits(null)}>
               <I.close />
-            </button>
+            </IconButton>
           </div>
           {hits.length === 0 && <div className="mrow muted">{tr("Nothing found. A connector's URL works too.")}</div>}
           {hits.slice(0, 8).map((h) => {
@@ -551,9 +670,9 @@ export function Logins({
                   <span className="mrow-usage logins-desc" title={h.description}>
                     {h.description}
                   </span>
-                  <button type="button" className="btn sm" disabled={have || !!busy} onClick={() => void add(h.id)}>
+                  <Button size="sm" busy={busy === `add:${h.id}`} disabled={have || !!busy} onClick={() => void add(h.id)}>
                     {have ? tr('Added') : busy === `add:${h.id}` ? tr('Adding…') : <><I.plus /> {tr('Add')}</>}
-                  </button>
+                  </Button>
                 </div>
               </div>
             );
@@ -562,47 +681,19 @@ export function Logins({
       )}
       {note && <Notice inline tone={note.ok ? 'neutral' : 'danger'}>{note.text}</Notice>}
       {error && <Notice tone="danger" inline>{error}</Notice>}
+      {data?.signinAddress?.url && !data.signinAddress.reachedAt && (
+        <Notice inline tone="neutral">
+          {tr('Sign-ins come back to {url}, and nothing outside the server has reached it yet. If a sign-in ends on a page that does not load, open its port in the firewall in front of the server.', { url: data.signinAddress.url })}
+        </Notice>
+      )}
       {busy === 'search' && <div className="mrow muted">{tr('Searching all connectors…')}</div>}
-      {data?.available && (needsRows.length > 0 || brokenKeys.length > 0) && (
+      {data?.available && needsRows.length > 0 && (
         <div className="mgroup logins-needs" aria-label={tr('Needs you')}>
           <div className="mgroup-head" data-tip={tr("What does not work now: the sidebar's “A connector needs you” means these")}>
             {tr('Needs you')}
           </div>
           {needsRows.map((c) => connectorRow(data, c))}
-          {brokenKeys.map((s) => {
-            const k = keyOf(s);
-            return (
-              <div className="mrow" key={k}>
-                <div className="mrow-main">
-                  <Dot tone="bad" />
-                  <span className="mrow-name mono">{label(s)}</span>
-                  <span className="mrow-usage logins-desc" title={s.check?.detail ?? secretSub(s)}>
-                    {secretSub(s)}
-                  </span>
-                  {replacing !== k && (
-                    <button type="button" className="btn sm primary" disabled={!!busy} onClick={() => (setReplacing(k), setValue(''))}>
-                      {tr('Replace')}
-                    </button>
-                  )}
-                </div>
-                {replacing === k && keyForm(s)}
-              </div>
-            );
-          })}
         </div>
-      )}
-      {data?.available && (
-        <ConnectorCatalog
-          onSearchAll={searchAll}
-          searchRef={searchRef}
-          connected={data.connectors.filter((c) => !waitsForSignIn(c)).map((c) => c.name)}
-          busy={busy && !busy.includes(':') && busy !== 'search' && busy !== 'new' ? busy : null}
-          onConnect={(e) => void connect(e)}
-          keyAsk={keyAsk}
-          onKey={saveCatalogKey}
-          onKeyCancel={() => setKeyAsk(null)}
-          rowNote={rowNote}
-        />
       )}
       {data && !data.available && (
         <div className="mgroup">
@@ -617,105 +708,55 @@ export function Logins({
         <>
           {!data && !error && (
             <div className="mgroup">
-              <div className="mrow skel">
-                <span className="skel-line w40" />
+              <div className="mrow">
+                <SkeletonRows rows={4} label={tr('Loading…')} />
               </div>
             </div>
           )}
-          {data &&
-            GROUPS.map((g) => {
-              const rows = data.connectors.filter((c) => groupOf(c) === g.id && !needsYou.has(c.name));
-              if (!rows.length) return null;
-              return (
-                <div className="mgroup" key={g.id}>
-                  <div className="mgroup-head" data-tip={tr(g.about)}>
-                    {tr(g.title)}
-                  </div>
-                  {rows.map((c) => connectorRow(data, c))}
-                </div>
-              );
-            })}
+          {data && data.connectors.some((c) => !needsYou.has(c.name)) && (
+            <div className="mgroup" aria-label={tr('Connected')}>
+              <div className="mgroup-head" data-tip={tr('Every connector that works now, by name; each row says how it gets in')}>
+                {tr('Connected')}
+              </div>
+              {data.connectors
+                .filter((c) => !needsYou.has(c.name))
+                .sort((a, b) => a.name.localeCompare(b.name))
+                .map((c) => connectorRow(data, c))}
+            </div>
+          )}
+
 
           <div className="mgroup">
-            <div className="mgroup-head" data-tip={tr("Keys your agents use in scripts and deploys, not through a connector. They read one from Taskdesk's key store on the server by its name. Only names show; a new value goes straight into that key store")}>
-              {tr('Other keys')}
-            </div>
-            {data && otherKeys.length === 0 && <div className="mrow muted">{tr('No other keys stored.')}</div>}
-            {services.map((svc) => {
-              const rows = otherKeys.filter((s) => s.service === svc);
-              const bad = rows.filter((s) => brokenSecrets.has(keyOf(s))).length;
-              const shown = isOpen(svc, bad);
-              return (
-                <div key={svc} className="mrow logins-group">
-                  <button type="button" className="mrow-main logins-group-head" aria-expanded={shown} onClick={() => toggle(svc)}>
-                    <span className={`logins-caret${shown ? ' open' : ''}`}>
-                      <I.chevron />
-                    </span>
-                    <span className={`mrow-name${svc === OWN ? '' : ' mono'}`}>{serviceTitle(svc)}</span>
-                    {bad > 0 && <Badge tone="bad">{tr('{n} failed', { n: bad })}</Badge>}
-                    <span className="mrow-fill" />
-                    <span className="mrow-usage">{rows.length}</span>
-                  </button>
-                  {shown &&
-                    rows.map((s) => {
-                      const k = keyOf(s);
-                      const failed = brokenSecrets.has(k);
-                      const mine = s.service === OWN && s.name !== GATEWAY_KEY;
-                      const items: Item[] =
-                        s.name === GATEWAY_KEY
-                          ? []
-                          : [
-                              ...(s.checkable !== false ? [{ label: tr('Check'), run: () => void checkSecret(s) }] : []),
-                              { label: tr('Replace'), run: () => (setReplacing(k), setValue('')) },
-                              ...(mine ? [{ label: tr('Delete'), danger: true, confirm: tr('Click again to delete'), run: () => deleteKey(s) }] : []),
-                            ];
-                      const sub = s.name === GATEWAY_KEY ? tr('The key your computer uses to reach your connectors on the server · set up from your computer') : secretSub(s);
-                      return (
-                        <div className="logins-key" key={k}>
-                          <div className="mrow-main">
-                            <Dot tone={failed ? 'bad' : s.check?.ok === true ? 'ok' : 'wait'} />
-                            <span className="mrow-name mono">{s.name}</span>
-                            <span className="mrow-usage logins-desc" title={s.check?.detail ?? sub}>
-                              {busy === `check:${k}` ? tr('Checking…') : sub}
-                            </span>
-                            {failed && replacing !== k && (
-                              <button type="button" className="btn sm primary" disabled={!!busy} onClick={() => (setReplacing(k), setValue(''))}>
-                                {tr('Replace')}
-                              </button>
-                            )}
-                            <RowMenu label={s.name} items={items} />
-                          </div>
-                          {replacing === k && keyForm(s)}
-                        </div>
-                      );
-                    })}
-                </div>
-              );
-            })}
-            <div className="mrow team-keyform logins-new">
-              <input
-                ref={newRef}
-                value={newName}
-                onChange={(e) => setNewName(e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, '_'))}
-                placeholder="NEW_KEY_NAME" // i18n-ignore
-                spellCheck={false}
-                aria-label={tr('Name of a new key')}
-                data-tip={tr('Add a key · Y')}
-              />
-              <input type="password" value={newValue} onChange={(e) => setNewValue(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), saveNew())} placeholder={tr('Value')} autoComplete="off" aria-label={tr('Value of the new key')} />
-              <button type="button" className="btn sm" disabled={!newName.trim() || !newValue || !!busy} onClick={saveNew}>
-                {busy === 'new' ? tr('Saving…') : tr('Add key')} <kbd>↵</kbd>
-              </button>
+            <div className="mrow">
+              <div className="mrow-main">
+                <span className="mrow-name">{tr('Keys and tokens')}</span>
+                <span className="mrow-usage logins-desc" title={tr('Every key, also the ones agents use in scripts, is on Settings › Secrets: its level, what uses it, its check.')}>{tr('Every key, with its level and what uses it')}</span>
+                <span className="mrow-fill" />
+                <SecretLink label={tr('Open Secrets')} />
+              </div>
             </div>
           </div>
         </>
       )}
+      {/* Add a connector: below what is connected (the list by state first). */}
+      {data?.available && (
+        <ConnectorCatalog
+          onSearchAll={searchAll}
+          searchRef={searchRef}
+          connected={data.connectors.filter((c) => !waitsForSignIn(c)).map((c) => c.name)}
+          busy={busy && !busy.includes(':') && busy !== 'search' && busy !== 'new' ? busy : null}
+          onConnect={(e) => void connect(e)}
+          keyAsk={keyAsk}
+          onKey={saveCatalogKey}
+          onKeyCancel={() => setKeyAsk(null)}
+          rowNote={rowNote}
+        />
+      )}
       <div className="dialog-bar">
         <span className="composer-hint">
-          <span className="hint-item"><kbd>/</kbd> {tr('search')}</span>
-          <span className="hint-item"><kbd>Y</kbd> {tr('key')}</span>
-          <span className="hint-item"><kbd>R</kbd> {tr('refresh')}</span>
-          {onFolders && <span className="hint-item"><kbd>F</kbd> {tr('per folder')}</span>}
+          <span className="hint-item"><Kbd>/</Kbd> {tr('search')}</span>
+          <span className="hint-item"><Kbd>R</Kbd> {tr('refresh')}</span>
+          {onFolders && <span className="hint-item"><Kbd>F</Kbd> {tr('per folder')}</span>}
         </span>
         <CloseButton onClose={onClose} />
       </div>

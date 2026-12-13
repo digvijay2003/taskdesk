@@ -107,6 +107,17 @@ export function connectedAs(e: CatalogEntry, names: string[]): string | null {
   }) ?? null;
 }
 
+// Connector names that do not start with the catalog id (the kit calls Microsoft 365 "microsoft").
+const NAME_ALIAS: Record<string, string> = { microsoft: "ms365" };
+
+/** The catalog entry of a connected connector, by its name (google-work, hubspot-acme, microsoft-janik), or null. */
+export function entryOf(name: string): CatalogEntry | null {
+  const x = name.toLowerCase();
+  const head = x.split("-")[0];
+  const id = NAME_ALIAS[head] ?? head;
+  return CATALOG.find((e) => e.id === id) ?? CATALOG.find((e) => connectedAs(e, [x]) === x) ?? null;
+}
+
 /** The name a new connector got: the one in `after` that was not in `before`. */
 export const newName = (before: string[], after: string[]) => after.find((n) => !before.includes(n)) ?? null;
 

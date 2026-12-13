@@ -222,3 +222,33 @@ export function commandNotShown(events: ChatEvent[], card: { question: string; c
   }
   return `No card was shown. It asks ${who} to run a command, but shows none: ${who} sees no tool calls or their output, so a command "above" is invisible to them. Put each command ${who} must run into \`commands\` (it gets Copy and Run buttons), or write it in a \`\`\`bash block in your chat text first. Then call ask_user again. When the card runs no command, word it so it does not sound like one.`;
 }
+
+const URLS = /https?:\/\/[^\s<>`()[\]"']+[^\s<>`()[\]"'.,;:!?]/g;
+// An inline code span that looks like a value to copy or check (a pairing code, an ID, a key): no spaces, slashes or
+// dots (not a file path or a command), and a digit or a dash between capitals.
+const CODES = /`([A-Za-z0-9][A-Za-z0-9_-]{3,79})`/g;
+const looksLikeCode = (c: string) => /\d/.test(c) ? /[A-Za-z]/.test(c) || c.length >= 6 : /[A-Z]{2,}-[A-Z0-9]/.test(c);
+
+/**
+ * The links and codes the agent's chat text in this turn names that its new card leaves out. The person reads the card
+ * (Needs you, the phone, a push), so a link or code only in the chat above it is easy to miss. Seen 2026-12-10: "check
+ * that it shows code `TNRK-RPHG`" in the chat, a card with only "Open the link". Empty when the card has them all.
+ */
+export function leftOutOfCard(events: ChatEvent[], card: { question: string; context?: string; links?: { url: string }[]; commands?: { command: string }[]; approval?: unknown; browser?: string }): string[] {
+  const inCard = [card.question, card.context ?? '', ...(card.links ?? []).map((l) => l.url), ...(card.commands ?? []).map((c) => c.command), JSON.stringify(card.approval ?? ''), card.browser ?? ''].join('\n');
+  const said: string[] = [];
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i];
+    if (e.hidden) continue;
+    if (e.kind === 'user' && e.by !== 'system' && e.by !== 'orchestrator') break;
+    if (e.kind !== 'assistant') continue;
+    for (const m of e.text.matchAll(URLS)) said.push(m[0]);
+    for (const m of e.text.matchAll(CODES)) if (looksLikeCode(m[1])) said.push(m[1]);
+  }
+  return [...new Set(said)].filter((x) => !inCard.includes(x)).slice(0, 6);
+}
+
+/** The refusal for a card that leaves out what the chat above it names (leftOutOfCard). */
+export function leftOutText(missing: string[], who: string): string {
+  return `No card was shown. Your message above names ${missing.map((m) => `"${m}"`).join(', ')}, but this card does not, and ${who} reads the card. Put what ${who} needs into the card: a link alone on its own line (it gets an Open button), a code as \`code\` alone on its own line (it gets Copy), steps as a numbered list. Then call ask_user again. If the card does not need them, call ask_user again unchanged.`;
+}

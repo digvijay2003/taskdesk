@@ -18,6 +18,18 @@ function keepHeavy<T extends Synced>(loaded: T, live: T | undefined): T {
     out ??= { ...loaded };
     (out as Record<string, unknown>)[k] = (live as Record<string, unknown>)[k];
   }
+  // A slim list cuts an archived task's prompt and brief (server/tasklist.ts ARCHIVED_TEXT); keep the full copy
+  // when the task has not changed (same updatedAt).
+  if (loaded.status === 'archived' && loaded.updatedAt === live.updatedAt) {
+    const loadedRec = loaded as Record<string, unknown>;
+    const liveRec = live as Record<string, unknown>;
+    for (const k of ['prompt', 'brief'] as const) {
+      if (typeof liveRec[k] === 'string' && typeof loadedRec[k] === 'string' && liveRec[k].length > loadedRec[k].length) {
+        out ??= { ...loaded };
+        (out as Record<string, unknown>)[k] = liveRec[k];
+      }
+    }
+  }
   return out ?? loaded;
 }
 

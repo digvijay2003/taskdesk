@@ -133,16 +133,18 @@ test('macNames: one zip, feed and dmg per architecture; the universal bridge kee
   assert.throws(() => macNames(undefined), /Unknown Mac architecture/);
 });
 
-test('the universal bridge has a removal date three months out and the release workflow names it', () => {
-  assert.match(LEGACY_UNIVERSAL_UNTIL, /^\d{4}-\d{2}-\d{2}$/);
+test('the universal bridge has a removal date and the release workflow names it', () => {
+  assert.equal(LEGACY_UNIVERSAL_UNTIL, '2026-12-20');
   const wf = fs.readFileSync(new URL('../.github/workflows/desktop-release.yml', import.meta.url), 'utf8');
   assert.ok(wf.includes(LEGACY_UNIVERSAL_UNTIL), 'desktop-release.yml must say when the universal bridge goes');
+  const docs = fs.readFileSync(new URL('../docs/RELEASING.md', import.meta.url), 'utf8');
+  assert.ok(docs.includes(LEGACY_UNIVERSAL_UNTIL), 'docs/RELEASING.md must say when the universal bridge goes');
 });
 
 test('dmg layout: the app left, the Applications link right, the window as big as the background art', () => {
   const spec = dmgSpec({ app: '/tmp/x/Taskdesk.app', background: '/r/assets/dmg/background.png', icon: '/r/assets/Taskdesk.icns' });
   assert.equal(spec.title, 'Taskdesk');
-  assert.equal(spec.format, 'UDZO');
+  assert.equal(spec.format, 'ULMO');
   assert.deepEqual(spec.contents, [
     { x: 165, y: 220, type: 'file', path: '/tmp/x/Taskdesk.app', name: 'Taskdesk.app' },
     { x: 495, y: 220, type: 'link', path: '/Applications', name: 'Applications' },

@@ -6,23 +6,54 @@ import SwiftUI
 @MainActor
 enum ChatCache {
     private static var memory: [String: [ChatEvent]] = [:]
+    /// The chats in memory, least recently used first: at most `memoryCap` stay (the rest only on disk).
+    private static var order: [String] = []
+    static let memoryCap = 20
     /// `updatedAt` of the task when its chat was last loaded, so the background load skips chats that did not change.
     private static var loadedAt: [String: Double] = [:]
+    /// The background load's ETag of each chat (a 304 downloads and decodes nothing) and when it last asked.
+    private static var etags: [String: String] = [:]
+    private static var askedAt: [String: Date] = [:]
+    /// The background load asks for one chat at most this often: a chat changes with every event of its task.
+    static let prefetchEvery: TimeInterval = 60
     private static let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("chats", isDirectory: true)
 
     private static func file(_ id: String) -> URL { dir.appendingPathComponent("\(id.filter { $0.isLetter || $0.isNumber || $0 == "-" }).json") }
 
+    private static func remember(_ id: String, _ events: [ChatEvent]) {
+        memory[id] = events
+        order.removeAll { $0 == id }
+        order.append(id)
+        while order.count > memoryCap { memory[order.removeFirst()] = nil }
+    }
+
+    /// The chat as kept, read from disk on the main thread when it is not in memory. Prefer `load` where it can wait.
     static func get(_ id: String) -> [ChatEvent]? {
-        if let m = memory[id] { return m }
+        if let m = memory[id] { remember(id, m); return m }
         guard let data = try? Data(contentsOf: file(id)), let list = try? JSONDecoder().decode([ChatEvent].self, from: data) else { return nil }
-        memory[id] = list
+        remember(id, list)
+        return list
+    }
+
+    /// `get` without blocking the main thread: the file is read and decoded in the background (a long chat is several
+    /// MB of JSON). For a view that opens a chat: show the skeleton, then this.
+    static func load(_ id: String) async -> [ChatEvent]? {
+        if let m = memory[id] { remember(id, m); return m }
+        let url = file(id)
+        let list = await Task.detached(priority: .userInitiated) { () -> [ChatEvent]? in
+            guard let data = try? Data(contentsOf: url) else { return nil }
+            return try? JSONDecoder().decode([ChatEvent].self, from: data)
+        }.value
+        // A newer copy may have come in meanwhile (the chat's own load): it wins.
+        if let m = memory[id] { return m }
+        if let list { remember(id, list) }
         return list
     }
 
     static func set(_ id: String, _ events: [ChatEvent], updatedAt: Double? = nil) {
         if let updatedAt { loadedAt[id] = updatedAt }
         guard memory[id] != events else { return }
-        memory[id] = events
+        remember(id, events)
         let url = file(id), folder = dir
         Task.detached(priority: .utility) {
             guard let data = try? JSONEncoder().encode(events) else { return }
@@ -33,18 +64,35 @@ enum ChatCache {
 
     private static var prefetching = false
 
+    /// Another server became current (Store.connect): the chats kept here are the old server's.
+    static func clear() {
+        memory = [:]; order = []; loadedAt = [:]; etags = [:]; askedAt = [:]
+        let folder = dir
+        Task.detached(priority: .utility) { try? FileManager.default.removeItem(at: folder) }
+    }
+
     /// Loads the chats of the newest tasks in the background, one after the other, so opening them needs no wait.
+    /// Not a task at work (its chat changes with every step: the open chat's own poll loads it), each chat at most every
+    /// `prefetchEvery`, and with its ETag, so an unchanged chat is a 304 without a body.
     static func prefetch(_ tasks: [TaskItem], api: API) {
         guard !prefetching else { return }
-        let todo = tasks.filter { $0.status != "archived" && loadedAt[$0.id] != $0.updatedAt }
-            .sorted { $0.updatedAt > $1.updatedAt }.prefix(12)
+        let now = Date()
+        let todo = tasks.filter { t in
+            t.status != "archived" && t.status != "working" && !t.busy && loadedAt[t.id] != t.updatedAt
+                && now.timeIntervalSince(askedAt[t.id] ?? .distantPast) >= prefetchEvery
+        }
+        .sorted { $0.updatedAt > $1.updatedAt }.prefix(12)
         guard !todo.isEmpty else { return }
         prefetching = true
         Task {
             defer { prefetching = false }
             for t in todo {
-                guard let list = try? await api.events(t.id) else { return } // offline: stop, the next poll tries again
-                set(t.id, list, updatedAt: t.updatedAt)
+                askedAt[t.id] = Date()
+                // A chat the app has neither in memory nor on disk asks without an ETag.
+                let have = memory[t.id] != nil || FileManager.default.fileExists(atPath: file(t.id).path)
+                guard let r = try? await api.events(t.id, etag: have ? etags[t.id] : nil) else { return } // offline: stop, the next poll tries again
+                if let e = r.etag { etags[t.id] = e }
+                if let list = r.events { set(t.id, list, updatedAt: t.updatedAt) } else { loadedAt[t.id] = t.updatedAt }
             }
         }
     }

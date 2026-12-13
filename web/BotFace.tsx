@@ -1,8 +1,9 @@
 // A Bot's icon, like a project's icon in Claude Code for desktop: one drawn glyph in one color, no background tile.
 // A face is "g:<glyph>:<color>" (color optional; none = the text color). Older Bots keep their emoji, drawn as before.
 // BotFaceEdit adds the inline picker: hover (or focus) the icon and the colors and glyphs open below it.
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Button, Chip } from "./ui.tsx";
+import { Popover, PopoverContent, PopoverTrigger } from "./components/ui/popover.tsx";
 import { useT } from "./i18n.ts";
 
 /** The glyphs: thin outlines on a 24 grid (1.5 stroke, round caps, no fills), like the desktop app's project icons. */
@@ -17,6 +18,7 @@ const GLYPHS: Record<string, ReactNode> = {
   heart: <path d="M12 20.5s-8.5-5-8.5-11A4.7 4.7 0 0 1 12 6.9a4.7 4.7 0 0 1 8.5 2.6c0 6-8.5 11-8.5 11z" />,
   bolt: <path d="M13.5 2.5L5 13.5h6l-1 8 8.5-11h-6z" />,
   star: <path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" />,
+  inbox: <><path d="M3.5 13.5l2.6-7.2A2 2 0 0 1 8 5h8a2 2 0 0 1 1.9 1.3l2.6 7.2V18a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" /><path d="M3.5 13.5h5l1.5 2.5h4l1.5-2.5h5" /></>,
   smile: <><circle cx="12" cy="12" r="9" /><path d="M8.5 14.5c.9 1.4 2.1 2.1 3.5 2.1s2.6-.7 3.5-2.1M9 9.5h.01M15 9.5h.01" /></>,
   ghost: <><path d="M5 20.5V11a7 7 0 0 1 14 0v9.5l-2.3-2-2.3 2-2.4-2-2.4 2-2.3-2z" /><path d="M9.5 10.5h.01M14.5 10.5h.01" /></>,
   owl: <><path d="M5 4.5l2.5 2h9l2.5-2v10a7 7 0 0 1-7 7 7 7 0 0 1-7-7z" /><circle cx="9.2" cy="11" r="2" /><circle cx="14.8" cy="11" r="2" /><path d="M12 13.5v1.5" /></>,
@@ -80,25 +82,26 @@ export function FacePicker({ face, onPick }: { face: string; onPick: (f: string)
     <div className="face-picker">
       <div className="face-colors" role="radiogroup" aria-label={tr("Color")}>
         {FACE_COLORS.map((c) => (
-          <button type="button" key={c.id} role="radio" aria-checked={cur.color === c.id} aria-label={c.id} className={cur.color === c.id ? "on" : ""} style={{ background: c.css }} onClick={() => onPick(makeFace(glyph, c.id))} />
+          <Chip key={c.id} radio square on={cur.color === c.id} aria-label={c.id} style={{ background: c.css }} onClick={() => onPick(makeFace(glyph, c.id))} />
         ))}
-        <button type="button" role="radio" aria-checked={!!cur.glyph && !cur.color} aria-label={tr("No color")} className={`none ${cur.glyph && !cur.color ? "on" : ""}`} onClick={() => onPick(makeFace(glyph, ""))}>
+        <Chip radio square on={!!cur.glyph && !cur.color} aria-label={tr("No color")} className="none" onClick={() => onPick(makeFace(glyph, ""))}>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="12" cy="12" r="9" /><path d="M5.6 5.6l12.8 12.8" /></svg>
-        </button>
+        </Chip>
       </div>
       <div className="face-glyphs" role="radiogroup" aria-label={tr("Icon")}>
         {GLYPH_NAMES.map((n) => (
-          <button type="button" key={n} role="radio" aria-checked={cur.glyph === n} aria-label={n} className={cur.glyph === n ? "on" : ""} onClick={() => onPick(makeFace(n, cur.color))}>
+          <Chip key={n} radio square on={cur.glyph === n} aria-label={n} onClick={() => onPick(makeFace(n, cur.color))}>
             <BotFace face={makeFace(n, "")} size={20} />
-          </button>
+          </Chip>
         ))}
       </div>
     </div>
   );
 }
 
-/** The icon with the inline picker: hover (or focus) the icon and the picker opens below it; a pick is saved at once.
- *  The picker goes to document.body at a fixed place under the icon, so no list or card around it can clip it. */
+/** The icon with the inline picker: hover the icon (or click it, or Enter on it) and the picker opens below it in a
+ *  Popover; a pick is saved at once. Radix keeps it on screen, closes it on Esc or a click outside, and a click or key
+ *  open moves the focus into it (a hover open leaves the focus where it is). */
 export function BotFaceEdit({ face, onPick, size, className }: { face: string; onPick: (f: string) => void; size?: number; className?: string }) {
   const tr = useT();
   const [open, setOpen] = useState(false);
@@ -109,60 +112,37 @@ export function BotFaceEdit({ face, onPick, size, className }: { face: string; o
     setShown(f);
     onPick(f);
   };
-  const [at, setAt] = useState<{ left: number; top: number } | null>(null);
   const t = useRef<number>(0);
-  const btn = useRef<HTMLButtonElement>(null);
-  const pop = useRef<HTMLDivElement>(null);
+  const byHover = useRef(false);
   const show = () => {
     window.clearTimeout(t.current);
+    if (!open) byHover.current = true;
     setOpen(true);
   };
   const hide = () => {
     window.clearTimeout(t.current);
-    t.current = window.setTimeout(() => setOpen(false), 180);
+    if (byHover.current) t.current = window.setTimeout(() => setOpen(false), 180);
   };
-  useLayoutEffect(() => {
-    if (!open || !btn.current) return;
-    const place = () => {
-      const r = btn.current!.getBoundingClientRect();
-      const w = pop.current?.offsetWidth ?? 300, h = pop.current?.offsetHeight ?? 200;
-      const below = r.bottom + h + 8 <= window.innerHeight;
-      setAt({ left: Math.max(8, Math.min(r.left - 6, window.innerWidth - w - 8)), top: below ? r.bottom : Math.max(8, r.top - h) });
-    };
-    place();
-    const raf = requestAnimationFrame(place);
-    window.addEventListener("scroll", place, true);
-    window.addEventListener("resize", place);
-    return () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener("scroll", place, true);
-      window.removeEventListener("resize", place);
-    };
-  }, [open]);
-  useEffect(() => {
-    if (!open) return;
-    const k = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    const c = (e: MouseEvent) => !btn.current?.contains(e.target as Node) && !pop.current?.contains(e.target as Node) && setOpen(false);
-    window.addEventListener("keydown", k);
-    window.addEventListener("mousedown", c);
-    return () => {
-      window.removeEventListener("keydown", k);
-      window.removeEventListener("mousedown", c);
-    };
-  }, [open]);
   useEffect(() => () => window.clearTimeout(t.current), []);
   return (
     <span className="face-edit" onMouseEnter={show} onMouseLeave={hide}>
-      <button ref={btn} type="button" className={`face-edit-btn ${className ?? ""}`} aria-haspopup="true" aria-expanded={open} aria-label={tr("Change the icon")} onFocus={show} onClick={() => setOpen((o) => !o)}>
-        <BotFace face={shown} size={size} />
-      </button>
-      {open &&
-        createPortal(
-          <div ref={pop} className="face-pop" style={{ left: at?.left ?? -9999, top: at?.top ?? -9999 }} onMouseEnter={show} onMouseLeave={hide} onClick={(e) => e.stopPropagation()}>
-            <FacePicker face={shown} onPick={pick} />
-          </div>,
-          document.body,
-        )}
+      <Popover
+        open={open}
+        onOpenChange={(o) => {
+          window.clearTimeout(t.current);
+          byHover.current = false;
+          setOpen(o);
+        }}
+      >
+        <PopoverTrigger asChild>
+          <Button variant="ghost" className={`face-edit-btn ${className ?? ""}`} aria-label={tr("Change the icon")}>
+            <BotFace face={shown} size={size} />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent className="face-pop" aria-label={tr("Change the icon")} onMouseEnter={show} onMouseLeave={hide} onClick={(e) => e.stopPropagation()} onOpenAutoFocus={(e) => byHover.current && e.preventDefault()}>
+          <FacePicker face={shown} onPick={pick} />
+        </PopoverContent>
+      </Popover>
     </span>
   );
 }

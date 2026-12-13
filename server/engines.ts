@@ -21,10 +21,13 @@ export type EngineCaps = {
   compact: boolean;
   /** Messages reach the agent while it works (the same turn); else they start the next turn. */
   liveMessages: boolean;
-  /** Incognito tasks (plain agent in an empty box, incognito.ts). */
+  /** Incognito tasks (plain agent in an empty box, incognito.ts; the wrapper's mode incognito with --engine). */
   incognito: boolean;
-  /** Runs on other places (SSH machines, the person's Mac) when the provider's endpoint is on the internet. */
+  /** Runs on the person's own computer as a place (macplace.ts) when the provider's endpoint is on the internet. */
   elsewhere: boolean;
+  /** Runs on SSH machines (places.ts): Claude Code with the mirror of the setup, an ACP agent with that machine's own
+   *  sign-in and its Taskdesk tools through SSH (remoteAgent). */
+  ssh: boolean;
   /** Runs as the task's owner on a shared server (through the run-as wrapper, runas.ts). */
   sharedServer: boolean;
   /** Reports the context size it uses (Task.contextUsed). */
@@ -32,14 +35,14 @@ export type EngineCaps = {
 };
 
 export const ENGINES: Record<Engine, EngineCaps> = {
-  claude: { label: 'Claude Code', rewind: true, forkSession: true, compact: true, liveMessages: true, incognito: true, elsewhere: true, sharedServer: true, contextSize: true },
-  codex: { label: 'OpenAI Codex', rewind: true, forkSession: true, compact: true, liveMessages: false, incognito: false, elsewhere: false, sharedServer: true, contextSize: true },
-  antigravity: { label: 'Google Antigravity', rewind: false, forkSession: false, compact: true, liveMessages: false, incognito: false, elsewhere: false, sharedServer: true, contextSize: true },
+  claude: { label: 'Claude Code', rewind: true, forkSession: true, compact: true, liveMessages: true, incognito: true, elsewhere: true, ssh: true, sharedServer: true, contextSize: true },
+  codex: { label: 'OpenAI Codex', rewind: true, forkSession: true, compact: true, liveMessages: false, incognito: true, elsewhere: false, ssh: false, sharedServer: true, contextSize: true },
+  antigravity: { label: 'Google Antigravity', rewind: true, forkSession: false, compact: true, liveMessages: false, incognito: true, elsewhere: true, ssh: true, sharedServer: true, contextSize: true },
   // Any ACP agent: one process per turn as the owner (the wrapper's acp-<id> mode), the session resumed or loaded when
-  // the agent can. No manual compaction (ACP has no common command for it), no checkpoints; it reports its context.
-  acp: { label: 'ACP agent', rewind: false, forkSession: false, compact: false, liveMessages: false, incognito: false, elsewhere: false, sharedServer: true, contextSize: true },
+  // the agent can. Manual compaction summarizes into a fresh session; rewind resets to the conversation before that message.
+  acp: { label: 'ACP agent', rewind: true, forkSession: false, compact: true, liveMessages: false, incognito: true, elsewhere: true, ssh: true, sharedServer: true, contextSize: true },
   // Runs in the service's own process: its tools run as the service user, so not on a shared server (no run-as yet).
-  loop: { label: 'Taskdesk agent', rewind: false, forkSession: false, compact: true, liveMessages: false, incognito: false, elsewhere: false, sharedServer: false, contextSize: true },
+  loop: { label: 'Taskdesk agent', rewind: true, forkSession: true, compact: true, liveMessages: false, incognito: false, elsewhere: false, ssh: false, sharedServer: false, contextSize: true },
 };
 
 export const ENGINE_IDS = Object.keys(ENGINES) as Engine[];
@@ -60,9 +63,11 @@ export function unsupported(e: Engine, cap: Exclude<keyof EngineCaps, 'label'>, 
     case 'liveMessages':
       return `${on} reads new messages when its turn ends.`;
     case 'incognito':
-      return `Incognito tasks run on Claude Code only: ${on} has no empty box of its own.`;
+      return `${on} runs in this service's own process, so it has no empty box of its own for an incognito task.`;
     case 'elsewhere':
-      return `${on} runs only on this server or computer, not on other places.`;
+      return `${on} runs only on this server or computer, not on the person's own computer as a place.`;
+    case 'ssh':
+      return `${on} runs only on this server or computer, not on SSH machines.`;
     case 'sharedServer':
       return `${on} is not available on a shared server.`;
     case 'contextSize':

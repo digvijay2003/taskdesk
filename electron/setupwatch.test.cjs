@@ -3,11 +3,10 @@ const assert = require('node:assert/strict');
 const dgram = require('node:dgram');
 const claim = require('./setupclaim.cjs');
 const { createWatcher, stunCheck, healthCheck } = require('./setupwatch.cjs');
-const { setupPage, parseAction } = require('./setuppage.cjs');
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-test('the watcher reads the relay, opens each report, checks the firewall and hands the join code over once', async () => {
+test('the watcher reads the relay, opens each report, checks the firewall and hands the invite link over once', async () => {
   const token = await claim.makeToken();
   const t = claim.parseToken(token);
   const keys = await claim.deriveKeys(t.key);
@@ -127,15 +126,4 @@ test('health check: only Headscale’s {"status":"pass"} counts', async () => {
   assert.equal(await healthCheck('h.example.com', { fetchImpl: async () => new Response('{"status":"fail"}', { status: 500 }) }), false);
   assert.equal(await healthCheck('h.example.com', { fetchImpl: async () => new Response('<html>', { status: 200 }) }), false);
   assert.equal(await healthCheck('h.example.com', { fetchImpl: async () => { throw new Error('ECONNREFUSED'); } }), false);
-});
-
-test('setup page: a data page that carries no raw HTML from the model, and its actions', () => {
-  const page = decodeURIComponent(setupPage({ mode: 'watch', view: { title: '</script><b>x', steps: [] } }).split(',').slice(1).join(','));
-  assert.ok(!page.includes('</script><b>'));
-  assert.ok(page.includes('taskdesk-setup://'));
-  assert.deepEqual(parseAction('taskdesk-setup://open').action, 'open');
-  const a = parseAction(`taskdesk-setup://watch?t=${encodeURIComponent('tdc1_x')}`);
-  assert.equal(a.action, 'watch');
-  assert.equal(a.params.get('t'), 'tdc1_x');
-  assert.equal(parseAction('https://example.com'), null);
 });

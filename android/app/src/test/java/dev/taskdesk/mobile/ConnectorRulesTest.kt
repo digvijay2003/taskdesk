@@ -78,6 +78,16 @@ class ConnectorRulesTest {
         assertNull(PeopleRules.teammate(t, Viewer.SINGLE, people))
     }
 
+    @Test fun rowBadgeShowsEveryOwnerUnderEveryone() {
+        val t = TaskItem(id = "t", owner = "alice")
+        val people = mapOf("alice" to PersonItem("alice", "Alice", avatar = "/avatar/alice?v=1-abcd1234"))
+        val v = Viewer("alice", multiplayer = true)
+        assertEquals("/avatar/alice?v=1-abcd1234", PeopleRules.rowOwner(t, v, people, everyone = true)?.avatar)
+        assertNull("my own task under Mine: no badge", PeopleRules.rowOwner(t, v, people, everyone = false))
+        assertEquals("Bob", PeopleRules.rowOwner(t.copy(owner = "bob"), v, people, everyone = false)?.name)
+        assertNull(PeopleRules.rowOwner(t, Viewer.SINGLE, people, everyone = true))
+    }
+
     @Test fun demoAnswersTheNewCalls() {
         val p = json.decodeFromString(LoginsPage.serializer(), Demo.handle("/api/logins", "GET", null))
         assertEquals(1, p.broken.size)

@@ -22,37 +22,58 @@ struct NewTaskView: View {
     @StateObject private var files = AttachmentDraft()
     /// Voice tasks whose start failed: their recordings wait here to be sent again.
     @ObservedObject private var voiceOutbox = VoiceOutbox.shared
+    @ObservedObject private var dictationJobs = DictationJobs.shared
 
     var body: some View {
         NavigationStack {
             Form {
                 if store.offline { Section { OfflineNote() }.listRowBackground(Color.clear).listRowInsets(EdgeInsets()) }
                 Section(tr("Task")) {
-                    TextField(tr("What should the agent do?"), text: $prompt, axis: .vertical)
-                        .lineLimit(4 ... 12).focused($focused)
-                        .pastesFiles(into: files, api: store.api, focused: focused)
-                    // As in the reply box: tap the mic to speak the task, then ↑ starts it with the voice message at
-                    // once (Taskdesk transcribes it); the I-beam puts the text into the box instead.
+                    // As in the reply box: tap the mic to speak the task, live grey text shows while recording and
+                    // transcribing, ✓ puts the cleaned text into the box to edit, and Start sends it once ready.
                     VoiceObserving(voice: voice, dictation: dictation) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(alignment: .center, spacing: 8) {
-                            if voice.phase == .idle {
-                                AttachButton(files: files, api: store.api).composerSlot()
-                                DictationStatus(dictation: dictation, quietWhileRecording: true)
-                                Spacer()
-                            } else {
-                                VoiceRecordingBar(voice: voice, dictation: dictation, edit: editVoice)
+                        let livePreview = [dictationJobs.preview(DictationJobs.newTask), voice.phase != .idle ? dictation.live : ""]
+                            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                            .filter { !$0.isEmpty }
+                            .joined(separator: " ")
+                        VStack(alignment: .leading, spacing: 4) {
+                            ZStack(alignment: .topLeading) {
+                                if prompt.isEmpty, !livePreview.isEmpty {
+                                    Text(livePreview)
+                                        .font(.body).foregroundStyle(Palette.inkFaint)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .allowsHitTesting(false)
+                                }
+                                TextField(livePreview.isEmpty ? tr("What should the agent do?") : "", text: $prompt, axis: .vertical)
+                                    .lineLimit(4 ... 12).focused($focused)
+                                    .pastesFiles(into: files, api: store.api, focused: focused)
                             }
-                            if dictation.busy && voice.phase == .idle {
-                                ProgressView().frame(width: 34, height: 34)
-                            } else if store.me?.micShown != false {
-                                VoiceMicButton(voice: voice, dictation: dictation, prepare: { focused = false; dictation.prefix = prompt },
-                                               send: sendVoice, stop: editVoice)
-                                .composerSlot()
+                            if !prompt.isEmpty, !livePreview.isEmpty {
+                                Text(livePreview)
+                                    .font(.body).foregroundStyle(Palette.inkFaint)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                             }
                         }
-                        .animation(.easeOut(duration: 0.18), value: voice.phase)
-                    }
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(alignment: .center, spacing: 8) {
+                                if voice.phase == .idle {
+                                    AttachButton(files: files, api: store.api).composerSlot()
+                                    DictationStatus(dictation: dictation, quietWhileRecording: true)
+                                    Spacer()
+                                } else {
+                                    VoiceRecordingBar(voice: voice, dictation: dictation, done: stopToBox)
+                                }
+                                if dictation.busy && voice.phase == .idle {
+                                    ProgressView().frame(width: 34, height: 34)
+                                } else if store.me?.micShown != false && voice.phase == .idle {
+                                    VoiceMicButton(voice: voice, dictation: dictation, prepare: { focused = false; dictation.prefix = prompt },
+                                                   stop: stopToBox)
+                                    .composerSlot()
+                                }
+                            }
+                            .animation(.easeOut(duration: 0.18), value: voice.phase)
+                            DictationJobStatus(box: DictationJobs.newTask)
+                        }
                     }
                     if !files.isEmpty { AttachmentChips(files: files) }
                 }
@@ -108,12 +129,15 @@ struct NewTaskView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(tr("Cancel")) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(tr("Start##verb")) { create() }
-                        .disabled(prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || cwd.isEmpty || store.offline)
+                    Button(tr("Start##verb")) { start() }
+                        .disabled((prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !dictationJobs.working(DictationJobs.newTask) && voice.phase == .idle) || cwd.isEmpty || store.offline)
                 }
             }
             // A share that came while New task is open already.
             .onChange(of: store.shared) { _, _ in takeShared() }
+            // A dictated text that is ready goes into the box while New task shows (DictationJobs).
+            .onAppear { DictationJobs.shared.show(DictationJobs.newTask) { said in prompt = LiveSpeech.join(prompt, said) } }
+            .onDisappear { DictationJobs.shared.hide(DictationJobs.newTask) }
             .task {
                 if let d = store.newTaskDraft, prompt.isEmpty {
                     prompt = d
@@ -155,18 +179,34 @@ struct NewTaskView: View {
         }
     }
 
-    /// "Edit as text" in the recording bar: the speech becomes text in the box; Start starts the task.
-    private func editVoice() {
-        withAnimation { voice.reset() }
-        Task { prompt = dictation.boxText(await dictation.finish(api: store.api)) }
-    }
-
-    /// Send in the recording bar: the task starts at once with the voice message (and the typed text, if any); nobody
-    /// waits for the transcript. Only silence: nothing starts, the box keeps its text.
-    private func sendVoice() {
+    /// ✓ in the recording pill: the text comes into the box to edit (DictationJobs; with New task closed it waits as
+    /// the next New task's text).
+    private func stopToBox() {
         withAnimation { voice.reset() }
         guard let file = dictation.finishRecording() else { return }
-        create(voice: file)
+        let st = store
+        DictationJobs.shared.start(box: DictationJobs.newTask, file: file, heard: dictation.lastHeard, before: prompt, api: store.api) { said in
+            st.newTaskDraft = LiveSpeech.join(st.newTaskDraft ?? "", said)
+        }
+    }
+
+    /// Start: with dictated text still being written down (or a recording running), the task starts at once and its
+    /// text follows when it is ready (VoiceOutbox with `asText`); else as typed.
+    private func start() {
+        if voice.phase != .idle || dictationJobs.working(DictationJobs.newTask) { return sendDictated() }
+        create()
+    }
+
+    /// ↑ in the recording bar (or Start while "Transcribing…"): the task starts now with the typed text, and the
+    /// dictated text follows once it is written down. Only silence: nothing starts, the box keeps its text.
+    private func sendDictated() {
+        withAnimation { voice.reset() }
+        var recs = DictationJobs.shared.take(DictationJobs.newTask).map { (file: $0.file, heard: $0.heard, voiceId: $0.voiceId) }
+        if dictation.state == .recording, let file = dictation.finishRecording() { recs.append((file, dictation.lastHeard, nil)) }
+        guard let first = recs.first else { return }
+        // A second recording still being written down at the same moment (rare): the task takes the first one.
+        for r in recs.dropFirst() { try? FileManager.default.removeItem(at: r.file) }
+        create(voice: first)
     }
 
     /// A voice task that did not start: Send tries it again (same task id, so it never starts twice), Delete drops it.
@@ -194,7 +234,10 @@ struct NewTaskView: View {
     /// The task as the list shows it until Taskdesk has it.
     private func pendingTask(id: String, text: String, voice: Bool, cwd: String, place: String, incognito: Bool) -> TaskItem {
         let now = Date().timeIntervalSince1970 * 1000
-        let first = text.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? ""
+        let cleaned = text.replacing(#/\[image[ \u{00A0}]#\d+\]/#, with: " ")
+        let first = cleaned.split(separator: "\n", omittingEmptySubsequences: true)
+            .map { $0.replacing(#/[ \t]+/#, with: " ").trimmingCharacters(in: .whitespaces) }
+            .first(where: { !$0.isEmpty }) ?? ""
         // The server's title for a voice task until its transcript is in (routes/tasks.ts VOICE_TITLE).
         let title = first.count > 80 ? String(first.prefix(77)) + "…" : (first.isEmpty ? (voice ? "Voice message" : "New task") : first)
         return TaskItem(id: id, title: title, prompt: text, cwd: cwd == "auto" || incognito ? "~" : cwd, status: "working", busy: true, pending: nil, updatedAt: now, createdAt: now, place: place.isEmpty || incognito ? nil : place, owner: store.me?.person, incognito: incognito ? true : nil)
@@ -204,7 +247,8 @@ struct NewTaskView: View {
     /// (the app picks the task id, like web/NewSession.tsx). A failure takes it out again and brings the text back.
     /// `voice`: a recording (Dictation.finishRecording) that goes with the task; VoiceOutbox sends it, and keeps it when
     /// the task cannot start.
-    private func create(voice file: URL? = nil) {
+    private func create(voice rec: (file: URL, heard: String, voiceId: String?)? = nil) {
+        let file = rec?.file
         let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         let id = kept.flatMap { $0.text == text ? $0.id : nil } ?? String(format: "%08x", UInt32.random(in: .min ... .max))
         let t = pendingTask(id: id, text: text, voice: file != nil, cwd: cwd, place: place, incognito: incognito)
@@ -217,7 +261,8 @@ struct NewTaskView: View {
             onCreated(id)
             Task {
                 let full = await files.composeWhenReady(text)
-                VoiceOutbox.shared.send(taskId: id, file: file, typed: full, newTask: .init(cwd: cwd, place: place.isEmpty ? nil : place, incognito: incognito), store: st)
+                VoiceOutbox.shared.send(taskId: id, file: file, typed: full, newTask: .init(cwd: cwd, place: place.isEmpty ? nil : place, incognito: incognito), store: st,
+                                        asText: true, heard: rec?.heard ?? "", voiceId: rec?.voiceId)
             }
             return
         }
@@ -353,7 +398,7 @@ struct SettingsView: View {
                     }
                     NavigationLink { DevicesView() } label: { Label(tr("Places"), systemImage: "desktopcomputer.and.iphone") }
                 } header: { Text(tr("Devices")) } footer: {
-                    Text(tr("Your computer: Run on my computer without asking and the Computer guard. Places: where agents run, and your computers and phones on the Taskdesk network."))
+                    Text(tr("Your computer: Run on my computer without asking, linking it with this phone, and on a Mac the Computer guard. Places: where agents run, and your computers and phones on the Taskdesk network."))
                 }
                 if store.pairing?.isDemo == true {
                     Section {
@@ -496,7 +541,8 @@ struct BehaviorView: View {
     @AppStorage(Store.chatFullscreenKey) private var chatFullscreen = false
     @AppStorage(LinkOpening.key) private var linksInApp = false
     @AppStorage(QuickLink.key) private var quickLink = QuickLink.fallback
-    @AppStorage(SpeechToText.key) private var speechToText = SpeechToText.taskdesk
+    @AppStorage(SpeechToText.key) private var speechToText = SpeechToText.standard
+    @AppStorage(Haptics.key) private var haptics = true
     @State private var chipError: String?
     @State private var voiceError: String?
     @State private var languageError: String?
@@ -523,6 +569,12 @@ struct BehaviorView: View {
                     .tint(Palette.live)
             } header: { Text(tr("Wide screen")) } footer: {
                 Text(tr("On a wide screen (the Duo opened or turned, an iPad) a task opens with the chat over the full width and the list hidden. The button at the top left of the chat shows the list again. Off (default): list and chat side by side. This device only."))
+            }
+            Section {
+                Toggle(tr("Haptics"), isOn: $haptics)
+                    .tint(Palette.live)
+            } header: { Text(tr("Touch")) } footer: {
+                Text(tr("On (default): a light tap when you send, a firmer one when you answer a card, and one when the open task needs you or is done. Off: no taps from Taskdesk. The system's own haptics setting still applies. This device only."))
             }
             if store.me != nil {
                 Section {

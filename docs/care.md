@@ -32,7 +32,8 @@ money or messages to others; never a looser limit), run it again, resume a pause
 (`POST /api/care/failures/<id>`) and ask the person only when only they can fix it. It ends like a scheduled run: a
 `Quiet: repaired …` end keeps the task in Workflows.
 
-- At most one repair per job per day (`repairs` in the log).
+- At most one repair per job per day, and at most 3 per person per day (`REPAIRS_PER_DAY`; `repairs` in the log).
+  More failures than that wait for the nightly run, which handles them all in one turn.
 - It waits while the task works, waits for a gate, is limited, put away with a reminder or waits for room; after 2 hours
   without a free moment it is dropped and the nightly run picks it up.
 - Usage limits and a Bot's budget apply as for every turn.
@@ -45,6 +46,13 @@ The nightly retro became the nightly care run: one "Nightly care" task per perso
 (`server/retro.ts`; on servers and on computers alike, except a computer's private side while it is linked to a server).
 Its runs follow `kit/retro/NIGHTLY.md` as before, and Taskdesk adds the care steps to the prompt when the run starts
 (`careNightlyNote`):
+
+Cost: it runs on Sonnet on Claude (`NIGHTLY_MODEL`; a task Taskdesk had put on Opus moves once, `sonnetFix`; a model
+the person picks stays). A quiet night costs no model call: before the run Taskdesk checks in code (`nightSignals`,
+`nightWork` in `server/retro.ts`, `quietNight` in `runner.ts`) whether there is anything since the last run:
+interruptions, the person's messages (for the memory step), open failures, a failed or clearly late update. With none,
+the run is skipped and counted like a gate's no; it still runs once a week (`NIGHTLY_MAX_GAP`).
+`TASKDESK_NIGHTLY_ALWAYS=1` runs it every night.
 
 - **A. Updates.** Server: `GET /api/server-update` (behind on its channel, the last update failed) → `POST
   /api/server-update {now: true}`; the root timer does the update, the agent never uses sudo. This reuses the server

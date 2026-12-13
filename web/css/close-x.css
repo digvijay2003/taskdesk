@@ -1,7 +1,10 @@
 /* IconButton size xs (CloseX in web/ui/parts.tsx): the small × that closes a panel or removes an item. It replaced
    .up-close, .apps-x, .star-x, .attach-x, .sp-tab-x, .side-tab-x and .bp-x; tabs keep their class only to show it on
    hover and to space it. */
+/* In Tailwind's components layer: the shadcn part (web/components/ui/) wins over it; a page's own rule wins over both. */
+@layer components {
 .icon-btn.xs { flex: none; width: 20px; height: 20px; border-radius: var(--radius-xs); color: var(--ink-faint); }
 .icon-btn.xs svg { width: 12px; height: 12px; }
 .icon-btn.xs:hover { background: var(--surface-hover); color: var(--ink); }
 .icon-btn.xs:focus-visible { outline: 2px solid var(--action); outline-offset: 0; }
+}

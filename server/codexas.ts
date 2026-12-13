@@ -13,16 +13,22 @@ const env = process.env;
 const user = env.TASKDESK_CODEX_USER ?? '';
 const unit = env.TASKDESK_CODEX_UNIT || undefined;
 const cwd = env.TASKDESK_CODEX_CWD ?? '';
+// Another Codex account of the owner (providers.ts accountOf): the wrapper's --account, its own CODEX_HOME.
+const account = env.TASKDESK_CODEX_ACCOUNT || undefined;
+// Shared Codex sign-in from another member: the wrapper copies only auth.json into this member's own folder.
+const sharedFrom = env.TASKDESK_CODEX_SHARED_FROM || undefined;
+// An incognito task (incognito.ts): Codex in the task's box (the wrapper's mode incognito with --engine codex).
+const box = env.TASKDESK_CODEX_BOX || undefined;
 // Secrets of the unit, on stdin: the owner's own key (the SDK sets CODEX_API_KEY) and the task's connector token.
 const secrets: Record<string, string> = {
   ...(env.CODEX_API_KEY ? { CODEX_API_KEY: env.CODEX_API_KEY } : {}),
   ...(env.TASKDESK_MCP_TOKEN ? { TASKDESK_MCP_TOKEN: env.TASKDESK_MCP_TOKEN } : {}),
 };
 
-if (env.TASKDESK_CODEX_RELAY === '1' && unit) {
+if (env.TASKDESK_CODEX_RELAY === '1' && unit && !box) {
   let rc: ReturnType<typeof engineRelay>;
   try {
-    rc = engineRelay({ linuxUser: user }, 'codex', process.argv.slice(2), { cwd, unit, secrets, onStderr: (d) => process.stderr.write(d) });
+    rc = engineRelay({ linuxUser: user }, 'codex', process.argv.slice(2), { cwd, unit, secrets, ...(account ? { account } : {}), ...(sharedFrom ? { sharedFrom } : {}), onStderr: (d) => process.stderr.write(d) });
   } catch (e) {
     process.stderr.write(`codexas: ${(e as Error).message}\n`);
     process.exit(2);
@@ -58,7 +64,9 @@ if (env.TASKDESK_CODEX_RELAY === '1' && unit) {
 function start() {
   let child: ReturnType<typeof runAs>;
   try {
-    child = runAs({ linuxUser: user }, 'codex', process.argv.slice(2), { cwd, unit, secrets });
+    child = box
+      ? runAs({ linuxUser: user }, 'incognito', process.argv.slice(2), { cwd, unit, secrets, box, engine: 'codex' })
+      : runAs({ linuxUser: user }, 'codex', process.argv.slice(2), { cwd, unit, secrets, ...(account ? { account } : {}), ...(sharedFrom ? { sharedFrom } : {}) });
   } catch (e) {
     process.stderr.write(`codexas: ${(e as Error).message}\n`);
     process.exit(2);

@@ -70,7 +70,7 @@ export function PublishButton({ taskId, title, event }: { taskId: string; title:
           {!page ? (
             <>
               <p>{tr("Publishing makes this page public. Anyone with the link can open it.")}</p>
-              <Button size="sm" variant="primary" disabled={busy} onClick={publish}>
+              <Button busy={busy} size="sm" variant="primary" disabled={busy} onClick={publish}>
                 {busy ? tr("Making it public…") : tr("Make public")}
               </Button>
             </>
@@ -79,7 +79,7 @@ export function PublishButton({ taskId, title, event }: { taskId: string; title:
               <p>{tr("Unpublish? Its link stops working and every published version is deleted.")}</p>
               <div className="wdg-pub-row">
                 <Button size="sm" onClick={() => setSure(false)}>{tr("Cancel")}</Button>
-                <Button size="sm" variant="danger" disabled={busy} onClick={unpublish}>
+                <Button busy={busy} size="sm" variant="danger" disabled={busy} onClick={unpublish}>
                   {busy ? tr("Unpublishing…") : tr("Unpublish")}
                 </Button>
               </div>
@@ -98,7 +98,7 @@ export function PublishButton({ taskId, title, event }: { taskId: string; title:
                   {copied === "version" ? tr("Copied") : tr("Copy link to version {n}", { n: mine.n })}
                 </Button>
               ) : (
-                <Button size="sm" variant="primary" disabled={busy} onClick={publish}>
+                <Button busy={busy} size="sm" variant="primary" disabled={busy} onClick={publish}>
                   {busy ? tr("Making it public…") : tr("Make this version public")}
                 </Button>
               )}

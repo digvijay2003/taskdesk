@@ -7,9 +7,15 @@ object NewTaskRules {
     /** The task's id, picked by the app: 8 hex digits like the server's own (store.ts isTaskId). */
     fun newId(): String = "%08x".format(random.nextInt())
 
-    /** The list's title until Taskdesk names it: the first line, at most 80 characters. */
+    private val IMAGE_REF = Regex("""\[image[ \u00A0]#\d+]""", RegexOption.IGNORE_CASE)
+    private val SPACES = Regex("""[ \t]+""")
+
+    /** The list's title until Taskdesk names it: the first non-empty line without image chips, at most 80 characters. */
     fun title(text: String): String {
-        val first = text.trim().lineSequence().firstOrNull().orEmpty()
+        val first = text.replace(IMAGE_REF, " ").lineSequence()
+            .map { it.replace(SPACES, " ").trim() }
+            .firstOrNull { it.isNotEmpty() }
+            .orEmpty()
         return when {
             first.isEmpty() -> tr("New task")
             first.length > 80 -> first.take(77) + "…"

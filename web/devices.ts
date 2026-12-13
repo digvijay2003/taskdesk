@@ -72,3 +72,37 @@ export function deviceId(store: Pick<Storage, "getItem" | "setItem"> | null = ty
   store?.setItem(ID_KEY, id);
   return id;
 }
+
+export type DesktopReportDeps = {
+  version: () => Promise<{ version: string; build: number | null } | null>;
+  channel: () => Promise<string | null>;
+  send: (d: { kind: "desktop"; id: string; name: string; version: string; build: number | null; channel: string | null }) => Promise<unknown>;
+  id: () => string;
+  name: () => string;
+};
+
+/**
+ * Reports this desktop app's current version and channel to the server (POST /api/devices/seen).
+ * Re-reads the channel on every call so an edit to the channel file outside the UI shows up in Settings › General ›
+ * Versions without waiting for a restart (#1347). Skips duplicate reports unless `force` is set.
+ */
+export function desktopReporter(deps: DesktopReportDeps) {
+  let last: string | null = null;
+  let cachedVersion: { version: string; build: number | null } | null = null;
+  return async (force = false): Promise<boolean> => {
+    const v = cachedVersion ?? (await deps.version().catch(() => null));
+    if (!v) return false;
+    cachedVersion = v;
+    const channel = await deps.channel().catch(() => null);
+    const name = deps.name();
+    const key = `${name}|${v.version}|${v.build ?? ""}|${channel ?? ""}`;
+    if (!force && last === key) return false;
+    try {
+      await deps.send({ kind: "desktop", id: deps.id(), name, version: v.version, build: v.build, channel });
+      last = key;
+      return true;
+    } catch {
+      return false;
+    }
+  };
+}

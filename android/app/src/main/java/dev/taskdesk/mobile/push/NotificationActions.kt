@@ -8,6 +8,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.RemoteInput
 import dev.taskdesk.mobile.Drafts
 import dev.taskdesk.mobile.Pairing
+import dev.taskdesk.mobile.SavedServers
 import dev.taskdesk.mobile.api.Api
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,34 +31,44 @@ class NotificationActions : BroadcastReceiver() {
         const val TASK = "taskId"
         const val ASK = "askId"
         const val TEXT = "answer"
+        /** The saved server that sent the notification (docs/multi-server-push.md); null from an older server. */
+        const val SID = "sid"
+
+        /** The button's call on `api`. ANSWER and REPLY without text do nothing. */
+        suspend fun perform(api: Api, action: String?, taskId: String, askId: String?, answer: String?, typed: String?) {
+            when (action) {
+                ANSWER -> api.reply(taskId, answer ?: return, askId = askId)
+                ARCHIVE -> api.action(taskId, "archive")
+                REPLY -> {
+                    if (typed.isNullOrEmpty()) return
+                    api.reply(taskId, typed, askId = askId)
+                }
+                REMIND -> api.action(taskId, "remind", mapOf("until" to System.currentTimeMillis() + 3_600_000))
+            }
+        }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
         val taskId = intent.getStringExtra(TASK) ?: return
-        val pairing = Pairing.load(context) ?: return
+        // The server that sent it, with its own address and token (not the current one's).
+        val sid = intent.getStringExtra(SID)
+        val pairing = (if (sid != null) SavedServers.pairing(context, sid) else Pairing.load(context)) ?: return
+        val current = sid == null || sid == SavedServers.current(context)
         val typed = if (intent.action == REPLY) RemoteInput.getResultsFromIntent(intent)?.getCharSequence(REPLY_TEXT)?.toString()?.trim() else null
         val done = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             val result = runCatching {
-                val api = Api(pairing)
-                when (intent.action) {
-                    ANSWER -> api.reply(taskId, intent.getStringExtra(TEXT) ?: return@runCatching, askId = intent.getStringExtra(ASK))
-                    ARCHIVE -> api.action(taskId, "archive")
-                    REPLY -> {
-                        if (typed.isNullOrEmpty()) return@runCatching
-                        api.reply(taskId, typed, askId = intent.getStringExtra(ASK))
-                    }
-                    REMIND -> api.action(taskId, "remind", mapOf("until" to System.currentTimeMillis() + 3_600_000))
-                }
+                perform(Api(pairing), intent.action, taskId, intent.getStringExtra(ASK), intent.getStringExtra(TEXT), typed)
             }
             withContext(Dispatchers.Main) {
                 // The notification goes either way after Reply (it would spin on); a reply that did not go out waits in
                 // the task's reply box (Drafts.kt).
-                if (result.isSuccess || intent.action == REPLY) NotificationManagerCompat.from(context).cancel(taskId, 1)
+                if (result.isSuccess || intent.action == REPLY) NotificationManagerCompat.from(context).cancel(Push.tag(sid, taskId), 1)
                 if (result.isFailure) {
-                    if (!typed.isNullOrEmpty()) Drafts.restore(context, taskId, typed)
+                    // The drafts on the phone are the current server's (ServerFiles): another server's reply cannot wait there.
+                    if (!typed.isNullOrEmpty() && current) Drafts.restore(context, taskId, typed)
                     val why = result.exceptionOrNull()?.message ?: dev.taskdesk.mobile.tr("Did not go through.")
-                    Toast.makeText(context, if (!typed.isNullOrEmpty()) dev.taskdesk.mobile.tr("Not sent: {why} Your reply waits in the task.", "why" to why) else why, Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, if (!typed.isNullOrEmpty() && current) dev.taskdesk.mobile.tr("Not sent: {why} Your reply waits in the task.", "why" to why) else if (!typed.isNullOrEmpty()) dev.taskdesk.mobile.tr("Not sent: {why}", "why" to why) else why, Toast.LENGTH_LONG).show()
                 }
             }
             done.finish()

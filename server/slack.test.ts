@@ -2,6 +2,7 @@
 // one-time code, strangers ignored, buttons that carry their card, Disconnect; plus the mrkdwn and the text rules.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { until } from './testuntil.ts';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -11,6 +12,8 @@ import { WebSocketServer, type WebSocket } from 'ws';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-sl-'));
 fs.mkdirSync(path.join(dir, 'data', 'events'), { recursive: true });
 process.env.TASKDESK_DATA = path.join(dir, 'data');
+// Bot tokens are vault secrets (docs/secrets.md): a vault's token file goes here, never to the server's /srv path.
+process.env.TASKDESK_SECRETS_DIR = path.join(dir, 'secrets');
 process.env.HOME = dir;
 process.env.TASKDESK_MOBILE = '0';
 
@@ -54,13 +57,6 @@ after(() => {
   api.close();
 });
 
-const until = async (ok: () => boolean, ms = 3000) => {
-  const end = Date.now() + ms;
-  while (!ok()) {
-    if (Date.now() > end) throw new Error('timed out');
-    await new Promise((r) => setTimeout(r, 20));
-  }
-};
 let n = 0;
 const dm = (user: string, text: string) => sock!.send(JSON.stringify({ type: 'events_api', envelope_id: `e${++n}`, payload: { event: { type: 'message', channel: 'D0001', channel_type: 'im', user, text, ts: `1.${n}` } } }));
 const posted = () => calls.filter((c) => c.method === 'chat.postMessage');
@@ -91,9 +87,9 @@ test('connect, link with a code, then only the linked user is let in', async () 
   assert.match(link.code!, /^TD-[0-9A-F]{8}$/);
   assert.equal(link.link, 'https://slack.com/app_redirect?app=A0TEST&team=T000TEST');
   dm('UADA00001', link.code!);
-  await until(() => sl.slackStatus(null).allow.length === 1);
-  await until(() => posted().some((c) => /Linked/.test(c.body.text)));
-  await until(() => sl.slackStatus(null).names.UADA00001 === 'Ada Lovelace');
+  await until('slack user allowed', () => sl.slackStatus(null).allow.length === 1, 3000);
+  await until('linked reply posted', () => posted().some((c) => /Linked/.test(c.body.text)), 3000);
+  await until('slack user name loaded', () => sl.slackStatus(null).names.UADA00001 === 'Ada Lovelace', 3000);
   assert.equal(sl.slackStatus(null).linked, true);
   assert.equal(sl.slackChannel.live(null), true);
 
@@ -121,7 +117,7 @@ test('buttons carry their card; Slack gets form fields, blocks as JSON', async (
 test('a slash command from another direct message answers in the direct message with the app', async () => {
   calls.length = 0;
   sock!.send(JSON.stringify({ type: 'slash_commands', envelope_id: 'sc1', payload: { user_id: 'UADA00001', channel_id: 'D0000009', text: 'help' } }));
-  await until(() => posted().some((c) => /new/.test(c.body.text ?? '')));
+  await until('new task reply posted', () => posted().some((c) => /new/.test(c.body.text ?? '')), 3000);
   assert.ok(posted().every((c) => c.body.channel === 'D0002'), 'never into the colleague chat');
 });
 
@@ -138,7 +134,7 @@ test('Disconnect forgets the tokens, who may write and open link codes', async (
   assert.throws(() => sl.slackLink(null), /tokens first/);
   // Connected again: the old code links nobody.
   await sl.setTokens(null, BOT, APP);
-  await until(() => !!sock && sock.readyState === 1);
+  await until('slack socket open', () => !!sock && sock.readyState === 1, 3000);
   dm('UZED00001', code!);
   await new Promise((r) => setTimeout(r, 200));
   assert.deepEqual(sl.slackStatus(null).allow, []);

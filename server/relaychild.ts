@@ -106,6 +106,8 @@ export class RelayChild extends EventEmitter implements SpawnedProcess {
         return;
       }
       if (this.held) this.release();
+      // The attach itself exited 75 (unit inactive or socket gone, no `\0g` frame): same "gone" as a dropped offset.
+      if (this.relayed === null && code === RELAY_GONE) this.gone = true;
       this.exitCode = this.relayed ?? (this.gone ? RELAY_GONE : (code ?? null));
       this.signalCode = this.relayed !== null || this.gone ? null : signal;
       this.stdout.end();

@@ -17,7 +17,10 @@ import { retroIntro, retroRunPrompt } from './prompts.ts';
 import { userName } from './settings.ts';
 import { isServer } from './mode.ts';
 import { privateMode } from './private.ts';
-import { careForJob } from './care.ts';
+import { careForJob, loadCare } from './care.ts';
+import { dayMessages } from './memoryday.ts';
+import { computerChannel, serverUpdate } from './serverupdate.ts';
+import { versionInfo } from './serverversion.ts';
 import { fileURLToPath } from 'node:url';
 import { defaultProvider, looksReady } from './modelready.ts';
 import { getProvider } from './providers.ts';
@@ -26,18 +29,34 @@ import { extract } from '../kit/retro/extract.mjs';
 export const RETRO_CRON = '30 3 * * *';
 const FILE = path.join(DATA_DIR, 'retro.json');
 const SINGLE = '_'; // single-user mode: the one person
-type Entry = { taskId: string | null; off?: boolean };
+/** `sonnet`: the one-time move of a task Taskdesk had put on Opus to Sonnet is done (a person's later pick stays). */
+type Entry = { taskId: string | null; off?: boolean; sonnet?: boolean };
 export const NIGHTLY_TITLE = 'Nightly care';
+/** The model of a nightly care task on Claude. */
+export const NIGHTLY_MODEL = 'sonnet';
 const OLD_TITLE = 'Nightly retro';
 
 /** Where the kit's runbooks are for the agents: the server's copy, else the running checkout's (a computer). */
 export const retroKit = () => (isServer() ? '/opt/taskdesk/kit' : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'kit'));
 
+/** The state in retro.json. Only a missing file starts empty: a file that does not read (cut off, a hand edit, a disk
+ *  error) throws and stays as it is, because the next save would otherwise drop every person's `off` and `sonnet`:
+ *  care would turn back on for a person who ended it, and the one-time Sonnet move would run again. */
 function load(): Record<string, Entry> {
-  try { return JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch { return {}; }
+  try {
+    const v = JSON.parse(fs.readFileSync(FILE, 'utf8')) as unknown;
+    if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('not an object');
+    return v as Record<string, Entry>;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return {};
+    throw new Error(`retro.json does not read (${(e as Error).message}); the nightly care state stays as it is. Repair or remove ${FILE}.`);
+  }
 }
+/** Through a temp file and a rename, so a stop in the middle of a save leaves the old file, not a cut-off one. */
 function save(s: Record<string, Entry>) {
-  fs.writeFileSync(FILE, JSON.stringify(s, null, 2));
+  const tmp = `${FILE}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(s, null, 2));
+  fs.renameSync(tmp, FILE);
 }
 
 /** A task's retro job: a workflow job that runs the nightly retro. */
@@ -65,6 +84,7 @@ export function ensureRetro(): string[] {
         renameOld(getTask(entry.taskId));
         quietFix(getTask(entry.taskId));
         modelFix(getTask(entry.taskId), owner ?? null);
+        if (!entry.sonnet) { sonnetFix(getTask(entry.taskId)); state[id] = { ...state[id], sonnet: true }; }
       }
       continue;
     }
@@ -73,15 +93,15 @@ export function ensureRetro(): string[] {
     if (own) { homeFix(own, person); renameOld(own); quietFix(own); modelFix(own, owner ?? null); state[id] = { taskId: own.id }; continue; }
     const name = person?.name ?? userName();
     const cwd = person ? personHome(person) : os.homedir();
-    // On Claude (Opus); on an install without Claude on the person's default provider.
+    // On Claude (Sonnet: the runbook is routine work, Opus costs several times more); else the person's default provider.
     const use = defaultProvider(owner ?? null);
     const p = getProvider(use.provider);
-    const model = use.model ?? (p.kind === 'claude' ? 'opus' : (p.models.find(Boolean) ?? ''));
+    const model = use.model ?? (p.kind === 'claude' ? NIGHTLY_MODEL : (p.models.find(Boolean) ?? ''));
     const task = createTask({ prompt: retroIntro(name), cwd, model, provider: p.id, title: NIGHTLY_TITLE, quiet: true, ...(owner ? { owner, createdBy: { kind: 'person', person: owner } } : {}) });
     const next = nextCron(RETRO_CRON, Date.now(), personZone(owner)) ?? Date.now() + 864e5;
     updateTask(task.id, { status: 'input', pending: 'done', workflow: { jobs: [{ id: randomUUID().slice(0, 8), cron: RETRO_CRON, prompt: retroRunPrompt(owner ?? null, retroKit()), nextRunAt: next }] } });
     addEvent(task.id, { kind: 'done', summary: task.prompt, links: [] });
-    state[id] = { taskId: task.id };
+    state[id] = { taskId: task.id, sonnet: true };
     made.push(task.id);
   }
   save(state);
@@ -100,8 +120,18 @@ export function modelFix(task: Task | undefined, owner: string | null): boolean 
   const use = defaultProvider(owner);
   const p = getProvider(use.provider);
   if (p.id === now.id || !looksReady(p, owner)) return false;
-  const model = use.model ?? (p.kind === 'claude' ? 'opus' : (p.models.find(Boolean) ?? ''));
+  const model = use.model ?? (p.kind === 'claude' ? NIGHTLY_MODEL : (p.models.find(Boolean) ?? ''));
   updateTask(task.id, { provider: p.id, model });
+  return true;
+}
+
+/**
+ * Nightly care ran on Opus before; it is routine work, so a task Taskdesk had put on Opus moves to Sonnet once
+ * (retro.json `sonnet`). A model the person picks after that stays.
+ */
+export function sonnetFix(task: Task | undefined): boolean {
+  if (!task || task.model !== 'opus' || getProvider(task.provider ?? 'claude').kind !== 'claude') return false;
+  updateTask(task.id, { model: NIGHTLY_MODEL });
   return true;
 }
 
@@ -203,4 +233,41 @@ export function setNightly(person: string | null, on: boolean): NightlyStatus {
 export function retroEpisodes(person: string | null, since: number, until = Date.now()) {
   const tasks = listTasks().filter((t) => !t.incognito && (person === null || t.owner === person));
   return extract({ tasks, eventsOf: (id) => getEvents(id), person, since, until });
+}
+
+/** Nightly care runs at least this often, also with nothing new (the weekly memory clean-up, Sundays' checks). */
+export const NIGHTLY_MAX_GAP = 7 * 86400_000;
+
+export type NightSignals = { episodes: number; messages: number; openFailures: number; updateProblem: boolean; lastRunAt?: number };
+
+/**
+ * Whether tonight's care run has work (pure): a quiet night (no interruptions, no messages of the person, no open
+ * failure, the update fine) costs no model call. It still runs once a week. Returns the reason, or null to skip.
+ */
+export function nightWork(s: NightSignals, now = Date.now()): string | null {
+  if (s.episodes > 0) return `${s.episodes} interruption(s)`;
+  if (s.messages > 0) return `${s.messages} message(s) to capture`;
+  if (s.openFailures > 0) return `${s.openFailures} open failure(s)`;
+  if (s.updateProblem) return 'the update needs a look';
+  if (!s.lastRunAt || now - s.lastRunAt >= NIGHTLY_MAX_GAP) return 'the weekly run';
+  return null;
+}
+
+/** The signals for one person's nightly care since its last run (all local reads, no model call). */
+export function nightSignals(owner: string | null, lastRunAt: number | undefined, now = Date.now()): NightSignals {
+  const since = lastRunAt ?? now - 864e5;
+  const episodes = retroEpisodes(owner, since, now).episodes.length;
+  const tasks = listTasks().filter((t) => !t.incognito && (owner === null || t.owner === owner));
+  const messages = dayMessages(tasks, (id) => getEvents(id), owner, since, { max: 1 }).messages;
+  const openFailures = loadCare(owner).failures.filter((f) => !f.fixedAt && !f.cause).length;
+  let updateProblem = false;
+  try {
+    if (isServer()) {
+      const u = serverUpdate();
+      updateProblem = u.state === 'failed' || !!versionInfo(u.channel).behind?.stale;
+    } else updateProblem = !!versionInfo(computerChannel() ?? 'edge').behind?.stale;
+  } catch {
+    // no version info: nothing to say
+  }
+  return { episodes, messages, openFailures, updateProblem, ...(lastRunAt ? { lastRunAt } : {}) };
 }

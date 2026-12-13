@@ -15,7 +15,9 @@ class El {
   }
   matches(sel: string) {
     return sel.split(',').map((s) => s.trim()).some((s) => {
-      if (s.startsWith('.')) return this.cls.split(' ').includes(s.slice(1));
+      if (s.startsWith('.')) return s.slice(1).split('.').every((c) => this.cls.split(' ').includes(c));
+      const attr = /^\[([\w-]+)(?:=([\w-]+))?\]$/.exec(s);
+      if (attr) return attr[1] in this.attrs && (attr[2] === undefined || this.attrs[attr[1]] === attr[2]);
       if (s.startsWith('[contenteditable]')) return 'contenteditable' in this.attrs && this.attrs.contenteditable !== 'false';
       return this.tagName.toLowerCase() === s;
     });
@@ -28,7 +30,7 @@ class El {
 (globalThis as any).Element = El;
 const doc = { activeElement: null as El | null };
 (globalThis as any).document = doc;
-const { inField, isTyping } = await import('./typing.ts');
+const { inField, inOverlay, isTyping } = await import('./typing.ts');
 
 const body = new El('BODY');
 const key = (target: El) => ({ target }) as unknown as Event;
@@ -53,4 +55,28 @@ test('a key on the page with nothing focused is a shortcut', () => {
   doc.activeElement = body;
   assert.equal(isTyping(key(body)), false);
   assert.equal(isTyping(key(new El('INPUT', body))), true);
+});
+
+test('a key inside an open dropdown, menu or popover belongs to it, not to the page keys', () => {
+  doc.activeElement = null;
+  const portal = new El('DIV', body, '', { 'data-radix-popper-content-wrapper': '' });
+  const item = new El('DIV', new El('DIV', portal, '', { 'data-slot': 'select-content' }), '', { role: 'option' });
+  assert.equal(inOverlay(key(item)), true);
+  assert.equal(isTyping(key(item)), true);
+  const menu = new El('DIV', new El('DIV', body, '', { 'data-slot': 'dropdown-menu-content' }));
+  assert.equal(inOverlay(key(menu)), true);
+  const picker = new El('BUTTON', new El('SPAN', body, 'select open'));
+  assert.equal(inOverlay(key(picker)), true);
+  assert.equal(inOverlay(key(new El('BUTTON', new El('SPAN', body, 'select')))), false);
+  assert.equal(inOverlay(key(new El('BUTTON', body))), false);
+  doc.activeElement = item;
+  assert.equal(inOverlay(key(body)), true, 'the focus counts too');
+  doc.activeElement = null;
+  const trigger = new El('BUTTON', body, '', { role: 'combobox' });
+  const press = (k: string) => ({ target: trigger, key: k }) as unknown as Event;
+  assert.equal(inOverlay(press('Enter')), true, 'Enter opens the dropdown');
+  assert.equal(inOverlay(press('ArrowDown')), true);
+  assert.equal(inOverlay(press('j')), false, 'J still moves the page');
+  assert.equal(inOverlay(press('Escape')), false);
+  doc.activeElement = null;
 });

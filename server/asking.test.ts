@@ -19,17 +19,18 @@ const { viewOf } = await import('./push.ts');
 
 const card = { kind: 'ask' as const, question: 'Q?', options: [], links: [], commands: [] };
 
-test('a split card while the agent works puts the task under Needs input until it is answered', () => {
+test('a split card while the agent works keeps it in Working; once the agent stops it is under Needs input', () => {
   const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });
   store.updateTask(t.id, { status: 'working', busy: true, pending: null });
   assert.equal(viewOf(store.getTask(t.id)!), 'working');
   assert.equal(proposeSplit(store.getTask(t.id)!, { title: 'Other', brief: 'b', reason: 'r' }).ok, true);
+  assert.equal(viewOf(store.getTask(t.id)!), 'working');
+  store.updateTask(t.id, { status: 'input', busy: false, pending: 'reply' });
   assert.equal(store.getTask(t.id)!.asking, true);
   assert.equal(viewOf(store.getTask(t.id)!), 'input');
   const ask = store.getEvents(t.id).find((e) => e.kind === 'ask')!;
   store.patchEvent(t.id, ask.id, { answered: true });
   assert.equal(store.getTask(t.id)!.asking, false);
-  assert.equal(viewOf(store.getTask(t.id)!), 'working');
 });
 
 test('a card the orchestrator still decides on, or a closed one, does not count', () => {

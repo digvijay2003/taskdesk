@@ -9,6 +9,15 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 /** The Issues tab's rules, with the cases of server/issues.test.ts for the shared ones (web/issues.ts). */
 class IssueRulesTest {
@@ -77,10 +86,49 @@ class IssueRulesTest {
 
     @Test fun sections() {
         val all = listOf(i("t", "todo"), i("p2", "progress", priority = 3), i("p1", "progress", priority = 1), i("d1", "done", doneAt = 1.0), i("d2", "done", doneAt = 2.0), i("r", "review"))
-        val s = IssueRules.sections(all)
+        val s = IssueRules.groupIssues(all, IssueRules.GroupBy.STATUS, IssueRules.GroupCtx("me", emptyList(), emptyList(), emptyList()), IssueRules.sorter(IssueRules.OrderBy.PRIORITY))
         assertEquals(listOf("progress", "review", "todo", "done"), s.map { it.first })
         assertEquals(listOf("p1", "p2"), s[0].second.map { it.key })
         assertEquals(listOf("d2", "d1"), s[3].second.map { it.key })
+    }
+
+    /** web/issues.cases.json: the Display rules, shared with the web and the iPhone. */
+    @Test fun sharedDisplayCases() {
+        val root = json.parseToJsonElement(javaClass.classLoader!!.getResource("issues.cases.json")!!.readText()).jsonObject
+        fun JsonElement?.str() = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+        val rows = root["rows"]!!.jsonArray.map { r ->
+            val o = r.jsonObject
+            i(o["n"].str()!!, status = o["status"].str()!!, assignee = o["assignee"].str(), priority = o["priority"]!!.jsonPrimitive.int,
+                order = o["order"]!!.jsonPrimitive.double, at = o["at"]!!.jsonPrimitive.double, updatedAt = o["updatedAt"]!!.jsonPrimitive.double,
+                due = o["due"].str(), labels = o["labels"]!!.jsonArray.map { it.jsonPrimitive.content }, group = o["group"].str(), text = o["text"].str()!!)
+        }
+        fun order(id: String) = IssueRules.OrderBy.entries.first { it.name.lowercase() == id }
+        fun group(id: String) = IssueRules.GroupBy.entries.first { it.name.lowercase() == id }
+        for (c in root["ordering"]!!.jsonArray.map { it.jsonObject }) {
+            val got = rows.sortedWith(IssueRules.sorter(order(c["order"].str()!!), c["dir"].str() == "desc")).joinToString("") { it.key }
+            assertEquals("${c["order"]} ${c["dir"]}", c["expect"].str(), got)
+        }
+        val ctx = root["ctx"]!!.jsonObject.let { x ->
+            fun list(k: String) = x[k]!!.jsonArray.map { it.jsonPrimitive.content }
+            IssueRules.GroupCtx(x["me"].str()!!, list("people"), list("groups"), list("labels"))
+        }
+        val cmp = IssueRules.sorter(order(root["groupingOrder"].str()!!))
+        for (c in root["grouping"]!!.jsonArray.map { it.jsonObject }) {
+            val empty = (c["empty"] as? JsonPrimitive)?.booleanOrNull == true
+            val got = IssueRules.groupIssues(rows, group(c["by"].str()!!), ctx, cmp, empty)
+                .map { (k, items) -> "${if (k == IssueRules.NO_LABEL) "-" else k}:${items.joinToString("") { it.key }}" }
+            assertEquals("${c["by"]}", c["expect"]!!.jsonArray.map { it.jsonPrimitive.content }, got)
+        }
+        val d = root["defaults"]!!.jsonObject
+        assertEquals(d["list"].str(), IssueRules.GroupBy.default(false).name.lowercase())
+        assertEquals(d["board"].str(), IssueRules.GroupBy.default(true).name.lowercase())
+        assertEquals(d["boardHasNone"]!!.jsonPrimitive.boolean, IssueRules.GroupBy.NONE in IssueRules.GroupBy.forLayout(true))
+        val r = root["recent"]!!.jsonObject
+        val now = r["now"]!!.jsonPrimitive.double
+        for (c in r["cases"]!!.jsonArray.map { it.jsonObject }) {
+            val x = i("x", status = c["status"].str()!!, doneAt = now - c["doneAgoDays"]!!.jsonPrimitive.double * 86_400_000)
+            assertEquals("$c", c["shown"]!!.jsonPrimitive.boolean, IssueRules.recentEnough(x, now))
+        }
     }
 
     @Test fun search() {

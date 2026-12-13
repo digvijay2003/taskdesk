@@ -7,13 +7,13 @@
 .mc-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); font-weight: 600; color: var(--ink); }
 .mc-sp { flex: 1; }
 .mc-row { flex: none; display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 18px; border-bottom: 1px solid var(--line); }
-.mc-label { flex: none; width: 52px; font-size: var(--fs-sm); color: var(--ink-faint); }
+.mc-label { flex: none; width: 52px; font-size: var(--fs-sm); font-weight: 400; color: var(--ink-faint); }
 .mc-field { position: relative; flex: 1; min-width: 0; }
 .mc-field input, .mc-subject { width: 100%; height: 36px; border: 0; outline: 0; background: none; font: inherit; font-size: var(--fs-sm); color: var(--ink); }
 .mc-subject { flex: 1; font-weight: 600; }
 .mc-from-one { font-size: var(--fs-sm); }
 .mc-from { min-width: 220px; }
-.mc-suggest { position: absolute; left: -8px; top: 100%; z-index: var(--z-dropdown); width: min(420px, 100%); padding: 4px; background: var(--surface); border-radius: var(--radius-md); box-shadow: var(--shadow-pop), 0 0 0 1px var(--line); }
+.mc-suggest { z-index: var(--z-menu); width: min(420px, calc(var(--radix-popover-trigger-width) + 8px)); padding: 4px; border: 0; background: var(--surface); border-radius: var(--radius-md); box-shadow: var(--shadow-pop), 0 0 0 1px var(--line); }
 .mc-opt { display: flex; align-items: baseline; gap: 8px; padding: 6px 8px; border-radius: var(--radius-xs); cursor: default; font-size: var(--fs-sm); }
 .mc-opt.on { background: var(--surface-hover); }
 .mc-opt-name { color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

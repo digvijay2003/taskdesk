@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { until } from './testuntil.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,13 +17,9 @@ const alive = (pid: number) => {
     return false;
   }
 };
-const until = async (ok: () => boolean, ms = 3000) => {
-  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 25))) if (ok()) return true;
-  return ok();
-};
 // CI runs many test files at once: a forked helper can take seconds to write its pid, so wait long (it returns early).
 const readPid = async (file: string) => {
-  await until(() => fs.existsSync(file) && fs.readFileSync(file, 'utf8').trim() !== '', 15_000);
+  await until('pid file written', () => fs.existsSync(file) && fs.readFileSync(file, 'utf8').trim() !== '', 15_000);
   return Number(fs.readFileSync(file, 'utf8').trim());
 };
 
@@ -35,11 +32,11 @@ test('a helper in a session of its own is found by its environment and ended', {
   const pid = await readPid(`${dir}/pid`);
   assert.ok(alive(pid), 'the daemon outlives its command');
   // Until setsid has exec'd sleep, /proc/<pid>/environ can read empty: wait for it (the real sweep runs again too).
-  assert.ok(await until(() => pidsWithEnv((e) => e === mark).includes(pid)), 'found by its environment');
+  await until('found by its environment', () => pidsWithEnv((e) => e === mark).includes(pid), 3000);
   assert.deepEqual(pidsWithEnv((e) => e === mark), [pid]);
   assert.equal(pidsWithEnv((e) => e === `${mark}-other`).length, 0);
   assert.equal(killWithEnv((e) => e === mark), 1);
-  assert.ok(await until(() => !alive(pid)), 'ended');
+  await until('ended', () => !alive(pid), 3000);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -61,7 +58,7 @@ test('runOp ends the daemon op leaves behind, also one forked as op exits, and s
   try {
     assert.equal((await runOp('ops_test', ['item', 'list'])).trim(), '[]');
     const pid = await readPid(`${dir}/pid`);
-    assert.ok(await until(() => !alive(pid), 15_000), 'op daemon ended after the run');
+    await until('op daemon ended after the run', () => !alive(pid), 15_000);
     assert.equal(fs.readFileSync(`${dir}/dbus`, 'utf8').trim(), 'disabled:');
   } finally {
     if (before === undefined) delete process.env.TASKDESK_OP_BIN;
@@ -82,11 +79,11 @@ test('startup: strays of runs that are over end, a live run of another instance 
   try {
     // The runOp test's delayed second look (3 s) may end this stray first, so count nothing here: check it is gone.
     endOpStrays();
-    assert.ok(await until(() => !alive(a)), 'stray of a finished run ended');
+    await until('stray of a finished run ended', () => !alive(a), 3000);
     assert.ok(alive(b), 'a run going on in another instance is left alone');
     fs.rmSync(live, { recursive: true, force: true }); // that run is over
     assert.equal(endOpStrays(), 1);
-    assert.ok(await until(() => !alive(b)));
+    await until('b ended', () => !alive(b), 3000);
   } finally {
     for (const pid of [a, b]) try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ }
     fs.rmSync(live, { recursive: true, force: true });
@@ -103,7 +100,7 @@ test('shutdown waits for connectors that take a moment to end, and kills one tha
   const killed = await stopConnectors(1_500, new Set([slow.pid!, stuck.pid!]));
   assert.equal(killed, 1, 'only the stuck one needed SIGKILL');
   assert.ok(Date.now() - t0 >= 1_400, 'it waited for the stuck one');
-  assert.ok(await until(() => !alive(slow.pid!) && !alive(stuck.pid!)));
+  await until('slow and stuck processes ended', () => !alive(slow.pid!) && !alive(stuck.pid!), 3000);
 });
 
 test('macOS: ps -E output is read into pids and environment entries', () => {

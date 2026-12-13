@@ -254,3 +254,48 @@ test('update-mac.sh: one update at a time (a lock with the pid; a lock of a gone
   assert.deepEqual(r.installed, ['installed c'])
   assert.equal(fs.existsSync(lock), false)
 })
+
+test('hotfix release/X.Y: stable takes vX.Y.Z from release/X.Y, moves forward to next minor, edge never goes back', () => {
+  const dir = tmp()
+  git(dir, 'init', '-q', '-b', 'master')
+  const commit = (name, version) => {
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'taskdesk', version }) + '\n')
+    fs.writeFileSync(path.join(dir, name), name)
+    git(dir, 'add', '-A')
+    git(dir, 'commit', '-q', '-m', name)
+    return git(dir, 'rev-parse', 'HEAD')
+  }
+  const v040 = commit('v040', '0.4.0')
+  git(dir, 'tag', 'v0.4.0', v040)
+  const master050 = commit('master050', '0.5.0')
+  git(dir, 'tag', 'v0.5.0-beta.1', master050)
+
+  // Branch release/0.4 off v0.4.0 and commit hotfix 0.4.1 (diverged from master).
+  git(dir, 'checkout', '-q', '-b', 'release/0.4', v040)
+  const hotfix041 = commit('hotfix041', '0.4.1')
+  git(dir, 'tag', 'v0.4.1-beta.1', hotfix041)
+  git(dir, 'tag', 'v0.4.1', hotfix041)
+
+  const target = (ch, cur, trunk = master050) => sh(`g() { git -C "${dir}" "$@"; }; td_update_target g ${ch} "${cur}" ${trunk}`)
+  const forward = (from, to) => sh(`g() { git -C "${dir}" "$@"; }; td_update_is_forward g "${from}" "${to}"`)
+
+  // Stable on v0.4.0 moves forward to hotfix v0.4.1 on release/0.4.
+  assert.equal(target('stable', v040).out, `${hotfix041} v0.4.1`)
+  assert.equal(target('stable', '').out, `${hotfix041} v0.4.1`)
+  // Beta already has v0.5.0-beta.1 on master (higher version than v0.4.1), so beta stays on master.
+  assert.equal(target('beta', master050).out, `${master050} v0.5.0-beta.1`)
+  // Edge (or master 0.5.0) switching to stable stays on master 0.5.0 instead of going back to 0.4.1.
+  assert.equal(target('stable', master050).out, `${master050} v0.4.1`)
+  assert.equal(forward(master050, hotfix041).code, 1)
+
+  // When v0.5.0 ships on master, a stable install on v0.4.1 (release/0.4) moves forward to v0.5.0 across branches.
+  git(dir, 'tag', 'v0.5.0', master050)
+  assert.equal(target('stable', hotfix041).out, `${master050} v0.5.0`)
+  assert.equal(forward(hotfix041, master050).code, 0)
+
+  // A tag whose X.Y does not match its release branch is still refused.
+  git(dir, 'tag', 'v0.6.0', hotfix041)
+  const wrong = target('stable', v040)
+  assert.equal(wrong.code, 5)
+  assert.match(wrong.err, /v0\.6\.0 is not on the trunk or release\/0\.6/)
+})

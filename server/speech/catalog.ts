@@ -104,5 +104,14 @@ export function setupModel(models: readonly SpeechModel[], languages: readonly s
   return undefined;
 }
 
+/** Whether a model is fast enough on this machine to offer it: it writes 30 s of speech down in at most
+ *  `policy.accurateMaxWaitSeconds` on this hardware tier. Large models on a machine without a GPU wait half a minute
+ *  and more with the CPU full, so they are not offered there. No tier known (no speech library here): none fits. */
+export function fitsMachine(m: SpeechModel, tier: Tier | undefined): boolean {
+  if (!tier) return false;
+  const wait = m.benchmark?.secondsPer30s[tier];
+  return typeof wait === 'number' && wait <= policy.accurateMaxWaitSeconds;
+}
+
 /** Download progress as a whole percent; 100 only once the file is checked. */
 export const downloadPercent = (downloaded: number, size: number) => Math.min(99, Math.floor((downloaded * 100) / size));

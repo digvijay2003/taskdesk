@@ -86,6 +86,12 @@ export const DE_UNDO: Record<string, string> = {
   // Claude accounts
   'Signed in to Claude': 'Bei Claude angemeldet',
   'Added a Claude account': 'Claude-Konto hinzugefügt',
+  'Started a Claude key on your computer': 'Claude-Schlüssel auf deinem Computer gestartet',
+  'Opened a sign-in page on your computer': 'Anmeldeseite auf deinem Computer geöffnet',
+  'Close the page there; nothing was signed in yet.': 'Schließ die Seite dort; angemeldet wurde noch nichts.',
+  'Sent the sign-in code': 'Anmeldecode gesendet',
+  'Cancelled the Claude key on your computer': 'Claude-Schlüssel auf deinem Computer abgebrochen',
+  'Start it again on the AI account screen.': 'Starte ihn auf dem Bildschirm „KI-Konto“ erneut.',
   'Removed a Claude account': 'Claude-Konto entfernt',
   'Add it again with ⇧A.': 'Füge es mit ⇧A wieder hinzu.',
   'Changed who may use an account': 'Geändert, wer ein Konto nutzen darf',
@@ -145,8 +151,10 @@ export const DE_UNDO: Record<string, string> = {
   'Changed the Mac guard': 'Mac-Wächter geändert',
   'Forgot the phone': 'Handy vergessen',
   'Gave Cua Driver a permission': 'Cua Driver eine Berechtigung erteilt',
-  'Made a join code': 'Beitrittscode erstellt',
+  'Made an invite link': 'Einladungslink erstellt',
   'Removed a device': 'Gerät entfernt',
+  'Stopped a shared link': 'Geteilten Link gestoppt',
+  'Its link is gone; share the port again for a new link.': 'Sein Link ist weg; teile den Port erneut für einen neuen Link.',
 
   // Published pages
   'Published a page': 'Seite veröffentlicht',
@@ -168,6 +176,10 @@ export const DE_UNDO: Record<string, string> = {
   'Deleted a key': 'Schlüssel gelöscht',
   'Replaced a key': 'Schlüssel ersetzt',
   'Signed in again': 'Erneut angemeldet',
+  "Saved the server's Google client": 'Google-Client des Servers gespeichert',
+  "Removed the server's Google client": 'Google-Client des Servers entfernt',
+  "Changed a connector's level": 'Stufe eines Connectors geändert',
+  'Set it again in Connectors.': 'Stell sie in Connectors wieder um.',
 
   // Server browser
   'Changed where a site goes out': 'Geändert, worüber eine Website rausgeht',
@@ -269,4 +281,7 @@ export const DE_UNDO: Record<string, string> = {
   "The agent already has them.": "Der Agent hat sie schon.",
   "Sent {name} to the agent": "{name} an den Agenten gesendet",
   "Changed the schedule of {name}": "Zeitplan von {name} geändert",
+  "Created a webhook": "Webhook erstellt",
+  "Changed a webhook": "Webhook geändert",
+  "Revoked a webhook": "Webhook widerrufen",
 };

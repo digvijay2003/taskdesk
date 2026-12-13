@@ -3,9 +3,29 @@
 // Only a title that is still the automatic one is replaced: a title the person, the agent (set_title), a to-do or a
 // next step gave stays. Pure, tested in firsttitle.test.ts.
 
-/** The title a task gets from its text before the model's: the first line, at most 80 characters. */
+const IMAGE_REF = /\[image[ \u00A0]#\d+\]/gi;
+const ATTACHED_MARKERS = ['\n\nAttached files (open them with the Read tool):', '\n\nElements picked in the preview'];
+const LEADING_MARKERS = ['Attached files (open them with the Read tool):', 'Elements picked in the preview'];
+
+/** Strips attached-file footers and inline `[image #n]` markers from a prompt before deriving a display title. */
+export function cleanPromptText(prompt: string): string {
+  let text = prompt;
+  for (const m of ATTACHED_MARKERS) {
+    const i = text.indexOf(m);
+    if (i >= 0) text = text.slice(0, i);
+  }
+  const trimmed = text.trim();
+  if (LEADING_MARKERS.some((m) => trimmed.startsWith(m))) return '';
+  return text.replace(IMAGE_REF, ' ');
+}
+
+/** The title a task gets from its text before the model's: the first non-empty line without image chips, at most 80 characters. */
 export function promptTitle(prompt: string): string {
-  const first = prompt.trim().split('\n')[0]?.trim() ?? '';
+  const first =
+    cleanPromptText(prompt)
+      .split('\n')
+      .map((l) => l.replace(/[ \t]+/g, ' ').trim())
+      .find(Boolean) ?? '';
   return (first.length > 80 ? `${first.slice(0, 77)}…` : first) || 'New task';
 }
 
@@ -24,7 +44,8 @@ Summary: one short sentence (max 25 words) that says what the task is. ${inLang}
 /** A model title cleaned for the list; '' when it is not usable. */
 export function cleanTitle(raw: string): string {
   const t = raw
-    .replace(/^\s*(title|titel)\s*:\s*/i, '')
+    .replace(/^\s*(?:[-*•]|\d+[.)])?\s*(?:\*\*)?\s*(?:title|titel)\s*(?:\*\*)?\s*:\s*(?:\*\*)?/i, '')
+    .replace(IMAGE_REF, ' ')
     .replace(/[*_`#]/g, '')
     .trim()
     .replace(/^["'“„«]+|["'”“»]+$/g, '')
@@ -38,10 +59,12 @@ export function cleanTitle(raw: string): string {
 /** Reads the model's two lines. A reply without the labels counts as a summary only (the older format). */
 export function parseBriefTitle(text: string): { title: string; brief: string } {
   const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
-  const titleLine = lines.find((l) => /^(\*\*)?\s*(title|titel)\s*:/i.test(l));
-  const briefLine = lines.find((l) => /^(\*\*)?\s*(summary)\s*:/i.test(l));
-  const title = titleLine ? cleanTitle(titleLine.replace(/^\*\*/, '').replace(/\*\*/g, '')) : '';
-  const brief = (briefLine ? briefLine.replace(/^(\*\*)?\s*summary\s*:\s*(\*\*)?/i, '') : titleLine ? '' : text)
+  const titleRe = /^(?:[-*•]|\d+[.)])?\s*(?:\*\*)?\s*(?:title|titel)\s*(?:\*\*)?\s*:/i;
+  const briefRe = /^(?:[-*•]|\d+[.)])?\s*(?:\*\*)?\s*(?:summary|zusammenfassung)\s*(?:\*\*)?\s*:\s*(?:\*\*)?/i;
+  const titleLine = lines.find((l) => titleRe.test(l));
+  const briefLine = lines.find((l) => briefRe.test(l));
+  const title = titleLine ? cleanTitle(titleLine) : '';
+  const brief = (briefLine ? briefLine.replace(briefRe, '') : titleLine ? '' : text)
     .trim()
     .replace(/^["']|["']$/g, '')
     .slice(0, 300);

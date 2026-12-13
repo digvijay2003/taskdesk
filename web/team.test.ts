@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChatEvent, KitConnector, Task } from './api.ts';
-import { answeredBy, canDo, connectorState, filterTasks, isMine, nextWho, moveInOrder, onlyText, personColor, setMe, sortByRank, teammateNote } from './team.ts';
+import { answeredBy, authorOf, canDo, connectorState, filterTasks, isMine, nextWho, moveInOrder, onlyText, personColor, setMe, sortByRank, teammateNote } from './team.ts';
 
 const people = [
   { id: 'ana', name: 'Ana', admin: true, color: '#3b82f6' },
@@ -102,6 +102,9 @@ test('connector state in words', () => {
   assert.deepEqual(connectorState(c({}), [], now), { ok: true, text: 'Ready' });
   assert.deepEqual(connectorState(c({ state: 'waiting', waitsFor: ['A_KEY', 'B_KEY'] }), ['A_KEY'], now), { ok: false, text: 'Waits for B_KEY' });
   assert.deepEqual(connectorState(c({ state: 'not registered' }), [], now), { ok: false, text: 'Not set up' });
+  assert.deepEqual(connectorState(c({ state: 'not registered', off: true }), [], now), { ok: true, text: 'Never for agents' });
+  assert.deepEqual(connectorState(c({ state: 'not registered', protected: true }), [], now), { ok: true, text: 'Asks you · sign-in on your phone' });
+  assert.deepEqual(connectorState(c({ state: 'not registered', asks: true }), [], now), { ok: true, text: 'Asks you · on your phone' });
   assert.deepEqual(connectorState(c({ kind: 'login' }), [], now), { ok: false, text: 'Not signed in' });
   assert.deepEqual(connectorState(c({ kind: 'login', signedIn: true, expiresAt: '2026-11-22T12:00:00Z' }), [], now), { ok: true, text: 'Signed in · renews in 3 days' });
   assert.deepEqual(connectorState(c({ kind: 'login', signedIn: true, expiresAt: '2026-11-19T15:00:00Z', renews: false }), [], now), { ok: true, text: 'Signed in · ends in 3h' });
@@ -119,4 +122,24 @@ test('my account order: move up and down, sort by rank', () => {
     { id: 'd', rank: null },
   ];
   assert.deepEqual(sortByRank(list).map((x) => x.id), ['c', 'b', 'a', 'd']);
+});
+
+test("a teammate's message that is not on the service yet (or still queued) names its writer, never the owner", async () => {
+  const { localMessage } = await import('./optimistic.ts');
+  asBen();
+  const task = { owner: 'ana' };
+  // The row the web shows at once carries me as its author.
+  const local = localMessage('local-1', 'hi', 'continue', undefined, 'ben');
+  assert.equal(local.person, 'ben');
+  assert.equal(authorOf(local, task), 'ben');
+  // A local row without `person` is still mine, not the owner's.
+  const { person: _, ...bare } = local;
+  assert.equal(authorOf(bare as typeof local, task), 'ben');
+  // The service's queued copy names its writer.
+  const queued = { id: 'e1', at: 1, kind: 'user', text: 'hi', by: 'person', mode: 'continue', person: 'ben', queued: true } as Extract<ChatEvent, { kind: 'user' }>;
+  assert.equal(authorOf(queued, task), 'ben');
+  // Events from before multiplayer (no person): the owner's, as before.
+  assert.equal(authorOf({ ...queued, person: undefined, queued: false }, task), 'ana');
+  single();
+  assert.equal(localMessage('local-2', 'hi', 'continue', undefined, null).person, undefined);
 });

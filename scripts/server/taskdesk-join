@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A one-time join code for the Taskdesk network (docs/mesh.md): one device, valid 30 minutes. mesh.sh installs this as
+# A one-time invite link for the Taskdesk network (docs/mesh.md): one device, valid 30 minutes. mesh.sh installs this as
 # /usr/local/sbin/taskdesk-join. Run as root:
 #
 #   sudo taskdesk-join            # a code for the server's first admin (the person bootstrap.sh made)
@@ -47,7 +47,7 @@ if [ "$MOTD" = 1 ]; then
   nodes="$(hs nodes list -o json 2>/dev/null)" || exit 0
   n="$(jq --arg u "$user" '[.[]? | select((.user.name // .user.username // "") == $u)] | length' <<<"$nodes" 2>/dev/null || echo 0)"
   [ "$n" = 0 ] || exit 0
-  echo "No device has joined yet. A fresh code for $PERSON (a new one at every login, or: sudo taskdesk-join):"
+  echo "No device is connected yet. A fresh invite link for $PERSON (a new one at every login, or: sudo taskdesk-join):"
   timeout 20 "$MESH" --join "$PERSON" 2>/dev/null | sed '1{/^$/d}' || true
   exit 0
 fi

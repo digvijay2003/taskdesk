@@ -280,4 +280,4 @@ export const watchStatus = () => agentStatus(WATCH)
 export const strictMode = v => (v === 'all' ? 'all' : v ? 'keep-anthropic' : false)
 export { strictState }
 export const needs = () => ({ node: true, claude: has('claude'), uvx: has('uvx'), npx: has('npx'), rsync: has('rsync') })
-export { LOG }
+export { LOG, WATCH_LOG }

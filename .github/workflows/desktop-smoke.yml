@@ -1,0 +1,95 @@
+name: Desktop smoke (Mac, Windows, Linux)
+
+# Automated Layer 3 release smoke test (#1058): runs on Mac, Windows, and Linux runners for every beta tag,
+# manually via workflow_dispatch, and on PRs that touch the smoke script or workflow.
+#   1. Starts a real local Taskdesk server from the checked-out commit.
+#   2. Downloads and starts the published packaged desktop app for the channel (default: beta) against that server,
+#      verifying it reaches the server (service page, not the start page) and reports the expected version.
+#   3. Verifies real auto-update from the previous published build (Squirrel.Mac, Squirrel.Windows, Linux AppImage).
+
+on:
+  workflow_run:
+    workflows: ['Promote', 'Desktop channel']
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: 'Desktop channel to smoke-test (beta, edge, or stable)'
+        type: choice
+        options: [beta, edge, stable]
+        default: beta
+      tag:
+        description: 'Optional explicit desktop release tag (desktop-vX.Y.Z); overrides channel'
+        required: false
+        default: ''
+      skip_update:
+        description: 'Skip the previous-build auto-update check'
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - scripts/desktop-smoke.mjs
+      - scripts/desktop-smoke-lib.mjs
+      - scripts/desktop-smoke.test.mjs
+      - .github/workflows/desktop-smoke.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-smoke-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  smoke:
+    name: Desktop smoke (${{ matrix.os }})
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macOS
+            runner: macos-15
+          - os: Windows
+            runner: windows-2025
+          - os: Linux
+            runner: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: Display and AppImage libraries (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb xauth fuse3 xdg-utils desktop-file-utils libgtk-3-0t64 libnss3 libgbm1 libasound2t64 libxss1 libnotify4 libxtst6 >/dev/null
+      - name: Install dependencies (macOS / Linux)
+        if: runner.os != 'Windows'
+        run: pnpm install --frozen-lockfile
+      # Scripts off on Windows: the repo's own scripts (git hooks, node-pty's chmod) are POSIX shell; Windows uses node-pty's prebuild.
+      - name: Install dependencies (Windows)
+        if: runner.os == 'Windows'
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Build web UI for local server
+        run: pnpm build
+      - name: Run desktop smoke and auto-update check
+        shell: bash
+        env:
+          CHANNEL: ${{ inputs.channel || 'beta' }}
+          TAG: ${{ inputs.tag || '' }}
+          SKIP_UPDATE: ${{ inputs.skip_update && '--skip-update' || '' }}
+        run: |
+          args=(--channel "$CHANNEL")
+          [ -n "$TAG" ] && args+=(--tag "$TAG")
+          [ -n "$SKIP_UPDATE" ] && args+=("$SKIP_UPDATE")
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a node scripts/desktop-smoke.mjs "${args[@]}"
+          else
+            node scripts/desktop-smoke.mjs "${args[@]}"
+          fi

@@ -14,6 +14,18 @@ final class LiveText: ObservableObject {
     /// nil: German and English at once.
     var locale: Locale? { language == "auto" ? nil : Locale(identifier: language) }
 
+    /// The person's speech languages from Settings › Voice (the same list the web and the desktop app use). Kept on
+    /// this phone, read again before each transcription on the device.
+    @Published var speechLanguages: [String] = UserDefaults.standard.stringArray(forKey: "speechLanguages") ?? [] {
+        didSet { UserDefaults.standard.set(speechLanguages, forKey: "speechLanguages") }
+    }
+
+    /// Reads the list again (at most 4 s; the last list stays when Taskdesk cannot be reached).
+    func refreshLanguages(_ api: API?) async {
+        guard let api, let list = await api.dictateLanguages() else { return }
+        if list != speechLanguages { speechLanguages = list }
+    }
+
     /// Earlier builds downloaded Whisper (about 630 MB) to transcribe on the iPhone. Frees that space once.
     static func removeOldModel() {
         let d = UserDefaults.standard

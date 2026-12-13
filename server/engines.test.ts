@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Codex } from '@openai/codex-sdk';
 import { ENGINES, ENGINE_IDS, can, unsupported, type EngineCaps } from './engines.ts';
-import { KINDS, LOOP_KINDS, elsewhereProblem, engineOf, type Provider } from './providers.ts';
+import { KINDS, LOOP_KINDS, elsewhereProblem, engineOf, runsElsewhere, type Provider } from './providers.ts';
 import { SECRET_KEYS, runAsCommand } from './runas.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -36,7 +36,15 @@ test('unsupported says why, in words, and null when the engine can', () => {
       else assert.match(why!, /My provider/);
     }
   assert.equal(unsupported('codex', 'rewind', 'Codex'), null);
+  assert.equal(unsupported('antigravity', 'rewind', 'Gemini'), null);
   assert.equal(unsupported('antigravity', 'compact', 'Gemini'), null);
+  assert.equal(unsupported('acp', 'compact', 'ACP'), null);
+  assert.equal(unsupported('acp', 'rewind', 'ACP'), null);
+  assert.equal(unsupported('loop', 'rewind', 'Loop'), null);
+  for (const e of ENGINE_IDS) {
+    assert.equal(can(e, 'rewind'), true, `${e}.rewind`);
+    assert.equal(can(e, 'compact'), true, `${e}.compact`);
+  }
 });
 
 test('other places follow the engine caps, then the address', (t) => {
@@ -48,10 +56,16 @@ test('other places follow the engine caps, then the address', (t) => {
   assert.equal(elsewhereProblem(p('claude'), 'Box', 'Here'), null);
   assert.equal(elsewhereProblem(p('openrouter'), 'Box', 'Here'), null);
   assert.match(elsewhereProblem(p('ollama'), 'Box', 'Here')!, /listens at/);
-  for (const kind of ['codex', 'antigravity'] as const) {
-    assert.equal(can(engineOf(p(kind)), 'elsewhere'), false);
-    assert.match(elsewhereProblem(p(kind), 'Box', 'Here')!, /runs only on Here/);
-  }
+  // Codex runs only here, on the person's computer and on SSH machines alike.
+  assert.equal(can(engineOf(p('codex')), 'elsewhere'), false);
+  assert.equal(can(engineOf(p('codex')), 'ssh'), false);
+  assert.match(elsewhereProblem(p('codex'), 'Box', 'Here')!, /runs only on Here/);
+  assert.match(elsewhereProblem(p('codex'), 'Box', 'Here', true)!, /runs only on Here/);
+  // Antigravity runs on both, with that machine's own install and sign-in; "Auto" still keeps it here.
+  assert.equal(elsewhereProblem(p('antigravity'), 'Box', 'Here'), null);
+  assert.equal(elsewhereProblem(p('antigravity'), 'Box', 'Here', true), null);
+  assert.equal(runsElsewhere(p('antigravity')), false);
+  assert.equal(runsElsewhere(p('claude')), true);
   // On the own loop OpenRouter runs only here (in the service's process).
   process.env.TASKDESK_OWN_LOOP = '1';
   assert.match(elsewhereProblem(p('openrouter'), 'Box', 'Here')!, /runs only on Here/);

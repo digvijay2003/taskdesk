@@ -6,6 +6,7 @@
 // list, + adds one, ⋯ renames, recolours or removes them. Reminders fire on the server (server/todos.ts) as a push to
 // the phones; the open app shows a note (App.tsx `todo-due`).
 import { DatePick, TimePick } from "./DatePick.tsx";
+import { inOverlay } from "./typing.ts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "./i18n.ts";
 import { undoable } from "./undo.ts";
@@ -17,6 +18,10 @@ import { BUCKETS, GROUP_COLORS, PRIO_BUCKETS, REMIND_STEPS, bucketOf, byDue, cle
 import { PriorityIcon } from "./Issues.tsx";
 import { CloseButton, Surface } from "./surface.tsx";
 import { Button, Chip, Empty, IconButton, Segmented } from "./ui.tsx";
+import { Input } from "./components/ui/input.tsx";
+import { Textarea } from "./components/ui/textarea.tsx";
+import { Label } from "./components/ui/label.tsx";
+import { Checkbox } from "./components/ui/checkbox.tsx";
 import { chipClass } from "./ui/classes.ts";
 
 const store = {
@@ -200,9 +205,7 @@ export function YourTodos({ tasks, all, onOpen, onTick, onError, mode, onPage, s
     const from = fromOf(r);
     return (
       <div className={`todo-row${r.done ? " done" : ""}`} key={r.key}>
-        <button type="button" className="todo-box-btn" role="checkbox" aria-checked={r.done} data-tip={r.done ? tr("Not done after all") : tr("Mark as done")} onClick={() => flip(r, !r.done)}>
-          <span className="todo-box">{r.done && <I.check />}</span>
-        </button>
+        <Checkbox className="todo-check" checked={r.done} aria-label={r.done ? tr("Not done after all") : tr("Mark as done")} data-tip={r.done ? tr("Not done after all") : tr("Mark as done")} onCheckedChange={(v) => flip(r, v === true)} />
         <button type="button" className="todo-row-text" onClick={() => setEditing(r)} data-tip={tr("Edit: due date, reminders, group")}>
           <span className="todo-row-title">{r.text}</span>
           {(due || g || from || agent || !!r.priority) && (
@@ -302,9 +305,9 @@ export function YourTodos({ tasks, all, onOpen, onTick, onError, mode, onPage, s
               </div>
             )}
             {groups.length === 0 && !adding && (
-              <button type="button" className="todos-done-head" onClick={() => setAdding(true)} data-tip={tr("Groups: Work, Private, …")}>
+              <Button variant="ghost" size="sm" className="todos-done-head" onClick={() => setAdding(true)} tip={tr("Groups: Work, Private, …")}>
                 {tr("+ Group")}
-              </button>
+              </Button>
             )}
             <Button variant="primary" size="sm" className="todos-new" icon={<I.plus />} tip={tr("New to-do · ⇧T")} onClick={() => setEditing("new")}>
               {tr("New to-do")}
@@ -401,10 +404,11 @@ function NewGroupInput({ onDone, onError }: { onDone: (g: TodoGroup | null) => v
       });
   };
   return (
-    <input
+    <Input
       className="todo-group-input"
       autoFocus
       placeholder={tr("Group name")}
+      aria-label={tr("Group name")}
       value={name}
       onChange={(e) => setName(e.target.value)}
       onBlur={save}
@@ -424,7 +428,7 @@ function useDialogKeys(onClose: () => void, onSave?: () => void, onAgent?: () =>
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // An open date or time picker in the dialog handles its own keys (arrows, Enter, Escape closes only the picker).
-      if (e.target instanceof Element && e.target.closest(".select.open")) return;
+      if (inOverlay(e)) return;
       if (e.key === "Escape") {
         e.preventDefault();
         ref.current.onClose();
@@ -504,14 +508,14 @@ function TodoEditor({ row, groups, defaultGroup, onGroups, onOpenTask, onAgent, 
     <Surface className="todo-dialog" onClose={onClose}>
       <h2>{row ? tr("To-do") : tr("New to-do")}</h2>
       {fromCard && <p className="dialog-lede">{tr("From a task’s done card. Ticking it here ticks it there too.")}</p>}
-      <label className="todo-field">
-        <span>{tr("To-do")}</span>
-        <input autoFocus value={text} onChange={(e) => setText(e.target.value)} placeholder={tr("What needs doing")} onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && void save()} />
-      </label>
-      <label className="todo-field">
-        <span>{tr("Notes")}</span>
-        <textarea value={notes} rows={2} onChange={(e) => setNotes(e.target.value)} placeholder={tr("Optional: context, links, numbers")} />
-      </label>
+      <div className="todo-field">
+        <Label htmlFor="todo-text">{tr("To-do")}</Label>
+        <Input id="todo-text" autoFocus value={text} onChange={(e) => setText(e.target.value)} placeholder={tr("What needs doing")} onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && void save()} />
+      </div>
+      <div className="todo-field">
+        <Label htmlFor="todo-notes">{tr("Notes")}</Label>
+        <Textarea id="todo-notes" value={notes} rows={2} onChange={(e) => setNotes(e.target.value)} placeholder={tr("Optional: context, links, numbers")} />
+      </div>
       <div className="todo-field">
         <span>{tr("Group")}</span>
         <div className="todo-picks">
@@ -529,7 +533,7 @@ function TodoEditor({ row, groups, defaultGroup, onGroups, onOpenTask, onAgent, 
               <I.plus /> {tr("New group")}
             </Chip>
           ) : (
-            <input className="todo-group-input" autoFocus placeholder={tr("Group name")} value={newGroup} onChange={(e) => setNewGroup(e.target.value)} />
+            <Input className="todo-group-input" autoFocus placeholder={tr("Group name")} aria-label={tr("Group name")} value={newGroup} onChange={(e) => setNewGroup(e.target.value)} />
           )}
         </div>
       </div>
@@ -632,9 +636,8 @@ function GroupsDialog({ groups, onClose, onError }: { groups: TodoGroup[]; onClo
       <div className="todo-group-list">
         {list.map((g) => (
           <div key={g.id} className="todo-group-row">
-            {/* design-lint: allow a colour swatch: the button is the colour itself */}
-            <button type="button" className="todo-color" style={{ background: g.color }} data-tip={tr("Next colour")} onClick={() => recolor(g)} />
-            <input defaultValue={g.name} onBlur={(e) => rename(g, e.target.value)} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} />
+            <IconButton size="xs" className="todo-color" style={{ background: g.color }} label={tr("Next colour")} onClick={() => recolor(g)} />
+            <Input aria-label={tr("Name")} defaultValue={g.name} onBlur={(e) => rename(g, e.target.value)} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} />
             <IconButton label={tr("Remove the group")} onClick={() => remove(g)}>
               <I.trash />
             </IconButton>

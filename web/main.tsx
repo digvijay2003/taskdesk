@@ -7,6 +7,7 @@ import '@fontsource/geist/500.css';
 import '@fontsource/geist/600.css';
 import '@fontsource/geist-mono/400.css';
 import '@fontsource/geist-mono/500.css';
+import './tailwind.css';
 import './tokens.css';
 import './styles.css';
 import './featurestyles.ts';
@@ -14,6 +15,7 @@ import { App } from './App.tsx';
 import { reportError, watchErrors } from './errors.ts';
 import { BugReport } from './BugReport.tsx';
 import { t } from './i18n.ts';
+import { Button } from './ui.tsx';
 
 watchErrors();
 
@@ -67,13 +69,13 @@ class Crashed extends Component<{ children: ReactNode }, CrashState> {
         <div className="crashed-box">
           <b>{t('Taskdesk hit an error')}</b>
           <code>{error.message}</code>
-          <button type="button" className="btn" onClick={() => location.reload()} data-tip={t('Load again · R')}>
+          <Button onClick={() => location.reload()} data-tip={t('Load again · R')}>
             {t('Load again')}
-          </button>
+          </Button>
           {this.state.waiting && !this.state.sent && (
-            <button type="button" className="btn ghost" onClick={() => this.setState({ reporting: true })}>
+            <Button variant="ghost" onClick={() => this.setState({ reporting: true })}>
               {t('Report this bug')}
-            </button>
+            </Button>
           )}
           {this.state.sent && <span className="hint">{this.state.sent}</span>}
         </div>

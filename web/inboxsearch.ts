@@ -98,7 +98,7 @@ export function matchThread(t: InboxThread & { starred?: boolean }, s: InboxSear
   const subject = t.subject ?? "";
   if (!s.subject.every((v) => has(subject, v))) return false;
   if (s.from.length) {
-    const senders = [...t.people, ...t.messages.filter((m) => !m.fromMe).map((m) => m.from)].join("\n");
+    const senders = [...t.people, ...t.messages.filter((m) => !m.fromMe).flatMap((m) => [m.from, m.addr ?? ""])].join("\n");
     const mine = t.messages.some((m) => m.fromMe);
     if (!s.from.every((v) => (v === "me" ? mine : has(senders, v)))) return false;
   }

@@ -3,6 +3,7 @@
 // the channel must reconnect to the new one by itself, without a restart of the service.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { until } from './testuntil.ts';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -18,14 +19,6 @@ delete process.env.TASKDESK_MAC_CHANNEL_URL;
 delete process.env.TASKDESK_MAC_CHANNEL;
 
 const agent = await import('./macagent.ts');
-
-const until = async (fn: () => boolean, what: string, ms = 10_000) => {
-  const end = Date.now() + ms;
-  while (!fn()) {
-    if (Date.now() > end) throw new Error(`timed out: ${what}`);
-    await new Promise((r) => setTimeout(r, 20));
-  }
-};
 
 const appDir = path.join(dir, 'Library/Application Support/Taskdesk');
 fs.mkdirSync(appDir, { recursive: true });
@@ -56,11 +49,11 @@ test('a reconnect reads the saved address again: the app restarted on another pr
   saveProxy(first.port);
   agent.startMacAgent();
   assert.equal(agent.macAgentStatus().server, `http://127.0.0.1:${first.port}`);
-  await until(() => first.upgrades > 0, 'the channel tries the first port');
+  await until('the channel tries the first port', () => first.upgrades > 0);
 
   // The app restarts and saves a new port; the old helper's port stays (it refuses the channel here).
   saveProxy(second.port);
-  await until(() => second.upgrades > 0, 'the channel moves to the new port by itself');
+  await until('the channel moves to the new port by itself', () => second.upgrades > 0);
   assert.equal(agent.macAgentStatus().server, `http://127.0.0.1:${second.port}`);
   const left = first.upgrades;
   await new Promise((r) => setTimeout(r, 300));

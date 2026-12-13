@@ -9,11 +9,11 @@ const m = require('./mesh.cjs');
 
 const CODE = 'taskdesk://join?control=https%3A%2F%2Fmesh.example.com&target=taskdesk.mesh.internal%3A80&key=hskey-auth-0123456789abcdef';
 
-test('a join code: control, target and key, checked', () => {
+test('an invite link: control, target and key, checked', () => {
   assert.equal(m.looksLikeJoin(`  ${CODE}\n`), true);
   assert.equal(m.looksLikeJoin('https://taskdesk.example.com'), false);
   assert.deepEqual(m.parseJoin(` ${CODE} `), { control: 'https://mesh.example.com', target: 'taskdesk.mesh.internal:80', key: 'hskey-auth-0123456789abcdef' });
-  assert.throws(() => m.parseJoin('https://x'), /not a join code/);
+  assert.throws(() => m.parseJoin('https://x'), /not an invite link/);
   assert.throws(() => m.parseJoin(CODE.replace('https%3A', 'http%3A')), /server address/);
   assert.throws(() => m.parseJoin(CODE.replace('mesh.example.com', 'mesh.example.com%2Fpath')), /server address/);
   assert.throws(() => m.parseJoin(CODE.replace('%3A80', '')), /names no server/);
@@ -27,6 +27,9 @@ test('a join code: control, target and key, checked', () => {
 test('names, folders and ports', () => {
   assert.equal(m.serverName('taskdesk.mesh.internal:80'), 'taskdesk.mesh.internal');
   assert.equal(m.serverName('taskdesk.mesh.internal:5272'), 'taskdesk.mesh.internal:5272');
+  assert.equal(m.sshTarget('taskdesk.mesh.internal:80'), 'taskdesk.mesh.internal:22');
+  assert.equal(m.sshCommand('127.0.0.1:22222'), 'ssh -p 22222 root@127.0.0.1');
+  assert.equal(m.sshCommand('0.0.0.0:22222'), '');
   assert.equal(m.stateDir('/u', 'https://Mesh.Example.com:8443'), path.join('/u', 'mesh', 'mesh.example.com_8443'));
   assert.equal(m.deviceName('Janiks-MacBook-Pro.local'), 'janiks-macbook-pro');
   assert.equal(m.deviceName('DESKTOP_42 ÄB'), 'desktop-42-b');
@@ -55,11 +58,15 @@ test('the key never goes on the command line', () => {
   assert.ok(a.includes('--authkey-stdin'));
   assert.deepEqual(a.slice(-3), ['--listen', '127.0.0.1:31000', '--authkey-stdin']);
   assert.ok(!m.helperArgs({ control: 'c', target: 't:80', state: '/s', hostname: 'pc', port: 1 }).includes('--authkey-stdin'));
+  const withSsh = m.helperArgs({ control: 'c', target: 't:80', state: '/s', hostname: 'pc', port: 1, sshListen: '127.0.0.1:0', sshTarget: 't:22' });
+  assert.deepEqual(withSsh.slice(-4), ['--ssh-listen', '127.0.0.1:0', '--ssh-target', 't:22']);
 });
 
 test('the helper\'s first line and its errors', () => {
   const secret = 'ab'.repeat(32);
   assert.deepEqual(m.parseReady(`{"listen":"127.0.0.1:31000","secret":"${secret}","ip":"100.64.0.5"}\n`), { listen: '127.0.0.1:31000', secret, ip: '100.64.0.5' });
+  assert.deepEqual(m.parseReady(`{"listen":"127.0.0.1:31000","secret":"${secret}","ip":"100.64.0.5","ssh":"127.0.0.1:22222"}\n`), { listen: '127.0.0.1:31000', secret, ip: '100.64.0.5', ssh: '127.0.0.1:22222' });
+  assert.equal(m.parseReady(`{"listen":"127.0.0.1:31000","secret":"${secret}","ip":"100.64.0.5","ssh":"0.0.0.0:22222"}\n`).ssh, undefined);
   assert.equal(m.parseReady('{"listen":"0.0.0.0:1","secret":"ab"}'), null);
   assert.equal(m.parseReady('hello'), null);
   assert.match(m.errorText('2026/12/07 10:00:00 meshclient: up: invalid key: authkey expired\n', 1), /expired/);
@@ -129,6 +136,14 @@ test('the live file for the Mac\'s own service: this person only, gone at quit',
   const f = path.join(dir, 'mesh-live.json');
   m.writeLive(f, { url: 'http://127.0.0.1:31000', secret: 'ab' });
   assert.equal(JSON.parse(fs.readFileSync(f, 'utf8')).secret, 'ab');
+  // For the kit (kit/lib/meshlive.mjs): the SSH forward, the server's name and the Chrome relay, when there.
+  m.writeLive(f, { url: 'http://127.0.0.1:31000', secret: 'ab', ssh: '127.0.0.1:31022', name: 'taskdesk.mesh.internal', chromePort: 41000, hostKeys: ['ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample'] });
+  const j = JSON.parse(fs.readFileSync(f, 'utf8'));
+  assert.equal(j.ssh, '127.0.0.1:31022');
+  assert.equal(j.name, 'taskdesk.mesh.internal');
+  assert.equal(j.chromePort, 41000);
+  assert.deepEqual(j.hostKeys, ['ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample']);
+  assert.equal(j.pid, process.pid, 'the kit checks the app still runs');
   if (process.platform !== 'win32') assert.equal(fs.statSync(f).mode & 0o777, 0o600);
   m.removeLive(f);
   assert.equal(fs.existsSync(f), false);
@@ -200,4 +215,39 @@ test('logout: the old node leaves the network, best effort (#1112)', async () =>
   const slow = fakeSpawn(() => {});
   assert.deepEqual(await m.logout({ bin: '/x', control: 'https://c', state: '/s', timeoutMs: 20, spawnImpl: slow.spawnImpl }), { ok: false, why: 'timed out' });
   assert.equal((await m.logout({ bin: null, control: 'https://c', state: '/s' })).ok, false);
+});
+
+test('shareOrigin, parseShareUrl and per-share withSecret scoping (#1240)', () => {
+  const id = '0123456789abcdef';
+  const shareUrl = m.shareOrigin('http://127.0.0.1:23456', id);
+  assert.equal(shareUrl, `http://${id}.share.localhost:23456`);
+  assert.equal(m.shareOrigin('https://box.tailxxxx.ts.net', id), null);
+  assert.equal(m.shareOrigin('http://127.0.0.1:23456', 'bad!id'), null);
+
+  assert.equal(m.parseShareUrl(`taskdesk://share/${id}`, 'http://127.0.0.1:23456'), id);
+  assert.equal(m.parseShareUrl(`http://${id}.share.localhost:23456/app`, 'http://127.0.0.1:23456'), id);
+  assert.equal(m.parseShareUrl(`http://127.0.0.1:23456/s/${id}/`, 'http://127.0.0.1:23456'), id);
+  assert.equal(m.parseShareUrl(`http://${id}.share.localhost:9999/`, 'http://127.0.0.1:23456'), null);
+
+  // Share window's webRequest hook sends X-Taskdesk-Net ONLY to the share's own origin, never to Taskdesk's main origin.
+  const secret = 's'.repeat(64);
+  assert.equal(m.withSecret({}, `${shareUrl}/index.html`, shareUrl, secret)[m.HEADER], secret);
+  assert.equal(m.withSecret({}, 'http://127.0.0.1:23456/api/tasks', shareUrl, secret)[m.HEADER], undefined);
+  assert.equal(m.withSecret({}, 'ws://127.0.0.1:23456/ws', shareUrl, secret)[m.HEADER], undefined);
+});
+
+test('the deep link taskdesk://netshare/<id>; the preview session sends the secret only to share origins on the proxy', () => {
+  const id = '0123456789abcdef';
+  const base = 'http://127.0.0.1:23456';
+  assert.equal(m.parseShareUrl(`taskdesk://netshare/${id}`, base), id);
+  assert.equal(m.parseShareUrl('taskdesk://share?id=7D9F3A2E-1C4B-4E8A-9F00-123456789ABC', base), null);
+  const secret = 's'.repeat(64);
+  const h = { Accept: '*/*' };
+  assert.equal(m.withShareSecret(h, `http://${id}.share.localhost:23456/app`, base, secret)[m.HEADER], secret);
+  assert.equal(m.withShareSecret(h, `ws://${id}.share.localhost:23456/hmr`, base, secret)[m.HEADER], secret);
+  assert.equal(m.withShareSecret(h, `${base}/api/tasks`, base, secret)[m.HEADER], undefined, 'never Taskdesk itself');
+  assert.equal(m.withShareSecret(h, `http://${id}.share.localhost:9999/`, base, secret)[m.HEADER], undefined, 'another port');
+  assert.equal(m.withShareSecret(h, 'https://claude.ai/', base, secret)[m.HEADER], undefined);
+  assert.equal(m.withShareSecret(h, `http://${id}.share.localhost:23456/`, 'https://box.tailxxxx.ts.net', secret)[m.HEADER], undefined, 'not on the proxy');
+  assert.equal(m.withShareSecret(h, `http://${id}.share.localhost:23456/`, base, undefined), h);
 });

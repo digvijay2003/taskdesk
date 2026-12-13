@@ -34,6 +34,26 @@ test("matchContacts and pickInto: start of an address or a name word first, none
   assert.deepEqual([...emailsIn('"Doe, Max" <max@example.com>, b@example.com, nope')], ["max@example.com", "b@example.com"]);
 });
 
+test("contact suggestions replace the whole quoted name, including its commas", () => {
+  const max = { name: "Doe, Max", email: "max@example.com", n: 1, at: 1 };
+  const before = '"Smith, Bob" <bob@example.com>, ';
+  const input = before + '"Doe, Ma';
+  assert.deepEqual(lastPart(input), { before, part: '"Doe, Ma' });
+  assert.deepEqual(matchContacts([max], lastPart(input).part), [max]);
+  const to = pickInto(input, max);
+  assert.equal(to, before + '"Doe, Max" <max@example.com>, ');
+  assert.deepEqual([...emailsIn(to)], ["bob@example.com", "max@example.com"]);
+  assert.equal(recipientsProblem({ to, cc: "", bcc: "" }), null);
+});
+
+test("contact suggestions keep escaped quotes inside the name being typed", () => {
+  const max = { name: 'Doe, "Max, Jr."', email: "max@example.com", n: 1, at: 1 };
+  const input = String.raw`"Doe, \"Max, J`;
+  assert.deepEqual(lastPart(input), { before: "", part: input });
+  assert.deepEqual(matchContacts([max], lastPart(input).part), [max]);
+  assert.equal(pickInto(input, max), '"Doe, Max, Jr." <max@example.com>, ');
+});
+
 test("recipientsProblem: someone in To, every part an address", () => {
   assert.equal(recipientsProblem({ to: "Jane <jane@example.com>, ", cc: "", bcc: "" }), null);
   assert.deepEqual(recipientsProblem({ to: "", cc: "a@example.com", bcc: "" }), { field: "to" });

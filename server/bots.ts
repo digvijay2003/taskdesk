@@ -203,9 +203,25 @@ export type BotStats = {
   stuck: { why: string; since: number } | null;
   working: boolean;
   status: Task['status'];
-  /** Set on the personal assistant: the WhatsApp chat task (whatsapp.ts), shown like a Bot but run from WhatsApp. */
-  channel?: 'whatsapp';
+  /** Set on the fixed Bots of Taskdesk: the personal assistant (`whatsapp`: the chat task of channels.ts, run from a
+   *  messenger) and the Inbox manager (`inbox`: server/inboxmanager.ts). */
+  channel?: 'whatsapp' | 'inbox';
   wa?: AssistantInfo;
+  ib?: ManagerInfo;
+};
+
+/** What the Bots views show of the Inbox manager (server/inboxmanager.ts). */
+export type ManagerInfo = {
+  /** Inbox › Channels and style › Inbox manager. */
+  on: boolean;
+  /** Conversations it looked at in the last 7 days, of them archived; its drafts that wait for Send; Needs you now. */
+  looked: number;
+  archived: number;
+  drafts: number;
+  needs: number;
+  /** Conversations waiting for its next round (or in the one that runs). */
+  waiting: number;
+  lastAt: number | null;
 };
 
 /** What the Bots views show of the personal assistant (the WhatsApp chat). */

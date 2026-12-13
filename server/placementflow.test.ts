@@ -4,6 +4,7 @@
 // and starts when the computer connects; Start now starts it on the server; Off and a server with room change nothing.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { until } from './testuntil.ts';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -52,14 +53,6 @@ after(() => {
   server.close();
 });
 
-const until = async (fn: () => boolean, what: string, ms = 10_000) => {
-  const end = Date.now() + ms;
-  while (!fn()) {
-    if (Date.now() > end) throw new Error(`timed out: ${what}`);
-    await new Promise((r) => setTimeout(r, 25));
-  }
-};
-
 // The server's load and the folder, as the runner reads them.
 let busy = true;
 placement.placementDeps.load = () => ({ cpus: 8, cpuPct5: busy ? 95 : 10, memAvailableMb: 16_000, memTotalMb: 32_000, psiFull60: 0 });
@@ -75,15 +68,15 @@ const texts = (id: string) => store.getEvents(id).map((e) => ('text' in e ? Stri
 
 test('pair the computer', async () => {
   agent.startMacAgent();
-  await until(() => agent.macAgentStatus().state === 'waiting-for-ok', 'pending');
+  await until('pending', () => agent.macAgentStatus().state === 'waiting-for-ok');
   mc.answerPairing('ann', true);
-  await until(() => mc.macCanSpawn('ann'), 'connected with spawn');
+  await until('connected with spawn', () => mc.macCanSpawn('ann'));
 });
 
 test('Off (the default): a busy server keeps the task', async () => {
   const t = newTask();
   void say(t.id, t.prompt);
-  await until(() => texts(t.id).length > 1, 'turn started');
+  await until('turn started', () => texts(t.id).length > 1);
   assert.equal(store.getTask(t.id)?.place, undefined);
   assert.equal(store.getTask(t.id)?.placeWait ?? null, null);
   runner.stop(t.id);
@@ -93,10 +86,112 @@ test('When the server is busy: the turn goes to the computer, with an activity r
   asPerson('ann', () => saveSettings({ useMac: 'busy' }));
   const t = newTask();
   void say(t.id, t.prompt);
-  await until(() => store.getTask(t.id)?.place === 'my-mac', 'moved to the computer');
+  await until('moved to the computer', () => store.getTask(t.id)?.place === 'my-mac');
   assert.ok(store.getEvents(t.id).some((e) => e.kind === 'activity' && /Moved to .*CPU was 95 %/.test(e.text)));
   assert.ok(texts(t.id).some((x) => /This task runs on your computer/.test(x)));
   runner.stop(t.id);
+});
+
+test("the person's task limit on the computer (macTasks): full at 1, room again at 2, and no limit (null)", async () => {
+  const there = newTask('Already working there');
+  store.updateTask(there.id, { place: 'my-mac', busy: true });
+  try {
+    asPerson('ann', () => saveSettings({ macTasks: 1 }));
+    const t = newTask();
+    await say(t.id, t.prompt);
+    assert.match(store.getTask(t.id)!.placeWait!.reason, /1 of 1 tasks already work on your computer/);
+    asPerson('ann', () => saveSettings({ macTasks: 2 }));
+    await runner.retryPlaceWaits();
+    await until('started on the computer', () => store.getTask(t.id)?.place === 'my-mac');
+    runner.stop(t.id);
+    // Unlimited (null): starts even when tasks are already working there.
+    asPerson('ann', () => saveSettings({ macTasks: 1 }));
+    const t2 = newTask('Second waiting task');
+    await say(t2.id, t2.prompt);
+    assert.match(store.getTask(t2.id)!.placeWait!.reason, /\d+ of 1 tasks already work on your computer/);
+    asPerson('ann', () => saveSettings({ macTasks: null }));
+    await runner.retryPlaceWaits();
+    await until('started on the computer with no limit', () => store.getTask(t2.id)?.place === 'my-mac');
+    runner.stop(t2.id);
+  } finally {
+    store.updateTask(there.id, { busy: false, status: 'archived' });
+    asPerson('ann', () => saveSettings({ macTasks: 3 }));
+  }
+});
+
+test('two tasks starting together share one Mac slot; stopping the first frees it before its folder check returns', async () => {
+  const folder = placement.placementDeps.folder;
+  let release!: () => void;
+  const blocked = new Promise<void>((resolve) => { release = resolve; });
+  let checking = false;
+  placement.placementDeps.folder = async (person, cwd) => {
+    if (!checking) {
+      checking = true;
+      await blocked;
+    }
+    return folder(person, cwd);
+  };
+  asPerson('ann', () => saveSettings({ macTasks: 1 }));
+  const a = newTask();
+  const b = newTask();
+  try {
+    const first = say(a.id, a.prompt);
+    await until('first folder check', () => checking);
+    await say(b.id, b.prompt);
+    assert.match(store.getTask(b.id)?.placeWait?.reason ?? '', /1 of 1 tasks/);
+    assert.equal(store.getTask(b.id)?.place, undefined);
+    runner.stop(a.id);
+    await runner.retryPlaceWaits();
+    assert.equal(store.getTask(b.id)?.place, 'my-mac');
+    release();
+    await first;
+    assert.equal(store.getTask(a.id)?.place, undefined, 'the stopped turn never moves');
+  } finally {
+    release();
+    placement.placementDeps.folder = folder;
+    runner.stop(a.id);
+    runner.stop(b.id);
+    asPerson('ann', () => saveSettings({ macTasks: 3 }));
+  }
+});
+
+test('a waiting turn reserves the Mac while preparing its folder and frees the slot if that fails', async () => {
+  const macFolder = placement.placementDeps.macFolder;
+  const a = newTask();
+  const b = newTask();
+  const full = newTask();
+  store.updateTask(full.id, { place: 'my-mac', busy: true });
+  asPerson('ann', () => saveSettings({ macTasks: 1 }));
+  let fail!: () => void;
+  const blocked = new Promise<void>((resolve) => { fail = resolve; });
+  let preparing = false;
+  placement.placementDeps.macFolder = async (person, id, cwd, log) => {
+    if (id !== a.id) return macFolder(person, id, cwd, log);
+    preparing = true;
+    await blocked;
+    throw new Error('clone failed');
+  };
+  try {
+    await say(a.id, a.prompt);
+    assert.ok(store.getTask(a.id)?.placeWait);
+    store.updateTask(full.id, { busy: false });
+    const retry = runner.retryPlaceWaits();
+    await until('preparing the waiting task', () => preparing);
+    await say(b.id, b.prompt);
+    assert.ok(store.getTask(b.id)?.placeWait);
+    fail();
+    await retry;
+    assert.ok(texts(a.id).some((x) => x.includes('clone failed')));
+    await runner.retryPlaceWaits();
+    assert.equal(store.getTask(b.id)?.place, 'my-mac');
+  } finally {
+    fail();
+    placement.placementDeps.macFolder = macFolder;
+    store.updateTask(full.id, { busy: false, status: 'archived' });
+    runner.stop(a.id);
+    runner.stop(b.id);
+    asPerson('ann', () => saveSettings({ macTasks: 3 }));
+  }
 });
 
 test('a message while the placement is decided goes along with that turn, never a second turn', async () => {
@@ -109,7 +204,7 @@ test('a message while the placement is decided goes along with that turn, never 
   void say(t.id, 'and also the lint');
   await new Promise((r) => setTimeout(r, 50));
   for (const go of waiting) go();
-  await until(() => store.getTask(t.id)?.place === 'my-mac', 'moved to the computer');
+  await until('moved to the computer', () => store.getTask(t.id)?.place === 'my-mac');
   await new Promise((r) => setTimeout(r, 200));
   assert.equal(store.getEvents(t.id).filter((e) => e.kind === 'activity' && /^Moved to /.test(e.text)).length, 1, 'one move, one turn');
   placement.placementDeps.folder = folder;
@@ -124,8 +219,8 @@ test('the computer cannot get the folder (its git login fails): the turn stays o
   try {
     const t = newTask();
     void say(t.id, t.prompt);
-    await until(() => texts(t.id).some((x) => /could not take this task .*so it goes on on /.test(x)), 'the note');
-    await until(() => store.getTask(t.id)?.busy === true || store.getTask(t.id)?.status !== 'working', 'turn started');
+    await until('the note', () => texts(t.id).some((x) => /could not take this task .*so it goes on on /.test(x)));
+    await until('turn started', () => store.getTask(t.id)?.busy === true || store.getTask(t.id)?.status !== 'working');
     assert.equal(store.getTask(t.id)?.place, undefined, 'still on the server');
     assert.ok(texts(t.id).some((x) => /Invalid username or token/.test(x)), 'the reason is shown');
     assert.equal(store.getEvents(t.id).filter((e) => e.kind === 'activity' && /^Moved to /.test(e.text)).length, 0);
@@ -139,20 +234,20 @@ test('a server with room keeps it; a task that needs the server stays', async ()
   busy = false;
   const a = newTask();
   void say(a.id, a.prompt);
-  await until(() => texts(a.id).length > 1, 'turn started');
+  await until('turn started', () => texts(a.id).length > 1);
   assert.equal(store.getTask(a.id)?.place, undefined);
   runner.stop(a.id);
   busy = true;
   const b = newTask('Sign in to the dashboard and download the invoices');
   void say(b.id, b.prompt);
-  await until(() => texts(b.id).length > 1, 'turn started');
+  await until('turn started', () => texts(b.id).length > 1);
   assert.equal(store.getTask(b.id)?.place, undefined);
   runner.stop(b.id);
 });
 
 test('computer offline: the task waits, later messages go along, it starts there when the computer connects', async () => {
   agent.stopMacAgent();
-  await until(() => !mc.macConnected('ann'), 'offline');
+  await until('offline', () => !mc.macConnected('ann'));
   const t = newTask();
   await say(t.id, t.prompt);
   const w = store.getTask(t.id)!;
@@ -166,16 +261,16 @@ test('computer offline: the task waits, later messages go along, it starts there
   assert.equal(texts(t.id).filter((x) => x.startsWith('Waiting for room:')).length, 1, 'one note');
   assert.equal(runner.neverStarted(store.getTask(t.id)!), false, 'a restart does not start it by itself');
   agent.startMacAgent();
-  await until(() => mc.macConnected('ann'), 'back');
+  await until('back', () => mc.macConnected('ann'));
   await runner.retryPlaceWaits();
-  await until(() => store.getTask(t.id)?.place === 'my-mac', 'started on the computer');
+  await until('started on the computer', () => store.getTask(t.id)?.place === 'my-mac');
   assert.equal(store.getTask(t.id)?.placeWait ?? null, null);
   runner.stop(t.id);
 });
 
 test('Start now starts a waiting task on the server; Stop drops the wait', async () => {
   agent.stopMacAgent();
-  await until(() => !mc.macConnected('ann'), 'offline');
+  await until('offline', () => !mc.macConnected('ann'));
   const a = newTask();
   await say(a.id, a.prompt);
   assert.ok(store.getTask(a.id)?.placeWait);
@@ -205,7 +300,7 @@ test('waiting too long: it starts on the server', async () => {
 
 test('a waiting turn whose computer cannot get the folder starts on the server, not in an error', async () => {
   agent.stopMacAgent();
-  await until(() => !mc.macConnected('ann'), 'offline');
+  await until('offline', () => !mc.macConnected('ann'));
   const t = newTask();
   await say(t.id, t.prompt);
   assert.ok(store.getTask(t.id)?.placeWait, 'waiting for room');
@@ -215,7 +310,7 @@ test('a waiting turn whose computer cannot get the folder starts on the server, 
   };
   try {
     agent.startMacAgent();
-    await until(() => mc.macConnected('ann'), 'back');
+    await until('back', () => mc.macConnected('ann'));
     await runner.retryPlaceWaits();
     assert.equal(store.getTask(t.id)?.placeWait ?? null, null, 'started');
     assert.equal(store.getTask(t.id)?.place, undefined, 'on the server');

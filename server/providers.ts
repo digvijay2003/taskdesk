@@ -15,18 +15,22 @@ import path from 'node:path';
 import { type ChildProcess, execFile, execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { DATA_DIR } from './store.ts';
+import { getSettings } from './settings.ts';
 import { cleanEnv } from './env.ts';
 import { caps, isServer } from './mode.ts';
 import { getPerson, isMultiplayer, listPeople } from './people.ts';
-import { runAs, wrapperHasAgentKeys } from './runas.ts';
-import { AGY_SYSTEM, NOT_SIGNED_IN, agyBin, agyLoginArgs, googleModels, googleUsage, isGoogleModel, parseModels, parseUsage, type UsageWindow } from './antigravity.ts';
-import { readProviderKey } from './tokenstore.ts';
-import { deleteSecret, getSecret, setSecret } from '../kit/lib/secrets.mjs';
-import { accountLoginCommand, claudeConfigured } from './accounts.ts';
+import { ACCOUNT_ID, runAs, wrapperHasAccounts, wrapperHasAgentKeys, wrapperHasSharedFrom } from './runas.ts';
+import { providerShares, type ProviderAccountGrant } from './providersharing.ts';
+import { Acp, AGY_SYSTEM, NOT_SIGNED_IN, agyBin, agyLoginArgs, googleModels, googleUsage, isGoogleModel, parseModels, parseUsage, rejectPermission, type UsageWindow } from './antigravity.ts';
+import { deleteProviderKey } from './tokenstore.ts';
+import { deleteSecret } from '../kit/lib/secrets.mjs';
+import { noteSecretCheck, putSecret, pw, removeSecret, secretKnown, serverSecret } from './secrets.ts';
+import { accountLoginCommand, activeAccount, accountOf as claudeAccountOf, claudeConfigured } from './accounts.ts';
 import { agentEnvOf, agentKeyNames, agentStoreKey, loginMethodsOf, type LoginMethod, type MethodCommands } from './loginmethods.ts';
 import { tierModels, type TierModel } from './fallback.ts';
+import { openModel } from './openmodels.ts';
 import { claudeOptions, codexOptions, type OptionDescriptor } from '../web/modeloptions.ts';
-import { AGENTS, agentSpec, learnedOptions, type AcpAgentSpec } from './acpagents.ts';
+import { AGENTS, agentSpec, learnedOptions, sessionModels, sessionOptions, type AcpSession, type AcpAgentSpec } from './acpagents.ts';
 import { acpBin, acpLoginCommand, authMethodsOf, learnedAll, mayProbe, notInstalled, probe } from './acpprobe.ts';
 
 import { ENGINES, can, type Engine, type EngineCaps } from './engines.ts';
@@ -50,10 +54,16 @@ export type Provider = {
   agent?: string;
 };
 /** `options`: what the model lets the person set besides itself (reasoning, speed, …; web/modeloptions.ts). */
-export type Model = { provider: string; id: string; label: string; options?: OptionDescriptor[] };
+export type Model = { provider: string; id: string; label: string; isDefault?: boolean; options?: OptionDescriptor[] };
 /** `usage`: the plan's limits where the provider reports them (Antigravity, Codex, OpenRouter resetting key cap).
  * `limitedUntil`: when the provider itself hit a runtime limit and is skipped until (ms; fallback.ts `LimitBook`). */
 export type ProviderStatus = Provider & {
+  email?: string;
+  emailReported?: boolean;
+  accountGrants?: ProviderAccountGrant[];
+  accountOrder?: string[];
+  /** When ready through another member's shared account on a shared server, that member's id. */
+  sharedFrom?: string;
   engine: Engine;
   /** What the provider's engine can do (engines.ts): the UI hides what is not there. */
   caps: EngineCaps;
@@ -125,7 +135,7 @@ export const KINDS: Record<Kind, KindInfo> = {
     fixedUrl: true,
     keyOptional: true,
     models: [''],
-    hint: 'A coding agent that speaks the Agent Client Protocol (Kiro, OpenCode, Cursor, Gemini CLI, GitHub Copilot, Pi, goose, Qwen Code, …), signed in with its own account.',
+    hint: 'A coding agent that speaks the Agent Client Protocol (Kiro, OpenCode, Cursor, Gemini CLI, GitHub Copilot, Grok Build, Pi, goose, Qwen Code, …), signed in with its own account.',
   },
   ollama: { label: 'Ollama', engine: 'claude', baseUrl: 'http://127.0.0.1:11434', keyOptional: true, models: [], hint: 'Local models in Ollama (0.14 or newer). Runs on Claude Code, or on Taskdesk\'s own agent loop without it.' },
   lmstudio: { label: 'LM Studio', engine: 'claude', baseUrl: 'http://127.0.0.1:1234', keyOptional: true, models: [], hint: 'Local models in LM Studio (0.4.1 or newer, server on). Runs on Claude Code, or on Taskdesk\'s own agent loop without it.' },
@@ -343,6 +353,7 @@ export function updateProvider(id: string, patch: Partial<Pick<Provider, 'name' 
     next.key = c.key || undefined;
   }
   if (patch.models) next.models = patch.models.map((m) => m.trim()).filter((m, j, a) => (m || next.kind === 'codex' || next.kind === 'antigravity' || next.kind === 'acp') && a.indexOf(m) === j);
+  if (next.baseUrl !== list[i].baseUrl || next.key !== list[i].key || next.keyless !== list[i].keyless) providerShares.forget(id);
   list[i] = next;
   save(list);
   return withCustomKey(next);
@@ -375,6 +386,7 @@ export function agentKeyEnv(p: Provider, person: string | null | undefined): Rec
 }
 
 export function removeProvider(id: string) {
+  providerShares.forget(id);
   save(loadSaved().filter((p) => p.id !== id));
 }
 
@@ -383,18 +395,12 @@ export function removeProvider(id: string) {
 const KIT_LINK = path.join(os.homedir(), '.local/bin/taskdesk');
 const KIT = fs.existsSync(KIT_LINK) ? KIT_LINK : undefined;
 
-/** The key from the Keychain. Never logged, never sent to the app. */
+/** A provider key on a computer or a one-person server: from the person's vaults (secrets.ts, Settings › Secrets),
+ *  else where it was kept before (the Keychain, the kit's store, the env file) while those are still read. Never logged,
+ *  never sent to the app. */
 export function readKey(name: string | undefined): string | null {
-  if (!name) return null;
-  if (!caps.keychain) return (KEY_NAME.test(name) && process.env[`TASKDESK_SECRET_${name}`]) || null;
-  // A Windows or Linux computer: the kit's file store (kit/lib/secrets.mjs), where `taskdesk secret set` puts keys there.
-  if (process.platform !== 'darwin') return (KEY_NAME.test(name) && getSecret(name)) || null;
-  try {
-    const v = execFileSync('security', ['find-generic-password', '-s', 'taskdesk', '-a', name, '-w'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).replace(/\n$/, '');
-    return v || null;
-  } catch {
-    return null;
-  }
+  if (!name || !KEY_NAME.test(name)) return null;
+  return serverSecret(null, name);
 }
 
 /** The command the person runs in the terminal to type a key (hidden input). */
@@ -404,50 +410,96 @@ const kitCommand = () => `${shellQuote(process.execPath)} ${shellQuote(path.join
 
 /**
  * The apiKeyHelper command that hands Claude Code a provider key from where this install keeps it, per platform
- * (pure, tested in providers.test.ts): a server reads it from the service's environment (Linux /proc), a Mac from
- * the Keychain (/usr/bin/security), Linux and Windows computers from the kit's own key store (`taskdesk secret get`).
+ * (pure, tested in providers.test.ts): on every platform the kit's `taskdesk secret get`, which reads the person's
+ * vaults through the service (docs/secrets.md), at the key's level (an "Asks you" key asks in that task).
  * Claude Code runs the helper through the platform's shell: sh on macOS and Linux, cmd.exe on Windows (Node's
  * `shell: true`), so Windows quotes with double quotes (a path there holds no `"`).
  */
-export function keyHelperCommand(o: { platform: NodeJS.Platform; keychain: boolean; key: string; pid: number; node: string; kit: string }): string {
+export function keyHelperCommand(o: { platform: NodeJS.Platform; key: string; node: string; kit: string }): string {
   if (!KEY_NAME.test(o.key)) throw new Error('Bad key name.');
-  if (!o.keychain) return `tr '\\0' '\\n' < /proc/${o.pid}/environ | sed -n 's/^TASKDESK_SECRET_${o.key}=//p'`;
-  if (o.platform === 'darwin') return `/usr/bin/security find-generic-password -s taskdesk -a ${o.key} -w`;
   const q = o.platform === 'win32' ? (v: string) => `"${v}"` : shellQuote;
   return `${q(o.node)} ${q(o.kit)} secret get ${o.key}`;
 }
 
 export const keyCommand = (name: string) => {
   if (!KEY_NAME.test(name)) throw new Error('Bad key name.');
-  // Server mode: the person adds TASKDESK_SECRET_<NAME>=… to the root-only env file and restarts the service.
-  if (!caps.keychain) return `sudoedit /etc/taskdesk/env && sudo systemctl restart taskdesk   # add the line TASKDESK_SECRET_${name}=<key>`;
-  if (process.platform !== 'darwin') return `${kitCommand()} secret set ${name}`;
+  // Into the person's vaults (Settings › Secrets) through the kit, on every platform.
+  if (process.platform !== 'darwin' || !caps.keychain) return `${kitCommand()} secret set ${name}`;
   return KIT ? `taskdesk secret set ${name}` : `security add-generic-password -U -s taskdesk -a ${name} -w`;
 };
 
 /** Single computer: store the key typed in the app (empty: remove it), where readKey reads it: the Keychain item of the
  *  taskdesk service on a Mac, the kit's file store elsewhere (the same as `taskdesk secret set`). Never logged. */
 export function setLocalKey(name: string, value: string) {
-  if (!caps.keychain) throw new Error('On this server keys go into /etc/taskdesk/env.');
+  storeKeyFor(null, name, value);
+}
+
+/** Stores a key typed in the app (a provider's, a voice key) into the person's vaults (secrets.ts); empty deletes it,
+ *  also the copy from before the vaults (so it cannot come back through the fallback). */
+export function storeKeyFor(person: string | null | undefined, name: string, value: string) {
   if (!KEY_NAME.test(name)) throw new Error('Bad key name.');
   const v = value.trim();
-  if (!v) return void deleteSecret(name);
+  const p = pw(person);
+  if (!v) {
+    removeSecret(p, name);
+    if (perPerson() && person) deleteProviderKey(person, name);
+    else if (!perPerson()) deleteSecret(name);
+    return;
+  }
   if (/[\s\0]/.test(v) || v.length > 4096) throw new Error('The key must be one line without spaces.');
-  setSecret(name, v);
+  putSecret(p, { name, value: v });
 }
 
 /** Multiplayer: the key of this person (null person = nobody's). Elsewhere: readKey. */
 const perPerson = () => isServer() && isMultiplayer();
 export function readKeyFor(name: string | undefined, person?: string | null): string | null {
   if (!perPerson()) return readKey(name);
-  return name && person ? readProviderKey(person, name) : null;
+  return name && person && KEY_NAME.test(name) ? serverSecret(person, name) : null;
+}
+
+/** Eligible grants for `person` on provider `p` in their preference order (shared servers, non-Claude). */
+function eligibleGrants(p: Provider, person: string | null | undefined): ProviderAccountGrant[] {
+  if (!perPerson() || !person || p.kind === 'claude') return [];
+  const viewer = getPerson(person);
+  if (!viewer) return [];
+  const order = getSettings(person).providerAccountOrder?.[p.id] ?? [];
+  return providerShares.orderedFor(p.id, viewer, listPeople(), order);
+}
+
+/** First shared grant (sourced from another member) that `person` may use for provider `p`. */
+export function sharedGrantFor(p: Provider, person: string | null | undefined): ProviderAccountGrant | null {
+  return eligibleGrants(p, person).find((g) => g.source !== person) ?? null;
+}
+
+/**
+ * When `person` runs a task on Antigravity or Codex on a shared server, returns the Linux user of the shared
+ * account's source if `person` has no own recorded account or explicitly ordered a shared grant first.
+ */
+export function sharedSourceUser(p: Provider, person: string | null | undefined): string | undefined {
+  if (!perPerson() || !person || (p.kind !== 'antigravity' && p.kind !== 'codex')) return undefined;
+  if (!wrapperHasSharedFrom()) return undefined;
+  const grants = eligibleGrants(p, person);
+  if (!grants.length || grants[0].source === person) return undefined;
+  return getPerson(grants[0].source)?.linuxUser;
+}
+
+/** Resolves a provider API key for `person`: their own key first, else an explicitly shared grant's key. */
+export function readSharedKeyFor(p: Provider, person: string | null | undefined): { key: string | null; sharedFrom?: string } {
+  const own = readKeyFor(p.key, person);
+  if (own) return { key: own };
+  for (const g of eligibleGrants(p, person)) {
+    if (g.source === person) continue;
+    const k = readKeyFor(p.key, g.source);
+    if (k) return { key: k, sharedFrom: g.source };
+  }
+  return { key: null };
 }
 
 /** Multiplayer: the secrets a Claude Code session of `person` on this provider needs (the run-as wrapper hands them to
  * the session; never argv, never an event). Empty elsewhere (the key comes through apiKeyHelper there). */
 export function providerSecrets(p: Provider, person: string | null | undefined): Record<string, string> {
   if (!perPerson() || p.kind === 'claude' || engineOf(p) !== 'claude' || !p.key) return {};
-  const key = readKeyFor(p.key, person);
+  const { key } = readSharedKeyFor(p, person);
   return key ? { ANTHROPIC_API_KEY: key } : {};
 }
 
@@ -502,12 +554,50 @@ const codexSystemCheck = () => process.env.TASKDESK_CODEX_SYSTEM_CHECK || CODEX_
 /** The Codex CLI this machine runs: the shared one on a shared server, else the bundled or installed one. */
 export const codexCli = (): string | null => (perPerson() ? (fs.existsSync(codexSystemCheck()) ? CODEX_SYSTEM : null) : codexBin());
 
-/** Starts the Codex CLI as the person (shared server: through the wrapper) or as this user. */
-function codexSpawn(bin: string, args: string[], person: string | null | undefined): ChildProcess {
-  if (!perPerson()) return spawn(bin, args, { env: cleanEnv(), stdio: ['pipe', 'pipe', 'ignore'] });
+/**
+ * Another sign-in of Codex or Antigravity, like Claude's accounts: every provider of the kind but the first (id
+ * `codex`, `antigravity`) is an account of its own, with its own folder. Codex: CODEX_HOME=~/.codex-accounts/<id>.
+ * Antigravity reads only $HOME/.gemini, so the run-as wrapper (`--account`) runs it with a HOME of the account's own,
+ * /var/lib/taskdesk-accounts/<person>/<id>: a shared server only. Undefined for the first provider of a kind (the person's own ~/.codex,
+ * ~/.gemini) and every other kind.
+ */
+export function accountOf(p: { id: string; kind: string }): string | undefined {
+  // Only the ids the add call makes for a further one (`codex-2`); any other id keeps the person's own sign-in.
+  return (p.kind === 'codex' || p.kind === 'antigravity') && p.id.startsWith(`${p.kind}-`) && /^\d+$/.test(p.id.slice(p.kind.length + 1)) && ACCOUNT_ID.test(p.id) ? p.id : undefined;
+}
+
+/** Why another account cannot run here (null: it can): Antigravity's needs a shared server's wrapper, and both need a
+ *  wrapper that knows --account. */
+export function accountProblem(p: { id: string; kind: string }): string | null {
+  if (!accountOf(p)) return null;
+  if (perPerson()) return wrapperHasAccounts() ? null : 'Another account needs the newest server update (sudo /opt/taskdesk-deploy/scripts/update-server.sh).';
+  return p.kind === 'antigravity' ? 'Another Antigravity account works on a shared Taskdesk server only: Antigravity keeps its sign-in in ~/.gemini alone.' : null;
+}
+
+/** The sign-in command's prefix for another Antigravity account: the wrapper gives the terminal the account's home
+ *  (TASKDESK_AGY_HOME), agy alone runs with it as HOME. */
+const agyLoginPrefix = (p: { id: string; kind: string }) => (accountOf(p) ? 'HOME="$TASKDESK_AGY_HOME" ' : '');
+
+/** The sign-in command's prefix for another Codex account on this computer (its CODEX_HOME); on a shared server the
+ *  wrapper sets it for the terminal instead. */
+const codexLoginPrefix = (account: string | undefined) => (account && !perPerson() ? `CODEX_HOME='${codexHomeHere(account)}' ` : '');
+
+/** This computer: the Codex folder of another account (made when missing). */
+function codexHomeHere(account: string): string {
+  const dir = path.join(os.homedir(), '.codex-accounts', account);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  return dir;
+}
+
+/** The env of a Codex CLI on this computer for `account` (CODEX_HOME), else nothing. */
+export const codexAccountEnv = (account: string | undefined): Record<string, string> => (account && !perPerson() ? { CODEX_HOME: codexHomeHere(account) } : {});
+
+/** Starts the Codex CLI as the person (shared server: through the wrapper) or as this user. `account`: accountOf. */
+function codexSpawn(bin: string, args: string[], person: string | null | undefined, account?: string): ChildProcess {
+  if (!perPerson()) return spawn(bin, args, { env: { ...cleanEnv(), ...codexAccountEnv(account) }, stdio: ['pipe', 'pipe', 'ignore'] });
   const who = person ? getPerson(person) : undefined;
   if (!who) throw new Error('No person to run as.');
-  return runAs(who, 'codex', args, { cwd: path.join(process.env.TASKDESK_PEOPLE_HOME ?? '/home', who.linuxUser) });
+  return runAs(who, 'codex', args, { cwd: path.join(process.env.TASKDESK_PEOPLE_HOME ?? '/home', who.linuxUser), ...(account ? { account } : {}) });
 }
 
 type CodexWindow = { usedPercent?: unknown; resetsAt?: unknown; windowDurationMins?: unknown };
@@ -562,14 +652,17 @@ export function codexPlanOf(raw: unknown): string | null {
 /** The ChatGPT plan each person's Codex last reported (`codexPlan`; the Usage page's subscriptions). */
 const codexPlans = new Map<string, { plan: string | null; at: number }>();
 
-/** The person's ChatGPT plan, as their own Codex sign-in reports it; null without a ChatGPT sign-in. Cached 6 h. */
-export async function codexPlan(person: string | null | undefined): Promise<string | null> {
-  const key = person ?? '';
+const planKey = (person: string | null | undefined, account?: string) => (account ? `${person ?? ''}\u0000${account}` : (person ?? ''));
+
+/** The person's ChatGPT plan, as their own Codex sign-in reports it (`account`: another one, accountOf); null without
+ *  a ChatGPT sign-in. Cached 6 h. */
+export async function codexPlan(person: string | null | undefined, account?: string): Promise<string | null> {
+  const key = planKey(person, account);
   const c = codexPlans.get(key);
   if (c && Date.now() - c.at < 6 * 3_600_000) return c.plan;
   const bin = codexCli();
   if (!bin) return null;
-  const raw = await readCodexLimits(bin, person);
+  const raw = await readCodexLimits(bin, person, 6_000, account);
   if (raw === undefined) return c?.plan ?? null;
   const plan = codexPlanOf(raw);
   codexPlans.set(key, { plan, at: Date.now() });
@@ -577,26 +670,26 @@ export async function codexPlan(person: string | null | undefined): Promise<stri
 }
 
 /** Reads the signed-in ChatGPT plan's rate limits from Codex's own app-server over stdio (no model call, ~100 ms). */
-async function readCodexUsage(bin: string, person: string | null | undefined, timeout = 6_000): Promise<UsageWindow[]> {
-  const raw = await readCodexLimits(bin, person, timeout);
-  if (raw !== undefined) codexPlans.set(person ?? '', { plan: codexPlanOf(raw), at: Date.now() });
+async function readCodexUsage(bin: string, person: string | null | undefined, timeout = 6_000, account?: string): Promise<UsageWindow[]> {
+  const raw = await readCodexLimits(bin, person, timeout, account);
+  if (raw !== undefined) codexPlans.set(planKey(person, account), { plan: codexPlanOf(raw), at: Date.now() });
   return raw ? parseCodexRateLimits(raw) : [];
 }
 
 /** Codex app-server's `account/rateLimits/read` result; null when it answered with an error (no ChatGPT sign-in),
  *  undefined when it did not answer at all. */
-function readCodexLimits(bin: string, person: string | null | undefined, timeout = 6_000): Promise<unknown> {
-  return codexRpc(bin, person, 'account/rateLimits/read', timeout);
+function readCodexLimits(bin: string, person: string | null | undefined, timeout = 6_000, account?: string): Promise<unknown> {
+  return codexRpc(bin, person, 'account/rateLimits/read', timeout, account);
 }
 
 /** One request to `codex app-server` as the person: its result, null on an error answer, undefined without an answer. */
-function codexRpc(bin: string, person: string | null | undefined, method: string, timeout = 6_000): Promise<unknown> {
+function codexRpc(bin: string, person: string | null | undefined, method: string, timeout = 6_000, account?: string): Promise<unknown> {
   return new Promise((resolve) => {
     let settled = false;
     let buf = '';
     let child: ChildProcess;
     try {
-      child = codexSpawn(bin, ['app-server', '--listen', 'stdio://'], person);
+      child = codexSpawn(bin, ['app-server', '--listen', 'stdio://'], person, account);
     } catch {
       return resolve(undefined);
     }
@@ -643,11 +736,11 @@ type CodexListed = TierModel & { supportedReasoningEfforts?: unknown; defaultRea
 
 /** Codex's own model list (`model/list`, as the person): ids with their description, the default, and what each model
  *  lets the person set (reasoning levels, service tiers; codexOptions). Empty when it does not answer. */
-async function codexModelList(person: string | null | undefined): Promise<CodexListed[]> {
-  const bin = codexBin();
+async function codexModelList(person: string | null | undefined, account?: string): Promise<CodexListed[]> {
+  const bin = codexCli();
   if (!bin) return [];
   type Raw = { id?: unknown; displayName?: unknown; description?: unknown; isDefault?: unknown; hidden?: unknown; supportedReasoningEfforts?: unknown; defaultReasoningEffort?: unknown; serviceTiers?: unknown; additionalSpeedTiers?: unknown };
-  const raw = (await codexRpc(bin, person, 'model/list', 8_000)) as { data?: Raw[] } | null | undefined;
+  const raw = (await codexRpc(bin, person, 'model/list', 8_000, account)) as { data?: Raw[] } | null | undefined;
   return (raw?.data ?? [])
     .filter((m) => typeof m.id === 'string' && m.hidden !== true)
     .map((m) => ({
@@ -683,10 +776,19 @@ export async function tierModelsFor(p: Provider, person: string | null | undefin
   const hit = tierCache.get(key);
   if (hit && Date.now() - hit.at < 30 * 60_000) return hit.tiers;
   let list: TierModel[] = [];
-  if (p.kind === 'codex') list = await codexModelList(person);
-  else if (p.kind === 'antigravity') {
-    if (!agyModels.get(person ?? '')?.length) await providerStatus(p, person).catch(() => null);
-    list = googleModels(agyModels.get(person ?? '') ?? []);
+  if (p.kind === 'codex') {
+    list = await codexModelList(person, accountOf(p)).catch(() => []);
+    if (!list.length && person && wrapperHasSharedFrom()) {
+      const shared = sharedGrantFor(p, person);
+      if (shared) list = await codexModelList(shared.source, accountOf(p)).catch(() => []);
+    }
+  } else if (p.kind === 'antigravity') {
+    let cat = await agyCatalog(p, person);
+    if (!cat.models.length && person && wrapperHasSharedFrom()) {
+      const shared = sharedGrantFor(p, person);
+      if (shared) cat = await agyCatalog(p, shared.source);
+    }
+    list = cat.models.map((m) => (m.id === cat.current ? { ...m, isDefault: true } : m));
   } else list = p.models.filter(Boolean).map((id) => ({ id }));
   const tiers = tierModels(p.kind, list);
   if (list.length) tierCache.set(key, { at: Date.now(), tiers });
@@ -715,18 +817,88 @@ export function parseOpenRouterUsage(data: { limit?: number | null; limit_remain
 
 // ---- Antigravity CLI (antigravity.ts) ----
 
-/** The models each person's agy offered at the last status check (their Google plan decides: Neon or not). */
-export const agyModels = new Map<string, { id: string; label: string }[]>();
+/** The model list from the same ACP entry point that runs tasks, scoped to this sign-in. */
+type AgyCatalog = ReturnType<typeof sessionModels> & { options?: OptionDescriptor[] };
+const agyCatalogs = new Map<string, { at: number; result: Promise<AgyCatalog> }>();
+const scopedModelKey = (p: Provider, person?: string | null) => `${p.id}\0${person ?? ''}`;
+function agyCatalog(p: Provider, person?: string | null) {
+  const key = scopedModelKey(p, person);
+  const cached = agyCatalogs.get(key);
+  if (cached && Date.now() - cached.at < MODELS_CACHE_MS) return cached.result;
+  const result = probeAgyCatalog(p, person);
+  agyCatalogs.set(key, { at: Date.now(), result });
+  void result.then(({ models }) => {
+    if (!models.length && agyCatalogs.get(key)?.result === result) agyCatalogs.delete(key);
+  });
+  return result;
+}
+
+async function probeAgyCatalog(p: Provider, person?: string | null): Promise<AgyCatalog> {
+  const bin = agyBin();
+  const who = person ? getPerson(person) : undefined;
+  const account = accountOf(p);
+  if (!bin || accountProblem(p) || (perPerson() && !who)) return { models: [], current: null };
+  const secrets = agentKeyEnv(p, person);
+  const cwd = who && perPerson() ? path.join(process.env.TASKDESK_PEOPLE_HOME ?? '/home', who.linuxUser) : os.homedir();
+  try {
+    const child = who && perPerson()
+      ? runAs(who, 'agy', ['acp'], { cwd, secrets, account })
+      : spawn(bin, ['acp'], { cwd, env: { ...cleanEnv(), ...secrets }, stdio: ['pipe', 'pipe', 'pipe'] });
+    const acp = new Acp(child, () => {}, (method, params) => method === 'session/request_permission' ? rejectPermission(params) : null, 'Antigravity');
+    const timer = setTimeout(() => child.kill('SIGTERM'), 10_000);
+    try {
+      await acp.request('initialize', { protocolVersion: 1, clientCapabilities: {} });
+      const session = await acp.request<AcpSession>('session/new', { cwd, mcpServers: [] });
+      const { models, current } = sessionModels(session);
+      return {
+        models: googleModels(models),
+        current: current && isGoogleModel(current) ? current : null,
+        options: sessionOptions(session).filter((option) => option.type === 'select' && option.role === 'reasoning'),
+      };
+    } finally {
+      clearTimeout(timer);
+      child.stdin?.end();
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
+    }
+  } catch {
+    return { models: [], current: null };
+  }
+}
 
 /** Runs a short agy command as the person (multiplayer: through the run-as wrapper, mode agy; else this user). */
-export function agyRun(args: string[], person: string | null | undefined, timeout = 20_000, env?: Record<string, string>): Promise<{ ok: boolean; out: string }> {
-  return cliRun('agy', agyBin(), args, person, timeout, env);
+export function agyRun(args: string[], person: string | null | undefined, timeout = 20_000, env?: Record<string, string>, account?: string): Promise<{ ok: boolean; out: string }> {
+  return cliRun('agy', agyBin(), args, person, timeout, env, account);
+}
+
+/** Only the display address leaves the CLI account's home. Shared servers read it as its owner. */
+export function providerEmail(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length <= 254 && /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(value) ? value : undefined;
+}
+
+export async function googleAccountEmail(person: string | null | undefined, account?: string): Promise<string | undefined> {
+  const script = `
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const home = process.env.TASKDESK_AGY_HOME || require('node:os').homedir();
+    try {
+      const file = path.join(home, '.gemini/antigravity-cli/antigravity-oauth-token');
+      const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (data.token && typeof data.id_token_email === 'string') process.stdout.write(data.id_token_email);
+    } catch { process.exitCode = 1; }
+  `;
+  const r = perPerson()
+    ? await cliRun('pty', null, ['-c', 'exec node -e ' + shq(script)], person, 4000, undefined, account)
+    : await run(process.execPath, ['-e', script], 4000);
+  return r.ok ? providerEmail(r.out.trim()) : undefined;
 }
 
 /** Runs a short command of an engine's CLI as the person: on a shared server through the run-as wrapper (the person's
  *  own sign-in in their home), else this user with `bin`. */
-function cliRun(mode: 'agy' | 'codex', bin: string | null, args: string[], person: string | null | undefined, timeout: number, env?: Record<string, string>): Promise<{ ok: boolean; out: string }> {
-  if (!perPerson()) return bin ? run(bin, args, timeout, env) : Promise.resolve({ ok: false, out: `${mode} is not installed` });
+function cliRun(mode: 'agy' | 'codex' | 'pty', bin: string | null, args: string[], person: string | null | undefined, timeout: number, env?: Record<string, string>, account?: string): Promise<{ ok: boolean; out: string }> {
+  if (!perPerson()) {
+    if (account && mode === 'agy') return Promise.resolve({ ok: false, out: 'Another Antigravity account works on a shared Taskdesk server only.' });
+    return bin ? run(bin, args, timeout, { ...(env ?? {}), ...(mode === 'codex' ? codexAccountEnv(account) : {}) }) : Promise.resolve({ ok: false, out: `${mode} is not installed` });
+  }
   const who = person ? getPerson(person) : undefined;
   if (!who) return Promise.resolve({ ok: false, out: 'No person to run as.' });
   return new Promise((resolve) => {
@@ -734,7 +906,7 @@ function cliRun(mode: 'agy' | 'codex', bin: string | null, args: string[], perso
     let child: ReturnType<typeof runAs>;
     try {
       // `env`: an agent's own key (agentKeyEnv), a secret on stdin.
-      child = runAs(who, mode, args, { cwd: path.join(process.env.TASKDESK_PEOPLE_HOME ?? '/home', who.linuxUser), ...(env ? { secrets: env } : {}) });
+      child = runAs(who, mode, args, { cwd: path.join(process.env.TASKDESK_PEOPLE_HOME ?? '/home', who.linuxUser), ...(env ? { secrets: env } : {}), ...(account ? { account } : {}) });
     } catch (e) {
       return resolve({ ok: false, out: (e as Error).message });
     }
@@ -761,13 +933,11 @@ function cliRun(mode: 'agy' | 'codex', bin: string | null, args: string[], perso
  */
 export function claudeSettings(p: Provider, person?: string | null): { apiKeyHelper: string } | undefined {
   if (p.kind === 'claude') return undefined;
-  // Multiplayer: the person's key reaches the session as ANTHROPIC_API_KEY (providerSecrets); no helper then.
-  if (perPerson() && p.key && readKeyFor(p.key, person)) return undefined;
-  if (!perPerson() && p.key && KEY_NAME.test(p.key) && readKey(p.key)) {
-    // Server mode: the key is only in the service's environment (systemd EnvironmentFile); the helper reads it from
-    // there, so it is not in the session's environment. Same Unix user as the service: no isolation from the agent
-    // (that comes with per-task containers).
-    return { apiKeyHelper: keyHelperCommand({ platform: process.platform, keychain: caps.keychain, key: p.key, pid: process.pid, node: process.execPath, kit: path.join(ROOT, 'kit/bin/taskdesk') }) };
+  // Multiplayer: the person's key (or shared key) reaches the session as ANTHROPIC_API_KEY (providerSecrets); no helper then.
+  if (perPerson() && p.key && readSharedKeyFor(p, person).key) return undefined;
+  if (!perPerson() && p.key && KEY_NAME.test(p.key) && secretKnown(null, p.key)) {
+    // The helper reads it through the kit at each start, at its level (never in the session's environment).
+    return { apiKeyHelper: keyHelperCommand({ platform: process.platform, key: p.key, node: process.execPath, kit: path.join(ROOT, 'kit/bin/taskdesk') }) };
   }
   // Local servers take any token; a helper also stops Claude Code from using the Claude login.
   return { apiKeyHelper: `echo ${p.kind}` };
@@ -779,8 +949,8 @@ export function claudeEnv(p: Provider, model: string, person?: string | null): R
   const info = KINDS[p.kind];
   const url = p.baseUrl || info.baseUrl;
   if (!url) throw new Error(`${p.name} has no address. Remove it and add it again (⇧A).`);
-  if (!model) throw new Error(`No model chosen for ${p.name}. Pick one: ⌘K → Change the model of this task.`);
-  if (needsKey(p) && !readKeyFor(p.key, person))
+  if (!model) throw new Error(`No model chosen for ${p.name}. Pick one: ⌘⇧M (⌘K → Model…).`);
+  if (needsKey(p) && !readSharedKeyFor(p, person).key)
     throw new Error(perPerson() ? `Your key ${p.key} for ${p.name} is not set. Add it: ⇧A → ${p.name} → Enter key.` : caps.keychain ? `The key ${p.key} for ${p.name} is not in the key store. Add it: ⇧A → ${p.name} → Enter key.` : `The key ${p.key} for ${p.name} is not set: add TASKDESK_SECRET_${p.key} to /etc/taskdesk/env and restart the service.`);
   return {
     ANTHROPIC_BASE_URL: url,
@@ -819,7 +989,7 @@ export function ownerSession(p: Provider, model: string, person: string): { sett
 export function portableSession(p: Provider, model: string, person: string | null): { settings?: { apiKeyHelper: string; env: Record<string, string> }; secrets: Record<string, string> } {
   if (p.kind === 'claude' || engineOf(p) !== 'claude') return { secrets: {} };
   const env = claudeEnv(p, model, person);
-  const key = p.key ? readKeyFor(p.key, person) : null;
+  const key = p.key ? readSharedKeyFor(p, person).key : null;
   return key ? { settings: { apiKeyHelper: 'printf %s "$ANTHROPIC_API_KEY"', env }, secrets: { ANTHROPIC_API_KEY: key } } : { settings: { apiKeyHelper: `echo ${p.kind}`, env }, secrets: {} };
 }
 
@@ -828,18 +998,20 @@ export const isLocalAddress = (p: Provider) => p.kind !== 'claude' && LOCAL.test
 
 /**
  * Why a task on this provider cannot run on another place (an SSH machine or the person's Mac), or null when it can.
- * Claude and the Claude Code providers with an address on the internet run there (portableSession); Codex and
- * Antigravity run only here (their CLI on this machine), a local server only where it listens.
+ * Claude and the Claude Code providers with an address on the internet run there (portableSession); Antigravity and
+ * the ACP agents run there with that machine's own install and sign-in (`ssh`: the place is an SSH machine, else the
+ * person's computer); Codex and the own loop only here, a local server only where it listens.
  */
-export function elsewhereProblem(p: Provider, placeName: string, here: string): string | null {
+export function elsewhereProblem(p: Provider, placeName: string, here: string, ssh = false): string | null {
   if (p.kind === 'claude') return null;
-  if (!can(engineOf(p), 'elsewhere')) return `${p.name} runs only on ${here}, not on ${placeName}. Move this task to ${here} (⌘K → Run this task on…), or pick another model.`;
+  if (!can(engineOf(p), ssh ? 'ssh' : 'elsewhere')) return `${p.name} runs only on ${here}, not on ${placeName}. Move this task to ${here} (⌘K → Run this task on…), or pick another model.`;
   if (isLocalAddress(p)) return `${p.name} listens at ${p.baseUrl ?? KINDS[p.kind].baseUrl} on ${here}, which ${placeName} cannot reach. Move this task to ${here} (⌘K → Run this task on…), or pick another model.`;
   return null;
 }
 
-/** Can a task on this provider run on another place at all ("Auto" may only pick one then)? */
-export const runsElsewhere = (p: Provider) => !elsewhereProblem(p, '', '');
+/** May "Auto" pick another place for a task on this provider? Only for the engines that run there with this machine's
+ *  own setup (Claude Code); an ACP agent runs there only when the person moves it (that machine has its own sign-in). */
+export const runsElsewhere = (p: Provider) => engineOf(p) === 'claude' && !elsewhereProblem(p, '', '');
 
 // ---- Models and status ----
 
@@ -859,19 +1031,24 @@ const LABELS: Record<string, string> = { opus: 'Opus 5.5', sonnet: 'Sonnet 5.5',
 /** The models a provider offers: its favourites first, then what its API lists (local models, OpenRouter's tool models).
  *  An ACP agent's are what `person`'s own sessions reported (acpprobe.ts keeps them per person). */
 export async function providerModels(p: Provider, person?: string | null): Promise<Model[]> {
-  const cacheKey = p.kind === 'acp' ? `${p.id}\0${person ?? ''}` : p.id;
+  const cacheKey = ['acp', 'antigravity', 'codex'].includes(p.kind) ? scopedModelKey(p, person) : p.id;
   const hit = modelCache.get(cacheKey);
   if (hit && Date.now() - hit.at < MODELS_CACHE_MS) return hit.models;
   const ids = [...p.models];
   if (DEMO && p.kind === 'ollama' && !ids.length) ids.push('qwen3-coder:30b', 'gpt-oss:20b', 'llama3.2:3b');
   if (DEMO && p.kind === 'lmstudio' && !ids.length) ids.push('qwen3-coder-30b', 'gpt-oss-20b');
+  let agyList: AgyCatalog | undefined;
   try {
     if (p.kind === 'acp') {
       // What the person's sessions of the agent reported (the status probe, every turn): acpprobe.ts keeps them.
       ids.push(...acpModelsOf(p, person).map((m) => m.id));
     } else if (p.kind === 'antigravity') {
-      // What the people's own agy listed at their last status check (the ids are the same for everyone; a plan adds some).
-      for (const list of agyModels.values()) ids.push(...list.map((m) => m.id));
+      agyList = DEMO ? undefined : await agyCatalog(p, person);
+      if (!DEMO && (!agyList || !agyList.models.length)) {
+        const shared = wrapperHasSharedFrom() ? sharedGrantFor(p, person) : null;
+        if (shared) agyList = await agyCatalog(p, shared.source);
+      }
+      if (agyList) ids.splice(0, ids.length, ...agyList.models.map((m) => m.id));
     } else if (p.kind === 'ollama') {
       const j = (await getJson(`${p.baseUrl}/api/tags`)) as { models?: { name: string }[] };
       ids.push(...(j.models ?? []).map((m) => m.name));
@@ -890,35 +1067,46 @@ export async function providerModels(p: Provider, person?: string | null): Promi
   // Demo: a sample of what Codex lists (no CLI behind it).
   if (p.kind === 'codex' && DEMO)
     codexListed = [
-      { id: 'gpt-5.5', label: 'GPT-5.5', supportedReasoningEfforts: ['low', 'medium', 'high', 'xhigh'], defaultReasoningEffort: 'medium', serviceTiers: ['fast'] },
+      { id: 'gpt-5.5', label: 'GPT-5.5', isDefault: true, supportedReasoningEfforts: ['low', 'medium', 'high', 'xhigh'], defaultReasoningEffort: 'medium', serviceTiers: ['fast'] },
       { id: 'gpt-5.5-mini', label: 'GPT-5.5 mini', supportedReasoningEfforts: ['minimal', 'low', 'medium', 'high'], defaultReasoningEffort: 'medium' },
     ] as CodexListed[];
   if (p.kind === 'codex' && DEMO) ids.push(...codexListed.map((m) => m.id));
   if (p.kind === 'codex' && !DEMO) {
-    const who = codexLister();
-    if (who !== undefined) codexListed = await codexModelList(who).catch(() => []);
-    // The lister's Codex gave nothing (not signed in, or no answer in time): the asking person's own Codex.
-    if (!codexListed.length && person !== undefined && person !== who) codexListed = await codexModelList(person).catch(() => []);
+    const who = person === undefined ? codexLister() : person;
+    if (who !== undefined) codexListed = await codexModelList(who, accountOf(p)).catch(() => []);
+    if (!codexListed.length && person && wrapperHasSharedFrom()) {
+      const shared = sharedGrantFor(p, person);
+      if (shared) codexListed = await codexModelList(shared.source, accountOf(p)).catch(() => []);
+    }
     ids.push(...codexListed.map((m) => m.id));
   }
-  if (p.kind === 'antigravity') ids.splice(0, ids.length, ...ids.filter(isGoogleModel));
-  const agyLabel = (id: string) => [...agyModels.values()].flat().find((m) => m.id === id)?.label;
+  if (p.kind === 'antigravity' && ids.length) ids.splice(0, ids.length, ...ids.filter(isGoogleModel));
+  const agentDefault = p.kind === 'acp' ? learnedAll(person)[p.agent ?? '']?.defaultModel : undefined;
+  const cliDefault = codexListed.find((m) => m.isDefault)?.id ?? agyList?.current ?? agentDefault;
+  if (p.kind === 'antigravity' && cliDefault) ids.unshift('');
+  const configured = ids.includes(p.models[0]) ? p.models[0] : undefined;
+  const defaultId = p.kind === 'claude' ? 'opus' : p.kind === 'openrouter' ? openModel('best') : configured || cliDefault || ids[0];
+  const agyLabel = (id: string) => agyList?.models.find((m) => m.id === id)?.label;
   const optionsOf = (id: string): OptionDescriptor[] | undefined => {
     if (p.kind === 'claude') return claudeOptions(id);
+    if (p.kind === 'antigravity' && id === agyList?.current) return agyList.options;
     if (p.kind === 'acp') return DEMO ? demoAcpOptions(id) : learnedOptions(learnedAll(person), p.agent ?? '', id);
-    const listed = codexListed.find((m) => m.id === id);
+    const listed = codexListed.find((m) => id ? m.id === id : m.isDefault);
     return listed ? codexOptions(listed) : undefined;
   };
+  if (defaultId && p.kind === 'openrouter' && !ids.includes(defaultId)) ids.unshift(defaultId);
+  if (p.kind === 'codex' && codexListed.some(m => m.isDefault)) ids.unshift('');
   const models = [...new Set(ids)].map((id): Model => {
-    const listed = codexListed.find((m) => m.id === id);
-    const options = optionsOf(id);
-    const acpLabel = p.kind === 'acp' ? acpModelsOf(p, person).find((m) => m.id === id)?.label : undefined;
-    return { provider: p.id, id, label: LABELS[id] ?? (p.kind === 'antigravity' ? agyLabel(id) : undefined) ?? acpLabel ?? listed?.label ?? (p.kind === 'openrouter' ? id : short(id)), ...(options?.length ? { options } : {}) };
+    const resolved = id || cliDefault || '';
+    const listed = codexListed.find((m) => m.id === resolved);
+    const options = optionsOf(resolved);
+    const acpLabel = p.kind === 'acp' ? acpModelsOf(p, person).find((m) => m.id === resolved)?.label : undefined;
+    return { provider: p.id, id, ...(id === defaultId && id ? { isDefault: true } : {}), label: LABELS[resolved] ?? (p.kind === 'antigravity' ? agyLabel(resolved) : undefined) ?? acpLabel ?? listed?.label ?? (p.kind === 'openrouter' ? resolved : short(resolved)), ...(options?.length ? { options } : {}) };
   });
   // A Codex list that did not answer is kept for 30 s only (MODELS_EMPTY_MS): with the usual 5 minutes, one slow start of
   // Codex left every picker with only "Default model" for that long.
-  const emptyCodex = p.kind === 'codex' && !DEMO && !codexListed.length;
-  modelCache.set(cacheKey, { at: emptyCodex ? Date.now() - (MODELS_CACHE_MS - MODELS_EMPTY_MS) : Date.now(), models });
+  const emptyList = !DEMO && ((p.kind === 'codex' && !codexListed.length) || (p.kind === 'antigravity' && !models.length));
+  modelCache.set(cacheKey, { at: emptyList ? Date.now() - (MODELS_CACHE_MS - MODELS_EMPTY_MS) : Date.now(), models });
   return models;
 }
 
@@ -948,10 +1136,16 @@ function acpModelsOf(p: Provider, person: string | null | undefined): { id: stri
   if (DEMO) return DEMO_ACP[p.agent ?? ''] ?? DEMO_ACP.kiro;
   return learnedAll(person)[p.agent ?? '']?.models ?? [];
 }
-/** Drops a provider's cached model lists (every person's for an ACP agent). */
-const dropModels = (id: string) => {
+/** Drops a provider's cached model lists (every person's for an ACP agent, Codex or Antigravity). */
+export const dropModels = (id: string) => {
   for (const k of modelCache.keys()) if (k === id || k.startsWith(`${id}\0`)) modelCache.delete(k);
 };
+
+export function refreshSignInModels(p: Provider, person?: string | null) {
+  modelCache.delete(scopedModelKey(p, person));
+  agyCatalogs.delete(scopedModelKey(p, person));
+  tierCache.delete(`${person ?? ''}\0${p.id}`);
+}
 
 /** An ACP provider's status: installed, signed in (its own check, else one short session), its models. */
 async function acpStatus(p: Provider, spec: AcpAgentSpec, base: Omit<ProviderStatus, 'ready' | 'status'>, person: string | null | undefined): Promise<ProviderStatus> {
@@ -963,7 +1157,11 @@ async function acpStatus(p: Provider, spec: AcpAgentSpec, base: Omit<ProviderSta
   if (!mayProbe(spec, person)) return { ...base, loginMethods, ready: false, status: `Not checked yet: sign in to ${spec.label} first`, ...(loginCommand ? { loginCommand } : {}) };
   const r = await probe(spec, person, undefined, agentKeyEnv(p, person));
   dropModels(p.id);
-  if (r.ok) return { ...base, loginMethods, ready: true, status: r.models.length ? `Signed in · ${r.models.length} model${r.models.length === 1 ? '' : 's'}` : 'Signed in', ...(loginCommand ? { loginCommand } : {}) };
+  if (r.ok) {
+    const models = r.models.length ? ` · ${r.models.length} model${r.models.length === 1 ? '' : 's'}` : '';
+    const usage = r.plan?.usage ?? [];
+    return { ...base, loginMethods, ready: true, status: `Signed in${r.plan?.tier ? ` · ${r.plan.tier}` : ''}${models}`, ...(loginCommand ? { loginCommand } : {}), ...(usage.length ? { usage } : {}) };
+  }
   return { ...base, loginMethods, ready: false, status: r.signedOut ? `Not signed in: ${spec.hint}` : `${spec.label} does not start: ${r.error ?? 'no answer'}`, ...(loginCommand ? { loginCommand } : {}) };
 }
 
@@ -1006,11 +1204,11 @@ function commandsOf(p: Provider, spec: AcpAgentSpec | undefined, person: string 
   }
   if (p.kind === 'codex') {
     const bin = codexCli();
-    return { codex: bin ? `"${bin}"` : null };
+    return { codex: bin ? `${codexLoginPrefix(accountOf(p))}"${bin}"` : null };
   }
   if (p.kind === 'antigravity') {
     const bin = agyBin();
-    return { agy: bin ? `"${perPerson() ? AGY_SYSTEM : bin}" ${agyLoginArgs.map((a) => `'${a}'`).join(' ')}` : null };
+    return { agy: bin ? `${agyLoginPrefix(p)}"${perPerson() ? AGY_SYSTEM : bin}" ${agyLoginArgs.map((a) => `'${a}'`).join(' ')}` : null };
   }
   if (spec) return { acp: acpLoginCommand(spec) ?? null, acpStart: acpStart(spec), acpAuth: authMethodsOf(spec.id, person) };
   return {};
@@ -1045,22 +1243,27 @@ export async function providerStatus(p: Provider, person?: string | null): Promi
     return { ...base, ready: true, status: p.kind === 'codex' ? 'Signed in with ChatGPT' : p.kind === 'antigravity' ? 'Signed in · Gemini 4 Neon' : p.kind === 'ollama' ? 'Running · 3 local models' : p.kind === 'lmstudio' ? 'Server on · 2 local models' : 'Key in Keychain · $18.40 credits left', ...(usage ? { usage } : {}) };
   }
   // Taskdesk works without a Claude account too (modelready.ts): then Claude is not ready, the other providers are.
-  if (p.kind === 'claude') return claudeConfigured(person ?? null) ? { ...base, ready: true, status: 'Claude account' } : { ...base, ready: false, status: caps.keychain ? 'Not signed in: run claude in a terminal and sign in, or add an account (⇧A)' : 'No Claude account: add one with Add (⇧A)' };
-  const key = readKeyFor(p.key, person);
+  if (p.kind === 'claude') return claudeConfigured(person ?? null) ? { ...base, ready: true, email: (perPerson() ? claudeAccountOf({ person: person ?? null, actor: { kind: 'system' } }) : activeAccount())?.email, status: 'Claude account' } : { ...base, ready: false, status: caps.keychain ? 'Not signed in: run claude in a terminal and sign in, or add an account (⇧A)' : 'No Claude account: add one with Add (⇧A)' };
+  const { key, sharedFrom: keySharedFrom } = readSharedKeyFor(p, person);
   if (p.kind === 'openrouter') {
     if (!key) return { ...base, ready: false, status: `Key missing: ${p.key}` };
     try {
       const j = (await getJson('https://openrouter.ai/api/v1/key', { Authorization: `Bearer ${key}` })) as { data?: { limit?: number | null; limit_remaining?: number | null; limit_reset?: string | null; usage?: number } };
       const left = j.data?.limit_remaining;
       const usage = parseOpenRouterUsage(j.data);
+      if (!keySharedFrom && p.key) noteSecretCheck(perPerson() ? person ?? '' : '', p.key, 'taskdesk', { ok: true, detail: 'OpenRouter accepted it' });
       return {
         ...base,
+        ...(keySharedFrom ? { sharedFrom: keySharedFrom } : {}),
         ready: true,
         status: typeof left === 'number' ? `Key works · $${left.toFixed(2)} left` : `Key works · $${(j.data?.usage ?? 0).toFixed(2)} used`,
         ...(usage.length ? { usage } : {}),
       };
     } catch (e) {
-      return { ...base, ready: false, status: `Key does not work (${(e as Error).message})` };
+      // Refused (401/403): the key's check on Settings › Secrets says so too; a network error says nothing about it.
+      const msg = (e as Error).message;
+      if (!keySharedFrom && p.key && /\b40[13]\b/.test(msg)) noteSecretCheck(perPerson() ? person ?? '' : '', p.key, 'taskdesk', { ok: false, detail: `OpenRouter refused it (${msg})` });
+      return { ...base, ready: false, status: `Key does not work (${msg})` };
     }
   }
   if (p.kind === 'codex') {
@@ -1068,12 +1271,36 @@ export async function providerStatus(p: Provider, person?: string | null): Promi
     if (!bin) return { ...base, ready: false, status: perPerson() ? 'Codex is not installed on this server (scripts/install-codex.sh)' : 'Codex is not installed (pnpm install in the Taskdesk folder)' };
     // A server has no browser for the localhost callback: the device code flow (a code to type on any device). On a
     // shared server the terminal runs as the person, so the sign-in lands in their own ~/.codex.
-    const login = isServer() ? `"${bin}" login --device-auth` : `"${bin}" login`;
-    if (key) return { ...base, ready: true, status: `OpenAI API key (${p.key})`, loginCommand: login };
-    const r = await cliRun('codex', bin, ['login', 'status'], person, 15_000);
+    // Another account (accountOf): its own folder, here CODEX_HOME before the command; on a shared server the wrapper
+    // sets it for the terminal (POST /api/providers/:id/login passes the account).
+    const account = accountOf(p);
+    const login = `${codexLoginPrefix(account)}${isServer() ? `"${bin}" login --device-auth` : `"${bin}" login`}`;
+    if (key) return { ...base, ...(keySharedFrom ? { sharedFrom: keySharedFrom } : {}), ready: true, status: `OpenAI API key (${p.key})`, loginCommand: login };
+    const problem = accountProblem(p);
+    if (problem) return { ...base, ready: false, status: problem };
+    const r = await cliRun('codex', bin, ['login', 'status'], person, 15_000, undefined, account);
     const ok = r.ok && !/not logged in/i.test(r.out);
-    const usage = ok ? await readCodexUsage(bin, person) : [];
-    return { ...base, ready: ok, status: ok ? r.out.split('\n')[0] : 'Not signed in: sign in with ChatGPT, or enter an API key', loginCommand: login, ...(usage.length ? { usage } : {}) };
+    if (ok) {
+      const [usage, identity] = await Promise.all([
+        readCodexUsage(bin, person, 6_000, account),
+        codexRpc(bin, person, 'account/read', 6_000, account),
+      ]);
+      const email = providerEmail((identity as { account?: { email?: unknown } } | null)?.account?.email);
+      return { ...base, email, ready: true, status: r.out.split('\n')[0], loginCommand: login, ...(usage.length ? { usage } : {}) };
+    }
+    const shared = wrapperHasSharedFrom() ? sharedGrantFor(p, person) : null;
+    if (shared) {
+      const sr = await cliRun('codex', bin, ['login', 'status'], shared.source, 15_000, undefined, account);
+      if (sr.ok && !/not logged in/i.test(sr.out)) {
+        const [usage, identity] = await Promise.all([
+          readCodexUsage(bin, shared.source, 6_000, account),
+          codexRpc(bin, shared.source, 'account/read', 6_000, account),
+        ]);
+        const email = providerEmail((identity as { account?: { email?: unknown } } | null)?.account?.email);
+        return { ...base, email, ready: true, sharedFrom: shared.source, status: sr.out.split('\n')[0], loginCommand: login, ...(usage.length ? { usage } : {}) };
+      }
+    }
+    return { ...base, ready: false, status: 'Not signed in: sign in with ChatGPT, or enter an API key', loginCommand: login };
   }
   if (p.kind === 'acp') {
     const spec = agentSpec(p.agent);
@@ -1083,19 +1310,31 @@ export async function providerStatus(p: Provider, person?: string | null): Promi
   if (p.kind === 'antigravity') {
     const bin = agyBin();
     // Multiplayer: the sign-in is the person's own (their ~/.gemini): the terminal and the check run as them.
-    const login = `"${perPerson() ? AGY_SYSTEM : bin}" ${agyLoginArgs.map((a) => `'${a}'`).join(' ')}`;
+    const login = `${agyLoginPrefix(p)}"${perPerson() ? AGY_SYSTEM : bin}" ${agyLoginArgs.map((a) => `'${a}'`).join(' ')}`;
     if (!bin) return { ...base, ready: false, status: 'Antigravity is not installed (scripts/install-agy.sh)' };
-    // The plan's limits: agy's own read-only /usage (no model call, about a second).
+    const problem = accountProblem(p);
+    if (problem) return { ...base, ready: false, status: problem };
+    // The plan's limits: agy's own read-only /usage (no model call, about a second). Another account: its own folder.
     const keyEnv = agentKeyEnv(p, person);
-    const [r, u] = await Promise.all([agyRun(['models'], person, 30_000, keyEnv), agyRun(['-p', '/usage'], person, 30_000, keyEnv)]);
+    const account = accountOf(p);
+    const [r, u] = await Promise.all([agyRun(['models'], person, 30_000, keyEnv, account), agyRun(['-p', '/usage'], person, 30_000, keyEnv, account)]);
     // Only Google's models: Claude runs through Taskdesk's own Claude accounts (googleModels).
     const models = googleModels(parseModels(r.out));
     if (r.ok && models.length) {
-      agyModels.set(person ?? '', models);
-      modelCache.delete(p.id);
       const usage = u.ok ? googleUsage(parseUsage(u.out)) : [];
-      return { ...base, ready: true, status: `Signed in · ${models.length} model${models.length === 1 ? '' : 's'}${models.some((m) => /neon/i.test(m.id)) ? ' · Gemini 4 Neon' : ''}`, loginCommand: login, ...(usage.length ? { usage } : {}) };
+      return { ...base, email: key ? undefined : await googleAccountEmail(person, account), ready: true, status: 'Signed in with Google', loginCommand: login, ...(usage.length ? { usage } : {}) };
     }
+    const shared = wrapperHasSharedFrom() ? sharedGrantFor(p, person) : null;
+    if (shared) {
+      const sKeyEnv = agentKeyEnv(p, shared.source);
+      const [sr, su] = await Promise.all([agyRun(['models'], shared.source, 30_000, sKeyEnv, account), agyRun(['-p', '/usage'], shared.source, 30_000, sKeyEnv, account)]);
+      const smodels = googleModels(parseModels(sr.out));
+      if (sr.ok && smodels.length) {
+        const usage = su.ok ? googleUsage(parseUsage(su.out)) : [];
+        return { ...base, email: sKeyEnv ? undefined : await googleAccountEmail(shared.source, account), ready: true, sharedFrom: shared.source, status: 'Signed in with Google', loginCommand: login, ...(usage.length ? { usage } : {}) };
+      }
+    }
+    refreshSignInModels(p, person);
     return { ...base, ready: false, status: NOT_SIGNED_IN.test(r.out) || !r.ok ? 'Not signed in: sign in with your Google account' : r.out.split('\n')[0].slice(0, 160), loginCommand: login };
   }
   // Local servers and custom endpoints: is the server up?
@@ -1104,7 +1343,7 @@ export async function providerStatus(p: Provider, person?: string | null): Promi
     const models = (await providerModels({ ...p, models: [] })).length;
     if (p.kind === 'ollama') await getJson(`${url}/api/version`);
     else if (p.kind === 'lmstudio') await getJson(`${url}/v1/models`);
-    if (p.kind === 'anthropic') return { ...base, ready: !p.key || !!key, status: p.key && !key ? `Key missing: ${p.key}` : url };
+    if (p.kind === 'anthropic') return { ...base, ...(keySharedFrom ? { sharedFrom: keySharedFrom } : {}), ready: !p.key || !!key, status: p.key && !key ? `Key missing: ${p.key}` : url };
     return { ...base, ready: true, status: `Running · ${models} model${models === 1 ? '' : 's'}` };
   } catch {
     return { ...base, ready: false, status: p.kind === 'anthropic' ? url : `Not running at ${url}` };
@@ -1134,6 +1373,8 @@ export type CatalogEntry = {
   install?: string;
   /** Several of it make sense (two OpenRouter keys, two endpoints); one sign-in per person otherwise. */
   multi: boolean;
+  /** Several of it are separate sign-ins (accounts), each with its own limits: Codex, Antigravity. */
+  account?: boolean;
 };
 /** The agents deploy/acp-agents.json pins with a release day (install-acp-agent.sh installs only these). */
 function pinnedAgents(): Set<string> {
@@ -1160,7 +1401,10 @@ export function providerCatalog(): CatalogEntry[] {
       ...(KIND_DOCS[kind] ? { docs: KIND_DOCS[kind] } : {}),
       ...(installed !== undefined ? { installed } : {}),
       ...(installed === false && server && script ? { install: `sudo ${DEPLOY}/scripts/${script}` } : {}),
-      multi: kind === 'openrouter' || kind === 'anthropic' || kind === 'ollama' || kind === 'lmstudio',
+      // Codex keeps each account in its own CODEX_HOME; Antigravity's extra accounts need a shared server (its wrapper
+      // mounts the account's folder over ~/.gemini), see accountProblem.
+      multi: kind === 'openrouter' || kind === 'anthropic' || kind === 'ollama' || kind === 'lmstudio' || kind === 'codex' || (kind === 'antigravity' && (DEMO || perPerson())),
+      ...(kind === 'codex' || kind === 'antigravity' ? { account: true } : {}),
     };
   });
   const pins = pinnedAgents();

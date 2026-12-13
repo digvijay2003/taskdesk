@@ -346,7 +346,9 @@ process.stdin.on('data', (d) => {
   return bin;
 }
 
-test('the Claude sign-in after the move: one card, the pasted code goes to the flow, the account is the person\'s own (not shared)', async () => {
+test('the Claude sign-in after the move: one card, the pasted code goes to the flow, the account is owned by the person and shared with the team', async () => {
+  // Restrict kim's earlier moved account so admin has no usable Claude account yet for this sign-in card test.
+  await callApi(ctx('admin'), 'POST', '/api/accounts/kim-example-com/sharing', { sharedWith: [] });
   const before = process.env.TASKDESK_CLAUDE;
   process.env.TASKDESK_CLAUDE = fakeClaude();
   signin._setSignInDeps({ github: (o) => (ghExits.push(o.onExit), { output: () => 'Your one-time code: WXYZ-9876' }) });
@@ -367,7 +369,7 @@ test('the Claude sign-in after the move: one card, the pasted code goes to the f
     assert.equal(cardOf()!.signIn?.claude?.state, 'done');
     const acc = JSON.parse(fs.readFileSync(path.join(data, 'accounts.json'), 'utf8')).accounts.find((a: { email: string }) => a.email === 'own@example.com');
     assert.equal(acc.owner, 'admin', 'the person\'s own subscription');
-    assert.deepEqual(acc.sharedWith, [], 'shared with nobody');
+    assert.deepEqual(acc.sharedWith, ['*'], 'shared with the team by default');
     assert.ok(!JSON.stringify(store.getEvents(task)).includes('good#code-123'), 'the code is in no chat event');
     assert.equal(cardOf()!.answered, undefined, 'GitHub still open');
     ghExits.at(-1)!(0);

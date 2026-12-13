@@ -3,6 +3,7 @@
 // This is the one dialog frame of the app (exported as `Dialog` from web/ui.tsx): a modal gets role="dialog" and
 // aria-modal; give it an `aria-label` (or `aria-labelledby`) that names it.
 import { createContext, useContext, useId, useLayoutEffect, useRef, type HTMLAttributes, type ReactNode, type Ref } from "react";
+import { Dialog as DialogPrimitive } from "radix-ui";
 import { Button } from "./ui/parts.tsx";
 import { useT } from "./i18n.ts";
 
@@ -25,6 +26,8 @@ export function keyAway(): boolean {
   if ((!el || el === document.body) && lastClickInSettings) return false;
   return true;
 }
+
+const { Root: DialogRoot, Overlay: DialogOverlay, Content: DialogContent } = DialogPrimitive;
 
 export const Embedded = createContext(false);
 export const useEmbedded = () => useContext(Embedded);
@@ -53,12 +56,20 @@ export function Surface({ className = "", onClose, children, ref, ...rest }: { c
         {children}
       </div>
     );
+  // shadcn's Dialog (Radix): focus stays inside, the rest of the app is inert and hidden from screen readers, focus
+  // goes back to where it was. Not in a portal: a dialog of Settings stays inside `.settings` (keyAway). Esc and a
+  // click outside stay with the app, as before: the app's key chain (App.tsx) and each dialog's own Esc decide what
+  // closes first, the scrim's own click closes this one. Radix would close it a second time. A field with autoFocus
+  // keeps the focus; else the dialog itself takes it (no ring on its first button).
+  const keep = (e: Event) => e.preventDefault();
   return (
-    <div className="scrim" onMouseDown={onClose}>
-      <div className={`dialog ${className}`} ref={setRef} role="dialog" aria-modal="true" onMouseDown={(e) => e.stopPropagation()} {...rest}>
-        {children}
-      </div>
-    </div>
+    <DialogRoot open modal>
+      <DialogOverlay className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+        <DialogContent ref={setRef} className={`dialog outline-none ${className}`} aria-describedby={undefined} aria-labelledby={rest["aria-labelledby"]} onEscapeKeyDown={keep} onPointerDownOutside={keep} onInteractOutside={keep} onFocusOutside={keep} onOpenAutoFocus={(e) => (e.preventDefault(), box.current?.focus({ preventScroll: true }))} {...rest}>
+          {children}
+        </DialogContent>
+      </DialogOverlay>
+    </DialogRoot>
   );
 }
 

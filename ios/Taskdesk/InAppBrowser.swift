@@ -16,14 +16,18 @@ enum LinkOpening {
         return s == "https" || s == "http"
     }
 
-    /// The root's `openURL`: in the app when that is set and the link is a web page, else the system's way.
+    /// The root's `openURL`: a link only the app can open (a share link, a task's files, on the Taskdesk network a page
+    /// of the server; NetLinks) in the app's preview (`NetOpen`); else in the app when that is set and the link is a web
+    /// page, else the system's way.
     @MainActor static func handle(_ url: URL) -> OpenURLAction.Result {
+        if NetOpen.open(url.absoluteString) { return .handled }
         guard inApp, isWeb(url), present(url) else { return .systemAction }
         return .handled
     }
 
     /// Opens the link one way, whatever the setting says (a link chip's menu).
     @MainActor static func open(_ url: URL, inApp: Bool) {
+        if NetOpen.open(url.absoluteString) { return }
         if inApp, isWeb(url), present(url) { return }
         UIApplication.shared.open(url)
     }
@@ -40,7 +44,7 @@ enum LinkOpening {
         return true
     }
 
-    @MainActor private static func topController() -> UIViewController? {
+    @MainActor static func topController() -> UIViewController? {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
         let window = scene?.windows.first { $0.isKeyWindow } ?? scene?.windows.first
@@ -56,7 +60,10 @@ struct LinkMenu: View {
     @AppStorage(LinkOpening.key) private var inApp = false
 
     var body: some View {
-        if LinkOpening.isWeb(url) {
+        // A share link or a page of the server: only the app opens it, never a browser.
+        if NetOpen.kind(url.absoluteString) != .web {
+            Button { LinkOpening.open(url, inApp: true) } label: { Label(tr("Open in the app"), systemImage: "rectangle.on.rectangle") }
+        } else if LinkOpening.isWeb(url) {
             if inApp {
                 Button { LinkOpening.open(url, inApp: false) } label: { Label(tr("Open in browser"), systemImage: "globe") }
                 Button { LinkOpening.open(url, inApp: true) } label: { Label(tr("Open in the app"), systemImage: "rectangle.on.rectangle") }

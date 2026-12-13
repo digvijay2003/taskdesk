@@ -3,8 +3,8 @@
 // another track: `beta` (open testing, the beta channel) or `production` (the stable channel). Run by
 // .github/workflows/promote.yml with an access token of the Play service account (Workload Identity Federation, no key).
 // Play Developer API edits: the track's release becomes this build (status completed), with the release notes the
-// build had on its track before. A build Play no longer has (replaced on internal by a newer upload) falls back to the
-// newest older build a track still holds (release-lib.mjs playBuildFor).
+// build had on its track before. A build Play no longer has (replaced on internal by a newer upload) fails the promotion
+// so the release agent can select a new candidate.
 // Env: PLAY_TOKEN (OAuth access token, scope androidpublisher), TRACK (beta or production), VERSION_NAME,
 //      VERSION_CODE, PLAY_PACKAGE (default dev.taskdesk.mobile).
 import { playBuildFor } from './release-lib.mjs'
@@ -33,13 +33,11 @@ let edit
 try {
   edit = (await api('POST', '/edits', {})).id
   const tracks = (await api('GET', `/edits/${edit}/tracks`)).tracks ?? []
-  // Play keeps a build only while a track holds it: when a newer upload replaced the planned one on internal, the
-  // newest older build a track still holds goes instead (#525).
+  // The release notes and stable plan name this exact build. A different build needs a new plan.
   const pick = playBuildFor(tracks, TRACK, VERSION_CODE)
-  if (!pick) throw new Error(`versionCode ${VERSION_CODE} is on no Play track any more (a newer upload replaced it on internal), and no older build is either. Promote a newer commit, or upload this build again.`)
+  if (!pick || pick.fallback) throw new Error(`versionCode ${VERSION_CODE} is no longer held by a Play track. Promote a newer commit with its own build.`)
   const code = String(pick.code)
-  const name = pick.release?.name || (pick.fallback ? code : VERSION_NAME || code)
-  if (pick.fallback) console.log(`::warning::Android: versionCode ${VERSION_CODE} is no longer in Google Play (a newer upload replaced it on internal); using ${name} (${code}), the newest older build a track still holds.`)
+  const name = pick.release?.name || VERSION_NAME || code
   if (pick.already) {
     console.log(`Android: ${name} (${code}) is already the ${TRACK} release.`)
     await api('DELETE', `/edits/${edit}`).catch(() => {})

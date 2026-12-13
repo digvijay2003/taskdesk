@@ -4,6 +4,7 @@
 import type { ReactNode } from "react";
 import { useT } from "./i18n.ts";
 import { I } from "./icons.tsx";
+import { Button } from "./ui.tsx";
 
 export function Page({
   title,
@@ -30,10 +31,10 @@ export function Page({
     <section className={`page ${className}`} aria-label={label ?? (typeof title === "string" ? title : undefined)}>
       <header className="page-top">
         {back && (
-          <button type="button" className="page-back" onClick={onBack} data-tip={tr("Back · esc")}>
+          <Button variant="ghost" size="sm" className="page-back" onClick={onBack} data-tip={tr("Back · esc")}>
             <I.back />
             <span>{tr("Back")}</span>
-          </button>
+          </Button>
         )}
       </header>
       <div className="page-scroll">

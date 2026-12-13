@@ -3,6 +3,7 @@
 // Runs against a fake sudo, a fake run-as wrapper and a fake Claude Code that speaks the SDK's stream-json.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { until } from './testuntil.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -117,7 +118,7 @@ process.env.TASKDESK_RUNAS_WRAPPER = path.join(dir, 'taskdesk-as');
 process.env.TASKDESK_CLAUDE = path.join(dir, 'taskdesk-as');
 
 const person = (id: string, name: string) => ({ id, name, logins: [`${id}@example.com`], linuxUser: `td-${id}`, admin: true, git: { name, email: `${id}@example.com` }, gateway: { port: 1 }, accountOrder: [], allowAgentWake: 'notify' });
-fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [person('sam', 'Sam')] }));
+fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [person('sam', 'Sam'), person('tess', 'Tess')] }));
 fs.writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ name: 'Server' }));
 
 const store = await import('./store.ts');
@@ -126,10 +127,6 @@ const { unitForTask } = await import('./runas.ts');
 process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const until = async (what: string, ok: () => boolean, ms = 10_000) => {
-  for (const end = Date.now() + ms; Date.now() < end; await wait(50)) if (ok()) return;
-  assert.fail(`timed out: ${what}`);
-};
 const events0 = (unit: string) => (fs.existsSync(path.join(log, `${unit}.events`)) ? fs.readFileSync(path.join(log, `${unit}.events`), 'utf8').trim().split('\n') : []);
 const events = (unit: string, k: number) => events0(`${unit}.${k}`);
 const newTask = () => store.createTask({ prompt: 'p', cwd: work, model: 'opus', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
@@ -259,4 +256,24 @@ test('send now while background work keeps the session open: the message goes in
   assert.match(reads(unit, 0)[1], /stopped your current step to send this now.* A$/);
   assert.equal(events(unit, 1).length, 0, 'no new session');
   stop(t.id);
+});
+
+test("a teammate's message queued in the owner's running turn names the teammate from the start", async () => {
+  const t = newTask();
+  const unit = unitForTask(t.id);
+  try {
+    void send(t.id, 'start', 'continue', 'person', undefined, { person: 'sam' });
+    await until('first step runs', () => events(unit, 0).includes('tool-start'));
+    await send(t.id, 'from tess', 'continue', 'person', undefined, { person: 'tess' });
+    // The agent reads it with a note of who wrote it ("[Tess wrote this, not Sam: …]").
+    await until('queued in the session', () => events(unit, 0).some((l) => l.startsWith('queued:[Tess wrote this') && l.endsWith('from tess')));
+    const queued = userEv(t.id, 'from tess') as { queued?: boolean; person?: string };
+    assert.equal(queued.queued, true, 'shows Queued');
+    assert.equal(queued.person, 'tess', 'the queued row names its writer, not the owner');
+    fs.writeFileSync(path.join(log, `${unit}.0.release`), '');
+    await until('read', () => userEv(t.id, 'from tess').queued === false);
+    assert.equal((userEv(t.id, 'from tess') as { person?: string }).person, 'tess', 'still the writer once read');
+  } finally {
+    stop(t.id);
+  }
 });

@@ -21,6 +21,12 @@ final class ApprovalCenter: ObservableObject {
     private var window: UIWindow?
     private var poll: AnyCancellable?
     private var loading = false
+    /// The last answer of GET /api/vault as it came (JSON): the one copy every reader of the open requests uses (the
+    /// popup here, a task's ApprovalsCard, Push.checkVault), so only this poll asks the server.
+    @Published private(set) var vault: Data?
+    /// Its ETag (an unchanged answer is a 304, server mobile.ts) and when it was last asked.
+    private var vaultEtag: String?
+    private var loadedAt: Date?
 
     var shown: [PendingApproval] { items.filter { !later.contains($0.id) } }
 
@@ -43,15 +49,34 @@ final class ApprovalCenter: ObservableObject {
         poll = nil
     }
 
+    /// Another server became current (Store.connect), or the last one went: nothing of the old server's requests stays.
+    func reset() {
+        vaultEtag = nil
+        loadedAt = nil
+        if vault != nil { vault = nil }
+        if !items.isEmpty { items = [] }
+        if !later.isEmpty { later = [] }
+        if result != nil { result = nil }
+        update()
+    }
+
     /// Reads the open requests from Taskdesk and shows or hides the popup. `force`: a push or a tap asked for it, so a
     /// request put off with Later comes back.
     func refresh(force: Bool = false) async {
         #if DEBUG
         if UserDefaults.standard.string(forKey: "demoApproval") != nil { return }
         #endif
-        guard force || !loading, let pairing = Pairing.load(), let data = try? await API(pairing: pairing).send("/api/vault", timeout: 10) else { return }
+        // `loading` is set before the request: a poll while one is under way is skipped (a push or a tap still goes).
+        guard force || !loading, let pairing = Pairing.load() else { return }
         loading = true
         defer { loading = false }
+        // A forced read takes the whole answer: a request put off with Later comes back even when nothing changed.
+        guard let r = try? await API(pairing: pairing).exchange("/api/vault", timeout: 10, ifNoneMatch: force ? nil : vaultEtag) else { return }
+        loadedAt = Date()
+        vaultEtag = r.etag
+        if r.notModified { return }
+        let data = r.data
+        if vault != data { vault = data }
         let page = try? JSONDecoder().decode(VaultPage.self, from: data)
         let logins = (try? JSONDecoder().decode(LoginsEnvelope.self, from: data))?.logins
         if let logins { ItemVaults.learn(logins) }
@@ -65,6 +90,12 @@ final class ApprovalCenter: ObservableObject {
         // A request on screen keeps its object while the person looks at it (only its decided state ends it).
         items = list
         update()
+    }
+
+    /// For a reader that polls too (ApprovalsCard): reads again only when the copy here is older than `age` seconds.
+    func refresh(olderThan age: TimeInterval) async {
+        if let at = loadedAt, Date().timeIntervalSince(at) < age { return }
+        await refresh()
     }
 
     /// Brings one request to the front of the popup (a task's approval card), also one put off with Later.
@@ -173,6 +204,9 @@ extension ApprovalCenter {
         switch kind {
         case "card":
             let g: LoginGrantItem = decode(#"{"id":"d1","taskTitle":"Book the train to Munich","reason":"Pay the ICE ticket Berlin to Munich on 12 Dec, seat 42","sites":["bahn.de"],"items":[{"vault":"private","id":"x","title":"Visa •••• 4242","host":"bahn.de"}],"vaults":["private"],"vaultNames":{"private":"Private"},"minutes":10,"state":"pending","fills":[],"kind":"card","amount":"€89.90","submit":false}"#)
+            return [.login(g, logins)]
+        case "store-card": // the App Store screenshots (SHOTS_ONLY=store): the same payment as Android's demo
+            let g: LoginGrantItem = decode(#"{"id":"d6","taskTitle":"Renew the domain","reason":"Renew the company domain for one year","sites":["registrar.example"],"items":[{"vault":"private","id":"x","title":"Company Visa •••• 4242","host":"registrar.example"}],"vaults":["private"],"vaultNames":{"private":"Private"},"minutes":10,"state":"pending","fills":[],"kind":"card","amount":"$12.00","submit":true}"#)
             return [.login(g, logins)]
         case "mac":
             let g: MacGrantItem = decode(#"{"id":"d2","taskId":"t","taskTitle":"Build the iOS app","mac":"m","scopes":["shell"],"minutes":120,"reason":"xcodebuild -scheme Taskdesk test","state":"pending"}"#)
@@ -479,6 +513,7 @@ struct ApprovalPrompt: View {
         }
         // Face ID cancelled: the request stays, nothing happened.
         guard let note else { return }
+        Haptics.decided(ok: note.ok)
         center.finished(a.id, note, failed: note.ok ? nil : a)
     }
 

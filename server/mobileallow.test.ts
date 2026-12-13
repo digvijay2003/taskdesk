@@ -40,14 +40,26 @@ test('the rest of the accounts API stays off the phone', () => {
   ] as const) assert.equal(ok(m, p), false, `${m} ${p}`);
 });
 
-test('the phone may set its own Working chip, no other setting', () => {
+test('the phone may set its own Working chip and language', () => {
   assert.equal(ok('POST', '/api/settings/lean'), false, 'Lean mode is gone: it is the only mode');
   assert.equal(ok('POST', '/api/settings/working-chip'), true);
   assert.equal(ok('GET', '/api/settings/working-chip'), false);
   assert.equal(ok('POST', '/api/settings/language'), true);
   assert.equal(ok('POST', '/api/settings'), false);
-  assert.equal(ok('POST', '/api/settings'), false);
   assert.equal(ok('POST', '/api/settings/other'), false);
+});
+
+test('the phone may read and save the favourite models, not the other settings', () => {
+  assert.equal(ok('GET', '/api/settings/favorites'), true);
+  assert.equal(ok('POST', '/api/settings/favorites'), true);
+  assert.equal(ok('DELETE', '/api/settings/favorites'), false);
+  assert.equal(ok('GET', '/api/settings'), false);
+});
+
+test('the phone reports its time zone through the dedicated write route', () => {
+  assert.equal(ok('POST', '/api/settings/time-zone'), true);
+  assert.equal(ok('GET', '/api/settings/time-zone'), false);
+  assert.equal(ok('POST', '/api/settings/time-zone/other'), false);
 });
 
 test('the phone reads the Bots list, nothing more of the Bots API', () => {
@@ -87,6 +99,8 @@ test('the phone reads the models and sets the model of a task, nothing more', ()
   assert.equal(ok('POST', '/api/models'), false);
   assert.equal(ok('GET', '/api/models/x'), false);
   assert.equal(ok('POST', '/api/tasks/t1/model'), true);
+  assert.equal(ok('POST', '/api/tasks/t1/traits'), true);
+  assert.equal(ok('GET', '/api/tasks/t1/traits'), false);
   assert.equal(ok('POST', '/api/tasks/t1/context'), false);
 });
 
@@ -128,4 +142,34 @@ test('the phone may cancel a voice message that transcribes and transcribe one a
   assert.equal(ok('POST', '/api/tasks/t1/voice-retry'), true);
   assert.equal(ok('GET', '/api/tasks/t1/voice-cancel'), false);
   assert.equal(ok('POST', '/api/tasks/t1/voice-cancel/x'), false);
+});
+
+test('the phone may upload a recording and wait for its text (dictation), nothing else of /api/voice', () => {
+  assert.equal(ok('POST', '/api/voice'), true);
+  assert.equal(ok('GET', '/api/voice/0f6a3c1e-1111-4222-8333-944455566677/text'), true);
+  assert.equal(ok('GET', '/api/voice'), false);
+  assert.equal(ok('POST', '/api/voice/0f6a3c1e-1111-4222-8333-944455566677/text'), false);
+  assert.equal(ok('GET', '/api/voice/0f6a3c1e-1111-4222-8333-944455566677'), false);
+});
+
+test('the phone may read its dictation status (its speech languages), and post audio and clean-ups', () => {
+  assert.equal(ok('GET', '/api/dictate'), true);
+  assert.equal(ok('POST', '/api/dictate'), true);
+  assert.equal(ok('POST', '/api/dictate/cleanup'), true);
+  assert.equal(ok('GET', '/api/dictate/cleanup'), false);
+  assert.equal(ok('DELETE', '/api/dictate'), false);
+});
+
+test('phone builds in the stores can still reach their core routes', () => {
+  for (const [method, path] of [
+    ['GET', '/api/me'],
+    ['GET', '/api/folders'],
+    ['GET', '/api/models'],
+    ['GET', '/api/track'],
+    ['GET', '/api/server-update'],
+    ['POST', '/api/tasks'],
+    ['POST', '/api/tasks/task-1/seen'],
+    ['POST', '/api/voice'],
+    ['POST', '/api/upload'],
+  ]) assert.equal(ok(method, path), true, `${method} ${path}`);
 });

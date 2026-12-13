@@ -10,14 +10,14 @@
 .sp-tab-x { margin-right: 3px; opacity: 0; }
 .sp-tab:hover .sp-tab-x, .sp-tab.on .sp-tab-x, .sp-tab-x:focus-visible { opacity: 1; }
 .sp-add { position: relative; flex: none; -webkit-app-region: no-drag; }
-.sp-menu { top: 34px; left: 0; right: auto; min-width: 190px; }
+.sp-menu { min-width: 190px; }
 .sp-fill { flex: 1; }
 .sp-body { flex: 1; min-height: 0; overflow: auto; }
 .sp-bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 8px 4px 14px; background: var(--surface); border-bottom: 1px solid var(--line); font-size: var(--fs-sm); }
 .sp-note { margin: 14px; font-size: var(--fs-sm); color: var(--danger); }
 .sp-note.muted { color: var(--ink-muted); }
 .sp-crumbs { display: flex; align-items: center; flex-wrap: wrap; min-width: 0; font-size: var(--fs-sm); }
-.sp-crumbs button { border: 0; background: none; padding: 2px 4px; border-radius: var(--radius-2xs); color: var(--ink-muted); font: inherit; }
+.sp-crumbs button { height: auto; border: 0; background: none; padding: 2px 4px; border-radius: var(--radius-2xs); color: var(--ink-muted); font: inherit; }
 .sp-crumbs button:hover { background: var(--surface-hover); color: var(--ink); }
 .sp-crumbs > span:last-child button { color: var(--ink); font-weight: 600; }
 .sp-sep { color: var(--ink-disabled); }
@@ -28,8 +28,9 @@
 .sp-fold { display: inline-grid; place-items: center; width: 22px; height: 22px; border: 0; background: none; color: var(--ink-muted); border-radius: var(--radius-2xs); }
 .sp-fold svg { width: 12px; height: 12px; transition: transform .12s; }
 .sp-fold[aria-expanded="true"] svg { transform: rotate(90deg); }
-.sp-path { flex: 1; min-width: 0; border: 0; background: none; padding: 0; text-align: left; font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sp-path:hover { text-decoration: underline; }
+.sp-path { flex: 1; min-width: 0; height: auto; justify-content: flex-start; border: 0; background: none; padding: 0; text-align: left; font-weight: 400; font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-path:hover { text-decoration: underline; background: none; }
+.sp-path span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .sp-status { font-size: var(--fs-xs); color: var(--ink-muted); }
 .sp-lines { margin: 0; padding: 0 0 6px; font-family: var(--font-mono); font-size: 12px; line-height: 1.55; overflow-x: auto; }
 .sp-lines > div { padding: 0 12px 0 0; white-space: pre; }
