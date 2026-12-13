@@ -49,7 +49,7 @@ export function useSetupChecklist(pollMs: number): [Checklist | null, (c: Checkl
     };
   }, [fetchItems, load, pollMs]);
   // Notifications allowed here: tell the server once, so the setup agent (which reads GET /api/setup-items, not this
-  // browser) no longer names it as open, e.g. on its done card's "Set up the rest later".
+  // browser) no longer names it as open, e.g. on its done card's "Set up the rest".
   const notifyOpen = !!data?.items.some((i) => i.id === "notify" && (i.state === "todo" || i.state === "skipped"));
   const toldNotify = useRef(false);
   useEffect(() => {

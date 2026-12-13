@@ -178,7 +178,7 @@ async function startSetupAgent(ctx: Ctx, want: string[] | null): Promise<{ task:
   const states = resolve(items, await detect(ctx), loadStored(ctx.person));
   const left = want ? items.filter((i) => want.includes(i.id) && states.find((s) => s.id === i.id)?.state !== 'na') : openItems(items, states);
   if (!left.length) return { error: 'Nothing open on the checklist.' };
-  // The whole setup: only what the session asks, in its order; the rest goes into "Set up the rest later" at its end.
+  // The whole setup: only what the session asks, in its order; the rest goes into "Set up the rest" at its end.
   const { ask: todo, later } = want ? { ask: left, later: [] } : sessionItems(left, { platform, developer: getSettings(ctx.person ?? null).features.developer });
   // The person's default model (⇧A), else Claude when signed in, else the first provider that is ready.
   const use = defaultProvider(ctx.person);

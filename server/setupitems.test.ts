@@ -217,7 +217,11 @@ test('setup session: own server first on a computer, GitHub only for software de
   const { setupAgentPrompt } = await import('./setupPrompt.ts');
   const p = setupAgentPrompt({ platform: 'mac', items: everyday.ask, later: everyday.later, name: 'Alice' });
   // The done card names the later items from the live checklist only, never from a list fixed at the start.
-  assert.match(p, /Set up the rest later" step\. For it, call `GET \/api\/setup-items` right before report_done/);
+  assert.match(p, /For it, call `GET \/api\/setup-items` right before report_done/);
+  // Its click starts the rest at once, so the button never says "later" (it did, and a click started the very items
+  // the person had just put off).
+  assert.match(p, /then one "Set up the rest" step\. A click on it starts those items at once/);
+  assert.doesNotMatch(p, /Set up the rest later/);
   assert.match(p, /like GitHub and Notifications/);
   assert.match(p, /Never name an item from this message or from memory/);
   assert.match(p, /started on this computer only/);

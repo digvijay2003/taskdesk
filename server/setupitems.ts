@@ -420,7 +420,7 @@ const orderBy = (here: SetupItem[], first: ItemId[]) => {
   const rank = (i: SetupItem) => (first.includes(i.id) ? first.indexOf(i.id) : first.length);
   return here.map((i, n) => ({ i, n })).sort((a, b) => rank(a.i) - rank(b.i) || a.n - b.n).map((x) => x.i);
 };
-/** Not asked in the setup session (they stay on the checklist and in its "Set up the rest later" step): a notification
+/** Not asked in the setup session (they stay on the checklist and in its "Set up the rest" step): a notification
  *  asks the person's own click when it is first needed. */
 export const LATER_ONLY: ItemId[] = ['notify'];
 /** The setup session's order on a computer: the own server first (we recommend one, also after a start on this computer
