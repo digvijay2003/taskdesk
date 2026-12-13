@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import { answerOffer, buildReport, getStored, mask, previewOf, reportRepo, saveStored, type BuildInput, type ClientInfo, type Report } from '../bugreport.ts';
 import { githubReportPrompt } from '../prompts.ts';
 import type { Router } from './router.ts';
-import { expandHome, json, jsonCached, jsonCachedBy, jsonGz, readBody, route } from './router.ts';
+import { expandHome, json, jsonCached, jsonCachedBy, readBody, route } from './router.ts';
 import { archivePage, archiveQuery, listOf, slimTask } from '../tasklist.ts';
 import { modelFor } from './accounts.ts';
 import { listAccounts } from '../accounts.ts';
@@ -92,9 +92,10 @@ export function resolveRemind(task: Task, body: Record<string, unknown>, now = D
   // Words ("tomorrow 9:00", "mon 9am") are a wall-clock time of the person who clicks: the app reads them in its own
   // time zone and sends that `until`, so keep it; the server's zone is only the fallback for a click without one.
   // Relative and ISO times mean the same everywhere and count from the click, so the server reads those itself.
+  // The iPhone sends `until: 0` for words it cannot read itself (RemindTime.of): that is a click without one too.
   const clicked = Number(body.until);
   const words = typeof at === 'string' && !/^\d+$/.test(at.trim()) && !/^\+|^\d{4}-\d{2}-\d{2}T/.test(at.trim());
-  const until = words && body.until !== undefined && Number.isFinite(clicked) ? clicked : typeof at === 'string' && !/^\d+$/.test(at.trim()) ? remindAtOf(at, now) : Number(at);
+  const until = words && Number.isFinite(clicked) && clicked > 0 ? clicked : typeof at === 'string' && !/^\d+$/.test(at.trim()) ? remindAtOf(at, now) : Number(at);
   if (until === null || !Number.isFinite(until) || until <= now) return { error: 'Pick a time in the future.' };
   return { until, then: reply ? { reply, ...(askId ? { askId } : {}) } : null, ...(title ? { title: title.slice(0, 90) } : {}) };
 }
@@ -552,14 +553,16 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
   if (p.kind === 'security') {
     // Closing or opening SSH on the server: only the person (an admin), never an agent.
     if (ctx.actor.kind === 'agent' || ctx.via || !isAdmin(ctx)) return { status: 403, body: { error: 'Only an admin of this server decides this, by their own click.' } };
-    patchEvent(task.id, card.id, { answered: true });
     if (choice !== 'security-yes') {
+      patchEvent(task.id, card.id, { answered: true });
       void send(task.id, `${userName()} said not now to: ${card.question} Do not ask again unless they bring it up.`, 'continue', 'system');
       return { status: 200, body: { ok: true } };
     }
     const { requestSecurity, serverSecurity } = await import('../serversecurity.ts');
+    // Without the root side nothing would run: the card stays open (409), so the admin can say yes after the update.
     if (!serverSecurity().installed) return { status: 409, body: { error: 'The security hardening is not set up on this server yet.' } };
     requestSecurity(p.action);
+    patchEvent(task.id, card.id, { answered: true });
     void send(task.id, `${userName()} approved: ${card.question} It runs now (\`${p.action}\`); wait for \`GET /api/server-security\` to say done and report it in one line.`, 'continue', 'system');
     return { status: 200, body: { ok: true } };
   }
@@ -641,6 +644,15 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
       return { status: 200, body: { ok: true } };
     }
     if (!can(ctx, task, 'archive') || !can(ctx, into, 'reply')) return { status: 403, body: { error: deniedMessage(task, 'archive') } };
+    // updateTask mutates the source in place. Keep its jobs before archiving it, including the
+    // original state file for a routine that has already been through a merge.
+    const jobs = task.workflow?.jobs ?? [];
+    const existing = into.workflow?.jobs ?? [];
+    if (jobs.length && !can(ctx, into, 'schedule')) return { status: 403, body: { error: deniedMessage(into, 'schedule') } };
+    for (const job of jobs) {
+      if (existing.some((j) => j.id === job.id)) return { status: 409, body: { error: 'These tasks have a scheduled job with the same ID. Keep them separate.' } };
+      if (existing.some((j) => j.cron === job.cron)) return { status: 409, body: { error: `Both tasks have a job at ${job.cron}. Change one of the times first.` } };
+    }
     patchEvent(task.id, card.id, { answered: true });
     // This task hands over and is archived with its chat; the other one goes on with both.
     const message = mergeMessage(task, into);
@@ -649,7 +661,10 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     updateTask(task.id, { status: 'archived', pending: null, remindAt: null, workflow: null });
     activity(into.id, 'merge', 'Merged in', { ref: refOf(task.id) });
     // Archive no longer stops a workflow: its schedule goes with the chat into the other task.
-    if (task.workflow?.jobs?.length) updateTask(into.id, { workflow: { jobs: [...(into.workflow?.jobs ?? []), ...task.workflow.jobs] } });
+    if (jobs.length) {
+      const moved = jobs.map((j) => ({ ...j, stateTaskId: j.stateTaskId ?? task.id }));
+      updateTask(into.id, { workflow: { jobs: [...existing, ...moved] } });
+    }
     if (into.remindAt) updateTask(into.id, { remindAt: null });
     // The person's act, like a message of theirs: the agent works on (never 'wait', a question only), and the done card
     // the other task showed closes (`handover`, web/dock.ts movesOn); a new one comes when the agent is done again.
@@ -934,7 +949,7 @@ export function register(router: Router) {
       if (task.incognito && method !== 'GET' && ['place', 'fork', 'command', 'terminal', 'open-claude'].includes(action)) return json(res, 400, { error: action === 'place' ? INCOGNITO_ONLY_HERE : 'Not for an incognito task: it has no folder on this server.' });
       // The whole task (the list leaves out its session details, tasklist.ts): the open task's chat and panel.
       if (method === 'GET' && action === undefined && parts.length === 3) return can(ctx, task, 'read') ? json(res, 200, task) : json(res, 404, { error: 'No such task' });
-      if (method === 'GET' && action === 'events') return jsonGz(req, res, 200, getEvents(task.id));
+      if (method === 'GET' && action === 'events') return jsonCached(req, res, getEvents(task.id)); // ETag: a poll of an unchanged chat gets a 304
       if (method === 'GET' && action === 'info') {
         const g = await gitInfoAs(task.owner ? getPerson(task.owner) : undefined, task.cwd);
         // A task in a git folder turns Developer on for its owner (web/features.ts).
@@ -1457,7 +1472,7 @@ export function register(router: Router) {
           if (there.some((j) => j.cron === job.cron)) return json(res, 409, { error: `${into.bot?.name ?? into.title} already has a job at ${job.cron}. Change one of the times first.` });
           // Its state file (statePath) moves with it, so the routine goes on where it was.
           // Multiplayer: the file is in the owner's home, so the move runs as the owner (this service may not write there).
-          const from = stateFileOf(task, job.id);
+          const from = stateFileOf(task, job.id, job.stateTaskId);
           // Same folder as now (the old ~/.claude one or ~/.taskdesk), so the folder exists and stateFileOf finds it.
           const to = path.join(path.dirname(from), path.basename(stateFileOf(into, job.id)));
           const owner = isMultiplayer() && task.owner ? getPerson(task.owner) : null;
@@ -1469,7 +1484,7 @@ export function register(router: Router) {
           } catch (e) {
             console.error(`[move-job] state file: ${(e as Error).message}`);
           }
-          updateTask(into.id, { workflow: { jobs: [...there, { ...job, paused: null, failures: 0 }] } });
+          updateTask(into.id, { workflow: { jobs: [...there, { ...job, stateTaskId: undefined, paused: null, failures: 0 }] } });
           const left = jobs.filter((j) => j.id !== job.id);
           updateTask(task.id, { workflow: left.length ? { jobs: left } : null });
           const name = job.title || job.cron;

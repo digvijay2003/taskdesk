@@ -9,7 +9,7 @@ import { api, logoKey, type Model, type ProviderStatus, type Task } from './api.
 import { I } from './icons.tsx';
 import { useT } from './i18n.ts';
 import { Logo } from './Logo.tsx';
-import { barOptions, claudeOptions, columnOptions, currentValue, reasoningOf, triggerDetail, validTraits, type OptionDescriptor, type Traits } from './modeloptions.ts';
+import { barOptions, claudeOptions, columnOptions, currentValue, nextTraits, reasoningOf, triggerDetail, validTraits, type OptionDescriptor, type Traits } from './modeloptions.ts';
 import { FAV, favKey, initialTab, kindTags, readRecents, rowsFor, saveRecent, stickyTraits, saveSticky, type Fav, type PickRow } from './modelpicker.ts';
 import { AUTO_PICK, isAutoPick, useModels, type Pick } from './Models.tsx';
 import { Badge, Chip, Segmented, Kbd } from './ui.tsx';
@@ -117,9 +117,9 @@ export function ModelPicker({
   const tr = useT();
   const [favs, toggleFav] = useFavorites();
   const [q, setQ] = useState('');
-  const [tab, setTab] = useState<string>(() => initialTab({ providers, favs, current, only, auto }));
-  const [open, setOpen] = useState<Set<string>>(new Set());
   const [recents] = useState(readRecents);
+  const [tab, setTab] = useState<string>(() => initialTab({ providers, favs, recents, current, only, auto }));
+  const [open, setOpen] = useState<Set<string>>(new Set());
   const [active, setActive] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -190,10 +190,7 @@ export function ModelPicker({
   const opts = optionsOf(models, providers, current);
   const shownTraits = validTraits(opts, traits);
   const setTrait = (id: string, v: string | boolean) => {
-    const next = { ...shownTraits, [id]: v };
-    const d = opts.find((o) => o.id === id);
-    if (d && d.type === 'select' && d.options.find((o) => o.isDefault)?.id === v) delete next[id];
-    if (v === false) delete next[id];
+    const next = nextTraits(opts, shownTraits, id, v);
     saveSticky(current, next);
     onTraits?.(next);
   };

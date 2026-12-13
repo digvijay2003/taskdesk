@@ -133,7 +133,8 @@ export async function relayRegister(base: string, token: string, env: 'productio
 
 export async function relaySend(base: string, creds: { handle: string; secret: string }, body: RelayBody): Promise<RelayResult> {
   try {
-    const { status, data } = await post(`${base}/send`, { ...creds, ...body });
+    // Only the handle and the secret: a device's saved relay entry also holds the relay's address.
+    const { status, data } = await post(`${base}/send`, { handle: creds.handle, secret: creds.secret, ...body });
     if (status === 200) return { ok: true };
     return { ok: false, status, reason: String(data.reason ?? data.error ?? ''), ...(status === 410 ? { gone: true } : {}), ...(status === 401 ? { unknown: true } : {}) };
   } catch (e) {
@@ -143,7 +144,7 @@ export async function relaySend(base: string, creds: { handle: string; secret: s
 
 export async function relayUnregister(base: string, creds: { handle: string; secret: string }): Promise<void> {
   try {
-    await post(`${base}/unregister`, creds);
+    await post(`${base}/unregister`, { handle: creds.handle, secret: creds.secret });
   } catch {
     // the relay deletes unused phones after 90 days anyway
   }

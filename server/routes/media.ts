@@ -4,7 +4,8 @@ import type http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { pipeline } from 'node:stream';
-import type { Ctx } from '../ctx.ts';
+import { LOCAL_CTX, type Ctx } from '../ctx.ts';
+import { openSafe, type Opened } from '../safefile.ts';
 import type { Router } from './router.ts';
 import { allowedHost, json, route } from './router.ts';
 import { DATA_DIR, eventPatches, getTask, listTasks, rawEvents, type ChatEvent } from '../store.ts';
@@ -118,43 +119,71 @@ export function serveMedia(ctx: Ctx, req: http.IncomingMessage, res: http.Server
   sendMedia(req, res, url, ctx);
 }
 
-/** Sends one media file (with ranges for video). The caller has checked who asks. */
+/** Sends one media file (with ranges for video). The caller has checked who asks. The file is opened once and every
+ *  check runs on what was opened (`openMedia`), so a file swapped for a link after a check cannot go out instead. */
 export function sendMedia(req: http.IncomingMessage, res: http.ServerResponse, url: URL, ctx: Ctx) {
-  let file: string;
   // `?voice=<id>`: a voice message's recording, to play it in the chat (voice.ts).
-  const voice = url.searchParams.has('voice') ? voiceAudio(url.searchParams.get('voice') ?? '') : undefined;
-  try {
-    file = voice ?? fs.realpathSync(path.resolve(url.searchParams.get('path') ?? ''));
-    if (voice === null) throw new Error('no such recording');
-  } catch {
+  const voiceId = url.searchParams.has('voice') ? (url.searchParams.get('voice') ?? '') : null;
+  const voice = voiceId !== null ? voiceAudio(voiceId) : undefined;
+  const opened =
+    voiceId !== null
+      ? voice && mayView(ctx, { voice: voiceId })
+        ? openSafe(voice)
+        : null
+      : openMedia(url.searchParams.get('path') ?? '', ctx);
+  if (!opened) {
     res.writeHead(404);
     res.end();
     return;
   }
-  const type = voice ? 'audio/wav' : MEDIA_MIME[path.extname(file).toLowerCase()];
-  const roots = realRoots(mediaRoots());
-  if (!type || (!voice && !roots.some((r) => file.startsWith(r + path.sep))) || !fs.statSync(file).isFile() || !mayView(ctx, voice ? { voice: url.searchParams.get('voice')! } : { file })) {
-    res.writeHead(404);
-    res.end();
-    return;
-  }
-  const size = fs.statSync(file).size;
+  const type = voiceId !== null ? 'audio/wav' : MEDIA_MIME[path.extname(opened.real).toLowerCase()];
+  const { fd, size } = opened;
   const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '');
   if (m && (m[1] || m[2])) {
     const start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]));
     const end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
     if (start >= size || start > end) {
+      fs.closeSync(fd);
       res.writeHead(416, { 'content-range': `bytes */${size}` });
       res.end();
       return;
     }
     res.writeHead(206, { 'content-type': type, 'accept-ranges': 'bytes', 'content-range': `bytes ${start}-${end}/${size}`, 'content-length': end - start + 1 });
     // pipeline: a read error (the file went away) ends the response instead of an unhandled 'error' event.
-    pipeline(fs.createReadStream(file, { start, end }), res, () => {});
+    pipeline(fs.createReadStream('', { fd, start, end }), res, () => {});
     return;
   }
   res.writeHead(200, { 'content-type': type, 'accept-ranges': 'bytes', 'content-length': size });
-  pipeline(fs.createReadStream(file), res, () => {});
+  pipeline(fs.createReadStream('', { fd }), res, () => {});
+}
+
+/** The largest file a messenger sends (the services' own limits are lower). */
+export const MEDIA_MAX = 100_000_000;
+
+/** A media file opened for `ctx` the safe way (safefile.ts): a media file by its extension, really in one of the media
+ *  folders, a regular file, and one this person may see (`mayView`, on the opened file's real path). Null otherwise.
+ *  Close its fd when done. */
+export function openMedia(f: string, ctx: Ctx, maxBytes?: number): Opened | null {
+  if (!f) return null;
+  const o = openSafe(path.resolve(f), { roots: realRoots(mediaRoots()), ...(maxBytes !== undefined ? { maxBytes } : {}) });
+  if (!o) return null;
+  if (MEDIA_MIME[path.extname(o.real).toLowerCase()] && mayView(ctx, { file: o.real })) return o;
+  fs.closeSync(o.fd);
+  return null;
+}
+
+/** The bytes of a media file a messenger sends to `person` (their chat's card media), read once (`openMedia`): only
+ *  their own files or what a task they may read shows. Null when it may not go out. */
+export function readMediaFor(person: string | null, f: string, maxBytes?: number): Buffer<ArrayBuffer> | null {
+  const o = openMedia(f, person === null ? LOCAL_CTX : { person, actor: { kind: 'person', person } }, maxBytes);
+  if (!o) return null;
+  try {
+    return fs.readFileSync(o.fd);
+  } catch {
+    return null;
+  } finally {
+    fs.closeSync(o.fd);
+  }
 }
 
 /** Events from before files had an owner (uploads/<day>, files of the messengers): such a file is shown to whoever
@@ -236,6 +265,22 @@ function indexOf(taskId: string): Map<string, Mention[]> {
  *  Their own files, else what a task they may read shows, named there by the file's owner or the owner's agent (a
  *  teammate's upload in a Bot's thread, the owner's card media). A path someone else wrote into a task unlocks
  *  nothing. Single-user: everything in the media folders, as before. */
+/** Multiplayer: whether the service may copy an upload a message names into a session's reach (the owner's home, their
+ *  computer): only a file of one of the people who wrote the message or own the task. Anyone may name any path in a
+ *  message, and the service can read every person's uploads, so without this a person could have another person's
+ *  upload copied into their own task. Single-user: every file. */
+export function uploadMayGo(file: string, writers: readonly (string | null | undefined)[]): boolean {
+  if (!isMultiplayer()) return true;
+  let real: string;
+  try {
+    real = fs.realpathSync(file);
+  } catch {
+    return false;
+  }
+  const owner = fileOwner(real);
+  return !!owner && writers.includes(owner);
+}
+
 export function mayView(ctx: Ctx, what: { file: string } | { voice: string }): boolean {
   const person = ctx.person;
   if (person === null || !isMultiplayer()) return true;

@@ -302,6 +302,7 @@ export function handoffCommand({ brief, command, open } = {}) {
   if (!command && !open) return console.log(text)
   const cmd = claudeCommand(text)
   if (!open) return console.log(cmd)
+  if (process.platform !== 'darwin') throw new Error(`--open requires macOS Terminal.app. Run this in a POSIX shell:\n${cmd}`)
   const esc = cmd.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
   const r = spawnSync('osascript', ['-e', `tell application "Terminal" to do script "${esc}"`, '-e', 'tell application "Terminal" to activate'], { encoding: 'utf8' })
   if (r.status !== 0) throw new Error(`Could not open a Terminal window (${(r.stderr || '').trim()}). Run it yourself:\n${cmd}`)

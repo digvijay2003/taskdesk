@@ -22,6 +22,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { siteHost } from './browserproxy.ts';
 
 const PROXY = /^(socks5|socks5h|http|https):\/\/[A-Za-z0-9.-]+:\d{1,5}$/;
 const ZONE = /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){1,2}$|^UTC$/;
@@ -93,12 +94,10 @@ export function browserTimeZone(env: NodeJS.ProcessEnv = process.env): string | 
   return tz && ZONE.test(tz) ? tz : null;
 }
 
-const SITE = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
-
 /** The sites that use the proxy (lower case, valid host names only); empty means every site. */
 export function proxySites(env: NodeJS.ProcessEnv = process.env): string[] {
   const list = (env.TASKDESK_BROWSER_PROXY_SITES ?? '').split(/[\s,]+/).map((x) => x.trim().toLowerCase().replace(/^\*?\./, ''));
-  return [...new Set(list.filter((x) => SITE.test(x)))];
+  return [...new Set(list.map(siteHost).filter((x): x is string => !!x))];
 }
 
 /** A PAC script: the listed sites and their subdomains go through the proxy, everything else direct. */
@@ -192,8 +191,7 @@ export function normalSite(input: string): string | null {
   } catch {
     return null;
   }
-  h = h.replace(/[/:?#].*$/, '').replace(/^\*?\./, '').replace(/^www\./, '');
-  return SITE.test(h) ? h : null;
+  return siteHost(h.replace(/[/:?#].*$/, '').replace(/^\*?\./, '').replace(/^www\./, ''));
 }
 
 /** The routes from the environment plus the run-time site routes, one route per proxy. */

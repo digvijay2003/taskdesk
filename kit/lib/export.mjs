@@ -17,6 +17,7 @@ import { DEFAULT_PORT, GATEWAY_FILE, LOGINS, loadLogins, validPerson, validPort 
 import os from 'node:os'
 import { getSecret, hasSecret, secretExists, setSecret, setSecrets } from './secrets.mjs'
 import { CONFIG_DIR, HOME, KIT, PROGRAM_NAME, readJson, tryRun, writeJson } from './util.mjs'
+import { isProxyGateway, mayCall, meshGatewayBase, onMesh, proxyHeaders, readLive, sshDest } from './meshlive.mjs'
 import { INDEX, localSide, mergeIndex, planSync, remoteSide, saveMemoryConfig, sshRemote, syncSides, targetOf } from './memsync.mjs'
 import { MEMORY_NAME, listMemory, readMemory, writeMemory } from './memory-io.mjs'
 
@@ -115,7 +116,10 @@ export function importBundle(b, { claude = 'claude', plugins = true } = {}) {
   const stored = setSecrets(b.secrets ?? {})
   lines.push(`  ✓ ${stored.length} key(s) in the file store${stored.length ? `: ${stored.sort().join(', ')}` : ''}`)
 
-  const connectors = { ...loadConnectors(), ...(b.connectors ?? {}) }
+  // A connector's level (Asks you, Never for agents) is set on the server, in Taskdesk › Connectors: an import keeps it.
+  const here = loadConnectors()
+  const connectors = { ...here, ...(b.connectors ?? {}) }
+  for (const [n, c] of Object.entries(b.connectors ?? {})) if (here[n]?.level && c && typeof c === 'object' && !c.level) connectors[n] = { ...c, level: here[n].level }
   saveConnectors(connectors)
   ok('connectors.json:', `${Object.keys(b.connectors ?? {}).length} connector(s)`)
 
@@ -260,13 +264,32 @@ export function pickPort({ asked, current, used = [] }) {
   return p
 }
 
-/** The gateway's address on the tailnet: http://<MagicDNS name of the host>:<port> (asks the server's tailscale). */
-export function gatewayUrl(host, port = DEFAULT_PORT) {
+/**
+ * The gateway's address. Tailscale first: http://<MagicDNS name of the host>:<port> (asks the server's tailscale), which
+ * works without the desktop app. For the server's name on the Taskdesk network (the desktop app runs it) only when this
+ * computer is on that tailnet too (its own `tailscale status` lists the server), else the app's proxy, <proxy>/gateway
+ * (server/gatewayroute.ts forwards to the person's own gateway).
+ */
+export function gatewayUrl(host, port = DEFAULT_PORT, { live = readLive(), run = spawnSync, config } = {}) {
   if (/^https?:\/\//.test(host)) return host.replace(/\/$/, '')
-  const r = spawnSync('ssh', ['-o', 'ConnectTimeout=15', host, 'tailscale status --json'], { encoding: 'utf8' })
-  const name = r.status === 0 ? JSON.parse(r.stdout).Self?.DNSName?.replace(/\.$/, '') : null
-  if (!name) throw new Error(`Could not read the Tailscale name of ${host} (tailscale status on the server).`)
-  return `http://${name}:${port}`
+  const mesh = onMesh(host, live)
+  const json = r => {
+    try {
+      return r.status === 0 ? JSON.parse(r.stdout) : null
+    } catch {
+      return null
+    }
+  }
+  const self = json(run('ssh', ['-o', 'ConnectTimeout=15', ...sshDest(host, live, { config }), 'tailscale status --json'], { encoding: 'utf8' }))?.Self?.DNSName
+  const name = self ? self.replace(/\.$/, '') : null
+  if (name && mesh) {
+    // Reachable over Tailscale from here too? Only then the tailnet name (else the app's proxy is the only way).
+    const here = json(run('tailscale', ['status', '--json'], { encoding: 'utf8' }))
+    const peer = here?.BackendState === 'Running' && Object.values(here.Peer ?? {}).some(p => p?.DNSName === self)
+    if (peer) return `http://${name}:${port}`
+  } else if (name) return `http://${name}:${port}`
+  if (mesh) return meshGatewayBase(live)
+  throw new Error(`Could not read the Tailscale name of ${host} (tailscale status on the server). On the Taskdesk network, use the server's name the desktop app shows (Settings › Places › Taskdesk network) while the app runs.`)
 }
 
 /** This Mac's person on the server: --person, else the login name. */
@@ -292,17 +315,21 @@ function adoptExtras() {
 export async function useServer(target, { person = defaultPerson(), port, say = console.log, f = fetch } = {}) {
   // Without --port: the port this Mac used for that server before, else 7391.
   const before = serverMode()
-  const base = gatewayUrl(target, port ?? (before ? Number(new URL(before).port) || DEFAULT_PORT : DEFAULT_PORT))
+  // (A gateway on the desktop app's proxy says nothing about the gateway's own port.)
+  const base = gatewayUrl(target, port ?? (before && !isProxyGateway(before) ? Number(new URL(before).port) || DEFAULT_PORT : DEFAULT_PORT))
   const url = /\/u\/[^/]+$/.test(base) ? base : `${base}/u/${person}`
   const token = getSecret(GATEWAY_TOKEN)
   if (!token) throw new Error(`No ${GATEWAY_TOKEN} on this Mac: run taskdesk export-to <host> first.`)
   let names
+  const live = readLive()
+  // The key goes to the app's proxy address only while the app that owns it runs.
+  if (!mayCall(url, live)) throw new Error(`The gateway at ${url} is the desktop app's Taskdesk network: open the desktop app and try again.`)
   try {
-    const r = await f(`${url}/connectors`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(15_000) })
+    const r = await f(`${url}/connectors`, { headers: { authorization: `Bearer ${token}`, ...proxyHeaders(url, live) }, signal: AbortSignal.timeout(15_000) })
     if (!r.ok) throw new Error(`HTTP ${r.status}`)
     names = (await r.json()).connectors
   } catch (e) {
-    throw new Error(`The gateway at ${url} does not answer (${e.message}). Is Tailscale on, and did export-to run?`)
+    throw new Error(`The gateway at ${url} does not answer (${e.message}). Is the server reachable (Tailscale on, or the desktop app running on the Taskdesk network), and did export-to run?`)
   }
   const extra = adoptExtras()
   if (extra.length) say(`  taken into the kit: ${extra.join(', ')}`)
@@ -371,7 +398,9 @@ export function layoutFor(user, person) {
 export async function exportTo(host, { user: askedUser, person: asked, port: askedPort, withLogins = true, restart = null, dryRun = false, memory, switchMac = false, force = false, agents = true } = {}) {
   const { user, person } = layoutFor(askedUser, asked)
   const say = s => console.log(s)
-  const ssh = (cmd, input, stdio = ['pipe', 'inherit', 'inherit']) => spawnSync('ssh', ['-o', 'ConnectTimeout=15', host, cmd], { input, stdio, maxBuffer: 1 << 28 })
+  // On the Taskdesk network: through the desktop app's SSH forward (meshlive.mjs); else the host as it is.
+  const dest = sshDest(host, readLive())
+  const ssh = (cmd, input, stdio = ['pipe', 'inherit', 'inherit']) => spawnSync('ssh', ['-o', 'ConnectTimeout=15', ...dest, cmd], { input, stdio, maxBuffer: 1 << 28 })
   const as = cmd => asUser(user, cmd)
   const local = gatherLocal({ withLogins, names: dryRun })
   // The server part of CLAUDE.md is an import of the server's own kit, so a kit update reaches it without an export.
@@ -391,10 +420,10 @@ export async function exportTo(host, { user: askedUser, person: asked, port: ask
   say(`  Google logins: ${Object.keys(bundle.google).map(f => f.replace(/\.json$/, '')).join(', ') || '(none)'}`)
   say(`  connector logins: ${dryRun ? '(dry run: not read)' : Object.keys(bundle.logins).sort().join(', ') || '(none)'}`)
   say(`  skills: ${allSkills.join(', ') || '(none)'}${Object.keys(kitSkills).length ? ` (from the kit, linked: ${Object.keys(kitSkills).join(', ')})` : ''}; memory: ${memDir ? memDir.replace(HOME, '~') : '(none)'} ⇄ ${SERVER_MEMORY} (merged, the server's is the main copy)`)
-  say(`  gateway: service taskdesk-gateway@${user} on 127.0.0.1 and the Tailscale address, port ${askedPort ?? 'its own (or the first free from 7391)'}, /u/${person}/${switchMac ? '; then this Mac switches to it' : ''}`)
+  say(`  gateway: service taskdesk-gateway@${user} on 127.0.0.1 and the Tailscale address if any (the Taskdesk network reaches it through Taskdesk), port ${askedPort ?? 'its own (or the first free from 7391)'}, /u/${person}/${switchMac ? '; then this Mac switches to it' : ''}`)
   if (dryRun) return say('Dry run: no key, login or file content read, nothing sent.')
 
-  const r = spawnSync('ssh', ['-o', 'ConnectTimeout=15', host, asUser(user, REMOTE.ports)], { encoding: 'utf8' })
+  const r = spawnSync('ssh', ['-o', 'ConnectTimeout=15', ...dest, asUser(user, REMOTE.ports)], { encoding: 'utf8' })
   if (r.status !== 0) throw new Error(`The user ${user} on ${host} is not there or not reachable with sudo (exit ${r.status}).`)
   const s = JSON.parse(r.stdout)
   const port = pickPort({ asked: askedPort, current: s.gateway?.port, used: s.used })

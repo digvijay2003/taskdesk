@@ -1,0 +1,19 @@
+/* server-switch: the saved servers (ServerSwitch.tsx, .claude/rules/multi-server.md). */
+/* The sidebar's top with two or more saved servers: the current server's name where the app's name stands, a menu of
+   the others below it. Same place and type as .side-brand (sidebar-toggle.css), clickable in the drag strip. */
+.side-top .srv-switch { margin-left: 92px; margin-right: auto; min-width: 0; max-width: calc(100% - 92px); height: 28px; padding: 0 6px 0 8px; gap: 6px; justify-content: flex-start; font-size: var(--fs-sm); font-weight: 600; color: var(--ink); -webkit-app-region: no-drag; }
+.side-top .srv-switch.on { background: var(--sidebar-hover); }
+.srv-switch-icon { flex: none; display: inline-flex; color: var(--ink-muted); }
+.srv-switch-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.srv-switch-chev { flex: none; display: inline-flex; color: var(--ink-faint); transform: rotate(90deg); transition: transform .15s; }
+.srv-switch-chev svg { width: 12px; height: 12px; }
+.srv-switch.on .srv-switch-chev { transform: rotate(-90deg); }
+.srv-menu { min-width: 240px; max-width: 340px; }
+.srv-menu-text { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 6px; }
+.srv-menu-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.srv-menu-host { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink-faint); font-size: var(--fs-xs); }
+/* The browser's Add server… */
+.srv-add form { display: flex; flex-direction: column; gap: 12px; }
+.srv-add-error { margin: -4px 0 0; color: var(--danger); font-size: var(--fs-sm); }
+/* How many tasks need the person on another server (the desktop app's watchers, electron/watch.cjs). */
+.srv-needs { flex: none; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; background: var(--action); color: var(--on-action); font-size: var(--fs-2xs); font-weight: 600; font-variant-numeric: tabular-nums; }

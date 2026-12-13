@@ -16,6 +16,7 @@ import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import tls from 'node:tls';
+import { domainToASCII } from 'node:url';
 
 export type ProxyConfig = {
   /** The default exit (null: direct). */
@@ -29,7 +30,6 @@ export type ProxyConfig = {
 };
 
 const PROXY = /^(socks5|socks5h|http|https):\/\/[A-Za-z0-9.-]+:\d{1,5}$/;
-const SITE = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 const CONNECT_TIMEOUT_MS = 20_000;
 const HOP = new Set(['connection', 'keep-alive', 'proxy-connection', 'proxy-authorization', 'proxy-authenticate', 'te', 'trailer', 'transfer-encoding', 'upgrade']);
 
@@ -40,10 +40,19 @@ export function isLocalHost(host: string): boolean {
   return /^(127\.|10\.|192\.168\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(h);
 }
 
+/** A site's host name: two labels or more, the last of letters or punycode (xn--p1ai is .рф, xn--fiqs8s .中国). */
+const SITE = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,63}|xn--[a-z0-9]([a-z0-9-]{0,57}[a-z0-9])?)$/;
+
+/** A lower-case host name as Chrome sends it, or null (an IP, localhost, one label). One typed in Unicode
+ *  (сбербанк.рф) becomes its punycode (xn--80abap1arsf.xn--p1ai). Shared with browsernet.ts and sensitive.ts. */
+export function siteHost(h: string): string | null {
+  const a = /[^\x00-\x7f]/.test(h) ? domainToASCII(h) : h;
+  return SITE.test(a) ? a : null;
+}
+
 /** A host name as a site key (lower case, no leading www. or dot), or null. */
 function siteKey(s: string): string | null {
-  const h = String(s ?? '').trim().toLowerCase().replace(/^\*?\./, '').replace(/^www\./, '');
-  return SITE.test(h) ? h : null;
+  return siteHost(String(s ?? '').trim().toLowerCase().replace(/^\*?\./, '').replace(/^www\./, ''));
 }
 
 type Tunnel = { host: string; via: string; close: () => void };

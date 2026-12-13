@@ -9,7 +9,6 @@ const connect = require('./connect.cjs');
 const netcheck = require('./netcheck.cjs');
 const serverVersion = require('./serverversion.cjs');
 const computerAgent = require('./computeragent.cjs');
-const { setupPage } = require('./setuppage.cjs');
 const install = require('./install.cjs');
 
 const marks = (s) => [...String(s).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
@@ -34,12 +33,12 @@ test('German keeps every placeholder of its English key', () => {
 });
 
 test('tr: German, English fallback, placeholders filled', () => {
-  assert.equal(i18n.tr('de', 'Change Server…'), 'Server wechseln …');
-  assert.equal(i18n.tr('en', 'Change Server…'), 'Change Server…');
-  assert.equal(i18n.tr('fr', 'Change Server…'), 'Change Server…');
+  assert.equal(i18n.tr('de', 'Add Server…'), 'Server hinzufügen …');
+  assert.equal(i18n.tr('en', 'Add Server…'), 'Add Server…');
+  assert.equal(i18n.tr('fr', 'Add Server…'), 'Add Server…');
   assert.equal(i18n.tr('de', 'Not a known key {x}', { x: 1 }), 'Not a known key 1');
-  assert.equal(i18n.tr('de', 'Join {host}', { host: 'example.com' }), 'example.com beitreten');
-  assert.equal(i18n.tr('en', 'Join {host}', {}), 'Join {host}');
+  assert.equal(i18n.tr('de', 'Connect to {host}', { host: 'example.com' }), 'Mit example.com verbinden');
+  assert.equal(i18n.tr('en', 'Connect to {host}', {}), 'Connect to {host}');
   assert.equal(i18n.langOf('de'), 'de');
   assert.equal(i18n.langOf('xx'), 'en');
   assert.equal(i18n.esc('<a href="x">&</a>'), '&lt;a href=&quot;x&quot;&gt;&amp;&lt;/a&gt;');
@@ -105,17 +104,18 @@ test('the start page, the network check and the dialogs come out in German', () 
     const { en, de } = both(() => computerAgent.confirmText({ task: { id: 't1' }, command, kind }));
     translated(en, de, command);
   }
+  for (const purpose of Object.keys(computerAgent.PURPOSES)) {
+    const { en, de } = both(() => computerAgent.confirmText({ task: { id: 't1' }, command: 'a\nb', kind: 'run', purpose }));
+    translated({ message: en.message, detail: en.detail }, { message: de.message, detail: de.detail }, purpose);
+  }
 });
 
 test('the pages: English as before, German in German', () => {
   const state = connect.pageState({ url: 'https://example.com', reason: { kind: 'unreachable' }, mac: false });
   const html = (url) => decodeURIComponent(url.slice(url.indexOf(',') + 1));
-  const pages = both(() => ({ start: html(connect.offlinePage(state)), setup: html(setupPage({ mode: 'start' })) }));
+  const pages = both(() => ({ start: html(connect.offlinePage(state)) }));
   assert.match(pages.en.start, /Retry now/);
   assert.match(pages.en.start, /'Trying again in \{n\} s'|"Trying again in \{n\} s"/);
-  assert.match(pages.en.setup, /Make a setup token/);
   assert.match(pages.de.start, /Jetzt erneut versuchen/);
   assert.match(pages.de.start, /<html lang="de">/);
-  assert.match(pages.de.setup, /Einrichtungs-Token erstellen/);
-  assert.doesNotMatch(pages.de.setup, /Make a setup token/);
 });

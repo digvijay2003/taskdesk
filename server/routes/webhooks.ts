@@ -5,6 +5,7 @@ import os from 'node:os';
 import type { Ctx } from '../ctx.ts';
 import { ctxPerson, insideHome, personHome } from '../authz.ts';
 import { isServer, publicHosts } from '../mode.ts';
+import { meshConfig } from '../mesh.ts';
 import { getPerson, isMultiplayer } from '../people.ts';
 import { asPerson } from '../settings.ts';
 import {
@@ -30,14 +31,45 @@ const byAgent = (ctx: Ctx) => ctx.actor.kind === 'agent' || !!ctx.via;
 
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', 'taskdesk.localhost']);
 
-/** Base URL shown in Settings when copying a webhook URL. */
-export function webhookBaseUrl(req: http.IncomingMessage): string {
-  const pub = publicHosts().find((h) => !h.endsWith('.mesh.internal'));
-  if (isServer() && pub) return `https://${pub}`;
-  const host = requestHost(req);
-  if (host && !LOCAL_HOSTS.has(host.toLowerCase())) return `https://${host}`;
-  const rawHost = typeof req.headers.host === 'string' && req.headers.host.trim() ? req.headers.host.trim() : '127.0.0.1:5270';
-  return `http://${rawHost}`;
+/** A name only a private network reaches: a tailnet (MagicDNS `*.ts.net`, a 100.64/10 address), the server's name on
+ *  its Taskdesk network, the Taskdesk network's own control host (Headscale holds 443 there), this machine. CI or
+ *  Sentry cannot post to it, so Settings never offers it as public (Tailscale Funnel may make a ts.net name public, but
+ *  Taskdesk cannot tell, so it says so instead). Pure. */
+export function privateWebhookHost(host: string, mesh: { name?: string | null; control?: string | null } = {}): boolean {
+  const h = host.toLowerCase().replace(/:\d+$/, '');
+  if (LOCAL_HOSTS.has(h) || h.endsWith('.localhost') || h.endsWith('.local')) return true;
+  if (h.endsWith('.ts.net') || h.endsWith('.mesh.internal')) return true;
+  if (/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+$/.test(h)) return true;
+  if (mesh.name && h === mesh.name.toLowerCase()) return true;
+  if (mesh.control) {
+    try {
+      if (h === new URL(mesh.control).hostname.toLowerCase()) return true;
+    } catch {}
+  }
+  return false;
+}
+
+/** The webhook base Settings shows and whether the internet can reach it (pure): a public name of the server first
+ *  (TASKDESK_PUBLIC_HOSTS, e.g. behind a reverse proxy), else the address this page came from, marked private. */
+export function pickWebhookBase(o: { server: boolean; publicHosts: string[]; requestHost: string | null; rawHost: string | null; mesh?: { name?: string | null; control?: string | null } }): { url: string; public: boolean } {
+  const priv = (h: string) => privateWebhookHost(h, o.mesh);
+  const pub = o.publicHosts.find((h) => !priv(h));
+  if (o.server && pub) return { url: `https://${pub}`, public: true };
+  const host = o.requestHost;
+  if (host && !LOCAL_HOSTS.has(host.toLowerCase())) return { url: `https://${host}`, public: !priv(host) };
+  return { url: `http://${o.rawHost || '127.0.0.1:5270'}`, public: false };
+}
+
+/** Base URL shown in Settings when copying a webhook URL, and whether it is reachable from the internet. */
+export function webhookBase(req: http.IncomingMessage): { url: string; public: boolean } {
+  const cfg = meshConfig();
+  return pickWebhookBase({
+    server: isServer(),
+    publicHosts: publicHosts(),
+    requestHost: requestHost(req),
+    rawHost: typeof req.headers.host === 'string' && req.headers.host.trim() ? req.headers.host.trim() : null,
+    mesh: { name: process.env.TASKDESK_MESH_NAME?.trim() || null, control: cfg?.control ?? null },
+  });
 }
 
 async function readRawBody(req: http.IncomingMessage, limit: number): Promise<{ ok: true; raw: string } | { ok: false; status: 413; error: string }> {
@@ -149,7 +181,8 @@ export function register(router: Router) {
 
     if (parts.length === 2 && method === 'GET') {
       if (byAgent(ctx)) return json(res, 403, { error: 'Only the person can view incoming webhooks (Settings › Webhooks).' });
-      return json(res, 200, { webhooks: listWebhooks(ctx.person), baseUrl: webhookBaseUrl(req) });
+      const base = webhookBase(req);
+      return json(res, 200, { webhooks: listWebhooks(ctx.person), baseUrl: base.url, basePublic: base.public });
     }
 
     if (parts.length === 2 && method === 'POST') {
@@ -176,8 +209,8 @@ export function register(router: Router) {
 
       try {
         const { webhook, token } = createWebhook(ctx.person, { name, cwd, allowReply: body.allowReply === true });
-        const urlStr = `${webhookBaseUrl(req)}${WEBHOOK_PREFIX}${token}`;
-        return json(res, 201, { webhook, token, url: urlStr });
+        const base = webhookBase(req);
+        return json(res, 201, { webhook, token, url: `${base.url}${WEBHOOK_PREFIX}${token}`, public: base.public });
       } catch (e) {
         return json(res, 400, { error: (e as Error).message });
       }

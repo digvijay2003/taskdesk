@@ -22,7 +22,8 @@ The website's privacy policy says what it keeps (`privacy.html#push-relay` in th
 3. Every notification is sealed on the server: AES-256-GCM, AAD `taskdesk-push/v1`, base64 of nonce (12) +
    ciphertext + tag (16). iPhone: the whole APNs payload; Android: the FCM data map (`server/fcm.ts` `fcmData`).
 4. The relay passes on only the blob (`e`), the badge number and an opaque collapse id (an HMAC of the task id with
-   the phone's key).
+   the phone's key; on a phone with several servers the HMAC of `<sid8>:<task id>`, so two servers' tasks never
+   collapse into one). The phone's id for the server (`sid`) rides inside the blob only, the relay never sees it.
    - Apple gets `{aps: {alert: "Taskdesk / A task needs you", mutable-content: 1, badge}, e}`; the notification service
      extension (`ios/TaskdeskNotify`) opens `e` and shows the real text.
    - Google gets a data message `{data: {e}, android: {priority: high, collapse_key, ttl}}`, no `notification` block:
@@ -31,17 +32,25 @@ The website's privacy policy says what it keeps (`privacy.html#push-relay` in th
 
 Without the phone's key nobody, the relay included, can read a notification or put their own text on the screen.
 
+## One phone, several servers
+
+A phone can save several Taskdesk servers and get notifications from all of them (docs/multi-server-push.md). Each
+server signs the same push token up on its own and gets its own handle and secret: `/register` never replaces another
+server's row. At most 8 rows per token (`MAX_PER_TOKEN`); a ninth sign-up deletes the one used least recently (`last`,
+then `created`). Migration `0003_several_servers.sql` rebuilt `devices` without the UNIQUE on `token` (rows and
+`platform` kept, an index on `token`).
+
 ## API (JSON, POST)
 
 | Path | Body | Answer |
 | --- | --- | --- |
-| `/register` | `{token, env}` (APNs, hex) or `{token, platform: "fcm"}` | `{handle, secret}`; 501 when the relay has no `FCM_KEY` |
+| `/register` | `{token, env}` (APNs, hex) or `{token, platform: "fcm"}` | `{handle, secret}` (a new row per sign-up, at most 8 per token); 501 when the relay has no `FCM_KEY` |
 | `/send` | `{handle, secret, type: alert\|background\|badge, sealed?, badge?, collapse?, urgent?}` | `{ok}`; 410 the token is gone (deleted), 401 unknown handle, 429 limits |
 | `/unregister` | `{handle, secret}` | `{ok}` |
 
 `GET /api/taskdesk-push/v1` answers `{service, topic, fcm, paused}`.
 
-Limits: 20 sign-ups per network address (hashed) and hour, 200 sends per phone and hour, 2000 per day. A phone
+Limits: 20 sign-ups per network address (hashed) and hour, 200 sends per phone and hour, 2000 per day. A sign-up
 without a send for 90 days is deleted (daily cron), counters after two days. No request logs, observability off.
 
 ## Deploy
@@ -51,6 +60,9 @@ cd push-relay
 npx wrangler d1 migrations apply taskdesk-push-relay --remote
 npx wrangler deploy
 ```
+
+Apply the migrations first: the Worker from `0003_several_servers.sql` on no longer deletes a token's other rows on
+sign-up, which the old UNIQUE on `token` would refuse.
 
 Secrets (`npx wrangler secret put <NAME>`): `TOPIC` (the iPhone app's bundle id), `APNS_KEY` (the `.p8`, base64 of the
 PEM), `APNS_KEY_ID`, `APNS_TEAM_ID`, `FCM_KEY` (the Android app's Firebase service account JSON, base64; only the

@@ -5,9 +5,7 @@ import dev.taskdesk.mobile.api.ChatEvent
 import dev.taskdesk.mobile.api.OwnTodo
 import dev.taskdesk.mobile.api.TaskItem
 import dev.taskdesk.mobile.api.json
-import dev.taskdesk.mobile.ui.modelChoices
 import dev.taskdesk.mobile.ui.NewTask
-import dev.taskdesk.mobile.api.Model
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -133,10 +131,8 @@ class Phase3Test {
         assertEquals("Needs you", Bots.state(bot("n").copy(needsYou = true)))
     }
 
-    @Test fun `model choices - default, automatic, then provider models`() {
-        val c = modelChoices(listOf(Model("claude", "opus", "Opus")))
-        assertEquals(listOf("Default", "Automatic", "claude · Opus"), c.map { it.second })
-        val n = NewTask("p", "/w", null, c[2].first, emptyList(), null)
+    @Test fun `new task model - default, automatic, or a provider's model`() {
+        val n = NewTask("p", "/w", null, "claude\u0000opus", emptyList(), null)
         assertEquals("claude" to "opus", n.provider to n.modelId)
         val a = NewTask("p", "/w", null, "auto", emptyList(), null)
         assertEquals("auto" to "auto", a.provider to a.modelId)

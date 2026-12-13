@@ -1,6 +1,8 @@
-// "Install what Taskdesk needs" (the welcome tour's install step, web/TourInstall.tsx): a fresh computer has nothing
-// (no Claude Code, no GitHub CLI, no Homebrew, no Cua Driver), and Taskdesk must work there out of the box. One
-// install package, no admin rights, no Homebrew:
+// What Taskdesk installs on a computer, each only where it is needed (web/TourInstall.tsx draws the list inline): a
+// fresh computer has nothing (no Claude Code, no GitHub CLI, no Homebrew, no Cua Driver), and Taskdesk must work there
+// out of the box. The welcome tour installs Claude Code on the AI account step when the person picks Claude, the GitHub
+// CLI (and on a Mac, optionally, Apple's Command Line Tools) on the GitHub step, Cua Driver after the yes to computer
+// use. No admin rights, no Homebrew:
 //   - Claude Code: Anthropic's own installer (into ~/.local/bin, which the service has on its PATH).
 //   - GitHub CLI `gh`: one pinned official release binary (GH below), checked against its SHA-256, into
 //     ~/.taskdesk/bin (TOOLS_DIR in env.ts, on the PATH of every session, terminal and `gh` call through cleanEnv).
@@ -63,7 +65,7 @@ const TEXT: Record<InstallId, { title: string; about: string }> = {
   cua: { title: 'Cua Driver', about: 'Lets agents use apps on this Mac in the background, without your mouse.' },
   clt: {
     title: 'Apple’s Command Line Tools',
-    about: 'Optional: git for agents that work on code; tasks run without it. Apple’s own installer opens in a window of its own (a download of about 1 GB, 5 to 15 minutes).',
+    about: 'Optional. Agents need git to work with code; other tasks run without it. Apple’s own installer opens in its own window (about 1 GB, 5 to 15 minutes).',
   },
 };
 

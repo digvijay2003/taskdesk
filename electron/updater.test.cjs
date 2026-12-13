@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { squirrelEvent, pickRelease, newer, downloadedBytes, updateExe, windowsIdentity, SQUIRREL_ID } = require('./updater.cjs');
+const { uninstallCleanup, windowsHomeFiles, wantsUpdateNow, squirrelEvent, pickRelease, newer, downloadedBytes, updateExe, windowsIdentity, SQUIRREL_ID } = require('./updater.cjs');
 
 test('squirrelEvent reads the installer’s start arguments', () => {
   assert.equal(squirrelEvent(['Taskdesk.exe', '--squirrel-install', '0.1.5']), 'install');
@@ -491,4 +491,55 @@ test('hotfix desktop builds: edge skips release/X.Y builds, beta and stable take
   assert.deepEqual((await src('beta')).map((r) => r.tag_name), ['desktop-v0.4.215']);
   assert.deepEqual((await src('stable')).map((r) => r.tag_name), ['desktop-v0.4.215']);
   assert.equal(pickRelease(await src('stable'), '0.4.200', 'o/r').version, '0.4.215');
+});
+
+test('wantsUpdateNow: TaskdeskSetup.exe over an installed app passes --update-now', () => {
+  assert.equal(wantsUpdateNow(['Taskdesk.exe', '--update-now']), true);
+  assert.equal(wantsUpdateNow(['Taskdesk.exe', '--squirrel-install', '1.0.0']), false);
+  assert.equal(wantsUpdateNow(undefined), false);
+});
+
+test('uninstallCleanup: the install folder goes after Update.exe ended; settings only when the person says so', () => {
+  const exe = path.join('C:', 'Users', 'a', 'AppData', 'Local', 'taskdesk', 'app-1.0.0', 'Taskdesk.exe');
+  const settings = path.join('C:', 'Users', 'a', 'AppData', 'Roaming', 'Taskdesk');
+  const h = windowsHomeFiles(path.join('C:', 'Users', 'a'));
+  const c = uninstallCleanup({ execPath: exe, exists: () => true, settings, homeFiles: h.files, homeDir: h.dir, parentPid: 42 });
+  assert.equal(c.root, path.dirname(updateExe(exe)));
+  assert.equal(path.basename(c.root), 'taskdesk');
+  assert.equal(c.file, 'powershell.exe');
+  // a launcher (encoded, so the command line cannot break it) starts the script file through Start-Process
+  const launcher = Buffer.from(c.args.at(-1), 'base64').toString('utf16le');
+  assert.equal(launcher, c.launcher);
+  assert.match(launcher, /Start-Process -FilePath powershell\.exe -WindowStyle Hidden/);
+  // the launcher reads Update.exe's command line while it still runs; the script only reads the answer
+  assert.match(launcher, /ProcessId=42/);
+  assert.match(launcher, /TASKDESK_UNINSTALL_SILENT = '0'/);
+  assert.ok(launcher.indexOf('Get-CimInstance') < launcher.indexOf('Start-Process'));
+  const inner = Buffer.from(/'-EncodedCommand','([^']+)'/.exec(launcher)[1], 'base64').toString('utf16le');
+  assert.equal(inner, `& ([scriptblock]::Create([IO.File]::ReadAllText('${c.scriptPath}')))`);
+  assert.equal(path.basename(c.scriptPath), 'taskdesk-uninstall.ps1');
+  const s = c.script;
+  assert.ok(s.includes(`$r = '${c.root}'`));
+  assert.match(s, /Get-Process -Name Update/);
+  // it leaves the install folder before anything else (Windows keeps a process's working folder)
+  assert.ok(s.startsWith('Set-Location -LiteralPath $env:TEMP'));
+  // the question: keep is the default button; a silent uninstall (-s, winget) asks nothing
+  assert.match(s, /'YesNo', 'Question', 'Button2'/);
+  assert.match(s, /\$silent = \(\$env:TASKDESK_UNINSTALL_SILENT -ne '0'\)/);
+  assert.doesNotMatch(s, /Get-CimInstance/);
+  assert.match(s, /if \(-not \$silent\)/);
+  assert.match(s, /Sollen auch deine Einstellungen gelöscht werden\?/);
+  // the settings only inside if ($wipe), the install folder always
+  const wipe = s.slice(s.indexOf('if ($wipe)'));
+  assert.ok(wipe.includes(settings) && !s.slice(0, s.indexOf('if ($wipe)')).includes(settings));
+  for (const f of h.files) assert.ok(wipe.includes(f));
+  assert.ok(s.slice(0, s.indexOf('if ($wipe)')).includes('Remove-Item -LiteralPath $r'));
+  // without a settings folder: no question at all
+  assert.doesNotMatch(uninstallCleanup({ execPath: exe, exists: () => true }).script, /MessageBox|\$wipe = \(/);
+  // not Squirrel's folder, or no Update.exe there: nothing
+  assert.equal(uninstallCleanup({ execPath: path.join('C:', 'Program Files', 'Other', 'app-1.0.0', 'Taskdesk.exe'), exists: () => true }), null);
+  assert.equal(uninstallCleanup({ execPath: exe, exists: () => false }), null);
+  // a quote in a path cannot end the PowerShell string
+  const odd = path.join('C:', "O'Neil", 'taskdesk', 'app-1.0.0', 'Taskdesk.exe');
+  assert.ok(uninstallCleanup({ execPath: odd, exists: () => true }).script.includes("O''Neil"));
 });

@@ -60,6 +60,13 @@ test('a server on the Taskdesk network: its proxy is the address, the mesh entry
   assert.equal(readMesh(f), null);
   assert.equal(writeMesh(f, { control: 'https://mesh.example.com', target: 'taskdesk.mesh.internal:80', port: 31234 }), 'http://127.0.0.1:31234');
   assert.deepEqual(readMesh(f), { control: 'https://mesh.example.com', target: 'taskdesk.mesh.internal:80', port: 31234 });
+  // The Chrome relay's port stays with the server (the extension keeps its address), also when the proxy port moves.
+  writeMesh(f, { control: 'https://mesh.example.com', target: 'taskdesk.mesh.internal:80', port: 31234, chromePort: 41000 });
+  writeMesh(f, { control: 'https://mesh.example.com', target: 'taskdesk.mesh.internal:80', port: 31235 });
+  assert.equal(readMesh(f).chromePort, 41000);
+  writeMesh(f, { control: 'https://mesh.example.com', target: 'other.mesh.internal:80', port: 31235 });
+  assert.equal(readMesh(f).chromePort, undefined, 'another server: no old relay port');
+  writeMesh(f, { control: 'https://mesh.example.com', target: 'taskdesk.mesh.internal:80', port: 31234 });
   assert.equal(resolve({ env: {}, file: f }), 'http://127.0.0.1:31234');
   if (process.platform !== 'win32') assert.equal(fs.statSync(f).mode & 0o777, 0o600);
   // A plain address saved later replaces the mesh entry.

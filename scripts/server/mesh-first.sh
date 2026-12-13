@@ -2,7 +2,7 @@
 # Puts a Taskdesk server on its own Taskdesk network (docs/mesh.md, no Tailscale account) and makes its first person.
 # bootstrap.sh runs it after install-server.sh; run it alone (as root) to finish a server by hand or to repeat a step:
 #
-#   sudo ./scripts/server/mesh-first.sh             # set up the network, the first person, print a join code
+#   sudo ./scripts/server/mesh-first.sh             # set up the network, the first person, print an invite link
 #   sudo TASKDESK_MESH_HOST=mesh.example.com ./scripts/server/mesh-first.sh   # your own name instead of <ip>.sslip.io
 #   sudo ./scripts/server/mesh-first.sh --dry-run   # show what it would do
 #
@@ -15,8 +15,8 @@
 #  3. install-server.sh again with TASKDESK_MULTIPLAYER=1 (the service may now write the person's home) and a restart.
 #  4. The base hardening (scripts/server/harden.sh) unless WITH_HARDEN=0. Without Tailscale SSH it keeps root's SSH key
 #     login (key only, no passwords) when root has an authorized key, else it leaves SSH as it is and says so.
-#  5. /etc/taskdesk/motd (shown at every SSH login, with a fresh join code until the first device joined) and a join
-#     code with a QR code for a computer: paste it into the desktop app's start page. 30 minutes, one device; a new
+#  5. /etc/taskdesk/motd (shown at every SSH login, with a fresh invite link until the first device is connected) and an invite
+#     link with a QR code for a computer: paste it into the desktop app's start page. 30 minutes, one device; a new
 #     one any time with `sudo taskdesk-join`. A phone gets its own code on that computer (Settings › Taskdesk network
 #     › Add a phone).
 set -euo pipefail
@@ -118,7 +118,7 @@ else
   SSH_NOTE="as before: no SSH key for root, so passwords still work (add a key to /root/.ssh/authorized_keys, then sudo $DEPLOY_DIR/scripts/server/harden.sh)"
 fi
 motd "Taskdesk is on its own Taskdesk network (${CONTROL:-not set up}), nothing else of it is public." \
-  "  Open it:  the desktop app on a computer (https://github.com/taskdeskdev/taskdesk/releases/tag/desktop), with a join code:" \
+  "  Open it:  the desktop app on a computer (https://github.com/taskdeskdev/taskdesk/releases/tag/desktop), with an invite link:" \
   "            sudo taskdesk-join   (one computer, 30 minutes; for $OWNER_ID, the admin)" \
   "  Phone:    after that, on the computer: Settings › Taskdesk network › Add a phone, and scan that code" \
   "  SSH:      $SSH_NOTE" \
@@ -126,9 +126,9 @@ motd "Taskdesk is on its own Taskdesk network (${CONTROL:-not set up}), nothing 
   "  Check:    sudo /srv/taskdesk/app/scripts/doctor-server.sh" \
   "  Logs:     journalctl -u taskdesk -f"
 
-step "5. Your join code"
+step "5. Your invite link"
 if dry; then
-  info "would print a join code for $OWNER_ID (sudo taskdesk-join)"
+  info "would print an invite link for $OWNER_ID (sudo taskdesk-join)"
   exit 0
 fi
 if [ -s "$ETC/claim" ]; then
@@ -137,8 +137,8 @@ if [ -s "$ETC/claim" ]; then
   # The token is in the user data, which the cloud's metadata service hands to anyone on the machine who asks: from
   # here on only root may (also with WITH_HARDEN=0; harden.sh did it already otherwise).
   metadata_guard "$ROOT/deploy"
-  setup_step join "A join code for $OWNER_ID"
-  code="$("$HERE/mesh.sh" --join "$OWNER_ID" --raw)" || die "no join code (mesh.sh --join failed)"
+  setup_step join "An invite link for $OWNER_ID"
+  code="$("$HERE/mesh.sh" --join "$OWNER_ID" --raw)" || die "no invite link (mesh.sh --join failed)"
   printf '%s' "$code" | setup_report join "$(($(date +%s) * 1000 + 30 * 60 * 1000))"
   SR_STEP=""
   install_copy "$HERE/taskdesk-claim" /usr/local/sbin/taskdesk-claim 0755
@@ -148,12 +148,14 @@ if [ -s "$ETC/claim" ]; then
     systemctl daemon-reload
     systemctl enable --quiet --now taskdesk-claim.timer && ok "taskdesk-claim.timer: a fresh code on your setup page until your first device joined"
   fi
-  printf '\nYour join code is on the setup page you made the setup token with (the desktop app or taskdesk.dev/setup).\n'
+  printf '\nYour invite link is on the setup page you made the setup token with (the desktop app or taskdesk.dev/setup).\n'
   printf 'Over SSH: sudo taskdesk-join\n'
+  JOIN_REF="invite link on your setup page"
 else
   "$HERE/mesh.sh" --join "$OWNER_ID"
+  JOIN_REF="invite link above"
 fi
 echo "SSH: $SSH_NOTE"
-echo "The join link above is for a computer: install the desktop app (Mac, Windows, Linux: https://github.com/taskdeskdev/taskdesk/releases/tag/desktop) and paste it there (on a Mac also File › Change Server…). The join also connects that computer as yours."
+echo "The $JOIN_REF is for a computer: install the desktop app (Mac, Windows, Linux: https://github.com/taskdeskdev/taskdesk/releases/tag/desktop) and paste it there (on a Mac also File › Server › Add Server…). Connecting also sets that computer up as yours."
 echo "Your phone: after that, open Settings › Taskdesk network › Add a phone on the computer and scan that code with the phone app."
 echo "The code works once, for 30 minutes. A new one: sudo taskdesk-join"

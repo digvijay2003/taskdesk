@@ -84,7 +84,8 @@ test('a session runs on the Mac: argv, token, a clean environment, stdin and std
   const cwd = path.join(dir, 'work');
   fs.mkdirSync(cwd, { recursive: true });
   const ac = new AbortController();
-  const spawn = mp.macSpawner('ann', 't1', cwd, 'tok-123');
+  let handed = '';
+  const spawn = mp.macSpawner('ann', 't1', cwd, 'tok-123', null, (d) => (handed += d));
   const p = spawn({ command: '/server/claude', args: ['--model', 'opus', 'a b'], cwd: '/server/cwd', env: { CLAUDE_CODE_ENTRYPOINT: 'sdk-ts', SERVER_ONLY: 'x', PATH: '/server/bin' }, signal: ac.signal });
   const out = read(p.stdout);
   const err = read((p as unknown as { stderr: NodeJS.ReadableStream }).stderr);
@@ -101,6 +102,7 @@ test('a session runs on the Mac: argv, token, a clean environment, stdin and std
   assert.match(out(), /^got:\{"type":"user"\}$/m);
   assert.ok(out().includes(`got:${'x'.repeat(1_500_000)}`), 'a large write arrives whole');
   assert.match(err(), /bye/);
+  assert.match(handed, /bye/, 'its stderr goes to the turn too: the reason of a bare exit (stderrtail.ts)');
   assert.equal(mc.macLog('ann')[0].command, 'Claude Code session');
   assert.equal(JSON.stringify(mc.macLog('ann')).includes('tok-123'), false, 'the token is never logged');
 });

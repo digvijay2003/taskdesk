@@ -1,0 +1,10 @@
+[
+  { "why": "signed in: the config names the account", "text": "{\"oauthAccount\":{\"accountUuid\":\"u-1\",\"emailAddress\":\"alice@example.com\"},\"projects\":{}}", "cli": true, "want": { "cli": true, "signedIn": true, "email": "alice@example.com" } },
+  { "why": "signed in without an email", "text": "{\"oauthAccount\":{\"accountUuid\":\"u-1\"}}", "cli": true, "want": { "cli": true, "signedIn": true, "email": null } },
+  { "why": "signed out: no account in the config", "text": "{\"projects\":{},\"numStartups\":3}", "cli": true, "want": { "cli": true, "signedIn": false, "email": null } },
+  { "why": "an account of a config whose Claude Code is gone does not count", "text": "{\"oauthAccount\":{\"accountUuid\":\"u-1\",\"emailAddress\":\"alice@example.com\"}}", "cli": false, "want": { "cli": false, "signedIn": false, "email": null } },
+  { "why": "no config", "text": null, "cli": true, "want": { "cli": true, "signedIn": false, "email": null } },
+  { "why": "a config being written (no JSON)", "text": "{\"oauthAccount\":{\"accountUu", "cli": true, "want": { "cli": true, "signedIn": false, "email": null } },
+  { "why": "an odd email is not passed on", "text": "{\"oauthAccount\":{\"accountUuid\":\"u-1\",\"emailAddress\":\"not an email\"}}", "cli": true, "want": { "cli": true, "signedIn": true, "email": null } },
+  { "why": "oauthAccount null (after a logout)", "text": "{\"oauthAccount\":null}", "cli": true, "want": { "cli": true, "signedIn": false, "email": null } }
+]

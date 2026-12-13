@@ -14,13 +14,18 @@ OUT="$ROOT/ios-shots"; DATA="$(mktemp -d)"; IP="${SHOTS_IP:-100.64.0.11}"; PORT=
 # SHOTS_ONLY=workingchip for the list with Working as its own chip (the person's setting `workingChip`).
 # SHOTS_ONLY=issues for the Issues tab (on the in-app demo: the Agents and You lanes, the list, and one issue's page).
 # SHOTS_ONLY=steps for the agent's step list above the reply box (one line, then open).
+# SHOTS_ONLY=stream for the agent's text while it writes (the push stream's delta, AgentText.swift).
 # SHOTS_ONLY=imagerefs for a sent message whose "[image #n]" labels show as chips with thumbnails.
 # SHOTS_ONLY=preview for the pages an agent opened in the preview, and elements picked in it (Previews.swift).
 # SHOTS_ONLY=quote for a reply that quotes an earlier message, and a quote above the reply box.
+# SHOTS_ONLY=store for the raw App Store screenshots: the in-app demo (Demo.swift, DemoLive.swift), the same story as
+# Android's. Named store-*; store/compose.py frames them.
 # SHOTS_ONLY=german for the app in German (the person's setting `language`), shots named de-*.
 mkdir -p "$OUT" "$DATA/events"
 [ "${SHOTS_ONLY:-}" = workingchip ] && echo '{"workingChip":true}' > "$DATA/settings.json"
 [ "${SHOTS_ONLY:-}" = german ] && echo '{"language":"de"}' > "$DATA/settings.json"
+# SHOTS_ONLY=models: the model picker (ModelPicker.swift) on ♥ with a favourite, and on the Claude tab.
+[ "${SHOTS_ONLY:-}" = models ] && echo '{"favorites":[{"provider":"claude","model":"haiku"}]}' > "$DATA/settings.json"
 # The phone listener binds to a Tailscale address only: give the loopback one.
 ifconfig | grep -q "inet $IP " || sudo ifconfig lo0 alias "$IP" up
 NOW=$(($(date +%s) * 1000))
@@ -284,6 +289,7 @@ shot() { # name, wait seconds, launch args…
   local name="$1" wait="$2"; shift 2
   xcrun simctl terminate "$DEV" dev.taskdesk.mobile 2>/dev/null || true
   xcrun simctl launch "$DEV" dev.taskdesk.mobile ${LANG_ARGS[@]+"${LANG_ARGS[@]}"} -demoPair "$PAIR" "$@"
+  [ -z "${BAR:-}" ] || xcrun simctl status_bar "$DEV" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode notSupported --batteryState discharging --batteryLevel 100 || true
   sleep "$wait"
   xcrun simctl io "$DEV" screenshot ${SHOTS_DISPLAY:+--display="$SHOTS_DISPLAY" --mask=black} "$OUT/$name.png"
 }
@@ -329,7 +335,7 @@ if [ "${SHOTS_ONLY:-}" = gestures ]; then
   REC=$!
   sleep 1
   (cd "$ROOT/ios" && TEST_RUNNER_PAIR="$PAIR" TEST_RUNNER_TASK="${TASK:-demo-long}" xcodebuild test -project Taskdesk.xcodeproj \
-    -scheme Taskdesk -destination "id=$DEV" -only-testing:TaskdeskUITests 2>&1 | grep -E "Test Case|error:|TEST (SUCCEEDED|FAILED)") || true
+    -scheme Taskdesk -destination "id=$DEV" -only-testing:TaskdeskUITests/CardGestureTests 2>&1 | grep -E "Test Case|error:|TEST (SUCCEEDED|FAILED)") || true
   kill -INT "$REC"; wait "$REC" 2>/dev/null || true
   kill %1 2>/dev/null || true
   exit 0
@@ -339,6 +345,10 @@ steps_shots() { # the agent's step list above the reply box: one line, then open
   shot 50-steps-open 8 -demoOpen demo-now2 -stepsOpen 1
 }
 if [ "${SHOTS_ONLY:-}" = steps ]; then steps_shots; kill %1 2>/dev/null || true; exit 0; fi
+stream_shots() { # the agent's text while it writes (AgentText.swift): finished paragraphs as Markdown, the last one plain
+  shot 51-streaming-text 8 -demoOpen demo-now2 -demoStreaming $'The redirect loses the **return path** when the session cookie expires: the login page reads it from the cookie, not from the query.\n\nI am changing the login route so it keeps `next` in the query and checks that it stays on this'
+}
+if [ "${SHOTS_ONLY:-}" = stream ]; then stream_shots; kill %1 2>/dev/null || true; exit 0; fi
 if [ "${SHOTS_ONLY:-}" = voice ]; then voice_shots; voice_shots2; kill %1 2>/dev/null || true; exit 0; fi
 if [ "${SHOTS_ONLY:-}" = side ]; then
   shot 26-side-chat 8 -demoOpen demo-side
@@ -357,6 +367,7 @@ cards_shots() { # the cards (docs/cards.md): dock, Up next, the list's chips and
   shot 39-list-needs-you 8
   shot 40-list-working-now 8 -demoSection working
   steps_shots
+  stream_shots
   shot 41-list-todos 8 -demoSection todos
   shot 48-list-workflows 8 -demoSection workflows  # a workflow whose agent works shows under Working (40), not here
   shot 42-card-in-chat 10 -demoOpen demo-tls
@@ -422,6 +433,29 @@ if [ "${SHOTS_ONLY:-}" = addbutton ]; then
   shot 91-add-bar-todos 8 -demoSection todos
   kill %1 2>/dev/null || true; exit 0
 fi
+if [ "${SHOTS_ONLY:-}" = store ]; then
+  # Apple's 9:41 and a full status bar; set again before every shot (a relaunch can drop it), the time as plain text
+  # (an ISO date was ignored: the shots showed the runner's clock).
+  BAR=1
+  shot store-00-warmup 20 -demoInApp 1  # the first start after the install is slow; this one is not used
+  shot store-03-list 8 -demoInApp 1  # before the demo's two working tasks finish (Demo.swift workUntil, 20 s)
+  shot store-01-ask 12 -demoInApp 1 -demoOpen t1
+  shot store-02-pay 10 -demoInApp 1 -demoApproval store-card
+  shot store-04-done 10 -demoInApp 1 -demoOpen t2
+  shot store-05-multi 10 -demoInApp 1 -demoOpen t3
+  shot store-06-working 10 -demoInApp 1 -demoOpen t4
+  shot store-07-live 12 -demoInApp 1 -demoBrowser "https://stats.example.com"
+  shot store-08-bots 12 -demoInApp 1 -demoTeam 1 -demoScrollBots 1
+  shot store-09-bot 12 -demoInApp 1 -demoTeam 1 -demoOpen b1
+  shot store-10-todos 10 -demoInApp 1 -demoSection todos
+  shot store-11-login 10 -demoInApp 1 -demoApproval login
+  xcrun simctl ui "$DEV" appearance dark
+  shot store-21-dark-ask 10 -demoInApp 1 -demoOpen t1
+  shot store-22-dark-list 10 -demoInApp 1
+  shot store-23-dark-pay 10 -demoInApp 1 -demoApproval store-card
+  xcrun simctl ui "$DEV" appearance light
+  kill %1 2>/dev/null || true; exit 0
+fi
 if [ "${SHOTS_ONLY:-}" = german ]; then
   shot de-1-list 10
   shot de-2-ask-card 10 -demoOpen demo-ask
@@ -459,6 +493,11 @@ if [ "${SHOTS_ONLY:-}" = issues ]; then issue_shots; kill %1 2>/dev/null || true
 quote_shots() { shot 41-reply-quote 10 -demoOpen demo-quote -demoQuote q4; }
 if [ "${SHOTS_ONLY:-}" = quote ]; then quote_shots; kill %1 2>/dev/null || true; exit 0; fi
 if [ "${SHOTS_ONLY:-}" = cards ]; then cards_shots; kill %1 2>/dev/null || true; exit 0; fi
+model_shots() { # the model picker (ModelPicker.swift): ♥, then the Claude tab
+  shot 85-model-picker 16 -demoOpen demo-ask -demoModels 1 -demoModelTab fav
+  shot 86-model-picker-claude 16 -demoOpen demo-ask -demoModels 1 -demoModelTab claude
+}
+if [ "${SHOTS_ONLY:-}" = models ]; then model_shots; kill %1 2>/dev/null || true; exit 0; fi
 if [ "${SHOTS_ONLY:-}" = remind ]; then
   shot 13-remind-done 10 -demoOpen demo-remind-done
   shot 14-remind-ask 10 -demoOpen demo-remind-ask
@@ -516,6 +555,7 @@ if full; then shot 16-done-behind 10 -demoOpen demo-done-behind; fi
 if full; then shot 18-done-behind-todo 10 -demoOpen demo-done-todo; fi
 if full; then shot 26-side-chat 8 -demoOpen demo-side; fi
 if full; then cards_shots; fi
+if full; then model_shots; fi
 if full; then approval_shots; fi
 if full; then dark_shots; fi
 if full; then bot_shots; fi

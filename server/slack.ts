@@ -11,9 +11,8 @@
 // Data per person: <data>/channels/slack/<person>/config.json (allowlist, the DM channel, the app's names) and
 // secret.json (the bot token xoxb-… and the app-level token xapp-…), 0600 in a 0700 folder. Routes: routes/channels.ts.
 // Plain fetch and Node's own WebSocket, no library.
-import fs from 'node:fs';
 import path from 'node:path';
-import { mediaServable } from './routes/media.ts';
+import { MEDIA_MAX, readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
 import { botTaken, claimCode, dropCodes, inOrder, inbound, keyOf, linkCode, personOfKey, registerChannel, saveFile, say, store, type Channel } from './channels.ts';
@@ -392,8 +391,8 @@ export const slackChannel: Channel = {
       await call(sec.bot, 'chat.postMessage', body);
     }
     for (const f of msg.media) {
-      if (!mediaServable(f)) continue;
-      const data = fs.readFileSync(f);
+      const data = readMediaFor(person, f, MEDIA_MAX);
+      if (!data) continue;
       const up = await call<{ upload_url: string; file_id: string }>(sec.bot, 'files.getUploadURLExternal', { filename: path.basename(f), length: data.length });
       // The upload itself takes the raw bytes.
       await fetch(up.upload_url, { method: 'POST', body: data });

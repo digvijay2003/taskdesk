@@ -6,6 +6,7 @@ import { copyLine } from './copyline.ts';
 import { calloutOf, linkLine, linkPlace, siteOf } from './cardparts.ts';
 import { t as tr, useLang } from './i18n.ts';
 import { appPage } from './links.ts';
+import { SHARE_HREF } from './netlinks.ts';
 
 marked.setOptions({ gfm: true, breaks: true });
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
@@ -14,6 +15,12 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
     node.setAttribute('target', '_blank');
     node.setAttribute('rel', 'noreferrer');
   }
+});
+
+// A share link of the server (taskdesk://netshare/<id>, web/netlinks.ts) stays a link: a click opens it in the preview
+// (App's link handler). DOMPurify drops every other address of an app's own scheme.
+DOMPurify.addHook('uponSanitizeAttribute', (node, data) => {
+  if (node.tagName === 'A' && data.attrName === 'href' && SHARE_HREF.test(data.attrValue)) data.forceKeepAttr = true;
 });
 
 // A copy button on every code block. Added after sanitizing (our own fixed markup), clicks are handled on the wrapper.

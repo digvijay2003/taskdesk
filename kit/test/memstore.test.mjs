@@ -11,7 +11,7 @@ const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tdmem-')))
 process.env.HOME = root
 process.env.TASKDESK_KIT_HOME = path.join(root, '.config', 'taskdesk')
 delete process.env.TASKDESK_MEMORY_DIR
-const { Store, parseNote, renderNote, secretIn, slugOf, importClaude, adoptClaude, unadoptClaude, projectPath, claudeFolders, storeDir, runOp, LIMITS, pathGone } = await import('../lib/memstore.mjs')
+const { Store, parseNote, renderNote, secretIn, similarity, slugOf, importClaude, adoptClaude, unadoptClaude, projectPath, claudeFolders, storeDir, runOp, LIMITS, pathGone } = await import('../lib/memstore.mjs')
 const { syncSides, localSide } = await import('../lib/memsync.mjs')
 
 let n = 0
@@ -34,6 +34,24 @@ test('a note round-trips, and Claude Code notes (type at the top or under metada
   assert.equal(parseNote('---\nname: x\ndescription: d\ntype: reference\n---\nB').meta.type, 'reference')
   assert.equal(parseNote('no frontmatter').body, 'no frontmatter')
   assert.equal(slugOf('Größe & Über: Test!'), 'grosse-uber-test')
+})
+
+test('a backslash reads back as it was saved, so saving a note as read never doubles it', () => {
+  const description = String.raw`Commit subjects never end with \n or a period`
+  const project = String.raw`/srv/a\b`
+  const { meta } = parseNote(renderNote({ name: 'a', description, type: 'user', project }, 'B'))
+  assert.deepEqual([meta.description, meta.project], [description, project])
+  // The Memory page opens the note as read and saves it with a new text; the project stays from the file.
+  const { store } = fresh()
+  store.save({ type: 'user', name: 'commit-style', description, body: 'One line.', project })
+  for (const i of [1, 2]) {
+    const n = store.get('commit-style')
+    assert.deepEqual([n.description, n.project], [description, project])
+    store.save({ name: n.name, type: n.type, description: n.description, body: `${n.body} ${i}` })
+  }
+  assert.deepEqual([store.get('commit-style').description, store.get('commit-style').project], [description, project])
+  // Hand-written YAML that is not JSON reads as before.
+  assert.equal(parseNote('---\nname: x\ndescription: "C:\\Users\\x"\n---\nB').meta.description, 'C:\\Users\\x')
 })
 
 test('save: creates a note and its index line; the same name updates; the Why goes in', () => {
@@ -68,6 +86,40 @@ test('save: a description or name with no Latin letters (Bengali, Japanese) gets
   assert.equal(store.save({ type: 'user', name: 'বাংলা-নোট', description: 'A Bengali name', body: 'Renamed.' }).updated, true)
   assert.equal(store.notes().length, 3)
   assert.equal(store.save({ type: 'user', description: 'Déjà vu', body: 'Latin.' }).name, 'deja-vu', 'Latin names stay as they were')
+})
+
+test('save: text in another script with Latin words or digits never replaces a different note', () => {
+  const { store } = fresh()
+  // Before, both became `10`, `github-pr` or `office`, and the second save replaced the first note.
+  const pairs = [
+    [{ description: '会議は毎週10時から' }, { description: '締め切りは毎月10日' }],
+    [{ description: 'GitHub-এ PR খোলার আগে টেস্ট চালাও' }, { description: 'GitHub-এ PR রিভিউতে ছোট মন্তব্য দাও' }],
+    [{ name: '東京 office', description: 'Tokyo office door code is at the front desk' }, { name: '大阪 office', description: 'Osaka office opens at 10' }],
+  ]
+  for (const [a, b] of pairs) {
+    const ra = store.save({ type: 'user', body: 'A.', ...a })
+    const rb = store.save({ type: 'user', body: 'B.', ...b })
+    assert.equal(rb.created, true, `${b.description} is a note of its own`)
+    assert.notEqual(ra.name, rb.name)
+    assert.equal(store.get(ra.name).description, a.description, 'the first note is still there')
+  }
+  assert.equal(store.notes().length, 6)
+  assert.match(store.get(store.save({ type: 'user', description: '会議は毎週10時から', body: 'A2.' }).name).body, /A2/)
+  assert.equal(store.notes().length, 6, 'the same text updates its note')
+  // The same name in another case, Unicode form or spacing is the same note, as it is for Latin names.
+  const k = store.save({ type: 'user', name: 'Заметка 2', description: 'Cyrillic', body: 'C.' }).name
+  for (const name of ['заметка 2', 'ЗАМЕТКА  2', 'Заметка 2'.normalize('NFD')]) assert.equal(store.save({ type: 'user', name, description: 'Cyrillic', body: 'C.' }).name, k)
+  assert.match(k, /^2-[0-9a-f]{8}$/)
+  assert.ok(store.notes().every((n) => n.name.length <= 60))
+  assert.match(store.indexText(), /^- \[東京 office\]\(office-[0-9a-f]{8}\.md\)/m, 'the index keeps the words')
+})
+
+test('similarity reads words of every script, so near duplicates in Bengali or Japanese are found', () => {
+  assert.ok(similarity('ছোট উত্তর পছন্দ করে', 'ছোট উত্তর পছন্দ করে!') > 0.9)
+  assert.ok(similarity('GitHub-এ PR খোলার আগে টেস্ট চালাও', 'GitHub-এ PR রিভিউতে ছোট মন্তব্য দাও') < 0.5, 'shared Latin words alone are not the same fact')
+  const { store } = fresh()
+  store.save({ type: 'user', description: 'ছোট উত্তর পছন্দ করে সবসময়', body: 'Short replies.' })
+  assert.throws(() => store.save({ type: 'user', description: 'ছোট উত্তর পছন্দ করে সবসময়!', body: 'Short replies always.' }), /nearly the same/)
 })
 
 test('save refuses: wrong type, no why for feedback, secrets, near duplicates (unless new), too long, too many', () => {

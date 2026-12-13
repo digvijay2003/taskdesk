@@ -60,6 +60,18 @@ test('Antigravity prompt totals keep the owner and stay out of per-call usage', 
   assert.equal(u.loadRows(from).length, 2, 'only the two model calls recorded above');
 });
 
+test('reading Usage mid-response still counts the message once', () => {
+  const ctx = { task: 'streaming', kind: 'task' } as const;
+  const from = Date.now() - 60_000;
+  const outputs = () => u.loadRows(from).filter(r => r.task === ctx.task).map(r => r.o);
+  u.observeUsage(ctx, msg('split', 5));
+  assert.deepEqual(outputs(), [5]);
+  u.observeUsage(ctx, msg('split', 50));
+  assert.deepEqual(outputs(), [50]);
+  u.flushUsage();
+  assert.deepEqual(outputs(), [50]);
+});
+
 test('list-price cost: Opus 5.5 cache read + write + output; a model no list names costs nothing', () => {
   const r = { m: 'claude-opus-5-5', i: 0, o: 1e6, cr: 1e6, cw: 1e6, c1: 0 };
   assert.equal(Math.round(u.costOf(r) * 100) / 100, 20 + 0.2 + 5);

@@ -24,10 +24,9 @@ import java.security.SecureRandom
 import java.util.Base64
 
 /**
- * The sign-in of a protected account (ios VaultOAuth): the provider's page in the browser (authorization code with
- * PKCE, a public client: no secret anywhere), back to [OAuthRedirect] on the app's own redirect, then the token
- * endpoint from here. Only the refresh token stays, on this phone (SecretStore); Taskdesk gets the provider and the
- * address.
+ * The access of a Google or Microsoft account an older version signed in on this phone (ios VaultOAuth): its refresh
+ * token (SecretStore) makes an access token at the provider's token endpoint on each approval. New accounts are signed
+ * in on the server (Taskdesk › Connectors); this goes with PHONE_ACCOUNTS_UNTIL in server/vault.ts (2027-06-30).
  */
 object OAuth {
     @Serializable
@@ -53,27 +52,6 @@ object OAuth {
     fun verifier(): String = b64url(ByteArray(32).also(random::nextBytes))
     fun challenge(verifier: String): String = b64url(Crypto.sha256(verifier.toByteArray()))
 
-    /** The redirect schemes this build answers (AndroidManifest: OAuthRedirect). */
-    fun handles(redirectUri: String): Boolean {
-        val scheme = redirectUri.substringBefore(':').lowercase()
-        return scheme == "msauth.${BuildConfig.APPLICATION_ID}".lowercase() || (BuildConfig.GOOGLE_REDIRECT_SCHEME.isNotEmpty() && scheme == BuildConfig.GOOGLE_REDIRECT_SCHEME.lowercase())
-    }
-
-    private var waiting: CompletableDeferred<Uri>? = null
-    private var waitingScheme: String? = null
-    private var waitingState: String? = null
-
-    /** The redirect came back (OAuthRedirect). Only the sign-in this app started takes it. */
-    fun deliver(uri: Uri) {
-        val w = waiting ?: return
-        if (uri.scheme?.lowercase() != waitingScheme) return
-        // Any app can open the redirect: only the answer to this sign-in (its state) ends the wait.
-        if (uri.getQueryParameter("state") != waitingState) return
-        waiting = null
-        w.complete(uri)
-    }
-
-    /** Opens the provider's sign-in page and waits (10 minutes at most) for its redirect. Returns the code. */
     /** The providers' own endpoints, fixed in the app: the server names the provider, never where tokens go. */
     private val ENDPOINTS = mapOf(
         "microsoft" to ("https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize" to "https://login.microsoftonline.com/consumers/oauth2/v2.0/token"),
@@ -106,29 +84,6 @@ object OAuth {
         }
     }
 
-    suspend fun authorize(ctx: Context, p: VaultProvider, scope: String, verifier: String): String {
-        if (!handles(p.redirectUri)) throw IllegalStateException(tr("This app build cannot take {name}'s sign-in back (redirect {redirect}). Set it up on the server for Android (docs/android.md, Protected).", "name" to p.name, "redirect" to p.redirectUri.substringBefore(':')))
-        val state = verifier()
-        val u = Uri.parse(endpoints(p).first).buildUpon()
-            .appendQueryParameter("client_id", p.clientId)
-            .appendQueryParameter("response_type", "code")
-            .appendQueryParameter("redirect_uri", p.redirectUri)
-            .appendQueryParameter("scope", scope)
-            .appendQueryParameter("code_challenge", challenge(verifier))
-            .appendQueryParameter("code_challenge_method", "S256")
-            .appendQueryParameter("state", state)
-            .apply { p.authorizeExtra.forEach { (k, v) -> appendQueryParameter(k, v) } }
-            .build()
-        val d = CompletableDeferred<Uri>()
-        waiting?.cancel()
-        waiting = d
-        waitingScheme = p.redirectUri.substringBefore(':').lowercase()
-        waitingState = state
-        ctx.startActivity(Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        val back = try { withTimeout(10 * 60_000L) { d.await() } } finally { if (waiting === d) waiting = null }
-        if (back.getQueryParameter("state") != state) throw IllegalStateException(tr("The sign-in did not finish."))
-        return back.getQueryParameter("code") ?: throw IllegalStateException(back.getQueryParameter("error_description") ?: back.getQueryParameter("error") ?: tr("The sign-in did not finish."))
-    }
 
     /** One call to the token endpoint (form encoded, no secret: a public client). */
     suspend fun token(p: VaultProvider, fields: Map<String, String>): Token = withContext(Dispatchers.IO) {
@@ -141,15 +96,3 @@ object OAuth {
     }
 }
 
-/**
- * The provider sends the browser back here (msauth.<app id>://auth, or the Google client's reversed id). It hands the
- * address to [OAuth] and brings the app back to the front.
- */
-class OAuthRedirect : Activity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        intent?.data?.let(OAuth::deliver)
-        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP))
-        finish()
-    }
-}

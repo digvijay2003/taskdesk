@@ -1,5 +1,5 @@
 // Your subscriptions (server/fallback.ts): the person's ready subscriptions (Claude, ChatGPT through Codex, Google through
-// Antigravity) in their order. Automatic picks among them, and when one runs out the next takes over: in this order, or
+// Antigravity, xAI through Grok Build) in their order. Automatic picks among them, and when one runs out the next takes over: in this order, or
 // the one with the most usage left (`fallback.by`). Pay-per-use providers and local models never do by themselves.
 // One group for the Models page (shared server) and ⇧A (one computer).
 import {

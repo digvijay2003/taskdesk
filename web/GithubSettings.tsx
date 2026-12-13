@@ -1,4 +1,5 @@
-// Settings › GitHub: the one GitHub sign-in of the person's agents (git, gh and the github connector) and which GitHub
+// Settings › Connectors › GitHub (the GitHub row's detail, `#/settings/connector-github`; the old Settings › GitHub
+// address opens it until 2027-06-30, web/route.ts): the one GitHub sign-in of the person's agents (git, gh and the github connector) and which GitHub
 // App it goes through: Taskdesk Agents by default, or the person's own app for self-hosting (slug + client ID, device
 // flow on, no secret; `GET`/`POST /api/github/app`, kit/lib/github.mjs; docs/github-app.md). The slug and client ID are
 // checked with the kit's own rule (kit/lib/githubapp.mjs) before they go out. Another app signs the person out of
@@ -13,6 +14,24 @@ import { useT } from "./i18n.ts";
 
 /** Where self-hosters read how to register their own app. */
 export const GITHUB_APP_DOCS = "https://github.com/taskdeskdev/taskdesk/blob/master/docs/github-app.md";
+
+/** The person's GitHub sign-in from the setup checklist's check (`gh auth status`): the login, null (not signed in) or
+ *  undefined while it loads. Read again every `everyMs`. */
+export function useGithubLogin(everyMs = 5000): string | null | undefined {
+  const tr = useT();
+  const [login, setLogin] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    const look = () =>
+      api.setupItems().then((c) => {
+        const gh = c.items.find((i) => i.id === "github");
+        setLogin(gh?.state === "done" ? gh.detail || tr("Signed in") : null);
+      }).catch(() => {});
+    look();
+    const t = setInterval(look, everyMs);
+    return () => clearInterval(t);
+  }, [everyMs, tr]);
+  return login;
+}
 
 export function GithubSettings({ onSignIn, flash }: { onSignIn: () => void; flash: (m: string) => void }) {
   const tr = useT();

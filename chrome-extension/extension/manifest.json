@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Taskdesk",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "Let your Taskdesk agents use Chrome tabs in the background, after you connect this browser to your Taskdesk.",
   "minimum_chrome_version": "116",
   "permissions": ["debugger", "tabs", "alarms", "storage"],

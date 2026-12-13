@@ -75,6 +75,7 @@ class FakeChrome extends EventEmitter {
 test('the mux: a message for a frozen tab waits for the thaw, the order stays, other tabs and the freezer go at once', async () => {
   const chrome = new FakeChrome();
   const mux = new CdpMux(chrome);
+  mux.redrawPauseMs = 0;
   const agent = await mux.addClient('agent', () => {});
   const freezer = await mux.addClient('internal', () => {});
   freezer.exempt = true;
@@ -171,6 +172,23 @@ async function windowed(): Promise<CdpMuxT> {
   browser = new ServerBrowser({ name: 'default', bin: BIN!, dir: path.join(TMP, 'profile'), sandbox: process.env.CI ? false : undefined, headless: false, display });
   const mux = await browser.start();
   assert.ok(mux, `Chrome did not start: ${browser.error}`);
+  // Wait for Chrome's Xvfb window/compositor to produce a frame before background-tab tests start:
+  // on loaded Linux CI runners, activating a never-painted background tab before the window has painted
+  // can leave requestAnimationFrame stalled even for tabs that were never frozen.
+  const init = await mux.caller('internal');
+  init.client.exempt = true;
+  try {
+    const { targetInfos } = await init.cdp.call<{ targetInfos: { targetId: string; type: string }[] }>('Target.getTargets', {});
+    const page = targetInfos.find((t) => t.type === 'page');
+    if (page) {
+      await init.cdp.call('Target.activateTarget', { targetId: page.targetId }).catch(() => {});
+      const { sessionId } = await init.cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId: page.targetId, flatten: true });
+      await init.cdp.call('Runtime.evaluate', { expression: 'new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))', awaitPromise: true }, sessionId, 5_000).catch(() => {});
+      void init.cdp.call('Target.detachFromTarget', { sessionId }).catch(() => {});
+    }
+  } finally {
+    init.client.close();
+  }
   return mux;
 }
 const url = () => `http://127.0.0.1:${(site.address() as { port: number }).port}/`;

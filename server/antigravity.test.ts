@@ -57,6 +57,26 @@ test('toolEvent maps shell, edits, the plan and MCP tools; the taskdesk tools ar
   assert.equal(toolEvent({ name: 'mcp_linear_list_issues', status: 'in_progress', rawInput: { query: 'x' } })?.name, 'mcp__linear__list_issues');
 });
 
+test('toolEvent: Grok Build todo_write is left to the plan, search_tool is short, use_tool reads the MCP tool', () => {
+  const meta = (name: string) => ({ _meta: { 'x.ai/tool': { name, namespace: 'grok_build' } } });
+  assert.equal(toolEvent({ ...meta('todo_write'), status: 'completed', rawInput: { todos: [{ id: '1', content: 'A', status: 'pending' }], merge: false } }), null);
+  const big = JSON.stringify({ tools: [{ tool_name: 'taskdesk__report_done', description: 'x'.repeat(5000) }, { tool_name: 'linear__list_issues', description: 'y' }] });
+  const search = toolEvent({ ...meta('search_tool'), status: 'completed', rawInput: { variant: 'SearchTool', query: 'taskdesk report_done', limit: 3 }, content: [{ type: 'content', content: { type: 'text', text: big } }] });
+  assert.equal(search?.name, 'ToolSearch');
+  assert.equal(search?.summary, 'taskdesk report_done');
+  assert.equal(search?.result, 'taskdesk__report_done\nlinear__list_issues');
+  assert.equal(toolEvent({ ...meta('use_tool'), status: 'in_progress', rawInput: { variant: 'UseTool', tool_name: 'taskdesk__report_done', tool_input: { summary: 'x' } } }), null);
+  const use = toolEvent({ ...meta('use_tool'), status: 'in_progress', rawInput: { variant: 'UseTool', tool_name: 'linear__list_issues', tool_input: { query: 'grok' } } });
+  assert.equal(use?.name, 'mcp__linear__list_issues');
+  assert.match(String(use?.input), /"query": "grok"/);
+  const read = toolEvent({ ...meta('read_file'), status: 'completed', rawInput: { variant: 'ReadFile', target_file: '/w/a.txt' }, content: [{ type: 'content', content: { type: 'text', text: '1→hello' } }] });
+  assert.equal(read?.name, 'Read');
+  assert.equal(read?.file, '/w/a.txt');
+  assert.equal(toolEvent({ ...meta('grep'), status: 'in_progress', rawInput: { variant: 'Grep', pattern: 'bye', path: '/w' } })?.summary, 'bye');
+  // Without Grok's namespace the names keep their old meaning.
+  assert.equal(toolEvent({ name: 'todo_write', status: 'completed', rawInput: {} })?.name, 'todo_write');
+});
+
 test('Updates: text collects into one message per step, tools and context go to the sink', () => {
   const seen: string[] = [];
   const tools: [string, ToolEv, boolean][] = [];
@@ -234,4 +254,30 @@ test('the bridge waits for Taskdesk while it restarts: a refused connection and 
   assert.equal(code, 0);
   assert.equal(calls, 2);
   assert.deepEqual(JSON.parse(out), { jsonrpc: '2.0', id: 1, result: { ok: true } });
+});
+
+test('Grok Build: partial tool updates keep the name and input of the row (a real sequence)', () => {
+  const tools: [string, ToolEv, boolean][] = [];
+  const u = new Updates({ text: () => {}, tool: (id, ev, done) => tools.push([id, ev, done]), context: () => {} });
+  const meta = (name: string) => ({ 'x.ai/tool': { version: 1, name, kind: 'execute', namespace: 'grok_build' } });
+  u.on({ sessionUpdate: 'tool_call', toolCallId: 'c1', title: 'run_terminal_command', rawInput: { command: 'cat a.txt', description: 'Print a.txt' }, _meta: meta('run_terminal_command') });
+  u.on({ sessionUpdate: 'tool_call_update', toolCallId: 'c1', kind: 'execute', title: 'Execute `cat a.txt`', rawInput: { variant: 'Bash', command: 'cat a.txt' } });
+  u.on({ sessionUpdate: 'tool_call_update', toolCallId: 'c1', status: 'in_progress', content: [{ type: 'content', content: { type: 'text', text: 'hello\n' } }], rawOutput: { type: 'Bash', output: [104, 105], exit_code: 0 } });
+  u.on({ sessionUpdate: 'tool_call_update', toolCallId: 'c1', status: 'completed', content: [{ type: 'content', content: { type: 'text', text: 'hello\n' } }], rawOutput: { type: 'Bash', output: [104, 105], exit_code: 0 } });
+  // An edit: the file only in rawInput.file_path and locations.
+  u.on({ sessionUpdate: 'tool_call', toolCallId: 'c2', title: 'search_replace', rawInput: { file_path: '/w/a.txt', old_string: 'hello', new_string: 'bye' }, _meta: meta('search_replace') });
+  u.on({ sessionUpdate: 'tool_call_update', toolCallId: 'c2', kind: 'edit', title: 'Edit `/w/a.txt`', locations: [{ path: '/w/a.txt' }] });
+  u.on({ sessionUpdate: 'tool_call_update', toolCallId: 'c2', status: 'completed' });
+  const last = (id: string) => tools.filter((t) => t[0] === id).at(-1)!;
+  const [, bash, done] = last('c1');
+  assert.equal(done, true);
+  assert.equal(bash.name, 'Bash');
+  assert.equal(bash.summary, 'cat a.txt');
+  assert.match(bash.result ?? '', /hello/);
+  assert.equal(bash.isError, false);
+  // No update of the call ever showed as a bare "tool" row.
+  assert.ok(tools.every(([, ev]) => ev.name !== 'tool'), JSON.stringify(tools.map(([, ev]) => ev.name)));
+  const [, edit] = last('c2');
+  assert.equal(edit.name, 'Edit');
+  assert.equal(edit.file, '/w/a.txt');
 });

@@ -86,26 +86,79 @@ export function readUsage() {
   return u && typeof u === 'object' && u.sessions && typeof u.sessions === 'object' ? u : { sessions: {} }
 }
 
-/** Atomic: own temp file per process, then rename (parallel sessions write too). */
-function writeUsage(u) {
-  fs.mkdirSync(path.dirname(USAGE_FILE), { recursive: true })
-  const tmp = `${USAGE_FILE}.${process.pid}.tmp`
-  fs.writeFileSync(tmp, `${JSON.stringify(u, null, 2)}\n`, { mode: 0o600 })
-  fs.renameSync(tmp, USAGE_FILE)
+// Claim a populated directory by rename: no process can replace a live owner's
+// nonempty lock. The owner marker also lets the next writer recover after a crash.
+function withUsageLock(change) {
+  fs.mkdirSync(CONFIG_DIR, { recursive: true })
+  const lock = USAGE_FILE + '.lock'
+  const candidate = fs.mkdtempSync(lock + '.')
+  const owner = process.pid + '-' + path.basename(candidate)
+  const deadline = Date.now() + 5000
+  try {
+    fs.writeFileSync(path.join(candidate, owner), '')
+    for (;;) {
+      try {
+        fs.renameSync(candidate, lock)
+        break
+      } catch (err) {
+        if (!['EEXIST', 'ENOTEMPTY'].includes(err.code)) throw err
+      }
+      let markers
+      try {
+        markers = fs.readdirSync(lock)
+      } catch (err) {
+        if (err.code !== 'ENOENT') throw err
+        continue
+      }
+      for (const marker of markers) {
+        const pid = Number(marker.split('-')[0])
+        if (!Number.isSafeInteger(pid) || pid <= 0) continue
+        try {
+          process.kill(pid, 0)
+        } catch (err) {
+          // Only remove this particular owner's marker. A replacement lock
+          // has a different marker even when another writer reclaimed it first.
+          if (err.code === 'ESRCH') fs.rmSync(path.join(lock, marker), { force: true })
+        }
+      }
+      if (Date.now() >= deadline) throw new Error('Timed out waiting to update usage.json')
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10)
+    }
+    try {
+      return change()
+    } finally {
+      fs.unlinkSync(path.join(lock, owner))
+      // A waiting writer can replace our empty directory before this rmdir.
+      try {
+        fs.rmdirSync(lock)
+      } catch (err) {
+        if (!['ENOENT', 'ENOTEMPTY', 'EEXIST'].includes(err.code)) throw err
+      }
+    }
+  } finally {
+    fs.rmSync(candidate, { recursive: true, force: true })
+  }
+}
+
+function saveSession(id, entry, now) {
+  withUsageLock(() => {
+    const usage = readUsage()
+    for (const [key, session] of Object.entries(usage.sessions)) {
+      if (!(now - Date.parse(session.at) < KEEP)) delete usage.sessions[key]
+    }
+    usage.sessions[id] = { ...entry, at: new Date(now).toISOString() }
+    writeJson(USAGE_FILE, usage)
+  })
 }
 
 export function recordUsage(input, now = Date.now()) {
   const limits = parseRateLimits(input)
   if (!limits || typeof input.session_id !== 'string') return null
-  const u = readUsage()
-  for (const [id, e] of Object.entries(u.sessions)) if (!(now - Date.parse(e.at) < KEEP)) delete u.sessions[id]
-  u.sessions[input.session_id] = {
+  saveSession(input.session_id, {
     entrypoint: process.env.CLAUDE_CODE_ENTRYPOINT || 'cli',
     source: 'terminal',
     ...limits,
-    at: new Date(now).toISOString(),
-  }
-  writeUsage(u)
+  }, now)
   return limits
 }
 
@@ -132,16 +185,14 @@ export function parseWindows(input) {
 export function reportUsage(windows, now = Date.now()) {
   const limits = parseWindows(windows)
   if (!limits) return null
-  const u = readUsage()
-  for (const [id, e] of Object.entries(u.sessions)) if (!(now - Date.parse(e.at) < KEEP)) delete u.sessions[id]
-  u.sessions[`desktop:${process.env.CLAUDE_CODE_SESSION_ID || 'app'}`] = { entrypoint: 'claude-desktop', source: 'desktop', ...limits, at: new Date(now).toISOString() }
-  writeUsage(u)
+  const id = `desktop:${process.env.CLAUDE_CODE_SESSION_ID || 'app'}`
+  saveSession(id, { entrypoint: 'claude-desktop', source: 'desktop', ...limits }, now)
   return limits
 }
 
 /** After an account switch the stored values belong to the old account. */
 export function forgetUsage() {
-  fs.rmSync(USAGE_FILE, { force: true })
+  withUsageLock(() => fs.rmSync(USAGE_FILE, { force: true }))
 }
 
 /**

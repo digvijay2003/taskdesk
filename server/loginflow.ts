@@ -21,6 +21,7 @@ import {
   fillAllowed,
   freeItems,
   freeSecrets,
+  frameHostsFor,
   hostMatch,
   IDPS,
   idpOf,
@@ -182,7 +183,9 @@ async function doFill(ctx: FlowCtx, tab: TaskTab, c: Candidate, s: ItemSecrets, 
   const tabHost = allowed.host;
   // The form may send to the tab's own site (its registrable domain) or the item's hosts, nowhere else (loginfill.ts).
   const sites = [siteOf(tabHost)];
-  const req: FillRequest = kind === 'otp' ? { hosts: c.meta.hosts, tabHost, sites, otp: code, submit } : { hosts: c.meta.hosts, tabHost, sites, username: s.username, password: s.password, otp: code, submit };
+  // A sign-in widget the site embeds from another host (FRAME_LOGINS, a fixed list): its frame may get the login too.
+  const frameHosts = frameHostsFor(tabHost);
+  const req: FillRequest = kind === 'otp' ? { hosts: c.meta.hosts, tabHost, sites, frameHosts, otp: code, submit } : { hosts: c.meta.hosts, tabHost, sites, frameHosts, username: s.username, password: s.password, otp: code, submit };
   let r: FillResult;
   try {
     r = await deps.fill(tab.profile, tab.targetId, req, tab);
@@ -194,6 +197,7 @@ async function doFill(ctx: FlowCtx, tab: TaskTab, c: Candidate, s: ItemSecrets, 
     log(r.error === 'host' ? 'refused' : 'error', r.error);
     if (r.error === 'host') return { text: `The tab moved to ${r.host} meanwhile, which is not ${c.meta.title}'s site. Nothing was filled.`, isError: true };
     const want = kind === 'otp' ? 'a one-time-code field' : 'a username or password field';
+    if (r.blocked) return { text: `The sign-in form on ${host} is in a frame of ${r.blocked}, which is not allowed for "${c.meta.title}". Nothing was filled. Ask ${ctx.name} to sign in there by hand (ask_user).`, isError: true };
     return { text: `No ${want} found on ${host} (${tab.title}). Open the sign-in form (click "Sign in", accept cookies) and call again.`, isError: true };
   }
   log('ok');

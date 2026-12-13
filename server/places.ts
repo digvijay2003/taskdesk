@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile, execFileSync, spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { SpawnOptions, SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
 import { DATA_DIR } from './store.ts';
 import { slug as folderSlug } from './folderpick.ts';
@@ -56,12 +56,46 @@ function placesFile() {
   return person ? path.join(personDir(person), 'places.json') : path.join(DATA_DIR, 'places.json');
 }
 
+export class PlacesStoreError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'PlacesStoreError';
+  }
+}
+
+function readFileStrict(file: string): Place[] {
+  let places: unknown;
+  try {
+    places = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw new PlacesStoreError('Could not read places.json.', { cause: e });
+  }
+  if (!Array.isArray(places)) throw new PlacesStoreError('Expected an array in places.json.');
+  return places.filter((p): p is Place => !!p && typeof p.id === 'string' && typeof p.ssh === 'string' && p.id !== 'mac');
+}
+
 function readFile(): Place[] {
   try {
-    const v = JSON.parse(fs.readFileSync(placesFile(), 'utf8')) as unknown;
-    return (Array.isArray(v) ? v : []).filter((p): p is Place => !!p && typeof p.id === 'string' && typeof p.ssh === 'string' && p.id !== 'mac');
+    return readFileStrict(placesFile());
   } catch {
     return [];
+  }
+}
+
+function writeFile(file: string, places: Place[]) {
+  const tmp = `${file}.${randomUUID()}.tmp`;
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(tmp, JSON.stringify(places, null, 2));
+    fs.renameSync(tmp, file);
+  } catch (e) {
+    try {
+      fs.rmSync(tmp, { force: true });
+    } catch {
+      // Preserve the original write error if cleanup also fails.
+    }
+    throw new PlacesStoreError('Could not write places.json.', { cause: e });
   }
 }
 
@@ -98,24 +132,26 @@ export const isRemote = (p: Place) => !!p.ssh;
 const slug = (s: string) => folderSlug(s).slice(0, 30).replace(/-+$/, '') || `place-${createHash('sha1').update(s).digest('hex').slice(0, 8)}`;
 
 export function savePlace(input: { id?: string; name: string; ssh: string; home?: string; claude?: string }): Place {
-  const list = readFile();
   const name = input.name.trim().slice(0, 40);
   const ssh = input.ssh.trim();
   if (!name || !ssh || /\s/.test(ssh) || ssh.startsWith('-')) throw new Error('A place needs a name and an SSH host (an alias from ~/.ssh/config or user@host).');
+  const file = placesFile();
+  const list = readFileStrict(file);
   const id = input.id && input.id !== 'mac' && input.id !== 'my-mac' ? input.id : slug(name);
   if (!input.id && (id === 'mac' || id === 'my-mac' || list.some((x) => x.id === id))) throw new Error(`A place with the name "${name}" is already there. Pick another name.`);
   const p: Place = { id, name, ssh, ...(input.home?.trim() ? { home: input.home.trim() } : {}), ...(input.claude?.trim() ? { claude: input.claude.trim() } : {}) };
   const next = [...list.filter((x) => x.id !== id), p];
-  const file = placesFile();
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(next, null, 2));
+  writeFile(file, next);
   statusCache.delete(id);
   homes.delete(id);
   return p;
 }
 
 export function removePlace(id: string) {
-  fs.writeFileSync(placesFile(), JSON.stringify(readFile().filter((p) => p.id !== id), null, 2));
+  const file = placesFile();
+  const list = readFileStrict(file);
+  const next = list.filter((p) => p.id !== id);
+  if (next.length !== list.length) writeFile(file, next);
   statusCache.delete(id);
   homes.delete(id);
 }

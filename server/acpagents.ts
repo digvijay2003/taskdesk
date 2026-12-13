@@ -1,5 +1,5 @@
 // ACP agents: coding agents that speak the Agent Client Protocol (Kiro, OpenCode, Cursor, Gemini CLI, GitHub Copilot,
-// Pi, Muse, goose, Qwen Code, … from the public ACP registry), run by the generic `acp` engine (engines.ts, `acpTurn`
+// Grok Build, Pi, Muse, goose, Qwen Code, … from the public ACP registry), run by the generic `acp` engine (engines.ts, `acpTurn`
 // in runner.ts) through the same client as Google Antigravity (antigravity.ts `Acp`). One row of AGENTS per agent: what
 // to start, how to sign in, which session settings give it full access (Taskdesk never asks: every task runs without
 // approvals), its vendor for the lists. The ids are the registry's.
@@ -15,7 +15,7 @@
 // the service or a person gives. Pure, no imports with side effects. Tests: acpagents.test.ts.
 import { preferMedium, reasoningOf, type OptionChoice, type OptionDescriptor, type Traits } from '../web/modeloptions.ts';
 
-export type AcpVendor = 'google' | 'amazon' | 'meta' | 'cursor' | 'github' | 'alibaba' | 'open';
+export type AcpVendor = 'google' | 'amazon' | 'meta' | 'cursor' | 'github' | 'xai' | 'alibaba' | 'open';
 
 export type AcpAgentSpec = {
   /** The ACP registry's id (also the wrapper mode `acp-<id>` and the folder under AGENTS_ROOT). */
@@ -24,6 +24,8 @@ export type AcpAgentSpec = {
   vendor: AcpVendor;
   /** Command name of a person's own install (on the PATH or in ~/.local/bin) on a computer. */
   bin: string;
+  /** More folders (inside the home) where the agent's own installer puts `bin` (Grok: ~/.grok/bin). */
+  homeBins?: string[];
   /** The pinned, root-owned install on a server (install-acp-agent.sh); the wrapper's mode runs exactly this file. */
   system: string;
   /** Arguments that start its ACP server on stdio. */
@@ -48,7 +50,37 @@ export type AcpAgentSpec = {
   docs?: string;
   /** An API key the agent reads from this environment variable instead of a sign-in (KIRO_API_KEY, CURSOR_API_KEY, …). */
   keyEnv?: string;
+  /** `_meta` of a turn's session/new, session/load and session/resume (Grok: `yoloMode`, full access without asking for
+   *  each tool). Never sent by a one-shot, which stays read only. */
+  turnMeta?: Record<string, unknown>;
+  /** The agent tells the sign-in's plan and its usage over an ACP extension call (`method`, answer read by
+   *  `readPlan(format, …)`). Such an agent signed in without an API key counts as a subscription (fallback.ts). */
+  plan?: { method: string; format: 'xai-billing' };
 };
+
+/** A plan's usage window, the same shape as the other providers' (antigravity.ts `UsageWindow`). */
+export type PlanWindow = { group: string; window: '5h' | 'day' | 'week' | 'month'; pct: number; resetsAt: number | null };
+/** What an agent says of its sign-in's plan: its name (SuperGrok) and its usage windows. */
+export type AcpPlan = { tier: string | null; usage: PlanWindow[] };
+
+/**
+ * Grok Build's `_x.ai/billing`: `{config: {creditUsagePercent, currentPeriod: {type: USAGE_PERIOD_TYPE_WEEKLY, end}},
+ * subscription_tier: 'SuperGrok'}`. Null when the answer has neither.
+ */
+export function readPlan(format: 'xai-billing', raw: unknown): AcpPlan | null {
+  if (format !== 'xai-billing' || !raw || typeof raw !== 'object') return null;
+  const r = raw as { config?: { creditUsagePercent?: unknown; currentPeriod?: { type?: unknown; end?: unknown } | null; billingPeriodEnd?: unknown } | null; subscription_tier?: unknown };
+  const tier = typeof r.subscription_tier === 'string' && r.subscription_tier.trim() ? r.subscription_tier.trim() : null;
+  const usage: PlanWindow[] = [];
+  const pct = r.config?.creditUsagePercent;
+  if (typeof pct === 'number' && Number.isFinite(pct)) {
+    const type = String(r.config?.currentPeriod?.type ?? '');
+    const window: PlanWindow['window'] = /DAILY|DAY/.test(type) ? 'day' : /MONTH/.test(type) ? 'month' : /HOUR/.test(type) ? '5h' : 'week';
+    const end = Date.parse(String(r.config?.currentPeriod?.end ?? r.config?.billingPeriodEnd ?? ''));
+    usage.push({ group: tier ?? 'Grok', window, pct: Math.max(0, Math.min(100, pct)), resetsAt: Number.isFinite(end) ? end : null });
+  }
+  return tier || usage.length ? { tier, usage } : null;
+}
 
 /** Where install-acp-agent.sh puts the pinned agents (root-owned; the wrapper starts only files in here). */
 export const AGENTS_ROOT = '/usr/local/lib/taskdesk-agents';
@@ -122,6 +154,25 @@ export const AGENTS: AcpAgentSpec[] = [
     login: [],
     hint: 'GitHub Copilot\'s agent with your Copilot plan (start copilot and type /login).',
     docs: 'https://github.com/features/copilot/cli/',
+  },
+  {
+    id: 'grok-build',
+    label: 'Grok Build',
+    vendor: 'xai',
+    bin: 'grok',
+    homeBins: ['.grok/bin'],
+    system: sys('grok-build', 'grok'),
+    // No --always-approve here: one-shots must stay read only; a turn gets full access through `turnMeta`.
+    args: ['agent', 'stdio'],
+    // The pinned file stays as installed; a person's own install updates itself outside Taskdesk.
+    env: { GROK_DISABLE_AUTOUPDATER: '1' },
+    // Device code: a link and a code, also on a server without a browser.
+    login: ['login', '--device-auth'],
+    turnMeta: { yoloMode: true },
+    plan: { method: '_x.ai/billing', format: 'xai-billing' },
+    hint: 'xAI\'s Grok Build agent with your SuperGrok or X Premium plan (grok login), or an xAI API key.',
+    docs: 'https://x.ai/cli',
+    keyEnv: 'XAI_API_KEY',
   },
   {
     id: 'pi-acp',

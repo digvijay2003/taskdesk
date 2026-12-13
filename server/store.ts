@@ -10,6 +10,7 @@ import type { VoiceMeta } from './voice.ts';
 import type { Route } from './modelroute.ts';
 import { viewOf } from '../web/view.ts';
 import { openApproval, type Approval } from './approval.ts';
+import type { CardWatch } from './cardwatch.ts';
 import type { Bot } from './bots.ts';
 import type { JobLast, WorkItem } from './worklist.ts';
 import { EDIT_TOOLS, gitOf } from './gitplace.ts';
@@ -149,6 +150,8 @@ export type Task = {
   limitLogin?: boolean | null;
   /** The wait is for a model: no Claude login (or other provider) was ever connected (pending 'limit', loginfail.ts). */
   limitNoModel?: boolean | null;
+  /** The wait is for another provider's sign-in (Codex, Antigravity, an ACP agent): signed out, not out of quota. */
+  limitSignedOut?: boolean | null;
   /** On the person's Mac: since when the task waits for the Mac to connect again (runner.ts `waitForMac`). */
   macWait?: number | null;
   /** Server first, then the person's computer (placement.ts): the turn a person's message started waits for room on
@@ -248,7 +251,7 @@ export type Subagent = {
 /** `title`: a short name for the job (2-5 words), shown in the app instead of the prompt (`nameJobs` in runner.ts). */
 export type JobTally = { checks: number; runs: number; quiet: number; since: number };
 /** `tally`: checks (gate asked or a due run), runs started and runs that ended quiet, since `since` (bumpTally). */
-export type WorkflowJob = { id: string; cron: string; prompt: string; title?: string; /** one sentence in plain words: what it checks or does (the work list shows it) */ about?: string; /** how its last run ended (worklist.ts jobLast) */ last?: JobLast; tally?: JobTally; nextRunAt: number; lastRunAt?: number | null; gate?: string; fresh?: boolean; model?: string; connectors?: string[]; /** the time zone its cron runs in (the app's when it was made or edited, cronzone.ts); none: the person's current one */ tz?: string; lastCheckAt?: number | null; skips?: number; failures?: number; paused?: number | null };
+export type WorkflowJob = { id: string; /** After a merge the job keeps its original state file. */ stateTaskId?: string; cron: string; prompt: string; title?: string; /** one sentence in plain words: what it checks or does (the work list shows it) */ about?: string; /** how its last run ended (worklist.ts jobLast) */ last?: JobLast; tally?: JobTally; nextRunAt: number; lastRunAt?: number | null; gate?: string; fresh?: boolean; model?: string; connectors?: string[]; /** the time zone its cron runs in (the app's when it was made or edited, cronzone.ts); none: the person's current one */ tz?: string; lastCheckAt?: number | null; skips?: number; failures?: number; paused?: number | null };
 /** A fresh scheduled run in progress (WorkflowJob.fresh): its own session; follow-ups of the run (orchestrator, a
  *  crash retry, a restart) go on in it. The person's next message goes to the task's own session with a handover.
  *  `input`: what changes from run to run (the gate's output, cards still open). It is not in the run's first message,
@@ -307,7 +310,7 @@ export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelle
   | ({ kind: 'user'; text: string; codexPosition?: { threadId: string; parentId?: string; turnId?: string }; by: UserBy; mode: 'wait' | 'continue'; person?: string; fromTask?: string; fromOwner?: string; hop?: number; /** an "Explain this option" click (asks.ts explainText): answers no card */ explain?: boolean; /** the turn it started only answered a question (runner.ts: asked): the open done card stays, as after an Explain */ asks?: boolean; /** Taskdesk's note of a person's act that hands this task new work (a merge, streams.ts mergeMessage): it moves the work on like the person's own message, so an open done card closes (web/dock.ts movesOn) */ handover?: boolean; /** a voice message (voice.ts): text is the typed part plus the transcript once it is ready */ voice?: VoiceMeta } & SessionRef)
   | { kind: 'assistant'; text: string }
   | { kind: 'tool'; name: string; summary: string; input: string; result?: string; isError?: boolean; file?: string; added?: number; removed?: number; /** edits: the branch the file's checkout was on at the edit (null: detached or unknown; streams.ts) */ branch?: string | null }
-  | { kind: 'ask'; question: string; context?: string; options: Option[]; /** the person may tick several options and send them together (else one choice) */ multi?: boolean; /** more questions on the same card, one page each (web/multiask.ts) */ more?: { question: string; options: Option[]; multi?: boolean }[]; /** a small next-step box: one action and Not now (ask_user `offer`) */ offer?: boolean; /** the card asks for a written answer: a text field first, options below as suggestions */ input?: { placeholder?: string }; /** a small form in the card: values only the person has (ask_user `fields`) */ fields?: CardField[]; links: Link[]; commands: Command[]; media?: string[]; answered?: boolean; /** server mode: a sign-in page for the live view */ browser?: string; /** a passkey OK on a page of another site, opened in-app (approval.ts) */ approval?: Approval; proposal?: Proposal; /** An agent's issue text for GitHub (bugreport.ts offerDraft): Taskdesk answers its Send (the person's approval) */ report?: string; /** ask_user: the orchestrator still decides whether it answers in the person's place; not shown as waiting yet */ deciding?: boolean; /** The agent closed it because it no longer applies (close_question, a done report): why */ closed?: string; /** Mac commands approved but not done: index → queued (waits for the Mac) or running */ mac?: Record<number, { state: 'queued' | 'running'; by: string }>; /** run_on_mac's "Waits for your computer" card: its one job's result answers it, whatever the exit code */ macJob?: boolean; /** Put up by a fresh scheduled run (WorkflowJob.fresh): its session; an answer goes on there (Task.freshCards) */ freshSession?: string; /** The sign-ins Taskdesk itself started after the move from the person's computer (movedsignin.ts): the card's text field takes Claude's code, GitHub finishes by itself */ signIn?: MovedSignIn }
+  | { kind: 'ask'; question: string; context?: string; options: Option[]; /** the person may tick several options and send them together (else one choice) */ multi?: boolean; /** more questions on the same card, one page each (web/multiask.ts) */ more?: { question: string; options: Option[]; multi?: boolean }[]; /** a small next-step box: one action and Not now (ask_user `offer`) */ offer?: boolean; /** the card asks for a written answer: a text field first, options below as suggestions */ input?: { placeholder?: string }; /** a small form in the card: values only the person has (ask_user `fields`) */ fields?: CardField[]; links: Link[]; commands: Command[]; media?: string[]; answered?: boolean; /** the orchestrator answered it, not the person (they never saw it): the card says "Answered by Taskdesk" */ byOrchestrator?: boolean; /** server mode: a sign-in page for the live view */ browser?: string; /** a passkey OK on a page of another site, opened in-app (approval.ts) */ approval?: Approval; /** Taskdesk checks by itself whether the step worked and then answers the card (cardwatch.ts) */ watch?: CardWatch; proposal?: Proposal; /** An agent's issue text for GitHub (bugreport.ts offerDraft): Taskdesk answers its Send (the person's approval) */ report?: string; /** ask_user: the orchestrator still decides whether it answers in the person's place; not shown as waiting yet */ deciding?: boolean; /** The agent closed it because it no longer applies (close_question, a done report): why */ closed?: string; /** Mac commands approved but not done: index → queued (waits for the Mac) or running */ mac?: Record<number, { state: 'queued' | 'running'; by: string }>; /** run_on_mac's "Waits for your computer" card: its one job's result answers it, whatever the exit code */ macJob?: boolean; /** Put up by a fresh scheduled run (WorkflowJob.fresh): its session; an answer goes on there (Task.freshCards) */ freshSession?: string; /** The sign-ins Taskdesk itself started after the move from the person's computer (movedsignin.ts): the card's text field takes Claude's code, GitHub finishes by itself */ signIn?: MovedSignIn }
   | { kind: 'done'; summary: string; links: Link[]; media?: string[]; nextSteps?: NextStep[]; todos?: Todo[]; chosen?: number; /** Several next steps picked at once (chosen is the first of them). */ chosenMany?: number[]; newTaskIds?: string[]; newTaskId?: string }
   | { kind: 'orchestrator'; action: 'continue' | 'answer' | 'escalate'; text: string; reason?: string }
   /** `askId`/`index`: the question card and the command on it that this run belongs to. */
@@ -329,6 +332,8 @@ export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelle
 
 type EventInput = ChatEvent extends infer E ? (E extends ChatEvent ? Omit<E, 'id' | 'at'> : never) : never;
 
+/** The set of lists task-commands.json has (listsKey), so it is written only when that changes. */
+let commandsKey: string | null = null;
 let tasks: Task[] = load();
 /** The same tasks by id: getTask runs for every event and live message, and a find over ~1600 tasks each time added up. */
 let byId = new Map(tasks.map((t) => [t.id, t]));
@@ -364,24 +369,69 @@ type Listener = (msg: unknown) => void;
 const listeners = new Set<Listener>();
 
 function load(): Task[] {
-  let list: Task[];
+  let text: string;
   try {
-    list = JSON.parse(fs.readFileSync(TASKS_FILE, 'utf8')) as Task[];
+    text = fs.readFileSync(TASKS_FILE, 'utf8');
+  } catch (e) {
+    // Only a missing file starts empty; any other read error must not start empty and overwrite tasks.json.
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw new Error(`tasks.json could not be read: ${(e as Error).message}`);
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
   } catch {
+    const aside = `${TASKS_FILE}.broken-${Date.now()}`;
+    fs.renameSync(TASKS_FILE, aside);
+    console.error(`[store] tasks.json did not read as JSON; kept as ${path.basename(aside)}`);
     return [];
   }
-  let commands: Record<string, unknown[]> = {};
+  if (!Array.isArray(parsed)) {
+    const aside = `${TASKS_FILE}.broken-${Date.now()}`;
+    fs.renameSync(TASKS_FILE, aside);
+    console.error(`[store] tasks.json is not a list; kept as ${path.basename(aside)}`);
+    return [];
+  }
+  const list = parsed as Task[];
+  let commands: Record<string, unknown[]> | null = null;
+  let cmdText: string | null = null;
   try {
-    commands = JSON.parse(fs.readFileSync(COMMANDS_FILE, 'utf8')) as Record<string, unknown[]>;
-  } catch {}
+    cmdText = fs.readFileSync(COMMANDS_FILE, 'utf8');
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') {
+      throw new Error(`task-commands.json could not be read: ${(e as Error).message}`);
+    }
+    // No file yet (or a broken one was moved aside): do not write an empty `{}` file until commands exist.
+    commandsKey = '';
+  }
+  if (cmdText !== null) {
+    let parsedCmd: unknown;
+    try {
+      parsedCmd = JSON.parse(cmdText);
+    } catch {
+      const aside = `${COMMANDS_FILE}.broken-${Date.now()}`;
+      fs.renameSync(COMMANDS_FILE, aside);
+      console.error(`[store] task-commands.json did not read as JSON; kept as ${path.basename(aside)}`);
+      commandsKey = '';
+    }
+    if (parsedCmd !== undefined) {
+      if (!parsedCmd || typeof parsedCmd !== 'object' || Array.isArray(parsedCmd)) {
+        const aside = `${COMMANDS_FILE}.broken-${Date.now()}`;
+        fs.renameSync(COMMANDS_FILE, aside);
+        console.error(`[store] task-commands.json is not an object; kept as ${path.basename(aside)}`);
+        commandsKey = '';
+      } else {
+        commands = parsedCmd as Record<string, unknown[]>;
+        commandsKey = listsKey(commands);
+      }
+    }
+  }
   return fromDisk(list as (Task & { commandsRef?: string })[], commands);
 }
 
 // A failed write (disk full, ENOSPC) must never stop the service: a crash ends every running session and the
 // taskdesk tool call in flight (a report_done card is lost). Tasks and events stay in memory; writes retry.
 let tasksDirty = false;
-/** The set of lists task-commands.json has (listsKey), so it is written only when that changes. */
-let commandsKey: string | null = null;
 /** tasks.json one task at a time (taskfile.ts): a write stringifies only the tasks changed since the last one. */
 const missed = new Set<string>();
 const taskFile = new TaskFileCache<Task>(60, (id) => {
@@ -392,7 +442,13 @@ const taskFile = new TaskFileCache<Task>(60, (id) => {
 });
 function writeAtomic(file: string, text: string | Buffer) {
   const tmp = `${file}.tmp`;
-  fs.writeFileSync(tmp, text);
+  const fd = fs.openSync(tmp, 'w');
+  try {
+    fs.writeFileSync(fd, text);
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
   fs.renameSync(tmp, file);
 }
 const unwritten = new Map<string, string>();
@@ -413,19 +469,25 @@ function writeFailed(e: unknown) {
 /** Why the last write failed, while it still fails (disk.ts shows it). */
 export const writeProblem = () => lastWriteError || null;
 
-/** Writes what is still unsaved; true when everything is on disk. `withTasks: false`: only the event lines (an event
- *  append), tasks.json waits for save()'s timer, so a busy turn does not rewrite the whole task list per event. */
-function flush(withTasks = true): boolean {
+function writeEventLines(taskId: string, lines: string) {
   try {
-    for (const [taskId, lines] of unwritten) {
-      // A failed append may have left half a line: start on a new line, the loader skips the broken one.
-      const text = broken.has(taskId) ? `\n${lines}` : lines;
-      broken.add(taskId);
-      fs.appendFileSync(eventsFile(taskId), text);
-      broken.delete(taskId);
-      unwritten.delete(taskId);
-    }
-    if (tasksDirty && withTasks) {
+    // A failed append may have left half a line: start on a new line, the loader skips the broken one.
+    const text = broken.has(taskId) ? `\n${lines}` : lines;
+    broken.add(taskId);
+    fs.appendFileSync(eventsFile(taskId), text);
+    broken.delete(taskId);
+    unwritten.delete(taskId);
+  } catch (e) {
+    writeFailed(e);
+  }
+}
+
+/** Writes what is still unsaved; true when everything is on disk. */
+function flush(): boolean {
+  for (const [taskId, lines] of unwritten) writeEventLines(taskId, lines);
+  if (unwritten.size) return false; // Keep the task snapshot behind its events.
+  try {
+    if (tasksDirty) {
       const started = performance.now();
       const disk = taskFile.build(tasks);
       const built = performance.now();
@@ -475,11 +537,12 @@ function appendEventLine(taskId: string, line: string) {
     eventsSize.set(taskId, (eventsSize.get(taskId) ?? 0) + line.length);
     loadedSize += line.length;
   }
-  unwritten.set(taskId, (unwritten.get(taskId) ?? '') + line);
-  flush(false);
+  const lines = (unwritten.get(taskId) ?? '') + line;
+  unwritten.set(taskId, lines);
+  writeEventLines(taskId, lines);
 }
 
-/** At most one tasks.json write per this many ms. Events are appended at once (flush(false)), so a crash loses at most
+/** At most one tasks.json write per this many ms. Events are appended at once, so a crash loses at most
  *  this much of the task list's own fields; a normal exit writes at once (the 'exit' hook below). */
 const SAVE_EVERY = Number(process.env.TASKDESK_SAVE_MS ?? 1000);
 let saveTimer: NodeJS.Timeout | null = null;

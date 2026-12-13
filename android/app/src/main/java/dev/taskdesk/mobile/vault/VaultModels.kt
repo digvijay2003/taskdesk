@@ -39,7 +39,9 @@ data class VaultProvider(
 )
 
 @Serializable
-data class VaultAccount(val id: String, val provider: String, val email: String, val connector: String? = null, val write: Boolean? = null) {
+data class VaultAccount(val id: String, val provider: String, val email: String, val connector: String? = null, val write: Boolean? = null, val off: Boolean? = null, val kind: String? = null) {
+    /** A connector at "Asks you" whose key or sign-in stays on the server: approving needs no sign-in on this phone. */
+    val isServerConnector: Boolean get() = kind == "connector"
     /** Where its refresh token is kept on this phone (the same key as the iPhone's Keychain item). */
     val secretName: String get() = "$provider:$email"
 }
@@ -100,6 +102,8 @@ data class VaultMac(
     val grants: List<MacGrant> = emptyList(),
     val pair2: Boolean? = null,
     val loginsMac: String? = null,
+    /** The computer the phone pairs with: mac, windows or linux (older servers: missing, a Mac). */
+    val platform: String? = null,
 )
 
 /** GET /api/mac (the channel to the person's computer, ios MacPage). */
@@ -113,7 +117,10 @@ data class MacPage(
     /** Computers that wait for the person's OK to be paired, and the ones the person refused. */
     val pendingList: List<Asking> = emptyList(),
     val refused: List<Asking> = emptyList(),
+    /** Every paired computer with its `platform` (mac, windows, linux; missing: a Mac): the Computer guard is a Mac's alone. */
+    val macs: List<Paired> = emptyList(),
 ) {
+    @Serializable data class Paired(val id: String = "", val platform: String? = null)
     @Serializable data class Node(val name: String = "")
     @Serializable data class Switch(val on: Boolean = false)
     @Serializable data class Asking(val id: String = "", val name: String = "", val hostName: String? = null) {
@@ -211,7 +218,21 @@ data class LoginGrant(
 
 @Serializable data class LoginVaultInfo(val slug: String, val name: String, val account: String? = null, val tier: String = "", val manager: String? = null, val items: Int? = null, val indexedAt: Double? = null, val sealedTo: String? = null)
 @Serializable data class LoginKeyInfo(val publicKey: String, val code: String = "")
-@Serializable data class LoginMacInfo(val publicKey: String, val host: String = "", val code: String = "")
+/** A computer set up for passwords: `platform` mac, windows or linux and `presence` touchid, hello or dialog (how it asks,
+ *  [ComputerCheck]). Older servers send neither: a Mac with Touch ID. */
+@Serializable data class LoginMacInfo(val publicKey: String, val host: String = "", val code: String = "", val platform: String? = null, val presence: String? = null)
+
+/** How a computer approves, for the texts (ios ComputerCheck): Touch ID on a Mac, Windows Hello or the desktop app's
+ *  confirmation on Windows, the desktop app's confirmation on Linux (no Touch ID equivalent there). Only a Mac has the
+ *  Computer guard (its signed Touch ID helper). */
+object ComputerCheck {
+    fun hasGuard(platform: String?): Boolean = (platform ?: "mac") == "mac"
+    fun name(platform: String?, presence: String?): String = when (platform ?: "mac") {
+        "windows" -> if (presence == "hello") "Windows Hello" else if (presence == "dialog") tr("a confirmation in the desktop app") else tr("Windows Hello or a confirmation in the desktop app") // i18n-ignore: a product name
+        "linux" -> tr("a confirmation in the desktop app")
+        else -> "Touch ID" // i18n-ignore: a product name
+    }
+}
 @Serializable data class LoginMacToAdd(val host: String = "")
 
 @Serializable
@@ -220,6 +241,8 @@ data class LoginsPage(
     val minutes: Int = 120,
     val key: LoginKeyInfo? = null,
     val mac: LoginMacInfo? = null,
+    /** Every computer set up for passwords (several Macs, PCs, Linux desktops); older servers send only `mac`. */
+    val computers: List<LoginMacInfo>? = null,
     val macToAdd: LoginMacToAdd? = null,
     val macSeal: Map<String, Sealed?>? = null,
     /** This phone's keep copy of each Taskdesk vault the linked computer has none of yet: sealed to the computer here,

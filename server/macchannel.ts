@@ -36,6 +36,7 @@ import { type MacAction, actionLabel } from './macactions.ts';
 import type { RelayRequest } from './passkey.ts';
 import { type GuardScope, scopeOf } from './macguardsig.ts';
 import { type CuaConnector, cuaConnector, spawnAllowed } from './computercua.ts';
+import { type ClaudeThere, claudeThereOf } from './claudethere.ts';
 import { getSettings, saveSettings, userName } from './settings.ts';
 import { computerUseOn } from '../web/features.ts';
 import { accountsForMac, loginForMac, macAccountReport } from './accounts.ts';
@@ -315,7 +316,7 @@ export async function identify(req: http.IncomingMessage, ctx: Ctx): Promise<Mac
     return { id: 'test-mac', name: process.env.TASKDESK_DEMO_MAC_NAME || 'test-mac' };
   }
   // Only serve's socket (TASKDESK_SOCKET): there X-Forwarded-For is serve's. Not the TCP port, not the admin socket.
-  if (!viaServe(req)) return 'Connect through the server’s Tailscale address.';
+  if (!viaServe(req)) return 'Connect through the server’s private network (the Taskdesk network or its Tailscale address).';
   const ip = forwardedFor(req);
   if (!ip) return 'No client address.';
   const w = await whois(ip);
@@ -371,7 +372,8 @@ export function setAwayMs(ms: number) {
 const BEAT_MS = 25_000;
 const SILENT_MS = 75_000;
 /** What the Mac told about itself (hello, then every minute): what it can do, its home folder, memory and load. */
-export type MacInfo = { caps: string[]; home: string | null; /** Its service's port and Node (an agent's tool bridges there, cap mcp-relay). */ port?: number; node?: string; guard?: { on: boolean; paired: boolean; phone?: string; mac: string; grants?: string[] }; memTotalMb?: number; memAvailableMb?: number; cpus?: number; load?: number; cpuPct?: number; diskFree?: number; diskTotal?: number };
+export type MacInfo = { caps: string[]; home: string | null; /** Its service's port and Node (an agent's tool bridges there, cap mcp-relay). */ port?: number; node?: string; guard?: { on: boolean; paired: boolean; phone?: string; mac: string; grants?: string[] }; memTotalMb?: number; memAvailableMb?: number; cpus?: number; load?: number; cpuPct?: number; diskFree?: number; diskTotal?: number; /** Claude Code there (claudefromcomputer.ts `claudeOfConfig`): installed, signed in
+ *  with a Claude account (its config names one; no secret is read), and that account's email. Sent with hello and stats. */ claude?: ClaudeThere };
 type Conn = { ws: WebSocket; person: string | null; node: MacNode; host: string; version: string; agent: string | null; ready: boolean; procs: Map<string, MacProc>; since: number; info: MacInfo };
 /** Live connections per person (person key → mac node id → Conn). */
 const conns = new Map<string, Map<string, Conn>>();
@@ -488,7 +490,7 @@ function rememberGuard(key: string, conn: Conn) {
   d.lastGuard = { ...d.lastGuard, [gk]: next, ...(isPrimary ? { [key]: next } : {}) };
   save(d);
 }
-type GuardAnswer = { ok: boolean; error?: string; code?: string; publicKey?: string; host?: string; bound?: boolean; loginsKey?: string | null; macNonce?: string; boxes?: Record<string, unknown> };
+type GuardAnswer = { ok: boolean; error?: string; code?: string; publicKey?: string; host?: string; bound?: boolean; store?: string; presence?: string; loginsKey?: string | null; macNonce?: string; boxes?: Record<string, unknown> };
 const guardWaits = new Map<string, (r: GuardAnswer) => void>();
 /** Sends a guard message (pair, grant, revoke) to the Mac and waits for its answer. */
 export function guardCall(person: string | null, msg: Record<string, unknown>, timeoutMs = 30_000, cap = 'guard', macId?: string | null): Promise<GuardAnswer> {
@@ -571,7 +573,14 @@ export const setGuardHello = (fn: GuardHello) => void (guardHello = fn);
 
 /** The upgrade to /macchannel (index.ts). */
 export async function handleMacUpgrade(req: http.IncomingMessage, socket: Duplex, head: Buffer, ctx: Ctx) {
+  // identify() takes a moment (tailscale whois): a computer that gave up meanwhile has closed the socket, and a write
+  // to it then fails with EPIPE. Without a listener that error ended the whole service.
+  socket.on('error', () => {});
   const who = await identify(req, ctx).catch((e) => (e as Error).message);
+  if (socket.destroyed || !socket.writable) {
+    socket.destroy();
+    return;
+  }
   if (typeof who === 'string') {
     console.log(`[mac] refused a connection: ${who}`);
     socket.end('HTTP/1.1 403 Forbidden\r\nconnection: close\r\ncontent-length: 0\r\n\r\n');
@@ -841,6 +850,11 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
         rememberGuard(key, conn);
       }
       w?.({ ok: r.ok === true, ...(typeof r.error === 'string' ? { error: r.error.slice(0, 300) } : {}), ...(typeof r.code === 'string' ? { code: r.code.slice(0, 20) } : {}), ...(typeof r.publicKey === 'string' && r.publicKey.length < 200 ? { publicKey: r.publicKey, host: conn.host } : {}),
+        // The computer's key (loginsmac.ts registerHere, devicekey.cjs register): bound to the Mac's signed helper, and on
+        // Windows and Linux where it is kept and how the person says yes there.
+        ...((m as { bound?: unknown }).bound === true ? { bound: true } : {}),
+        ...(typeof (m as { store?: unknown }).store === 'string' ? { store: String((m as { store: string }).store).slice(0, 20) } : {}),
+        ...(typeof (m as { presence?: unknown }).presence === 'string' ? { presence: String((m as { presence: string }).presence).slice(0, 20) } : {}),
         // Pairing (v2): the Mac's logins key and its nonce (macguardmac.ts pairBegin); without them the pairing cannot start.
         ...(typeof r.loginsKey === 'string' && r.loginsKey.length < 200 ? { loginsKey: r.loginsKey } : r.loginsKey === null ? { loginsKey: null } : {}),
         ...(typeof r.macNonce === 'string' && r.macNonce.length < 100 ? { macNonce: r.macNonce } : {}),
@@ -1037,6 +1051,19 @@ export type PairedMacStatus = PairedMac & {
   since: number | null;
   info: MacInfo | null;
 };
+
+/** Every paired computer of `person` with what Settings › Passwords › Your devices needs: its name, platform, whether it
+ *  is connected and its caps (which can make a logins key, which can bind it). */
+export function pairedComputers(person: string | null): { id: string; name: string; platform: ComputerPlatform; online: boolean; primary: boolean; caps: string[] }[] {
+  const d = load();
+  const key = keyOf(person);
+  const pid = primaryIdOf(d, key);
+  return pairedList(d, key).map((m) => {
+    const c = conns.get(key)?.get(m.id);
+    const online = !!c?.ready;
+    return { id: m.id, name: (online ? c?.host : null) ?? m.name, platform: m.platform ?? 'mac', online, primary: m.id === pid, caps: online ? [...c!.info.caps] : [] };
+  });
+}
 
 /** Status for one specific paired Mac (default: the person's primary Mac). */
 export function macStatusOf(person: string | null, macId?: string | null) {
@@ -1269,7 +1296,10 @@ export function askMacCard(taskId: string, why: string, cmd: Command, offline: b
 // ---------------------------------------------------------------------------------------------------------------
 // Running
 
-export type MacCommand = { command: string; cwd?: string; action?: MacAction; secret?: boolean; timeoutMs?: number; mac?: string };
+/** What Taskdesk's own step is for, so the computer's question names it in plain words instead of only the script
+ *  (electron/computeragent.cjs `confirmText`: a fixed list, the server sends no free text). */
+export type MacPurpose = 'import-scan' | 'import-copy' | 'claude-key' | 'signin-chatgpt' | 'signin-google' | 'signin-openrouter';
+export type MacCommand = { command: string; cwd?: string; action?: MacAction; secret?: boolean; timeoutMs?: number; mac?: string; purpose?: MacPurpose };
 
 /** Runs one command (or action) on the person's Mac (a specific one via `cmd.mac`, else the default Mac) and logs it. Never throws: errors come back in the result. */
 export async function runOnMac(person: string | null, taskId: string, cmd: MacCommand, approvedBy: string): Promise<MacResult> {
@@ -1290,6 +1320,7 @@ export async function runOnMac(person: string | null, taskId: string, cmd: MacCo
     const base = cmd.action
       ? { t: 'action', id, name: cmd.action.name, args: cmd.action.args ?? {} }
       : { t: 'run', id, command: cmd.command, ...(cmd.cwd ? { cwd: cmd.cwd } : {}) };
+    if (cmd.purpose) Object.assign(base, { purpose: cmd.purpose });
     const context = jobContext(person, taskId);
     // Mac guard: the grant of this task for this Mac (asked on the Mac / iPhone when there is none).
     const scope = scopeOf(base);
@@ -1579,8 +1610,16 @@ function macInfo(m: Partial<Record<keyof MacInfo, unknown>>): Partial<MacInfo> {
   if (Number.isInteger(m.port) && (m.port as number) > 0 && (m.port as number) < 65536) out.port = m.port as number;
   if (typeof m.node === 'string' && /^(\/|[A-Za-z]:\\)/.test(m.node) && m.node.length < 300 && !/[\n\r]/.test(m.node)) out.node = m.node;
   for (const k of ['memTotalMb', 'memAvailableMb', 'cpus', 'load', 'cpuPct', 'diskFree', 'diskTotal'] as const) if (num(m[k]) !== undefined) out[k] = num(m[k]);
+  const cl = claudeThereOf(m.claude);
+  if (cl) out.claude = cl;
   return out;
 }
+
+/** What Claude Code is on a connected computer (its hello and stats), or null: offline, or an app too old to say. */
+export const computerClaude = (person: string | null, macId: string): ClaudeThere | null => {
+  const c = connFor(person, macId, false);
+  return c?.ready ? (c.info.claude ?? null) : null;
+};
 
 /** Can the person's Mac (a specific one, or any paired Mac) run processes for a task (connected)? */
 /** What the connected default computer is ('mac', 'windows', 'linux'), null while none is connected. */
@@ -1692,6 +1731,8 @@ export type MacSpawn = {
   /** 'tool': an MCP server (Cua Driver, …): keeps the Mac awake only while used (awakelease.ts). 'agent': another
    *  agent's session (Antigravity, an ACP agent), which gets its own key and settings (macagent.ts agentEnvOk). */
   kind?: 'session' | 'tool' | 'agent';
+  /** Taskdesk's own step: the computer's question says what it is for (MacPurpose). */
+  purpose?: MacPurpose;
 };
 
 /** Starts a process on the person's Mac. Never throws: when it cannot start, the process ends with an error. */
@@ -1714,7 +1755,7 @@ export function spawnOnMac(person: string | null, o: MacSpawn): MacProc {
   conn.procs.set(id, p);
   const started = Date.now();
   p.once('exit', (code: number | null) => log({ at: started, person: keyOf(person), taskId: o.taskId, command: o.label, mac: conn.host, approvedBy: 'task on the computer', exitCode: code, ms: Date.now() - started }));
-  const msg = { t: 'spawn', id, argv: o.argv, ...(o.kind ? { kind: o.kind } : {}), ...(o.script ? { script: o.script } : {}), cwd: o.cwd, env: o.env ?? {}, ...jobContext(person, o.taskId) };
+  const msg = { t: 'spawn', id, argv: o.argv, ...(o.kind ? { kind: o.kind } : {}), ...(o.script ? { script: o.script } : {}), ...(o.purpose ? { purpose: o.purpose } : {}), cwd: o.cwd, env: o.env ?? {}, ...jobContext(person, o.taskId) };
   // Mac guard: the grant of this task for this Mac first (asked on the Mac / iPhone when there is none); stdin waits in the meantime.
   // Without a guard on that Mac it starts at once, as before.
   const scope = macGuardOf(person, macId)?.on ? scopeOf(msg) : null;

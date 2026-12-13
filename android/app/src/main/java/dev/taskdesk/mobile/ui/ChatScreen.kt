@@ -11,8 +11,6 @@ import dev.taskdesk.mobile.PreviewTap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material3.RadioButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -123,6 +121,8 @@ class TaskActions(
     val rename: (String) -> Unit,
     /** The model picker: `provider` "auto" for Automatic. */
     val model: (provider: String, model: String?) -> Unit,
+    /** The model's options (reasoning, speed, …): the whole set of picks (the task action `traits`). */
+    val traits: (Map<String, kotlinx.serialization.json.JsonPrimitive>) -> Unit = {},
     val loadModels: () -> Unit,
     /** Report a bug about this task (its steps can go along). */
     val reportBug: () -> Unit = {},
@@ -155,8 +155,11 @@ fun ChatScreen(
     offline: Boolean,
     voiceOn: Boolean,
     models: List<Model>,
-    providerNames: Map<String, String>,
     onBack: () -> Unit,
+    /** The providers (their logos and names in the model picker) and the favourite models (♥ in the picker). */
+    providers: List<dev.taskdesk.mobile.api.ProviderUsage> = emptyList(),
+    favorites: List<dev.taskdesk.mobile.ModelRows.Pick> = emptyList(),
+    onToggleFavorite: (dev.taskdesk.mobile.ModelRows.Pick) -> Unit = {},
     approvals: (@Composable () -> Unit)? = null,
     /** The server browser's live view (only when the server has one). */
     openBrowser: (() -> Unit)? = null,
@@ -191,6 +194,8 @@ fun ChatScreen(
     loadError: String? = null,
     /** Tapped "Try again" after a failed first load (#1417). */
     onRetryLoad: () -> Unit = {},
+    /** The setup session's checklist (setup/SetupChecklist.kt): its top bar action, shown only in that task's chat. */
+    setupAction: (@Composable () -> Unit)? = null,
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val p = LocalPalette.current
@@ -280,8 +285,12 @@ fun ChatScreen(
     // A tapped link in the chat or on a card: a path on the server opens the task's preview of it, or a short note
     // says it is on the server (#1413); anything else as before (the root's LocalUriHandler, LinkOpening.kt).
     val outerLinks = androidx.compose.ui.platform.LocalUriHandler.current
+    // A link of the server (a share link `/s/<id>/…` or `taskdesk://netshare/<id>`, a task's files, on the Taskdesk
+    // network a page of the server) opens in the app's preview, also before a path on the server says "on the server".
     fun openLink(url: String) {
-        when (val r = PreviewTap.of(url, task?.previews.orEmpty())) {
+        val r = PreviewTap.of(url, task?.previews.orEmpty())
+        if (r !is PreviewTap.Result.Open && dev.taskdesk.mobile.LinkOpening.openInApp(url)) return
+        when (r) {
             is PreviewTap.Result.Open -> if (openPreview != null) showPreview(r.preview) else runCatching { outerLinks.openUri(url) }
             PreviewTap.Result.ServerFile -> android.widget.Toast.makeText(ctx, tr("This file is on the server; ask the agent to open it in the preview."), android.widget.Toast.LENGTH_LONG).show()
             PreviewTap.Result.Other -> runCatching { outerLinks.openUri(url) }
@@ -342,6 +351,7 @@ fun ChatScreen(
                     else IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back")) }
                 },
                 actions = {
+                    setupAction?.invoke()
                     if (task != null && openPreview != null) PreviewsButton(task.previews.orEmpty(), unseen != null) { pv -> showPreview(pv) }
                     openBrowser?.let { IconButton(onClick = it) { Icon(Glyphs.Globe, tr("Server browser")) } }
                     if (task != null) {
@@ -563,7 +573,7 @@ fun ChatScreen(
     if (working && task != null) botSheet?.invoke { working = false }
     if (remindAt && task != null) RemindAtDialog(onPick = { at -> remindAt = false; actions.later(at) }, onDismiss = { remindAt = false })
     if (picking && task != null) {
-        ModelDialog(task, models, providerNames, onDismiss = { picking = false }) { prov, m -> picking = false; actions.model(prov, m) }
+        ModelSheet(currentOf(task), models, providers, favorites, onToggleFavorite, onDismiss = { picking = false }, traits = task.traits, onTraits = actions.traits) { prov, m -> picking = false; actions.model(prov, m) }
     }
     if (renaming && task != null) {
         var title by rememberSaveable(task.id) { mutableStateOf(task.title) }
@@ -672,43 +682,6 @@ private fun EventRow(e: ChatEvent, author: String? = null, onQuote: (Quote) -> U
         }
     }
 }
-
-/** Which model the task runs on: Automatic, or one model of a provider (GET /api/models), grouped by provider. */
-@Composable
-fun ModelDialog(task: TaskItem, models: List<Model>, names: Map<String, String>, onDismiss: () -> Unit, onPick: (provider: String, model: String?) -> Unit) {
-    val p = LocalPalette.current
-    val auto = task.route != null
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(tr("Model")) },
-        text = {
-            LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                item { ModelRow(tr("Automatic"), tr("Taskdesk picks per turn"), auto) { onPick("auto", null) } }
-                models.groupBy { it.provider }.forEach { (prov, list) ->
-                    item { Text(names[prov] ?: prov, style = MaterialTheme.typography.labelSmall, color = p.inkFaint, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)) }
-                    items(list, key = { prov + "/" + it.id }) { m ->
-                        ModelRow(m.label.ifBlank { m.id }, null, !auto && (task.provider ?: "claude") == prov && task.model == m.id) { onPick(prov, m.id) }
-                    }
-                }
-                if (models.isEmpty()) item { Text(tr("Loading…"), color = p.inkFaint, modifier = Modifier.padding(top = 12.dp)) }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(tr("Close")) } },
-    )
-}
-
-@Composable
-private fun ModelRow(label: String, sub: String?, selected: Boolean, onClick: () -> Unit) {
-    val p = LocalPalette.current
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        RadioButton(selected = selected, onClick = onClick)
-        Column {
-            Text(label, color = p.ink)
-            if (sub != null) Text(sub, style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
-        }
-    }
-}
-
 
 /** The name above a quote block in the app's language: "Agent" and "You" translated, a person's name as it is. */
 private fun quoteLabel(q: Quote): String = when (q.who) {

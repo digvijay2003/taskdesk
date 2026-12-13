@@ -36,6 +36,12 @@ test('an older tasks.json with lists inline still loads, and a missing list leav
   assert.equal('commandsRef' in back[1], false);
 });
 
+test('when task-commands.json could not be parsed (null), fromDisk keeps commandsRef intact', () => {
+  const back = fromDisk([{ id: 'a', commandsRef: 'keepme' }] as { id: string; commands?: unknown[]; commandsRef?: string }[], null);
+  assert.equal(back[0].commands, undefined);
+  assert.equal(back[0].commandsRef, 'keepme');
+});
+
 test('the lists file is written again only when the set of lists changes', () => {
   const one = toDisk([{ id: 'a', commands: list() }]).commands;
   const same = toDisk([{ id: 'a', commands: list() }, { id: 'b', commands: list() }]).commands;

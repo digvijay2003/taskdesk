@@ -22,8 +22,9 @@ import { getPerson, isMultiplayer, listPeople } from './people.ts';
 import { ACCOUNT_ID, runAs, wrapperHasAccounts, wrapperHasAgentKeys, wrapperHasSharedFrom } from './runas.ts';
 import { providerShares, type ProviderAccountGrant } from './providersharing.ts';
 import { Acp, AGY_SYSTEM, NOT_SIGNED_IN, agyBin, agyLoginArgs, googleModels, googleUsage, isGoogleModel, parseModels, parseUsage, rejectPermission, type UsageWindow } from './antigravity.ts';
-import { readProviderKey } from './tokenstore.ts';
-import { deleteSecret, getSecret, setSecret } from '../kit/lib/secrets.mjs';
+import { deleteProviderKey } from './tokenstore.ts';
+import { deleteSecret } from '../kit/lib/secrets.mjs';
+import { noteSecretCheck, putSecret, pw, removeSecret, secretKnown, serverSecret } from './secrets.ts';
 import { accountLoginCommand, activeAccount, accountOf as claudeAccountOf, claudeConfigured } from './accounts.ts';
 import { agentEnvOf, agentKeyNames, agentStoreKey, loginMethodsOf, type LoginMethod, type MethodCommands } from './loginmethods.ts';
 import { tierModels, type TierModel } from './fallback.ts';
@@ -134,7 +135,7 @@ export const KINDS: Record<Kind, KindInfo> = {
     fixedUrl: true,
     keyOptional: true,
     models: [''],
-    hint: 'A coding agent that speaks the Agent Client Protocol (Kiro, OpenCode, Cursor, Gemini CLI, GitHub Copilot, Pi, goose, Qwen Code, …), signed in with its own account.',
+    hint: 'A coding agent that speaks the Agent Client Protocol (Kiro, OpenCode, Cursor, Gemini CLI, GitHub Copilot, Grok Build, Pi, goose, Qwen Code, …), signed in with its own account.',
   },
   ollama: { label: 'Ollama', engine: 'claude', baseUrl: 'http://127.0.0.1:11434', keyOptional: true, models: [], hint: 'Local models in Ollama (0.14 or newer). Runs on Claude Code, or on Taskdesk\'s own agent loop without it.' },
   lmstudio: { label: 'LM Studio', engine: 'claude', baseUrl: 'http://127.0.0.1:1234', keyOptional: true, models: [], hint: 'Local models in LM Studio (0.4.1 or newer, server on). Runs on Claude Code, or on Taskdesk\'s own agent loop without it.' },
@@ -394,18 +395,12 @@ export function removeProvider(id: string) {
 const KIT_LINK = path.join(os.homedir(), '.local/bin/taskdesk');
 const KIT = fs.existsSync(KIT_LINK) ? KIT_LINK : undefined;
 
-/** The key from the Keychain. Never logged, never sent to the app. */
+/** A provider key on a computer or a one-person server: from the person's vaults (secrets.ts, Settings › Secrets),
+ *  else where it was kept before (the Keychain, the kit's store, the env file) while those are still read. Never logged,
+ *  never sent to the app. */
 export function readKey(name: string | undefined): string | null {
-  if (!name) return null;
-  if (!caps.keychain) return (KEY_NAME.test(name) && process.env[`TASKDESK_SECRET_${name}`]) || null;
-  // A Windows or Linux computer: the kit's file store (kit/lib/secrets.mjs), where `taskdesk secret set` puts keys there.
-  if (process.platform !== 'darwin') return (KEY_NAME.test(name) && getSecret(name)) || null;
-  try {
-    const v = execFileSync('security', ['find-generic-password', '-s', 'taskdesk', '-a', name, '-w'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).replace(/\n$/, '');
-    return v || null;
-  } catch {
-    return null;
-  }
+  if (!name || !KEY_NAME.test(name)) return null;
+  return serverSecret(null, name);
 }
 
 /** The command the person runs in the terminal to type a key (hidden input). */
@@ -415,43 +410,51 @@ const kitCommand = () => `${shellQuote(process.execPath)} ${shellQuote(path.join
 
 /**
  * The apiKeyHelper command that hands Claude Code a provider key from where this install keeps it, per platform
- * (pure, tested in providers.test.ts): a server reads it from the service's environment (Linux /proc), a Mac from
- * the Keychain (/usr/bin/security), Linux and Windows computers from the kit's own key store (`taskdesk secret get`).
+ * (pure, tested in providers.test.ts): on every platform the kit's `taskdesk secret get`, which reads the person's
+ * vaults through the service (docs/secrets.md), at the key's level (an "Asks you" key asks in that task).
  * Claude Code runs the helper through the platform's shell: sh on macOS and Linux, cmd.exe on Windows (Node's
  * `shell: true`), so Windows quotes with double quotes (a path there holds no `"`).
  */
-export function keyHelperCommand(o: { platform: NodeJS.Platform; keychain: boolean; key: string; pid: number; node: string; kit: string }): string {
+export function keyHelperCommand(o: { platform: NodeJS.Platform; key: string; node: string; kit: string }): string {
   if (!KEY_NAME.test(o.key)) throw new Error('Bad key name.');
-  if (!o.keychain) return `tr '\\0' '\\n' < /proc/${o.pid}/environ | sed -n 's/^TASKDESK_SECRET_${o.key}=//p'`;
-  if (o.platform === 'darwin') return `/usr/bin/security find-generic-password -s taskdesk -a ${o.key} -w`;
   const q = o.platform === 'win32' ? (v: string) => `"${v}"` : shellQuote;
   return `${q(o.node)} ${q(o.kit)} secret get ${o.key}`;
 }
 
 export const keyCommand = (name: string) => {
   if (!KEY_NAME.test(name)) throw new Error('Bad key name.');
-  // Server mode: the person adds TASKDESK_SECRET_<NAME>=… to the root-only env file and restarts the service.
-  if (!caps.keychain) return `sudoedit /etc/taskdesk/env && sudo systemctl restart taskdesk   # add the line TASKDESK_SECRET_${name}=<key>`;
-  if (process.platform !== 'darwin') return `${kitCommand()} secret set ${name}`;
+  // Into the person's vaults (Settings › Secrets) through the kit, on every platform.
+  if (process.platform !== 'darwin' || !caps.keychain) return `${kitCommand()} secret set ${name}`;
   return KIT ? `taskdesk secret set ${name}` : `security add-generic-password -U -s taskdesk -a ${name} -w`;
 };
 
 /** Single computer: store the key typed in the app (empty: remove it), where readKey reads it: the Keychain item of the
  *  taskdesk service on a Mac, the kit's file store elsewhere (the same as `taskdesk secret set`). Never logged. */
 export function setLocalKey(name: string, value: string) {
-  if (!caps.keychain) throw new Error('On this server keys go into /etc/taskdesk/env.');
+  storeKeyFor(null, name, value);
+}
+
+/** Stores a key typed in the app (a provider's, a voice key) into the person's vaults (secrets.ts); empty deletes it,
+ *  also the copy from before the vaults (so it cannot come back through the fallback). */
+export function storeKeyFor(person: string | null | undefined, name: string, value: string) {
   if (!KEY_NAME.test(name)) throw new Error('Bad key name.');
   const v = value.trim();
-  if (!v) return void deleteSecret(name);
+  const p = pw(person);
+  if (!v) {
+    removeSecret(p, name);
+    if (perPerson() && person) deleteProviderKey(person, name);
+    else if (!perPerson()) deleteSecret(name);
+    return;
+  }
   if (/[\s\0]/.test(v) || v.length > 4096) throw new Error('The key must be one line without spaces.');
-  setSecret(name, v);
+  putSecret(p, { name, value: v });
 }
 
 /** Multiplayer: the key of this person (null person = nobody's). Elsewhere: readKey. */
 const perPerson = () => isServer() && isMultiplayer();
 export function readKeyFor(name: string | undefined, person?: string | null): string | null {
   if (!perPerson()) return readKey(name);
-  return name && person ? readProviderKey(person, name) : null;
+  return name && person && KEY_NAME.test(name) ? serverSecret(person, name) : null;
 }
 
 /** Eligible grants for `person` on provider `p` in their preference order (shared servers, non-Claude). */
@@ -932,11 +935,9 @@ export function claudeSettings(p: Provider, person?: string | null): { apiKeyHel
   if (p.kind === 'claude') return undefined;
   // Multiplayer: the person's key (or shared key) reaches the session as ANTHROPIC_API_KEY (providerSecrets); no helper then.
   if (perPerson() && p.key && readSharedKeyFor(p, person).key) return undefined;
-  if (!perPerson() && p.key && KEY_NAME.test(p.key) && readKey(p.key)) {
-    // Server mode: the key is only in the service's environment (systemd EnvironmentFile); the helper reads it from
-    // there, so it is not in the session's environment. Same Unix user as the service: no isolation from the agent
-    // (that comes with per-task containers).
-    return { apiKeyHelper: keyHelperCommand({ platform: process.platform, keychain: caps.keychain, key: p.key, pid: process.pid, node: process.execPath, kit: path.join(ROOT, 'kit/bin/taskdesk') }) };
+  if (!perPerson() && p.key && KEY_NAME.test(p.key) && secretKnown(null, p.key)) {
+    // The helper reads it through the kit at each start, at its level (never in the session's environment).
+    return { apiKeyHelper: keyHelperCommand({ platform: process.platform, key: p.key, node: process.execPath, kit: path.join(ROOT, 'kit/bin/taskdesk') }) };
   }
   // Local servers take any token; a helper also stops Claude Code from using the Claude login.
   return { apiKeyHelper: `echo ${p.kind}` };
@@ -948,7 +949,7 @@ export function claudeEnv(p: Provider, model: string, person?: string | null): R
   const info = KINDS[p.kind];
   const url = p.baseUrl || info.baseUrl;
   if (!url) throw new Error(`${p.name} has no address. Remove it and add it again (⇧A).`);
-  if (!model) throw new Error(`No model chosen for ${p.name}. Pick one: ⌘K → Change the model of this task.`);
+  if (!model) throw new Error(`No model chosen for ${p.name}. Pick one: ⌘⇧M (⌘K → Model…).`);
   if (needsKey(p) && !readSharedKeyFor(p, person).key)
     throw new Error(perPerson() ? `Your key ${p.key} for ${p.name} is not set. Add it: ⇧A → ${p.name} → Enter key.` : caps.keychain ? `The key ${p.key} for ${p.name} is not in the key store. Add it: ⇧A → ${p.name} → Enter key.` : `The key ${p.key} for ${p.name} is not set: add TASKDESK_SECRET_${p.key} to /etc/taskdesk/env and restart the service.`);
   return {
@@ -1156,7 +1157,11 @@ async function acpStatus(p: Provider, spec: AcpAgentSpec, base: Omit<ProviderSta
   if (!mayProbe(spec, person)) return { ...base, loginMethods, ready: false, status: `Not checked yet: sign in to ${spec.label} first`, ...(loginCommand ? { loginCommand } : {}) };
   const r = await probe(spec, person, undefined, agentKeyEnv(p, person));
   dropModels(p.id);
-  if (r.ok) return { ...base, loginMethods, ready: true, status: r.models.length ? `Signed in · ${r.models.length} model${r.models.length === 1 ? '' : 's'}` : 'Signed in', ...(loginCommand ? { loginCommand } : {}) };
+  if (r.ok) {
+    const models = r.models.length ? ` · ${r.models.length} model${r.models.length === 1 ? '' : 's'}` : '';
+    const usage = r.plan?.usage ?? [];
+    return { ...base, loginMethods, ready: true, status: `Signed in${r.plan?.tier ? ` · ${r.plan.tier}` : ''}${models}`, ...(loginCommand ? { loginCommand } : {}), ...(usage.length ? { usage } : {}) };
+  }
   return { ...base, loginMethods, ready: false, status: r.signedOut ? `Not signed in: ${spec.hint}` : `${spec.label} does not start: ${r.error ?? 'no answer'}`, ...(loginCommand ? { loginCommand } : {}) };
 }
 
@@ -1246,6 +1251,7 @@ export async function providerStatus(p: Provider, person?: string | null): Promi
       const j = (await getJson('https://openrouter.ai/api/v1/key', { Authorization: `Bearer ${key}` })) as { data?: { limit?: number | null; limit_remaining?: number | null; limit_reset?: string | null; usage?: number } };
       const left = j.data?.limit_remaining;
       const usage = parseOpenRouterUsage(j.data);
+      if (!keySharedFrom && p.key) noteSecretCheck(perPerson() ? person ?? '' : '', p.key, 'taskdesk', { ok: true, detail: 'OpenRouter accepted it' });
       return {
         ...base,
         ...(keySharedFrom ? { sharedFrom: keySharedFrom } : {}),
@@ -1254,7 +1260,10 @@ export async function providerStatus(p: Provider, person?: string | null): Promi
         ...(usage.length ? { usage } : {}),
       };
     } catch (e) {
-      return { ...base, ready: false, status: `Key does not work (${(e as Error).message})` };
+      // Refused (401/403): the key's check on Settings › Secrets says so too; a network error says nothing about it.
+      const msg = (e as Error).message;
+      if (!keySharedFrom && p.key && /\b40[13]\b/.test(msg)) noteSecretCheck(perPerson() ? person ?? '' : '', p.key, 'taskdesk', { ok: false, detail: `OpenRouter refused it (${msg})` });
+      return { ...base, ready: false, status: `Key does not work (${msg})` };
     }
   }
   if (p.kind === 'codex') {

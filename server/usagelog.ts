@@ -241,8 +241,11 @@ export function loadRows(from: number, to = Date.now()): UsageRow[] {
 }
 
 export function loadLedgerRows(from: number, to = Date.now()): LedgerRow[] {
-  flushUsage(true);
-  return storedLedgerRows(from, to);
+  flushUsage(false);
+  const rows = storedLedgerRows(from, to);
+  // A read can land between two output counts for the same message.
+  for (const { row } of pending.values()) if (row.t >= from && row.t <= to) rows.push(row);
+  return rows;
 }
 
 function storedRows(from: number, to: number): UsageRow[] {

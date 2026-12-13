@@ -122,6 +122,14 @@ export function attachTerminal(id: string, ws: WebSocket) {
   });
 }
 
+/** A terminal's output so far and whether it ended, for a reader without a WebSocket (the phone app's GitHub sign-in,
+ *  routes/setup.ts; the caller checks `canAttachTerminal` first). null: no such terminal. */
+export function terminalOutput(id: string): { output: string; exitCode: number | null } | null {
+  const term = terms.get(id);
+  if (!term) return null;
+  return { output: term.buffer, exitCode: term.exitCode };
+}
+
 export function killTerminal(id: string) {
   const term = terms.get(id);
   if (!term || term.exitCode !== null) return;

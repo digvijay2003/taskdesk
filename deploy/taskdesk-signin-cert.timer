@@ -1,0 +1,12 @@
+# Once a day as well (taskdesk-signin-cert.service), in case a renewal slipped past the path unit.
+# Written by scripts/server/mesh.sh.
+[Unit]
+Description=Taskdesk sign-in address: copy the network's certificate daily
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1d
+Persistent=yes
+
+[Install]
+WantedBy=timers.target

@@ -1,8 +1,9 @@
 // Taskdesk push relay (Cloudflare Worker). A self-hosted Taskdesk server has no Apple push key for the public iPhone
 // app and no Firebase key for the public Android app, so it sends through here (server/pushrelay.ts). What the relay
 // sees and keeps is the minimum to deliver:
-//   - a phone's push token (APNs or FCM), its environment and the hash of a secret (one row per phone, deleted after
-//     90 days without a send or when Apple or Google says the token is gone),
+//   - a phone's push token (APNs or FCM), its environment and the hash of a secret (one row per server that signed the
+//     phone up, at most MAX_PER_TOKEN per token; deleted after 90 days without a send or when Apple or Google says the
+//     token is gone),
 //   - per send: the phone's handle, an encrypted blob only the phone can open (AES-256-GCM with a key the phone gave
 //     its own server), the badge number and an opaque collapse id. Never a task, a question or a name.
 // The notification Apple delivers always says "Taskdesk / A task needs you"; the app's notification service extension
@@ -18,6 +19,8 @@
 const BASE = '/api/taskdesk-push/v1';
 const MAX_BODY = 8 * 1024;
 export const LIMITS = { registerPerHour: 20, sendPerHour: 200, sendPerDay: 2000 };
+/** A phone may save several Taskdesk servers and each signs it up on its own: rows kept per push token. */
+export const MAX_PER_TOKEN = 8;
 const HOSTS = { production: 'https://api.push.apple.com', development: 'https://api.sandbox.push.apple.com' };
 const TOKEN_RE = /^[0-9a-f]{64,200}$/;
 const FCM_TOKEN_RE = /^[A-Za-z0-9_:-]{100,4096}$/;
@@ -231,10 +234,12 @@ async function register(req, env) {
   const handle = randomId(18);
   const secret = randomId(24);
   const now = Date.now();
-  // One row per phone: a new sign-up of the same token replaces the old handle.
+  // One row per sign-up: a phone with several Taskdesk servers is signed up by each of them (its own handle and
+  // secret), and the other servers' handles keep working. At most MAX_PER_TOKEN rows per token: the ones used least
+  // recently (`last`, then `created`) go.
   await env.DB.batch([
-    env.DB.prepare('DELETE FROM devices WHERE token = ?').bind(b.token),
     env.DB.prepare('INSERT INTO devices (handle, token, env, platform, secret_hash, created, last) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(handle, b.token, b.env, b.platform, await sha256(secret), now, now),
+    env.DB.prepare('DELETE FROM devices WHERE token = ? AND handle NOT IN (SELECT handle FROM devices WHERE token = ? ORDER BY last DESC, created DESC LIMIT ?)').bind(b.token, b.token, MAX_PER_TOKEN),
   ]);
   return json(200, { ok: true, handle, secret });
 }

@@ -30,6 +30,10 @@ struct BotSheet: View {
     private var b: BotStats? { store.bot(taskId) }
     private var task: TaskItem? { store.task(taskId) }
     private var jobs: [TaskItem.Workflow.Job] { task?.workflow?.jobs ?? [] }
+    /// The routines with a stable row id: their own id, else their place.
+    private var jobRows: [(key: String, job: TaskItem.Workflow.Job)] {
+        jobs.enumerated().map { i, j in (key: j.id.map { id in "id:\(id)" } ?? "#\(i)", job: j) }
+    }
     private var budgetValue: Double? { budget.trimmingCharacters(in: .whitespaces).isEmpty ? 0 : Double(budget.replacingOccurrences(of: ",", with: ".")) }
     private var changed: Bool {
         guard let b else { return false }
@@ -81,7 +85,8 @@ struct BotSheet: View {
                     } header: { Text(tr("Work")) } footer: { Text(tr("The Bot keeps this list itself. Ask it in the chat to add or change work.")) }
                     Section {
                         if jobs.isEmpty { Text(tr("No routine: it wakes up only when you write to it.")).foregroundStyle(Palette.inkMuted) }
-                        ForEach(Array(jobs.enumerated()), id: \.offset) { _, j in routine(j) }
+                        // A routine's own id (its place only for one without): a routine removed above another never hands its row over.
+                        ForEach(jobRows, id: \.key) { r in routine(r.job) }
                     } header: { Text(tr("Routines")) } footer: { Text(tr("Run now starts a wake-up at once. A paused routine does not run and costs nothing.")) }
                     Section("Bot") {
                         HStack {

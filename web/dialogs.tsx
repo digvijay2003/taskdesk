@@ -22,6 +22,7 @@ import { Label } from './components/ui/label.tsx';
 import { has, helpRowShown, serverCaps, type Caps } from './caps.ts';
 import { NO_PROVIDER, VENDORS, byVendor, providerLimit, providerWins, vendorOf, vendorOrder, type Win } from './vendors.ts';
 import { rowMenuOpen, type Item } from './RowMenu.tsx';
+import { SecretLink } from './secretlink.tsx';
 import { ProviderCard, type KeyHint } from './ProviderCard.tsx';
 import { SetTitle } from './Settings.tsx';
 import { SubscriptionOrder, type OrderHandle } from './SubscriptionOrder.tsx';
@@ -57,6 +58,8 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['⇧T', 'New to-do'], ['⇧J', 'To-dos beside the task (again: hide)'],
     ['G M', 'Inbox: mail and chats'],
     ['⌘K', 'All commands'],
+    ['G S', 'Switch server: your saved servers'],
+    ['⌥⌘1 – ⌥⌘9', 'Switch to your first to ninth saved server'],
     ['G I   or   ⌘1', 'Needs you'],
     ['G W   or   ⌘2', 'Working'],
     ['G A   or   ⌘3', 'Archive'],
@@ -64,6 +67,8 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['G F   or   ⌘5', 'Scheduled: tasks that repeat'],
     ['G D', 'Design system: tokens and shared parts'],
     ['G L', 'Load: is this machine big enough?'],
+    ['G P', 'Passwords: website logins of your vaults'],
+    ['G K', 'Secrets: keys and tokens for agents, connectors and models'],
     ['⇧⌘E', 'New scheduled task (on New task: Repeat)'],
     ['J / K   or   ↓ / ↑', 'Next / previous task'],
     ['#Inbox', ''],
@@ -109,6 +114,16 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['G / O / R / 0  (in Display)', 'Next grouping / ordering, reverse the order, back to the defaults'],
     ['⌫, then Z', 'Delete, undo'],
     ['V', 'List or board'],
+    ...(isMultiplayer()
+      ? ([
+          ['#Connectors', ''],
+          ['R', 'Read again'],
+          ['/', 'Search the catalog'],
+          ['F', 'Per folder'],
+          ['L', 'Level of the row under the pointer (else the first): Fills at once, Asks you, Never for agents'],
+          ['1 / 2 / 3  (level open)', 'Fills at once / Asks you / Never for agents'],
+        ] as [string, string][])
+      : []),
     ...(caps.bots ? ([['#Bots', ''], ['G B', 'All Bots'], ['⇧N', 'Hire a Bot'], ['⇧G  (on a Bot)', 'Bot settings: name, job, budget, level'], ['⇧E  (on a Bot)', 'Add work to its work list']] as [string, string][]) : []),
     ['#New task', ''],
     ['↵', 'Start##verb'],
@@ -157,8 +172,11 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['⇧C', 'Compact the session: the agent summarizes and goes on from the summary'],
     ['⇧F', 'Workflow: run the next scheduled run now (without its gate)'],
     ['⇧Z', 'Workflow: pause or resume the scheduled runs'],
-    ['D', 'Side pane: Changes (the folder\'s uncommitted diff)'],
-    ['F', 'Side pane: Files of the task folder (markdown rendered, edit saves by itself)'],
+    ['+', 'Side panel: open a tool (preview, browser, changes, files, terminal, background jobs, details)'],
+    ['−', 'Side panel: close the tab on screen'],
+    ['← / →  (a tab focused)', 'Side panel: the tab before or after'],
+    ['D', 'Side panel: Changes (the folder\'s uncommitted diff)'],
+    ['F', 'Side panel: Files of the task folder (markdown rendered, edit saves by itself)'],
     ['T   or   ⌃`', 'Terminal'],
     ['L, then 1 – 9', tr('Open a link in {where}', { where: tr(linkTarget()) })],
     ...(isServerMode() ? [['L, then ⌥↵', 'Choose again where the link opens'] as [string, string]] : []),
@@ -230,8 +248,8 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['I  (Passwords)', 'Import passwords from another password manager'],
     ['R  (Passwords, a vault open)', 'Rename the vault'],
     ['C  (Passwords)', 'Set up this computer for your vaults (or give the linked phone its vaults)'],
-    ['C  (Taskdesk network)', 'A join code for the desktop app on another computer'],
-    ['P  (Taskdesk network)', 'A join code for the iPhone app'],
+    ['C  (Taskdesk network)', 'An invite link for the desktop app on another computer'],
+    ['P  (Taskdesk network)', 'An invite link for the phone app'],
     ['esc', 'Leave a field, close dialogs'],
   ] as [string, string][]).filter(([k]) => helpRowShown(k, caps));
   const [q, setQ] = useState('');
@@ -929,7 +947,7 @@ export function AccountSwitch({
                     </>
                   }
                   sub={[p.email, sub].filter(Boolean).join(' · ')}
-                  note={removing === p.id ? tr('Press ⌫ again to remove this provider (the key stays in {where}).', { where: isServerMode() ? '/etc/taskdesk/env' : tr('the Keychain') }) : !p.ready && checkingIds.includes(p.id) ? <Shimmer>{tr('Sign-in complete. Checking your connection…')}</Shimmer> : !p.ready ? serverText(p.status) : undefined}
+                  note={removing === p.id ? tr('Press ⌫ again to remove this provider (its key stays on Settings › Secrets).') : !p.ready && checkingIds.includes(p.id) ? <Shimmer>{tr('Sign-in complete. Checking your connection…')}</Shimmer> : !p.ready ? serverText(p.status) : undefined}
                   noteBad={!p.ready && !checkingIds.includes(p.id)}
                   bars={removing !== p.id && <WinBars wins={wins} />}
                   keys={[
@@ -940,6 +958,11 @@ export function AccountSwitch({
                   ]}
                   items={items}
                 >
+                  {p.key && p.kind !== 'claude' && (
+                    <div className="pcard-secret">
+                      <SecretLink name={p.key} />
+                    </div>
+                  )}
                   {emailFor === p.id && <ProviderEmailForm provider={p} onClose={() => setEmailFor(null)} onSaved={loadProviders} />}
                 </ProviderCard>
               );
@@ -1157,7 +1180,7 @@ function score(cmd: PaletteCommand, q: string): number {
   return label.startsWith(words[0]) ? 3 : label.split(/\s+/).some((w) => w.startsWith(words[0])) ? 2 : 1;
 }
 
-export function CommandPalette({ commands, extra, onRun, onClose }: { commands: PaletteCommand[]; extra?: (q: string) => PaletteCommand[]; onRun: (id: string) => void; onClose: () => void }) {
+export function CommandPalette({ commands, extra, onRun, onClose, placeholder }: { commands: PaletteCommand[]; extra?: (q: string) => PaletteCommand[]; onRun: (id: string) => void; onClose: () => void; /** The field's hint (G S: "Switch to a server"); default "Search commands". */ placeholder?: string }) {
   const tr = useT();
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
@@ -1203,7 +1226,7 @@ export function CommandPalette({ commands, extra, onRun, onClose }: { commands: 
   let lastGroup = '';
   return (
     <Surface className="palette" onClose={onClose} aria-label={tr('Command palette')}>
-        <Input bare autoFocus className="pal-input" value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr('Search commands')} aria-label={tr('Search commands')} spellCheck={false} />
+        <Input bare autoFocus className="pal-input" value={q} onChange={(e) => setQ(e.target.value)} placeholder={placeholder ?? tr('Search commands')} aria-label={placeholder ?? tr('Search commands')} spellCheck={false} />
         <div className="pick-list pal-list" ref={listRef}>
           {shown.length === 0 && <Empty center>{tr('No command matches.')}</Empty>}
           {shown.map((c, i) => {

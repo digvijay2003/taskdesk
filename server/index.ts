@@ -13,9 +13,11 @@
 import { AVATAR_PATH, serveAvatar } from './avatars.ts';
 import './cltshim.ts';
 import { startOpenModelRefresh } from './openmodels.ts';
+import { toWire } from './publictask.ts';
 import { handleMacUpgrade } from './macchannel.ts';
 import { setMcpDispatch } from './mcpdispatch.ts';
 import { handleChromeBridgePair, handleChromeBridgeUpgrade } from './chromebridge.ts';
+import { handleGateway, singleGatewayPort } from './gatewayroute.ts';
 import { serverMcp, startMacAgent } from './macagent.ts';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -32,6 +34,7 @@ import { DATA_DIR, broadcast, getTask, indexPrs, isHiddenTask, listTasks, onChan
 import { syncOfferCard } from './handover.ts';
 import { attachTerminal } from './terminal.ts';
 import { startMobile } from './mobile.ts';
+import { startSigninReturn } from './signinreturn.ts';
 import { notifyPerson, notifyTodo, startPush } from './push.ts';
 import { startWhatsApp } from './whatsapp.ts';
 import { notifyChat, startChannels } from './channels.ts';
@@ -47,7 +50,7 @@ import { getPerson, isMultiplayer, listPeople, personByLogin } from './people.ts
 import { asPerson } from './settings.ts';
 import { MCP_TOKEN_HEADER, can, canAttachTerminal, isAdmin, mcpAllowed, visibleTo } from './authz.ts';
 import { PREVIEW_PREFIX, servePreview } from './preview.ts';
-import { SHARE_PREFIX, canAccessShare, getShare, parseShareHost, parseSharePath, proxyShare, proxyShareUpgrade, shareOriginUrl } from './meshshare.ts';
+import { SHARE_PREFIX, canAccessShare, getShare, parseShareHost, parseSharePath, proxyShare, proxyShareUpgrade, shareOriginUrl, shareTailnetRedirect } from './meshshare.ts';
 import { DEMO, DIST, Router, allowedHost, allowedOrigin, json, markSocketConn, meshName, readBody, requestHost, requestUrl, viaSocket } from './routes/router.ts';
 import { serveMedia, sendMedia } from './routes/media.ts';
 import { MAIL_IMG, serveMailImage } from './mailimg.ts';
@@ -56,6 +59,9 @@ import * as accounts from './routes/accounts.ts';
 import * as connectors from './routes/connectors.ts';
 import * as logins from './routes/logins.ts';
 import { setLoginsIo, startLogins } from './logins.ts';
+import { handleKitApi } from './kitlink.ts';
+import * as secretRoutes from './routes/secrets.ts';
+import { startSecretMoves } from './secretmigrate.ts';
 import { startComputerKeys } from './computerkey.ts';
 import * as places from './routes/places.ts';
 import * as browser from './routes/browser.ts';
@@ -68,6 +74,7 @@ import * as media from './routes/media.ts';
 import * as agents from './routes/agents.ts';
 import * as notify from './routes/notify.ts';
 import * as errorRoutes from './routes/errors.ts';
+import * as peopleAdminRoutes from './routes/peopleadmin.ts';
 import * as reportRoutes from './routes/reports.ts';
 import { startReportTimers } from './bugreport.ts';
 import * as mobilePair from './routes/mobile.ts';
@@ -90,6 +97,7 @@ import * as botRoutes from './routes/bots.ts';
 import * as setupRoutes from './routes/setup.ts';
 import * as updateRoutes from './routes/update.ts';
 import * as meshRoutes from './routes/mesh.ts';
+import { meshConfig, notAPersonText } from './mesh.ts';
 import * as publishRoutes from './routes/publish.ts';
 import * as memoryRoutes from './routes/memory.ts';
 import * as careRoutes from './routes/care.ts';
@@ -134,7 +142,7 @@ if (SOCKET && (await probeSocket(SOCKET)) === 'live') {
 }
 
 const router = new Router();
-for (const m of [publishRoutes, devServerRoutes, tasks, system, speechRoutes, media, accounts, places, settings, mac, connectors, logins, browser, agents, notify, mobilePair, siteLogins, passwordRoutes, todosRoutes, soundRoutes, inboxSendRoutes, inboxRoutes, snippetRoutes, issuesRoutes, whatsappRoutes, channelRoutes, usageRoutes, botRoutes, setupRoutes, updateRoutes, errorRoutes, reportRoutes, meshRoutes, memoryRoutes, careRoutes, computerImportRoutes, joinHandoverRoutes, webhookRoutes, sessionImportRoutes]) m.register(router);
+for (const m of [publishRoutes, devServerRoutes, tasks, system, speechRoutes, media, accounts, places, settings, mac, connectors, logins, browser, agents, notify, mobilePair, siteLogins, passwordRoutes, todosRoutes, soundRoutes, inboxSendRoutes, inboxRoutes, snippetRoutes, issuesRoutes, whatsappRoutes, channelRoutes, usageRoutes, botRoutes, setupRoutes, updateRoutes, errorRoutes, peopleAdminRoutes, reportRoutes, meshRoutes, memoryRoutes, careRoutes, computerImportRoutes, joinHandoverRoutes, webhookRoutes, sessionImportRoutes, secretRoutes]) m.register(router);
 
 /** Server-wide changes that are the admin's in multiplayer (in route modules that do not check it themselves). */
 const adminOnly = (method: string, parts: string[]) => parts[1] === 'places' && method !== 'GET';
@@ -193,7 +201,8 @@ const MIME: Record<string, string> = {
 // While `vite build` rewrites dist/ (pnpm watch, install.sh), index.html is gone for a moment: a short page that
 // tries again, never a blank window.
 const BUILDING_PAGE = `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="1"><title>Taskdesk</title>
-<body style="font:14px -apple-system,sans-serif;background:#fafaf8;color:#645d57;display:grid;place-items:center;height:100vh;margin:0">Loading the new version…</body>`;
+<meta name="color-scheme" content="light dark"><style>body{background:#ffffff;color:#52525b}@media (prefers-color-scheme:dark){body{background:#09090b;color:#a1a1aa}}</style>
+<body style="font:14px -apple-system,sans-serif;display:grid;place-items:center;height:100vh;margin:0">Loading the new version…</body>`;
 
 function serveStatic(res: http.ServerResponse, pathname: string) {
   let file = path.join(DIST, pathname);
@@ -226,6 +235,11 @@ const onRequest: http.RequestListener = (req, res) => {
   if (url.pathname.startsWith('/mcp/')) return handleMcpRequest(req, res, url);
   if (url.pathname.startsWith('/vaultmcp/')) return handleMcpRequest(req, res, url, true);
   if (url.pathname.startsWith('/servermcp/')) return handleServerMcpRequest(req, res, url);
+  // The kit's reads and writes of the person's secrets (kitlink.ts): loopback only, the person's kit key.
+  if (url.pathname.startsWith('/kitapi/')) {
+    void handleKitApi(req, res, url).catch(() => res.headersSent || json(res, 500, { error: 'Kit call failed.' }));
+    return;
+  }
   // Incoming webhooks (routes/webhooks.ts): authenticated by per-person secret token so external tools can trigger
   // tasks over Tailscale Funnel or a reverse proxy where Tailscale-User-Login is absent. Off by default.
   if (url.pathname === '/webhook' || url.pathname.startsWith(WEBHOOK_PREFIX)) {
@@ -250,10 +264,11 @@ const onRequest: http.RequestListener = (req, res) => {
       return;
     }
     // Multiplayer: not over the socket of `tailscale serve`, or a login that is not in people.json.
-    if (url.pathname.startsWith('/api/')) json(res, 403, { error: 'Forbidden: sign in with a Tailscale login of this server.' });
+    // On the Taskdesk network the way in is an invite link, not a Tailscale login (notAPersonText).
+    if (url.pathname.startsWith('/api/')) json(res, 403, { error: notAPersonText(true, !!meshConfig()) });
     else {
       res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
-      res.end('Forbidden: open Taskdesk through its Tailscale name with a login of this server.');
+      res.end(notAPersonText(false, !!meshConfig()));
     }
     return;
   }
@@ -321,6 +336,13 @@ const onRequest: http.RequestListener = (req, res) => {
       res.writeHead(302, { location: `${isolated}${parsed.rest}${url.search}`, 'cache-control': 'no-store' }).end();
       return;
     }
+    // A device on Tailscale (a *.ts.net host has no per-share origins): the page's own tailnet address, when the
+    // server put it there too (a dev server, devservers.ts), so pages that load from `/` work; else the sandbox below.
+    const tailnetTo = shareTailnetRedirect(share, forwardedHost(req), parsed.rest, url.search);
+    if (tailnetTo) {
+      res.writeHead(302, { location: tailnetTo, 'cache-control': 'no-store' }).end();
+      return;
+    }
     proxyShare(req, res, share, parsed.rest, url.search, { prefix: true, sandbox: true, multi: isMultiplayer() });
     return;
   }
@@ -358,6 +380,13 @@ const onRequest: http.RequestListener = (req, res) => {
       return;
     }
     void handleChromeBridgePair(req, res, ctx).catch(() => res.headersSent || res.writeHead(500).end());
+    return;
+  }
+  // The person's own connector gateway for their computer (gatewayroute.ts): over the Taskdesk network the desktop
+  // app's proxy reaches only this port. Bearer key, no x-taskdesk header (Claude Code calls it); the Host check stops
+  // DNS rebinding, and only the caller's own gateway.
+  if (url.pathname.startsWith('/gateway/') && isServer()) {
+    handleGateway(req, res, url, ctx.person, { allowed: allowedHost, multi: isMultiplayer(), portOf: (id) => getPerson(id)?.gateway?.port, singlePort: singleGatewayPort() });
     return;
   }
   if (url.pathname.startsWith('/api/')) {
@@ -493,7 +522,7 @@ onChange((msg) => {
   const hidden = getTask(m.taskId ?? m.task?.id ?? m.id ?? '');
   const privateTo = isHiddenTask(hidden) ? (hidden?.owner ?? null) : undefined;
   if (!clients.size) return;
-  const data = JSON.stringify(liveTask(msg));
+  const data = toWire(liveTask(msg));
   for (const [c, ctx] of clients) if (visibleTo(ctx, msg, ownerOf) && (privateTo === undefined || privateTo === null || ctx.person === null || ctx.person === privateTo)) sendLive(c, data);
 });
 
@@ -693,6 +722,8 @@ server.listen(PORT, '127.0.0.1', () => {
     requestRelogin(a, (taskId, text) => sendToTask(taskId, text, 'continue', 'system'), { force, person });
   onAccountRejected((a, person) => relogin(a, person));
   setReloginStarter(relogin);
+  // The server's own sign-in address on its Taskdesk network's public name (signinreturn.ts), when mesh.sh set it up.
+  if (isServer() && !DEMO) startSigninReturn();
   startMobile(api, sendMedia, (req, socket, head, url, ctx) => browserWss.handleUpgrade(req, socket, head, (ws) => handleLiveView(ws, url, ctx)));
   if (!DEMO) startPush();
   // WhatsApp chats (whatsapp.ts): the links saved before connect again. Off with TASKDESK_WHATSAPP=off.
@@ -720,6 +751,7 @@ server.listen(PORT, '127.0.0.1', () => {
   if (!DEMO) {
     setLoginsIo({ push: notifyPerson, chat: notifyChat });
     startLogins();
+    startSecretMoves(PORT);
     // The person's computer as a device of its own for their vaults: once linked, its vaults go to the phone too.
     if (isServer()) startComputerKeys();
   }

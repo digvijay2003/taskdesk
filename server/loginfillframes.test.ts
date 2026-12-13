@@ -93,3 +93,31 @@ test('the main frame moved to another host: its out-of-process frames get nothin
   assert.equal(r.error, 'host');
   assert.equal(f.calls.includes('Target.getTargets'), false);
 });
+
+// App Store Connect (#1432): the sign-in form sits in a frame of another host. When that frame may not get the item, the
+// answer names it instead of "no fields".
+const refused = (host: string): R => ({ ok: false, host, filled: [], fields: { username: true, password: true, otp: false }, submitted: false, error: 'host', frame: true } as R);
+
+test('a refused frame with login fields is named in the answer', async () => {
+  const f = fake(tree, { main: none('appstoreconnect.apple.com'), ads: refused('ads.example'), dialog: refused('idmsa.apple.com'), deep: none('x') });
+  const ads = { ...refused('ads.example'), fields: { username: false, password: false, otp: false } } as R;
+  const g = fake(tree, { main: none('appstoreconnect.apple.com'), ads, dialog: refused('idmsa.apple.com'), deep: none('x') });
+  const r = await fillTab(g.cdp, 'T', { hosts: ['appstoreconnect.apple.com'], tabHost: 'appstoreconnect.apple.com', username: 'u', password: 'p', submit: false });
+  assert.equal(r.ok, false);
+  assert.equal(r.error, 'nofields', "the main frame's answer");
+  assert.equal(r.blocked, 'idmsa.apple.com', 'a refused frame without login fields is not named');
+  assert.equal((await fillTab(f.cdp, 'T', { hosts: ['x'], submit: false })).blocked, 'ads.example', 'the first refused frame with fields');
+});
+
+test('a refused out-of-process frame with login fields is named too; a frame that fills wins', async () => {
+  const targets = [{ targetId: 'T', type: 'page' }, { targetId: 'idmsa', type: 'iframe', parentId: 'T' }];
+  const trees = { T: { frame: { id: 'main' } }, idmsa: { frame: { id: 'widget' } } };
+  const f = fake(null, { main: none('appstoreconnect.apple.com'), widget: refused('idmsa.apple.com') }, targets, trees);
+  const r = await fillTab(f.cdp, 'T', { hosts: ['appstoreconnect.apple.com'], tabHost: 'appstoreconnect.apple.com', username: 'u', password: 'p', submit: false });
+  assert.equal(r.ok, false);
+  assert.equal(r.blocked, 'idmsa.apple.com');
+  const g = fake(null, { main: none('appstoreconnect.apple.com'), widget: { ...filled('idmsa.apple.com'), filled: ['username', 'password'] } }, targets, trees);
+  const ok = await fillTab(g.cdp, 'T', { hosts: ['appstoreconnect.apple.com'], tabHost: 'appstoreconnect.apple.com', frameHosts: ['idmsa.apple.com'], username: 'u', password: 'p', submit: false });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.blocked, undefined);
+});

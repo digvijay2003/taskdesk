@@ -2,7 +2,7 @@
 // judged, and the queue's order. Nothing here calls GitHub.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { checkState, runVerdict, trunkHealthOf, jobsReader, order, CORE_CHECKS, TRUNK_JOBS } from './merge-queue/merge-queue.mjs'
+import { checkState, runVerdict, trunkHealthOf, jobsReader, order, forkWait, reviewedHead, canUpdate, CORE_CHECKS, TRUNK_JOBS } from './merge-queue/merge-queue.mjs'
 
 const run = (name, status = 'COMPLETED', conclusion = 'SUCCESS', startedAt = '2026-12-10T10:00:00Z') =>
   ({ __typename: 'CheckRun', name, status, conclusion, startedAt })
@@ -88,4 +88,32 @@ test('jobs of a run are read again while a core job runs, kept once it decided (
   assert.equal(runVerdict(read(run)).state, 'green') // kept: no third fetch
   assert.equal(calls, 2)
   assert.equal(trunkHealthOf([run], read).state, 'green')
+})
+
+const forkPr = (over = {}) => ({ fork: true, sha: 'h2', head: 'fix-x', review: 'APPROVED', approvedAt: ['h2'], canModify: true, ...over })
+
+test('a PR from a fork goes in only when its newest commit was approved', () => {
+  assert.equal(forkWait(forkPr()), null)
+  assert.match(forkWait(forkPr({ review: 'REVIEW_REQUIRED', approvedAt: [] })), /approving review/)
+  assert.match(forkWait(forkPr({ review: null })), /approving review/)
+  // approved, then the author pushed again: the new commit was not reviewed
+  assert.match(forkWait(forkPr({ approvedAt: ['h1'] })), /newest commit/)
+  // a PR from this repository keeps the old rules
+  assert.equal(forkWait({ fork: false, review: null, approvedAt: [] }), null)
+})
+
+test("the queue's own update of an approved fork counts as reviewed, a commit that only looks like one does not", () => {
+  const pr = forkPr({ sha: 'm1', approvedAt: ['h1'] })
+  assert.equal(reviewedHead(pr, { sha: 'm1', from: 'h1' }), true)
+  assert.equal(forkWait(pr, { sha: 'm1', from: 'h1' }), null)
+  assert.equal(reviewedHead(pr, { sha: 'm0', from: 'h1' }), false) // the author pushed on top of the queue's commit
+  assert.equal(reviewedHead(pr, { sha: 'm1', from: 'h0' }), false) // the queue merged into a commit nobody approved
+  assert.equal(reviewedHead(pr, undefined), false) // no record: a "Merge master into … (merge queue)" message proves nothing
+  assert.equal(reviewedHead(forkPr({ approvedAt: [null, 'h2'] })), true)
+})
+
+test('the queue pushes to a fork only when the author allows edits by maintainers', () => {
+  assert.equal(canUpdate(forkPr()), true)
+  assert.equal(canUpdate(forkPr({ canModify: false })), false)
+  assert.equal(canUpdate({ fork: false, canModify: false }), true)
 })

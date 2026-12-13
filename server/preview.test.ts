@@ -122,14 +122,33 @@ test('Markdown becomes a page; HTML in it stays text; ?raw=1 and fetches get the
   assert.match(code.body, /<pre>print\(&quot;&lt;b&gt;&quot;\)<\/pre>/);
 });
 
-test('a PDF comes as itself, without the sandbox (Chrome shows no PDF in a sandbox), with ranges', async () => {
+test('a PDF opens in the pdf.js viewer page; ?raw=1 is the file itself, without the sandbox, with ranges', async () => {
   const url = pv.previewUrlFor(task, 'site/doc.pdf');
-  const r = await get(url);
+  const page = await get(url, { 'sec-fetch-dest': 'iframe' });
+  assert.match(page.h.get('content-type') ?? '', /^text\/html/);
+  assert.match(page.h.get('content-security-policy') ?? '', /sandbox allow-scripts/);
+  const token = url.split('/')[2];
+  assert.ok(page.body.includes(`/preview/${token}/_taskdesk/pdfjs/`), 'the viewer loads pdf.js under the same token');
+  const r = await get(`${url}?raw=1`);
   assert.equal(r.h.get('content-type'), 'application/pdf');
   assert.equal(r.h.get('content-security-policy'), null);
-  const part = await get(url, { range: 'bytes=1-3' });
+  const part = await get(`${url}?raw=1`, { range: 'bytes=1-3' });
   assert.equal(part.status, 206);
   assert.equal(part.body, 'PDF');
+  // A page's own fetch (not a page) gets the file too.
+  assert.equal((await get(url, { 'sec-fetch-dest': 'empty' })).h.get('content-type'), 'application/pdf');
+});
+
+test('pdf.js files are served under a known token only, and only the viewer’s own files', async () => {
+  const token = pv.previewUrlFor(task, 'site/doc.pdf').split('/')[2];
+  const lib = await get(`/preview/${token}/_taskdesk/pdfjs/build/pdf.min.mjs`);
+  assert.equal(lib.status, 200);
+  assert.match(lib.h.get('content-type') ?? '', /^text\/javascript/);
+  assert.equal(lib.h.get('access-control-allow-origin'), '*');
+  assert.equal((await get(`/preview/${token}/_taskdesk/pdfjs/build/pdf.worker.min.mjs`)).status, 200);
+  assert.equal((await get(`/preview/${token}/_taskdesk/pdfjs/package.json`)).status, 404);
+  assert.equal((await get(`/preview/${token}/_taskdesk/pdfjs/../../package.json`)).status, 404);
+  assert.equal((await get(`/preview/AAAAAAAAAAAAAAAAAAAAAA/_taskdesk/pdfjs/build/pdf.min.mjs`)).status, 404);
 });
 
 test('the shim is one script that parses, and goes in whatever shape the page has', () => {

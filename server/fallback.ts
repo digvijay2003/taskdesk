@@ -1,9 +1,10 @@
-// Subscriptions are equals: Claude, ChatGPT (Codex signed in with a plan) and Google (Antigravity). When the one a task
+// Subscriptions are equals: Claude, ChatGPT (Codex signed in with a plan) and Google (Antigravity), xAI (Grok Build signed in). When the one a task
 // runs on is out of quota (or signed out), the task moves to the next subscription that is ready, in the person's own
 // order or to the one with the most room left (their choice, Settings › Models), and goes back when its own has room
 // again. Pay-per-use providers (OpenRouter, an API key, a custom endpoint) and local models never take over by
 // themselves: only when the person picks them. A limited provider is skipped until its reset (or an hour).
 // Pure, tested in fallback.test.ts.
+import { agentSpec } from './acpagents.ts';
 import type { Kind } from './providers.ts';
 
 /** How the next subscription is picked: the person's own order, or the one with the most room left. */
@@ -19,11 +20,13 @@ export const fallbackOf = (v: unknown): FallbackSettings => {
 
 /**
  * A subscription: a plan paid by the month, not per use. Claude (its accounts), Antigravity (a Google sign-in) and
- * Codex signed in with a ChatGPT plan (no API key, no own endpoint). `hasKey`: the provider has an API key.
+ * Codex signed in with a ChatGPT plan (no API key, no own endpoint), and an ACP agent whose sign-in is a plan (Grok
+ * Build with SuperGrok: its spec has `plan`) when it has no API key. `hasKey`: the provider has an API key.
  */
-export function isSubscription(p: { kind: Kind; baseUrl?: string }, hasKey: boolean): boolean {
+export function isSubscription(p: { kind: Kind; baseUrl?: string; agent?: string }, hasKey: boolean): boolean {
   if (p.kind === 'claude' || p.kind === 'antigravity') return true;
   if (p.kind === 'codex') return !hasKey && !p.baseUrl;
+  if (p.kind === 'acp') return !hasKey && !!agentSpec(p.agent)?.plan;
   return false;
 }
 

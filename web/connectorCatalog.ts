@@ -107,6 +107,17 @@ export function connectedAs(e: CatalogEntry, names: string[]): string | null {
   }) ?? null;
 }
 
+// Connector names that do not start with the catalog id (the kit calls Microsoft 365 "microsoft").
+const NAME_ALIAS: Record<string, string> = { microsoft: "ms365" };
+
+/** The catalog entry of a connected connector, by its name (google-work, hubspot-acme, microsoft-janik), or null. */
+export function entryOf(name: string): CatalogEntry | null {
+  const x = name.toLowerCase();
+  const head = x.split("-")[0];
+  const id = NAME_ALIAS[head] ?? head;
+  return CATALOG.find((e) => e.id === id) ?? CATALOG.find((e) => connectedAs(e, [x]) === x) ?? null;
+}
+
 /** The name a new connector got: the one in `after` that was not in `before`. */
 export const newName = (before: string[], after: string[]) => after.find((n) => !before.includes(n)) ?? null;
 
@@ -166,24 +177,6 @@ ${failed ? `\nConnecting it right on the Connectors page failed: ${failed}\n` : 
 ${steps.map((x, i) => `${i + 1}. ${x}`).join("\n")}
 ${steps.length + 1}. Check it: \`taskdesk doctor\`, then one real call of a read-only tool of the new connector. Fix what fails.
 ${steps.length + 2}. Tell me in one line that it works (Settings › Connectors shows it as connected).
-
-Never ask for a password and never write a key into a message to me. Ask me only for what only I can do.`;
-}
-
-/**
- * The prompt of the task that sets up a self-hosted server's own Google OAuth client for Protected Google
- * (server/vault.ts, #928). An iOS client has no client secret; saving it via POST /api/logins/vault-client takes
- * effect immediately without a server restart.
- */
-export function protectedGoogleSetupPrompt(bundleId: string): string {
-  return `Set up Protected Google on this server by creating my own Google OAuth client (iOS type) and saving it to Taskdesk. Do every step you can in the server browser.
-
-1. Open https://console.cloud.google.com in the server browser (sign in with \`login_fill\`, or ask me on a card only if 2FA or a login is needed) and create or pick a Google Cloud project (e.g. "Taskdesk").
-2. Enable the Google APIs I want for agents: Gmail, Google Calendar, Google Drive, Google Docs, Google Sheets, and Google Slides.
-3. Under Google Auth Platform › Audience: pick External and add my Google account as a test user (or publish the app so sign-ins do not expire after 7 days; do not upload a logo, which triggers verification).
-4. Under Google Auth Platform › Clients › Create client: choose **iOS** and set Bundle ID to \`${bundleId}\`. An iOS client has no client secret.
-5. Save the resulting Client ID (ends with \`.apps.googleusercontent.com\`) to this server with \`api\` POST /api/logins/vault-client with \`{"provider": "google", "clientId": "<client id>"}\`. It takes effect at once without a restart.
-6. Tell me in one line when it is ready so I can add my Google account on my phone under Settings › Protected.
 
 Never ask for a password and never write a key into a message to me. Ask me only for what only I can do.`;
 }

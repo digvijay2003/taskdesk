@@ -268,6 +268,18 @@ test('guard: a PreToolUse hook that exits 2 refuses the call; the Bot level is c
   assert.equal(results[1], 'two');
 });
 
+test('a tool output cut through an emoji still goes out as valid JSON', async () => {
+  // 1 + 20,000 emoji is 40,001 UTF-16 units: the cut to 30,000 keeps the first 15,000, which ends in half an emoji.
+  const s = await fakeServer([{ calls: [{ name: 'Bash', args: { command: `"${process.execPath}" -e "process.stdout.write('a' + '🎉'.repeat(20000))"` } }] }, { text: 'Seen.' }]);
+  const r = await runLoop(base(s.url, 'emoji'), 'Print emoji', 'loop-emoji');
+  await s.close();
+  assert.equal(r.lastText, 'Seen.');
+  const out = s.seen[1].req.messages.find((m) => m.role === 'tool') as { content: string };
+  assert.match(out.content, /characters cut/);
+  assert.doesNotMatch(out.content, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/, 'no half of a surrogate pair in the request');
+  assert.ok(out.content.includes('\uFFFD'));
+});
+
 test('Bash: a child started in the background does not hold the command; it keeps running', async () => {
   const pidFile = path.join(dir, 'bg.pid');
   const t0 = Date.now();

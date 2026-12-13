@@ -3,5 +3,6 @@
    two buttons, so its frame does not light up on hover. */
 .update-banner.app-update { cursor: default; gap: 8px; }
 .update-banner.app-update:hover { box-shadow: 0 0 0 1px var(--line), var(--shadow-pop); }
+.app-update .update-text > span { white-space: normal; overflow-wrap: anywhere; }
 .app-update button.update-now { border: 0; font: inherit; cursor: pointer; }
 .app-update button.update-now:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }

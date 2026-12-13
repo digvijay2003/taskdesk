@@ -99,6 +99,24 @@ test('parseStatus reads renames and untracked files', () => {
   ]);
 });
 
+test('parseStatus: a rename git shows only in the work tree (mv, then git add -N) adds no row of its own', () => {
+  // git status --porcelain=v1 -z after `mv a.txt b.txt && git add -N b.txt`: the R is in the second column.
+  assert.deepEqual(parseStatus(' R b.txt\0a.txt\0?? x.md\0'), [
+    { path: 'b.txt', status: 'R' },
+    { path: 'x.md', status: '??' },
+  ]);
+  // An old path that starts with R or C read as a record took the next real one with it.
+  assert.deepEqual(parseStatus(' R docs.md\0README.md\0 M src/x.ts\0'), [
+    { path: 'docs.md', status: 'R' },
+    { path: 'src/x.ts', status: 'M' },
+  ]);
+  assert.deepEqual(parseStatus('AA f.txt\0'), [{ path: 'f.txt', status: 'AA' }]);
+  assert.deepEqual(parseStatus('M  a.txt\0C  c.txt\0a.txt\0'), [
+    { path: 'a.txt', status: 'M' },
+    { path: 'c.txt', status: 'C' },
+  ]);
+});
+
 test('changes: files and the diff against HEAD; no repository says so', async () => {
   const none = await changesOf(undefined, path.join(root, 'docs'));
   assert.equal(none.repo, false);

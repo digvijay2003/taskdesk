@@ -1,5 +1,5 @@
 // Setting up a new Taskdesk server without SSH (docs/deploy.md, "Without SSH"): the pure parts shared by the desktop
-// app (electron/main.cjs, setuppage.cjs, setupwatch.cjs) and the website's /setup page (taskdeskdev/website copies this
+// app (electron/main.cjs, setupwatch.cjs, the tour's wizard) and the website's /setup page (taskdeskdev/website copies this
 // file to /setup/setupclaim.js; in a browser it is window.TaskdeskSetup). No Electron, no Node-only modules: crypto is
 // WebCrypto (globalThis.crypto), which Node 22, Electron and every browser have.
 //
@@ -122,7 +122,7 @@
     return state;
   }
 
-  /** The host of a join code's control server (taskdesk://join?control=https://<host>&…), '' when it has none. */
+  /** The host of an invite link's control server (taskdesk://join?control=https://<host>&…), '' when it has none. */
   function joinHost(code) {
     const m = /^taskdesk:\/\/join\?(.*)$/i.exec(String(code || '').trim());
     if (!m) return '';
@@ -140,7 +140,7 @@
    * - seq must grow: an older report sent again is ignored;
    * - the server's network host and IP are pinned from the report that first names them; a later report that names
    *   another one ends the watch ('tampered');
-   * - a join code counts only when its control host is the pinned network host (viewOf);
+   * - an invite link counts only when its control host is the pinned network host (viewOf);
    * - a 404 after any report means the setup is over (the server deleted it after the join, or it expired): 'gone',
    *   and nothing that comes after it is shown or joined;
    * - joined and expired end it too.
@@ -206,35 +206,35 @@
     { id: 'network', label: 'The Taskdesk network and its certificate' },
     { id: 'person', label: 'You, the first person' },
     { id: 'harden', label: 'Firewall and automatic updates' },
-    { id: 'join', label: 'Your join code' },
+    { id: 'join', label: 'Your invite link' },
   ];
 
   /**
    * What to open in the cloud provider's firewall, per provider (the server guesses its provider, setup-report.mjs
-   * guessProvider). The Taskdesk network needs 443/tcp (Headscale, Let's Encrypt), 3478/udp (STUN) and 41642/udp
-   * (direct connections); ufw on the server is opened by mesh.sh itself.
+   * guessProvider). The Taskdesk network needs 443/tcp (Headscale, Let's Encrypt), 8444/tcp (connector sign-ins coming back,
+   * server/signinreturn.ts), 3478/udp (STUN) and 41642/udp (direct connections); ufw on the server is opened by mesh.sh itself.
    */
-  const PORTS = '443/tcp, 3478/udp and 41642/udp';
+  const PORTS = '443/tcp, 8444/tcp, 3478/udp and 41642/udp';
   const PROVIDERS = {
-    hostinger: { name: 'Hostinger', fix: 'In hPanel open VPS › your server › Security › Firewall. Add three Accept rules from any source: TCP 443, UDP 3478 and UDP 41642, then sync the firewall to this server (or turn the firewall off for it).' },
-    aws: { name: 'AWS', fix: 'In the EC2 console open Instances › this instance › Security › its security group › Edit inbound rules. Add HTTPS (TCP 443), Custom UDP 3478 and Custom UDP 41642, each from 0.0.0.0/0 and ::/0. On Lightsail: the instance › Networking › IPv4 (and IPv6) firewall, add TCP 443, UDP 3478 and UDP 41642.' },
-    gcp: { name: 'Google Cloud', fix: 'In VPC network › Firewall create a rule: direction Ingress, targets "All instances in the network" (or this VM’s network tag), source 0.0.0.0/0, protocols tcp:443, udp:3478 and udp:41642. Or: gcloud compute firewall-rules create taskdesk --allow=tcp:443,udp:3478,udp:41642 --source-ranges=0.0.0.0/0' },
-    azure: { name: 'Microsoft Azure', fix: 'Open the virtual machine › Networking › Network settings › Create port rule › Inbound port rule. Add TCP 443, UDP 3478 and UDP 41642 from Any.' },
-    hetzner: { name: 'Hetzner', fix: 'In the Hetzner Cloud Console open Firewalls › the firewall on this server › Rules › Inbound. Add TCP 443, UDP 3478 and UDP 41642 from Any IPv4 and Any IPv6 (or remove the firewall from this server).' },
-    contabo: { name: 'Contabo', fix: 'Contabo puts no firewall in front of a server unless you added one: in the Customer Control Panel open Firewall, and allow TCP 443, UDP 3478 and UDP 41642 inbound in the rule set of this server (or unassign it).' },
-    ovh: { name: 'OVHcloud', fix: 'In the OVHcloud Control Panel open Network › Public IP addresses › this server’s IP › … › Configure the Edge Network Firewall, and allow TCP 443, UDP 3478 and UDP 41642 (or turn it off). On Public Cloud: the instance’s security group needs the same inbound rules.' },
-    scaleway: { name: 'Scaleway', fix: 'In the Scaleway console open Instances › Security groups › the group of this instance. Add inbound Accept rules for TCP 443, UDP 3478 and UDP 41642 (or set its default inbound policy to Accept).' },
-    ionos: { name: 'IONOS', fix: 'IONOS Cloud: in the Data Center Designer select the server’s network card › Firewall, turn it on with inbound rules for TCP 443, UDP 3478 and UDP 41642 (or turn it off). IONOS VPS: Network › Firewall Policies › the policy of this server, add the same three rules.' },
-    upcloud: { name: 'UpCloud', fix: 'In the UpCloud Hub open the server › Firewall. Add inbound Accept rules for TCP 443, UDP 3478 and UDP 41642 (or turn the firewall off for this server).' },
-    vultr: { name: 'Vultr', fix: 'In the Vultr portal open Network › Firewall › the group linked to this instance. Add IPv4 and IPv6 rules: TCP 443, UDP 3478 and UDP 41642 from anywhere.' },
-    digitalocean: { name: 'DigitalOcean', fix: 'In the DigitalOcean control panel open Networking › Firewalls › the firewall on this Droplet › Inbound Rules. Add HTTPS (TCP 443), Custom UDP 3478 and Custom UDP 41642 from All IPv4 and All IPv6.' },
-    linode: { name: 'Akamai (Linode)', fix: 'In Cloud Manager open Firewalls › the firewall on this Linode › Inbound Rules. Add Accept rules for TCP 443, UDP 3478 and UDP 41642 from all IPv4 and IPv6.' },
+    hostinger: { name: 'Hostinger', fix: 'In hPanel open VPS › your server › Security › Firewall. Add four Accept rules from any source: TCP 443, TCP 8444, UDP 3478 and UDP 41642, then sync the firewall to this server (or turn the firewall off for it).' },
+    aws: { name: 'AWS', fix: 'In the EC2 console open Instances › this instance › Security › its security group › Edit inbound rules. Add HTTPS (TCP 443), Custom TCP 8444, Custom UDP 3478 and Custom UDP 41642, each from 0.0.0.0/0 and ::/0. On Lightsail: the instance › Networking › IPv4 (and IPv6) firewall, add TCP 443, TCP 8444, UDP 3478 and UDP 41642.' },
+    gcp: { name: 'Google Cloud', fix: 'In VPC network › Firewall create a rule: direction Ingress, targets "All instances in the network" (or this VM’s network tag), source 0.0.0.0/0, protocols tcp:443, tcp:8444, udp:3478 and udp:41642. Or: gcloud compute firewall-rules create taskdesk --allow=tcp:443,tcp:8444,udp:3478,udp:41642 --source-ranges=0.0.0.0/0' },
+    azure: { name: 'Microsoft Azure', fix: 'Open the virtual machine › Networking › Network settings › Create port rule › Inbound port rule. Add TCP 443, TCP 8444, UDP 3478 and UDP 41642 from Any.' },
+    hetzner: { name: 'Hetzner', fix: 'In the Hetzner Cloud Console open Firewalls › the firewall on this server › Rules › Inbound. Add TCP 443, TCP 8444, UDP 3478 and UDP 41642 from Any IPv4 and Any IPv6 (or remove the firewall from this server).' },
+    contabo: { name: 'Contabo', fix: 'Contabo puts no firewall in front of a server unless you added one: in the Customer Control Panel open Firewall, and allow TCP 443, TCP 8444, UDP 3478 and UDP 41642 inbound in the rule set of this server (or unassign it).' },
+    ovh: { name: 'OVHcloud', fix: 'In the OVHcloud Control Panel open Network › Public IP addresses › this server’s IP › … › Configure the Edge Network Firewall, and allow TCP 443, TCP 8444, UDP 3478 and UDP 41642 (or turn it off). On Public Cloud: the instance’s security group needs the same inbound rules.' },
+    scaleway: { name: 'Scaleway', fix: 'In the Scaleway console open Instances › Security groups › the group of this instance. Add inbound Accept rules for TCP 443, TCP 8444, UDP 3478 and UDP 41642 (or set its default inbound policy to Accept).' },
+    ionos: { name: 'IONOS', fix: 'IONOS Cloud: in the Data Center Designer select the server’s network card › Firewall, turn it on with inbound rules for TCP 443, TCP 8444, UDP 3478 and UDP 41642 (or turn it off). IONOS VPS: Network › Firewall Policies › the policy of this server, add the same four rules.' },
+    upcloud: { name: 'UpCloud', fix: 'In the UpCloud Hub open the server › Firewall. Add inbound Accept rules for TCP 443, TCP 8444, UDP 3478 and UDP 41642 (or turn the firewall off for this server).' },
+    vultr: { name: 'Vultr', fix: 'In the Vultr portal open Network › Firewall › the group linked to this instance. Add IPv4 and IPv6 rules: TCP 443, TCP 8444, UDP 3478 and UDP 41642 from anywhere.' },
+    digitalocean: { name: 'DigitalOcean', fix: 'In the DigitalOcean control panel open Networking › Firewalls › the firewall on this Droplet › Inbound Rules. Add HTTPS (TCP 443), Custom TCP 8444, Custom UDP 3478 and Custom UDP 41642 from All IPv4 and All IPv6.' },
+    linode: { name: 'Akamai (Linode)', fix: 'In Cloud Manager open Firewalls › the firewall on this Linode › Inbound Rules. Add Accept rules for TCP 443, TCP 8444, UDP 3478 and UDP 41642 from all IPv4 and IPv6.' },
     other: { name: 'your provider', fix: `Your provider’s firewall in front of the machine (often called a security group or cloud firewall) must let in ${PORTS} from anywhere. The firewall on the server itself is already open.` },
   };
   const providerOf = (id) => PROVIDERS[id] || PROVIDERS.other;
 
   /**
-   * Where to create the server, for the desktop app's tour (web/TourWhere.tsx), from the website's get-started page
+   * Where to create the server, for the desktop app's tour (web/ServerWizard.tsx), from the website's get-started page
    * (taskdeskdev/website get-started.html: create links, sizes and where the user data goes), so the two can share this
    * list later. In this order; the first is preselected; `more`: behind "More providers". Each: where it runs (in world
    * terms), its create page, `field` where the user data goes, `plan` (only where the website names one), `kind` what to
@@ -329,7 +329,7 @@
       '- Use my existing login for the CLI. If it is not installed or not signed in, tell me what to run. Never ask me to paste an API token into the chat, and never print one.',
       '- Before you create anything that costs money, tell me the plan and its monthly price and wait for my OK.',
       '',
-      'You are done once the server is created and running with this user data: tell me its IP address. The Taskdesk desktop app on my computer watches the install (10 to 15 minutes) and joins the server by itself once the server reports that it is ready.',
+      'You are done once the server is created and running with this user data: tell me its IP address. The Taskdesk desktop app on my computer watches the install (10 to 15 minutes) and connects to the server by itself once the server reports that it is ready.',
       '',
       `${p.kind === 'line' ? 'The line' : `User data (${what})`}:`,
       '```',
@@ -361,7 +361,7 @@
       '- Before you create anything that costs money, tell me the plan and its monthly price and wait for my OK.',
       '- The line and the user data carry a one-time setup token: do not change them and never post them anywhere public.',
       '',
-      'You are done once the install runs on the server: tell me its IP address. The Taskdesk desktop app on my computer watches the install and joins the server by itself once the server reports that it is ready.',
+      'You are done once the install runs on the server: tell me its IP address. The Taskdesk desktop app on my computer watches the install and connects to the server by itself once the server reports that it is ready.',
       '',
       'The line (for a server I already have, run as root):',
       '```',
@@ -395,12 +395,12 @@
       const title = ended === 'tampered' ? 'This setup report changed its server' : 'The server deleted its setup report';
       const body =
         ended === 'tampered'
-          ? 'A newer report names another server than the first one did, so Taskdesk stopped watching it. Someone else may have your setup token (it is in the user data). Join only with a code you make on your server: sudo taskdesk-join'
-          : 'It does that once the first device joined, or when the token ran out. Make a join code on the server with: sudo taskdesk-join';
+          ? 'A newer report names another server than the first one did, so Taskdesk stopped watching it. Someone else may have your setup token (it is in the user data). Connect only with an invite link you make on your server: sudo taskdesk-join'
+          : 'It does that once the first device connected, or when the token ran out. Make an invite link on the server with: sudo taskdesk-join';
       return { phase: ended, title, body, steps: [], server: { ip: (pin && pin.ip) || '', meshHost: (pin && pin.meshHost) || '', provider: 'other', providerName: PROVIDERS.other.name }, log: [], join: null, checks: { due: false }, fix: null, at: 0, error: '' };
     }
     if (!state) {
-      return { phase: 'waiting', title: 'Waiting for your server', body: 'Your server reports here once it has started and downloaded the installer, usually a minute or two after you created it. (Once your first device joined, the server deletes its report, and this stays empty.)', steps: STEPS.map((s) => ({ ...s, status: 'pending', text: '' })), server: { ip: '', meshHost: '', provider: 'other', providerName: PROVIDERS.other.name }, log: [], join: null, checks: { due: false }, fix: null, at: 0, error };
+      return { phase: 'waiting', title: 'Waiting for your server', body: 'Your server reports here once it has started and downloaded the installer, usually a minute or two after you created it. (Once your first device is connected, the server deletes its report, and this stays empty.)', steps: STEPS.map((s) => ({ ...s, status: 'pending', text: '' })), server: { ip: '', meshHost: '', provider: 'other', providerName: PROVIDERS.other.name }, log: [], join: null, checks: { due: false }, fix: null, at: 0, error };
     }
     const byId = new Map((state.steps || []).map((s) => [s.id, s]));
     const steps = STEPS.map((s) => {
@@ -412,7 +412,7 @@
     if (pin && pin.meshHost) server.meshHost = pin.meshHost;
     if (pin && pin.ip) server.ip = pin.ip;
     const provider = providerOf(server.provider);
-    // A join code only for the server this setup named: its control host must be the (pinned) network host.
+    // An invite link only for the server this setup named: its control host must be the (pinned) network host.
     const host = String(server.meshHost || '').toLowerCase();
     const join = state.join && typeof state.join.code === 'string' && host && joinHost(state.join.code) === host ? { code: state.join.code, until: Number(state.join.until) || 0, host } : null;
     const fwBad = checks.tcp === 'fail' || checks.udp === 'fail';
@@ -421,11 +421,11 @@
     let title = 'Setting up your server';
     let body = state.current || '';
     if (state.noReport) (phase = 'noreport'), (title = 'This release cannot report its setup'), (body = String(state.noReport));
-    else if (state.expired) (phase = 'expired'), (title = 'This setup token has expired'), (body = 'It lives 48 hours. Make a join code on the server with: sudo taskdesk-join');
-    else if (state.joined) (phase = 'joined'), (title = 'Your device joined the server'), (body = 'The setup is finished. This token no longer works.');
+    else if (state.expired) (phase = 'expired'), (title = 'This setup token has expired'), (body = 'It lives 48 hours. Make an invite link on the server with: sudo taskdesk-join');
+    else if (state.joined) (phase = 'joined'), (title = 'Your device is connected to the server'), (body = 'The setup is finished. This token no longer works.');
     else if (failed) (phase = 'failed'), (title = `The setup stopped: ${failed.label}`), (body = failed.text || state.current || '');
-    else if (join && join.until > now) (phase = 'ready'), (title = 'Your server is ready'), (body = 'Join it with the code below. It works once, for one device.');
-    else if (join) (phase = 'running'), (title = 'Your server is ready'), (body = 'The last join code ran out. A fresh one comes within a few minutes.');
+    else if (join && join.until > now) (phase = 'ready'), (title = 'Your server is ready'), (body = 'Connect to it with the invite link below. It works once, for one device.');
+    else if (join) (phase = 'running'), (title = 'Your server is ready'), (body = 'The last invite link ran out. A fresh one comes within a few minutes.');
     return {
       phase,
       title,

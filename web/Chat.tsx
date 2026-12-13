@@ -802,6 +802,8 @@ function AnsweredWith({ ev, answer }: { ev: Ev<"ask">; answer?: CardAnswer }) {
         </span>
       </div>
     );
+  // The orchestrator answered it in the person's place: they never saw it (#1218).
+  if (ev.byOrchestrator) return <div className="fold-answer muted">{tr("Answered by Taskdesk")}</div>;
   if (!answer) return null;
   const picked = answer.picked.flatMap((i) => (ev.options[i] ? [{ o: ev.options[i], i }] : []));
   // Like Claude's: each picked option as a row with its letter, label, description and a check.
@@ -894,6 +896,7 @@ export function AskCard({
           )}
         </div>
       )}
+      {ev.byOrchestrator && <AnsweredWith ev={ev} />}
       {answer && !ev.closed && (answer.picked.length ? answer.note && <div className="fold-answer flush"><span className="fold-note">{answer.note}</span></div> : <AnsweredWith ev={ev} answer={answer} />)}
       {ev.commands.length > 0 && (
         <div className="cmds">
@@ -1514,6 +1517,37 @@ function RewindDialog({ task, events, start, onClose, onRestored }: {
   );
 }
 
+/** The Working line's clock, ticking once a second in here only: in Chat's own state it redrew the whole chat every
+ *  second while the agent worked. Takes a fresh time when a turn starts (or changes), so the first frames do not count
+ *  from a stale one ("Mulling it over -9s"). */
+function Ticking({ on, turn, children }: { on: boolean; turn?: number; children: (now: number) => ReactNode }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!on) return;
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [on, turn]);
+  return <>{children(now)}</>;
+}
+
+/** The actions a chat row calls (`stable` in Chat): the row may be drawn earlier, the call goes to the newest. */
+type RowActions = {
+  editQueued: (ev: Extract<ChatEvent, { kind: "user" }>) => void;
+  cancelQueued: (eventId: string) => void;
+  jumpToQuote: (q: Quote) => void;
+  react: (eventId: string, emoji: string, on: boolean) => void;
+  scrollToEvent: (id: string, mark?: boolean) => boolean;
+  sendNow: (eventId: string) => void;
+  startQuote: (ev: Ev<"user"> | Ev<"assistant">) => void;
+  fork: (eventId: string) => Promise<unknown>;
+  runBlock?: (command: string) => void;
+  onCommand: (c: Command, card?: CardRef) => void;
+  onRetryUnsent?: (eventId: string) => void;
+  onArchive: () => void;
+  onOpenTask?: (id: string) => boolean | void;
+};
+
 export function Chat(props: {
   task: Task;
   events: ChatEvent[] | undefined;
@@ -1617,7 +1651,6 @@ export function Chat(props: {
     return () => window.removeEventListener("taskdesk:draft", on);
   }, [task.id]);
   const [renaming, setRenaming] = useState(false);
-  const [now, setNow] = useState(Date.now());
   const scrollRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
 
@@ -1649,14 +1682,6 @@ export function Chat(props: {
     }
   }, [quote, task.id]);
 
-  // `now` stands still while the task is idle: take a fresh one as soon as a turn starts (or the turn changes), so
-  // the first frames do not count from a stale time ("Mulling it over -9s").
-  useEffect(() => {
-    if (!task.busy) return;
-    setNow(Date.now());
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, [task.busy, task.turnStartedAt]);
 
   // One stream: every event shows in the chat where it happened, also the person's questions and the agent's answers.
   const items = useMemo(() => toItems(events ?? []), [events]);
@@ -1700,6 +1725,26 @@ export function Chat(props: {
   );
   const quoteIds = useMemo(() => new Set(quotable.map((e) => e.id)), [quotable]);
   const canQuote = (ev: { id: string }) => quoteIds.has(ev.id);
+  // The newest actions for the memoized chat rows (`rowsEl`): set on every render, called through `stable`.
+  const latest = useRef<RowActions | null>(null);
+  const stable = useMemo<RowActions>(
+    () => ({
+      editQueued: (ev) => latest.current?.editQueued(ev),
+      cancelQueued: (id) => latest.current?.cancelQueued(id),
+      jumpToQuote: (q) => latest.current?.jumpToQuote(q),
+      react: (id, emoji, on) => latest.current?.react(id, emoji, on),
+      scrollToEvent: (id, mark) => latest.current?.scrollToEvent(id, mark) ?? false,
+      sendNow: (id) => latest.current?.sendNow(id),
+      startQuote: (ev) => latest.current?.startQuote(ev),
+      fork: async (id) => latest.current?.fork(id),
+      runBlock: (command) => latest.current?.onCommand({ label: command.split("\n")[0].slice(0, 80), command }),
+      onCommand: (c, card) => latest.current?.onCommand(c, card),
+      onRetryUnsent: (id) => latest.current?.onRetryUnsent?.(id),
+      onArchive: () => latest.current?.onArchive(),
+      onOpenTask: (id) => latest.current?.onOpenTask?.(id),
+    }),
+    [],
+  );
   const quoteOf = (ev: Ev<"user"> | Ev<"assistant">) => ({ id: ev.id, who: whoOf(ev, myId() ?? undefined, personName), excerpt: excerptOf(ev.text) });
   const startQuote = (ev: Ev<"user"> | Ev<"assistant">) => {
     setQuote(quoteOf(ev));
@@ -2017,9 +2062,13 @@ export function Chat(props: {
     window.addEventListener(PICKED_EVENT, on);
     return () => window.removeEventListener(PICKED_EVENT, on);
   }, [task.id, addFiles, addPick]);
-  // Dropped or pasted files need the reply box, so it opens for them.
+  // Dropped or pasted files need the reply box, so it opens for them: only when files come in. Files already there
+  // never reopen it, so esc folds a box with an attachment (it reopened at once and esc did nothing).
+  const fileCount = useRef(files.items.length);
   useEffect(() => {
-    if (files.items.length && !composing) onOpenComposer();
+    const more = files.items.length > fileCount.current;
+    fileCount.current = files.items.length;
+    if (more && !composing) onOpenComposer();
   }, [files.items.length, composing, onOpenComposer]);
   // Files still uploading do not hold the message back: it shows at once, the send waits for them (deferSend).
   const canSend = !!draft.trim() || files.items.some((it) => !it.error);
@@ -2335,6 +2384,7 @@ export function Chat(props: {
           <Md text={props.stream} className="msg-agent streaming" />
         )}
         {task.busy && (
+          <Ticking on={task.busy} turn={task.turnStartedAt}>{(now) => (
           <div className="working">
             <span>
               {task.status === "working"
@@ -2361,6 +2411,7 @@ export function Chat(props: {
               {tr("Stop")} <Kbd>X</Kbd>
             </UiButton>
           </div>
+          )}</Ticking>
         )}
         {canResume(task) && task.status !== "archived" && (
           <div className="working resume-line">
@@ -2377,6 +2428,13 @@ export function Chat(props: {
         )}
     </>
   );
+  // The rows are drawn again only when what they show changes (`rowsEl` below), not on every key typed into the reply
+  // box, every streamed word or the Working line's clock: redrawing a long chat each time made typing and scrolling
+  // stutter. A row drawn earlier keeps its handlers, so they call the newest version of each action through `latest`.
+  latest.current = {
+    editQueued, cancelQueued, jumpToQuote, react, scrollToEvent, sendNow, startQuote, fork,
+    onCommand: props.onCommand, onRetryUnsent: props.onRetryUnsent, onArchive: props.onArchive, onOpenTask: props.onOpenTask,
+  };
   const withMark = (it: Item): ReactNode =>
     !props.setupSession && itemKey(it) === markKey ? (
       <Fragment key={`new-${itemKey(it)}`}>
@@ -2413,17 +2471,17 @@ export function Chat(props: {
         <div className="msg-line">
         {ev.queued && !ev.sendingNow && !sendingNow.has(ev.id) && live && (isMine(task) || !isMultiplayer() || ev.person === myId()) && (
           <div className="queued-tools">
-            <IconButton size="sm" className="msg-act" onClick={() => editQueued(ev)} tip={tr("Edit: back into the reply box, out of the queue")} label={tr("Edit")}>
+            <IconButton size="sm" className="msg-act" onClick={() => stable.editQueued(ev)} tip={tr("Edit: back into the reply box, out of the queue")} label={tr("Edit")}>
               <I.pencil />
             </IconButton>
             <CopyBtn text={splitQuote(bodyOf(ev.text)).body.trim()} />
-            <IconButton size="sm" className="msg-act" onClick={() => cancelQueued(ev.id)} tip={tr("Delete: take this message back before the agent reads it")} label={tr("Delete")}>
+            <IconButton size="sm" className="msg-act" onClick={() => stable.cancelQueued(ev.id)} tip={tr("Delete: take this message back before the agent reads it")} label={tr("Delete")}>
               <I.close />
             </IconButton>
           </div>
         )}
         <UserMsg
-          onQuote={jumpToQuote}
+          onQuote={stable.jumpToQuote}
           quoteSource={(q) => sourceOf(quotable, q)?.text}
           text={ev.explain ? explainText(ev.text) : ev.text}
           voice={ev.voice}
@@ -2435,9 +2493,9 @@ export function Chat(props: {
           {ev.mode === "wait" && !ev.explain && <span className="msg-mode">{tr("question only")}</span>}
         </UserMsg>
         </div>
-        <ReactionChips ev={ev} can={canReact} onToggle={(e, on) => react(ev.id, e, on)} />
+        <ReactionChips ev={ev} can={canReact} onToggle={(e, on) => stable.react(ev.id, e, on)} />
         {replies[ev.id] && (
-          <UiButton type="button" variant="link" size="sm" className="msg-replies" onClick={() => scrollToEvent(replies[ev.id][0])} data-tip={tr("Show the agent's answer")}>
+          <UiButton type="button" variant="link" size="sm" className="msg-replies" onClick={() => stable.scrollToEvent(replies[ev.id][0])} data-tip={tr("Show the agent's answer")}>
             {replies[ev.id].length === 1 ? tr("1 reply") : tr("{n} replies", { n: replies[ev.id].length })}
           </UiButton>
         )}
@@ -2450,25 +2508,25 @@ export function Chat(props: {
           <div className="msg-actions show msg-unsent" role="status">
             <Badge tone="bad" size="sm" tip={tr("It did not reach the server (the connection dropped or Taskdesk restarted). Retry sends it again.")}>{tr("Not sent")}</Badge>
             {live && (
-              <Button variant="ghost" size="sm" onClick={() => props.onRetryUnsent?.(ev.id)} tip={tr("Send it again")}>
+              <Button variant="ghost" size="sm" onClick={() => stable.onRetryUnsent?.(ev.id)} tip={tr("Send it again")}>
                 {tr("Retry")}
               </Button>
             )}
-            <IconButton size="sm" onClick={() => editQueued(ev)} tip={tr("Edit: back into the reply box")} label={tr("Edit")}>
+            <IconButton size="sm" onClick={() => stable.editQueued(ev)} tip={tr("Edit: back into the reply box")} label={tr("Edit")}>
               <I.pencil />
             </IconButton>
           </div>
         )}
         {ev.queued && !ev.sendingNow && !sendingNow.has(ev.id) && live && (isMine(task) || !isMultiplayer() || ev.person === myId()) && (
-          <Button variant="ghost" size="sm" className="queued-send" onClick={() => sendNow(ev.id)} tip={tr("Queued: the agent reads it at its next step. Send now stops its current step and sends this at once")}>
+          <Button variant="ghost" size="sm" className="queued-send" onClick={() => stable.sendNow(ev.id)} tip={tr("Queued: the agent reads it at its next step. Send now stops its current step and sends this at once")}>
             {tr("Send now")}
           </Button>
         )}
         {!ev.queued && (
         <div className="msg-toolbar">
-          {canReact && !ev.local && <ReactPicker onPick={(e) => react(ev.id, e, !reactionChips(ev.reactions, isMultiplayer() ? myId() ?? undefined : undefined).some((c) => c.emoji === e && c.mine))} />}
+          {canReact && !ev.local && <ReactPicker onPick={(e) => stable.react(ev.id, e, !reactionChips(ev.reactions, isMultiplayer() ? myId() ?? undefined : undefined).some((c) => c.emoji === e && c.mine))} />}
           {canQuote(ev) && (
-            <IconButton size="sm" className="msg-act" data-hint="quote" onClick={() => startQuote(ev)} tip={tr("Reply to this message (A quotes the agent's last)")} label={tr("Reply to this message")}>
+            <IconButton size="sm" className="msg-act" data-hint="quote" onClick={() => stable.startQuote(ev)} tip={tr("Reply to this message (A quotes the agent's last)")} label={tr("Reply to this message")}>
               <I.reply />
             </IconButton>
           )}
@@ -2479,7 +2537,7 @@ export function Chat(props: {
             </IconButton>
           )}
           {ev.by === "person" && !ev.queued && !ev.local && isMine(task) && !task.incognito && (
-            <IconButton size="sm" className="msg-act" onClick={() => void fork(ev.id)} tip={tr("Fork: a new task with the conversation before this message")} label={tr("Fork")}>
+            <IconButton size="sm" className="msg-act" onClick={() => void stable.fork(ev.id)} tip={tr("Fork: a new task with the conversation before this message")} label={tr("Fork")}>
               <I.fork />
             </IconButton>
           )}
@@ -2490,23 +2548,23 @@ export function Chat(props: {
     case "assistant":
       return (
         <div key={ev.id} className="msg-agent-wrap" data-ev={ev.id}>
-          <AgentCites ev={ev} events={events ?? []} onJump={(id) => scrollToEvent(id) || flashNote(tr("That message is no longer in this chat"))} />
-          <Md text={splitCite(ev.text).body} className="msg-agent" onRun={runBlock} />
+          <AgentCites ev={ev} events={events ?? []} onJump={(id) => stable.scrollToEvent(id) || flashNote(tr("That message is no longer in this chat"))} />
+          <Md text={splitCite(ev.text).body} className="msg-agent" onRun={runBlock ? stable.runBlock : undefined} />
           <ArtifactCards items={artifactsIn([], ev.text)} />
           {ev.id === replyArchiveId && (
-            <Button size="sm" className="reply-archive" data-hint="archive" onClick={props.onArchive} tip={task.workflow?.jobs.length ? tr("Send this task back to Scheduled; its runs go on · E") : tr("Archive this task · E")} icon={<I.archive />} kbd="E">
+            <Button size="sm" className="reply-archive" data-hint="archive" onClick={stable.onArchive} tip={task.workflow?.jobs.length ? tr("Send this task back to Scheduled; its runs go on · E") : tr("Archive this task · E")} icon={<I.archive />} kbd="E">
               {tr(archiveKey(task))}
             </Button>
           )}
-          <ReactionChips ev={ev} can={canReact} onToggle={(e, on) => react(ev.id, e, on)} />
+          <ReactionChips ev={ev} can={canReact} onToggle={(e, on) => stable.react(ev.id, e, on)} />
           <div className="msg-actions agent">
             <CopyBtn text={splitCite(ev.text).body} />
             {canQuote(ev) && (
-              <IconButton size="sm" className="msg-act" data-hint="quote" onClick={() => startQuote(ev)} tip={tr("Reply to this message · A")} label={tr("Reply to this message")}>
+              <IconButton size="sm" className="msg-act" data-hint="quote" onClick={() => stable.startQuote(ev)} tip={tr("Reply to this message · A")} label={tr("Reply to this message")}>
                 <I.reply />
               </IconButton>
             )}
-            {canReact && <ReactPicker onPick={(e) => react(ev.id, e, !reactionChips(ev.reactions, isMultiplayer() ? myId() ?? undefined : undefined).some((c) => c.emoji === e && c.mine))} />}
+            {canReact && <ReactPicker onPick={(e) => stable.react(ev.id, e, !reactionChips(ev.reactions, isMultiplayer() ? myId() ?? undefined : undefined).some((c) => c.emoji === e && c.mine))} />}
             <SpeakBtn text={ev.text} />
             <span className="msg-time" data-tip={new Date(ev.at).toLocaleString(uiLocale())}>{ago(ev.at)}</span>
           </div>
@@ -2523,7 +2581,7 @@ export function Chat(props: {
     case "orchestrator":
       return props.setupSession ? null : <OrchestratorNote key={ev.id} ev={ev} />;
     case "activity":
-      return <ActivityRow key={ev.id} ev={ev} onOpenTask={props.onOpenTask} taskId={task.id} events={events} />;
+      return <ActivityRow key={ev.id} ev={ev} onOpenTask={props.onOpenTask ? stable.onOpenTask : undefined} taskId={task.id} events={events} />;
     case "compact":
       return <CompactRow key={ev.id} ev={ev} />;
     case "status":
@@ -2550,6 +2608,13 @@ export function Chat(props: {
       return null;
   }
   };
+  // The minute: relative times ("2m") under the messages move on once a minute.
+  const minute = Math.floor(Date.now() / 60_000);
+  const rowsEl = useMemo(
+    () => shown.map(withMark),
+    // biome-ignore lint/correctness/useExhaustiveDependencies: everything the rows read except the handlers (`stable`)
+    [shown, markKey, task, lastItem, picks, props.setupSession, sendingNow, live, quotable, quoteIds, canReact, replies, events, replyArchiveId, byMsg, answers, dock.done?.id, dones, tr, minute, !!runBlock, !!props.onOpenTask],
+  );
 
   // Later and Archive as header buttons: in the quick actions while the header has room, else as `head-compact`.
   const laterArchive = (cls: string): ReactNode => (
@@ -2798,7 +2863,7 @@ export function Chat(props: {
               <div />
             </div>
           ) : (
-            shown.map(withMark)
+            rowsEl
           )}
           {liveRows}
           {/* An approval this task waits for (1Password, a card, a protected account, an SMS code): Touch ID / iPhone. */}
@@ -2859,6 +2924,8 @@ export function Chat(props: {
                   ? tr("The Claude login expired. Sign in again (or switch the account), then reply to go on.")
                   : creditOffers.length > 0
                     ? tr("Usage limit reached on all resetting providers. Continue with a credit-based provider or switch account.")
+                    : task.limitSignedOut && task.provider && task.provider !== "claude"
+                      ? tr("{provider} is not signed in here. Sign in (⇧A → {provider}) or switch the provider, then reply to go on.", { provider: currentProviderName })
                     : task.provider && task.provider !== "claude"
                       ? tr("{provider} hit its usage limit. Switch the account or provider and the task goes on.", { provider: currentProviderName })
                       : tr("The Claude account hit its usage limit. Switch the account and the task goes on.")}

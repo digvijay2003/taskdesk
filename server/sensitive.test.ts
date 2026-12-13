@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { CARD_HOLD_MS, cardHolds, DEFAULT_SENSITIVE, droppedSites, IDLE_WIPE_MS, loadSensitive, normPattern, planWipe, saveSensitive, sensitiveSiteOf, sensitiveSiteOfUrl, SIGNIN_HOLD_MS, SiteTrail, wipeLog, wipeOffline } from './sensitive.ts';
+import { CARD_HOLD_MS, cardHolds, DEFAULT_SENSITIVE, droppedSites, IDLE_WIPE_MS, loadSensitive, normPattern, planWipe, saveSensitive, sensitiveSiteOf, sensitiveSiteOfUrl, SIGNIN_HOLD_MS, SiteTrail, storageHostsOnDisk, wipeLog, wipeOffline } from './sensitive.ts';
 import type { Cookie } from './sitefilter.ts';
 
 const S = DEFAULT_SENSITIVE;
@@ -42,6 +42,16 @@ test('patterns: typed sites are normalized, junk is refused', () => {
   assert.equal(normPattern('localhost'), null);
   assert.equal(normPattern(''), null);
   assert.equal(normPattern('a b.com'), null);
+});
+
+test('patterns: a site on a non-Latin domain (.рф, .中国) is kept as Chrome names it (punycode), typed with or without https://', () => {
+  assert.equal(normPattern('https://сбербанк.рф/'), 'xn--80abap1arsf.xn--p1ai');
+  assert.equal(normPattern('сбербанк.рф'), 'xn--80abap1arsf.xn--p1ai');
+  assert.equal(normPattern('*.Сбербанк.РФ/login'), 'xn--80abap1arsf.xn--p1ai');
+  assert.equal(normPattern('www.gov.cn.xn--fiqs8s'), 'www.gov.cn.xn--fiqs8s');
+  assert.equal(normPattern('https://xn--h2brj9c.xn--h2brj9c/'), 'xn--h2brj9c.xn--h2brj9c');
+  for (const bad of ['localhost', 'not a site', 'рф', 'xn--p1ai', 'a.xn--', 'a.xn--p1ai-', '127.0.0.1', '１２７.０.０.１']) assert.equal(normPattern(bad), null, bad);
+  assert.equal(sensitiveSiteOfUrl('https://online.сбербанк.рф/x', [normPattern('сбербанк.рф')!]), 'xn--80abap1arsf.xn--p1ai');
 });
 
 test('plan: a site without a tab is wiped at the end of a turn, one with a tab is left alone', () => {
@@ -97,6 +107,10 @@ test('settings: the list defaults, an old per-profile on/off is ignored, the fil
     assert.deepEqual(loadSensitive(env).sites, ['stripe.com', 'telnyx.com']);
     assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(dir, 'browser', 'sensitive-sites.json'), 'utf8'))), ['sites']);
     assert.throws(() => saveSensitive({ sites: ['not a site'] }, env), /Not a site/);
+    saveSensitive({ sites: ['stripe.com', 'https://сбербанк.рф/'] }, env);
+    assert.deepEqual(loadSensitive(env).sites, ['stripe.com', 'xn--80abap1arsf.xn--p1ai']);
+    fs.writeFileSync(path.join(dir, 'browser', 'sensitive-sites.json'), JSON.stringify({ sites: ['госуслуги.рф', 'xn--80abap1arsf.xn--p1ai', 'localhost'] }));
+    assert.deepEqual(loadSensitive(env).sites, ['xn--c1aapkosapc.xn--p1ai', 'xn--80abap1arsf.xn--p1ai'], 'a hand-written entry on .рф stays');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -124,6 +138,17 @@ test('offline profile: sensitive cookie rows and IndexedDB folders go, others st
     assert.deepEqual((after.prepare('SELECT host_key FROM cookies ORDER BY host_key').all() as { host_key: string }[]).map((r) => r.host_key), ['.github.com', 'challenges.cloudflare.com']);
     after.close();
     assert.deepEqual(fs.readdirSync(path.join(dir, 'Default', 'IndexedDB')), ['https_github.com_0.indexeddb.leveldb']);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('storage on disk: Local Storage origins on a punycode domain count with their whole host', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-sens-ls-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'Default', 'Local Storage', 'leveldb'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'Default', 'Local Storage', 'leveldb', '000003.log'), '_https://online.xn--80abap1arsf.xn--p1ai\0\x01k _https://dash.cloudflare.com\0\x01k');
+    assert.deepEqual(storageHostsOnDisk(dir).sort(), ['dash.cloudflare.com', 'online.xn--80abap1arsf.xn--p1ai']);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

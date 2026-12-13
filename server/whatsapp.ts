@@ -25,7 +25,7 @@ import type { Ctx } from './ctx.ts';
 import { DATA_DIR, type ChatEvent } from './store.ts';
 import { backfill } from './chatlog.ts';
 import { chatTaskId, inbound, inOrder, newChat as newChatCore, outgoingMd, registerChannel, saveFile, say, startChannels, toChatText, type Channel } from './channels.ts';
-import { mediaServable, uploadsDir } from './routes/media.ts';
+import { MEDIA_MAX, readMediaFor, uploadsDir } from './routes/media.ts';
 import { getPerson } from './people.ts';
 
 type Baileys = typeof import('baileys');
@@ -92,13 +92,14 @@ export function isDirect(key: { remoteJid?: string | null; fromMe?: boolean | nu
 }
 
 /** The sender's number of a 1:1 message: the jid itself or its phone-number twin (WhatsApp may key chats by LID). */
-export function senderNumber(key: { remoteJid?: string | null; remoteJidAlt?: string | null; senderPn?: string | null }, lidToPn?: (lid: string) => string | null): string | null {
+export async function senderNumber(key: { remoteJid?: string | null; remoteJidAlt?: string | null; senderPn?: string | null }, lidToPn?: (lid: string) => string | null | Promise<string | null>): Promise<string | null> {
   for (const j of [key.remoteJid, key.remoteJidAlt, key.senderPn]) {
     const n = numberOfJid(j);
     if (n) return n;
   }
   const lid = [key.remoteJid, key.remoteJidAlt].find((j) => j?.endsWith('@lid'));
-  return lid && lidToPn ? numberOfJid(lidToPn(lid)) : null;
+  // Baileys 7 answers the LID lookup with a promise: wait for it, else every LID sender looks unknown.
+  return lid && lidToPn ? numberOfJid(await lidToPn(lid)) : null;
 }
 
 /** Markdown as WhatsApp shows it: **bold** → *bold*, headings bold, [label](url) → label (url), no html. */
@@ -441,16 +442,16 @@ async function incoming(person: string | null, sock: Socket, m: WAMessage) {
   const B = await load();
   const k = m.key as WAMessage['key'] & { remoteJidAlt?: string; senderPn?: string };
   if (!isDirect(k) || !m.message) return;
-  const lidToPn = (lid: string) => {
-    const map = (sock as unknown as { signalRepository?: { lidMapping?: { getPNForLID?: (l: string) => string | null } } }).signalRepository?.lidMapping;
+  const lidToPn = async (lid: string) => {
+    const map = (sock as unknown as { signalRepository?: { lidMapping?: { getPNForLID?: (l: string) => string | null | Promise<string | null> } } }).signalRepository?.lidMapping;
     try {
-      const r = map?.getPNForLID?.(lid);
+      const r = await map?.getPNForLID?.(lid);
       return typeof r === 'string' ? r : null;
     } catch {
       return null;
     }
   };
-  const from = senderNumber(k, lidToPn);
+  const from = await senderNumber(k, lidToPn);
   const line = person;
   const lineCfg = readConfig(line);
   const msg = inner(m.message);
@@ -526,10 +527,11 @@ export const whatsappChannel: Channel = {
       if (r?.key.id) remember(r.key.id, r.message);
     }
     for (const f of msg.media) {
-      if (!mediaServable(f)) continue;
       const ext = path.extname(f).toLowerCase();
-      const content = ext === '.mp4' ? { video: fs.readFileSync(f) } : ['.png', '.jpg', '.jpeg', '.webp'].includes(ext) ? { image: fs.readFileSync(f) } : null;
-      if (!content) continue;
+      if (ext !== '.mp4' && !['.png', '.jpg', '.jpeg', '.webp'].includes(ext)) continue;
+      const data = readMediaFor(person, f, MEDIA_MAX);
+      if (!data) continue;
+      const content = ext === '.mp4' ? { video: data } : { image: data };
       const r = await t.sock.sendMessage(t.to, content);
       if (r?.key.id) remember(r.key.id, r.message);
     }

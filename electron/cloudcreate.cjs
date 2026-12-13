@@ -188,11 +188,20 @@ function pickPublicKey(files) {
 
 // ---------- plain-word errors ----------
 
+/** A text with {placeholders} filled in. Texts the page shows go out as key + values too (`key`, `vars`), so the phone
+ *  apps and the desktop app can translate the key (`tr(key, vars)`) instead of a sentence with a name inside. */
+function fill(key, vars = {}) {
+  return String(key).replace(/\{(\w+)\}/g, (all, k) => (vars[k] == null ? all : String(vars[k])));
+}
+
 class ProviderError extends Error {
-  constructor(kind, message, status = 0) {
-    super(message);
+  /** `message` is the English text, a key with {placeholders} that `vars` fills; `key`/`vars` keep both for the page. */
+  constructor(kind, message, status = 0, vars = {}) {
+    super(fill(message, vars));
     this.kind = kind;
     this.status = status;
+    this.key = String(message);
+    this.vars = vars;
   }
 }
 
@@ -211,7 +220,7 @@ function plainError(provider, status, body) {
   const p = PROVIDERS[provider] || { name: 'The provider', tokenUrl: '' };
   const msg = messageOf(body).replace(/\s+/g, ' ').trim().slice(0, 240);
   const code = codeOf(body);
-  const said = msg ? ` ${p.name} said: “${msg}”` : '';
+  const said = msg ? ' {provider} said: “{message}”' : '';
   const t = `${msg} ${code}`.toLowerCase();
   let kind = 'other';
   if (status === 401) kind = 'token';
@@ -221,16 +230,21 @@ function plainError(provider, status, body) {
   else if (/resource_unavailable|placement_error|unavailable|out of stock|sold out|not available|no capacity|insufficient capacity/.test(t) || status === 412) kind = 'stock';
   else if (status === 403) kind = 'scope';
   else if (/invalid token|token is (invalid|expired|revoked)|unable to authenticate/.test(t)) kind = 'token';
-  const text = {
-    token: `${p.name} did not accept this API token. Check that you copied all of it, and that it is not expired or deleted.${provider === 'vultr' ? ' At Vultr, also allow this computer’s IP address under Account › API › Access Control.' : ''}`,
-    scope: `This API token may only read. Make a new one with write access${p.scopes ? ` (${p.scopes})` : ''}.${said}`,
-    quota: `Your ${p.name} account reached its limit of servers or CPUs. Delete a server you no longer need, or ask ${p.name} to raise the limit.${said}`,
-    stock: `${p.name} has no free machine of this size in this region right now. Pick another region or size.${said}`,
-    payment: `${p.name} needs a payment method or a verified account before it creates a server. Add one in its console, then try again.${said}`,
-    rate: `${p.name} gets too many requests right now. Wait a minute, then try again.`,
-    other: `${p.name} answered with an error${status ? ` (${status})` : ''}.${said}`,
+  // Each variant is a whole key (a sentence with {placeholders}), never pieces put together: a translation needs the sentence.
+  const key = {
+    token: `{provider} did not accept this API token. Check that you copied all of it, and that it is not expired or deleted.${provider === 'vultr' ? ' At Vultr, also allow this computer’s IP address under Account › API › Access Control.' : ''}`,
+    scope: `This API token may only read. Make a new one with write access${p.scopes ? ' ({scopes})' : ''}.${said}`,
+    quota: `Your {provider} account reached its limit of servers or CPUs. Delete a server you no longer need, or ask {provider} to raise the limit.${said}`,
+    stock: `{provider} has no free machine of this size in this region right now. Pick another region or size.${said}`,
+    payment: `{provider} needs a payment method or a verified account before it creates a server. Add one in its console, then try again.${said}`,
+    rate: '{provider} gets too many requests right now. Wait a minute, then try again.',
+    other: `{provider} answered with an error${status ? ' ({status})' : ''}.${said}`,
   }[kind];
-  return new ProviderError(kind, text, status);
+  const vars = { provider: p.name };
+  if (msg) vars.message = msg;
+  if (kind === 'scope' && p.scopes) vars.scopes = p.scopes;
+  if (kind === 'other' && status) vars.status = status;
+  return new ProviderError(kind, key, status, vars);
 }
 
 // ---------- the real http (main.cjs) ----------
@@ -255,7 +269,7 @@ function makeHttp(provider, token, { fetchImpl = fetch, timeoutMs = 30_000 } = {
         redirect: 'error',
       });
     } catch {
-      throw new ProviderError('network', `${p.name} cannot be reached from this computer right now. Check the internet connection and try again.`);
+      throw new ProviderError('network', '{provider} cannot be reached from this computer right now. Check the internet connection and try again.', 0, { provider: p.name });
     }
     const text = await r.text().catch(() => '');
     let json = null;
@@ -597,7 +611,7 @@ function maskToken(token) {
 
 /**
  * Create (or, Hostinger, set up) the server: the SSH key first when asked, then the machine, then its public IPv4
- * (polled: some providers give it only a few seconds later). onStep(text) tells the page what happens. Returns
+ * (polled: some providers give it only a few seconds later). onStep(key, vars) tells the page what happens (a text with {placeholders}, `fill` makes the English). Returns
  * {provider, id, name, ip, consoleUrl, scriptId?}.
  *
  * One server per request (createflow.cjs keeps the request on disk):
@@ -627,21 +641,22 @@ async function createServer({ provider, http, region, size, vps, userData, key, 
       }
     } catch (err) {
       if (err.kind === 'token' || err.kind === 'network' || err.kind === 'rate') throw err;
-      throw new ProviderError('gone', `${p.name} does not show the server of the try before (id ${knownId}) with this token. Maybe you deleted it, or this token belongs to another project. Taskdesk makes no new one until you check ${p.name}’s console and choose Forget it.`, err.status || 0);
+      throw new ProviderError('gone', '{provider} does not show the server of the try before (id {id}) with this token. Maybe you deleted it, or this token belongs to another project. Taskdesk makes no new one until you check {provider}’s console and choose Forget it.', err.status || 0, { provider: p.name, id: String(knownId) });
     }
-    onStep(`Found it at ${p.name}: no second server`);
+    onStep('Found it at {provider}: no second server', { provider: p.name });
   } else if (retry && requestId) {
     onStep('Checking for the server of the try before');
     // Fails closed: when the provider cannot say, nothing new is created.
     made = await lookup();
-    if (made) onStep(`Found it at ${p.name}: no second server`);
-    else if (!mayCreate) throw new ProviderError('wait', `${p.name} did not answer the last create in time, and it does not list a server from it yet. Wait a few minutes and press Create again: Taskdesk checks again first.`);
+    if (made) onStep('Found it at {provider}: no second server', { provider: p.name });
+    else if (!mayCreate) throw new ProviderError('wait', '{provider} did not answer the last create in time, and it does not list a server from it yet. Wait a few minutes and press Create again: Taskdesk checks again first.', 0, { provider: p.name });
     else userData = (await onMiss()) ?? userData;
   }
   if (!made) {
     try {
       if (p.kind === 'setup') {
-        onStep(`Setting up ${vps.hostname || 'your VPS'} with Ubuntu 24.04`);
+        if (vps.hostname) onStep('Setting up {name} with Ubuntu 24.04', { name: vps.hostname });
+        else onStep('Setting up your VPS with Ubuntu 24.04');
         await onSent();
         made = await p.setup(http, { vps, userData, key, requestId, retry });
       } else {
@@ -650,14 +665,14 @@ async function createServer({ provider, http, region, size, vps, userData, key, 
           onStep('Adding your SSH key');
           keyId = await p.addKey(http, key);
         }
-        onStep(`Creating the server at ${p.name}`);
+        onStep('Creating the server at {provider}', { provider: p.name });
         await onSent();
         made = await p.create(http, { region, size, userData, key, keyId, requestId });
       }
     } catch (err) {
       if (!requestId || !mayHaveMade(err)) throw err;
       // No answer: the provider may have made it anyway (and may list it only a moment later). Look for a while.
-      onStep(`No answer from ${p.name}: checking whether it made the server`);
+      onStep('No answer from {provider}: checking whether it made the server', { provider: p.name });
       let found = null;
       for (let t = 0; !found && t < lookupFor; t += 10_000) {
         await wait(10_000);
@@ -667,7 +682,7 @@ async function createServer({ provider, http, region, size, vps, userData, key, 
         err.maybeMade = true;
         throw err;
       }
-      onStep(`Found it at ${p.name}: no second server`);
+      onStep('Found it at {provider}: no second server', { provider: p.name });
       made = found;
     }
   }
@@ -686,6 +701,7 @@ async function createServer({ provider, http, region, size, vps, userData, key, 
 }
 
 module.exports = {
+  fill,
   NAME,
   newRequestId,
   requestTag,

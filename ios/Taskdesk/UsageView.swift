@@ -51,6 +51,8 @@ struct ProviderUsage: Codable, Identifiable {
     var id: String
     var kind: String
     var name: String
+    /// An ACP provider's agent (its own logo in the model picker).
+    var agent: String?
     var email: String?
     var ready: Bool
     var status: String
@@ -473,11 +475,11 @@ private struct UsageCard: View {
                 HStack(spacing: 10) {
                     if let onRelogin {
                         Button(action: onRelogin) { CardButtonLabel(text: tr("Sign in again"), primary: onUse == nil) }
-                            .buttonStyle(PressStyle()).disabled(busy)
+                            .buttonStyle(PressableStyle()).disabled(busy)
                     }
                     if let onUse {
                         Button(action: onUse) { CardButtonLabel(text: busy ? tr("Switching…") : tr("Use this account"), primary: true) }
-                            .buttonStyle(PressStyle()).disabled(busy)
+                            .buttonStyle(PressableStyle()).disabled(busy)
                     }
                     Spacer(minLength: 0)
                 }

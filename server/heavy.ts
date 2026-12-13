@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { readTextSafe } from './safefile.ts';
 import { fileURLToPath } from 'node:url';
 import type { HookCallbackMatcher } from '@anthropic-ai/claude-agent-sdk';
 import { sq } from './places.ts';
@@ -120,7 +121,10 @@ export function heavyMarks(dir = HEAVY_DIR, isAlive = alive): HeavyMark[] {
     if (!isAlive(pid)) continue;
     let line = '';
     try {
-      line = fs.readFileSync(path.join(dir, n), 'utf8').split('\n')[0];
+      // Without blocking (safefile.ts): the folder is open to every person, and a FIFO there would hang the service.
+      const text = readTextSafe(path.join(dir, n), { maxBytes: 4096 });
+      if (text === null) continue;
+      line = text.split('\n')[0];
     } catch {
       continue;
     }

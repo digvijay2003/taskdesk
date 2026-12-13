@@ -22,3 +22,22 @@ test('the Mac draws its buttons over the page; Windows and Linux keep the system
   assert.match(win.icon, /assets[\\/]Taskdesk\.ico$/);
   assert.match(mainWindowOptions({}, 'p', 'linux').icon, /Taskdesk\.png$/);
 });
+
+test('the window shows the token background before its page draws, light or dark as the system', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const { windowBackground } = require('./window.cjs');
+  const tokens = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'design', 'tokens.json'), 'utf8'));
+  assert.equal(windowBackground(false), tokens.theme.bg.light);
+  assert.equal(windowBackground(true), tokens.theme.bg.dark);
+  assert.equal(mainWindowOptions({}, 'p', 'linux', null, true).backgroundColor, tokens.theme.bg.dark);
+});
+
+test('the desktop app\'s own pages carry no brand orange and no warm background (docs/design-system.md, rule 6)', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  for (const f of ['connect.cjs', 'install.cjs', 'window.cjs', 'main.cjs']) {
+    const src = fs.readFileSync(path.join(__dirname, f), 'utf8');
+    assert.doesNotMatch(src, /#d97757|#fafaf8/i, f);
+  }
+});

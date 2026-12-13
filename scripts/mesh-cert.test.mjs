@@ -1,8 +1,8 @@
 // What mesh.sh says and does when Let's Encrypt gave no certificate for the Taskdesk network's name (scripts/server/lib.sh:
 // le_kind, le_problem, le_fallback; #1198). Its limit of 5 certificates per name in 7 days (reached by reinstalls on one
 // IP, as the default <ip>.sslip.io name stays the same) is named, with another name and the date Let's Encrypt gives;
-// a connection error, too many failed tries or no clear reason say plainly that 443/tcp is blocked from outside, with
-// the setup page's words for opening it at the provider; a default name whose limit is used up moves to <ip>.nip.io.
+// connection errors and unclear failures point to the firewall; too many failed tries report the retry delay.
+// A default name whose limit is used up moves to <ip>.nip.io.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -62,7 +62,7 @@ test('without a public IPv4 the other name says where the address goes', () => {
   assert.match(problem('mesh.example.com', '', RATE_LIMITED), /TASKDESK_MESH_HOST=<public IPv4>\.nip\.io/)
 })
 
-const HETZNER_FIX = /Open 443\/tcp, 3478\/udp and 41642\/udp in the firewall in front of the server \(Hetzner\): In the Hetzner Cloud Console open Firewalls/
+const HETZNER_FIX = /Open 443\/tcp, 8444\/tcp, 3478\/udp and 41642\/udp in the firewall in front of the server \(Hetzner\): In the Hetzner Cloud Console open Firewalls/
 
 test('a connection error says 443/tcp is blocked from outside, with the setup page\'s Hetzner steps', () => {
   assert.equal(kind(CLOSED_PORT), 'connection')
@@ -72,10 +72,12 @@ test('a connection error says 443/tcp is blocked from outside, with the setup pa
   assert.doesNotMatch(msg, /too many|TASKDESK_MESH_HOST/)
 })
 
-test('too many failed tries points at the closed port, with the time of the next try', () => {
+test('too many failed tries reports the pause and makes the firewall advice conditional', () => {
   assert.equal(kind(FAILED_AUTHS), 'failedauth')
   const msg = problem('192-0-2-10.sslip.io', '192.0.2.10', FAILED_AUTHS)
-  assert.match(msg, /443\/tcp is blocked from outside/)
+  assert.match(msg, /^Let's Encrypt paused certificate requests for 192-0-2-10\.sslip\.io after 5 failed authorization attempts/)
+  assert.match(msg, /If the provider firewall still blocks 443\/tcp/)
+  assert.doesNotMatch(msg, /443\/tcp is blocked from outside/)
   assert.match(msg, HETZNER_FIX)
   assert.match(msg, /after 2026-12-10 10:02 UTC\./)
   assert.doesNotMatch(msg, /TASKDESK_MESH_HOST/)
@@ -214,11 +216,11 @@ test('the handshakes of mesh.sh\'s own check are noise, not Let\'s Encrypt\'s an
   assert.match(msg, HETZNER_FIX)
 })
 
-test('the failed tries that follow a blocked port: 443/tcp is blocked, with the Hetzner steps and the next try', () => {
+test('the failed tries in a Headscale log show the pause, Hetzner steps and the next try', () => {
   const log = `${NO_AUTHZ}\n${HANDSHAKE}\n${FAILED_AUTHS_HS}\n${HANDSHAKE}`
   assert.equal(kind(log), 'failedauth')
   const msg = problem('192-0-2-10.sslip.io', '192.0.2.10', log)
-  assert.match(msg, /^443\/tcp is blocked from outside this server/)
+  assert.match(msg, /^Let's Encrypt paused certificate requests/)
   assert.match(msg, HETZNER_FIX)
   assert.match(msg, /after 2026-12-11 10:20 UTC\./)
 })

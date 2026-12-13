@@ -1,21 +1,38 @@
 // What happens to dictated text after speech to text, in code (no model, no wait), like Wispr Flow:
 // spoken punctuation that cannot mean anything else ("neue Zeile", "Fragezeichen", "new paragraph", …) and snippets
 // (a spoken cue becomes the person's saved text). Words that also have another meaning ("Komma", "Punkt", "period")
-// are left to the clean-up model (CLEANUP_PROMPT in dictate.ts), which sees the sentence. Pure, tested.
+// are left to the clean-up model (DEFAULT_CLEANUP_PROMPT in speech/prefs.ts), which sees the sentence. Pure, tested.
 
-type Mark = { re: RegExp; to: string };
+// `named`: words that, right before the name, make it a thing in the sentence rather than a mark to type ("add a new
+// line after the import", "die nächste Zeile ist falsch", "a question mark over the budget"); the words then stay and
+// the clean-up model still sees them. Per language, as "an" is also a German particle ("Ruf mich an neue Zeile").
+type Mark = { re: RegExp; to: string; named?: RegExp };
 
 // German and English names of marks. Each takes the space and a comma or period whisper put before it.
 const word = (names: string) => new RegExp(`[ \\t]*[,.]?[ \\t]*\\b(?:${names})\\b[ \\t]*[,.]?`, 'giu');
+const after = (words: string) => new RegExp(`(?:^|[^\\p{L}\\p{N}])(?:${words})[ \\t]*$`, 'iu');
+const EN_PHRASE = after('a|an|the|this|that|each|every|another|any');
+// Before a one-word mark only articles that never end a sentence: "this", "that", and the German "das" and "ein" do
+// ("Who did that question mark", "Was kostet das Fragezeichen", "Steigst du ein Fragezeichen"), so a German one-word
+// mark has no `named`.
+const EN_ONE = after('a|an|the');
 const MARKS: Mark[] = [
-  { re: word('neuer Absatz|neuen Absatz|new paragraph'), to: '\n\n' },
-  { re: word('neue Zeile|nächste Zeile|new line|next line'), to: '\n' },
-  { re: word('Fragezeichen|question mark'), to: '?' },
-  { re: word('Ausrufezeichen|exclamation mark|exclamation point'), to: '!' },
+  { re: word('neuer Absatz'), to: '\n\n', named: after('ein|kein') },
+  { re: word('neuen Absatz'), to: '\n\n', named: after('den|einen|diesen|jeden|keinen|dem|einem|diesem|jedem|keinem') },
+  { re: word('new paragraph'), to: '\n\n', named: EN_PHRASE },
+  { re: word('neue Zeile|nächste Zeile'), to: '\n', named: after('die|eine|diese|jede|keine') },
+  { re: word('new line|next line'), to: '\n', named: EN_PHRASE },
+  { re: word('Fragezeichen'), to: '?' },
+  { re: word('question mark'), to: '?', named: EN_ONE },
+  { re: word('Ausrufezeichen'), to: '!' },
+  { re: word('exclamation mark|exclamation point'), to: '!', named: EN_ONE },
   { re: word('Doppelpunkt'), to: ':' },
-  { re: word('Semikolon|semicolon'), to: ';' },
-  { re: word('Klammer auf|open bracket|open parenthesis'), to: ' (' },
-  { re: word('Klammer zu|close bracket|close parenthesis'), to: ')' },
+  { re: word('Semikolon'), to: ';' },
+  { re: word('semicolon'), to: ';', named: EN_ONE },
+  { re: word('Klammer auf'), to: ' (' },
+  { re: word('open bracket|open parenthesis'), to: ' (', named: EN_ONE },
+  { re: word('Klammer zu'), to: ')' },
+  { re: word('close bracket|close parenthesis'), to: ')', named: EN_ONE },
   { re: word('Anführungszeichen unten|Anführungszeichen auf'), to: ' „' },
   { re: word('Anführungszeichen oben|Anführungszeichen zu'), to: '“' },
 ];
@@ -27,7 +44,9 @@ export const AMBIGUOUS_MARKS = /\b(komma|punkt|comma|period|full stop|bindestric
  *  becomes a capital. */
 export function spokenMarks(text: string): string {
   let out = text;
-  for (const m of MARKS) out = out.replace(m.re, m.to);
+  // A comma or period whisper put between the article and the name ends the phrase: "Ich will die. Neue Zeile."
+  const keep = (m: Mark, hit: string, before: string) => !!m.named && !/^[ \t]*[,.]/.test(hit) && m.named.test(before);
+  for (const m of MARKS) out = out.replace(m.re, (hit: string, at: number, all: string) => (keep(m, hit, all.slice(0, at)) ? hit : m.to));
   return (
     out
       .replace(/[ \t]+\n/g, '\n')
@@ -42,25 +61,25 @@ export function spokenMarks(text: string): string {
 }
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const cueBody = (cue: string) => cue.trim().split(/[\s-]+/).filter(Boolean).map(esc).join('[\\s-]*');
 /** A cue as a pattern: case and the space or hyphen between its words do not matter, nor marks around it. */
-function cuePattern(cue: string, whole: boolean) {
-  const words = cue.trim().split(/[\s-]+/).filter(Boolean).map(esc);
-  const body = words.join('[\\s-]*');
-  return whole ? new RegExp(`^[\\s,.!?:;"„“]*${body}[\\s,.!?:;"„“]*$`, 'iu') : new RegExp(`(?<![\\p{L}\\p{N}])${body}(?![\\p{L}\\p{N}])[.!]?`, 'giu');
+function cuePattern(cue: string) {
+  return new RegExp(`^[\\s,.!?:;"„“]*${cueBody(cue)}[\\s,.!?:;"„“]*$`, 'iu');
 }
 
 /** Snippets: a dictation that is only a cue becomes its text; a cue inside a sentence is replaced where it stands.
- *  Longer cues first, so "mein Kalenderlink lang" wins over "mein Kalenderlink". */
+ *  Longer cues first, so "mein Kalenderlink lang" wins over "mein Kalenderlink". All cues are replaced in one pass over
+ *  the dictated text: a cue that shows up inside another snippet's text is left alone. */
 export function applySnippets(text: string, snippets: { cue: string; text: string }[]): { text: string; used: string[] } {
   const list = [...snippets].filter((s) => s.cue.trim().length >= 2).sort((a, b) => b.cue.length - a.cue.length);
-  for (const s of list) if (cuePattern(s.cue, true).test(text)) return { text: s.text, used: [s.cue] };
-  let out = text;
-  const used: string[] = [];
-  for (const s of list) {
-    const re = cuePattern(s.cue, false);
-    if (!re.test(out)) continue;
-    used.push(s.cue);
-    out = out.replace(cuePattern(s.cue, false), () => s.text);
-  }
-  return { text: out, used };
+  for (const s of list) if (cuePattern(s.cue).test(text)) return { text: s.text, used: [s.cue] };
+  if (!list.length) return { text, used: [] };
+  const any = new RegExp(`(?<![\\p{L}\\p{N}])(?:${list.map((s) => `(${cueBody(s.cue)})`).join('|')})(?![\\p{L}\\p{N}])[.!]?`, 'giu');
+  const used = new Set<string>();
+  const out = text.replace(any, (...m: unknown[]) => {
+    const i = list.findIndex((_, k) => m[k + 1] !== undefined);
+    used.add(list[i].cue);
+    return list[i].text;
+  });
+  return { text: out, used: list.map((s) => s.cue).filter((c) => used.has(c)) };
 }

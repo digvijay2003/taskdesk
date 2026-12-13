@@ -99,3 +99,18 @@ test('parseTraits: a small plain object of strings and booleans', () => {
   for (const bad of [null, undefined, 'high', 3, ['a'], { a: 1 }, { a: null }, { a: 'x'.repeat(41) }, { ['k'.repeat(41)]: true }, Object.fromEntries(Array.from({ length: 17 }, (_, i) => [`k${i}`, true]))]) assert.equal(parseTraits(bad), null, JSON.stringify(bad));
   assert.equal(parseTraits(new Date()), null);
 });
+
+// The cases the phones run too (ios ModelOptionsTests, android ModelOptionsTest): the web's rules must give the same.
+test('modeloptions.cases.json: currentValue, validTraits, nextTraits, reasoningOf and triggerDetail as the phones run them', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { nextTraits, reasoningOf } = await import('./modeloptions.ts');
+  const c = JSON.parse(readFileSync(new URL('./modeloptions.cases.json', import.meta.url), 'utf8'));
+  const set = (n: string): OptionDescriptor[] => c.sets[n];
+  const t = (x: unknown) => (x ?? undefined) as Record<string, string | boolean> | undefined;
+  assert.ok(c.current.length > 50);
+  for (const x of c.current) assert.deepEqual(currentValue(set(x.set).find((d) => d.id === x.id)!, t(x.traits)), x.out, `${x.set} ${x.id}`);
+  for (const x of c.valid) assert.deepEqual(validTraits(set(x.set), t(x.traits)), x.out);
+  for (const x of c.next) assert.deepEqual(nextTraits(set(x.set), t(x.traits), x.id, x.value), x.out, `${x.set} ${x.id}=${x.value}`);
+  for (const x of c.reasoning) assert.equal(reasoningOf(set(x.set))?.id ?? null, x.id);
+  for (const x of c.detail) assert.equal(triggerDetail(set(x.set), t(x.traits)), x.out);
+});

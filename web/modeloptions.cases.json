@@ -1,0 +1,2218 @@
+{
+ "about": "web/modeloptions.ts currentValue, validTraits, nextTraits, reasoningOf, triggerDetail; run by web/modeloptions.test.ts, ios ModelOptionsTests, android ModelOptionsTest. Regenerate from the web rules when they change.",
+ "sets": {
+  "opus": [
+   {
+    "id": "effort",
+    "native": "medium",
+    "label": "Reasoning",
+    "type": "select",
+    "options": [
+     {
+      "id": "low",
+      "label": "Low"
+     },
+     {
+      "id": "medium",
+      "label": "Medium",
+      "isDefault": true
+     },
+     {
+      "id": "high",
+      "label": "High"
+     },
+     {
+      "id": "xhigh",
+      "label": "Extra High"
+     },
+     {
+      "id": "max",
+      "label": "Max"
+     },
+     {
+      "id": "ultrathink",
+      "label": "Ultrathink"
+     }
+    ],
+    "promptInjectedValues": [
+     "ultrathink"
+    ]
+   },
+   {
+    "id": "fastMode",
+    "label": "Fast Mode",
+    "type": "boolean",
+    "description": "Faster output, uses more of your limits"
+   },
+   {
+    "id": "ultracode",
+    "label": "Ultracode",
+    "type": "boolean",
+    "description": "Extra high effort plus multi-agent workflows"
+   }
+  ],
+  "haiku45": [
+   {
+    "id": "thinking",
+    "label": "Thinking",
+    "type": "boolean"
+   }
+  ],
+  "codex": [
+   {
+    "id": "reasoningEffort",
+    "label": "Reasoning",
+    "type": "select",
+    "options": [
+     {
+      "id": "low",
+      "label": "Low",
+      "isDefault": false
+     },
+     {
+      "id": "medium",
+      "label": "Medium",
+      "isDefault": true
+     },
+     {
+      "id": "high",
+      "label": "High",
+      "isDefault": false
+     },
+     {
+      "id": "xhigh",
+      "label": "Extra High",
+      "isDefault": false
+     }
+    ]
+   },
+   {
+    "id": "serviceTier",
+    "label": "Service Tier",
+    "type": "select",
+    "options": [
+     {
+      "id": "default",
+      "label": "Standard",
+      "isDefault": true
+     },
+     {
+      "id": "flex",
+      "label": "Flex"
+     },
+     {
+      "id": "priority",
+      "label": "Priority"
+     }
+    ]
+   }
+  ],
+  "acp": [
+   {
+    "id": "effortLevel",
+    "label": "Effort",
+    "type": "select",
+    "role": "reasoning",
+    "options": [
+     {
+      "id": "low",
+      "label": "Low"
+     },
+     {
+      "id": "high",
+      "label": "High",
+      "isDefault": true
+     }
+    ]
+   },
+   {
+    "id": "mode",
+    "label": "Mode",
+    "type": "select",
+    "options": [
+     {
+      "id": "code",
+      "label": "Code",
+      "isDefault": true
+     },
+     {
+      "id": "architect",
+      "label": "Architect"
+     }
+    ]
+   }
+  ],
+  "none": []
+ },
+ "current": [
+  {
+   "set": "opus",
+   "id": "effort",
+   "traits": null,
+   "out": "medium"
+  },
+  {
+   "set": "opus",
+   "id": "fastMode",
+   "traits": null,
+   "out": false
+  },
+  {
+   "set": "opus",
+   "id": "ultracode",
+   "traits": null,
+   "out": false
+  },
+  {
+   "set": "opus",
+   "id": "effort",
+   "traits": {},
+   "out": "medium"
+  },
+  {
+   "set": "opus",
+   "id": "fastMode",
+   "traits": {},
+   "out": false
+  },
+  {
+   "set": "opus",
+   "id": "ultracode",
+   "traits": {},
+   "out": false
+  },
+  {
+   "set": "opus",
+   "id": "effort",
+   "traits": {
+    "effort": "high"
+   },
+   "out": "high"
+  },
+  {
+   "set": "opus",
+   "id": "fastMode",
+   "traits": {
+    "effort": "high"
+   },
+   "out": false
+  },
+  {
+   "set": "opus",
+   "id": "ultracode",
+   "traits": {
+    "effort": "high"
+   },
+   "out": false
+  },
+  {
+   "set": "opus",
+   "id": "effort",
+   "traits": {
+    "effort": "bogus"
+   },
+   "out": "medium"
+  },
+  {
+   "set": "opus",
+   "id": "fastMode",
+   "traits": {
+    "effort": "bogus"
+   },
+   "out": false
+  },
+  {
+   "set": "opus",
+   "id": "ultracode",
+   "traits": {
+    "effort": "bogus"
+   },
+   "out": false
+  },
+  {
+   "set": "opus",
+   "id": "effort",
+   "traits": {
+    "effort": "high",
+    "fastMode": true
+   },
+   "out": "high"
+  },
+  {
+   "set": "opus",
+   "id": "fastMode",
+   "traits": {
+    "effort": "high",
+    "fastMode": true
+   },
+   "out": true
+  },
+  {
+   "set": "opus",
+   "id": "ultracode",
+   "traits": {
+    "effort": "high",
+    "fastMode": true
+   },
+   "out": false
+  },
+  {
+   "set": "opus",
+   "id": "effort",
+   "traits": {
+    "ultracode": true,
+    "effort": "low"
+   },
+   "out": "low"
+  },
+  {
+   "set": "opus",
+   "id": "fastMode",
+   "traits": {
+    "ultracode": true,
+    "effort": "low"
+   },
+   "out": false
+  },
+  {
+   "set": "opus",
+   "id": "ultracode",
+   "traits": {
+    "ultracode": true,
+    "effort": "low"
+   },
+   "out": true
+  },
+  {
+   "set": "opus",
+   "id": "effort",
+   "traits": {
+    "reasoningEffort": "xhigh",
+    "serviceTier": "priority"
+   },
+   "out": "medium"
+  },
+  {
+   "set": "opus",
+   "id": "fastMode",
+   "traits": {
+    "reasoningEffort": "xhigh",
+    "serviceTier": "priority"
+   },
+   "out": false
+  },
+  {
+   "set": "opus",
+   "id": "ultracode",
+   "traits": {
+    "reasoningEffort": "xhigh",
+    "serviceTier": "priority"
+   },
+   "out": false
+  },
+  {
+   "set": "opus",
+   "id": "effort",
+   "traits": {
+    "serviceTier": "default"
+   },
+   "out": "medium"
+  },
+  {
+   "set": "opus",
+   "id": "fastMode",
+   "traits": {
+    "serviceTier": "default"
+   },
+   "out": false
+  },
+  {
+   "set": "opus",
+   "id": "ultracode",
+   "traits": {
+    "serviceTier": "default"
+   },
+   "out": false
+  },
+  {
+   "set": "opus",
+   "id": "effort",
+   "traits": {
+    "thinking": true
+   },
+   "out": "medium"
+  },
+  {
+   "set": "opus",
+   "id": "fastMode",
+   "traits": {
+    "thinking": true
+   },
+   "out": false
+  },
+  {
+   "set": "opus",
+   "id": "ultracode",
+   "traits": {
+    "thinking": true
+   },
+   "out": false
+  },
+  {
+   "set": "opus",
+   "id": "effort",
+   "traits": {
+    "effortLevel": "low",
+    "mode": "architect",
+    "stray": "x"
+   },
+   "out": "medium"
+  },
+  {
+   "set": "opus",
+   "id": "fastMode",
+   "traits": {
+    "effortLevel": "low",
+    "mode": "architect",
+    "stray": "x"
+   },
+   "out": false
+  },
+  {
+   "set": "opus",
+   "id": "ultracode",
+   "traits": {
+    "effortLevel": "low",
+    "mode": "architect",
+    "stray": "x"
+   },
+   "out": false
+  },
+  {
+   "set": "haiku45",
+   "id": "thinking",
+   "traits": null,
+   "out": false
+  },
+  {
+   "set": "haiku45",
+   "id": "thinking",
+   "traits": {},
+   "out": false
+  },
+  {
+   "set": "haiku45",
+   "id": "thinking",
+   "traits": {
+    "effort": "high"
+   },
+   "out": false
+  },
+  {
+   "set": "haiku45",
+   "id": "thinking",
+   "traits": {
+    "effort": "bogus"
+   },
+   "out": false
+  },
+  {
+   "set": "haiku45",
+   "id": "thinking",
+   "traits": {
+    "effort": "high",
+    "fastMode": true
+   },
+   "out": false
+  },
+  {
+   "set": "haiku45",
+   "id": "thinking",
+   "traits": {
+    "ultracode": true,
+    "effort": "low"
+   },
+   "out": false
+  },
+  {
+   "set": "haiku45",
+   "id": "thinking",
+   "traits": {
+    "reasoningEffort": "xhigh",
+    "serviceTier": "priority"
+   },
+   "out": false
+  },
+  {
+   "set": "haiku45",
+   "id": "thinking",
+   "traits": {
+    "serviceTier": "default"
+   },
+   "out": false
+  },
+  {
+   "set": "haiku45",
+   "id": "thinking",
+   "traits": {
+    "thinking": true
+   },
+   "out": true
+  },
+  {
+   "set": "haiku45",
+   "id": "thinking",
+   "traits": {
+    "effortLevel": "low",
+    "mode": "architect",
+    "stray": "x"
+   },
+   "out": false
+  },
+  {
+   "set": "codex",
+   "id": "reasoningEffort",
+   "traits": null,
+   "out": "medium"
+  },
+  {
+   "set": "codex",
+   "id": "serviceTier",
+   "traits": null,
+   "out": "default"
+  },
+  {
+   "set": "codex",
+   "id": "reasoningEffort",
+   "traits": {},
+   "out": "medium"
+  },
+  {
+   "set": "codex",
+   "id": "serviceTier",
+   "traits": {},
+   "out": "default"
+  },
+  {
+   "set": "codex",
+   "id": "reasoningEffort",
+   "traits": {
+    "effort": "high"
+   },
+   "out": "medium"
+  },
+  {
+   "set": "codex",
+   "id": "serviceTier",
+   "traits": {
+    "effort": "high"
+   },
+   "out": "default"
+  },
+  {
+   "set": "codex",
+   "id": "reasoningEffort",
+   "traits": {
+    "effort": "bogus"
+   },
+   "out": "medium"
+  },
+  {
+   "set": "codex",
+   "id": "serviceTier",
+   "traits": {
+    "effort": "bogus"
+   },
+   "out": "default"
+  },
+  {
+   "set": "codex",
+   "id": "reasoningEffort",
+   "traits": {
+    "effort": "high",
+    "fastMode": true
+   },
+   "out": "medium"
+  },
+  {
+   "set": "codex",
+   "id": "serviceTier",
+   "traits": {
+    "effort": "high",
+    "fastMode": true
+   },
+   "out": "default"
+  },
+  {
+   "set": "codex",
+   "id": "reasoningEffort",
+   "traits": {
+    "ultracode": true,
+    "effort": "low"
+   },
+   "out": "medium"
+  },
+  {
+   "set": "codex",
+   "id": "serviceTier",
+   "traits": {
+    "ultracode": true,
+    "effort": "low"
+   },
+   "out": "default"
+  },
+  {
+   "set": "codex",
+   "id": "reasoningEffort",
+   "traits": {
+    "reasoningEffort": "xhigh",
+    "serviceTier": "priority"
+   },
+   "out": "xhigh"
+  },
+  {
+   "set": "codex",
+   "id": "serviceTier",
+   "traits": {
+    "reasoningEffort": "xhigh",
+    "serviceTier": "priority"
+   },
+   "out": "priority"
+  },
+  {
+   "set": "codex",
+   "id": "reasoningEffort",
+   "traits": {
+    "serviceTier": "default"
+   },
+   "out": "medium"
+  },
+  {
+   "set": "codex",
+   "id": "serviceTier",
+   "traits": {
+    "serviceTier": "default"
+   },
+   "out": "default"
+  },
+  {
+   "set": "codex",
+   "id": "reasoningEffort",
+   "traits": {
+    "thinking": true
+   },
+   "out": "medium"
+  },
+  {
+   "set": "codex",
+   "id": "serviceTier",
+   "traits": {
+    "thinking": true
+   },
+   "out": "default"
+  },
+  {
+   "set": "codex",
+   "id": "reasoningEffort",
+   "traits": {
+    "effortLevel": "low",
+    "mode": "architect",
+    "stray": "x"
+   },
+   "out": "medium"
+  },
+  {
+   "set": "codex",
+   "id": "serviceTier",
+   "traits": {
+    "effortLevel": "low",
+    "mode": "architect",
+    "stray": "x"
+   },
+   "out": "default"
+  },
+  {
+   "set": "acp",
+   "id": "effortLevel",
+   "traits": null,
+   "out": "high"
+  },
+  {
+   "set": "acp",
+   "id": "mode",
+   "traits": null,
+   "out": "code"
+  },
+  {
+   "set": "acp",
+   "id": "effortLevel",
+   "traits": {},
+   "out": "high"
+  },
+  {
+   "set": "acp",
+   "id": "mode",
+   "traits": {},
+   "out": "code"
+  },
+  {
+   "set": "acp",
+   "id": "effortLevel",
+   "traits": {
+    "effort": "high"
+   },
+   "out": "high"
+  },
+  {
+   "set": "acp",
+   "id": "mode",
+   "traits": {
+    "effort": "high"
+   },
+   "out": "code"
+  },
+  {
+   "set": "acp",
+   "id": "effortLevel",
+   "traits": {
+    "effort": "bogus"
+   },
+   "out": "high"
+  },
+  {
+   "set": "acp",
+   "id": "mode",
+   "traits": {
+    "effort": "bogus"
+   },
+   "out": "code"
+  },
+  {
+   "set": "acp",
+   "id": "effortLevel",
+   "traits": {
+    "effort": "high",
+    "fastMode": true
+   },
+   "out": "high"
+  },
+  {
+   "set": "acp",
+   "id": "mode",
+   "traits": {
+    "effort": "high",
+    "fastMode": true
+   },
+   "out": "code"
+  },
+  {
+   "set": "acp",
+   "id": "effortLevel",
+   "traits": {
+    "ultracode": true,
+    "effort": "low"
+   },
+   "out": "high"
+  },
+  {
+   "set": "acp",
+   "id": "mode",
+   "traits": {
+    "ultracode": true,
+    "effort": "low"
+   },
+   "out": "code"
+  },
+  {
+   "set": "acp",
+   "id": "effortLevel",
+   "traits": {
+    "reasoningEffort": "xhigh",
+    "serviceTier": "priority"
+   },
+   "out": "high"
+  },
+  {
+   "set": "acp",
+   "id": "mode",
+   "traits": {
+    "reasoningEffort": "xhigh",
+    "serviceTier": "priority"
+   },
+   "out": "code"
+  },
+  {
+   "set": "acp",
+   "id": "effortLevel",
+   "traits": {
+    "serviceTier": "default"
+   },
+   "out": "high"
+  },
+  {
+   "set": "acp",
+   "id": "mode",
+   "traits": {
+    "serviceTier": "default"
+   },
+   "out": "code"
+  },
+  {
+   "set": "acp",
+   "id": "effortLevel",
+   "traits": {
+    "thinking": true
+   },
+   "out": "high"
+  },
+  {
+   "set": "acp",
+   "id": "mode",
+   "traits": {
+    "thinking": true
+   },
+   "out": "code"
+  },
+  {
+   "set": "acp",
+   "id": "effortLevel",
+   "traits": {
+    "effortLevel": "low",
+    "mode": "architect",
+    "stray": "x"
+   },
+   "out": "low"
+  },
+  {
+   "set": "acp",
+   "id": "mode",
+   "traits": {
+    "effortLevel": "low",
+    "mode": "architect",
+    "stray": "x"
+   },
+   "out": "architect"
+  }
+ ],
+ "valid": [
+  {
+   "set": "opus",
+   "traits": null,
+   "out": {}
+  },
+  {
+   "set": "opus",
+   "traits": {},
+   "out": {}
+  },
+  {
+   "set": "opus",
+   "traits": {
+    "effort": "high"
+   },
+   "out": {
+    "effort": "high"
+   }
+  },
+  {
+   "set": "opus",
+   "traits": {
+    "effort": "bogus"
+   },
+   "out": {}
+  },
+  {
+   "set": "opus",
+   "traits": {
+    "effort": "high",
+    "fastMode": true
+   },
+   "out": {
+    "effort": "high",
+    "fastMode": true
+   }
+  },
+  {
+   "set": "opus",
+   "traits": {
+    "ultracode": true,
+    "effort": "low"
+   },
+   "out": {
+    "effort": "low",
+    "ultracode": true
+   }
+  },
+  {
+   "set": "opus",
+   "traits": {
+    "reasoningEffort": "xhigh",
+    "serviceTier": "priority"
+   },
+   "out": {}
+  },
+  {
+   "set": "opus",
+   "traits": {
+    "serviceTier": "default"
+   },
+   "out": {}
+  },
+  {
+   "set": "opus",
+   "traits": {
+    "thinking": true
+   },
+   "out": {}
+  },
+  {
+   "set": "opus",
+   "traits": {
+    "effortLevel": "low",
+    "mode": "architect",
+    "stray": "x"
+   },
+   "out": {}
+  },
+  {
+   "set": "haiku45",
+   "traits": null,
+   "out": {}
+  },
+  {
+   "set": "haiku45",
+   "traits": {},
+   "out": {}
+  },
+  {
+   "set": "haiku45",
+   "traits": {
+    "effort": "high"
+   },
+   "out": {}
+  },
+  {
+   "set": "haiku45",
+   "traits": {
+    "effort": "bogus"
+   },
+   "out": {}
+  },
+  {
+   "set": "haiku45",
+   "traits": {
+    "effort": "high",
+    "fastMode": true
+   },
+   "out": {}
+  },
+  {
+   "set": "haiku45",
+   "traits": {
+    "ultracode": true,
+    "effort": "low"
+   },
+   "out": {}
+  },
+  {
+   "set": "haiku45",
+   "traits": {
+    "reasoningEffort": "xhigh",
+    "serviceTier": "priority"
+   },
+   "out": {}
+  },
+  {
+   "set": "haiku45",
+   "traits": {
+    "serviceTier": "default"
+   },
+   "out": {}
+  },
+  {
+   "set": "haiku45",
+   "traits": {
+    "thinking": true
+   },
+   "out": {
+    "thinking": true
+   }
+  },
+  {
+   "set": "haiku45",
+   "traits": {
+    "effortLevel": "low",
+    "mode": "architect",
+    "stray": "x"
+   },
+   "out": {}
+  },
+  {
+   "set": "codex",
+   "traits": null,
+   "out": {}
+  },
+  {
+   "set": "codex",
+   "traits": {},
+   "out": {}
+  },
+  {
+   "set": "codex",
+   "traits": {
+    "effort": "high"
+   },
+   "out": {}
+  },
+  {
+   "set": "codex",
+   "traits": {
+    "effort": "bogus"
+   },
+   "out": {}
+  },
+  {
+   "set": "codex",
+   "traits": {
+    "effort": "high",
+    "fastMode": true
+   },
+   "out": {}
+  },
+  {
+   "set": "codex",
+   "traits": {
+    "ultracode": true,
+    "effort": "low"
+   },
+   "out": {}
+  },
+  {
+   "set": "codex",
+   "traits": {
+    "reasoningEffort": "xhigh",
+    "serviceTier": "priority"
+   },
+   "out": {
+    "reasoningEffort": "xhigh",
+    "serviceTier": "priority"
+   }
+  },
+  {
+   "set": "codex",
+   "traits": {
+    "serviceTier": "default"
+   },
+   "out": {
+    "serviceTier": "default"
+   }
+  },
+  {
+   "set": "codex",
+   "traits": {
+    "thinking": true
+   },
+   "out": {}
+  },
+  {
+   "set": "codex",
+   "traits": {
+    "effortLevel": "low",
+    "mode": "architect",
+    "stray": "x"
+   },
+   "out": {}
+  },
+  {
+   "set": "acp",
+   "traits": null,
+   "out": {}
+  },
+  {
+   "set": "acp",
+   "traits": {},
+   "out": {}
+  },
+  {
+   "set": "acp",
+   "traits": {
+    "effort": "high"
+   },
+   "out": {}
+  },
+  {
+   "set": "acp",
+   "traits": {
+    "effort": "bogus"
+   },
+   "out": {}
+  },
+  {
+   "set": "acp",
+   "traits": {
+    "effort": "high",
+    "fastMode": true
+   },
+   "out": {}
+  },
+  {
+   "set": "acp",
+   "traits": {
+    "ultracode": true,
+    "effort": "low"
+   },
+   "out": {}
+  },
+  {
+   "set": "acp",
+   "traits": {
+    "reasoningEffort": "xhigh",
+    "serviceTier": "priority"
+   },
+   "out": {}
+  },
+  {
+   "set": "acp",
+   "traits": {
+    "serviceTier": "default"
+   },
+   "out": {}
+  },
+  {
+   "set": "acp",
+   "traits": {
+    "thinking": true
+   },
+   "out": {}
+  },
+  {
+   "set": "acp",
+   "traits": {
+    "effortLevel": "low",
+    "mode": "architect",
+    "stray": "x"
+   },
+   "out": {
+    "effortLevel": "low",
+    "mode": "architect"
+   }
+  },
+  {
+   "set": "none",
+   "traits": null,
+   "out": {}
+  },
+  {
+   "set": "none",
+   "traits": {},
+   "out": {}
+  },
+  {
+   "set": "none",
+   "traits": {
+    "effort": "high"
+   },
+   "out": {}
+  },
+  {
+   "set": "none",
+   "traits": {
+    "effort": "bogus"
+   },
+   "out": {}
+  },
+  {
+   "set": "none",
+   "traits": {
+    "effort": "high",
+    "fastMode": true
+   },
+   "out": {}
+  },
+  {
+   "set": "none",
+   "traits": {
+    "ultracode": true,
+    "effort": "low"
+   },
+   "out": {}
+  },
+  {
+   "set": "none",
+   "traits": {
+    "reasoningEffort": "xhigh",
+    "serviceTier": "priority"
+   },
+   "out": {}
+  },
+  {
+   "set": "none",
+   "traits": {
+    "serviceTier": "default"
+   },
+   "out": {}
+  },
+  {
+   "set": "none",
+   "traits": {
+    "thinking": true
+   },
+   "out": {}
+  },
+  {
+   "set": "none",
+   "traits": {
+    "effortLevel": "low",
+    "mode": "architect",
+    "stray": "x"
+   },
+   "out": {}
+  }
+ ],
+ "next": [
+  {
+   "set": "opus",
+   "traits": null,
+   "id": "effort",
+   "value": "low",
+   "out": {
+    "effort": "low"
+   }
+  },
+  {
+   "set": "opus",
+   "traits": {
+    "effort": "zzz"
+   },
+   "id": "effort",
+   "value": "low",
+   "out": {
+    "effort": "low"
+   }
+  },
+  {
+   "set": "opus",
+   "traits": {
+    "stray": true
+   },
+   "id": "effort",
+   "value": "low",
+   "out": {
+    "effort": "low"
+   }
+  },
+  {
+   "set": "opus",
+   "traits": null,
+   "id": "effort",
+   "value": "medium",
+   "out": {}
+  },
+  {
+   "set": "opus",
+   "traits": {
+    "effort": "zzz"
+   },
+   "id": "effort",
+   "value": "medium",
+   "out": {}
+  },
+  {
+   "set": "opus",
+   "traits": {
+    "stray": true
+   },
+   "id": "effort",
+   "value": "medium",
+   "out": {}
+  },
+  {
+   "set": "opus",
+   "traits": null,
+   "id": "effort",
+   "value": "high",
+   "out": {
+    "effort": "high"
+   }
+  },
+  {
+   "set": "opus",
+   "traits": {
+    "effort": "zzz"
+   },
+   "id": "effort",
+   "value": "high",
+   "out": {
+    "effort": "high"
+   }
+  },
+  {
+   "set": "opus",
+   "traits": {
+    "stray": true
+   },
+   "id": "effort",
+   "value": "high",
+   "out": {
+    "effort": "high"
+   }
+  },
+  {
+   "set": "opus",
+   "traits": null,
+   "id": "effort",
+   "value": "xhigh",
+   "out": {
+    "effort": "xhigh"
+   }
+  },
+  {
+   "set": "opus",
+   "traits": {
+    "effort": "zzz"
+   },
+   "id": "effort",
+   "value": "xhigh",
+   "out": {
+    "effort": "xhigh"
+   }
+  },
+  {
+   "set": "opus",
+   "traits": {
+    "stray": true
+   },
+   "id": "effort",
+   "value": "xhigh",
+   "out": {
+    "effort": "xhigh"
+   }
+  },
+  {
+   "set": "opus",
+   "traits": null,
+   "id": "effort",
+   "value": "max",
+   "out": {
+    "effort": "max"
+   }
+  },
+  {
+   "set": "opus",
+   "traits": {
+    "effort": "zzz"
+   },
+   "id": "effort",
+   "value": "max",
+   "out": {
+    "effort": "max"
+   }
+  },
+  {
+   "set": "opus",
+   "traits": {
+    "stray": true
+   },
+   "id": "effort",
+   "value": "max",
+   "out": {
+    "effort": "max"
+   }
+  },
+  {
+   "set": "opus",
+   "traits": null,
+   "id": "effort",
+   "value": "ultrathink",
+   "out": {
+    "effort": "ultrathink"
+   }
+  },
+  {
+   "set": "opus",
+   "traits": {
+    "effort": "zzz"
+   },
+   "id": "effort",
+   "value": "ultrathink",
+   "out": {
+    "effort": "ultrathink"
+   }
+  },
+  {
+   "set": "opus",
+   "traits": {
+    "stray": true
+   },
+   "id": "effort",
+   "value": "ultrathink",
+   "out": {
+    "effort": "ultrathink"
+   }
+  },
+  {
+   "set": "opus",
+   "traits": null,
+   "id": "fastMode",
+   "value": true,
+   "out": {
+    "fastMode": true
+   }
+  },
+  {
+   "set": "opus",
+   "traits": {
+    "fastMode": true
+   },
+   "id": "fastMode",
+   "value": true,
+   "out": {
+    "fastMode": true
+   }
+  },
+  {
+   "set": "opus",
+   "traits": {
+    "stray": true
+   },
+   "id": "fastMode",
+   "value": true,
+   "out": {
+    "fastMode": true
+   }
+  },
+  {
+   "set": "opus",
+   "traits": null,
+   "id": "fastMode",
+   "value": false,
+   "out": {}
+  },
+  {
+   "set": "opus",
+   "traits": {
+    "fastMode": true
+   },
+   "id": "fastMode",
+   "value": false,
+   "out": {}
+  },
+  {
+   "set": "opus",
+   "traits": {
+    "stray": true
+   },
+   "id": "fastMode",
+   "value": false,
+   "out": {}
+  },
+  {
+   "set": "opus",
+   "traits": null,
+   "id": "ultracode",
+   "value": true,
+   "out": {
+    "ultracode": true
+   }
+  },
+  {
+   "set": "opus",
+   "traits": {
+    "ultracode": true
+   },
+   "id": "ultracode",
+   "value": true,
+   "out": {
+    "ultracode": true
+   }
+  },
+  {
+   "set": "opus",
+   "traits": {
+    "stray": true
+   },
+   "id": "ultracode",
+   "value": true,
+   "out": {
+    "ultracode": true
+   }
+  },
+  {
+   "set": "opus",
+   "traits": null,
+   "id": "ultracode",
+   "value": false,
+   "out": {}
+  },
+  {
+   "set": "opus",
+   "traits": {
+    "ultracode": true
+   },
+   "id": "ultracode",
+   "value": false,
+   "out": {}
+  },
+  {
+   "set": "opus",
+   "traits": {
+    "stray": true
+   },
+   "id": "ultracode",
+   "value": false,
+   "out": {}
+  },
+  {
+   "set": "haiku45",
+   "traits": null,
+   "id": "thinking",
+   "value": true,
+   "out": {
+    "thinking": true
+   }
+  },
+  {
+   "set": "haiku45",
+   "traits": {
+    "thinking": true
+   },
+   "id": "thinking",
+   "value": true,
+   "out": {
+    "thinking": true
+   }
+  },
+  {
+   "set": "haiku45",
+   "traits": {
+    "stray": true
+   },
+   "id": "thinking",
+   "value": true,
+   "out": {
+    "thinking": true
+   }
+  },
+  {
+   "set": "haiku45",
+   "traits": null,
+   "id": "thinking",
+   "value": false,
+   "out": {}
+  },
+  {
+   "set": "haiku45",
+   "traits": {
+    "thinking": true
+   },
+   "id": "thinking",
+   "value": false,
+   "out": {}
+  },
+  {
+   "set": "haiku45",
+   "traits": {
+    "stray": true
+   },
+   "id": "thinking",
+   "value": false,
+   "out": {}
+  },
+  {
+   "set": "codex",
+   "traits": null,
+   "id": "reasoningEffort",
+   "value": "low",
+   "out": {
+    "reasoningEffort": "low"
+   }
+  },
+  {
+   "set": "codex",
+   "traits": {
+    "reasoningEffort": "zzz"
+   },
+   "id": "reasoningEffort",
+   "value": "low",
+   "out": {
+    "reasoningEffort": "low"
+   }
+  },
+  {
+   "set": "codex",
+   "traits": {
+    "stray": true
+   },
+   "id": "reasoningEffort",
+   "value": "low",
+   "out": {
+    "reasoningEffort": "low"
+   }
+  },
+  {
+   "set": "codex",
+   "traits": null,
+   "id": "reasoningEffort",
+   "value": "medium",
+   "out": {}
+  },
+  {
+   "set": "codex",
+   "traits": {
+    "reasoningEffort": "zzz"
+   },
+   "id": "reasoningEffort",
+   "value": "medium",
+   "out": {}
+  },
+  {
+   "set": "codex",
+   "traits": {
+    "stray": true
+   },
+   "id": "reasoningEffort",
+   "value": "medium",
+   "out": {}
+  },
+  {
+   "set": "codex",
+   "traits": null,
+   "id": "reasoningEffort",
+   "value": "high",
+   "out": {
+    "reasoningEffort": "high"
+   }
+  },
+  {
+   "set": "codex",
+   "traits": {
+    "reasoningEffort": "zzz"
+   },
+   "id": "reasoningEffort",
+   "value": "high",
+   "out": {
+    "reasoningEffort": "high"
+   }
+  },
+  {
+   "set": "codex",
+   "traits": {
+    "stray": true
+   },
+   "id": "reasoningEffort",
+   "value": "high",
+   "out": {
+    "reasoningEffort": "high"
+   }
+  },
+  {
+   "set": "codex",
+   "traits": null,
+   "id": "reasoningEffort",
+   "value": "xhigh",
+   "out": {
+    "reasoningEffort": "xhigh"
+   }
+  },
+  {
+   "set": "codex",
+   "traits": {
+    "reasoningEffort": "zzz"
+   },
+   "id": "reasoningEffort",
+   "value": "xhigh",
+   "out": {
+    "reasoningEffort": "xhigh"
+   }
+  },
+  {
+   "set": "codex",
+   "traits": {
+    "stray": true
+   },
+   "id": "reasoningEffort",
+   "value": "xhigh",
+   "out": {
+    "reasoningEffort": "xhigh"
+   }
+  },
+  {
+   "set": "codex",
+   "traits": null,
+   "id": "serviceTier",
+   "value": "default",
+   "out": {}
+  },
+  {
+   "set": "codex",
+   "traits": {
+    "serviceTier": "zzz"
+   },
+   "id": "serviceTier",
+   "value": "default",
+   "out": {}
+  },
+  {
+   "set": "codex",
+   "traits": {
+    "stray": true
+   },
+   "id": "serviceTier",
+   "value": "default",
+   "out": {}
+  },
+  {
+   "set": "codex",
+   "traits": null,
+   "id": "serviceTier",
+   "value": "flex",
+   "out": {
+    "serviceTier": "flex"
+   }
+  },
+  {
+   "set": "codex",
+   "traits": {
+    "serviceTier": "zzz"
+   },
+   "id": "serviceTier",
+   "value": "flex",
+   "out": {
+    "serviceTier": "flex"
+   }
+  },
+  {
+   "set": "codex",
+   "traits": {
+    "stray": true
+   },
+   "id": "serviceTier",
+   "value": "flex",
+   "out": {
+    "serviceTier": "flex"
+   }
+  },
+  {
+   "set": "codex",
+   "traits": null,
+   "id": "serviceTier",
+   "value": "priority",
+   "out": {
+    "serviceTier": "priority"
+   }
+  },
+  {
+   "set": "codex",
+   "traits": {
+    "serviceTier": "zzz"
+   },
+   "id": "serviceTier",
+   "value": "priority",
+   "out": {
+    "serviceTier": "priority"
+   }
+  },
+  {
+   "set": "codex",
+   "traits": {
+    "stray": true
+   },
+   "id": "serviceTier",
+   "value": "priority",
+   "out": {
+    "serviceTier": "priority"
+   }
+  },
+  {
+   "set": "acp",
+   "traits": null,
+   "id": "effortLevel",
+   "value": "low",
+   "out": {
+    "effortLevel": "low"
+   }
+  },
+  {
+   "set": "acp",
+   "traits": {
+    "effortLevel": "zzz"
+   },
+   "id": "effortLevel",
+   "value": "low",
+   "out": {
+    "effortLevel": "low"
+   }
+  },
+  {
+   "set": "acp",
+   "traits": {
+    "stray": true
+   },
+   "id": "effortLevel",
+   "value": "low",
+   "out": {
+    "effortLevel": "low"
+   }
+  },
+  {
+   "set": "acp",
+   "traits": null,
+   "id": "effortLevel",
+   "value": "high",
+   "out": {}
+  },
+  {
+   "set": "acp",
+   "traits": {
+    "effortLevel": "zzz"
+   },
+   "id": "effortLevel",
+   "value": "high",
+   "out": {}
+  },
+  {
+   "set": "acp",
+   "traits": {
+    "stray": true
+   },
+   "id": "effortLevel",
+   "value": "high",
+   "out": {}
+  },
+  {
+   "set": "acp",
+   "traits": null,
+   "id": "mode",
+   "value": "code",
+   "out": {}
+  },
+  {
+   "set": "acp",
+   "traits": {
+    "mode": "zzz"
+   },
+   "id": "mode",
+   "value": "code",
+   "out": {}
+  },
+  {
+   "set": "acp",
+   "traits": {
+    "stray": true
+   },
+   "id": "mode",
+   "value": "code",
+   "out": {}
+  },
+  {
+   "set": "acp",
+   "traits": null,
+   "id": "mode",
+   "value": "architect",
+   "out": {
+    "mode": "architect"
+   }
+  },
+  {
+   "set": "acp",
+   "traits": {
+    "mode": "zzz"
+   },
+   "id": "mode",
+   "value": "architect",
+   "out": {
+    "mode": "architect"
+   }
+  },
+  {
+   "set": "acp",
+   "traits": {
+    "stray": true
+   },
+   "id": "mode",
+   "value": "architect",
+   "out": {
+    "mode": "architect"
+   }
+  }
+ ],
+ "reasoning": [
+  {
+   "set": "opus",
+   "id": "effort"
+  },
+  {
+   "set": "haiku45",
+   "id": null
+  },
+  {
+   "set": "codex",
+   "id": "reasoningEffort"
+  },
+  {
+   "set": "acp",
+   "id": "effortLevel"
+  },
+  {
+   "set": "none",
+   "id": null
+  }
+ ],
+ "detail": [
+  {
+   "set": "opus",
+   "traits": null,
+   "out": "Medium"
+  },
+  {
+   "set": "opus",
+   "traits": {},
+   "out": "Medium"
+  },
+  {
+   "set": "opus",
+   "traits": {
+    "effort": "high"
+   },
+   "out": "High"
+  },
+  {
+   "set": "opus",
+   "traits": {
+    "effort": "bogus"
+   },
+   "out": "Medium"
+  },
+  {
+   "set": "opus",
+   "traits": {
+    "effort": "high",
+    "fastMode": true
+   },
+   "out": "High · Fast"
+  },
+  {
+   "set": "opus",
+   "traits": {
+    "ultracode": true,
+    "effort": "low"
+   },
+   "out": "Ultracode"
+  },
+  {
+   "set": "opus",
+   "traits": {
+    "reasoningEffort": "xhigh",
+    "serviceTier": "priority"
+   },
+   "out": "Medium"
+  },
+  {
+   "set": "opus",
+   "traits": {
+    "serviceTier": "default"
+   },
+   "out": "Medium"
+  },
+  {
+   "set": "opus",
+   "traits": {
+    "thinking": true
+   },
+   "out": "Medium"
+  },
+  {
+   "set": "opus",
+   "traits": {
+    "effortLevel": "low",
+    "mode": "architect",
+    "stray": "x"
+   },
+   "out": "Medium"
+  },
+  {
+   "set": "haiku45",
+   "traits": null,
+   "out": ""
+  },
+  {
+   "set": "haiku45",
+   "traits": {},
+   "out": ""
+  },
+  {
+   "set": "haiku45",
+   "traits": {
+    "effort": "high"
+   },
+   "out": ""
+  },
+  {
+   "set": "haiku45",
+   "traits": {
+    "effort": "bogus"
+   },
+   "out": ""
+  },
+  {
+   "set": "haiku45",
+   "traits": {
+    "effort": "high",
+    "fastMode": true
+   },
+   "out": ""
+  },
+  {
+   "set": "haiku45",
+   "traits": {
+    "ultracode": true,
+    "effort": "low"
+   },
+   "out": ""
+  },
+  {
+   "set": "haiku45",
+   "traits": {
+    "reasoningEffort": "xhigh",
+    "serviceTier": "priority"
+   },
+   "out": ""
+  },
+  {
+   "set": "haiku45",
+   "traits": {
+    "serviceTier": "default"
+   },
+   "out": ""
+  },
+  {
+   "set": "haiku45",
+   "traits": {
+    "thinking": true
+   },
+   "out": ""
+  },
+  {
+   "set": "haiku45",
+   "traits": {
+    "effortLevel": "low",
+    "mode": "architect",
+    "stray": "x"
+   },
+   "out": ""
+  },
+  {
+   "set": "codex",
+   "traits": null,
+   "out": "Medium"
+  },
+  {
+   "set": "codex",
+   "traits": {},
+   "out": "Medium"
+  },
+  {
+   "set": "codex",
+   "traits": {
+    "effort": "high"
+   },
+   "out": "Medium"
+  },
+  {
+   "set": "codex",
+   "traits": {
+    "effort": "bogus"
+   },
+   "out": "Medium"
+  },
+  {
+   "set": "codex",
+   "traits": {
+    "effort": "high",
+    "fastMode": true
+   },
+   "out": "Medium"
+  },
+  {
+   "set": "codex",
+   "traits": {
+    "ultracode": true,
+    "effort": "low"
+   },
+   "out": "Medium"
+  },
+  {
+   "set": "codex",
+   "traits": {
+    "reasoningEffort": "xhigh",
+    "serviceTier": "priority"
+   },
+   "out": "Extra High · Priority"
+  },
+  {
+   "set": "codex",
+   "traits": {
+    "serviceTier": "default"
+   },
+   "out": "Medium"
+  },
+  {
+   "set": "codex",
+   "traits": {
+    "thinking": true
+   },
+   "out": "Medium"
+  },
+  {
+   "set": "codex",
+   "traits": {
+    "effortLevel": "low",
+    "mode": "architect",
+    "stray": "x"
+   },
+   "out": "Medium"
+  },
+  {
+   "set": "acp",
+   "traits": null,
+   "out": "High"
+  },
+  {
+   "set": "acp",
+   "traits": {},
+   "out": "High"
+  },
+  {
+   "set": "acp",
+   "traits": {
+    "effort": "high"
+   },
+   "out": "High"
+  },
+  {
+   "set": "acp",
+   "traits": {
+    "effort": "bogus"
+   },
+   "out": "High"
+  },
+  {
+   "set": "acp",
+   "traits": {
+    "effort": "high",
+    "fastMode": true
+   },
+   "out": "High"
+  },
+  {
+   "set": "acp",
+   "traits": {
+    "ultracode": true,
+    "effort": "low"
+   },
+   "out": "High"
+  },
+  {
+   "set": "acp",
+   "traits": {
+    "reasoningEffort": "xhigh",
+    "serviceTier": "priority"
+   },
+   "out": "High"
+  },
+  {
+   "set": "acp",
+   "traits": {
+    "serviceTier": "default"
+   },
+   "out": "High"
+  },
+  {
+   "set": "acp",
+   "traits": {
+    "thinking": true
+   },
+   "out": "High"
+  },
+  {
+   "set": "acp",
+   "traits": {
+    "effortLevel": "low",
+    "mode": "architect",
+    "stray": "x"
+   },
+   "out": "Low"
+  },
+  {
+   "set": "none",
+   "traits": null,
+   "out": ""
+  },
+  {
+   "set": "none",
+   "traits": {},
+   "out": ""
+  },
+  {
+   "set": "none",
+   "traits": {
+    "effort": "high"
+   },
+   "out": ""
+  },
+  {
+   "set": "none",
+   "traits": {
+    "effort": "bogus"
+   },
+   "out": ""
+  },
+  {
+   "set": "none",
+   "traits": {
+    "effort": "high",
+    "fastMode": true
+   },
+   "out": ""
+  },
+  {
+   "set": "none",
+   "traits": {
+    "ultracode": true,
+    "effort": "low"
+   },
+   "out": ""
+  },
+  {
+   "set": "none",
+   "traits": {
+    "reasoningEffort": "xhigh",
+    "serviceTier": "priority"
+   },
+   "out": ""
+  },
+  {
+   "set": "none",
+   "traits": {
+    "serviceTier": "default"
+   },
+   "out": ""
+  },
+  {
+   "set": "none",
+   "traits": {
+    "thinking": true
+   },
+   "out": ""
+  },
+  {
+   "set": "none",
+   "traits": {
+    "effortLevel": "low",
+    "mode": "architect",
+    "stray": "x"
+   },
+   "out": ""
+  }
+ ]
+}

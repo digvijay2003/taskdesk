@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createECDH, generateKeyPairSync, sign } from 'node:crypto';
 
+process.env.TASKDESK_MODE = 'server';
 process.env.TASKDESK_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'td-computerkey-'));
 process.env.TASKDESK_SECRETS_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'td-computerkey-secrets-'));
 const helperFile = path.join(process.env.TASKDESK_DATA, 'taskdesk-logins');
@@ -60,19 +61,19 @@ test('a computer alone holds a vault that asks: sealed only to its key, and what
   const it = pw.putItem(P, v.slug, { title: 'Bank', urls: ['bank.example.com'], username: 'carol', password: PASSWORD });
   const stored = pw.storedVaults(P).find((x) => x.slug === v.slug)!;
   assert.equal(stored.keep, undefined);
-  assert.ok(sealed.isSealed(stored.keepMac, computer.pub));
+  assert.ok(sealed.isSealed(stored.keepComputers?.[0], computer.pub));
   // Its own copy reads the vault (the computer's reading); the release copy is what an approval hands over.
-  const token = opened(computer, stored.keepMac, 'keep', P, v.slug);
+  const token = opened(computer, stored.keepComputers?.[0], 'keep', P, v.slug);
   assert.equal(pw.revealItem(P, v.slug, it.id, token).password, PASSWORD);
   const lv = sl.vaultsOf(P).find((x) => x.slug === v.slug)!;
   assert.equal(lv.tier, 'request');
   assert.equal(lv.sealed, undefined);
-  assert.equal(opened(computer, lv.sealedMac, 'release', P, v.slug), token);
+  assert.equal(opened(computer, lv.sealedComputers?.[0], 'release', P, v.slug), token);
   // A keep box never opens as a release box: an approval cannot hand over the computer's own copy.
-  assert.throws(() => opened(computer, stored.keepMac, 'release', P, v.slug));
+  assert.throws(() => opened(computer, stored.keepComputers?.[0], 'release', P, v.slug));
   // A vault that never fills for agents: only the computer's keep copy, no website-login vault.
   const n = pw.createVault(P, { name: 'Diary', level: 'never' });
-  assert.ok(sealed.isSealed(pw.storedVaults(P).find((x) => x.slug === n.slug)!.keepMac, computer.pub));
+  assert.ok(sealed.isSealed(pw.storedVaults(P).find((x) => x.slug === n.slug)!.keepComputers?.[0], computer.pub));
   assert.equal(sl.vaultsOf(P).some((x) => x.slug === n.slug), false);
   assert.deepEqual(pw.overviewOf(P).map((x) => [x.slug, x.onPhone, x.onComputer]), [[v.slug, false, true], [n.slug, false, true]]);
 });
@@ -84,11 +85,11 @@ test('setting up the computer: the same key again is fine, another key only with
   assert.throws(() => sl.registerComputerKey(P, { publicKey: 'AAAA', host: 'x' }), /P-256/);
   sl.registerComputerKey(P, { publicKey: a.pub, host: 'daves-mac' });
   const v = pw.createVault(P, { name: 'Work', level: 'approval' });
-  assert.ok(sl.vaultsOf(P).find((x) => x.slug === v.slug)!.sealedMac);
+  assert.ok(sl.vaultsOf(P).find((x) => x.slug === v.slug)!.sealedComputers?.[0]);
   assert.equal(sl.registerComputerKey(P, { publicKey: a.pub, host: 'daves-mac' }).publicKey, a.pub);
   assert.throws(() => sl.registerComputerKey(P, { publicKey: b.pub, host: 'daves-mac' }), /another key/);
   sl.registerComputerKey(P, { publicKey: b.pub, host: 'daves-new-mac' }, true);
-  assert.equal(sl.vaultsOf(P).find((x) => x.slug === v.slug)!.sealedMac, undefined);
+  assert.equal(sl.vaultsOf(P).find((x) => x.slug === v.slug)!.sealedComputers?.[0], undefined);
   // The old key's keep copy is no longer counted as the computer's.
   assert.equal(pw.overviewOf(P).find((x) => x.slug === v.slug)!.onComputer, false);
   assert.equal(sl.macSignedKey(P), null);
@@ -105,7 +106,7 @@ test('linking, the phone\'s half: its vaults go to the computer, and the compute
   const fromComputer = pw.createVault(P, { name: 'Both', level: 'approval' });
   // Made while both keys were there: sealed to both at once.
   const both = sl.vaultsOf(P).find((x) => x.slug === fromComputer.slug)!;
-  assert.ok(sealed.isSealed(both.sealed, phone.pub) && sealed.isSealed(both.sealedMac, computer.pub));
+  assert.ok(sealed.isSealed(both.sealed, phone.pub) && sealed.isSealed(both.sealedComputers?.[0], computer.pub));
   // The phone's own vault has no computer copy yet: that is what the phone seals over when they link.
   assert.deepEqual(Object.keys(pw.macKeepNeeds(P)), [fromPhone.slug]);
   // The phone sees the computer key as not signed yet, so it signs it and seals its copies (MacView.swift addMacLogins).
@@ -122,9 +123,9 @@ test('linking, the phone\'s half: its vaults go to the computer, and the compute
   // A box for another key is refused.
   assert.throws(() => pw.setKeepMac(P, { [fromPhone.slug]: sealed.seal(phone.pub, token, sealed.aadFor('keep', P, fromPhone.slug)) }), /not sealed to the computer key/);
   assert.deepEqual(pw.macKeepNeeds(P), {});
-  assert.equal(opened(computer, pw.storedVaults(P).find((x) => x.slug === fromPhone.slug)!.keepMac, 'keep', P, fromPhone.slug), token);
+  assert.equal(opened(computer, pw.storedVaults(P).find((x) => x.slug === fromPhone.slug)!.keepComputers?.[0], 'keep', P, fromPhone.slug), token);
   // The vault made while both were there kept its computer copy (the phone sent none for it).
-  assert.ok(sealed.isSealed(sl.vaultsOf(P).find((x) => x.slug === fromComputer.slug)!.sealedMac, computer.pub));
+  assert.ok(sealed.isSealed(sl.vaultsOf(P).find((x) => x.slug === fromComputer.slug)!.sealedComputers?.[0], computer.pub));
   assert.equal(sl.macSignedKey(P), computer.pub);
   assert.equal(sl.macLinked(P), true);
   assert.equal(sl.overview(P).macToAdd, null);
@@ -235,4 +236,33 @@ test('set up again binds the key: the computer is asked to rebind, and a bound k
   assert.deepEqual(msgs.map((x) => x.rebind), [false, true]);
   assert.equal(m.publicKey, bound.pub);
   assert.equal(sl.macKeyOf(P)!.bound, true);
+});
+
+test('POST /api/site-logins/computer/share reaches the shareToPhone handler instead of returning 404', async () => {
+  const { Readable } = await import('node:stream');
+  const { Router } = await import('./routes/router.ts');
+  const { register } = await import('./routes/sitelogins.ts');
+  const { LOCAL_CTX } = await import('./ctx.ts');
+  const router = new Router();
+  register(router);
+
+  const req = Object.assign(Readable.from(['{}']), {
+    method: 'POST',
+    url: '/api/site-logins/computer/share',
+    headers: { 'content-type': 'application/json' },
+    socket: { remoteAddress: '127.0.0.1' },
+  });
+  let status = 0;
+  let body = '';
+  const res = {
+    writeHead(s: number) {
+      status = s;
+    },
+    end(chunk?: string) {
+      if (chunk) body += chunk;
+    },
+  };
+  await router.handle(LOCAL_CTX, req as never, res as never, new URL('http://127.0.0.1/api/site-logins/computer/share'));
+  assert.equal(status, 200);
+  assert.deepEqual(JSON.parse(body), { ok: true, shared: 0 });
 });

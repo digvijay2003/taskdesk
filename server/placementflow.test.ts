@@ -119,6 +119,81 @@ test("the person's task limit on the computer (macTasks): full at 1, room again 
   }
 });
 
+test('two tasks starting together share one Mac slot; stopping the first frees it before its folder check returns', async () => {
+  const folder = placement.placementDeps.folder;
+  let release!: () => void;
+  const blocked = new Promise<void>((resolve) => { release = resolve; });
+  let checking = false;
+  placement.placementDeps.folder = async (person, cwd) => {
+    if (!checking) {
+      checking = true;
+      await blocked;
+    }
+    return folder(person, cwd);
+  };
+  asPerson('ann', () => saveSettings({ macTasks: 1 }));
+  const a = newTask();
+  const b = newTask();
+  try {
+    const first = say(a.id, a.prompt);
+    await until('first folder check', () => checking);
+    await say(b.id, b.prompt);
+    assert.match(store.getTask(b.id)?.placeWait?.reason ?? '', /1 of 1 tasks/);
+    assert.equal(store.getTask(b.id)?.place, undefined);
+    runner.stop(a.id);
+    await runner.retryPlaceWaits();
+    assert.equal(store.getTask(b.id)?.place, 'my-mac');
+    release();
+    await first;
+    assert.equal(store.getTask(a.id)?.place, undefined, 'the stopped turn never moves');
+  } finally {
+    release();
+    placement.placementDeps.folder = folder;
+    runner.stop(a.id);
+    runner.stop(b.id);
+    asPerson('ann', () => saveSettings({ macTasks: 3 }));
+  }
+});
+
+test('a waiting turn reserves the Mac while preparing its folder and frees the slot if that fails', async () => {
+  const macFolder = placement.placementDeps.macFolder;
+  const a = newTask();
+  const b = newTask();
+  const full = newTask();
+  store.updateTask(full.id, { place: 'my-mac', busy: true });
+  asPerson('ann', () => saveSettings({ macTasks: 1 }));
+  let fail!: () => void;
+  const blocked = new Promise<void>((resolve) => { fail = resolve; });
+  let preparing = false;
+  placement.placementDeps.macFolder = async (person, id, cwd, log) => {
+    if (id !== a.id) return macFolder(person, id, cwd, log);
+    preparing = true;
+    await blocked;
+    throw new Error('clone failed');
+  };
+  try {
+    await say(a.id, a.prompt);
+    assert.ok(store.getTask(a.id)?.placeWait);
+    store.updateTask(full.id, { busy: false });
+    const retry = runner.retryPlaceWaits();
+    await until('preparing the waiting task', () => preparing);
+    await say(b.id, b.prompt);
+    assert.ok(store.getTask(b.id)?.placeWait);
+    fail();
+    await retry;
+    assert.ok(texts(a.id).some((x) => x.includes('clone failed')));
+    await runner.retryPlaceWaits();
+    assert.equal(store.getTask(b.id)?.place, 'my-mac');
+  } finally {
+    fail();
+    placement.placementDeps.macFolder = macFolder;
+    store.updateTask(full.id, { busy: false, status: 'archived' });
+    runner.stop(a.id);
+    runner.stop(b.id);
+    asPerson('ann', () => saveSettings({ macTasks: 3 }));
+  }
+});
+
 test('a message while the placement is decided goes along with that turn, never a second turn', async () => {
   const folder = placement.placementDeps.folder;
   const waiting: (() => void)[] = [];

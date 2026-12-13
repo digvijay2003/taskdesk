@@ -41,7 +41,8 @@ export const CORE_CHECKS = ['Typecheck, test, build', 'Server mode (Linux)', 'Se
 // Trunk health: the core jobs of ci.yml's push runs on the trunk (the private data scan is its own workflow).
 export const TRUNK_CI = 'ci.yml';
 export const TRUNK_JOBS = ['Typecheck, test, build', 'Server mode (Linux)', 'Secret scan'];
-const PROTECTED = new Set([TRUNK]); // never a PR head the queue updates or merges
+const PROTECTED = new Set([TRUNK]); // never a PR head (of this repository) the queue updates or merges
+const QUEUE_MERGE = (head) => `Merge ${TRUNK} into ${head} (merge queue`; // the queue's own merge commits
 
 // ---------------------------------------------------------------------------------------------------------------------
 // pure parts (tested)
@@ -118,6 +119,28 @@ export function jobsReader(cache, fetch, max = 60) {
   };
 }
 
+/** A PR from a fork is handled like one from this repository, with two more rules: its newest code needs an approving
+ * review (outside code: an approval of an older commit is not enough, reviewedHead), and the queue updates its branch
+ * only when the author lets maintainers push to it (canUpdate). Returns null (go on) or the step to show while it waits. */
+export function forkWait(pr, pushed) {
+  if (!pr.fork) return null;
+  if (pr.review !== 'APPROVED') return 'waiting for an approving review (a PR from a fork)';
+  if (!reviewedHead(pr, pushed)) return 'waiting for a review of its newest commit (a PR from a fork)';
+  return null;
+}
+/** Whether the queue may push to the PR's branch (merge the trunk into it). */
+export const canUpdate = (pr) => !pr.fork || !!pr.canModify;
+
+/** Whether the code at the PR's head was reviewed: an approving review on the head commit itself, or the head is the
+ * commit the queue pushed itself (`pushed`, from its state file: never the commit's message or author, which anyone can
+ * write) on top of an approved commit. Only then does the queue approve a fork's waiting CI runs (GitHub holds them until
+ * a maintainer does). */
+export function reviewedHead(pr, pushed) {
+  const approved = new Set((pr.approvedAt || []).filter(Boolean));
+  if (approved.has(pr.sha)) return true;
+  return !!pushed && pushed.sha === pr.sha && approved.has(pushed.from);
+}
+
 /** The queue's order: `queue:hotfix` first, then by the time the label was added. */
 export function order(prs) {
   return [...prs].sort((a, b) => (a.hotfix !== b.hotfix ? (a.hotfix ? -1 : 1) : (a.queuedAt || '').localeCompare(b.queuedAt || '')));
@@ -154,9 +177,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function loadState() {
   try {
-    return { reran: [], blocked: {}, errors: {}, ...JSON.parse(readFileSync(STATE_FILE, 'utf8')) };
+    return { reran: [], blocked: {}, errors: {}, pushed: {}, runsLooked: {}, policyUpdated: {}, ...JSON.parse(readFileSync(STATE_FILE, 'utf8')) };
   } catch {
-    return { reran: [], blocked: {}, errors: {}, statusIssue: null, lastStatus: '' };
+    return { reran: [], blocked: {}, errors: {}, pushed: {}, runsLooked: {}, policyUpdated: {}, statusIssue: null, lastStatus: '' };
   }
 }
 function saveState(s) {
@@ -170,6 +193,8 @@ function saveState(s) {
 
 const PR_FIELDS = `
   number title url isDraft isCrossRepository baseRefName headRefName headRefOid mergeable author { login }
+  maintainerCanModify reviewDecision headRepository { nameWithOwner }
+  latestOpinionatedReviews(first: 30) { nodes { state commit { oid } } }
   labels(first: 30) { nodes { name } }
   timelineItems(itemTypes: [LABELED_EVENT], last: 30) { nodes { ... on LabeledEvent { createdAt label { name } } } }
   commits(last: 1) { nodes { commit { oid statusCheckRollup { state contexts(first: 100) { nodes {
@@ -214,6 +239,10 @@ function shapePr(pr) {
     sha: pr.headRefOid,
     mergeable: pr.mergeable, // MERGEABLE | CONFLICTING | UNKNOWN
     author: pr.author?.login,
+    headRepo: pr.headRepository?.nameWithOwner || REPO, // a fork's own repository: the queue pushes updates there
+    canModify: !!pr.maintainerCanModify,
+    review: pr.reviewDecision, // APPROVED | CHANGES_REQUESTED | REVIEW_REQUIRED | null
+    approvedAt: (pr.latestOpinionatedReviews?.nodes || []).filter((r) => r.state === 'APPROVED').map((r) => r.commit?.oid),
     labels,
     queuedAt: [labelledAt(L.hotfix), labelledAt(L.queue)].filter(Boolean).sort().pop() || null,
     checks: checkState(commit?.oid === pr.headRefOid ? contexts : []),
@@ -314,10 +343,10 @@ function block(pr, why, state) {
   removeLabel(pr.number, L.queue);
   removeLabel(pr.number, L.hotfix);
   if (state) state.blocked[pr.number] = new Date().toISOString();
-  comment(
-    pr.number,
-    `**Merge queue: taken out of the queue.** ${why}\n\nFix it on the branch, then add the \`${pr.labels.includes(L.hotfix) ? L.hotfix : L.queue}\` label again (\`gh pr edit ${pr.number} --add-label ${L.queue}\`).`,
-  );
+  const again = pr.fork
+    ? 'Thanks for the PR! Push the fix to your branch, and a maintainer puts it back in the queue.'
+    : `Fix it on the branch, then add the \`${pr.labels.includes(L.hotfix) ? L.hotfix : L.queue}\` label again (\`gh pr edit ${pr.number} --add-label ${L.queue}\`).`;
+  comment(pr.number, `**Merge queue: taken out of the queue.** ${why}\n\n${again}`);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -402,11 +431,18 @@ const MAX_ERRORS = 3;
 
 function step(pr, entry, { state, status, paused, dryRun, merged }) {
   if (pr.labels.includes(L.blocked)) return (entry.step = 'blocked');
-  if (pr.fork || PROTECTED.has(pr.head)) return (entry.step = 'not handled (fork or protected branch): merge by hand');
+  if (!pr.fork && PROTECTED.has(pr.head)) return (entry.step = 'not handled (protected branch): merge by hand');
   if (paused) return (entry.step = 'paused');
+  const waitFork = forkWait(pr, state.pushed[pr.number]);
+  if (waitFork) return (entry.step = waitFork);
   if (status.hold && !pr.hotfix) return (entry.step = 'held');
   if (merged.n >= MAX_MERGES_PER_PASS) return (entry.step = 'next pass');
   if (pr.mergeable === 'CONFLICTING') {
+    if (!canUpdate(pr)) {
+      entry.step = 'conflict (fork, maintainers may not push): taken out';
+      if (!dryRun) block(pr, `It conflicts with \`${TRUNK}\`. Rebase it on \`${TRUNK}\`, resolve, push.`, state);
+      return;
+    }
     entry.step = `conflict: merging ${TRUNK} into the branch`;
     if (!dryRun) updateBranch(pr, `It conflicts with \`${TRUNK}\`.`, state);
     return;
@@ -417,9 +453,22 @@ function step(pr, entry, { state, status, paused, dryRun, merged }) {
     if (!dryRun) block(pr, `Checks failed on ${pr.sha.slice(0, 8)}: ${pr.checks.failed.join(', ')}.`, state);
     return;
   }
-  if (pr.checks.state === 'pending') return (entry.step = 'waiting for checks');
+  if (pr.checks.state === 'pending') {
+    entry.step = 'waiting for checks';
+    // GitHub holds a fork's workflow runs until a maintainer approves them: the queue does, for reviewed code only.
+    if (pr.fork && !dryRun) {
+      const n = approveForkRuns(pr, state);
+      if (n) entry.step = `waiting for checks (approved ${n} CI run${n > 1 ? 's' : ''} of the fork)`;
+    }
+    return;
+  }
 
   const { behind, overlap } = overlapWithTrunk(pr);
+  if (overlap.length && !canUpdate(pr)) {
+    entry.step = `behind ${TRUNK} with shared files (fork, maintainers may not push): taken out`;
+    if (!dryRun) block(pr, `\`${TRUNK}\` changed files this PR changes too (${overlap.slice(0, 5).join(', ')}), and the queue may not push to the branch. Rebase it on \`${TRUNK}\` and push (or allow edits by maintainers).`, state);
+    return;
+  }
   if (overlap.length) {
     entry.step = `updating with ${TRUNK} (overlaps: ${overlap.slice(0, 3).join(', ')}${overlap.length > 3 ? ', …' : ''})`;
     if (!dryRun) updateBranch(pr, `\`${TRUNK}\` changed files this PR changes too (${overlap.slice(0, 5).join(', ')}).`, state);
@@ -427,10 +476,41 @@ function step(pr, entry, { state, status, paused, dryRun, merged }) {
   }
   entry.step = behind ? `merging (${behind} behind, no shared files)` : 'merging';
   if (dryRun) return;
-  const sha = mergePr(pr); // throws when GitHub refuses: counted as an error of this PR
+  let sha;
+  try {
+    sha = mergePr(pr); // throws when GitHub refuses: counted as an error of this PR
+  } catch (err) {
+    // A long-behind branch can miss a check the trunk's rules require now ("the base branch policy prohibits the
+    // merge"): the trunk merged in once runs every check fresh. Done once per head commit, then it counts as an error.
+    if (!/base branch policy/.test(err.message) || !canUpdate(pr) || state.policyUpdated[pr.number] === pr.sha) throw err;
+    state.policyUpdated[pr.number] = pr.sha;
+    entry.step = `merge refused by the branch rules: merging ${TRUNK} into the branch for fresh checks`;
+    updateBranch(pr, 'GitHub refused the merge (the base branch policy).', state);
+    return;
+  }
   merged.n++;
   entry.step = `merged as ${sha.slice(0, 8)}`;
   delete state.errors[pr.number];
+  delete state.pushed[pr.number];
+  delete state.runsLooked[pr.number];
+  delete state.policyUpdated[pr.number];
+}
+
+// Approves the fork's runs that wait for a maintainer ("action_required") on the PR's head commit. Called only after
+// forkWait passed, so that code was reviewed (reviewedHead). One REST list per PR and head commit every 10 minutes at
+// most (the REST quota is shared): runs show up a few seconds after a push, and a later look finds the ones it missed.
+function approveForkRuns(pr, state) {
+  const last = state.runsLooked[pr.number];
+  if (last?.sha === pr.sha && Date.now() - last.at < 10 * 60e3) return 0;
+  state.runsLooked[pr.number] = { sha: pr.sha, at: Date.now() };
+  const runs = api(`repos/${REPO}/actions/runs?status=action_required&head_sha=${pr.sha}&per_page=20`).workflow_runs || [];
+  let n = 0;
+  for (const r of runs) {
+    if (r.head_sha !== pr.sha || r.event !== 'pull_request') continue;
+    if (apiWrite('POST', `repos/${REPO}/actions/runs/${r.id}/approve`, {}, { allowFail: true }) !== null) n++;
+  }
+  if (n) log(`#${pr.number}: approved ${n} waiting CI run(s) of the fork on ${pr.sha.slice(0, 8)}`);
+  return n;
 }
 
 function mergePr(pr) {
@@ -447,6 +527,7 @@ function mergePr(pr) {
 // Merges the trunk into the PR's branch in the bot's own clone and pushes it (a normal push, so CI runs on it).
 // Conflicts only in OVERLAP_IGNORE files (each PR adds its own lines) are resolved by keeping both sides; any other
 // conflict leaves the branch alone. Returns 'pushed' or the list of conflicting files.
+let pushedSha = null;
 function mergeTrunkIntoBranch(pr) {
   const git = fetchFor(pr);
   const dir = CLONE_DIR;
@@ -456,7 +537,7 @@ function mergeTrunkIntoBranch(pr) {
   git('clean', '-fdq');
   let conflicts = [];
   try {
-    git('merge', '--quiet', '--no-ff', '--no-edit', '-m', `Merge ${TRUNK} into ${pr.head} (merge queue)`, `origin/${TRUNK}`);
+    git('merge', '--quiet', '--no-ff', '--no-edit', '-m', `${QUEUE_MERGE(pr.head)})`, `origin/${TRUNK}`);
   } catch {
     conflicts = git('diff', '--name-only', '--diff-filter=U').split('\n').filter(Boolean);
     const other = conflicts.filter((f) => !OVERLAP_IGNORE.has(f));
@@ -471,9 +552,12 @@ function mergeTrunkIntoBranch(pr) {
       writeFileSync(join(dir, f), execFileSync('git', ['merge-file', '--union', '-p', ours, base, theirs], { encoding: 'utf8' }));
       git('add', '--', f);
     }
-    git('commit', '--quiet', '--no-edit', '-m', `Merge ${TRUNK} into ${pr.head} (merge queue; kept both sides in ${conflicts.join(', ')})`);
+    git('commit', '--quiet', '--no-edit', '-m', `${QUEUE_MERGE(pr.head)}; kept both sides in ${conflicts.join(', ')})`);
   }
-  git('push', '--quiet', `--force-with-lease=refs/heads/${pr.head}:${pr.sha}`, 'origin', `HEAD:refs/heads/${pr.head}`);
+  // A fork's branch lives in the fork: pushed there (GitHub lets maintainers push when the author allowed it).
+  const to = pr.fork ? `https://github.com/${pr.headRepo}.git` : 'origin';
+  git('push', '--quiet', `--force-with-lease=refs/heads/${pr.head}:${pr.sha}`, to, `HEAD:refs/heads/${pr.head}`);
+  pushedSha = git('rev-parse', 'HEAD').trim();
   log(`#${pr.number}: merged ${TRUNK} into ${pr.head}${conflicts.length ? ` (kept both sides: ${conflicts.join(', ')})` : ''}; waiting for CI`);
   return 'pushed';
 }
@@ -485,7 +569,10 @@ function updateBranch(pr, why, state) {
   } catch (err) {
     r = [`(${err.message.split('\n')[0]})`];
   }
-  if (r === 'pushed') return true;
+  if (r === 'pushed') {
+    state.pushed[pr.number] = { sha: pushedSha, from: pr.sha }; // reviewedHead: the queue's own commit on top of pr.sha
+    return true;
+  }
   if (r[0] === '(the branch moved; next pass)') return false;
   block(pr, `${why} The queue could not merge \`${TRUNK}\` into the branch (conflicts: ${r.slice(0, 8).join(', ')}). Rebase it on \`${TRUNK}\`, resolve, push.`, state);
   return false;

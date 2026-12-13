@@ -17,6 +17,7 @@ import { OrderChoice, TopLabel, useSubscriptionOrder } from './SubscriptionOrder
 import { SubChips } from './SubChips.tsx';
 import { roomOf } from './suborder.ts';
 import { KIND_INFO, OneBar, claudeWins, resetText } from './dialogs.tsx';
+import { SecretLink } from './secretlink.tsx';
 import { ProviderCard } from './ProviderCard.tsx';
 import { ProviderWizard } from './ProviderWizard.tsx';
 import { mergeProvider } from './providerwizard.ts';
@@ -27,7 +28,7 @@ import { AddAccount, Sharing, typing, useKeys } from './Team.tsx';
 import { amAdmin, moveInOrder, myId, personName, sortByRank } from './team.ts';
 import { CloseButton, Embedded, Surface } from './surface.tsx';
 import { rowMenuOpen, type Item } from './RowMenu.tsx';
-import { t, useT } from './i18n.ts';
+import { t, uiLocale, useT } from './i18n.ts';
 import { NO_PROVIDER, byVendor, providerGroups, providerLimit, providerWins, vendorOf, vendorOrder, type Section } from './vendors.ts';
 import { Badge, Button, Chip, Dot, Notice, Segmented, Shimmer, Kbd } from "./ui.tsx";
 import { SetTitle } from './Settings.tsx';
@@ -57,7 +58,7 @@ export function extraText(x: NonNullable<TeamAccount['usage']>['extra'] | undefi
   if (x.usedMinor === null) return t('Extra usage: on');
   const money = (n: number) => {
     try {
-      return new Intl.NumberFormat(undefined, { style: 'currency', currency: x.currency ?? 'USD' }).format(n / 100);
+      return new Intl.NumberFormat(uiLocale(), { style: 'currency', currency: x.currency ?? 'USD' }).format(n / 100);
     } catch {
       return `$${(n / 100).toFixed(2)}`;
     }
@@ -543,6 +544,11 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
         bars={p.ready ? <OneBar wins={providerWins(p.usage)} /> : undefined}
         items={items}
       >
+        {p.key && p.kind !== 'claude' && (
+          <div className="pcard-secret">
+            <SecretLink name={p.key} />
+          </div>
+        )}
         {p.accountGrants?.filter((g) => g.source !== me || sharing === p.id || (p.accountGrants?.length ?? 0) > 1).map((g) => {
           const showMeta = g.source !== me || (p.accountGrants?.length ?? 0) > 1;
           return (

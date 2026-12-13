@@ -5,6 +5,9 @@
 // outlives a restart of the service; on a computer or a single-person server it is a detached process group with a log
 // file. They stop when their task is archived or deleted. Tasks on another place (SSH, the person's computer through
 // the channel) are not supported yet: the call says so and the agent starts the server itself as before.
+// On a server with the Taskdesk network (docs/mesh.md) a dev server shows through a network-only share link
+// (meshshare.ts, `taskdesk://netshare/<id>`), which every app opens; with Tailscale too, the share also keeps the page's
+// tailnet address, so a device on Tailscale opens that (index.ts `/s/`). Without the Taskdesk network: the tailnet.
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -17,6 +20,8 @@ import { cleanEnv } from './env.ts';
 import { devLogs, runAs, stopRunAs, tmpKeyForTask, unitActive, wrapperHasDev } from './runas.ts';
 import { getPlace, isMacPlace, isRemote } from './places.ts';
 import { previewCommand, previewStopCommand } from './prompts.ts';
+import { meshConfig } from './mesh.ts';
+import { createShare, deleteShare, listShares, shareDeepLink } from './meshshare.ts';
 
 export type DevConfig = {
   name: string;
@@ -123,6 +128,21 @@ export function devUrl(c: DevConfig, port: number | undefined, host: string | nu
   if (c.url) return port && c.port && port !== c.port ? c.url.replace(`:${c.port}`, `:${port}`) : c.url;
   if (!port) return null;
   return host ? `https://${host}:${port}` : `http://localhost:${port}`;
+}
+
+/** Taskdesk network: the share link of a task's dev server on `port` (made once, the same id across restarts, so the
+ *  preview keeps its page), with its tailnet address when the server has one; null without the network. */
+export function devShare(task: Pick<Task, 'id' | 'owner'>, name: string, port: number | undefined, host: string | null, opts: { create?: boolean; env?: NodeJS.ProcessEnv } = {}): string | null {
+  if (!port || !meshConfig(opts.env ?? process.env)) return null;
+  const owner = task.owner ?? '';
+  const multi = isMultiplayer();
+  if (!opts.create) {
+    const s = listShares(owner, multi).find((x) => x.owner === owner && x.port === port && x.task === task.id);
+    return s ? shareDeepLink(s.id) : null;
+  }
+  const blocked = [Number(process.env.TASKDESK_PORT || 5270), Number(process.env.TASKDESK_MOBILE_PORT || 5272)].filter((p) => Number.isInteger(p) && p > 0);
+  const share = createShare({ port, label: name, owner, task: task.id, blockedPorts: blocked, multi, ...(host ? { tailnet: `https://${host}:${port}` } : {}) });
+  return shareDeepLink(share.id);
 }
 
 // ---- the registry ----------------------------------------------------------------------------------------------------
@@ -329,7 +349,8 @@ export async function listDevServers(task: Task): Promise<{ root: string | null;
     const e = mine.find((x) => x.name === c.name);
     const on = (e ? await running(e) : false) || (c.port ? await portAnswers(c.port, 200) : false);
     const port = (on && e?.port) || c.port || null;
-    servers.push({ name: c.name, port, url: on && e ? e.url : devUrl(c, port ?? undefined, host), running: on, startedAt: on && e ? e.startedAt : null, configured: true });
+    const url = on && e ? e.url : (c.url ? null : devShare(task, c.name, port ?? undefined, host)) ?? devUrl(c, port ?? undefined, host);
+    servers.push({ name: c.name, port, url, running: on, startedAt: on && e ? e.startedAt : null, configured: true });
   }
   for (const e of mine) if (!servers.some((s) => s.name === e.name)) servers.push({ name: e.name, port: e.port ?? null, url: e.url, running: await running(e), startedAt: e.startedAt, configured: false });
   return { root: launch?.root ?? null, servers, errors: launch?.errors ?? [] };
@@ -370,8 +391,17 @@ export async function startDevServer(task: Task, name: string, waitMs = 45_000):
       port = p;
     }
     const host = await serverHost();
-    const url = devUrl(c, port, host);
-    const script = devScript(c, port, { expose: isServer() && port ? previewCommand() : undefined });
+    let shared: string | null = null;
+    try {
+      shared = c.url ? null : devShare(task, name, port, host, { create: true });
+    } catch (e) {
+      return { ok: false, name, url: null, port: port ?? null, error: (e as Error).message };
+    }
+    const url = shared ?? devUrl(c, port, host);
+    // The tailnet step only where the tailnet is (or the server names its own command): a server with only the
+    // Taskdesk network has no `tailscale serve` to run.
+    const expose = isServer() && port && (!shared || host || process.env.TASKDESK_PREVIEW_COMMAND?.trim()) ? previewCommand() : undefined;
+    const script = devScript(c, port, { expose });
     const entry: DevEntry = { taskId: task.id, name, unit, port, url, root: launch.root, startedAt: Date.now() };
     if (owner) {
       const code = await new Promise<number | null>((resolve) => {
@@ -390,9 +420,19 @@ export async function startDevServer(task: Task, name: string, waitMs = 45_000):
       fs.mkdirSync(LOGS(), { recursive: true });
       const fd = fs.openSync(path.join(LOGS(), `${unit}.log`), 'w');
       const env = cleanEnv();
+      delete env.TASKDESK_TASK_KEY;
       delete env.TASKDESK_TASK; // not ended with the task's session (cleanup.ts); Taskdesk stops it with the task
-      const child = spawn('/bin/bash', ['-lc', script], { cwd: launch.root, env, detached: true, stdio: ['ignore', fd, fd] });
-      fs.closeSync(fd);
+      let child: ReturnType<typeof spawn>;
+      try {
+        child = spawn('/bin/bash', ['-lc', script], { cwd: launch.root, env, detached: true, stdio: ['ignore', fd, fd] });
+      } finally {
+        fs.closeSync(fd);
+      }
+      const spawnError = await new Promise<Error | null>((resolve) => {
+        child.once('spawn', () => resolve(null));
+        child.once('error', resolve);
+      });
+      if (spawnError) return { ok: false, name, url, port: port ?? null, error: 'The server could not be started.', log: spawnError.message };
       child.unref();
       entry.pid = child.pid;
     }
@@ -427,6 +467,8 @@ export async function devServerLogs(task: Task, name: string, lines = 200): Prom
 export async function stopTaskDevServers(taskId: string): Promise<number> {
   const list = load().filter((e) => e.taskId === taskId);
   for (const e of list) await stopEntry(e);
+  // Their share links end with them (a restart keeps the link: only archive and delete come here).
+  for (const sh of listShares(null, false).filter((x) => x.task === taskId && list.some((e) => e.port === x.port))) deleteShare(sh.id, null, false, true);
   return list.length;
 }
 

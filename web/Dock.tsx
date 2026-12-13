@@ -35,7 +35,7 @@ import { approvalGone, clock, openApproval, useMinuteTick } from "./approval.ts"
 import { I } from "./icons.tsx";
 import { MacCmd } from "./Mac.tsx";
 import { Md } from "./md.tsx";
-import { extraLinks, fieldsReply } from "./cardparts.ts";
+import { extraLinks, fieldsReply, replyWithFields } from "./cardparts.ts";
 import { canDo, onlyText, personName, type OwnerAction } from "./team.ts";
 import { remindAtOf } from "./when.ts";
 import { useT, useTN, whenAt } from "./i18n.ts";
@@ -140,6 +140,10 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
   const on = true;
   const { task } = p;
   const note = p.note.trim();
+  // The card's form values live here, not in the form: an option's button sends them too (replyWithFields), so a typed value is never lost.
+  const [fieldState, setFieldState] = useState(() => ({ id: ask.id, values: (ask.fields ?? []).map((f) => f.value ?? "") }));
+  const fieldValues = fieldState.id === ask.id ? fieldState.values : (ask.fields ?? []).map((f) => f.value ?? "");
+  const withFields = (reply: string) => replyWithFields(ask.fields, fieldValues, reply);
   // Number keys follow the order on the card: the commands, then the options (no reminders).
   const opts = ask.options.flatMap((o, i) => (o.kind === "remind" ? [] : [{ o, i }]));
   const reminds = ask.options.flatMap((o, i) => (o.kind === "remind" && o.at ? [{ o, i }] : []));
@@ -152,7 +156,7 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
   const gone = !!approval && approvalGone(approval, Date.now());
   useMinuteTick(!!approval?.expires && !gone);
   const cmds = ask.commands.length + (approval ? 1 : 0);
-  const picks = usePicks(multi && on, (idx) => p.onPick(combineReplies(idx.map((k) => opts[k]).filter(Boolean).map(({ o }) => o.reply || o.label)), ask.id, note), cmds);
+  const picks = usePicks(multi && on, (idx) => p.onPick(withFields(combineReplies(idx.map((k) => opts[k]).filter(Boolean).map(({ o }) => o.reply || o.label))), ask.id, note), cmds);
   const explained = useExplained((k: number) => p.onExplain(ask.id, k));
   useExplainKey(on, (k) => k >= cmds && k - cmds < opts.length && explained.explain(opts[k - cmds].i));
   const runs = cardRuns(p.events, ask);
@@ -160,7 +164,7 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
     if (approval && k === ask.commands.length) return gone ? undefined : openApproval(approval.url);
     if (k < cmds) return p.onCommand(ask.commands[k], { askId: ask.id, index: k });
     const x = opts[k - cmds];
-    if (x) p.onPick(x.o.reply || x.o.label, ask.id, note);
+    if (x) p.onPick(withFields(x.o.reply || x.o.label), ask.id, note);
   };
   useDockKey(on && !paged, (n) => pick(n - 1));
   const text = !paged && wantsText(ask);
@@ -269,8 +273,8 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
         )}
         <MediaList paths={mediaOf(ask)} />
         <ArtifactCards items={artifactsIn(ask.links, ask.question, ask.context)} />
-        {!!ask.fields?.length && <CardFields key={ask.id} fields={ask.fields} can onSend={(reply) => p.onAnswer(reply, ask.id)} />}
-        {paged && <DockPages ask={ask} cmds={cmds} onRunCmd={(k) => pick(k)} onSend={(reply) => p.onAnswer(reply, ask.id)} />}
+        {!!ask.fields?.length && <CardFields key={ask.id} fields={ask.fields} values={fieldValues} onValues={(values) => setFieldState({ id: ask.id, values })} hasOptions={opts.length > 0} can onSend={(reply) => p.onAnswer(reply, ask.id)} />}
+        {paged && <DockPages ask={ask} cmds={cmds} onRunCmd={(k) => pick(k)} onSend={(reply) => p.onAnswer(withFields(reply), ask.id)} />}
         {!paged && opts.length > 0 && (
           <div className="dock-opts">
             {opts.map(({ o, i }, k) => (
@@ -311,9 +315,9 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
 
 /** A card's small form (ask_user `fields`): one field per value only the person has, one Send (⌘↵, or ↵ in a one-line
  *  field) for all. The message says "label: value" per line (cardparts.ts `fieldsReply`). */
-function CardFields({ fields, can, onSend }: { fields: NonNullable<AskEv["fields"]>; can: boolean; onSend: (reply: string) => void }) {
+function CardFields({ fields, values, onValues, hasOptions, can, onSend }: { fields: NonNullable<AskEv["fields"]>; values: string[]; onValues: (v: string[]) => void; hasOptions: boolean; can: boolean; onSend: (reply: string) => void }) {
   const tr = useT();
-  const [values, setValues] = useState(() => fields.map((f) => f.value ?? ""));
+  const setValues = (f: (all: string[]) => string[]) => onValues(f(values));
   const ready = values.some((v) => v.trim());
   const send = () => ready && can && onSend(fieldsReply(fields, values));
   const keys = (e: React.KeyboardEvent, long: boolean) => {
@@ -352,6 +356,7 @@ function CardFields({ fields, can, onSend }: { fields: NonNullable<AskEv["fields
         <Button type="submit" variant="primary" size="sm" disabled={!ready || !can} kbd={fields.length === 1 && fields[0].kind !== "long" ? "↵" : "⌘↵"}>
           {tr("Send")}
         </Button>
+        {hasOptions && <span className="card-fields-hint">{tr("The buttons below send what you typed here too")}</span>}
       </div>
     </form>
   );

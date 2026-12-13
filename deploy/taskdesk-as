@@ -249,6 +249,7 @@ mode_exe() {
     acp-muse-code)          exe=$AGENTS/muse-code/muse ;;
     acp-goose)              exe=$AGENTS/goose/goose ;;
     acp-qwen-code)          exe=$AGENTS/qwen-code/node_modules/.bin/qwen ;;
+    acp-grok-build)         exe=$AGENTS/grok-build/grok ;;
     *)      die "mode not allowed: $1" ;;
   esac
   [ -x "$exe" ] || die "$1: $exe is not installed for $person"
@@ -258,6 +259,7 @@ mode_exe() {
     acp-muse-code) agent_env=(-E MUSE_EXPERIMENTAL_ACP=on -E MUSE_NO_AUTO_UPDATE=1) ;;
     acp-goose)     agent_env=(-E GOOSE_MODE=auto) ;;
     acp-pi-acp)    agent_env=(-E PI_SKIP_VERSION_CHECK=1); agent_path=$AGENTS/pi-acp/path: ;;
+    acp-grok-build) agent_env=(-E GROK_DISABLE_AUTOUPDATER=1) ;;
   esac
   if [[ $1 == acp-* ]]; then
     # The file (after links) and its agent folder belong to root and nobody else may write them: a person must not be

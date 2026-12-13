@@ -30,6 +30,8 @@ const PATHS: Record<string, ReactNode> = {
   goose: <path d="M14.5 2a3.5 3.5 0 00-3.5 3.5V13c-3.3.3-6 2.6-6 5.5V22h12v-3.5c0-1.7-.8-3.2-2-4.2V7h3.5L21 5.5 18 4c-.6-1.2-2-2-3.5-2zm0 2.2a1 1 0 110 2 1 1 0 010-2z"></path>,
   // Qwen Code: a six-pointed star of three crossing bars.
   'qwen-code': <path d="M12 2l1.8 5.9 6-1.4-4.2 4.5 4.2 4.5-6-1.4L12 20l-1.8-5.9-6 1.4 4.2-4.5-4.2-4.5 6 1.4L12 2zm0 7.2a2.8 2.8 0 100 5.6 2.8 2.8 0 000-5.6z"></path>,
+  // Grok Build: a ring cut by a diagonal slash.
+  'grok-build': <><path d="M12 4.5a7.5 7.5 0 100 15 7.5 7.5 0 000-15z" fill="none" stroke="currentColor" strokeWidth="2.2" /><path d="M3.5 20.5L20.5 3.5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" /></>,
   // Custom endpoint: a plug.
   anthropic: <path d="M9 2v5M15 2v5M6 7h12v4a6 6 0 01-12 0V7zM12 17v5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />,
 };
@@ -41,6 +43,11 @@ export function Logo({ kind, size = 16 }: { kind: string; size?: number }) {
       {p}
     </svg>
   );
+}
+
+/** The Taskdesk mark (the arc and the green live dot) in the welcome tour's top bar and the desktop app's start page. */
+export function TourLogo() {
+  return <svg className="tour-logo" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="14" fill="none" stroke="currentColor" strokeWidth="5" strokeLinecap="round" strokeDasharray="60.9 27.0" transform="rotate(-112 24 24)" /><circle cx="11.1" cy="18.5" r="4.5" fill="var(--live)" /></svg>;
 }
 
 /**

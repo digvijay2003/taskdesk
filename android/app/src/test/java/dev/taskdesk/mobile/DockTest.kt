@@ -157,6 +157,9 @@ class DockTest {
         val t = ask("Name?", answered = true, input = InputField())
         val named = user("Atlas?", asks = true)
         assertEquals(named.id, Cards.cardAnswers(listOf(t, named))[t.id]?.evId)
+        // A card the orchestrator answered: no later message of the person is its answer.
+        val o = ask("Region?", answered = true).copy(byOrchestrator = true)
+        assertNull(Cards.cardAnswers(listOf(o, user("EU")))[o.id])
     }
 
     @Test fun voiceMessageOnItsWayAnswersTheCardBefore() {

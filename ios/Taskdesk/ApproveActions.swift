@@ -13,6 +13,18 @@ enum ApproveActions {
 
     /// Face ID reads the sign-in; it mints an access token at the provider (read only, or with writing), which goes to Taskdesk.
     static func connector(api: API, _ g: VaultGrant, _ page: VaultPage) async -> Note? {
+        // A connector whose key or sign-in stays on the server: Face ID, then the approval alone (nothing to mint).
+        if let acc = page.accounts.first(where: { $0.id == g.account }), acc.isServerConnector {
+            let name = acc.connector ?? g.account
+            let reason = (g.mode == "write" ? tr("Read and write access to {name} for {n} min", ["name": name, "n": g.minutes]) : tr("Read access to {name} for {n} min", ["name": name, "n": g.minutes])) + ": \(g.reason)"
+            do {
+                try await LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)
+            } catch { return nil }
+            do {
+                _ = try await api.send("/api/vault/grants/\(g.id)/approve", method: "POST", body: [:], timeout: 20)
+                return (true, tr("Approved until {time}.", ["time": Date().addingTimeInterval(Double(g.minutes * 60)).formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(L10n.shared.locale))]))
+            } catch { return await failed(api: api, path: "/api/vault/grants/\(g.id)", error) }
+        }
         guard let acc = page.accounts.first(where: { $0.id == g.account }), let p = page.providers.first(where: { $0.id == acc.provider }) else {
             return await failed(api: api, path: "/api/vault/grants/\(g.id)", APIError.http(0, tr("This account is not set up on this phone.")))
         }
@@ -48,6 +60,7 @@ enum ApproveActions {
             if let c = s.card { return tr("Pay on {sites} with {card}", ["sites": (s.sites ?? []).joined(separator: ", ") + (c.amount.isEmpty ? "" : " (\(c.amount))"), "card": s.items?.first.map(itemLabel) ?? tr("a card")]) + ": \(s.reason)" }
             return tr("Login for {sites}", ["sites": (s.sites ?? []).joined(separator: ", ")]) + " (\(Set((s.items ?? []).map { s.vaultName($0.vault) }).sorted().joined(separator: ", "))\(g.opens.isEmpty ? "" : "; " + tr("opens {vaults}", ["vaults": g.opens.joined(separator: ", ")]))): \(s.reason)"
         }
+        if g.kind == "secret" { return tr("Use {sites}?", ["sites": g.sites.joined(separator: ", ")]) + " \(g.reason)" }
         return g.kind == "card" ? tr("Pay on {sites} with {card}", ["sites": g.sites.joined(separator: ", ") + (g.amount.map { " (\($0))" } ?? ""), "card": g.items.first?.title ?? tr("a card")]) + ": \(g.reason)" : tr("Login for {sites}", ["sites": g.sites.joined(separator: ", ")]) + " (" + tr("opens {vaults}", ["vaults": g.opens.joined(separator: ", ")]) + "): \(g.reason)"
     }
 

@@ -83,7 +83,7 @@ export function SiteLoginRequests({ taskId }: { taskId?: string } = {}) {
       {p.requests.map((r) => (
         <div className="login-request" key={r.id}>
           <span className="login-request-main">
-            {head(r.id, r.kind === "change" ? tr("Change in 1Password?") : r.kind === "card" ? (r.amount ? tr("Pay on {sites} ({amount})?", { sites: r.sites.join(", "), amount: r.amount }) : tr("Pay on {sites}?", { sites: r.sites.join(", ") })) : tr("Login for {sites}?", { sites: r.sites.join(", ") }))}
+            {head(r.id, r.kind === "change" ? tr("Change in 1Password?") : r.kind === "card" ? (r.amount ? tr("Pay on {sites} ({amount})?", { sites: r.sites.join(", "), amount: r.amount }) : tr("Pay on {sites}?", { sites: r.sites.join(", ") })) : r.kind === "secret" ? tr("Use {sites}?", { sites: r.sites.join(", ") }) : tr("Login for {sites}?", { sites: r.sites.join(", ") }))}
             {detail(r.id, `${r.taskTitle} · ${r.items.join(", ")} · ${r.reason}`)}
           </span>
           <span className="login-request-actions">
@@ -101,10 +101,10 @@ export function SiteLoginRequests({ taskId }: { taskId?: string } = {}) {
       {(p.phoneOnly ?? []).map((r) => (
         <div className="login-request" key={r.id}>
           <span className="login-request-main">
-            {head(r.id, tr(r.kind === "sms" ? "SMS code?" : "Protected account?"))}
+            {head(r.id, tr(r.kind === "sms" ? "SMS code?" : r.kind === "connector" ? "Connector access?" : "Protected account?"))}
             {detail(r.id, `${r.taskTitle} · ${r.what} · ${r.reason}`)}
           </span>
-          <span className="hint">{tr(r.kind === "sms" ? "Only your phone can approve this: the code arrives there." : "Only your phone can approve this: the sign-in lives there.")}</span>
+          <span className="hint">{tr(r.kind === "sms" ? "Only your phone can approve this: the code arrives there." : r.kind === "connector" ? "Only your phone can approve this: the connector asks you there." : "Only your phone can approve this: the sign-in lives there.")}</span>
           <span className="login-request-actions">{phoneButton(r.id)}</span>
           {status(r.id)}
         </div>
@@ -343,7 +343,7 @@ function MacLogins() {
         <Badge tone={p.mac ? (missing.length ? "bad" : "ok") : "neutral"}>{tr(p.mac ? (missing.length ? "Not all vaults" : "On this computer") : p.macToAdd ? "Waits for your phone" : "Phone only")}</Badge>
         <RowMenu
           label={tr("Website logins")}
-          items={p.mac ? [{ label: tr("Remove this computer"), danger: true, confirm: tr("Click again: only the phone approves"), run: () => void run(async () => (await api.siteLoginsRemoveMac(), tr("Removed: only the phone approves now. Pair again on the phone to add it back."))) }] : []}
+          items={p.mac ? [{ label: tr("Remove this computer"), danger: true, confirm: tr("Click again: your other devices keep approving"), run: () => void run(async () => (await api.siteLoginsRemoveMac(p.mac?.publicKey), tr("Removed: its copies are gone, your other devices keep approving. Pair again on the phone to add it back."))) }] : []}
         />
         {busy && <Shimmer className="small">{tr("Working…")}</Shimmer>}
       </div>
@@ -651,7 +651,7 @@ export function MacDialog({ onClose, onImport }: { onClose: () => void; onImport
   const refused = real ? (real.refused ?? []).filter((p) => p.id !== over.refusedGone) : [];
   const s = real && { ...real, paired: rows[0] ?? null, online: rows.some((m) => m.online) };
   // Every desktop pairs the same way: the Taskdesk app (Mac: its local service; Windows, Linux: the desktop app).
-  const pairHint = tr(clientOs() === "mac" ? "Open Taskdesk on this Mac with this server set: it asks here once." : clientOs() === "windows" || clientOs() === "linux" ? "Keep the Taskdesk desktop app open on this computer with this server set (Tailscale on): it asks here once." : "Open the Taskdesk app on your computer (Mac, Windows or Linux) with this server set: it asks here once.");
+  const pairHint = tr(clientOs() === "mac" ? "Open Taskdesk on this Mac with this server set: it asks here once." : clientOs() === "windows" || clientOs() === "linux" ? "Keep the Taskdesk desktop app open on this computer with this server set: it asks here once." : "Open the Taskdesk app on your computer (Mac, Windows or Linux) with this server set: it asks here once.");
   // The paired computer by its platform ("Run on my Mac"), "computer" while none is paired.
   const cw = computerName(rows.length ? (rows.find((m) => m.primary) ?? rows[0]).platform ?? "mac" : null);
   // The computer's word in the shown language ("Mac", "PC", "Computer").
@@ -773,7 +773,8 @@ export function MacDialog({ onClose, onImport }: { onClose: () => void; onImport
                   </Button>
                 </div>
               )}
-              <MacGuard guard={s.guard ?? null} online={s.online} />
+              {/* The Computer guard is the Mac's (Touch ID decides there); a Windows or Linux computer has none. */}
+              {rows.some((m) => (m.platform ?? "mac") === "mac") && <MacGuard guard={s.guard ?? null} online={s.online} />}
               <ChromeBridgeRow online={s.online} />
               <MacLogins />
             </div>

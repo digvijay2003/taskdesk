@@ -10,6 +10,9 @@ enum KeychainNames {
     static let macGuard = "dev.taskdesk.macguard"
     static let vault = "dev.taskdesk.vault"
     static let webLogins = "dev.taskdesk.weblogins"
+    /// Create my server on the phone (CreateServer.swift, docs/phone-setup.md): the records the flow asks the app to
+    /// keep (`persist`): accounts "pending", "setup" and "created". Never the provider token.
+    static let phoneSetup = "dev.taskdesk.phonesetup"
 
     /// New name → the name builds before it used.
     private static let legacy: [String: String] = [
@@ -45,6 +48,15 @@ enum KeychainNames {
             if SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data { return d }
         }
         return nil
+    }
+
+    /// Writes a plain item (no Face ID), this device only, readable after the first unlock (the setup watch goes on
+    /// when the app opens again).
+    static func set(_ service: String, account: String, data: Data) {
+        delete(service, account: account)
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account,
+                                kSecValueData as String: data, kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
+        SecItemAdd(q as CFDictionary, nil)
     }
 
     /// Deletes the item under every name it may have.

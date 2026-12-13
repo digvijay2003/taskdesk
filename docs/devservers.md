@@ -25,7 +25,7 @@ page's server in one click, without an agent turn, and a server does not end whe
 | `cwd` | a folder inside the project (no `..`, no absolute path) |
 | `env` | extra environment (`NAME: "value"`) |
 | `autoPort` | when the port is taken, the next free one; the port in `runtimeArgs` and `url` moves with it |
-| `url` | the address to open; default: on a server `https://<its tailnet name>:<port>`, on a computer `http://localhost:<port>` |
+| `url` | the address to open; default: on a server with the Taskdesk network its share link `taskdesk://netshare/<id>`, on a server with Tailscale `https://<its tailnet name>:<port>`, on a computer `http://localhost:<port>` |
 
 A bad entry is skipped; the list call names it in `errors`.
 
@@ -35,6 +35,11 @@ A bad entry is skipped; the list call names it in `errors`.
   the same sandbox as the agent's own units). The unit keeps running when the service restarts. Its output goes to the
   journal; `logs` reads it back. Before the command, the server's preview command (`TASKDESK_PREVIEW_COMMAND`, default
   `tailscale serve`) puts the port on the tailnet (best effort).
+- **A server with the Taskdesk network** (docs/mesh.md, "Pages and links"): the start shares the port as a network-only
+  share link (`server/meshshare.ts`) and answers with it, `taskdesk://netshare/<id>`; every app opens it in the
+  preview, also a phone with only the Taskdesk network. The link stays the same across restarts and ends when the task
+  is archived or deleted. With Tailscale on the server too, the tailnet step runs as before and the share keeps that
+  address, so a device on Tailscale gets the tailnet page; without Tailscale there is no tailnet step.
 - **A computer or a single-person server:** a detached process group, its output in `<data>/devservers/<unit>.log`.
 - **Tasks on another place** (an SSH place, the person's computer through the channel) and incognito tasks: not
   supported; the calls answer `unsupported` and the agent starts the server itself.

@@ -5,7 +5,7 @@ import { api, type WebhookItem } from "./api.ts";
 import { useT } from "./i18n.ts";
 import { SetGroup, SetRow, SetSwitch, SetTitle } from "./Settings.tsx";
 import { Input } from "./components/ui/input.tsx";
-import { Badge, Button } from "./ui.tsx";
+import { Badge, Button, Notice } from "./ui.tsx";
 
 function curlExample(url: string): string {
   return `curl -X POST '${url}' -H 'Content-Type: application/json' -d '{"title":"CI failed","text":"Build #42 failed on main"}'`;
@@ -21,6 +21,8 @@ export function WebhooksPane({ onFlash }: { onFlash: (msg: string) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<{ name: string; url: string } | null>(null);
+  // The webhook address only a private network reaches (a tailnet name, the Taskdesk network): CI cannot post to it.
+  const [privateBase, setPrivateBase] = useState(false);
   const [revoking, setRevoking] = useState<string | null>(null);
   const [updating, setUpdating] = useState<string | null>(null);
 
@@ -30,6 +32,7 @@ export function WebhooksPane({ onFlash }: { onFlash: (msg: string) => void }) {
       .webhooks()
       .then((res) => {
         setItems(res.webhooks);
+        setPrivateBase(res.basePublic === false);
         setError(null);
       })
       .catch((e) => setError((e as Error).message))
@@ -49,6 +52,7 @@ export function WebhooksPane({ onFlash }: { onFlash: (msg: string) => void }) {
       const res = await api.createWebhook({ name: trimmed, ...(cwd.trim() ? { cwd: cwd.trim() } : {}), allowReply });
       setItems((prev) => [res.webhook, ...prev]);
       setCreated({ name: res.webhook.name, url: res.url });
+      if (res.public === false) setPrivateBase(true);
       setName("");
       setCwd("");
       setAllowReply(false);
@@ -100,8 +104,14 @@ export function WebhooksPane({ onFlash }: { onFlash: (msg: string) => void }) {
     <>
       <SetTitle
         title={tr("Webhooks")}
-        sub={tr("Start a task from CI, Sentry, or a form. A webhook runs with your full agent rights and is as powerful as you are — payloads from public sources (issue titles, alert text) can carry instructions. Off by default; reachable only where you expose Taskdesk (Tailscale Funnel or your own proxy).")}
+        sub={tr("Start a task from CI, Sentry, or a form. A webhook runs with your full agent rights and is as powerful as you are: payloads from public sources (issue titles, alert text) can carry instructions. Off by default; reachable only where you expose Taskdesk (a reverse proxy with a public name).")}
       />
+
+      {privateBase && (
+        <Notice tone="warn" inline>
+          {tr("This address is reachable only on your private network (the Taskdesk network or a tailnet), so CI, Sentry or a form on the internet cannot reach it. Put a reverse proxy with a public name in front of Taskdesk and add that name to TASKDESK_PUBLIC_HOSTS; the URLs then use it.")}
+        </Notice>
+      )}
 
       {created && (
         <SetGroup

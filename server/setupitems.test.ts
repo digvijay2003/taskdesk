@@ -15,12 +15,12 @@ test('the phone item: not applicable only with neither the phone listener nor th
   assert.equal(resolveOne('iphone', phoneState({ listener: false, mesh: true, phones: [], seen: false }), empty).state, 'todo');
 });
 
-test('the phone item on a server only on the Taskdesk network opens Settings › Places (its phone join code), not the QR code', () => {
+test('the phone item on a server only on the Taskdesk network opens Settings › Places (its phone invite link), not the QR code', () => {
   const server = itemsFor('server');
   const phone = (l: typeof server) => l.find((i) => i.id === 'iphone')!;
   const mesh = phone(phoneItemFor(server, { listener: false, mesh: true }));
   assert.equal(mesh.manual.open, 'places');
-  assert.equal(mesh.manual.label, 'Show phone join code');
+  assert.equal(mesh.manual.label, 'Show phone invite link');
   assert.ok(mesh.manual.steps.some((s) => s.includes('Taskdesk network')));
   assert.ok(!mesh.manual.steps.some((s) => s.includes('QR code')), 'no QR code step: it needs a Tailscale address');
   // With the Tailscale listener (also next to the network) or without the network: unchanged.
@@ -40,7 +40,7 @@ test('the passwords item names the password manager really connected', () => {
 });
 
 test('items only show where they can exist', () => {
-  const mac = itemsFor('mac').map((i) => i.id);
+  const mac = itemsFor('mac', undefined, 'darwin').map((i) => i.id);
   const server = itemsFor('server').map((i) => i.id);
   assert.ok(mac.includes('cua') && mac.includes('chrome') && mac.includes('dictation') && mac.includes('awake') && !mac.includes('mac') && !mac.includes('logins'));
   assert.ok(server.includes('mac') && server.includes('logins') && server.includes('import') && !mac.includes('import') && server.includes('cua') && !server.includes('chrome') && server.includes('dictation') && !server.includes('awake'));
@@ -172,7 +172,7 @@ test('a local install offers a server of its own (recommended, not required); a 
   assert.ok(local.optional && local.recommended);
   assert.ok(!('server' in local));
   // The walkthrough: the setup token and docs/deploy.md, what moves over, the join.
-  for (const w of ['Make a setup token', 'docs/deploy.md', 'Hetzner', 'Hostinger', 'private sessions', 'Join', 'No, keep this computer']) assert.ok(local.agent.how.includes(w), w);
+  for (const w of ['Make a setup token', 'docs/deploy.md', 'Hetzner', 'Hostinger', 'private sessions', 'Connect to <host>?', 'No, keep this computer']) assert.ok(local.agent.how.includes(w), w);
   const server = itemsFor('server').find((i) => i.id === 'place')!;
   assert.equal(server.title, 'Where agents run');
   assert.ok(server.optional && !server.recommended);
@@ -230,7 +230,7 @@ test('computer use on a server: about the person\'s computer, back on the list a
   assert.match(cua.agent.how, /run_on_mac/);
   assert.equal(itemsFor('mac').find((i) => i.id === 'cua')!.title, 'Computer use (Cua Driver)');
   assert.deepEqual(serverCuaState({ allowed: false, computer: true, cua: true }), { ok: false, detail: 'Waiting for your yes to computer use' });
-  assert.deepEqual(serverCuaState({ allowed: true, computer: false, cua: false }), { ok: false, detail: 'Needs your computer: join this server with the desktop app' });
+  assert.deepEqual(serverCuaState({ allowed: true, computer: false, cua: false }), { ok: false, detail: 'Needs your computer: connect it to this server with the desktop app' });
   assert.deepEqual(serverCuaState({ allowed: true, computer: true, cua: false }), { ok: false, detail: 'Install and allow it on your computer' });
   assert.deepEqual(serverCuaState({ allowed: true, computer: true, cua: true }), { ok: true, detail: 'Ready on your computer' });
   // A yes with Cua Driver not installed yet: an open item the setup agent offers, not gone.
@@ -280,4 +280,20 @@ test('background setup work: start marks running, detected check promotes to don
   assert.match(prompt, /Work in the background while asking simpler questions/);
   assert.match(prompt, /"action": "start"/);
   assert.match(prompt, /- Background:/);
+});
+
+test('itemsFor: keep awake only on macOS itself, not on the Linux desktop app\'s own service', () => {
+  assert.ok(itemsFor('mac', undefined, 'darwin').some((i) => i.id === 'awake'));
+  assert.ok(!itemsFor('mac', undefined, 'linux').some((i) => i.id === 'awake'));
+  assert.ok(itemsFor('mac', undefined, 'linux').some((i) => i.id === 'chrome'));
+});
+
+test('phone: only what a computer must do is marked companion; the rest works from the phone (TAS-291)', () => {
+  const companion = SETUP_ITEMS.filter((i) => i.phone).map((i) => i.id).sort();
+  assert.deepEqual(companion, ['awake', 'chrome', 'cua', 'desktop', 'import', 'mac']);
+  for (const id of ['model', 'github', 'security', 'logins', 'iphone', 'folders', 'connectors', 'mail', 'whatsapp', 'notify'] as const) {
+    assert.equal(SETUP_ITEMS.find((i) => i.id === id)?.phone, undefined, id);
+  }
+  // The server's list keeps the reason (itemsFor only swaps in the `server` words).
+  assert.ok(itemsFor('server').find((i) => i.id === 'import')?.phone);
 });

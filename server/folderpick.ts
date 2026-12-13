@@ -2,6 +2,7 @@
 // The pure parts (the facts for the model, reading its answer, the name of a new folder) are tested in folderpick.test.ts.
 import fs from 'node:fs';
 import path from 'node:path';
+import { readTextSafe } from './safefile.ts';
 import { execFile } from 'node:child_process';
 
 export const AUTO_FOLDER = 'auto';
@@ -25,28 +26,39 @@ export function projectsRoot(home: string, exists: (p: string) => boolean = fs.e
 /** README lines that say nothing about the project: template text, start commands, local URLs. */
 const NOISE = /welcome to your|https?:\/\/|lovable project|getting started|localhost|\s-{1,2}[a-z]|^(npm|pnpm|yarn|bundle|rails|foreman|docker|cd|git) /i;
 
-/** One line about a repo: the description in package.json, else the first plain line of its README. */
+/** One line about a repo: the description in package.json, else the first plain line of its README. The service reads
+ *  these files itself, so only a file that really is in `dir` and belongs to the folder's owner counts (`readTextSafe`):
+ *  a README that links to another file (a secret of the server, another person's file) says nothing about the repo. */
 export function aboutFolder(dir: string): string | undefined {
+  let real: string;
+  let uid: number;
   try {
-    const d = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).description;
+    real = fs.realpathSync(dir);
+    uid = fs.statSync(real).uid;
+  } catch {
+    return undefined;
+  }
+  const read = (f: string) => readTextSafe(path.join(real, f), { roots: [real], uid, maxBytes: ABOUT_MAX });
+  try {
+    const d = JSON.parse(read('package.json') ?? '').description;
     if (typeof d === 'string' && d.trim()) return d.trim().slice(0, 160);
   } catch {
     // no package.json
   }
   for (const f of ['README.md', 'readme.md', 'README', 'CLAUDE.md']) {
-    try {
-      const line = fs
-        .readFileSync(path.join(dir, f), 'utf8')
-        .split('\n')
-        .map((l) => l.replace(/[#>*`_[\]]/g, '').trim())
-        .find((l) => l.length > 20 && !/^(!|<|http|\$)/.test(l) && !NOISE.test(l));
-      if (line) return line.slice(0, 160);
-    } catch {
-      // try the next file
-    }
+    const text = read(f);
+    if (text === null) continue;
+    const line = text
+      .split('\n')
+      .map((l) => l.replace(/[#>*`_[\]]/g, '').trim())
+      .find((l) => l.length > 20 && !/^(!|<|http|\$)/.test(l) && !NOISE.test(l));
+    if (line) return line.slice(0, 160);
   }
   return undefined;
 }
+
+/** Larger package.json or README files are not read for the folder's line. */
+const ABOUT_MAX = 1_000_000;
 
 /** A short folder name from what the model said: lowercase letters, digits and dashes. */
 export function slug(name: string): string {

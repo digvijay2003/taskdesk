@@ -4,13 +4,14 @@
 #
 #   sudo ./scripts/server/mesh.sh                          # set up (or repair) the network
 #   sudo TASKDESK_MESH_HOST=mesh.example.com ./scripts/server/mesh.sh   # with your own name for it
-#   sudo ./scripts/server/mesh.sh --join <person id>        # a one-time join code for that person's first device
+#   sudo ./scripts/server/mesh.sh --join <person id>        # a one-time invite link for that person's first device
 #                                                          # (also: sudo taskdesk-join [person id]); --raw: the code only
 #   sudo ./scripts/server/mesh.sh --dry-run                # show what it would do
+#   sudo TASKDESK_SIGNIN_PORT=off ./scripts/server/mesh.sh # without the sign-in address (step 5)
 #
 # Safe to run again; each step is skipped when already done. What it does:
-#  1. ufw (when active): 443/tcp, 3478/udp and 41642/udp (direct connections to the node) open, first: Let's
-#     Encrypt must reach 443 for the certificate. Headscale binds the public address itself, so a `tailscale serve` on
+#  1. ufw (when active): 443/tcp, 3478/udp, 41642/udp (direct connections to the node) and the sign-in port (8444/tcp)
+#     open, first: Let's Encrypt must reach 443 for the certificate. Headscale binds the public address itself, so a `tailscale serve` on
 #     443 of the tailnet address keeps working next to it.
 #  2. Headscale (scripts/install-headscale.sh, pinned) as taskdesk-headscale.service, user `headscale`, public on
 #     443/tcp with a Let's Encrypt certificate (TLS-ALPN-01) for TASKDESK_MESH_HOST, its own relay (DERP) and STUN on
@@ -23,7 +24,11 @@
 #     is not touched), logged in with a tagged key, with `serve` on port 80 (the web UI, to /run/taskdesk/http.sock,
 #     forwarding the device's person as Tailscale-User-Login), 5272 (the phone listener) and 22 (TCP to sshd on
 #     127.0.0.1, so SSH keys still decide access).
-#  5. /usr/local/sbin/taskdesk-join (scripts/server/taskdesk-join: a join code later); /etc/taskdesk/env:
+#  5. The server's own sign-in address (server/signinreturn.ts): https://<TASKDESK_MESH_HOST>:<TASKDESK_SIGNIN_PORT,
+#     8444> on the public address, where connector sign-ins come back from every device (a phone needs no Tailscale or
+#     Taskdesk network for it). Headscale's certificate for that name is copied for the service on every renewal
+#     (deploy/taskdesk-signin-cert.{service,path,timer}). Kept in mesh.conf; TASKDESK_SIGNIN_PORT=off leaves it out.
+#  6. /usr/local/sbin/taskdesk-join (scripts/server/taskdesk-join: an invite link later); /etc/taskdesk/env:
 #     TASKDESK_MESH_CONTROL, TASKDESK_MESH_NAME, TASKDESK_TAILSCALE_BIN (the shim that asks both networks), the
 #     server's mesh name in TASKDESK_PUBLIC_HOSTS; the service joins group headscale (its CLI socket) and restarts.
 set -euo pipefail
@@ -42,7 +47,7 @@ case "${1:-}" in
     [ -n "$JOIN" ] || die "--join needs a person id (or 'owner' on a server without people.json)"
     case "${3:-}" in "") ;; --raw) RAW=1 ;; *) die "unknown option $3 (--join <person> [--raw])" ;; esac
     ;;
-  -h | --help) sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  -h | --help) sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
   *) die "unknown option $1 (--join <person> [--raw], --dry-run)" ;;
 esac
 need_root
@@ -81,10 +86,19 @@ MESH_HOST="$(keep_setting "$SETTINGS" TASKDESK_MESH_HOST "$DEFAULT_HOST")"
 [ -n "$MESH_HOST" ] || die "no public IPv4 address found: set TASKDESK_MESH_HOST=<a name that points at this server>"
 printf '%s' "$MESH_HOST" | grep -Eq '^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$' || die "TASKDESK_MESH_HOST must be a plain host name, not $MESH_HOST"
 CONTROL="https://$MESH_HOST"
+# The sign-in address's port (step 5): kept in mesh.conf; off leaves the address out. Never 443 (Headscale) nor the
+# published pages' port (pages.sh, 8443 by default).
+SIGNIN_PORT="$(keep_setting "$SETTINGS" TASKDESK_SIGNIN_PORT 8444)"
+PAGES_PORT="$(sed -n 's/^TASKDESK_PAGES_PORT=//p' "$ETC/pages.conf" 2>/dev/null | tail -1 || true)"
+if [ "$SIGNIN_PORT" != off ]; then
+  { printf '%s' "$SIGNIN_PORT" | grep -Eq '^[0-9]{4,5}$' && [ "$SIGNIN_PORT" -le 65535 ] && [ "$SIGNIN_PORT" != "${PAGES_PORT:-8443}" ] && [ "$SIGNIN_PORT" != "$MOBILE_PORT" ] && [ "$SIGNIN_PORT" != 5270 ]; } ||
+    die "TASKDESK_SIGNIN_PORT must be a free port from 1024 to 65535 (not 443, ${PAGES_PORT:-8443} of published pages, 5270 or $MOBILE_PORT), or off"
+fi
+SIGNIN_DIR=/var/lib/taskdesk-signin
 
 hs() { headscale -c "$HS_ETC/config.yaml" "$@"; }
 
-# note_join_key <key id> <headscale user>: keeps the id of a desktop join code made here in the service's data
+# note_join_key <key id> <headscale user>: keeps the id of a desktop invite link made here in the service's data
 # (mesh-join-keys.json, the format of mesh-keys.json; 30 days, far past a code's 30 minutes). Never the key itself.
 note_join_key() {
   local kid="$1" user="$2" data="${TASKDESK_DATA:-/srv/taskdesk/data}" file tmp now
@@ -113,11 +127,11 @@ if [ -n "$JOIN" ]; then
   # joinedWithOwnCode): a computer that joins with this code is theirs, so its channel is paired at once and the app
   # never shows "waits for your OK" for it. Only root makes these codes (the setup page's first code, taskdesk-claim,
   # sudo taskdesk-join), so the note is as trustworthy as the service's own.
-  note_join_key "$(jq -r '.id // empty' <<<"$made")" "$user" || printf 'mesh.sh: could not note the join code (the computer will ask for an OK once)\n' >&2
+  note_join_key "$(jq -r '.id // empty' <<<"$made")" "$user" || printf 'mesh.sh: could not note the invite link (the computer will ask for an OK once)\n' >&2
   name="$(sed -n 's/^TASKDESK_MESH_NAME=//p' "$ENV_FILE" | tail -1)"
   code="taskdesk://join?control=$(jq -rn --arg v "$CONTROL" '$v|@uri')&target=$(jq -rn --arg v "${name:-$MESH_NAME}:80" '$v|@uri')&key=$key"
   if [ "$RAW" = 1 ]; then printf '%s\n' "$code"; exit 0; fi
-  printf '\nJoin link for %s, for a computer (one device, valid 30 minutes). Paste it into the desktop app (Windows, Linux: its\nfirst page; Mac: File › Change Server…, or open the link). For your phone: after that, on the computer, open\nSettings › Taskdesk network › Add a phone and scan that code with the phone app.\n\n  %s\n\n' "$JOIN" "$code"
+  printf '\nInvite link for %s, for a computer (one device, valid 30 minutes). Paste it into the desktop app (Windows, Linux: its\nfirst page; Mac: File › Server › Add Server…, or open the link). For your phone: after that, on the computer, open\nSettings › Taskdesk network › Add a phone and scan that code with the phone app.\n\n  %s\n\n' "$JOIN" "$code"
   if have qrencode; then qrencode -t ANSIUTF8 "$code"; fi
   exit 0
 fi
@@ -130,9 +144,12 @@ if have ufw && ufw status 2>/dev/null | grep -q "Status: active"; then
   run ufw allow 443/tcp comment 'Taskdesk network (Headscale)' >/dev/null && ok "ufw allows 443/tcp"
   run ufw allow 3478/udp comment 'Taskdesk network (STUN)' >/dev/null && ok "ufw allows 3478/udp"
   run ufw allow 41642/udp comment 'Taskdesk network (direct connections)' >/dev/null && ok "ufw allows 41642/udp"
+  if [ "$SIGNIN_PORT" != off ]; then
+    run ufw allow "$SIGNIN_PORT/tcp" comment 'Taskdesk sign-ins (connector sign-ins come back here)' >/dev/null && ok "ufw allows $SIGNIN_PORT/tcp"
+  fi
   info "a firewall in front of the server (the provider's cloud firewall or security group) must let them in too; ufw cannot see it"
 else
-  info "ufw is not active: make sure 443/tcp, 3478/udp and 41642/udp reach this server"
+  info "ufw is not active: make sure 443/tcp, 3478/udp, 41642/udp$([ "$SIGNIN_PORT" = off ] || printf ' and %s/tcp' "$SIGNIN_PORT") reach this server"
 fi
 
 step "2. Headscale ($CONTROL)"
@@ -311,7 +328,34 @@ else
   fi
 fi
 
-step "5. Taskdesk settings"
+step "5. Sign-in address"
+SIGNIN_UNITS=(taskdesk-signin-cert.path taskdesk-signin-cert.timer)
+if [ "$SIGNIN_PORT" = off ]; then
+  if systemd_up; then run systemctl disable --now "${SIGNIN_UNITS[@]}" >/dev/null 2>&1 || true; fi
+  ok "off (TASKDESK_SIGNIN_PORT=off): connector sign-ins come back to a public name or the desktop app only"
+else
+  # headscale writes the copy (it owns the source), the setgid group taskdesk lets the service read it.
+  dry || install -d -m 2750 -o headscale -g taskdesk "$SIGNIN_DIR"
+  dry || install -d -m 0755 /usr/local/libexec
+  install_copy "$HERE/signin-cert-copy.sh" /usr/local/libexec/taskdesk-signin-cert 0755
+  for u in service path timer; do
+    sed "s/@HOST@/$MESH_HOST/g" "$ROOT/deploy/taskdesk-signin-cert.$u" | write_file "/etc/systemd/system/taskdesk-signin-cert.$u" 0644
+  done
+  if systemd_up; then
+    run systemctl daemon-reload
+    run systemctl enable --quiet --now "${SIGNIN_UNITS[@]}"
+    # The copy now (the path unit only sees the next change); no certificate yet: the path unit copies it when it comes.
+    if [ -f "$HS_LIB/cache/$MESH_HOST" ]; then
+      run systemctl start taskdesk-signin-cert.service && ok "certificate for $MESH_HOST copied to $SIGNIN_DIR/cert.pem (again on every renewal)"
+    else
+      warn "no certificate for $MESH_HOST yet: it is copied as soon as Headscale has one"
+    fi
+  fi
+  ok "https://$MESH_HOST:$SIGNIN_PORT takes connector sign-ins back, from every device"
+  info "a firewall in front of the server (the provider's cloud firewall or security group) must let in $SIGNIN_PORT/tcp too"
+fi
+
+step "6. Taskdesk settings"
 install_copy "$HERE/taskdesk-tailscale" /usr/local/bin/taskdesk-tailscale 0755
 install_copy "$HERE/taskdesk-join" /usr/local/sbin/taskdesk-join 0755
 dry || install -d -m 0700 "$ETC"
@@ -319,13 +363,15 @@ touch_env=0
 set_env "$ENV_FILE" TASKDESK_MESH_CONTROL "$CONTROL" && touch_env=1
 set_env "$ENV_FILE" TASKDESK_MESH_NAME "$MESH_NAME" && touch_env=1
 set_env "$ENV_FILE" TASKDESK_TAILSCALE_BIN /usr/local/bin/taskdesk-tailscale && touch_env=1
+set_env "$ENV_FILE" TASKDESK_SIGNIN_PORT "$SIGNIN_PORT" && touch_env=1
+set_env "$ENV_FILE" TASKDESK_SIGNIN_ADDR "${PUBLIC_IP:-0.0.0.0}" && touch_env=1
 hosts="$(sed -n 's/^TASKDESK_PUBLIC_HOSTS=//p' "$ENV_FILE" 2>/dev/null | tail -1 || true)"
 case ",$hosts," in
   *",$MESH_NAME,"*) ;;
   *) set_env "$ENV_FILE" TASKDESK_PUBLIC_HOSTS "${hosts:+$hosts,}$MESH_NAME" && touch_env=1 ;;
 esac
 write_file /etc/systemd/system/taskdesk.service.d/mesh.conf 0644 <<'EOF'
-# Written by scripts/server/mesh.sh: the service makes join codes through Headscale's CLI socket (group headscale).
+# Written by scripts/server/mesh.sh: the service makes invite links through Headscale's CLI socket (group headscale).
 [Service]
 SupplementaryGroups=headscale
 EOF
@@ -338,4 +384,5 @@ else
 fi
 
 printf '\nThe Taskdesk network is up: %s\n' "$CONTROL"
+[ "$SIGNIN_PORT" = off ] || printf 'Sign-ins come back to https://%s:%s (open %s/tcp in a cloud firewall in front of the server too).\n' "$MESH_HOST" "$SIGNIN_PORT" "$SIGNIN_PORT"
 printf 'First device of a person: sudo taskdesk-join <person id>; then Settings › Taskdesk network in the app.\n'

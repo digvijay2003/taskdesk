@@ -12,6 +12,7 @@ process.env.TASKDESK_DATA = TMP;
 
 const cb = await import('./chromebridge.ts');
 const { installChromeExtension } = await import('./macagent.ts');
+const { until } = await import('./testuntil.ts');
 
 test.after(() => {
   cb._resetChromeBridges();
@@ -344,4 +345,86 @@ test('the confirm page refuses inside a frame or without a tab, and asks twice b
   assert.ok(ext.ARM_MS >= 1000);
   const manifest = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../chrome-extension/extension/manifest.json'), 'utf8'));
   assert.match(manifest.content_security_policy.extension_pages, /frame-ancestors 'none'/);
+});
+
+test('over the Taskdesk network the extension connects through the desktop app\'s relay, never to the network name', () => {
+  const mesh = 'taskdesk.mesh.internal';
+  const relay = 'ws://127.0.0.1:41000/chromebridge/v2';
+  assert.equal(cb.bridgeUrlFor('td.example.com', undefined, mesh), 'wss://td.example.com/chromebridge');
+  assert.equal(cb.bridgeUrlFor('myserver.tailxxxx.ts.net', relay, mesh), 'wss://myserver.tailxxxx.ts.net/chromebridge', 'Tailscale: as before');
+  assert.equal(cb.bridgeUrlFor(mesh, relay, mesh), relay);
+  assert.equal(cb.bridgeUrlFor(`${mesh}:80`, [relay], mesh), relay);
+  assert.equal(cb.bridgeUrlFor(mesh, undefined, mesh), '', 'a browser or an older app: no address');
+  assert.equal(cb.bridgeUrlFor(mesh, 'ws://127.0.0.1:41000/chromebridge', mesh), '', 'the v1 relay address (token in it) is never offered');
+  assert.equal(cb.bridgeUrlFor(mesh, 'wss://evil.example/chromebridge/v2', mesh), '');
+  assert.equal(cb.bridgeUrlFor(mesh, 'ws://127.0.0.1:80/chromebridge/v2', mesh), '', 'a low port is no relay');
+  assert.equal(cb.bridgeUrlFor(mesh, 'ws://127.0.0.1:41000/ws', mesh), '');
+  assert.equal(cb.bridgeUrlFor('127.0.0.1:5270', undefined, null), 'ws://127.0.0.1:5270/chromebridge');
+});
+
+test('v2 proof: the extension and the server compute the same, bound to token, nonce and relay port', async () => {
+  const ext = await import(new URL('../chrome-extension/extension/shared.js', import.meta.url).href);
+  const n = 'ab'.repeat(32);
+  assert.equal(await ext.bridgeProof('tok', n, '127.0.0.1:41000'), cb.bridgeProof('tok', n, '127.0.0.1:41000'));
+  assert.notEqual(cb.bridgeProof('tok', n, '127.0.0.1:41000'), cb.bridgeProof('tok', n, '127.0.0.1:41001'));
+  assert.notEqual(cb.bridgeProof('tok', n, '127.0.0.1:41000'), cb.bridgeProof('other', n, '127.0.0.1:41000'));
+  assert.equal(ext.isRelay('ws://127.0.0.1:41000/chromebridge/v2'), true);
+  assert.equal(ext.isRelay('ws://127.0.0.1:41000/chromebridge'), false, 'an old relay address');
+  assert.equal(ext.validServer('ws://127.0.0.1:41000/chromebridge/v2'), true);
+});
+
+test('v2 over the relay: the token never goes on the wire; only a proof for the relay\'s own port attaches', async () => {
+  cb._resetChromeBridges();
+  const token = cb.getOrCreateBridgeToken('vera');
+  const srv = http.createServer((_req, res) => res.writeHead(404).end());
+  srv.on('upgrade', (req, sock, head) => cb.handleChromeBridgeUpgrade(req, sock, head, { person: 'vera', actor: { kind: 'person', person: 'vera' } } as never));
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  const port = (srv.address() as import('node:net').AddressInfo).port;
+  const origin = 'chrome-extension://abcdefghijklmnopabcdefghijklmnop';
+  const open = (query: string, relayPort: string | null) =>
+    new WebSocket(`ws://127.0.0.1:${port}/chromebridge${query}`, { headers: { origin, ...(relayPort ? { 'x-taskdesk-chrome-relay-port': relayPort } : {}) } });
+  const refused = (ws: WebSocket) => new Promise<number>((r) => { ws.once('unexpected-response', (_q, res) => r(res.statusCode ?? 0)); ws.once('error', () => r(-1)); });
+  // Talk the challenge: answer with proofFor(nonce); resolves with the close code or 'authed'.
+  const talk = (ws: WebSocket, proofFor: (nonce: string) => string) =>
+    new Promise<string>((resolve) => {
+      ws.on('message', (raw) => {
+        const m = JSON.parse(String(raw)) as { challenge?: string; authed?: boolean };
+        if (m.challenge) {
+          assert.match(m.challenge, /^[0-9a-f]{64}$/);
+          ws.send(JSON.stringify({ auth: proofFor(m.challenge) }));
+        } else if (m.authed) resolve('authed');
+      });
+      ws.once('close', (code) => resolve(String(code)));
+    });
+
+  assert.equal(await refused(open('?v=2', null)), 401, 'no relay port named');
+  assert.equal(await refused(open(`?v=2&token=${token}`, '41000')), 401, 'a token in a v2 address');
+
+  const good = open('?v=2', '41000');
+  assert.equal(await talk(good, (n) => cb.bridgeProof(token, n, '127.0.0.1:41000')), 'authed');
+  good.send(JSON.stringify({ hello: { version: 'Chrome/145.0', userAgent: 'Chrome', extensionVersion: '1.2.0', tabCount: 3 } }));
+  await until('the v2 extension online', () => cb.chromeBridgeOnline('vera').online);
+  good.close();
+
+  // A squatter on the relay's old port passes the challenge to the real relay (another port): the proof does not fit.
+  assert.equal(await talk(open('?v=2', '41001'), (n) => cb.bridgeProof(token, n, '127.0.0.1:41000')), '4001');
+  assert.equal(await talk(open('?v=2', '41000'), (n) => cb.bridgeProof('wrong', n, '127.0.0.1:41000')), '4001');
+  assert.equal(await talk(open('?v=2', '41000'), () => 'not json at all'), '4001');
+
+  // v1 (Tailscale) is unchanged: token in the address.
+  const v1 = open(`?token=${token}`, null);
+  await new Promise<void>((r) => v1.once('open', () => r()));
+  v1.close();
+  await new Promise<void>((r) => srv.close(() => r()));
+  cb._resetChromeBridges();
+});
+
+test('a pair code made for the relay counts only through that relay\'s port', () => {
+  cb._resetPairCodes();
+  const offer = cb.pairOffer('wim', 'ws://127.0.0.1:41000/chromebridge/v2');
+  assert.equal(cb.redeemPairCode('wim', offer.code, Date.now(), null), null, 'not straight to the server');
+  assert.equal(cb.redeemPairCode('wim', offer.code, Date.now(), 41001), null, 'not through another port');
+  assert.equal(cb.redeemPairCode('wim', offer.code, Date.now(), 41000), cb.getBridgeToken('wim'));
+  const plain = cb.issuePairCode('wim');
+  assert.equal(cb.redeemPairCode('wim', plain.code, Date.now(), 41000), null, 'a Tailscale code never through a relay');
 });

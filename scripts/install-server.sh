@@ -812,6 +812,24 @@ else
   fi
 fi
 
+step "Adding people from the app"
+# Settings › People (server/addperson.ts) leaves a request in $DATA/people/request.json; the path unit starts
+# scripts/server/people-request.sh as root from the root-owned deploy checkout (like the updates above), which runs
+# add-person.sh and this script again, and writes /var/lib/taskdesk-people/status.json. Several people only.
+if ! systemd_up; then
+  info "no systemd: add people by hand with scripts/add-person.sh"
+elif [ -n "${UPD_DIR:-}" ] && { [ "${TASKDESK_MULTIPLAYER:-}" = 1 ] || [ -f "$DROPIN" ]; }; then
+  install -d -m 0750 -o root -g taskdesk /var/lib/taskdesk-people
+  user_dir 0750 "$DATA/people"
+  sed -e "s#@CHECKOUT@#$UPD_DIR#g" -e "s#@DATA@#$DATA#g" "$APP/deploy/taskdesk-people.service" >/etc/systemd/system/taskdesk-people.service
+  sed "s#@DATA@#$DATA#g" "$APP/deploy/taskdesk-people.path" >/etc/systemd/system/taskdesk-people.path
+  chmod 0644 /etc/systemd/system/taskdesk-people.service /etc/systemd/system/taskdesk-people.path
+  systemctl daemon-reload
+  systemctl enable --now taskdesk-people.path >/dev/null 2>&1 \
+    && ok "an admin can add people from the app (Settings › People)" \
+    || warn "could not start taskdesk-people.path: systemctl status taskdesk-people.path"
+fi
+
 step "Security hardening from the app"
 # The setup item "Server security" (and POST /api/server-security) leaves a plain word in $DATA/security/request; the
 # path unit starts scripts/server/secure.sh as root from the root-owned deploy checkout (like the updates above), which

@@ -366,6 +366,7 @@ fun PastAskCard(e: ChatEvent, answer: Cards.Answer?) {
     val opts = e.options.orEmpty()
     val how = when {
         e.closed != null -> tr("Closed: {reason}", "reason" to e.closed)
+        e.byOrchestrator == true -> tr("Answered by Taskdesk")
         answer == null && e.answered != true -> tr("Not answered")
         answer == null -> tr("Answered")
         answer.picked.isNotEmpty() -> "→ " + answer.picked.joinToString(", ") { opts[it].label }

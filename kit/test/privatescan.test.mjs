@@ -80,6 +80,33 @@ test('the denylist holds only hashes and matches parts of tokens and word pairs'
   assert.deepEqual(rules(j('x ', 'zzz-unknown')), [])
 })
 
+test('the denylist matches names with accents and names of up to three words', () => {
+  const NAME = j('Zoë ', 'Quornström')
+  const DOMAIN = j('quornström', '-gmbh.de')
+  const d = parseDenylist([denyLine(NAME, 'person'), denyLine(DOMAIN, 'company'), denyLine('Anna Maria Quorn', 'person'), denyLine('Jürgen', 'person')].join('\n'))
+  const r = text => scanText(text, { config, deny: d }).map(f => f.rule)
+  assert.deepEqual(r(`Thanks, ${NAME}!`), ['private-denylist'])
+  assert.deepEqual(r(`Thanks, ${NAME.toUpperCase()}!`), ['private-denylist'])
+  assert.deepEqual(r(`Thanks, ${NAME.normalize('NFD')}!`), ['private-denylist']) // "e" + combining accent, as macOS file names have it
+  assert.deepEqual(r(`see https://${DOMAIN}/x`), ['private-denylist'])
+  assert.deepEqual(r('Signed: Anna  Maria Quorn'), ['private-denylist'])
+  assert.deepEqual(r('Hallo Jürgen,'), ['private-denylist'])
+  assert.deepEqual(r('Zoë alone is fine, so is Anna Maria'), [])
+})
+
+test('a diff of a file whose name git quotes is read under its real name', () => {
+  // git writes docs/café.md as "b/docs/caf\303\251.md" (core.quotePath).
+  const diff = ['diff --git "a/docs/caf\\303\\251.md" "b/docs/caf\\303\\251.md"', '--- /dev/null', '+++ "b/docs/caf\\303\\251.md"', '@@ -0,0 +1 @@', `+mail ${STAFF_EMAIL}`].join('\n')
+  assert.deepEqual([...parseDiff(diff).keys()], ['docs/café.md'])
+  const tab = ['diff --git "a/a\\tb.txt" "b/a\\tb.txt"', '+++ "b/a\\tb.txt"', '@@ -0,0 +1 @@', '+x'].join('\n')
+  assert.deepEqual([...parseDiff(tab).keys()], ['a\tb.txt'])
+  assert.deepEqual(scanDiff(diff, { config: { ...config, ignore: ['docs/**'] }, deny: null }), [])
+  // An added line that starts with "++ " is a line, not a new file.
+  const plus = ['diff --git a/x.md b/x.md', '+++ b/x.md', '@@ -0,0 +1,2 @@', '+++ not a header', '+two'].join('\n')
+  assert.deepEqual([...parseDiff(plus).keys()], ['x.md'])
+  assert.deepEqual([...parseDiff(plus).get('x.md').values()], ['++ not a header', 'two'])
+})
+
 test('a diff is checked on its added lines only', () => {
   const diff = [
     'diff --git a/x.ts b/x.ts',

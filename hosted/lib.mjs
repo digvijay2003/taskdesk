@@ -77,7 +77,7 @@ const indent = (text, n = 6) =>
 
 /**
  * The server's user data: the same cloud-config as deploy/cloud-init.yaml, plus the setup token (so we never SSH in:
- * the join code comes back sealed through the setup relay), memory limits and the stable update channel. The
+ * the invite link comes back sealed through the setup relay), memory limits and the stable update channel. The
  * provider's metadata service, where the user data stays, answers only root on the server (taskdesk-metadata-guard),
  * and the token ends when the first device joins.
  */

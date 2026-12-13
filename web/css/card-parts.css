@@ -47,7 +47,8 @@
 .card-field input:hover, .card-field textarea:hover { border-color: var(--ink-faint); }
 .card-field input:focus, .card-field textarea:focus { outline: none; border-color: var(--ink-faint); box-shadow: 0 0 0 3px rgb(var(--ink-rgb) / 0.07); }
 .card-field.code input { max-width: 200px; font-family: var(--font-mono); font-size: var(--fs-md); letter-spacing: 0.08em; }
-.card-fields-foot { display: flex; justify-content: flex-end; }
+.card-fields-foot { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
+.card-fields-hint { font-size: var(--fs-xs); color: var(--ink-faint); margin-right: auto; }
 /* Cards: hairline border, 12px corners, soft shadow. */
 .dock-card { border: 0.5px solid var(--line-soft); border-radius: var(--radius-bubble); box-shadow: 0 4px 20px rgb(var(--ink-rgb) / 0.035); } /* design-lint: allow card border override */
 /* Options: one grouped list, rows split by a hairline, the number quiet on the left. */

@@ -7,7 +7,9 @@
 //   - A deletion is never copied: a file that was on both sides at the last sync and is now gone on one side is
 //     logged once and left alone on the other (delete it there by hand, or copy it back). A file changed on the other
 //     side after the last sync is copied back, so no edit is lost.
-//   - The server not reachable (no network, Tailscale off): skipped quietly.
+//   - The server not reachable (no network, Tailscale off, the desktop app not running on the Taskdesk network):
+//     skipped quietly. On the Taskdesk network the host is the server's name on it, reached through the desktop app's
+//     loopback SSH forward (lib/meshlive.mjs), so no Tailscale is needed.
 // The server side runs lib/memory-io.mjs's own text through `node -e` as that user, so it needs no kit update.
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -15,6 +17,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { listMemory, readMemory, removeMemory, writeMemory } from './memory-io.mjs'
 import { CONFIG_DIR, HOME, readJson, writeJson } from './util.mjs'
+import { readLive, sshDest } from './meshlive.mjs'
 import { importClaude, Store, storeDir } from './memstore.mjs'
 
 export const INDEX = 'MEMORY.md'
@@ -110,7 +113,7 @@ export function planSync(local, remote, state = {}, localStones = {}, remoteSton
 }
 
 /** Runs one memory-io operation on the server, as `user` (sudo) or as the ssh user. Status 255: not reachable. */
-export function sshRemote(host, user) {
+export function sshRemote(host, user, { live = null, run = spawnSync, config } = {}) {
   const src = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'memory-io.mjs'), 'utf8')
   const main = `
 const [op, dir, backup] = process.argv.slice(1)
@@ -123,7 +126,8 @@ process.stdout.write(JSON.stringify(out))
   return (op, dir, input, backup = BACKUPS) => {
     const cmd = `node --input-type=module -e ${sq(script)} ${sq(op)} ${sq(dir)} ${sq(backup)}`
     const full = user ? `sudo -n -u ${sq(user)} -H env PATH=/usr/local/bin:/usr/bin:/bin bash -c ${sq(`cd ~ && ${cmd}`)}` : cmd
-    return spawnSync('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', host, full], {
+    // Read at every call: the app's SSH forward gets a new port with every start of the app.
+    return run('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', ...sshDest(host, live ?? readLive(), { config }), full], {
       input: input == null ? '' : JSON.stringify(input),
       encoding: 'utf8',
       maxBuffer: 1 << 28,

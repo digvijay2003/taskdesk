@@ -421,7 +421,7 @@ function parseCsvFormat(format: ImportFormat, data: Buffer, out: Out) {
         break;
       case 'lastpass-csv': {
         // LastPass marks secure notes with the url "http://sn"; their text is in "extra".
-        const note = r.url.trim() === 'http://sn';
+        const note = (r.url ?? '').trim() === 'http://sn';
         out.add({ kind: note ? 'note' : 'login', title: r.name, urls: note ? [] : [r.url], username: r.username, password: r.password, totp: r.totp, notes: r.extra, folder: r.grouping });
         break;
       }
@@ -433,20 +433,20 @@ function parseCsvFormat(format: ImportFormat, data: Buffer, out: Out) {
         out.add({ title: r.title, urls: [r.url], username: r.username || r.username2 || r.username3, password: r.password, totp: r.otpsecret || r.otpurl, notes: r.note, folder: r.category });
         break;
       case 'keepassxc-csv': {
-        const path = r.group.split('/').map((s) => s.trim()).filter(Boolean);
+        const path = (r.group ?? '').split('/').map((s) => s.trim()).filter(Boolean);
         if (path.includes('Recycle Bin')) { out.skip('in the KeePassXC recycle bin'); break; }
         out.add({ title: r.title, urls: [r.url], username: r.username, password: r.password, totp: r.totp, notes: r.notes, folder: path.slice(1).join('/') });
         break;
       }
       case 'protonpass-csv': {
-        const type = r.type.trim().toLowerCase();
+        const type = (r.type ?? '').trim().toLowerCase();
         if (type === 'alias' || type === 'identity') { out.skip(`Proton Pass ${type} items are not imported`); break; }
         if (type === 'creditcard') { out.skip('Proton Pass CSV exports leave card details out, use the JSON export for cards'); break; }
         out.add({ kind: type === 'note' ? 'note' : 'login', title: r.name, urls: splitUrls(r.url), username: r.username || r.email, password: r.password, totp: r.totp, notes: r.note, folder: r.vault });
         break;
       }
       case 'nordpass-csv': {
-        const type = r.type.trim().toLowerCase();
+        const type = (r.type ?? '').trim().toLowerCase();
         if (type === 'folder') break; // a folder's own row, no item
         if (type === 'identity') { out.skip('NordPass identities are not imported'); break; }
         if (type === 'credit_card') {
@@ -464,10 +464,11 @@ function parseCsvFormat(format: ImportFormat, data: Buffer, out: Out) {
         break;
       }
       case 'roboform-csv':
-        out.add({ title: r.name, urls: [r.url, r.matchurl], username: r.login, password: r.pwd, notes: r.note, folder: r.folder.replace(/^\/+/, '') });
+        out.add({ title: r.name, urls: [r.url, r.matchurl], username: r.login, password: r.pwd, notes: r.note, folder: (r.folder ?? '').replace(/^\/+/, '') });
         break;
       case 'generic-csv': {
-        const cols = genericColumns(rows[0] ?? [])!;
+        const cols = genericColumns(rows[0] ?? []);
+        if (!cols) throw new Error('This CSV needs a password column and a URL or username column in its first row.');
         const at = (i: number) => (i >= 0 ? r[`#${i}`] : undefined);
         out.add({ title: at(cols.title), urls: splitUrls(at(cols.url)), username: at(cols.username), password: at(cols.password), notes: at(cols.notes), totp: at(cols.totp), folder: at(cols.folder) });
         break;

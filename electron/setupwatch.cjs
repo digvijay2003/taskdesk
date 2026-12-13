@@ -1,9 +1,9 @@
 // The desktop app watches a new server set itself up (docs/deploy.md, "Without SSH"): every 3 s it reads the server's
 // sealed report from the setup relay and opens it (setupclaim.cjs), checks from outside that the server's Taskdesk
-// network is reachable (443/tcp: Headscale's /health over https; 3478/udp: a STUN binding request), and hands the join
-// code over once it is there. The rules of what it believes are setupclaim.cjs createTracker (seq grows, the server's
+// network is reachable (443/tcp: Headscale's /health over https; 3478/udp: a STUN binding request), and hands the invite
+// link over once it is there. The rules of what it believes are setupclaim.cjs createTracker (seq grows, the server's
 // host and IP are pinned from the first report, a 404 after a report ends it). No Electron here: main.cjs shows the
-// views (setuppage.cjs). Tested in setupwatch.test.cjs.
+// views (the tour's setup wizard, web/ServerWizard.tsx). Tested in setupwatch.test.cjs.
 const dgram = require('node:dgram');
 const crypto = require('node:crypto');
 const claim = require('./setupclaim.cjs');
@@ -48,7 +48,7 @@ function stunCheck(host, { port = 3478, timeoutMs = 2500, tries = 3, dgramImpl =
 }
 
 /**
- * A watcher for one token. onView(view) after every poll; onJoin(code, view) once per new join code (only a code for
+ * A watcher for one token. onView(view) after every poll; onJoin(code, view) once per new invite link (only a code for
  * the pinned server, never after the setup ended); onEnd(ended, view) once when it ends ('joined', 'expired', 'gone'
  * after a 404 that follows a report, 'tampered' when a report names another server): the watcher then stops by
  * itself and the caller forgets the token. `relay` must be https (plain http only on this computer). `deps` lets the

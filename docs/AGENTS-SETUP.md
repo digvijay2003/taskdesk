@@ -85,25 +85,32 @@ Start-Process $f
 ```
 
 The Windows app does not run Taskdesk on the computer yet: it connects to a Taskdesk server. Tell the person, then
-follow "Install on a server instead" below; the app's start page takes the join code.
+follow "Install on a server instead" below; the app's start page takes the invite link.
 
 ## 3. Open the welcome tour
 
 The app opens on its welcome tour, the AI setup only. Tell the person what comes, one screen at a time:
 
-1. **Where should your agents live?** Self-hosted (preselected) or Taskdesk Cloud (coming soon, only a link). Self-hosted
-   asks "Set one up now" (pick a provider in the tour: it opens the provider's create page and puts the user data on
-   the clipboard, or copies one prompt for a coding agent to do it, then shows the install live and joins by itself)
-   or "I already have a Taskdesk server" (paste its join code; a pasted `taskdesk://join` link anywhere jumps there).
-   Only this computer is the small grey link below, behind a warning ("Use this computer anyway"). Pick it only when
-   the person wants no server now: the setup session offers one later.
-2. **Install what Taskdesk needs.** The app installs it by itself, without admin rights or Homebrew: Claude Code, the
-   GitHub CLI and, on a Mac, Cua Driver (`server/installer.ts`). It ticks what is already there.
-3. **The model.** Claude is recommended; Codex, Antigravity, OpenRouter and local models work too. Pick a provider,
-   select **Next**, then its sign-in button. Taskdesk opens the provider's sign-in page and checks the connection
-   when sign-in finishes. Use **Copy link** if the tab does not open; for Claude and Antigravity, **Use a sign-in code
+1. **Your agents need a computer that never sleeps** Set up a server for me (recommended), or under I already have a server: Taskdesk is not on it yet, or Taskdesk is
+   already on it (paste its invite link; a pasted `taskdesk://join` link anywhere jumps there). Renting asks
+   for the hosting company (Hetzner, DigitalOcean, Vultr, Akamai), an API key from its website and a size, then
+   Taskdesk rents and sets up the server; "Another hosting company" shows a few steps with a setup text to paste, or a
+   prompt for a coding agent. A server the person already has gets one command to run as root. Then the install runs
+   live and **Connect to my server** connects to it. The steps of the whole flow: `docs/setup-flow.md`.
+   Only this computer is the small link below, behind a warning ("Use this computer anyway"). Pick it only when
+   the person wants no server now: the setup session offers one later. It goes straight on to the name and "How will
+   you use Taskdesk?"; nothing is installed up front.
+2. **Connect your AI account.** Claude is recommended; ChatGPT, Google Gemini, OpenRouter and a model on this
+   computer work too. Pick one; its sign-in button (↵) starts the sign-in. Claude needs Claude Code on this computer:
+   when it is missing, picking Claude installs it right there (Anthropic's installer, no admin rights; a list with a
+   tick when it is done), and the sign-in opens once it is there. On a server its admin installs it. Taskdesk opens the provider's sign-in page and checks the
+   connection when sign-in finishes. Use **Copy link** if the tab does not open; for Claude and Google Gemini, **Use a sign-in code
    instead** only if automatic sign-in does not complete. For a local model, start Ollama or LM Studio and load a
    model first. The model can also be connected later.
+3. **Connect GitHub** (only for "Also for code", optional). The sign-in hands its token to the GitHub CLI, so on this
+   computer a missing `gh` is installed right there first (a pinned, checksum-checked release in `~/.taskdesk/bin`, no
+   admin rights or Homebrew); on a Mac Apple's Command Line Tools (git for agents) are an optional line with its own
+   Install (T), never required.
 4. **On a Mac: computer use.** Whether agents may use apps on this computer (yes is recommended); a yes then asks for
    the two macOS permissions Cua Driver needs.
 
@@ -123,9 +130,9 @@ POST so the tour shows the step as done by an agent (a task's `api` tool is mark
 ```bash
 td() { curl -s -H 'x-taskdesk: 1' -H 'content-type: application/json' "http://127.0.0.1:5270/api/onboarding" "$@"; }
 td                                                    # steps (open, done, skipped; by person or agent), current, finished, each step's "how"
-curl -s -H 'x-taskdesk: 1' http://127.0.0.1:5270/api/install                  # what is installed (Claude Code, GitHub CLI, Cua Driver on a Mac)
-curl -s -H 'x-taskdesk: 1' -X POST http://127.0.0.1:5270/api/install          # installs what is missing; poll GET until "ready"
-td -d '{"step":"install","action":"done"}'    # only when everything is installed (GET /api/install: ready), else 409
+curl -s -H 'x-taskdesk: 1' http://127.0.0.1:5270/api/install                  # what is installed (Claude Code, GitHub CLI, on a Mac Cua Driver and Apple's tools)
+curl -s -H 'x-taskdesk: 1' -H 'content-type: application/json' -X POST http://127.0.0.1:5270/api/install -d '{"only":["claude"]}'   # Claude Code, before a Claude sign-in; poll GET
+curl -s -H 'x-taskdesk: 1' -H 'content-type: application/json' -X POST http://127.0.0.1:5270/api/install -d '{"only":["gh"]}'       # the GitHub CLI, before the GitHub sign-in
 td -d '{"step":"model","action":"done"}'      # only when a model is ready (GET /api/setup: models.ready), else 409
 td -d '{"step":"computer","action":"done","value":"on"}'   # Mac only: computer use on, the recommended answer ("off" also skips "access")
 td -d '{"step":"access","action":"done"}'     # Mac only: after the two macOS permissions for Cua Driver
@@ -134,22 +141,25 @@ td -d '{"step":"intro","action":"done"}'      # server only: the three short car
 td -d '{"action":"finish","then":"agent"}'    # ends the tour; with a ready model it starts the setup task
 ```
 
-The tour is the AI setup only. On a computer: install, model, and on a Mac computer use. On a server (after the
-desktop app joined it): model, GitHub (skippable), computer use on the person's Mac, and `intro`, three short cards.
+There is no install step any more (each tool is installed on the step that needs it, above). An older agent that still
+posts `{"step":"install",…}` gets `200` with the tour unchanged and a `note` saying so; an app or tour file that still
+lists it reads without it.
+
+The tour is the AI setup only. On a computer: model, GitHub (skippable), and on a Mac computer use. On a server (after the
+desktop app connected to it): model, GitHub (skippable), computer use on the person's Mac, and `intro`, three short cards.
 The name, how the person uses Taskdesk, connectors and the phone are the setup agent's, after the tour. The older steps
 (`hello`, `use`) still take a do or skip from older apps, but no new tour shows them. There is no shortcut practice
 any more.
 
-Skip any step with `"action":"skip"` (install: the model step then offers Claude Code's install alone; model then
-stays on the setup checklist as Later; computer is the tour's "Not now": computer use off, no permissions asked), for example:
+Skip any step with `"action":"skip"` (model then stays on the setup checklist as Later; computer is the tour's "Not now": computer use off, no permissions asked), for example:
 
 ```bash
-for s in install model; do td -d "{\"step\":\"$s\",\"action\":\"skip\"}" >/dev/null; done
+for s in model github; do td -d "{\"step\":\"$s\",\"action\":\"skip\"}" >/dev/null; done
 td -d '{"action":"finish","then":"none"}'
 ```
 
-`"action":"reopen"` opens a step again. The steps a computer has: `install` not on a server, `computer` and `access`
-only in the desktop app on a Mac; the list in `GET /api/onboarding` is the one that counts. Connecting the model
+`"action":"reopen"` opens a step again. The steps a computer has: `computer` and `access` only in the desktop app on a
+Mac; the list in `GET /api/onboarding` is the one that counts. Connecting the model
 stays the person's: you only mark it done once it works.
 
 ## 4. What happens next
@@ -173,7 +183,7 @@ machine (4 vCPU and 8 GB RAM is a good start), reached through its own private n
 ssh -t root@<server> 'curl -fsSL https://taskdesk.dev/install.sh | bash'
 ```
 
-It takes 10 to 15 minutes and prints a join code (`taskdesk://join?…`) at the end: the person pastes it into the
-desktop app's start page (File › Change Server… later). No server yet: the desktop app makes one (File › Set Up a New
+It takes 10 to 15 minutes and prints an invite link (`taskdesk://join?…`) at the end: the person pastes it into the
+desktop app's start page (File › Server › Add Server… later). No server yet: the desktop app makes one (File › Set Up a New
 Server…), or [deploy.md](deploy.md) per cloud provider, with the user data to paste. Then steps 3 to 5 as above, in
 the app that shows the server.

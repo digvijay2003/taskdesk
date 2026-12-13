@@ -5,7 +5,7 @@
 #
 # or as the machine's cloud-init user data (deploy/cloud-init.yaml), so nobody has to be at the terminal. No account
 # anywhere is needed: the server runs its own private network, the Taskdesk network (docs/mesh.md), and you open it
-# with the desktop app and a one-time join code (a computer's; a phone gets its own code there: Settings › Taskdesk
+# with the desktop app and a one-time invite link (a computer's; a phone gets its own code there: Settings › Taskdesk
 # network › Add a phone).
 #
 # What it does (safe to run again; a second run updates):
@@ -17,7 +17,7 @@
 #     first) and WITH_HARDEN=1 (automatic updates; a firewall with nothing open but SSH and the network's ports; SSH
 #     with keys only where that cannot lock you out).
 #  4. The Taskdesk network: scripts/server/mesh-first.sh (Headscale on 443/tcp and 3478/udp of <ip>.sslip.io, you as
-#     the first person, a join code + QR code at the end and at every SSH login until your first device joined; a new
+#     the first person, an invite link + QR code at the end and at every SSH login until your first device joined; a new
 #     code any time: sudo taskdesk-join). Tailscale: scripts/server/tailnet.sh (the web UI on
 #     https://<name>.<tailnet>.ts.net/, tailnet only, and the tailnet's owner as the first person).
 #
@@ -28,7 +28,7 @@
 # only for a tagged machine), TASKDESK_UPDATE_CHANNEL (stable | beta | edge), TASKDESK_REPO (another clone URL), TASKDESK_REF
 # (a branch, tag or commit to install instead), WITH_HARDEN=0, TASKDESK_IMAGE_BUILD=1 (build a machine image: install
 # everything, set up no network; the first SSH login finishes it), TASKDESK_CLAIM=tdc1_… (a setup without SSH, docs/
-# deploy.md: the install reports its steps, sealed with this token, to the setup relay, and the join code appears on the
+# deploy.md: the install reports its steps, sealed with this token, to the setup relay, and the invite link appears on the
 # page the token was made with, the desktop app or https://taskdesk.dev/setup; kept root-only in /etc/taskdesk/claim,
 # never logged; TASKDESK_SETUP_RELAY=off turns the reports off). Everything is logged to /var/log/taskdesk-bootstrap.log.
 set -euo pipefail
@@ -52,7 +52,7 @@ echo "=== Taskdesk bootstrap $(date -u +%FT%TZ)"
 
 # A setup without SSH (docs/deploy.md, "Without SSH"): the setup token from the user data. Kept root-only, never
 # printed, and out of the environment of everything below (the reporter reads the file). A token whose setup already
-# ended here (claim-used, written by taskdesk-claim) is refused: a used claim never yields another join code.
+# ended here (claim-used, written by taskdesk-claim) is refused: a used claim never yields another invite link.
 CLAIM=/etc/taskdesk/claim
 if [ -n "${TASKDESK_CLAIM:-}" ]; then
   if printf '%s' "$TASKDESK_CLAIM" | grep -Eqx 'tdc1_[A-Za-z0-9_-]{22}_[A-Za-z0-9_-]{43}'; then
@@ -200,12 +200,12 @@ else
     REPORTER="$(mktemp --suffix=.mjs /run/taskdesk-setup-report.XXXXXX)" || REPORTER=""
     if [ -n "$REPORTER" ] && g show "origin/$TRUNK:scripts/server/setup-report.mjs" >"$REPORTER" 2>/dev/null; then
       report init
-      report noreport "This release ($WHAT) cannot report its setup. The install goes on: in 10 to 15 minutes open the server over SSH (ssh root@<its IP>) and make a join code with: sudo taskdesk-join"
+      report noreport "This release ($WHAT) cannot report its setup. The install goes on: in 10 to 15 minutes open the server over SSH (ssh root@<its IP>) and make an invite link with: sudo taskdesk-join"
     fi
     [ -z "$REPORTER" ] || rm -f "$REPORTER"
     rm -f "$CLAIM" /etc/taskdesk/claim-created /etc/taskdesk/claim.env
     REPORTER=""
-    echo "  setup token: this release cannot report its setup; join over SSH after the install"
+    echo "  setup token: this release cannot report its setup; make the invite link over SSH after the install"
   fi
   export TASKDESK_DEPLOY_TRUNK=1
 fi
@@ -213,7 +213,7 @@ g checkout --quiet --detach "$TARGET"
 echo "  $(g rev-parse --short HEAD) ($WHAT, channel $CHANNEL) in $DIR"
 # From here on the checkout's own copy of this script and its helpers run.
 
-# A setup without SSH works on the Taskdesk network (the join code is its own); not for a machine image (one token,
+# A setup without SSH works on the Taskdesk network (the invite link is its own); not for a machine image (one token,
 # many machines) or Tailscale (you open the server on your tailnet).
 if [ -s "$CLAIM" ]; then
   if [ "${TASKDESK_IMAGE_BUILD:-0}" = 1 ] || [ "$NETWORK" != mesh ]; then
@@ -230,7 +230,7 @@ fi
 TS_UP=0
 if [ "$NETWORK" = mesh ]; then
   say "2/4 The Taskdesk network (no Tailscale account needed)"
-  echo "  set up after the install: Headscale on 443/tcp and 3478/udp of this server; your devices join with a code"
+  echo "  set up after the install: Headscale on 443/tcp and 3478/udp of this server; your devices connect with an invite link"
 else
   say "2/4 Tailscale"
   if ! command -v tailscale >/dev/null; then
@@ -269,7 +269,7 @@ report step install "done"
 SR_STEP=""
 
 # An SSH login shows /etc/taskdesk/motd (the address, or the step that is left) and, on the Taskdesk network, a fresh
-# join code until the first device joined (taskdesk-join --motd).
+# invite link until the first device joined (taskdesk-join --motd).
 install -d -m 0755 /etc/update-motd.d
 cat >/etc/update-motd.d/90-taskdesk <<'MOTD'
 #!/bin/sh

@@ -4,9 +4,9 @@
 # (/etc/taskdesk/claim, the setup token from the user data). Each run, as root:
 #  - the claim is older than 48 hours (/etc/taskdesk/claim-created, written by bootstrap.sh): report "expired" once;
 #  - the first admin's first device joined (a Headscale node of <admin>@taskdesk.invalid): report "joined" once and
-#    expire every join code of that person that is still open, so no second device joins with one;
+#    expire every invite link of that person that is still open, so no second device joins with one;
 #  - 10 minutes after either: the report is deleted from the setup relay, the claim removed and the timer stopped;
-#  - else, when the join code on the setup page has less than 10 minutes left: a fresh one (30 minutes, one device).
+#  - else, when the invite link on the setup page has less than 10 minutes left: a fresh one (30 minutes, one device).
 # The ends are kept in files of this script's own (joined-at, expired-at), so they also work while the relay is off
 # (TASKDESK_SETUP_RELAY=off in /etc/taskdesk/claim.env, which the unit reads) or does not answer.
 # A used claim never yields another code: its id is kept in /etc/taskdesk/claim-used, which bootstrap.sh checks.
@@ -78,16 +78,16 @@ if [ "$n" != 0 ]; then
   # The codes this setup handed out (and any other open one of that person) end now: one device joined, no second.
   keys="$(hs preauthkeys list -o json 2>/dev/null || echo '[]')"
   for kid in $(jq -r --arg u "$user" '.[]? | select((.user.name // .user.username // "") == $u) | .id' <<<"$keys" 2>/dev/null); do
-    hs preauthkeys expire --id "$kid" >/dev/null 2>&1 || echo "taskdesk-claim: could not expire join code $kid" >&2
+    hs preauthkeys expire --id "$kid" >/dev/null 2>&1 || echo "taskdesk-claim: could not expire invite link $kid" >&2
   done
   report joined
-  echo "taskdesk-claim: $person's first device joined; their open join codes are expired"
+  echo "taskdesk-claim: $person's first device is connected; their open invite links are expired"
   exit 0
 fi
 # Nobody would see a code while the relay is off: make none.
 [ "${TASKDESK_SETUP_RELAY:-}" != off ] || exit 0
 if [ $((until_ms - now)) -lt 600000 ]; then
-  code="$(timeout 30 "$MESH" --join "$person" --raw)" || { echo "taskdesk-claim: no join code (mesh.sh --join failed)" >&2; exit 0; }
+  code="$(timeout 30 "$MESH" --join "$person" --raw)" || { echo "taskdesk-claim: no invite link (mesh.sh --join failed)" >&2; exit 0; }
   printf '%s' "$code" | report join "$((now + 30 * 60 * 1000))"
-  echo "taskdesk-claim: a fresh join code for $person is on the setup page"
+  echo "taskdesk-claim: a fresh invite link for $person is on the setup page"
 fi

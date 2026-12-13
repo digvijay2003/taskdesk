@@ -8,7 +8,8 @@ import { isMultiplayer } from './team.ts';
 import { CloseButton, Surface, keyAway } from './surface.tsx';
 import { ConnectorCatalog } from './ConnectorCatalog.tsx';
 import type { CatalogEntry } from './connectorCatalog.ts';
-import { Notice, Chip, Button, IconButton, Kbd, SkeletonRows } from "./ui.tsx";
+import { Notice, Chip, Button, IconButton, Kbd, SkeletonRows, Dot } from "./ui.tsx";
+import { useGithubLogin } from "./GithubSettings.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
 import { Label } from "./components/ui/label.tsx";
@@ -117,6 +118,8 @@ export function Connectors({
   server = false,
   onTerminal,
   onConnect,
+  onGithub,
+  onGithubSignIn,
 }: {
   onClose: () => void;
   onSaved: (message: string) => void;
@@ -124,8 +127,12 @@ export function Connectors({
   onTerminal?: (terminalId: string, label: string) => void;
   /** Connect a service from the list: here a short agent task does it (a Mac or a server for one person). */
   onConnect?: (e: CatalogEntry) => Promise<void>;
+  /** The GitHub row's detail page (the GitHub App, the repositories) and GitHub's own sign-in (a device code). */
+  onGithub?: () => void;
+  onGithubSignIn?: () => void;
 }) {
   const tr = useT();
+  const github = useGithubLogin(10000);
   const tn = useTN();
   const [connecting, setConnecting] = useState<string | null>(null);
   const [data, setData] = useState<ConnectorSettings | null>(null);
@@ -175,11 +182,37 @@ export function Connectors({
           </Button>
         </div>
         {error && <Notice tone="danger" inline>{error}</Notice>}
+        {onGithub && (
+          // GitHub: one sign-in for git, gh and the github connector, a row like a connector's (its detail: the app, the repositories).
+          <>
+            <div className="mgroup-head">{tr("Sign-ins")}</div>
+            <div className="mgroup">
+              <div className="mrow">
+                <div className="mrow-main">
+                  <Dot tone={github ? "ok" : "muted"} />
+                  <span className="mrow-name">GitHub</span>
+                  <Button variant="ghost" size="sm" className="secret-link" onClick={onGithub} tip={tr("The GitHub App and the repositories agents may use")}>
+                    {tr("Sign-in, repositories")} ›
+                  </Button>
+                  <span className="mrow-fill" />
+                  <span className="mrow-usage">{github === undefined ? "" : github ? tr("Signed in as {login}", { login: github }) : tr("Not signed in")}</span>
+                  {github === null && onGithubSignIn && (
+                    <Button size="sm" onClick={onGithubSignIn} tip={tr("A one-time code in a terminal here, typed on github.com")}>
+                      {tr("Sign in to GitHub")}
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </>
+        )}
         {onConnect && (
           <ConnectorCatalog
             connected={(data?.servers ?? []).map((s) => s.name)}
             busy={connecting}
             onConnect={(e) => {
+              // GitHub is its sign-in (the row above), never a key.
+              if (e.id === "github" && onGithubSignIn) return onGithubSignIn();
               setConnecting(e.id);
               void onConnect(e).finally(() => setConnecting(null));
             }}

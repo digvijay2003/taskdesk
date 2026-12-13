@@ -1,6 +1,6 @@
 {
-  "comment": "Pinned ACP agents for scripts/install-acp-agent.sh (server only, Linux). Copied from the public ACP registry (https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json); each version was out for at least 3 days on `checked` (supply chain rule, CLAUDE.md). binary: one archive per Linux target with its sha256 (the registry's, GitHub's asset digest, or our own when the registry has none). npm: exact versions, installed with npm i --prefix --ignore-scripts --before=<checked>; `integrity` is the registry's own for the top package. An entry without a pin for a target is not installable there (install-acp-agent.sh refuses). server/acpagents.test.ts checks this file against the agent table and the run-as wrapper.",
-  "checked": "2026-12-10",
+  "comment": "Pinned ACP agents for scripts/install-acp-agent.sh (server only, Linux). Copied from the public ACP registry (https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json); each version was out for at least 3 days on `checked` (supply chain rule, CLAUDE.md). binary: one archive per Linux target with its sha256 (the registry's, GitHub's asset digest, or our own when the registry has none); `brotli`: a file in the archive that is the brotli-compressed command (npm platform packages like Grok's), unpacked to cmd. npm: exact versions, installed with npm i --prefix --ignore-scripts --before=<checked>; `integrity` is the registry's own for the top package. An entry without a pin for a target is not installable there (install-acp-agent.sh refuses). server/acpagents.test.ts checks this file against the agent table and the run-as wrapper.",
+  "checked": "2026-12-12",
   "agents": {
     "kiro": {
       "version": "3.8.2",
@@ -66,6 +66,17 @@
       ],
       "cmd": "node_modules/.bin/pi-acp",
       "pathBins": ["pi"]
+    },
+    "grok-build": {
+      "version": "1.0.109",
+      "published": "2026-12-09",
+      "binary": {
+        "linux-x86_64": { "archive": "https://registry.npmjs.org/@xai-official/grok-linux-x64/-/grok-linux-x64-1.0.109.tgz", "sha256": "32694086e9df895f58ada5f43fc871360d8f6be13ebe33eab2a9406794371ae5" },
+        "linux-aarch64": { "archive": "https://registry.npmjs.org/@xai-official/grok-linux-arm64/-/grok-linux-arm64-1.0.109.tgz", "sha256": "84a7510f0a48b7f0614d55de58bd3490115cb58d0e29e88284ac2720275110f1" }
+      },
+      "brotli": "package/bin/grok.br",
+      "cmd": "grok",
+      "note": "The registry starts it with npx @xai-official/grok; that package only unpacks its platform package's brotli-compressed binary into ~/.grok/bin. The archive here is that platform package from the npm registry (sha256 of the tarball, its sha512 matches the registry's integrity), and the installer unpacks the binary to cmd itself."
     },
     "qwen-code": {
       "version": "0.29.5",

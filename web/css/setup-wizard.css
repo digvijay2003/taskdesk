@@ -1,0 +1,78 @@
+/* The setup wizard's shell (web/SetupShell.tsx): a sticky top bar sized by its content (brand, the phases, Finish
+   later), and the same card on every screen. From 420 px wide: the phase labels fold to the current one. The bar never shrinks (flex-shrink: 0): on a screen taller than the window the page column squeezed it to its padding and the phases row lay over the content. */
+.tour.wz { overflow-x: hidden; }
+.tour-top.wz-top { position: sticky; top: 0; z-index: 5; min-height: 0; flex-shrink: 0; padding: 14px 24px 12px max(24px, calc(8px + var(--mac-buttons))); gap: 16px; flex-wrap: wrap; background: var(--bg); border-bottom: 1px solid var(--line); }
+.wz-phases { display: flex; align-items: center; gap: 4px; margin: 0 auto; padding: 0; list-style: none; min-width: 0; }
+.wz-phase { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px 3px 4px; border-radius: 999px; font-size: var(--fs-xs); color: var(--ink-faint); white-space: nowrap; }
+.wz-phase + .wz-phase::before { content: ""; width: 14px; height: 1px; margin-right: 4px; background: var(--line); }
+.wz-phase-mark { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; font-size: var(--fs-2xs); font-weight: 600; background: var(--surface-strong); color: var(--ink-muted); flex-shrink: 0; line-height: 1; font-variant-numeric: tabular-nums; }
+/* The digit sits in the middle of the circle: trim the line box to the digit (cap height to baseline). */
+.wz-phase-mark > span { display: block; line-height: 1; text-box: trim-both cap alphabetic; }
+.wz-phase-mark svg { width: 11px; height: 11px; }
+.wz-phase.is-done { color: var(--ink-muted); }
+.wz-phase.is-done .wz-phase-mark { background: color-mix(in srgb, var(--live) 16%, transparent); color: var(--live); }
+.wz-phase.is-now { color: var(--ink); font-weight: 600; }
+.wz-phase.is-now .wz-phase-mark { background: var(--action); color: var(--on-action); }
+.wz-phase-short { display: none; font-size: var(--fs-xs); color: var(--ink-faint); }
+.wz-later-room { width: 1px; }
+.tour-skip.wz-later { margin-left: 0; }
+@media (max-width: 760px) {
+  .wz-phase:not(.is-now) .wz-phase-label { display: none; }
+  .wz-phase + .wz-phase::before { width: 8px; }
+}
+@media (max-width: 480px) {
+  .tour-top.wz-top { padding-left: max(16px, calc(8px + var(--mac-buttons))); padding-right: 12px; gap: 8px; }
+  .wz-phases { order: 3; flex-basis: 100%; justify-content: center; }
+}
+
+/* One screen: mascot, title, one sentence, content, footer. Only ↵ and ← show as key badges (in the footer). */
+.wz-card { gap: 14px; }
+.wz-card h1 { font-size: var(--fs-2xl); line-height: 30px; }
+@media (max-width: 480px) {
+  .wz .tour-body { padding: 16px 16px 32px; place-items: start center; }
+  .wz-card h1 { font-size: var(--fs-xl); line-height: 26px; }
+}
+.wz-card kbd { display: none; }
+.wz-card .wz-foot kbd { display: inline-flex; }
+.wz-foot { flex-wrap: wrap; gap: 8px; }
+.wz-foot .tour-foot-right { flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
+.wz-sub { margin: 6px 0 0; font-size: var(--fs-sm); font-weight: 600; color: var(--ink); }
+.wz .tm-note.err { color: var(--danger); }
+.btn.wz-inline { height: auto; min-height: 0; padding: 0 4px; margin: 0 -2px; font-weight: 500; color: var(--action); text-decoration: underline; text-underline-offset: 2px; vertical-align: baseline; white-space: normal; text-align: left; }
+.btn.wz-inline:hover { background: none; color: var(--ink); }
+.wz-links { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.wz-grid { grid-template-columns: 1fr 1fr; gap: 8px; margin: 0; }
+@media (max-width: 640px) { .wz-grid { grid-template-columns: 1fr; } }
+.wz-grid .tour-use, .wz-hosts .tour-use, .tour-use.wz-agent { padding: 9px 12px; display: grid; grid-template-columns: 28px 1fr; column-gap: 12px; row-gap: 1px; align-items: center; }
+.wz-grid .tour-use .tour-use-icon, .wz-hosts .tour-use .tour-use-icon, .tour-use.wz-agent .tour-use-icon { grid-row: 1 / span 2; width: 28px; height: 28px; background: none; }
+.wz-grid .tour-use b, .wz-hosts .tour-use b, .tour-use.wz-agent b, .wz-grid .tour-use > span:not(.tour-use-icon), .wz-hosts .tour-use > span:not(.tour-use-icon), .tour-use.wz-agent > span:not(.tour-use-icon) { grid-column: 2; min-width: 0; }
+.wz-code { max-height: 220px; white-space: pre-wrap; word-break: break-all; }
+.tw-paste-code.wz-line { max-height: none; white-space: pre-wrap; word-break: break-all; mask-image: none; color: var(--ink); }
+.wz-key input { font-family: var(--font-mono); font-size: var(--fs-md); }
+.wz-switch { display: flex; align-items: center; gap: 10px; font-size: var(--fs-sm); color: var(--ink-muted); cursor: pointer; }
+
+/* "Three things to know": the three on one screen. */
+.wz-intro { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.wz-intro li { display: flex; gap: 14px; align-items: flex-start; }
+.wz-intro .tw-intro-icon { flex: none; width: 36px; height: 36px; }
+.wz-intro .tw-intro-icon svg { width: 18px; height: 18px; }
+.wz-intro li > span:last-child { display: flex; flex-direction: column; gap: 3px; font-size: var(--fs-sm); line-height: 1.5; color: var(--ink-muted); }
+.wz-intro b { color: var(--ink); font-size: var(--fs-md); }
+.tm-local-head { margin-top: 8px; }
+/* A choice with an icon (S1, the AI account, How you use it): the icon left of its title and line, not above. */
+.wz-card .tour-use:has(> .tour-use-icon) { display: grid; grid-template-columns: auto 1fr; column-gap: 14px; row-gap: 2px; align-items: center; }
+.wz-card .tour-use:has(> .tour-use-icon) > .tour-use-icon { grid-row: 1 / span 2; }
+.wz-card .tour-use:has(> .tour-use-icon) > :not(.tour-use-icon) { grid-column: 2; min-width: 0; }
+.tw-warn .dialog-bar { flex-wrap: wrap; }
+
+/* S1: the one recommendation, then "I already have a server" folded below it. */
+.wz-rec { border: 1px solid var(--ink); border-radius: var(--radius-lg); padding: 14px 16px; background: var(--bg); }
+.wz-rec-head { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; flex-wrap: wrap; }
+.wz-rec-head svg { width: 18px; height: 18px; }
+.wz-rec-badge { font-size: var(--fs-xs); font-weight: 550; line-height: 18px; padding: 0 8px; white-space: nowrap; border-radius: 999px; background: var(--ink); color: var(--bg); }
+/* In a choice card (S2's host list) the card's muted span color must not reach the badge, and it keeps a gap from the name. */
+.tour-use b .wz-rec-badge { margin-left: 8px; color: var(--bg); }
+.wz-rec-steps { margin: 0; padding-left: 20px; color: var(--ink-muted); font-size: var(--fs-md); }
+.wz-rec-steps li { margin: 3px 0; }
+.wz-own { margin-top: 14px; }
+.wz-own .tour-uses { margin-top: 8px; }

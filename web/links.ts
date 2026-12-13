@@ -35,11 +35,13 @@ export const plainClick = (e: Pick<MouseEvent, 'button' | 'metaKey' | 'ctrlKey' 
   e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
 
 /**
- * The pages the Mac app's preview next to the chat may load: claude.ai, pages on the Mac (localhost, 127.0.0.1) and on
- * the tailnet (*.ts.net). The same rule as WEBVIEW_OK in electron/main.cjs, which blocks every other page.
+ * The pages the desktop app's preview next to the chat may load: claude.ai, pages on this computer (localhost,
+ * 127.0.0.1), on the tailnet (*.ts.net) and the Taskdesk network's share links on the app's own proxy
+ * (`http://<id>.share.localhost:<port>`, server/meshshare.ts). The same rule as WEBVIEW_OK in electron/main.cjs, which
+ * blocks every other page.
  */
 export const PREVIEW_OK =
-  /^(https:\/\/((?:[\w-]+\.)*claude\.ai|(?:[\w-]+\.)*claude\.site|[\w-]+\.[\w-]+\.ts\.net)(:\d+)?|https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?)(\/|$)/;
+  /^(https:\/\/((?:[\w-]+\.)*claude\.ai|(?:[\w-]+\.)*claude\.site|[\w-]+\.[\w-]+\.ts\.net)(:\d+)?|https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?|http:\/\/[a-f0-9]{12,32}\.share\.localhost(:\d+)?)(\/|$)/;
 const LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/;
 
 /** Whether a task's localhost is the person's Mac: a task on the Mac (server mode: the place \`my-mac\`, Mac mode: this Mac). */
@@ -48,7 +50,8 @@ export function localhostIsMac(server: boolean, task: Pick<Task, 'place'> | null
   return server ? task.place === MAC_PLACE : !task.place || task.place === 'mac';
 }
 
-/** A link a click opens in the preview next to the chat: a tailnet or claude.ai page, or localhost when it is the Mac's. */
+/** A link a click opens in the preview next to the chat: a tailnet or claude.ai page, a share link of the Taskdesk
+ *  network, or localhost when it is the computer's. */
 export function previewable(url: string, macLocalhost: boolean): boolean {
   return PREVIEW_OK.test(url) && (macLocalhost || !LOCAL.test(url));
 }

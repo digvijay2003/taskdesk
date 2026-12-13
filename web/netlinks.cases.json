@@ -1,0 +1,26 @@
+{
+  "about": "Where a link opens on a device paired over the Taskdesk network (web/netlinks.ts routeLink). Run by web/netlinks.test.ts, iOS NetLinksTests and Android NetLinksTest. ctx.mesh: paired over the Taskdesk network; ctx.hosts: the server's own host names.",
+  "cases": [
+    { "name": "deep link", "url": "taskdesk://netshare/0123456789abcdef", "ctx": { "mesh": true, "hosts": [] }, "want": { "kind": "share", "id": "0123456789abcdef", "path": "/" } },
+    { "name": "deep link with a page, upper case id", "url": "taskdesk://netshare/0123456789ABCDEF/app?x=1#top", "ctx": { "mesh": false, "hosts": [] }, "want": { "kind": "share", "id": "0123456789abcdef", "path": "/app?x=1#top" } },
+    { "name": "the older deep link form still opens", "url": "taskdesk://share/0123456789abcdef", "ctx": { "mesh": true, "hosts": [] }, "want": { "kind": "share", "id": "0123456789abcdef", "path": "/" } },
+    { "name": "the iPhone share extension's link is not a share link", "url": "taskdesk://share?id=7D9F3A2E-1C4B-4E8A-9F00-123456789ABC", "ctx": { "mesh": true, "hosts": [] }, "want": { "kind": "web" } },
+    { "name": "a deep link with a bad id", "url": "taskdesk://netshare/not-an-id", "ctx": { "mesh": true, "hosts": [] }, "want": { "kind": "web" } },
+    { "name": "a share path on the server", "url": "/s/0123456789abcdef/", "ctx": { "mesh": true, "hosts": [] }, "want": { "kind": "share", "id": "0123456789abcdef", "path": "/" } },
+    { "name": "a share path without the slash", "url": "/s/0123456789abcdef", "ctx": { "mesh": false, "hosts": [] }, "want": { "kind": "share", "id": "0123456789abcdef", "path": "/" } },
+    { "name": "a task's files on the server", "url": "/preview/abc123/index.html", "ctx": { "mesh": true, "hosts": [] }, "want": { "kind": "preview", "path": "/preview/abc123/index.html" } },
+    { "name": "another path of the server is no link here", "url": "/api/tasks", "ctx": { "mesh": true, "hosts": [] }, "want": { "kind": "web" } },
+    { "name": "the desktop app's share origin", "url": "http://0123456789abcdef.share.localhost:23456/login", "ctx": { "mesh": false, "hosts": [] }, "want": { "kind": "share", "id": "0123456789abcdef", "path": "/login" } },
+    { "name": "the share origin on the server's network name", "url": "http://0123456789abcdef.share.taskdesk.mesh.internal/", "ctx": { "mesh": true, "hosts": ["taskdesk.mesh.internal"] }, "want": { "kind": "share", "id": "0123456789abcdef", "path": "/" } },
+    { "name": "a share on the server's tailnet address", "url": "https://box.tailXXXX.ts.net/s/0123456789abcdef/a", "ctx": { "mesh": false, "hosts": ["box.tailXXXX.ts.net"] }, "want": { "kind": "share", "id": "0123456789abcdef", "path": "/a" } },
+    { "name": "Taskdesk network: any tailnet page is the server's, on another port it is shared first", "url": "https://box.tailXXXX.ts.net:5173/", "ctx": { "mesh": true, "hosts": ["taskdesk.mesh.internal"] }, "want": { "kind": "port", "port": 5173, "path": "/" } },
+    { "name": "Taskdesk network: a task's files on a tailnet address", "url": "https://box.tailXXXX.ts.net/preview/abc123/a.png", "ctx": { "mesh": true, "hosts": [] }, "want": { "kind": "preview", "path": "/preview/abc123/a.png" } },
+    { "name": "Taskdesk network: the server's own page", "url": "https://box.tailXXXX.ts.net/#/settings", "ctx": { "mesh": true, "hosts": [] }, "want": { "kind": "server", "path": "/#/settings" } },
+    { "name": "Taskdesk network: the server's network name", "url": "http://taskdesk.mesh.internal/", "ctx": { "mesh": true, "hosts": ["taskdesk.mesh.internal"] }, "want": { "kind": "server", "path": "/" } },
+    { "name": "Tailscale: a tailnet page opens as before", "url": "https://box.tailXXXX.ts.net:5173/", "ctx": { "mesh": false, "hosts": ["box.tailXXXX.ts.net"] }, "want": { "kind": "web" } },
+    { "name": "Tailscale: another tailnet host opens as before", "url": "https://other.tailXXXX.ts.net/", "ctx": { "mesh": false, "hosts": ["box.tailXXXX.ts.net"] }, "want": { "kind": "web" } },
+    { "name": "a public page", "url": "https://example.com/s/0123456789abcdef/", "ctx": { "mesh": true, "hosts": ["taskdesk.mesh.internal"] }, "want": { "kind": "web" } },
+    { "name": "a mail link", "url": "mailto:td-alice@example.com", "ctx": { "mesh": true, "hosts": [] }, "want": { "kind": "web" } },
+    { "name": "empty", "url": "  ", "ctx": { "mesh": true, "hosts": [] }, "want": { "kind": "web" } }
+  ]
+}

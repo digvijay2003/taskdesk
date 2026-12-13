@@ -149,7 +149,13 @@ enum PwShared {
         return SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess ? out as? Data : nil
     }
 
-    static func save(_ page: PwPage, keyBlob: Data?) {
+    /// `sid`: the saved server the page came from. A page of another server than the one AutoFill is on now
+    /// (`pageServer`, set when the app switches) is ignored: a late answer of the old server must not show as the new one's.
+    static func save(_ page: PwPage, keyBlob: Data?, sid: String?) {
+        if let sid {
+            if let owner = pageServer(), owner != sid { return }
+            if pageServer() == nil { put("pagesid", Data(sid.utf8)) }
+        }
         // Only what AutoFill fills: live logins with a password or a one-time code, and passkeys.
         var slim = page
         slim.vaults = page.vaults.map { v in
@@ -178,9 +184,35 @@ enum PwShared {
     static func keyBlob() -> Data? { get("key") }
 
     static func clear() {
-        for a in ["page", "key", "pending", "server", "users"] { if let q = query(a) { SecItemDelete(q as CFDictionary) } }
+        for a in ["page", "key", "pending", "server", "users", "pagesid"] { if let q = query(a) { SecItemDelete(q as CFDictionary) } }
         ASCredentialIdentityStore.shared.removeAllCredentialIdentities { _, _ in }
     }
+
+    /// The saved server (Servers.swift id) whose vaults are in `page`: a save made from them is tagged with it and goes
+    /// only to that server. nil: an older build's page (its saves go to the current server, as before).
+    static func pageServer() -> String? { get("pagesid").flatMap { String(data: $0, encoding: .utf8) } }
+
+    /// Another server became current: the vaults as last seen were the old server's, so AutoFill forgets them until the
+    /// new server's vaults come in. Waiting saves stay (each is tagged with its server, `queue`).
+    static func switchPage(to sid: String) {
+        guard pageServer() != sid else { return }
+        for a in ["page", "key", "users"] { if let q = query(a) { SecItemDelete(q as CFDictionary) } }
+        put("pagesid", Data(sid.utf8))
+        ASCredentialIdentityStore.shared.removeAllCredentialIdentities { _, _ in }
+    }
+
+    /// An older build's page (no server noted): it is the current server's.
+    static func adoptPage(_ sid: String) {
+        if pageServer() == nil, page() != nil { put("pagesid", Data(sid.utf8)) }
+    }
+
+    /// A new save waits for its server: tagged with the server of the vaults it was sealed to (`pageServer`).
+    static func queue(_ body: [String: Any]) {
+        var b = body
+        if let sid = pageServer() { b[sidField] = sid }
+        setPending(pending() + [b])
+    }
+    static let sidField = "_sid"
 
     // Saving logins from other apps (the extension's save, docs/passwords.md "Saving from other apps").
 
@@ -198,7 +230,8 @@ enum PwShared {
 
     /// Where the extension sends a save itself: a server reached straight over Tailscale (the app's own pairing). A
     /// server on the Taskdesk network goes only through the app's node, so its saves wait for the app.
-    struct Server: Codable { var base: String; var token: String }
+    /// `sid`: its saved-server id, so the extension sends it only the saves made for it (nil: an older build's record).
+    struct Server: Codable { var base: String; var token: String; var sid: String? = nil }
     static func setServer(_ s: Server?) {
         guard let s, let d = try? JSONEncoder().encode(s) else { if let q = query("server") { SecItemDelete(q as CFDictionary) }; return }
         put("server", d)
@@ -207,13 +240,22 @@ enum PwShared {
 
     /// Sends the waiting saves in order. `send` throws `PwSave.Offline` when the server cannot be reached: the rest
     /// waits. Any other refusal drops that save (it would be refused again). Returns how many went.
+    /// `sid`: only the saves made for that server (or untagged ones of an older build) go; the others wait for theirs.
     @discardableResult
-    static func flush(_ send: ([String: Any]) async throws -> Void) async -> Int {
-        var left = pending()
+    static func flush(for sid: String?, _ send: ([String: Any]) async throws -> Void) async -> Int {
+        let mine = { (b: [String: Any]) -> Bool in
+            guard let tag = b[sidField] as? String else { return true }
+            return sid == nil || tag == sid
+        }
         var sent = 0
-        while let b = left.first {
-            do { try await send(b); sent += 1 } catch is PwSave.Offline { break } catch {}
-            left.removeFirst()
+        while let i = pending().firstIndex(where: mine) {
+            var b = pending()[i]
+            b[sidField] = nil
+            var stop = false
+            do { try await send(b); sent += 1 } catch is PwSave.Offline { stop = true } catch {}
+            if stop { break }
+            var left = pending()
+            if i < left.count { left.remove(at: i) }
             setPending(left)
         }
         return sent

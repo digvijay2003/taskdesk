@@ -10,7 +10,9 @@ option of an offer card, `bug-github`) start a new task of the person (`startGit
 prompt `githubReportPrompt` in `prompts.ts`) with the masked report (no screenshot) and the person's words. Its agent
 signs the person in to GitHub when needed (a command card), follows CONTRIBUTING.md ("Report with your agent"):
 searches for the same issue, shows the issue text on a card before it posts, opens it with the template, and when it
-can, makes the fix in a fork or a worktree with a test and opens a pull request (`Fixes #…`); it never merges.
+can, makes the fix in a fork or a worktree with a test and opens a pull request (`Fixes #…`); it never merges. When the
+person's memory or rules say issue only (no fix or pull request), or they say so in the task, it stops at the issue.
+It ends with report_done and the links, without a card asking whether to check back on the pull request later.
 The setup checklist's GitHub step says so too. Sending privately to the team (below) stays for what should not be public.
 
 **Nothing leaves without the person's click (on the sheet, an offer card or an agent's draft card), with one exception: care.** Everything on this page waits for the
@@ -70,7 +72,10 @@ Input: `{kind: 'bug'|'idea', text, task?, include?: {system, errors, steps, scre
 device, screen, userAgent}, clientErrors?: string[], screenshot?: <data:image/png|jpeg;base64,…> or the path an
 `/api/upload` answered}`. `client.platform` is one of `web`, `mac`, `windows`, `linux`, `ios`, `android`. The phones keep
 their own last errors (at most 10, each one line plus a short stack) and send them as `clientErrors`; the web's go to
-`/api/client-error` already and the server adds them. A screenshot is at most 1.5 MB (JPEG, longest side ≤ 2000 px).
+`/api/client-error` already and the server adds them. The iPhone app also sends `clientPerf?: string[]` with "Errors and
+logs": MetricKit's last day (scroll hitches, hang times, launch and resume) and its last hangs with the main thread's
+stack as `Binary +0xoffset` frames (ios/Taskdesk/Perf.swift); they go after its errors in `errors.client`, each marked
+`perf:`, at most 6. A screenshot is at most 1.5 MB (JPEG, longest side ≤ 2000 px).
 
 ## What leaves, and masking
 

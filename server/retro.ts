@@ -39,11 +39,24 @@ const OLD_TITLE = 'Nightly retro';
 /** Where the kit's runbooks are for the agents: the server's copy, else the running checkout's (a computer). */
 export const retroKit = () => (isServer() ? '/opt/taskdesk/kit' : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'kit'));
 
+/** The state in retro.json. Only a missing file starts empty: a file that does not read (cut off, a hand edit, a disk
+ *  error) throws and stays as it is, because the next save would otherwise drop every person's `off` and `sonnet`:
+ *  care would turn back on for a person who ended it, and the one-time Sonnet move would run again. */
 function load(): Record<string, Entry> {
-  try { return JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch { return {}; }
+  try {
+    const v = JSON.parse(fs.readFileSync(FILE, 'utf8')) as unknown;
+    if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('not an object');
+    return v as Record<string, Entry>;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return {};
+    throw new Error(`retro.json does not read (${(e as Error).message}); the nightly care state stays as it is. Repair or remove ${FILE}.`);
+  }
 }
+/** Through a temp file and a rename, so a stop in the middle of a save leaves the old file, not a cut-off one. */
 function save(s: Record<string, Entry>) {
-  fs.writeFileSync(FILE, JSON.stringify(s, null, 2));
+  const tmp = `${FILE}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(s, null, 2));
+  fs.renameSync(tmp, FILE);
 }
 
 /** A task's retro job: a workflow job that runs the nightly retro. */

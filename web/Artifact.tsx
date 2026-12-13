@@ -3,7 +3,7 @@
 // or copies the claude.ai sign-in of a Chrome profile into it (desktop app, through window.taskdeskApp;
 // only the Mac's Chrome profiles can be read: Chrome on Windows binds its cookies to Chrome itself).
 // claude.ai blocks iframes (CSP frame-ancestors), so outside the desktop app "View" opens a new browser tab.
-import { createElement, useEffect, useRef, useState } from "react";
+import { createElement, useEffect, useMemo, useRef, useState } from "react";
 import { api, type Link } from "./api.ts";
 import { I } from "./icons.tsx";
 import { Button, Dot, Empty, IconButton, Select, Kbd } from "./ui.tsx";
@@ -11,6 +11,7 @@ import { Button as UiButton } from "./components/ui/button.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
 import { linkTarget } from "./mode.ts";
 import { openLink, PREVIEW_OK, previewNavKey } from "./links.ts";
+import { previewUrlHere } from "./netlinks.ts";
 import { FrameHost, framePlace, frameShot, frameSrc, isFilePreview } from "./framehost.ts";
 import { pickScript, type Picked } from "./picker.ts";
 import { isTyping } from "./typing.ts";
@@ -99,7 +100,10 @@ export const isArtifact = (url: string) => ARTIFACT_RE.test(url);
  *  this device's, and an https page cannot frame http). */
 const TAILNET = /^https:\/\/[\w-]+\.[\w-]+\.ts\.net(:\d+)?(\/|$)/;
 /** In an <iframe> (not the desktop app's webview): a task's files everywhere, tailnet pages in a browser. */
-const inFrame = (url: string) => isFilePreview(url) || (!inElectron && TAILNET.test(url));
+/** A share link of the server (server/meshshare.ts) on this page's own origin: `/s/<id>/`, which the server sends on to
+ *  the share's tailnet address or serves in a sandbox (a browser; the desktop app shows it in its webview). */
+const sharePage = (url: string) => !inElectron && typeof location !== "undefined" && /^\/s\/[a-f0-9]{12,32}(\/|$)/.test(url.startsWith(location.origin) ? url.slice(location.origin.length) : url);
+const inFrame = (url: string) => isFilePreview(url) || sharePage(url) || (!inElectron && TAILNET.test(url));
 /** A task's files (/preview/…) show in every client, tailnet pages in a browser too; the rest only in the desktop
  *  app's webview (links.ts `PREVIEW_OK`). */
 export const canPreview = (url: string) => inFrame(url) || (inElectron && PREVIEW_OK.test(url));
@@ -125,7 +129,7 @@ export type Preview = Link;
 
 /** Opens the preview pane (App listens). Outside the desktop app the artifact opens in a new browser tab. */
 export function viewArtifact(l: Link) {
-  if (!inElectron && !inFrame(l.url)) {
+  if (!inElectron && !inFrame(previewUrlHere(l.url, location.origin))) {
     openLink(l.url);
     return;
   }
@@ -215,7 +219,9 @@ async function shotOf(wv: WebviewEl, p: Picked, n: number): Promise<File | null>
 
 
 /** `onFail`: whether the page failed to load (App forgets such a preview on close, so no chip points to a dead page). */
-export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { preview: Preview; onClose: () => void; hidden?: boolean; onFail?: (failed: boolean) => void; taskId: string }) {
+export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId }: { preview: Preview; onClose: () => void; hidden?: boolean; onFail?: (failed: boolean) => void; taskId: string }) {
+  // A share link (taskdesk://netshare/<id>, web/netlinks.ts) shows at this client's own address for it.
+  const preview = useMemo(() => ({ ...given, url: previewUrlHere(given.url, location.origin) }), [given]);
   const tr = useT();
   const tn = useTN();
   const ref = useRef<WebviewEl | null>(null);
@@ -703,9 +709,12 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
         >
           {full ? <I.shrink /> : <I.expand />}
         </IconButton>
-        <IconButton onClick={onClose} tip={tr("Close preview · V")} label={tr("Close preview")}>
-          <I.close />
-        </IconButton>
+        {/* Beside the chat the panel's tab has the ×; full screen has no tab strip, so it keeps its own. */}
+        {full && (
+          <IconButton onClick={onClose} tip={tr("Close preview · V")} label={tr("Close preview")}>
+            <I.close />
+          </IconButton>
+        )}
       </div>
       {picking && (
         <div className="preview-note pick-note">

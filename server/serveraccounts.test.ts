@@ -301,6 +301,10 @@ test('checks: the unified rate-limit headers and what a refusal means for the ac
   assert.equal((checkResult(401, hdr({}), '{"error":{"message":"OAuth token has been revoked"}}', NOW) as { auth: boolean }).auth, true);
   assert.equal(checkResult(400, hdr({}), '{"error":{"message":"Your credit balance is too low"}}', NOW).kind, 'problem');
   assert.equal(checkResult(500, hdr({}), 'oops', NOW).kind, 'unknown');
+  // A refused weekly claim that extra usage pays for (company accounts): the account works.
+  const paid = { 'anthropic-ratelimit-unified-status': 'rejected', 'anthropic-ratelimit-unified-7d-utilization': '0.01', 'anthropic-ratelimit-unified-overage-status': 'allowed' };
+  assert.equal(checkResult(200, hdr(paid), '{}', NOW).kind, 'ok');
+  assert.equal(checkResult(200, hdr({ ...paid, 'anthropic-ratelimit-unified-overage-status': 'rejected' }), '{}', NOW).kind, 'limited');
   assert.equal(checkResult(529, hdr({}), '{"error":{"message":"Overloaded"}}', NOW).kind, 'unknown');
   assert.equal(checkResult(429, hdr({}), '', NOW).kind, 'unknown', 'a plain 429 (too many requests) says nothing about the account');
   const lim = checkResult(429, hdr({ 'anthropic-ratelimit-unified-status': 'rejected', 'anthropic-ratelimit-unified-reset': String(T) }), '', NOW);

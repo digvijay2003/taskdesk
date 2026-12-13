@@ -38,7 +38,7 @@ A person's own client always wins over the Cloud's.
 
 A provider file's shape is the provider's own, with one key per kind of client:
 
-- `phone`: the client the phone apps sign in with (protected connectors, `server/vault.ts`).
+- `phone`: the client the phone apps mint with for Google or Microsoft accounts added on a phone earlier (`server/vault.ts`, until 2027-06-30; nothing adds new ones).
 - `desktop`: an installed-app client of an open connector the kit runs (for example workspace-mcp).
 - `web`: a server-side sign-in with a redirect to the Cloud's own address.
 

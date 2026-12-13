@@ -267,7 +267,8 @@ function resultText(u: Record<string, unknown>): string {
 
 /** One tool call as a Taskdesk tool event; null for the taskdesk tools themselves (they show as their own cards). */
 export function toolEvent(u: Record<string, unknown>, servers: string[] = []): ToolEv | null {
-  const name = str(u.name);
+  // agy names the tool in `name`; standard ACP has none (Grok Build names it in `_meta["x.ai/tool"].name`).
+  const name = str(u.name) || str(((u._meta as Record<string, unknown> | undefined)?.['x.ai/tool'] as { name?: unknown } | undefined)?.name);
   const input = ((u.rawInput ?? u.args ?? {}) as Record<string, unknown>) || {};
   const kind = str(u.kind);
   const status = str(u.status);
@@ -277,6 +278,28 @@ export function toolEvent(u: Record<string, unknown>, servers: string[] = []): T
   const json = (v: unknown, max = 4000) => JSON.stringify(v, null, 2).slice(0, max);
   const finish = (ev: ToolEv): ToolEv => (done ? { ...ev, result: resultText(u).slice(-4000), isError: failed } : ev);
   if (/^mcp_taskdesk_/.test(name)) return null;
+  const grok = str(((u._meta as Record<string, unknown> | undefined)?.['x.ai/tool'] as { namespace?: unknown } | undefined)?.namespace) === 'grok_build';
+  // Grok Build sends every todo_write again as an ACP plan update, which already is the step list.
+  if (grok && name === 'todo_write') return null;
+  // Grok Build finds MCP tools with search_tool and calls them with use_tool.
+  if (grok && name === 'search_tool') {
+    const found = done ? [...resultText(u).matchAll(/"tool_name"\s*:\s*"([^"]+)"/g)].map((m) => m[1]) : [];
+    const ev: ToolEv = { kind: 'tool', name: 'ToolSearch', summary: oneLine(str(input.query)), input: json({ query: str(input.query) }) };
+    return done ? { ...ev, result: found.join('\n') || 'No tools found', isError: failed } : ev;
+  }
+  if (grok && name === 'read_file') {
+    const file = str(input.target_file) || str(input.file_path) || str(input.path);
+    return finish({ kind: 'tool', name: 'Read', summary: file, input: json(input), ...(file ? { file } : {}) });
+  }
+  if (grok && name === 'grep') return finish({ kind: 'tool', name: 'Grep', summary: oneLine(str(input.pattern)), input: json(input) });
+  if (grok && name === 'use_tool') {
+    const tool = str(input.tool_name);
+    if (!tool || tool.startsWith('taskdesk__')) return null;
+    const args = (input.tool_input ?? {}) as Record<string, unknown>;
+    const cut = tool.indexOf('__');
+    const full = cut > 0 ? `mcp__${tool.slice(0, cut)}__${tool.slice(cut + 2)}` : tool;
+    return finish({ kind: 'tool', name: full, summary: oneLine(JSON.stringify(args).slice(0, 160)), input: json(args) });
+  }
   if (name === 'update_steps') return { kind: 'tool', name: 'TodoWrite', summary: `${todos(input).filter((t) => t.status === 'completed').length}/${todos(input).length} done`, input: json({ todos: todos(input) }, 20000) };
   if (kind === 'execute' || name === 'run_command') {
     const command = str(input.CommandLine) || str(input.command) || str(u.title);
@@ -284,7 +307,7 @@ export function toolEvent(u: Record<string, unknown>, servers: string[] = []): T
   }
   if (kind === 'edit' || name === 'write_file' || name === 'edit_file') {
     const loc = (Array.isArray(u.locations) ? u.locations : []) as { path?: string }[];
-    const file = str(input.Path) || str(input.path) || str(loc[0]?.path);
+    const file = str(input.Path) || str(input.path) || str(input.file_path) || str(loc[0]?.path);
     return finish({ kind: 'tool', name: name === 'write_file' ? 'Write' : 'Edit', summary: file, input: json(input), ...(file ? { file } : {}) });
   }
   const mcp = splitMcpTool(name, servers);
@@ -303,6 +326,9 @@ export class Updates {
   private sink: Sink;
   /** The MCP servers of this session (names with "_" in them, like cua_mac, are read whole). */
   servers: string[];
+  /** Each open tool call as all its updates so far: ACP sends only what changed (Grok Build: a status and the output
+   *  without the command), so a later update must not wipe the name and input of the row. */
+  private calls = new Map<string, Record<string, unknown>>();
   constructor(sink: Sink, servers: string[] = []) {
     this.sink = sink;
     this.servers = servers;
@@ -334,6 +360,14 @@ export class Updates {
       }
       case 'tool_call':
       case 'tool_call_update': {
+        const id = str(u.toolCallId);
+        if (id) {
+          const merged = { ...(this.calls.get(id) ?? {}) };
+          for (const [k, v] of Object.entries(u)) if (v !== undefined && v !== null) merged[k] = v;
+          u = merged;
+          if (str(u.status) === 'completed' || str(u.status) === 'failed') this.calls.delete(id);
+          else this.calls.set(id, u);
+        }
         const name = str(u.name);
         if (name === 'invoke_subagent' && this.sink.subagent) {
           const input = ((u.rawInput ?? u.args ?? {}) as Record<string, unknown>) || {};

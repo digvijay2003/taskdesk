@@ -1,0 +1,290 @@
+{
+  "notion": {
+    "add": "com.notion/mcp",
+    "url": "https://mcp.notion.com/mcp",
+    "public": "ok",
+    "resourceDocument": "https://mcp.notion.com/.well-known/oauth-protected-resource/mcp",
+    "metadata": {
+      "issuer": "https://mcp.notion.com",
+      "authorization_endpoint": "https://mcp.notion.com/authorize",
+      "token_endpoint": "https://mcp.notion.com/token",
+      "registration_endpoint": "https://mcp.notion.com/register"
+    },
+    "source": "https://verifymcp.io/servers/com-notion-mcp/mcp"
+  },
+  "atlassian": {
+    "add": "com.atlassian/atlassian-mcp-server",
+    "url": "https://mcp.atlassian.com/v2/mcp",
+    "public": "ok",
+    "resourceDocument": "https://mcp.atlassian.com/.well-known/oauth-protected-resource/v2/mcp",
+    "metadataDocument": "https://auth.atlassian.com/.well-known/oauth-authorization-server/VCeDsk8ZHncYF1g234fKtc4lNipbBhu3",
+    "metadata": {
+      "issuer": "https://auth.atlassian.com/VCeDsk8ZHncYF1g234fKtc4lNipbBhu3",
+      "authorization_endpoint": "https://auth.atlassian.com/authorize",
+      "token_endpoint": "https://auth.atlassian.com/oauth/token",
+      "registration_endpoint": "https://auth.atlassian.com/VCeDsk8ZHncYF1g234fKtc4lNipbBhu3/dcr/register"
+    }
+  },
+  "clickup": {
+    "add": "https://mcp.clickup.com/mcp",
+    "public": "ok",
+    "resource": "https://mcp.clickup.com",
+    "metadata": {
+      "issuer": "https://mcp.clickup.com",
+      "authorization_endpoint": "https://mcp.clickup.com/oauth/authorize",
+      "token_endpoint": "https://mcp.clickup.com/oauth/token",
+      "registration_endpoint": "https://mcp.clickup.com/oauth/register"
+    }
+  },
+  "todoist": {
+    "add": "net.todoist/mcp",
+    "url": "https://ai.todoist.net/mcp",
+    "public": "ok",
+    "resourceDocument": "https://ai.todoist.net/.well-known/oauth-protected-resource/mcp",
+    "metadata": {
+      "issuer": "https://todoist.com",
+      "authorization_endpoint": "https://todoist.com/oauth/authorize",
+      "token_endpoint": "https://todoist.com/oauth/access_token",
+      "registration_endpoint": "https://todoist.com/oauth/register"
+    }
+  },
+  "airtable": {
+    "add": "com.airtable/mcp",
+    "url": "https://mcp.airtable.com/mcp",
+    "public": "ok",
+    "resource": "https://mcp.airtable.com",
+    "metadataDocument": "https://airtable.com/.well-known/oauth-authorization-server/oauth2/v1",
+    "metadata": {
+      "issuer": "https://airtable.com/oauth2/v1",
+      "authorization_endpoint": "https://airtable.com/oauth2/v1/authorize",
+      "token_endpoint": "https://airtable.com/oauth2/v1/token",
+      "registration_endpoint": "https://airtable.com/oauth2/v1/register"
+    }
+  },
+  "gitlab": {
+    "add": "com.gitlab/mcp",
+    "url": "https://gitlab.com/api/v4/mcp",
+    "public": "ok",
+    "resourceDocument": "https://gitlab.com/.well-known/oauth-protected-resource/api/v4/mcp",
+    "metadata": {
+      "issuer": "https://gitlab.com",
+      "authorization_endpoint": "https://gitlab.com/oauth/authorize",
+      "token_endpoint": "https://gitlab.com/oauth/token",
+      "registration_endpoint": "https://gitlab.com/oauth/register"
+    }
+  },
+  "sentry": {
+    "add": "https://mcp.sentry.dev/mcp",
+    "public": "ok",
+    "resourceDocument": "https://mcp.sentry.dev/.well-known/oauth-protected-resource/mcp",
+    "metadata": {
+      "issuer": "https://mcp.sentry.dev",
+      "authorization_endpoint": "https://mcp.sentry.dev/oauth/authorize",
+      "token_endpoint": "https://mcp.sentry.dev/oauth/token",
+      "registration_endpoint": "https://mcp.sentry.dev/oauth/register"
+    }
+  },
+  "vercel": {
+    "add": "com.vercel/vercel-mcp",
+    "url": "https://mcp.vercel.com",
+    "public": "invalid_redirect_uri",
+    "resource": "https://mcp.vercel.com/",
+    "metadata": {
+      "issuer": "https://vercel.com",
+      "authorization_endpoint": "https://vercel.com/oauth/authorize",
+      "token_endpoint": "https://api.vercel.com/login/oauth/token",
+      "registration_endpoint": "https://api.vercel.com/login/oauth/register"
+    }
+  },
+  "cloudflare": {
+    "add": "https://mcp.cloudflare.com/mcp",
+    "public": "ok",
+    "metadata": {
+      "issuer": "https://mcp.cloudflare.com",
+      "authorization_endpoint": "https://mcp.cloudflare.com/authorize",
+      "token_endpoint": "https://mcp.cloudflare.com/token",
+      "registration_endpoint": "https://mcp.cloudflare.com/register"
+    },
+    "source": "https://github.com/NousResearch/hermes-agent/issues/105895"
+  },
+  "netlify": {
+    "add": "https://netlify-mcp.netlify.app/mcp",
+    "public": "ok",
+    "resourceDocument": "https://netlify-mcp.netlify.app/.well-known/oauth-protected-resource/mcp",
+    "metadata": {
+      "issuer": "https://netlify-mcp.netlify.app/",
+      "authorization_endpoint": "https://netlify-mcp.netlify.app/oauth-server/auth",
+      "token_endpoint": "https://netlify-mcp.netlify.app/oauth-server/token",
+      "registration_endpoint": "https://netlify-mcp.netlify.app/oauth-server/reg"
+    }
+  },
+  "railway": {
+    "add": "com.railway/mcp",
+    "url": "https://mcp.railway.com",
+    "public": "ok",
+    "metadata": {
+      "issuer": "https://backboard.railway.com",
+      "authorization_endpoint": "https://backboard.railway.com/oauth/auth",
+      "token_endpoint": "https://backboard.railway.com/oauth/token",
+      "registration_endpoint": "https://backboard.railway.com/oauth/register"
+    }
+  },
+  "supabase": {
+    "add": "com.supabase/mcp",
+    "url": "https://mcp.supabase.com/mcp",
+    "public": "ok",
+    "resourceDocument": "https://mcp.supabase.com/.well-known/oauth-protected-resource/mcp",
+    "metadata": {
+      "issuer": "https://api.supabase.com",
+      "authorization_endpoint": "https://api.supabase.com/v1/oauth/authorize",
+      "token_endpoint": "https://api.supabase.com/v1/oauth/token",
+      "registration_endpoint": "https://api.supabase.com/platform/oauth/apps/register"
+    }
+  },
+  "neon": {
+    "add": "https://mcp.neon.tech/mcp",
+    "public": "ok",
+    "resourceDocument": "https://mcp.neon.tech/.well-known/oauth-protected-resource/mcp",
+    "metadata": {
+      "issuer": "https://mcp.neon.tech",
+      "authorization_endpoint": "https://mcp.neon.tech/api/authorize",
+      "token_endpoint": "https://mcp.neon.tech/api/token",
+      "registration_endpoint": "https://mcp.neon.tech/api/register"
+    },
+    "source": "https://www.letsauth.eu/mcp/servers/neon/"
+  },
+  "upstash": {"add": "io.github.upstash/upstash-mcp-server", "url": "https://mcp.upstash.com/mcp", "public": "ok", "metadata": null},
+  "attio": {
+    "add": "https://mcp.attio.com/mcp",
+    "public": "ok",
+    "metadata": {
+      "issuer": "https://app.attio.com",
+      "authorization_endpoint": "https://app.attio.com/oidc/authorize",
+      "token_endpoint": "https://app.attio.com/oidc/token",
+      "registration_endpoint": "https://app.attio.com/oauth/register"
+    }
+  },
+  "intercom": {"add": "https://mcp.intercom.com/mcp", "public": "not in allowlist", "metadata": null},
+  "mailchimp": {"add": "https://mcp.mailchimp.com/mcp", "public": "ok", "metadata": null},
+  "resend": {
+    "add": "com.resend/mcp",
+    "url": "https://mcp.resend.com/mcp",
+    "public": "ok",
+    "resource": "https://mcp.resend.com",
+    "metadata": {
+      "issuer": "https://api.resend.com",
+      "authorization_endpoint": "https://api.resend.com/oauth/authorize",
+      "token_endpoint": "https://api.resend.com/oauth/token",
+      "registration_endpoint": "https://api.resend.com/oauth/register"
+    }
+  },
+  "stripe": {
+    "add": "com.stripe/mcp",
+    "url": "https://mcp.stripe.com",
+    "public": "ok",
+    "metadataDocument": "https://access.stripe.com/.well-known/oauth-authorization-server/mcp",
+    "metadata": {
+      "issuer": "https://access.stripe.com/mcp",
+      "authorization_endpoint": "https://access.stripe.com/mcp/oauth2/authorize",
+      "token_endpoint": "https://access.stripe.com/mcp/oauth2/token",
+      "registration_endpoint": "https://access.stripe.com/mcp/oauth2/register"
+    }
+  },
+  "paypal": {
+    "add": "https://mcp.paypal.com/mcp",
+    "public": "ok",
+    "resourceDocument": "https://mcp.paypal.com/.well-known/oauth-protected-resource/mcp",
+    "metadata": {
+      "issuer": "https://mcp.paypal.com",
+      "authorization_endpoint": "https://mcp.paypal.com/authorize",
+      "token_endpoint": "https://mcp.paypal.com/token",
+      "registration_endpoint": "https://mcp.paypal.com/register"
+    },
+    "source": "https://ultrametric.ai/arena/payments/product/paypal"
+  },
+  "square": {
+    "add": "https://mcp.squareup.com/mcp",
+    "public": "domain not in allowlist",
+    "metadata": {
+      "issuer": "https://mcp.squareup.com",
+      "authorization_endpoint": "https://mcp.squareup.com/authorize",
+      "token_endpoint": "https://mcp.squareup.com/token",
+      "registration_endpoint": "https://mcp.squareup.com/register"
+    }
+  },
+  "posthog": {
+    "add": "com.posthog/mcp",
+    "url": "https://mcp.posthog.com/mcp",
+    "public": "ok",
+    "resourceDocument": "https://mcp.posthog.com/.well-known/oauth-protected-resource/mcp",
+    "metadata": {
+      "issuer": "https://oauth.posthog.com",
+      "authorization_endpoint": "https://oauth.posthog.com/oauth/authorize/",
+      "token_endpoint": "https://oauth.posthog.com/oauth/token/",
+      "registration_endpoint": "https://oauth.posthog.com/oauth/register/"
+    }
+  },
+  "mixpanel": {"add": "https://mcp.mixpanel.com/mcp", "public": "ok", "metadata": null},
+  "datadog": {"add": "https://mcp.datadoghq.com/api/unstable/mcp-server/mcp", "public": "ok", "metadata": null},
+  "canva": {
+    "add": "com.canva.mcp/mcp",
+    "url": "https://mcp.canva.com/mcp",
+    "public": "ok",
+    "resourceDocument": "https://mcp.canva.com/.well-known/oauth-protected-resource/mcp",
+    "metadata": {
+      "issuer": "https://mcp.canva.com",
+      "authorization_endpoint": "https://mcp.canva.com/authorize",
+      "token_endpoint": "https://mcp.canva.com/token",
+      "registration_endpoint": "https://mcp.canva.com/register"
+    }
+  },
+  "miro": {
+    "add": "https://mcp.miro.com/mcp",
+    "public": "ok",
+    "resource": "https://mcp.miro.com/",
+    "metadata": {
+      "issuer": "https://mcp.miro.com/",
+      "authorization_endpoint": "https://mcp.miro.com/authorize",
+      "token_endpoint": "https://mcp.miro.com/token",
+      "registration_endpoint": "https://mcp.miro.com/register"
+    }
+  },
+  "webflow": {
+    "add": "com.webflow/mcp",
+    "url": "https://mcp.webflow.com/mcp",
+    "public": "ok",
+    "resourceDocument": "https://mcp.webflow.com/.well-known/oauth-protected-resource/mcp",
+    "metadata": {
+      "issuer": "https://mcp.webflow.com",
+      "authorization_endpoint": "https://mcp.webflow.com/oauth/authorize",
+      "token_endpoint": "https://mcp.webflow.com/oauth/token",
+      "registration_endpoint": "https://mcp.webflow.com/oauth/register"
+    }
+  },
+  "wix": {
+    "add": "https://mcp.wix.com/mcp",
+    "public": "ok",
+    "resource": "https://mcp.wix.com",
+    "metadata": {
+      "issuer": "https://mcp.wix.com",
+      "authorization_endpoint": "https://mcp.wix.com/authorize",
+      "token_endpoint": "https://mcp.wix.com/token",
+      "registration_endpoint": "https://mcp.wix.com/register"
+    }
+  },
+  "framer": {"add": "https://mcp.framer.com/mcp", "public": "ok", "metadata": null},
+  "tavily": {"add": "https://mcp.tavily.com/mcp", "public": "ok", "metadata": null},
+  "zapier": {
+    "add": "com.zapier/mcp",
+    "url": "https://mcp.zapier.com/api/v1/connect",
+    "public": "ok",
+    "resourceDocument": "https://mcp.zapier.com/.well-known/oauth-protected-resource/api/v1/connect",
+    "metadata": {
+      "issuer": "https://mcp.zapier.com",
+      "authorization_endpoint": "https://mcp.zapier.com/oauth/authorize",
+      "token_endpoint": "https://mcp.zapier.com/api/v1/oauth/token",
+      "registration_endpoint": "https://mcp.zapier.com/api/v1/oauth/register"
+    }
+  },
+  "make": {"add": "com.make/mcp-server", "url": "https://mcp.make.com/v2", "public": "ok", "metadata": null}
+}

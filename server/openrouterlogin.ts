@@ -32,6 +32,20 @@ export function takeOpenRouterLogin(person: string | null, host: string, state: 
   return flow;
 }
 
+/**
+ * The flow a callback on the server's own sign-in address answers (signinreturn.ts): that listener knows no person, so
+ * the flow is found by its state (random, single use, 10 min) and must have been started for that address.
+ */
+export function takeOpenRouterByState(host: string, state: string | null, now = Date.now()): { person: string | null; flow: Pending } | null {
+  if (!state) return null;
+  for (const [person, flow] of pending) {
+    if (flow.state !== state) continue;
+    pending.delete(person);
+    return flow.expires > now && new URL(flow.origin).host === host ? { person, flow } : null;
+  }
+  return null;
+}
+
 export async function exchangeOpenRouterCode(code: string, verifier: string, send = fetch): Promise<string> {
   const response = await send('https://openrouter.ai/api/v1/auth/keys', {
     method: 'POST',

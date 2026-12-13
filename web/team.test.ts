@@ -102,6 +102,9 @@ test('connector state in words', () => {
   assert.deepEqual(connectorState(c({}), [], now), { ok: true, text: 'Ready' });
   assert.deepEqual(connectorState(c({ state: 'waiting', waitsFor: ['A_KEY', 'B_KEY'] }), ['A_KEY'], now), { ok: false, text: 'Waits for B_KEY' });
   assert.deepEqual(connectorState(c({ state: 'not registered' }), [], now), { ok: false, text: 'Not set up' });
+  assert.deepEqual(connectorState(c({ state: 'not registered', off: true }), [], now), { ok: true, text: 'Never for agents' });
+  assert.deepEqual(connectorState(c({ state: 'not registered', protected: true }), [], now), { ok: true, text: 'Asks you · sign-in on your phone' });
+  assert.deepEqual(connectorState(c({ state: 'not registered', asks: true }), [], now), { ok: true, text: 'Asks you · on your phone' });
   assert.deepEqual(connectorState(c({ kind: 'login' }), [], now), { ok: false, text: 'Not signed in' });
   assert.deepEqual(connectorState(c({ kind: 'login', signedIn: true, expiresAt: '2026-11-22T12:00:00Z' }), [], now), { ok: true, text: 'Signed in · renews in 3 days' });
   assert.deepEqual(connectorState(c({ kind: 'login', signedIn: true, expiresAt: '2026-11-19T15:00:00Z', renews: false }), [], now), { ok: true, text: 'Signed in · ends in 3h' });

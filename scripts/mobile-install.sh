@@ -10,12 +10,15 @@
 #   local (default)          pair with the Taskdesk on this Mac (mobile-pair.sh)
 #   skip                     keep the pairing the app already has (e.g. with a Taskdesk server)
 #   taskdesk://pair?…        pair with this link (from the server's mobile-pair.sh); it holds the token, keep it private
+#   taskdesk://join?…        a server on the Taskdesk network (docs/mesh.md): its phone invite link (⇧I, or Settings ›
+#                            Places › Taskdesk network › Add a phone); joins and pairs, no Tailscale on the phone
 # TASKDESK_OTA: install over the air from a Taskdesk server instead of by cable or Wi-Fi from this Mac:
 #   ssh-host:/dir (e.g. myserver:/srv/ota/alice). The script builds here, copies the app, manifest.plist and index.html
 #   there with scp, and prints the page to open in Safari on the iPhone ("Install"). The dir must be served over
-#   HTTPS on the tailnet (tailscale serve); TASKDESK_OTA_URL is its address (e.g. https://myserver.<tailnet>.ts.net/ota/alice).
+#   HTTPS on the tailnet (tailscale serve); TASKDESK_OTA_URL is its address (e.g. https://myserver.tailXXXX.ts.net/ota/alice).
 #   The iPhone needs only Tailscale, not this Mac's Wi-Fi; it must be in the app's provisioning profile (one cable
-#   install registers it). The pairing stays.
+#   install registers it). The pairing stays. A server with only the Taskdesk network: Safari cannot open it (that
+#   network lives inside the app), so serve the dir on a public HTTPS name (a reverse proxy) or use TestFlight.
 # TASKDESK_PUSH: auto (default) tries a build with push notifications first and builds without when the team cannot
 #   sign them (a free Apple ID); off builds without push at once. Push also needs an APNs key on the Taskdesk side
 #   (scripts/push-key.sh) and TASKDESK_APNS_TOPIC=<your bundle id> there. docs/iphone.md has the whole guide.
@@ -39,7 +42,7 @@ if [ -n "$OTA" ]; then
   case "$OTA" in ?*:/?*) ;; *) echo "TASKDESK_OTA must be ssh-host:/dir, e.g. myserver:/srv/ota/alice." >&2; exit 1 ;; esac
   case "$OTA_URL" in https://?*) ;; *) echo "TASKDESK_OTA needs TASKDESK_OTA_URL, the https:// address of that dir (iOS installs only over HTTPS)." >&2; exit 1 ;; esac
 fi
-case "$PAIR" in local|skip|taskdesk://pair\?*) ;; *) echo "TASKDESK_PAIR must be local, skip or a taskdesk://pair?… link." >&2; exit 1 ;; esac
+case "$PAIR" in local|skip|taskdesk://pair\?*|taskdesk://join\?*) ;; *) echo "TASKDESK_PAIR must be local, skip, a taskdesk://pair?… link or a phone invite link (taskdesk://join?…)." >&2; exit 1 ;; esac
 TEAM="${TASKDESK_TEAM:-$(security find-certificate -c 'Apple Development' -p 2>/dev/null | openssl x509 -noout -subject 2>/dev/null | sed -n 's/.*OU=\([A-Z0-9]*\).*/\1/p')}"
 [ -n "$TEAM" ] || { echo "No Apple Development certificate. Sign in to Xcode › Settings › Accounts first." >&2; exit 1; }
 # Finds the paired iPhones and iPads. Over Wi-Fi they often show as "unavailable" until CoreDevice sees them again,

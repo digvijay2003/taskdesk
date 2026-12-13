@@ -5,21 +5,21 @@
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#ffffff"/>
-      <stop offset="1" stop-color="#fbf5f2"/>
+      <stop offset="1" stop-color="#fafafa"/>
     </linearGradient>
     <marker id="head" viewBox="0 0 12 12" refX="7" refY="6" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto">
-      <path d="M1.5 1.5 L8 6 L1.5 10.5" fill="none" stroke="#d97757" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M1.5 1.5 L8 6 L1.5 10.5" fill="none" stroke="#09090b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
     </marker>
   </defs>
   <rect width="660" height="400" fill="url(#bg)"/>
   <!-- Taskdesk's dot with its rings, faint, in the top-left corner. -->
-  <g transform="translate(46 44)" fill="none" stroke="#d97757">
+  <g transform="translate(46 44)" fill="none" stroke="#09090b">
     <circle r="22" stroke-width="1.5" opacity=".12"/>
     <circle r="14" stroke-width="1.5" opacity=".24"/>
-    <circle r="6" fill="#d97757" stroke="none"/>
+    <circle r="6" fill="#09090b" stroke="none"/>
   </g>
-  <text x="330" y="72" text-anchor="middle" font-family="Inter, -apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="22" font-weight="600" letter-spacing="-0.2" fill="#2b2724">Drag Taskdesk into Applications</text>
-  <text x="330" y="100" text-anchor="middle" font-family="Inter, -apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" fill="#857d76">Then open it from Applications or Launchpad</text>
-  <!-- The arrow from the app to the folder: dashed, curved, Taskdesk orange. -->
-  <path d="M 242 226 C 290 178, 370 178, 414 222" fill="none" stroke="#d97757" stroke-width="2.6" stroke-dasharray="7 7" stroke-linecap="round" marker-end="url(#head)"/>
+  <text x="330" y="72" text-anchor="middle" font-family="Inter, -apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="22" font-weight="600" letter-spacing="-0.2" fill="#09090b">Drag Taskdesk into Applications</text>
+  <text x="330" y="100" text-anchor="middle" font-family="Inter, -apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" fill="#52525b">Then open it from Applications or Launchpad</text>
+  <!-- The arrow from the app to the folder: dashed, curved, in ink (the monochrome tokens). -->
+  <path d="M 242 226 C 290 178, 370 178, 414 222" fill="none" stroke="#09090b" stroke-width="2.6" stroke-dasharray="7 7" stroke-linecap="round" marker-end="url(#head)"/>
 </svg>

@@ -13,7 +13,7 @@ listed there, [docs/deploy.md](../../../docs/deploy.md) gives the same result wi
   a fixed commit and checked by SHA-256 in `taskdesk.pkr.hcl`).
 - `files/taskdesk-first-login.sh` goes to `/etc/profile.d/`: the first interactive root login runs
   `scripts/server/mesh-first.sh`, which sets up the Taskdesk network (docs/mesh.md: no account needed), makes the
-  first person (admin) and prints a join code with a QR code for the desktop app (a computer code; the phone app gets
+  first person (admin) and prints an invite link with a QR code for the desktop app (a computer code; the phone app gets
   its own code afterwards in Settings › Taskdesk network › Add a phone). A droplet created
   with user data from `deploy/cloud-init.yaml` finishes by itself without a login; `TASKDESK_NETWORK=tailscale` (or a
   Tailscale auth key, `TS_AUTHKEY`) in the user data puts it on a tailnet instead (`scripts/server/tailnet.sh`).
@@ -28,7 +28,7 @@ packer build deploy/marketplace/digitalocean
 ```
 
 It makes a snapshot `taskdesk-<date>` in that team. Try it before submitting: create a droplet from the snapshot,
-SSH in as root, join with the code it prints.
+SSH in as root, connect with the invite link it prints.
 
 ## Submit
 
@@ -41,7 +41,7 @@ SSH in as root, join with the code it prints.
 Getting started text for the listing:
 
 > SSH into your droplet as root. Taskdesk sets up its own private network for your devices (no account needed) and
-> prints a join code with a QR code. Install the Taskdesk desktop app (Mac, Windows, Linux), paste the code, and you
+> prints an invite link with a QR code. Install the Taskdesk desktop app (Mac, Windows, Linux), paste the code, and you
 > are in as the server's admin: the welcome tour connects your model account (Claude, Codex, OpenRouter, ...) and the
 > rest. Your phone then gets its own code on that computer: Settings › Taskdesk network › Add a phone. A new code any time: `sudo taskdesk-join`. Nothing of Taskdesk is on the public
 > internet but its network's own coordination server and SSH.

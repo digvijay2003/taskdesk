@@ -74,6 +74,15 @@ export function fieldsReply(fields: { label: string }[], values: string[]): stri
     .join('\n');
 }
 
+/** An option's reply with the card's filled-in fields in front (ask_user `fields` + `options`): a value the person typed
+ *  must reach the agent whichever button they press. Empty fields are left out; no filled field: the reply as it is. */
+export function replyWithFields(fields: { label: string }[] | undefined, values: string[], reply: string): string {
+  if (!fields?.length) return reply;
+  const filled = fields.map((f, i) => ({ f, v: values[i] ?? '' })).filter((x) => x.v.trim());
+  if (!filled.length) return reply;
+  return `${fieldsReply(filled.map((x) => x.f), filled.map((x) => x.v))}\n${reply}`;
+}
+
 /** URLs already shown as link rows in a card's markdown (trailing slash stripped), so LinkChips does not repeat them. */
 export function linkRowUrls(...texts: (string | undefined)[]): Set<string> {
   const out = new Set<string>();

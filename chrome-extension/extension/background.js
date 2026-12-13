@@ -8,7 +8,7 @@
 // A client sees only the tabs it opened (and their popups). The person's other tabs stay invisible to it until the
 // server shares one with it (shareTab, asked for by the agent through Taskdesk's API); unshareTab takes it back.
 import { CONFIG } from './config.js'
-import { validServer } from './shared.js'
+import { bridgeProof, isRelay, validServer } from './shared.js'
 
 const CLAIM_IDLE_MS = 5 * 60_000
 const PING_MS = 20_000
@@ -25,7 +25,9 @@ const childTab = new Map() // child (oopif) sessionId -> tabId
 const known = new Map() // tabId -> targetId, for destroyed events
 const log = (...a) => console.log('[taskdesk-bridge]', ...a)
 
-function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)) }
+// wsReady: the connection is open and, through the desktop app's relay, its challenge answered (nothing else goes out before).
+let wsReady = false
+function send(o) { if (ws && ws.readyState === 1 && wsReady) ws.send(JSON.stringify(o)) }
 // A client sees and uses only the tabs it opened (and their popups) and the tabs shared with it (and their popups, for
 // as long as the share lasts: an OAuth or payment window of a shared tab goes back with it).
 const mayUse = (s, tabId) => !!s && (s.own.has(tabId) || s.shared.has(tabId) || s.shared.has(s.via.get(tabId)))
@@ -57,6 +59,8 @@ chrome.storage.onChanged.addListener((changes, area) => {
 
 function wsUrl() {
   const base = String(cfg.server || '').replace(/\/+$/, '')
+  // The desktop app's relay (Taskdesk network): no token in the address; the server asks a challenge (onAuth).
+  if (isRelay(base)) return base
   const sep = base.includes('?') ? '&' : '?'
   // Built-in Taskdesk endpoint ends with /chromebridge; standalone bridge.mjs expects /ext.
   const endpoint = /\/(chromebridge|ext)$/i.test(base) ? base : `${base}/ext`
@@ -85,8 +89,13 @@ function connect() {
   }
   try { ws = new WebSocket(wsUrl()) } catch { return retry() }
   lastRx = Date.now()
-  ws.onopen = async () => {
-    lastRx = Date.now()
+  const relay = isRelay(cfg.server)
+  const token = cfg.token
+  const hostPort = relay ? new URL(cfg.server.replace(/^ws/, 'http')).host : ''
+  let authed = !relay
+  wsReady = false
+  const ready = async () => {
+    wsReady = true
     log('connected')
     const tabs = await pageTargets().catch(() => [])
     for (const t of tabs) known.set(t.tabId, t.id)
@@ -101,9 +110,24 @@ function connect() {
     tabCount = tabs.length
     publishClaims()
   }
+  const sock = ws
+  ws.onopen = () => {
+    lastRx = Date.now()
+    if (authed) void ready()
+  }
   ws.onmessage = (e) => {
     lastRx = Date.now()
     let m; try { m = JSON.parse(e.data) } catch { return }
+    if (!authed) {
+      // Relay: first the server's challenge, answered with the proof (never the token), then {authed}.
+      if (typeof m?.challenge === 'string' && /^[0-9a-f]{64}$/.test(m.challenge)) {
+        void bridgeProof(token, m.challenge, hostPort).then((auth) => { try { sock.send(JSON.stringify({ auth })) } catch {} })
+      } else if (m?.authed === true) {
+        authed = true
+        void ready()
+      }
+      return
+    }
     onMessage(m)
   }
   const me = ws
@@ -111,6 +135,7 @@ function connect() {
     log('closed')
     if (ws !== me) return // replaced by a newer connection (config changed)
     ws = null
+    wsReady = false
     tabCount = 0
     for (const cid of [...clients.keys()]) dropClient(cid)
     claims.clear()
@@ -121,6 +146,7 @@ function connect() {
 function retry() { clearTimeout(reconnectTimer); reconnectTimer = setTimeout(connect, 3000) }
 setInterval(() => {
   if (ws && ws.readyState === 1) {
+    if (!wsReady) return
     if (Date.now() - lastRx > STALE_WS_MS) {
       try { ws.close(4002, 'stale') } catch {}
       return

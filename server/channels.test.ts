@@ -94,3 +94,24 @@ test('cardAsk: callouts read as signs, fields as lines to fill in', () => {
   assert.match(text, /> ⚠️\n> This cannot be undone\./);
   assert.match(text, /VAT ID: \(e\.g\. DE123456789\)\nCode: …/);
 });
+
+test('messengerLink: share links become the app deep link, server and tailnet pages are left out, public links stay', async () => {
+  const { messengerLink } = await import('./channels.ts');
+  const hosts = ['box.tailxxxx.ts.net', 'taskdesk.mesh.internal'];
+  assert.equal(messengerLink('taskdesk://netshare/0123456789abcdef', hosts), 'taskdesk://netshare/0123456789abcdef');
+  assert.equal(messengerLink('https://box.tailxxxx.ts.net/s/0123456789abcdef/', hosts), 'taskdesk://netshare/0123456789abcdef');
+  assert.equal(messengerLink('http://0123456789abcdef.share.localhost:23456/', hosts), 'taskdesk://netshare/0123456789abcdef');
+  assert.equal(messengerLink('https://box.tailxxxx.ts.net:5173/', hosts), null);
+  assert.equal(messengerLink('https://other.tailxxxx.ts.net/', hosts), null);
+  assert.equal(messengerLink('http://taskdesk.mesh.internal/', hosts), null);
+  assert.equal(messengerLink('/preview/abc/index.html', hosts), null);
+  assert.equal(messengerLink('http://localhost:5173/', hosts), null);
+  assert.equal(messengerLink('https://github.com/example/repo/pull/1', hosts), 'https://github.com/example/repo/pull/1');
+});
+
+test('a card link the phone cannot open from a messenger says where to open it', async () => {
+  const { cardDone } = await import('./channels.ts');
+  const text = cardDone({ summary: 'Done', links: [{ label: 'Preview', url: 'https://box.tailxxxx.ts.net:5173/' }, { label: 'PR', url: 'https://github.com/example/repo/pull/1' }] } as never);
+  assert.match(text, /🔗 Preview \(open it in the Taskdesk app\)/);
+  assert.match(text, /🔗 PR: https:\/\/github.com\/example\/repo\/pull\/1/);
+});

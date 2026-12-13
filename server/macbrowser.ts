@@ -2,7 +2,8 @@
 // sites the server browser cannot sign in to by itself (passkeys, Touch ID, the iPhone next to the Mac).
 //   - "Send login to server": the cookies and local storage of ONE chosen site go to the server's browser profile.
 //     Chrome hands out every cookie of the profile; sitefilter.ts keeps only that site's. Values stay in memory, are
-//     never written to disk or logged, and travel over HTTPS on the tailnet (tailscale serve).
+//     never written to disk or logged, and travel over HTTPS on the tailnet (tailscale serve) or through the desktop
+//     app's Taskdesk network proxy (sendTarget).
 //   - "Share with the server" (off by default, ends by itself after 2 hours): an SSH reverse tunnel puts this Chrome's
 //     DevTools endpoint on a Unix socket on the server (0600, user taskdesk), so server agents can use it as
 //     `browser_mac` while the Mac is awake. DevTools listens on 127.0.0.1 here and nowhere else.
@@ -52,7 +53,7 @@ export function chromeApp(): string {
  * relayPasskeyOwnChrome). Empty = every passkey goes to the Taskdesk Chrome, as before.
  * passkeyRelayPort: the taskdesk Chrome relay (its extension runs in that profile and drives the tab).
  */
-type Conf = { server: string; ssh: string; passkeyProfile: string; passkeySites: string[]; passkeyRelayPort: number };
+export type Conf = { server: string; ssh: string; passkeyProfile: string; passkeySites: string[]; passkeyRelayPort: number };
 export const DEFAULT_RELAY_PORT = 9333;
 export function getConf(): Conf {
   try {
@@ -79,7 +80,8 @@ export function ownPasskeyProfile(host: string, conf: Conf = getConf()): string 
   return conf.passkeySites.some((site) => onSite(host, site)) ? conf.passkeyProfile : null;
 }
 
-/** "myserver.tail0000.ts.net" or "https://myserver.tail0000.ts.net/" → "https://myserver.tail0000.ts.net". Only https (tailscale serve). */
+/** "myserver.tail0000.ts.net" or "https://myserver.tail0000.ts.net/" → "https://myserver.tail0000.ts.net". Only https
+ *  (tailscale serve, or the server's own https name). Empty: the server the desktop app shows (sendTarget). */
 export function serverUrl(input: string): string | null {
   const s = input.trim();
   if (!s) return null;
@@ -99,7 +101,7 @@ export function saveConf(patch: Partial<Conf>): Conf {
   const next = { ...getConf() };
   if (patch.server !== undefined) {
     const u = patch.server.trim() ? serverUrl(patch.server) : '';
-    if (u === null) throw new Error('The server address is https://<name>.<tailnet>.ts.net (the address of Taskdesk on the server).');
+    if (u === null) throw new Error('The server address is its https address (for example https://myserver.example.com), or leave it empty for the server the desktop app shows.');
     next.server = u;
   }
   if (patch.ssh !== undefined) {
@@ -307,21 +309,32 @@ export async function preview(siteInput: string) {
   });
 }
 
+/**
+ * Where "Send login" goes (pure): the server set here, else the server the desktop app shows (`appServer`: its https
+ * address, or on the Taskdesk network its proxy on this computer, http://127.0.0.1:<port>, with the proxy's secret from
+ * `headersFor`, server/private.ts meshHeaders). Null: neither.
+ */
+export function sendTarget(conf: Conf, appServer: string | null, headersFor: (server: string) => Record<string, string>): { server: string; headers: Record<string, string> } | null {
+  const server = conf.server || appServer || '';
+  if (!server) return null;
+  return { server, headers: headersFor(server) };
+}
+
 /** Reads the site's cookies + local storage here and posts them to the server's browser profile. */
-export async function sendToServer(siteInput: string, profile = 'default', fetchImpl: typeof fetch = fetch) {
+export async function sendToServer(siteInput: string, profile = 'default', fetchImpl: typeof fetch = fetch, target: { server: string; headers: Record<string, string> } | null = sendTarget(getConf(), null, () => ({}))) {
   const site = normSite(siteInput);
   if (!site) throw new Error('Type a site, for example stripe.com.');
   const no = blockedSite(site);
   if (no) throw new Error(no);
-  const server = getConf().server;
-  if (!server) throw new Error('Set the server address first (https://<name>.<tailnet>.ts.net).');
+  if (!target) throw new Error('Connect the desktop app to your Taskdesk server first, or set the server address here.');
+  const { server } = target;
   const port = await runningPort();
   if (!port) throw new Error('Open the Taskdesk Chrome first and sign in there.');
   const { cookies, storage } = await withBrowser(port, async (cdp) => ({ cookies: cookiesForSite(await allCookies(cdp), site), storage: await siteStorage(cdp, site) }));
   if (!cookies.length && !storage.length) throw new Error(`No login for ${site} in the Taskdesk Chrome: sign in there first.`);
   const res = await fetchImpl(`${server}/api/browser/${encodeURIComponent(profile)}/import`, {
     method: 'POST',
-    headers: { 'x-taskdesk': '1', 'content-type': 'application/json' },
+    headers: { ...target.headers, 'x-taskdesk': '1', 'content-type': 'application/json' },
     body: JSON.stringify({ site, cookies, storage }),
     signal: AbortSignal.timeout(90_000),
   });

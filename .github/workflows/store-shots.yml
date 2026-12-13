@@ -2,9 +2,18 @@ name: Store screenshots
 
 # By hand (Actions › Store screenshots › Run): the app's screenshots in the App Store's sizes, the iPhone 6.9"
 # (Pro Max) and the iPad 13" simulator, for the store listing. Same shots as ios.yml (scripts/ios-shots.sh),
-# one lane per device.
+# one lane per device. The iPhone Duo lane shoots the inner (unfolded) screen for the App Store's iPhone Duo slot.
 on:
   workflow_dispatch:
+    inputs:
+      only:
+        description: SHOTS_ONLY lane (store = the raw App Store shots from the in-app demo; empty = all)
+        required: false
+        default: ''
+      devices:
+        description: Devices, a JSON list (empty = iPhone 17 Pro Max, iPad Pro 13-inch and iPhone Duo)
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -12,12 +21,13 @@ permissions:
 jobs:
   shots:
     name: Store screenshots (${{ matrix.device }})
-    runs-on: ${{ vars.RUNNERS != 'github' && 'depot-macos-26' || 'macos-26' }}
+    # The iPhone Duo needs Xcode 27 with the iOS 27.1 simulator: the Xcode 27 image (as testflight.yml).
+    runs-on: ${{ matrix.device == 'iPhone Duo' && 'xcode-27' || (vars.RUNNERS != 'github' && 'depot-macos-26' || 'macos-26') }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        device: ['iPhone 17 Pro Max', 'iPad Pro 13-inch']
+        device: ${{ fromJSON(inputs.devices || '["iPhone 17 Pro Max", "iPad Pro 13-inch", "iPhone Duo"]') }}
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
@@ -28,6 +38,12 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Newest Xcode
+        if: matrix.device == 'iPhone Duo'
+        run: |
+          XCODE="$(ls -d /Applications/Xcode_*.app | grep -iv beta | sort -V | tail -1)"
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
       - run: brew install xcodegen
       - name: Build for the simulator
         working-directory: ios
@@ -37,13 +53,49 @@ jobs:
           TASKDESK_TEAM="" TASKDESK_ENTITLEMENTS="" TASKDESK_BUNDLE_ID=dev.taskdesk.mobile xcodegen generate --quiet
           xcodebuild -project Taskdesk.xcodeproj -scheme Taskdesk -configuration Debug -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= build-for-testing -quiet
+      # The simulator app of the Duo lane, for shots on a Mac with a screen: the cloud Mac cannot open the Duo (Device
+      # Hub needs a window, the runner has no display), scripts/duo-poses.sh and the store lane can there.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.device == 'iPhone Duo'
+        with:
+          name: duo-simulator-app
+          path: ios/build/Build/Products/Debug-iphonesimulator/Taskdesk.app
+          retention-days: 7
+      - name: iPhone Duo simulator
+        if: matrix.device == 'iPhone Duo'
+        run: |
+          xcodebuild -version
+          xcrun simctl list runtimes
+          xcrun simctl list devicetypes | grep -i duo || true
+          if ! xcrun simctl list devices available | grep -q "iPhone Duo"; then
+            xcrun simctl list runtimes | grep -q "iOS 27\.[1-9]" || xcodebuild -downloadPlatform iOS -buildVersion 27.1
+            RT="$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; print([r["identifier"] for r in json.load(sys.stdin)["runtimes"] if r["platform"]=="iOS" and r["isAvailable"]][-1])')"
+            DT="$(xcrun simctl list devicetypes -j | python3 -c 'import json,sys; print(next(t["identifier"] for t in json.load(sys.stdin)["devicetypes"] if "Duo" in t["name"]))')"
+            xcrun simctl create "iPhone Duo" "$DT" "$RT"
+          fi
+          # The simulator starts folded (the inner screen black): open it in Xcode's Device Hub.
+          DEV="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(x["udid"] for v in json.load(sys.stdin)["devices"].values() for x in v if x["name"]=="iPhone Duo"))')"
+          xcrun simctl boot "$DEV" || true
+          xcrun simctl bootstatus "$DEV" -b
+          open -a "$(xcode-select -p)/../Applications/DeviceHub.app"; sleep 30
+          osascript -e 'tell application "Device Hub" to activate' -e 'delay 5' \
+            -e 'tell application "System Events" to tell process "Device Hub" to return (count windows) & (name of every window)' || true
+          mkdir -p ios-shots; screencapture -x ios-shots/duo-desktop.png || true
+          ./scripts/duo-pose.sh Open
       - name: Screenshots
         env:
           DEVICE: ${{ matrix.device }}
+          ONLY: ${{ inputs.only }}
         run: |
           xcrun simctl list devices available | grep -E "iPhone|iPad" || true
           SHOTS_DEVICE="$(xcrun simctl list devices available -j | DEVICE="$DEVICE" python3 -c 'import json,os,sys; d=json.load(sys.stdin)["devices"]; n=os.environ["DEVICE"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith(n)))')"
-          SHOTS_DEVICE="$SHOTS_DEVICE" SHOTS_LANES=1 ./scripts/ios-shots.sh
+          # The Duo: its inner screen (primary-1), the open Duo.
+          DISPLAY_ARG=""; [ "$DEVICE" = "iPhone Duo" ] && DISPLAY_ARG=primary-1
+          SHOTS_DEVICE="$SHOTS_DEVICE" SHOTS_DISPLAY="$DISPLAY_ARG" SHOTS_LANES=1 SHOTS_ONLY="$ONLY" ./scripts/ios-shots.sh
+          # Both Duo screens as they are now, to see the pose the simulator started in.
+          if [ -n "$DISPLAY_ARG" ]; then
+            for d in primary primary-1; do xcrun simctl io "$SHOTS_DEVICE" screenshot --display="$d" --mask=black "ios-shots/duo-pose-$d.png" || true; done
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

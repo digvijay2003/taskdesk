@@ -52,6 +52,10 @@ test('isSubscription: Claude, Antigravity and Codex on a plan; never pay per use
   assert.equal(isSubscription({ kind: 'openrouter' }, true), false);
   assert.equal(isSubscription({ kind: 'anthropic' }, false), false);
   assert.equal(isSubscription({ kind: 'ollama' }, false), false);
+  // An ACP agent whose sign-in is a plan (Grok Build), only without an API key; other ACP agents never.
+  assert.equal(isSubscription({ kind: 'acp', agent: 'grok-build' }, false), true);
+  assert.equal(isSubscription({ kind: 'acp', agent: 'grok-build' }, true), false);
+  assert.equal(isSubscription({ kind: 'acp', agent: 'kiro' }, false), false);
   assert.equal(isSubscription({ kind: 'lmstudio' }, false), false);
 });
 

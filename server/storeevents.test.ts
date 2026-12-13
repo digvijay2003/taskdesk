@@ -117,6 +117,37 @@ test('a list with lines not written yet is never dropped', () => {
   }
 });
 
+test('an unwritable event file does not hold up another task’s appends or retries', () => {
+  const a = store.createTask({ prompt: 'a', cwd: dir, model: 'm' });
+  const b = store.createTask({ prompt: 'b', cwd: dir, model: 'm' });
+  const fileA = path.join(dir, 'data', 'events', `${a.id}.jsonl`);
+  const fileB = path.join(dir, 'data', 'events', `${b.id}.jsonl`);
+  const savedTexts = (file: string) => fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line).text);
+  store.getEvents(a.id);
+  store.getEvents(b.id);
+  fs.mkdirSync(fileA); // Appending to a directory fails even when the tests run as root.
+  try {
+    store.addEvent(a.id, { kind: 'assistant', text: 'first A' });
+    fs.mkdirSync(fileB);
+    try {
+      store.addEvent(b.id, { kind: 'assistant', text: 'first B' });
+    } finally {
+      fs.rmdirSync(fileB);
+    }
+    assert.equal(store.flushTasks(), false, 'A is still blocked');
+    assert.ok(store.writeProblem());
+    assert.deepEqual(savedTexts(fileB), ['first B']);
+    store.addEvent(b.id, { kind: 'assistant', text: 'second B' });
+    assert.deepEqual(savedTexts(fileB), ['first B', 'second B']);
+    store.addEvent(a.id, { kind: 'assistant', text: 'second A' });
+  } finally {
+    fs.rmdirSync(fileA);
+  }
+  assert.equal(store.flushTasks(), true);
+  assert.equal(store.writeProblem(), null);
+  assert.deepEqual(savedTexts(fileA), ['first A', 'second A']);
+});
+
 test('over the budget the least recently used lists go first; a working task’s stays', () => {
   const ids = Array.from({ length: 4 }, (_, i) => {
     const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });

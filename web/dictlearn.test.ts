@@ -16,6 +16,13 @@ test("rewording, lower-case fixes and a capital at a sentence start teach nothin
   assert.deepEqual(learnWords("hallo", "hallo"), []);
 });
 
+test("a capital at the start of a line teaches nothing, a name inside the line still does", () => {
+  assert.deepEqual(learnWords("ok\ndanke dir", "ok\nDanke dir"), []);
+  assert.deepEqual(learnWords("erledigt\n\nbeste grüße", "erledigt\n\nBeste grüße"), []);
+  assert.deepEqual(learnWords("erledigt\n  danke", "erledigt\n  Danke"), []);
+  assert.deepEqual(learnWords("ok\ngrüße an meyerhof", "ok\ngrüße an Meyerhoff"), ["Meyerhoff"]);
+});
+
 test("a mostly rewritten text teaches nothing", () => {
   assert.deepEqual(learnWords("ruf Alex morgen an", "Bitte schreib eine lange Mail an Alex mit allen Punkten von heute und morgen Abend"), []);
 });

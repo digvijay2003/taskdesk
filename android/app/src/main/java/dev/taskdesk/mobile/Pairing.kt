@@ -21,6 +21,9 @@ import javax.crypto.spec.GCMParameterSpec
 data class Pairing(val host: String, val port: Int, val token: String, val mesh: MeshLink? = null) {
     /** The demo ("Try the demo"): `Api` answers from `Demo`, nothing leaves the phone. */
     val isDemo: Boolean get() = host == Demo.HOST
+    /** Paired over Tailscale (not the Taskdesk network, not the demo): the transition banner shows
+     *  (ServerInfo.tailscaleNotice, ui `TailscaleNote`). Remove with the Tailscale code (TAS-298). */
+    val overTailscale: Boolean get() = mesh == null && !isDemo
     /** The phone listener's address on the tailnet. On the Taskdesk network the requests go to the local proxy instead
      *  (`MeshNode.base`); this is then only the server's name, for Settings. */
     val baseUrl: String get() = if (mesh != null) tr("Taskdesk network · {host}", "host" to host) else "http://${if (host.contains(':')) "[$host]" else host}:$port"
@@ -44,9 +47,12 @@ data class Pairing(val host: String, val port: Int, val token: String, val mesh:
         }
 
         /**
-         * taskdesk://join?control=https://…&target=<name>:5272&key=…&token=… (Settings › Taskdesk network › Add a
-         * phone, docs/mesh.md): the server's own network instead of Tailscale. The key joins this phone's node once;
-         * it is never stored. Only an https control URL and a plain host name as the target.
+         * taskdesk://join?control=https://…&target=<name>:<port>&key=…[&token=…] (docs/mesh.md, docs/phone-setup.md): the
+         * server's own network instead of Tailscale. With `token` (Settings › Taskdesk network › Add a phone) the target
+         * is the phone listener and the pairing is complete. Without it (a computer's join code: a new server's setup
+         * code, Add a computer) the target is the web UI (port 80): the phone joins there and asks for its own token
+         * (`POST /api/mobile/token`, `Join.needsToken`, Store.join). The key joins this phone's node once; it is never
+         * stored. Only an https control URL and a plain host name as the target.
          */
         fun parseJoin(link: String): Join? {
             val u = runCatching { URI(link.trim()) }.getOrNull() ?: return null
@@ -55,36 +61,43 @@ data class Pairing(val host: String, val port: Int, val token: String, val mesh:
             val control = q["control"] ?: return null
             val target = q["target"] ?: return null
             val key = q["key"]?.takeIf { it.isNotEmpty() && it.length <= 200 && it.all { c -> c.isLetterOrDigit() || c == '-' || c == '_' } } ?: return null
-            val token = q["token"]?.takeIf { it.length >= 32 } ?: return null
+            // No token (or an empty one): a computer's code. A token that is there must be a real one.
+            val token = q["token"].orEmpty()
+            if (token.isNotEmpty() && token.length < 32) return null
             val cu = runCatching { URI(control) }.getOrNull() ?: return null
             if (cu.scheme != "https" || cu.host.isNullOrEmpty() || !(cu.path.isNullOrEmpty() || cu.path == "/") || cu.rawQuery != null || cu.userInfo != null) return null
+            val (name, port) = splitTarget(target) ?: return null
+            return Join(Pairing(name, port, token, MeshLink(control.trimEnd('/'), target)), key)
+        }
+
+        /** "<name>:<port>" with a plain host name and a port, or null. */
+        fun splitTarget(target: String): Pair<String, Int>? {
             val i = target.lastIndexOf(':')
             if (i <= 0) return null
             val name = target.substring(0, i)
             val port = target.substring(i + 1).toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
             if (!Regex("^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$", RegexOption.IGNORE_CASE).matches(name)) return null
-            return Join(Pairing(name, port, token, MeshLink(control.trimEnd('/'), target)), key)
+            return name to port
         }
 
         /**
-         * A computer's join code (a new server's setup, `sudo taskdesk-join`, Add a computer): control, target and key
-         * but no token. The phone cannot join with it (it has no phone-listener token); the pairing screen says to make
-         * a phone code instead (issue #1075).
+         * The answer of `POST /api/mobile/token` (server/mobile.ts phoneTokenReply) for a join with a computer's code:
+         * the final pairing on the same network (`control`), the phone listener's `target` and the phone's own token.
+         * Throws with the server's words on a refusal.
          */
-        fun isComputerJoin(link: String): Boolean {
-            val u = runCatching { URI(link.trim()) }.getOrNull() ?: return false
-            if (u.scheme != "taskdesk" || u.host != "join") return false
-            val q = query(u.rawQuery ?: return false)
-            return listOf("control", "target", "key").all { !q[it].isNullOrEmpty() } && q["token"].isNullOrEmpty()
+        fun fromTokenReply(control: String, status: Int, body: String): Pairing {
+            val o = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(body) as? kotlinx.serialization.json.JsonObject }.getOrNull()
+            fun field(k: String) = (o?.get(k) as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
+            if (status !in 200..299) throw java.io.IOException(field("error") ?: tr("Error {code}", "code" to status))
+            val token = field("token")?.takeIf { it.length >= 32 } ?: throw java.io.IOException(tr("The server sent no phone token."))
+            val target = field("target").orEmpty()
+            val (name, port) = splitTarget(target) ?: throw java.io.IOException(tr("The server sent no phone token."))
+            return Pairing(name, port, token, MeshLink(control, target))
         }
 
-        /** What the app says to a computer's join code (`isComputerJoin`) instead of "not a connection link". */
-        fun computerCodeHint(): String =
-            tr("This code is for a computer. On a computer that is in already, open Settings › Taskdesk network › Add a phone and scan that code.")
-
         /** Full error text for a `taskdesk://join` link that could not be used (#1358). */
-        fun joinLinkError(link: String): String =
-            if (isComputerJoin(link)) computerCodeHint() else tr("Not a Taskdesk network join code.")
+        @Suppress("UNUSED_PARAMETER")
+        fun joinLinkError(link: String): String = tr("Not a Taskdesk network invite link.")
 
         private fun query(raw: String): Map<String, String> = raw.split('&').mapNotNull {
             val i = it.indexOf('=')
@@ -100,41 +113,28 @@ data class Pairing(val host: String, val port: Int, val token: String, val mesh:
             return n.all { it in 0..255 } && n[0] == 100 && n[1] in 64..127
         }
 
-        fun load(ctx: Context): Pairing? {
-            val prefs = ctx.getSharedPreferences("pairing", Context.MODE_PRIVATE)
-            val host = prefs.getString("host", null)?.takeIf { it.isNotEmpty() } ?: return null
-            val token = TokenStore.read(ctx) ?: return null
-            val control = prefs.getString("meshControl", null)
-            val target = prefs.getString("meshTarget", null)
-            val mesh = if (control != null && target != null) MeshLink(control, target) else null
-            return Pairing(host, prefs.getInt("port", DEFAULT_PORT), token, mesh)
-        }
-
-        fun clear(ctx: Context) {
-            ctx.getSharedPreferences("pairing", Context.MODE_PRIVATE).edit().clear().apply()
-            TokenStore.clear(ctx)
-        }
-    }
-
-    fun save(ctx: Context) {
-        TokenStore.write(ctx, token)
-        ctx.getSharedPreferences("pairing", Context.MODE_PRIVATE).edit().putString("host", host).putInt("port", port)
-            .putString("meshControl", mesh?.control).putString("meshTarget", mesh?.target).apply()
+        /** The current server (SavedServers), or the demo; null: not connected. */
+        fun load(ctx: Context): Pairing? = SavedServers.currentPairing(ctx)
     }
 }
 
 /** The Taskdesk network of a pairing: the server's control URL and its name and phone port on the network. */
 data class MeshLink(val control: String, val target: String)
 
-/** A scanned join code: the pairing and the one-time key for this phone's first start. */
+/** A scanned invite link: the pairing and the one-time key for this phone's first start. */
 data class Join(val pairing: Pairing, val key: String) {
+    /** A computer's code: the node joins the web UI (port 80) and asks the server for this phone's token first. */
+    val needsToken: Boolean get() = pairing.token.isEmpty()
     override fun toString() = "Join(${pairing.mesh})"
 }
 
-/** The pairing token, AES-GCM with a Keystore key (StrongBox when the phone has one). */
+/** The servers' tokens (one file each, SavedServers.tokenFile), AES-GCM with one Keystore key (StrongBox when the
+ *  phone has one). */
 object TokenStore {
     private const val ALIAS = "taskdesk-token"
-    private fun file(ctx: Context) = File(ctx.noBackupFilesDir, "token.bin")
+    /** The single pairing's token of before (SavedServers' migration). */
+    const val LEGACY = "token.bin"
+    private fun file(ctx: Context, name: String) = File(ctx.noBackupFilesDir, name)
 
     private fun key(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -153,15 +153,15 @@ object TokenStore {
         return runCatching { make(true) }.getOrElse { make(false) }
     }
 
-    fun write(ctx: Context, token: String) {
+    fun write(ctx: Context, name: String, token: String) {
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.ENCRYPT_MODE, key())
         val out = c.iv + c.doFinal(token.toByteArray())
-        file(ctx).writeText(Base64.encodeToString(out, Base64.NO_WRAP))
+        file(ctx, name).writeText(Base64.encodeToString(out, Base64.NO_WRAP))
     }
 
-    fun read(ctx: Context): String? = runCatching {
-        val f = file(ctx)
+    fun read(ctx: Context, name: String): String? = runCatching {
+        val f = file(ctx, name)
         if (!f.exists()) return null
         val raw = Base64.decode(f.readText(), Base64.NO_WRAP)
         val c = Cipher.getInstance("AES/GCM/NoPadding")
@@ -169,8 +169,8 @@ object TokenStore {
         String(c.doFinal(raw.copyOfRange(12, raw.size)))
     }.getOrNull()
 
-    fun clear(ctx: Context) {
-        file(ctx).delete()
-        runCatching { KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(ALIAS) }
-    }
+    fun delete(ctx: Context, name: String) { file(ctx, name).delete() }
+
+    /** The last server is gone: the key goes too. */
+    fun clearKey() { runCatching { KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(ALIAS) } }
 }
