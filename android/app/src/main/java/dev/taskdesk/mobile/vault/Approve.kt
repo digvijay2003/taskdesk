@@ -55,7 +55,10 @@ object Approve {
             }
         }
         val p = acc?.let { a -> page.providers.firstOrNull { it.id == a.provider } }
-        if (acc == null || p == null) return failed(api, path, tr("This account is not set up on this phone."))
+        // The server knows the account, but not as a sign-in this app can open (a kind of connector newer than this
+        // build): say to update the app, not that the account is missing.
+        if (acc == null) return failed(api, path, tr("This account is not set up on this phone."))
+        if (p == null) return failed(api, path, tr("This request needs a newer Taskdesk app. Update the app and try again."))
         val write = g.mode == "write"
         return try {
             Auth.confirm(if (write) tr("Read and write access to {name}", "name" to (acc.connector ?: acc.email)) else tr("Read access to {name}", "name" to (acc.connector ?: acc.email)), tr("{n} min for {task}: {reason}", "n" to g.minutes, "task" to g.taskTitle, "reason" to g.reason))

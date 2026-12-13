@@ -31,6 +31,6 @@ test("a failed read offers Try again, never Continue as if nothing was there", (
 
 test("nothing found and not available are told apart", () => {
   assert.equal(partBadge({ ...part("claudeMd", false, false), none: true }), "none");
-  assert.equal(partBadge({ ...part("connectors", false, false), why: "Not from Windows yet" }), "unavailable");
+  assert.equal(partBadge({ ...part("connectors", false, false), why: "Could not read Claude’s settings on your computer: scan again" }), "unavailable");
   assert.equal(partBadge({ ...part("connectors", false, false), none: true, why: "x" }), "unavailable");
 });

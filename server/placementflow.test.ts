@@ -320,3 +320,26 @@ test('a waiting turn whose computer cannot get the folder starts on the server, 
     placement.placementDeps.macFolder = macFolder;
   }
 });
+
+test('a task that must stay says why in the task, once per reason', async () => {
+  asPerson('ann', () => saveSettings({ useMac: 'busy' }));
+  const folder = placement.placementDeps.folder;
+  placement.placementDeps.folder = async () => ({ git: true, origin: false, changed: 0, ahead: 0, upstream: false });
+  try {
+    const t = newTask();
+    void say(t.id, t.prompt);
+    await until('turn started', () => texts(t.id).length > 1);
+    runner.stop(t.id);
+    const stays = () => store.getEvents(t.id).filter((e) => e.kind === 'activity' && /^Stays on .*: its folder is not a git repository/.test(e.text)).length;
+    assert.equal(stays(), 1);
+    assert.equal(store.getTask(t.id)?.place, undefined);
+    // The same reason again: no second row.
+    await until('idle', () => !store.getTask(t.id)?.busy);
+    void say(t.id, 'and the other test too');
+    await until('second turn', () => texts(t.id).some((x) => x === 'and the other test too'));
+    runner.stop(t.id);
+    assert.equal(stays(), 1);
+  } finally {
+    placement.placementDeps.folder = folder;
+  }
+});

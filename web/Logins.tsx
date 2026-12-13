@@ -530,8 +530,8 @@ export function Logins({
       <Button variant="ghost" size="sm" onClick={() => setReplacing(null)}>
         {tr('Cancel')}
       </Button>
-      <Button variant="primary" size="sm" busy={busy === `replace:${keyOf(s)}`} disabled={!value || !!busy} onClick={() => replace(s)}>
-        {busy === `replace:${keyOf(s)}` ? tr('Saving…') : tr('Save')} <Kbd>↵</Kbd>
+      <Button variant="primary" size="sm" busy={busy === `replace:${keyOf(s)}`} disabled={!value || !!busy} onClick={() => replace(s)} kbd="↵">
+        {busy === `replace:${keyOf(s)}` ? tr('Saving…') : tr('Save')}
       </Button>
     </div>
   );

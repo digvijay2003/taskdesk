@@ -2,6 +2,7 @@
 // or "Approve for later" while the Mac is away), the person's Mac state, and ⇧D: pair the Mac, the log of what ran.
 // An agent's run_on_mac asks on a card (Run on my computer / Always run on my computer / Don't run) unless the person switched on
 // "Run on my computer without asking" here (or with "Always run on my computer" on a card).
+import { ariaKeys } from "./keys.ts";
 import { Button, IconButton } from "./ui/parts.tsx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { record } from "./undo.ts";
@@ -539,8 +540,9 @@ export function MacCmd({
                     ? tr("Runs on {name} now; the agent gets the output and exit code", { name })
                     : tr("Your computer is not connected: approve it now, it runs when the computer is back")
             }
+            aria-keyshortcuts={ariaKeys(!shown && n)}
           >
-            {run ? <I.repeat /> : <I.play />} {shown?.state === "running" ? <span className="td-shimmer-text">{label}</span> : label} {!shown && n && <Kbd>{n}</Kbd>}
+            {run ? <I.repeat /> : <I.play />} {shown?.state === "running" ? <span className="td-shimmer-text">{label}</span> : label} {!shown && n && <Kbd hint>{n}</Kbd>}
           </Button>
         )}
       </div>
@@ -756,9 +758,9 @@ export function MacDialog({ onClose, onImport }: { onClose: () => void; onImport
               ))}
               <div className="mrow set-row" data-tip={tr("Commands of your agents (shell syntax and file writes too), named actions and moves of a task to your computer run at once, without a card. Offline, they wait for the computer · A")}>
                 <Label htmlFor="mac-auto" className="set-label">
-                  {tr("Run on my {cw} without asking", { cw: cwT })} <Kbd>A</Kbd>
+                  {tr("Run on my {cw} without asking", { cw: cwT })} <Kbd hint>A</Kbd>
                 </Label>
-                <Switch id="mac-auto" checked={auto.on} onCheckedChange={setAuto} />
+                <Switch id="mac-auto" aria-keyshortcuts={ariaKeys("A")} checked={auto.on} onCheckedChange={setAuto} />
               </div>
               {rows.some((m) => (m.platform ?? "mac") !== "windows") && <UseMacRow cw={cw} />}
               <CaptchaOnComputerRow cw={cw} />
@@ -781,13 +783,13 @@ export function MacDialog({ onClose, onImport }: { onClose: () => void; onImport
 
             <Collapsible asChild open={logOpen} onOpenChange={setLogOpen}>
               <div className="mgroup mac-log">
-                <CollapsibleTrigger className={`mgroup-head mac-log-head${logOpen ? " open" : ""}`} data-tip={tr(logOpen ? "Hide the commands that ran on your {cw} · W" : "Show the commands that ran on your {cw} · W", { cw: cwT })}>
+                <CollapsibleTrigger className={`mgroup-head mac-log-head${logOpen ? " open" : ""}`} data-tip={tr(logOpen ? "Hide the commands that ran on your {cw} · W" : "Show the commands that ran on your {cw} · W", { cw: cwT })} aria-keyshortcuts={ariaKeys("W")}>
                   <span className="chev">
                     <I.chevron />
                   </span>
                   {tr("What ran")}{s.log.length ? ` (${s.log.length})` : ""}
                   <span className="mrow-fill" />
-                  <Kbd>W</Kbd>
+                  <Kbd hint>W</Kbd>
                 </CollapsibleTrigger>
                 <CollapsibleContent className="mac-log-rows">
                   {logOpen && s.log.length === 0 && <div className="mrow muted">{tr("Nothing yet.")}</div>}

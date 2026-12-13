@@ -1,5 +1,6 @@
 // Server mode: where a link opens (the server browser or the browser on this device) and how long to remember it.
 // Used by the link chips on cards (Chat.tsx) and the link picker (L).
+import { ariaKeys } from "./keys.ts";
 import { useEffect, useRef, useState } from "react";
 import type { Link } from "./api.ts";
 import { I } from "./icons.tsx";
@@ -59,21 +60,21 @@ export function LinkChoicePopup({ link, rect, onClose, onDone }: { link: Link; r
         <span className="lch-title">{link.label}</span>
         <span className="lch-host">{hostOf(link.url)}</span>
       </div>
-      <button type="button" className="lch-opt" onClick={() => go("server")} autoFocus>
+      <button type="button" className="lch-opt" onClick={() => go("server")} autoFocus aria-keyshortcuts={ariaKeys("1")}>
         <I.server />
         <span className="lch-text">
           <b>{tr("Server browser")}</b>
           <small>{tr("The server’s sign-ins, what the agent sees")}</small>
         </span>
-        <Kbd>1</Kbd>
+        <Kbd hint>1</Kbd>
       </button>
-      <button type="button" className="lch-opt" onClick={() => go("here")}>
+      <button type="button" className="lch-opt" onClick={() => go("here")} aria-keyshortcuts={ariaKeys("2")}>
         <I.laptop />
         <span className="lch-text">
           <b>{tr("Your browser on this device")}</b>
           <small>{tr("A new tab with your own sign-ins")}</small>
         </span>
-        <Kbd>2</Kbd>
+        <Kbd hint>2</Kbd>
       </button>
       <div className="lch-remember" data-tip={tr("R switches")}>
         <span aria-hidden="true">{tr("Remember")}</span>

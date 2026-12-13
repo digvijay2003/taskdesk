@@ -1055,6 +1055,10 @@ export function bridgeWsUrl(host: string): string {
 /** The header the desktop app adds to its own /api/chromebridge calls over the Taskdesk network: its Chrome relay. */
 export const RELAY_HEADER = 'x-taskdesk-chrome-relay';
 const RELAY_URL = /^ws:\/\/127\.0\.0\.1:(\d{4,5})\/chromebridge\/v2$/;
+/** Whether `url` is the desktop app's relay address (v2: needs extension EXT_NEEDS.relayV2, server/chromestore.ts). */
+export function isRelayUrl(url: string): boolean {
+  return RELAY_URL.test(url);
+}
 
 /**
  * The address the extension connects to, for a request on `host`. On the server's Taskdesk network name (`mesh`) Chrome

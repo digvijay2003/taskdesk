@@ -140,9 +140,16 @@ test('the list: Claude and GitHub are guides, never copied; parts without the co
   const ready = partsOf(base, here({ github: 'alex' }));
   assert.equal(ready.find((x) => x.id === 'claude')?.here, true);
   assert.equal(ready.find((x) => x.id === 'github')?.guide, undefined);
-  // Windows: no command line there; a password file goes through Settings › Passwords.
-  const win = partsOf(parseScan('kit\tnone\npwlook\t1\npwfile\t10\tC:\\Users\\a\\Downloads\\passwords.csv\n'), here({ platform: 'windows', vaults: [{ slug: 'v', name: 'V' }] }));
-  assert.match(win.find((x) => x.id === 'connectors')?.why ?? '', /Mac or Linux/);
+  // Windows: no command line there; the scan's `winkit` line names Claude's servers and memory notes instead
+  // (server/ps, kit/lib/wincomputer.mjs). A password file goes through Settings › Passwords.
+  const winkit = JSON.stringify({ v: 1, notes: 3, servers: { gh: { command: 'npx.cmd', args: ['-y', 'gh-mcp@1.0.0'], env: { GITHUB_TOKEN: '' } }, docs: { type: 'http', url: 'https://docs.example.com/mcp' }, mine: { command: 'C:\\tools\\mine.exe' } } });
+  const win = partsOf(parseScan(`winkit\t${winkit}\npwlook\t1\npwfile\t10\tC:\\Users\\a\\Downloads\\passwords.csv\n`), here({ platform: 'windows', vaults: [{ slug: 'v', name: 'V' }] }));
+  assert.equal(win.find((x) => x.id === 'connectors')?.importable, true);
+  assert.equal(win.find((x) => x.id === 'connectors')?.detail, 'docs, gh · 1 key · sign in again here: docs · stay on your computer: mine');
+  assert.match(win.find((x) => x.id === 'memory')?.detail ?? '', /^3 notes of Claude Code’s memory there/);
+  // No `winkit` line (a scan cut short): said once, never as a dead end on another platform.
+  const cut = partsOf(parseScan('host\tPC\n'), here({ platform: 'windows' })).find((x) => x.id === 'connectors');
+  assert.match(cut?.why ?? '', /scan again/);
   assert.equal(win.find((x) => x.id === 'passwords')?.importable, false);
   // Passwords: a vault to pick, never ticked by itself; no vault yet: make one first. Off here: no row.
   const pw = parseScan('pwlook\t1\npwread\tDownloads\npwfile\t10\t/home/a/Downloads/passwords.csv\n');
@@ -171,6 +178,14 @@ test('the read and what the kit gets: only the ticked parts; one result per part
   ]);
   assert.equal(summaryOf(r), '1 imported, 1 skipped, 1 failed');
   assert.match(SCAN_PS, /-match '/);
+  assert.doesNotMatch(SCAN_PS, /__[A-Z_]+__/, 'every placeholder filled');
+  // The read on Windows: its folder only by the token; an answer naming another folder is refused.
+  const tok = 'a'.repeat(20);
+  assert.doesNotMatch(ci.collectPs(tok, ['connectors', 'memory; rm x']), /__|rm x/);
+  assert.throws(() => ci.collectPs('x; Remove-Item C:\\', []));
+  assert.deepEqual(ci.chunksOf(`chunks\tC:\\Users\\a\\AppData\\Local\\Temp\\td-import-${tok}\t2\t300000\n`, tok), { dir: `C:\\Users\\a\\AppData\\Local\\Temp\\td-import-${tok}`, count: 2, length: 300000 });
+  assert.equal(ci.chunksOf(`chunks\tC:\\Windows\\System32\t2\t300000\n`, tok), null);
+  assert.equal(ci.chunksOf(`chunks\tC:\\x\\td-import-${tok}\t999\t1\n`, tok), null);
 });
 
 test('the scan script runs in sh and reads names only', () => {
@@ -385,7 +400,7 @@ test('a scan that stops before its last line failed: never "nothing found"; a pa
   for (const id of ['connectors', 'memory', 'claudeMd', 'git', 'passwords']) assert.equal(empty.find((x) => x.id === id)?.none, true, id);
   const win = partsOf(parseScan('kit\tnone\nend\t1\n'), here({ platform: 'windows' }));
   assert.equal(win.find((x) => x.id === 'connectors')?.none, undefined);
-  assert.match(win.find((x) => x.id === 'connectors')?.why ?? '', /Not from Windows yet/);
+  assert.match(win.find((x) => x.id === 'connectors')?.why ?? '', /scan again/);
 });
 
 const PWSH = ['pwsh', '/tmp/pwsh/pwsh'].find((p) => spawnSync(p, ['-NoProfile', '-Command', 'exit 0']).status === 0);

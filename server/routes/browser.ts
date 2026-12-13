@@ -5,7 +5,8 @@ import { linkedServer, meshHeaders } from '../private.ts';
 import { caps, isServer, publicHosts } from '../mode.ts';
 import { browserRoutes, browserStatus, hasProfile, importInto, issueTicket, ownedProfile, sensitiveStatus, setBrowserRoute, setSensitive } from '../browser.ts';
 import { getConf as macBrowserConf, listSites, macBrowserStatus, openChrome, preview as previewLogin, saveConf as saveMacBrowser, sendTarget, sendToServer, startShare, stopShare } from '../macbrowser.ts';
-import { NO_RELAY_TEXT, RELAY_HEADER, bridgeUrlFor, chromeBridgeOnline, chromeStoreUrl, pairOffer, chromeBridgeStatus, extensionExtra, extensionFiles, extensionZip, getOrCreateBridgeToken, listChromeTabs, reloadBridgeExtension, rotateBridgeToken, shareChromeTab, unshareChromeTab } from '../chromebridge.ts';
+import { NO_RELAY_TEXT, RELAY_HEADER, bridgeUrlFor, chromeBridgeOnline, chromeStoreId, chromeStoreUrl, isRelayUrl, pairOffer, chromeBridgeStatus, extensionExtra, extensionFiles, extensionZip, getOrCreateBridgeToken, listChromeTabs, reloadBridgeExtension, rotateBridgeToken, shareChromeTab, unshareChromeTab } from '../chromebridge.ts';
+import { extFeatureOn, notInStoreText, refreshStoreVersion, storeVersion } from '../chromestore.ts';
 import { getTask } from '../store.ts';
 import { can } from '../authz.ts';
 import { installChromeOnMac, macStatus } from '../macchannel.ts';
@@ -64,7 +65,8 @@ export function register(router: Router) {
       const host = requestHost(req) || publicHosts()[0] || '';
       const wssUrl = bridgeUrlFor(host, req.headers[RELAY_HEADER], meshName());
       if (method === 'GET' && parts.length === 2) {
-        return json(res, 200, { ...chromeBridgeStatus(ctx.person), macOnline: macStatus(ctx.person).online, dir: '~/.taskdesk/chrome-extension', serverUrl: wssUrl, storeUrl: chromeStoreUrl() });
+        void refreshStoreVersion(chromeStoreId()); // the status shows the last answer; never waits for the store
+        return json(res, 200, { ...chromeBridgeStatus(ctx.person), macOnline: macStatus(ctx.person).online, dir: '~/.taskdesk/chrome-extension', serverUrl: wssUrl, storeUrl: chromeStoreUrl(), storeVersion: storeVersion() });
       }
       if (method === 'GET' && parts[2] === 'download' && parts.length === 3) {
         if (agent) return json(res, 403, { error: 'Only the person can download the Chrome extension bundle.' });
@@ -108,6 +110,12 @@ export function register(router: Router) {
       if (method === 'POST' && parts[2] === 'code' && parts.length === 3) {
         if (agent) return json(res, 403, { error: 'Only the person can connect Chrome, in Settings › Your computer.' });
         if (!wssUrl) return json(res, 409, { error: NO_RELAY_TEXT });
+        // Connect pairs the store extension: never hand it an address its live store version refuses (a developer
+        // install, or a newer extension already connected, is fine). chromestore.ts, "the rule".
+        if (isRelayUrl(wssUrl)) {
+          await refreshStoreVersion(chromeStoreId());
+          if (!extFeatureOn('relayV2', chromeBridgeStatus(ctx.person).extensionVersion)) return json(res, 409, { error: notInStoreText('relayV2') });
+        }
         return json(res, 200, pairOffer(ctx.person, wssUrl));
       }
       if (method === 'POST' && parts[2] === 'reload' && parts.length === 3) {

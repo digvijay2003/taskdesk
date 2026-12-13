@@ -4,6 +4,7 @@
 // (serverswitch.ts). The same `Servers` feeds the sidebar's switcher, Settings › General › Server, ⌘K and G S.
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Button, Dialog, Kbd } from "./ui.tsx";
+import { ariaKeys } from "./keys.ts";
 import { CloseButton } from "./surface.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { I } from "./icons.tsx";
@@ -228,7 +229,7 @@ export function ServerSwitcher({ servers, onManage }: { servers: Servers; onMana
       <DropdownMenuContent side="bottom" align="start" className="srv-menu" aria-label={t("Your servers")}>
         <DropdownMenuRadioGroup value={servers.current ?? ""} onValueChange={(id) => servers.switchTo(id)}>
           {servers.list.map((s, i) => (
-            <DropdownMenuRadioItem key={s.id} value={s.id}>
+            <DropdownMenuRadioItem key={s.id} value={s.id} aria-keyshortcuts={ariaKeys(serverKeyLabel(i + 1))}>
               <span className="srv-menu-text">
                 <span className="srv-menu-name">{s.name}</span>
                 {s.host && s.host !== s.name && !s.name.endsWith(`(${s.host})`) && <span className="srv-menu-host">{s.host}</span>}
@@ -238,7 +239,7 @@ export function ServerSwitcher({ servers, onManage }: { servers: Servers; onMana
                   {s.needs}
                 </span>
               )}
-              {serverKeyLabel(i + 1) && <Kbd>{serverKeyLabel(i + 1)}</Kbd>}
+              {serverKeyLabel(i + 1) && <Kbd hint>{serverKeyLabel(i + 1)}</Kbd>}
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>

@@ -103,11 +103,11 @@ export function OwnVaults({ flash }: { flash: (text: string) => void }) {
         note={tr("Stored on this server, every password, code and card sealed to the vault's own key. The level decides who can open a vault: agents at once, only after your approval, or never.")}
         actions={
           <>
-            <Button size="sm" disabled={!vaults.length} onClick={() => setImporting(true)} tip={tr("Import an export file of another password manager · I")}>
-              {tr("Import")} <Kbd>I</Kbd>
+            <Button size="sm" disabled={!vaults.length} onClick={() => setImporting(true)} tip={tr("Import an export file of another password manager · I")} kbd="I">
+              {tr("Import")}
             </Button>
-            <Button variant="primary" size="sm" onClick={() => setCreating(true)} tip={tr("A new vault · N")}>
-              {tr("New vault")} <Kbd>N</Kbd>
+            <Button variant="primary" size="sm" onClick={() => setCreating(true)} tip={tr("A new vault · N")} kbd="N">
+              {tr("New vault")}
             </Button>
           </>
         }
@@ -293,11 +293,11 @@ function NewVault({ phone, onDone, flash }: { phone: boolean; onDone: (slug?: st
       <LevelPick value={level} onChange={setLevel} phone={phone} />
       {!phone && <div className="muted small">{tr("“Asks you” and “Never for agents” need a device that holds their key: set up a computer above, or the phone app.")}</div>}
       <div className="pw-actions">
-        <Button variant="ghost" size="sm" onClick={() => onDone()}>
-          {tr("Cancel")} <Kbd>Esc</Kbd>
+        <Button variant="ghost" size="sm" onClick={() => onDone()} kbd="Esc">
+          {tr("Cancel")}
         </Button>
-        <Button variant="primary" size="sm" disabled={!name.trim()} onClick={make}>
-          {tr("Make vault")} <Kbd>↵</Kbd>
+        <Button variant="primary" size="sm" disabled={!name.trim()} onClick={make} kbd="↵">
+          {tr("Make vault")}
         </Button>
       </div>
       {error && <Notice tone="danger" inline>{error}</Notice>}
@@ -324,11 +324,11 @@ function RenameVault({ vault, onDone }: { vault: { slug: string; name: string };
       <div className="pw-actions">
         <span className="muted small">{tr("Agents and your phone keep using it under its id {id}.", { id: vault.slug })}</span>
         <span className="mrow-fill" />
-        <Button variant="ghost" size="sm" onClick={() => onDone()}>
-          {tr("Cancel")} <Kbd>Esc</Kbd>
+        <Button variant="ghost" size="sm" onClick={() => onDone()} kbd="Esc">
+          {tr("Cancel")}
         </Button>
-        <Button variant="primary" size="sm" disabled={!name.trim() || name.trim() === vault.name} onClick={save}>
-          {tr("Rename")} <Kbd>↵</Kbd>
+        <Button variant="primary" size="sm" disabled={!name.trim() || name.trim() === vault.name} onClick={save} kbd="↵">
+          {tr("Rename")}
         </Button>
       </div>
       {error && <Notice tone="danger" inline>{error}</Notice>}
@@ -408,8 +408,8 @@ function VaultView({ vault, all, flash, reload, onGone, phone }: { vault: Vault;
       <div className="pw-actions">
         <LevelPick value={vault.level} onChange={level} phone={phone} min={vault.level} />
         <span className="mrow-fill" />
-        <Button variant="ghost" size="sm" onClick={() => setRenaming(true)} tip={tr("A new name; agents, login_fill and your phone keep using the vault · R")}>
-          {tr("Rename")} <Kbd>R</Kbd>
+        <Button variant="ghost" size="sm" onClick={() => setRenaming(true)} tip={tr("A new name; agents, login_fill and your phone keep using the vault · R")} kbd="R">
+          {tr("Rename")}
         </Button>
         <Button variant={drop ? "danger" : "ghost"} size="sm" onClick={del} onBlur={() => setDrop(false)}>
           {tr(drop ? "Click again: delete the vault and every item" : "Delete vault")}
@@ -682,11 +682,11 @@ function ItemEditor({ vault, item, all, onClose, flash }: { vault: Vault; item: 
         )}
         {item && item.versions > 0 && <span className="muted small">{tr("{n} older versions kept", { n: item.versions })}</span>}
         <span className="mrow-fill" />
-        <Button variant="ghost" size="sm" onClick={() => onClose(false)}>
-          {tr("Cancel")} <Kbd>Esc</Kbd>
+        <Button variant="ghost" size="sm" onClick={() => onClose(false)} kbd="Esc">
+          {tr("Cancel")}
         </Button>
-        <Button variant="primary" size="sm" onClick={save}>
-          {tr("Save")} <Kbd>⌘↵</Kbd>
+        <Button variant="primary" size="sm" onClick={save} kbd="⌘↵">
+          {tr("Save")}
         </Button>
       </div>
       {error && <Notice tone="danger" inline>{error}</Notice>}

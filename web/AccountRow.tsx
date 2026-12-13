@@ -1,6 +1,7 @@
 // The sidebar's bottom row, like Claude Code's desktop app: the person's avatar, name and role in one line, a
 // chevron at the right. A click opens a menu above it: Settings (⌘,), Usage (⇧A), Shortcuts (?), Language (English /
 // Deutsch), Help (a side menu: docs, welcome tour, report a bug) and, in the desktop app connected to a server, Sign out.
+import { ariaKeys } from './keys.ts';
 import { useState, type ReactNode } from 'react';
 import { Kbd } from './ui.tsx';
 import { I } from './icons.tsx';
@@ -30,10 +31,10 @@ export function AccountRow({ person, name, admin, connected, lang, onLanguage, o
   const t = useT();
   const [open, setOpen] = useState(false);
   const item = (icon: ReactNode, label: string, run: () => void, key?: string) => (
-    <DropdownMenuItem onSelect={run}>
+    <DropdownMenuItem onSelect={run} aria-keyshortcuts={ariaKeys(key)}>
       <span className="acct-menu-icon">{icon}</span>
       <span className="acct-menu-label">{label}</span>
-      {key && <Kbd>{key}</Kbd>}
+      {key && <Kbd hint>{key}</Kbd>}
     </DropdownMenuItem>
   );
   // shadcn's DropdownMenu above the row; Language and Help are its side menus (DropdownMenuSub: Radix keeps a side
@@ -65,12 +66,12 @@ export function AccountRow({ person, name, admin, connected, lang, onLanguage, o
         <DropdownMenuContent side="top" align="start" className="acct-menu" aria-label={t('Account menu')}>
           {item(<I.gear />, t('Settings'), onSettings, '⌘,')}
           {item(<I.gauge />, t('Usage'), onUsage, '⇧A')}
-          <DropdownMenuItem onSelect={onShortcuts} data-hint="help">
+          <DropdownMenuItem onSelect={onShortcuts} data-hint="help" aria-keyshortcuts={ariaKeys("?")}>
             <span className="acct-menu-icon">
               <I.keyboard />
             </span>
             <span className="acct-menu-label">{t('Shortcuts')}</span>
-            <Kbd>?</Kbd>
+            <Kbd hint>?</Kbd>
           </DropdownMenuItem>
           <DropdownMenuSub>
             <DropdownMenuSubTrigger>
@@ -100,9 +101,9 @@ export function AccountRow({ person, name, admin, connected, lang, onLanguage, o
               <DropdownMenuItem onSelect={onTour}>
                 <span className="acct-menu-label">{t('Welcome tour')}</span>
               </DropdownMenuItem>
-              <DropdownMenuItem onSelect={onReport}>
+              <DropdownMenuItem onSelect={onReport} aria-keyshortcuts={ariaKeys("⇧Q")}>
                 <span className="acct-menu-label">{t('Report a bug')}</span>
-                <Kbd>⇧Q</Kbd>
+                <Kbd hint>⇧Q</Kbd>
               </DropdownMenuItem>
             </DropdownMenuSubContent>
           </DropdownMenuSub>

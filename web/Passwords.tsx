@@ -213,8 +213,8 @@ export function PasswordsPage({ flash }: { flash: (text: string) => void }) {
               aria-label={tr(placeholder)}
             />
           ))}
-          <Button variant="primary" size="sm" style={fields.length > 2 ? { justifySelf: "end" } : undefined} disabled={busy} onClick={add} aria-label={tr("Add the vault")}>
-            {tr(busy ? "Checking…" : "Add")} <Kbd>↵</Kbd>
+          <Button variant="primary" size="sm" style={fields.length > 2 ? { justifySelf: "end" } : undefined} disabled={busy} onClick={add} aria-label={tr("Add the vault")} kbd="↵">
+            {tr(busy ? "Checking…" : "Add")}
           </Button>
         </div>
         {error && <Notice tone="danger" inline>{error}</Notice>}

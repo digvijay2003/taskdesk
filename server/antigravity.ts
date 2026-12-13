@@ -363,7 +363,15 @@ export class Updates {
         const id = str(u.toolCallId);
         if (id) {
           const merged = { ...(this.calls.get(id) ?? {}) };
-          for (const [k, v] of Object.entries(u)) if (v !== undefined && v !== null) merged[k] = v;
+          for (const [k, v] of Object.entries(u)) {
+            if (v === undefined || v === null) continue;
+            // A later update never wipes what is known: an empty input or title (Grok sends `{}` when it moves a
+            // command to the background) and a vaguer kind keep the earlier ones.
+            const empty = v === '' || (typeof v === 'object' && !Array.isArray(v) && !Object.keys(v as object).length);
+            if (k in merged && (empty || (k === 'kind' && v === 'other'))) continue;
+            // `_meta` holds the tool's name (Grok: `x.ai/tool`): a later update's `_meta` adds to it.
+            merged[k] = k === '_meta' && typeof v === 'object' && typeof merged[k] === 'object' ? { ...(merged[k] as object), ...(v as object) } : v;
+          }
           u = merged;
           if (str(u.status) === 'completed' || str(u.status) === 'failed') this.calls.delete(id);
           else this.calls.set(id, u);

@@ -1,6 +1,6 @@
 import { ProviderEmailForm } from './ProviderEmail.tsx';
 import { useAntigravitySignIn } from './AntigravitySignIn.tsx';
-import { keyText, modKey } from './keys.ts';
+import { ariaKeys, keyText, modKey } from './keys.ts';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Logo } from './Logo.tsx';
 import { ProviderWizard } from './ProviderWizard.tsx';
@@ -172,7 +172,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['⇧C', 'Compact the session: the agent summarizes and goes on from the summary'],
     ['⇧F', 'Workflow: run the next scheduled run now (without its gate)'],
     ['⇧Z', 'Workflow: pause or resume the scheduled runs'],
-    ['+', 'Side panel: open a tool (preview, browser, changes, files, terminal, background jobs, details)'],
+    ['+', 'Side panel: open a tool (preview, browser, changes, files, terminal, background jobs)'],
     ['−', 'Side panel: close the tab on screen'],
     ['← / →  (a tab focused)', 'Side panel: the tab before or after'],
     ['D', 'Side panel: Changes (the folder\'s uncommitted diff)'],
@@ -190,7 +190,8 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['⌘↑', 'Preview: back to the page the agent opened'],
     ['Click an image', 'Full size: ← / → move, + / − / 0 zoom'],
     ['⌘K → Model', 'Model of this task'],
-    ['⌘\\', 'Details panel'],
+    ['⌘\\', 'Details panel (closes the side panel)'],
+    ['⇧⌘\\', 'Side panel on or off (Details shows again when it closes)'],
     ['⌘B', 'Hide or show the sidebar'],
     ['⌘[ ⌘]', 'Back and forward between tasks and pages'],
     ['↵   ⌥↑ ⌥↓', 'Details panel, on a section heading: fold it, move it up or down'],
@@ -232,6 +233,8 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['#Settings pages', ''],
     ['J / K   or   ↑ / ↓  (AI models)', 'Next or previous provider'],
     ['D  (Usage)', 'Last 7 / 14 / 30 days'],
+    ['D  (Load)', 'Last 1 / 7 / 30 days'],
+    ...(server ? ([['M  (Load, with a paired computer)', 'This server or your computer']] as [string, string][]) : []),
     ['M  (Usage)', 'One calendar month'],
     ['← / →  (Usage, month)', 'Month before / after'],
     ['T  (Usage, month)', 'Back to this month'],
@@ -749,6 +752,7 @@ export function AccountSwitch({
   if (adding)
     return (
       <ProviderWizard
+        existing={providers}
         onClose={(result) => {
           setAdding(false);
           if (result?.provider) {
@@ -1092,8 +1096,8 @@ export function AccountSwitch({
       {accounts && accounts.length > 1 && !server && (
         <div className="acct-opts">
           <span className="acct-opt">
-            <Checkbox id="acct-chrome" checked={chrome} onCheckedChange={(v) => setChrome(v === true)} />
-            <Label htmlFor="acct-chrome">{tr('Also switch Claude in Chrome (restarts Chrome)')}</Label> <Kbd>C</Kbd>
+            <Checkbox id="acct-chrome" aria-keyshortcuts={ariaKeys("C")} checked={chrome} onCheckedChange={(v) => setChrome(v === true)} />
+            <Label htmlFor="acct-chrome">{tr('Also switch Claude in Chrome (restarts Chrome)')}</Label> <Kbd hint>C</Kbd>
           </span>
         </div>
       )}
@@ -1236,16 +1240,16 @@ export function CommandPalette({ commands, extra, onRun, onClose, placeholder }:
             return (
               <div key={c.id}>
                 {head && <div className="pal-group">{head}</div>}
-                <button type="button" className={`pal-row ${i === active ? 'on' : ''}`} onMouseMove={() => setActive(i)} onClick={() => run(c)}>
+                <button type="button" className={`pal-row ${i === active ? 'on' : ''}`} onMouseMove={() => setActive(i)} onClick={() => run(c)} aria-keyshortcuts={ariaKeys(c.keys)}>
                   <span className="pal-label">{c.label}</span>
                   {c.hint && (i === active || c.id.startsWith('setting:')) && <span className="pal-hint">{keyText(c.hint)}</span>}
                   {c.keys && (
-                    <span className="pal-keys">
+                    <span className="pal-keys" aria-hidden="true">
                       {c.keys.split(', ').map((group, g) => (
                         <span key={g} className="pal-keygroup">
                           {g > 0 && <span className="pal-then">{tr('then')}</span>}
                           {group.split(' ').filter(Boolean).map((k, j) => (
-                            <Kbd key={j}>{k}</Kbd>
+                            <Kbd hint key={j}>{k}</Kbd>
                           ))}
                         </span>
                       ))}

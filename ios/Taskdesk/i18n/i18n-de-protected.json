@@ -159,6 +159,7 @@
   "Protected account?": "Geschütztes Konto?",
   "SMS code for {site}?": "SMS-Code für {site}?",
   "This account is not set up on this phone.": "Dieses Konto ist auf diesem Handy nicht eingerichtet.",
+  "This request needs a newer Taskdesk app. Update the app and try again.": "Für diese Anfrage brauchst du eine neuere Taskdesk-App. Aktualisiere die App und versuch es nochmal.",
   "Read and write access to {name} for {n} min": "Lese- und Schreibzugriff auf {name} für {n} Min.",
   "Read access to {name} for {n} min": "Lesezugriff auf {name} für {n} Min.",
   "The provider gave no access token.": "Der Anbieter hat kein Zugriffstoken gegeben.",

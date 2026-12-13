@@ -70,20 +70,18 @@ have tailscale || missing "tailscale is missing: run scripts/install-server.sh f
 have jq || missing "jq is missing: apt-get install -y jq"
 [ -x /usr/sbin/tailscaled ] || missing "/usr/sbin/tailscaled is missing: run scripts/install-server.sh first"
 
-public_v4() {
-  local ip
-  ip="$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -1)"
-  case "$ip" in "" | 10.* | 192.168.* | 172.1[6-9].* | 172.2[0-9].* | 172.3[01].* | 100.6[4-9].* | 100.[7-9][0-9].* | 100.1[01][0-9].* | 100.12[0-7].* | 127.*) return 1 ;; esac
-  printf '%s\n' "$ip"
-}
-PUBLIC_IP="$(public_v4 || true)"
+PUBLIC_IP=""
+BIND_IP="0.0.0.0"
+DIRECT_IP=""
+IFS='|' read -r PUBLIC_IP BIND_IP <<<"$(mesh_addresses || true)"
+[ "$BIND_IP" = "0.0.0.0" ] || DIRECT_IP="$BIND_IP"
 # Chosen by the person (given now, or kept from an earlier run): never replaced by the fallback name below.
 HOST_CHOSEN=0
 { [ -n "${TASKDESK_MESH_HOST:-}" ] || grep -q '^TASKDESK_MESH_HOST=.' "$SETTINGS" 2>/dev/null; } && HOST_CHOSEN=1
 DEFAULT_HOST=""
 [ -n "$PUBLIC_IP" ] && DEFAULT_HOST="${PUBLIC_IP//./-}.sslip.io"
 MESH_HOST="$(keep_setting "$SETTINGS" TASKDESK_MESH_HOST "$DEFAULT_HOST")"
-[ -n "$MESH_HOST" ] || die "no public IPv4 address found: set TASKDESK_MESH_HOST=<a name that points at this server>"
+[ -n "$MESH_HOST" ] || die "no public IPv4 address found (neither on an interface nor from cloud metadata): behind NAT, set TASKDESK_MESH_HOST=<a name that points at this server> with 443/tcp and 3478/udp forwarded to it"
 printf '%s' "$MESH_HOST" | grep -Eq '^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$' || die "TASKDESK_MESH_HOST must be a plain host name, not $MESH_HOST"
 CONTROL="https://$MESH_HOST"
 # The sign-in address's port (step 5): kept in mesh.conf; off leaves the address out. Never 443 (Headscale) nor the
@@ -162,7 +160,7 @@ hs_config() {
   write_file "$HS_ETC/config.yaml" 0640 root:headscale <<EOF
 # Written by Taskdesk's scripts/server/mesh.sh (docs/mesh.md). Run the script again instead of editing.
 server_url: $CONTROL
-listen_addr: ${PUBLIC_IP:-0.0.0.0}:443
+listen_addr: ${BIND_IP}:443
 metrics_listen_addr: 127.0.0.1:9098
 grpc_listen_addr: 127.0.0.1:50443
 grpc_allow_insecure: false
@@ -251,7 +249,8 @@ fi
 # Let's Encrypt's limit of 5 certificates per name in 7 days, as the default <ip>.sslip.io name stays the same: then a
 # default name moves to <ip>.nip.io by itself (le_fallback; kept in mesh.conf), a name the person chose never does.
 setup_report info "meshHost=$MESH_HOST" ${PUBLIC_IP:+"ip=$PUBLIC_IP"} "current=Let's Encrypt certificate for $MESH_HOST (443/tcp must reach this server)"
-cert_ok() { curl -fsS --max-time 5 --resolve "$MESH_HOST:443:${PUBLIC_IP:-127.0.0.1}" "https://$MESH_HOST/health" >/dev/null 2>&1; }
+CERT_CONNECT_IP="${DIRECT_IP:-127.0.0.1}"
+cert_ok() { curl -fsS --max-time 5 --resolve "$MESH_HOST:443:$CERT_CONNECT_IP" "https://$MESH_HOST/health" >/dev/null 2>&1; }
 # acme_log [SINCE]: Headscale's newest ACME lines, whole (since an epoch second, else the last 1000 lines), without the
 # handshake noise of cert_ok (le_lines).
 acme_log() {
@@ -364,7 +363,7 @@ set_env "$ENV_FILE" TASKDESK_MESH_CONTROL "$CONTROL" && touch_env=1
 set_env "$ENV_FILE" TASKDESK_MESH_NAME "$MESH_NAME" && touch_env=1
 set_env "$ENV_FILE" TASKDESK_TAILSCALE_BIN /usr/local/bin/taskdesk-tailscale && touch_env=1
 set_env "$ENV_FILE" TASKDESK_SIGNIN_PORT "$SIGNIN_PORT" && touch_env=1
-set_env "$ENV_FILE" TASKDESK_SIGNIN_ADDR "${PUBLIC_IP:-0.0.0.0}" && touch_env=1
+set_env "$ENV_FILE" TASKDESK_SIGNIN_ADDR "${BIND_IP:-0.0.0.0}" && touch_env=1
 hosts="$(sed -n 's/^TASKDESK_PUBLIC_HOSTS=//p' "$ENV_FILE" 2>/dev/null | tail -1 || true)"
 case ",$hosts," in
   *",$MESH_NAME,"*) ;;

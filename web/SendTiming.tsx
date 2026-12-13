@@ -3,10 +3,11 @@
 // "Sending… Undo (Z)" toast with its countdown, the Send later picker (⌘⇧↵), the "Remind me" control (⇧H, ⌘⇧H while
 // typing), a conversation's "Scheduled for …" line, the Scheduled view and the undo window's row in Settings.
 // The rules are pure in sendlater.ts. Styles: css/inbox-send.css.
+import { ariaKeys } from "./keys.ts";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "./api.ts";
-import { Button, IconButton, Menu, Segmented } from "./ui.tsx";
+import { Button, IconButton, Kbd, Menu, Segmented } from "./ui.tsx";
 import { I } from "./icons.tsx";
 import { t, useT, whenAt } from "./i18n.ts";
 import { history, record, recordCant, undoable, type UndoStep } from "./undo.ts";
@@ -326,14 +327,14 @@ export function TimePicker({ remind = false, onPick, onClose }: { remind?: boole
         <div className="dialog-bar">
           <span className="composer-hint">
             <span className="hint-item">
-              <kbd>↑</kbd>
-              <kbd>↓</kbd> {tr("choose")}
+              <Kbd>↑</Kbd>
+              <Kbd>↓</Kbd> {tr("choose")}
             </span>
             <span className="hint-item">
-              <kbd>↵</kbd> {remind ? tr("set") : tr("schedule")}
+              <Kbd>↵</Kbd> {remind ? tr("set") : tr("schedule")}
             </span>
             <span className="hint-item">
-              <kbd>Esc</kbd> {tr("close")}
+              <Kbd>Esc</Kbd> {tr("close")}
             </span>
           </span>
         </div>
@@ -398,9 +399,9 @@ export function RemindControl({ value, onChange, open, setOpen, keyHint }: { val
         <Menu up className="snd-menu" label={tr("Remind me if no reply")}>
           <span className="snd-menu-head">{tr("Remind me if no reply in")}</span>
           {choices.map((c, i) => (
-            <button /* design-lint: allow a <Menu> item is a plain button (ui/parts.tsx Menu) */ key={c.label} type="button" role="menuitem" className={i === act ? "on" : ""} onMouseMove={() => setAct(i)} onClick={c.run}>
+            <button /* design-lint: allow a <Menu> item is a plain button (ui/parts.tsx Menu) */ key={c.label} type="button" role="menuitem" className={i === act ? "on" : ""} onMouseMove={() => setAct(i)} onClick={c.run} aria-keyshortcuts={ariaKeys(i + 1)}>
               {c.label}
-              <kbd>{i + 1}</kbd>
+              <Kbd hint>{i + 1}</Kbd>
             </button>
           ))}
         </Menu>

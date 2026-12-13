@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { accountOf, defaultKeyName, inferProvider, nearAddress, needsKey, parseCodexRateLimits, parseOpenRouterUsage, withCustomKey, type Provider } from './providers.ts';
+import { accountOf, catalogExisting, defaultKeyName, inferProvider, nearAddress, needsKey, parseCodexRateLimits, parseOpenRouterUsage, withCustomKey, type Provider } from './providers.ts';
 
 const claude: Provider = { id: 'claude', kind: 'claude', name: 'Claude', models: ['opus', 'sonnet'] };
 const openrouter: Provider = { id: 'openrouter', kind: 'openrouter', name: 'OpenRouter', models: ['moonshotai/kimi-k3.1-pro', 'shared/model'] };
@@ -156,4 +156,17 @@ test('accountOf: every Codex or Antigravity provider but the first is an account
   assert.equal(accountOf({ id: 'openrouter-2', kind: 'openrouter' }), undefined);
   assert.equal(accountOf({ id: 'kiro-2', kind: 'acp' }), undefined);
   assert.equal(accountOf({ id: 'codex-fb', kind: 'codex' }), undefined, 'an id the add call does not make keeps the own sign-in');
+});
+
+test('catalogExisting returns only lightweight provider summaries without endpoints or key names', () => {
+  const list: Provider[] = [
+    claude,
+    { id: 'gw', kind: 'anthropic', name: 'Gateway', baseUrl: 'https://gw.example.com', key: 'CUSTOM_GW_KEY', models: ['m1'], loop: true },
+    { id: 'kiro', kind: 'acp', agent: 'kiro', name: 'Kiro', key: 'AGENT_KIRO_KEY', models: [''] },
+  ];
+  assert.deepEqual(catalogExisting(list), [
+    { id: 'claude', kind: 'claude', name: 'Claude' },
+    { id: 'gw', kind: 'anthropic', name: 'Gateway' },
+    { id: 'kiro', kind: 'acp', name: 'Kiro', agent: 'kiro' },
+  ]);
 });

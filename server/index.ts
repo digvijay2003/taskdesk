@@ -14,7 +14,8 @@ import { AVATAR_PATH, serveAvatar } from './avatars.ts';
 import './cltshim.ts';
 import { startOpenModelRefresh } from './openmodels.ts';
 import { toWire } from './publictask.ts';
-import { handleMacUpgrade } from './macchannel.ts';
+import { handleMacUpgrade, macStatusOf } from './macchannel.ts';
+import { MAC_PLACE } from './macplace.ts';
 import { setMcpDispatch } from './mcpdispatch.ts';
 import { handleChromeBridgePair, handleChromeBridgeUpgrade } from './chromebridge.ts';
 import { handleGateway, singleGatewayPort } from './gatewayroute.ts';
@@ -40,7 +41,7 @@ import { startWhatsApp } from './whatsapp.ts';
 import { notifyChat, startChannels } from './channels.ts';
 import { startAwake } from './awake.ts';
 import { startSystem } from './system.ts';
-import { startLoadHistory } from './loadhistory.ts';
+import { computerSample, setComputerSource, startLoadHistory } from './loadhistory.ts';
 import { startCleanup } from './cleanup.ts';
 import { isServer } from './mode.ts';
 import { handleLiveView, planBrowsers, startBrowsers, stopBrowsers } from './browser.ts';
@@ -759,6 +760,17 @@ server.listen(PORT, '127.0.0.1', () => {
   // Mac mode: the channel to the Taskdesk server, when one is set (macagent.ts).
   if (!isServer() && !DEMO) startMacAgent();
   if (!DEMO) startSystem(); // the demo keeps its made-up numbers
+  // Server mode: each person's paired computer, while online, gets its own history (the page's "Your computer").
+  if (isServer() && !DEMO)
+    setComputerSource(() =>
+      (isMultiplayer() ? listPeople().map((p) => p.id) : [null]).flatMap((person) => {
+        const st = macStatusOf(person);
+        if (!st.online || !st.info) return [];
+        const there = listTasks().filter((t) => t.place === MAC_PLACE && (t.owner ?? null) === person && t.status === 'working').length;
+        const sample = computerSample(st.info, there);
+        return sample ? [{ person, sample }] : [];
+      }),
+    );
   if (!DEMO) startLoadHistory(); // one sample a minute for Settings › Load (loadhistory.ts)
   if (isServer() && !DEMO) void startBrowsers().catch((e) => {
     planBrowsers(false);

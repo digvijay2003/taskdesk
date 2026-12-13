@@ -378,6 +378,13 @@ export const I = {
       <path d="M8 8v8" />
     </Svg>
   ),
+  /** The tabbed side panel: a right column with a tab bar on top. */
+  sidePanel: () => (
+    <Svg>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M12 4v16M12 8.5h9" />
+    </Svg>
+  ),
   panel: () => (
     <Svg>
       <rect x="3" y="4" width="18" height="16" rx="2" />

@@ -20,6 +20,7 @@ import { CONFIG_DIR, HOME, KIT, PROGRAM_NAME, readJson, tryRun, writeJson } from
 import { isProxyGateway, mayCall, meshGatewayBase, onMesh, proxyHeaders, readLive, sshDest } from './meshlive.mjs'
 import { INDEX, localSide, mergeIndex, planSync, remoteSide, saveMemoryConfig, sshRemote, syncSides, targetOf } from './memsync.mjs'
 import { MEMORY_NAME, listMemory, readMemory, writeMemory } from './memory-io.mjs'
+import { memoryFromClaudeFiles } from './wincomputer.mjs'
 
 /** HTTP connectors that log in with OAuth in Claude Code (no key of ours in their headers). */
 export const isOAuth = c => (c.type === 'http' || c.type === 'sse') && !secretsOf(c).length
@@ -683,7 +684,7 @@ function importGitPart(g, { git = 'git' } = {}) {
 /**
  * On the server, as the person (`taskdesk _import-from-computer --json`, the bundle on stdin): each part the person
  * ticked on its own (one that fails does not stop the others). Returns names and counts only, never a value.
- * b: { from, connectors?: computerBundle().connectors, memory?, claudeMd?: { text }, git?: { name, email } }
+ * b: { from, connectors?: computerBundle().connectors, memory? (or { claudeFiles } from a Windows PC), claudeMd?: { text }, git?: { name, email } }
  */
 export function importFromComputer(b, { git = 'git', home = HOME, now = new Date() } = {}) {
   const parts = {}
@@ -697,7 +698,9 @@ export function importFromComputer(b, { git = 'git', home = HOME, now = new Date
   if (b.connectors) run('connectors', () => importConnectorsPart(b.connectors))
   if (b.memory)
     run('memory', () => {
-      const r = mergeMemoryIn(storeDir(home), b.memory, now)
+      // A Windows PC sends Claude Code's own memory files (no kit there): the same import as on a Mac, here.
+      const incoming = Array.isArray(b.memory?.claudeFiles) ? memoryFromClaudeFiles(b.memory.claudeFiles) : b.memory
+      const r = mergeMemoryIn(storeDir(home), incoming, now)
       const bits = [r.added ? `${count(r.added, 'new note')}` : '', r.updated ? `${r.updated} updated` : '', r.kept ? `${r.kept} kept (newer here)` : ''].filter(Boolean)
       return part(r.added || r.updated ? 'done' : 'skipped', bits.join(', ') || 'Already the same here')
     })

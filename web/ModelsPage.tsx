@@ -793,6 +793,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
         <Embedded.Provider value={false}>
           <ProviderWizard
             initialKind={addKind === 'any' ? undefined : addKind}
+            existing={providers}
             onClose={(result) => {
               setAddKind(null);
               if (result?.provider) {

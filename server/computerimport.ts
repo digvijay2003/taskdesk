@@ -10,9 +10,13 @@
 //   connectors  the kit's connectors and their API keys, into the person's own key store (kit `setSecrets`); what the
 //               server has already stays. Connector logins (OAuth) and Google login files are NOT copied: a refresh
 //               token belongs to one machine (two machines that refresh one login log each other out). Those
-//               connectors are listed to sign in again here. Needs Taskdesk's command line on the computer.
+//               connectors are listed to sign in again here. Mac and Linux: Taskdesk's command line there. A Windows
+//               PC has none: PowerShell reads Claude Code's ~/.claude.json and Claude's desktop config (server/ps/),
+//               and kit/lib/wincomputer.mjs here turns their MCP servers into connectors and keys (a server that runs
+//               a file of that PC, or drives it, stays there).
 //   memory      Taskdesk's memory of the computer (with Claude Code's own memory imported into it first), merged one
-//               way into the server's store (the newer note wins, MEMORY.md merged). Needs the command line too.
+//               way into the server's store (the newer note wins, MEMORY.md merged). Windows: Claude Code's memory
+//               files, which the kit here imports the same way (`memory.claudeFiles`).
 //   claudeMd    ~/.claude/CLAUDE.md: merged, never replaced (kit `mergeClaudeMd`); the file before is kept.
 //   git         git's user.name and user.email, only where the server has none.
 //   passwords   a password manager's export file found in Downloads, Desktop or Documents, into a vault the person
@@ -27,9 +31,11 @@
 // Only the person's own click runs a scan or an import (routes/computerimport.ts refuses agents). Key values stay in
 // memory and go to the kit on stdin; never into a task, a log, an event or an API answer.
 import { spawn } from 'node:child_process';
+import { gunzipSync } from 'node:zlib';
 import fs from 'node:fs';
 import path from 'node:path';
 import { cleanEnv } from './env.ts';
+import { connectorsFromClaude } from '../kit/lib/wincomputer.mjs';
 import type { ComputerPlatform } from '../web/device.ts';
 
 export type PartId = 'claude' | 'connectors' | 'memory' | 'claudeMd' | 'git' | 'github' | 'passwords';
@@ -135,19 +141,67 @@ export const looksForPasswords = (platform: ComputerPlatform, asked: boolean) =>
 export const PS_PATH = `if ($env:OS -eq 'Windows_NT') { $env:Path = (@([Environment]::GetEnvironmentVariable('Path', 'Machine'), [Environment]::GetEnvironmentVariable('Path', 'User'), (Join-Path $HOME '.local\\bin'), $env:Path) | Where-Object { $_ }) -join ';' }
 `;
 
-/** The same scan on Windows (PowerShell, through the desktop app's `run`): no Taskdesk command line there. Its last
- *  line `end` says it ran through. */
-export const SCAN_PS = `${PS_PATH}function P($k, $v) { Write-Output ("{0}\`t{1}" -f $k, (($v | Out-String) -replace '[\\r\\n\\t]+', ' ').Trim()) }
-P host $env:COMPUTERNAME
-$f = Join-Path $HOME '.claude\\CLAUDE.md'; if (Test-Path $f) { P claudemd (Get-Item $f).Length }
-if (Get-Command git -ErrorAction SilentlyContinue) { P gitname (git config --global user.name); P gitemail (git config --global user.email) }
-if (Get-Command gh -ErrorAction SilentlyContinue) { P gh ((gh auth status --hostname github.com 2>&1) -join ' ') }
-if (Get-Command claude -ErrorAction SilentlyContinue) { P claude ((claude auth status 2>$null) -join ' ') }
-P kit none
-P pwlook 1
-foreach ($d in 'Downloads', 'Desktop', 'Documents') { $p = Join-Path $HOME $d; if (Test-Path $p) { P pwread $d; Get-ChildItem -LiteralPath $p -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt (Get-Date).AddDays(-120) -and $_.Name -match '${PW_FILE.source.replace(/'/g, "''")}' } | Select-Object -First 30 | ForEach-Object { Write-Output ("pwfile\`t{0}\`t{1}" -f $_.Length, $_.FullName) } } }
-P end 1
-`;
+// Windows (PowerShell 5.1 or 7, through the desktop app's `run`): no Taskdesk command line there, so the PC only reads
+// files (server/ps/*.ps1) and this server turns them into the kit's shape (kit/lib/wincomputer.mjs).
+const psFile = (name: string) => fs.readFileSync(path.join(import.meta.dirname, 'ps', name), 'utf8');
+const PS_COMMON = psFile('import-common.ps1');
+
+/** The scan on Windows: names and counts; connectors and memory in one `winkit` line (no key value). */
+export const SCAN_PS = `${PS_PATH}${PS_COMMON}${psFile('import-scan.ps1').replace('__PW_FILE__', () => PW_FILE.source.replace(/'/g, "''"))}`;
+
+/** The read on Windows for an import: the ticked parts into a folder `td-import-<token>` under %TEMP%, in parts. */
+export function collectPs(token: string, parts: string[]): string {
+  if (!/^[a-f0-9]{16,64}$/.test(token)) throw new Error('bad token');
+  const want = parts.filter((p) => p === 'connectors' || p === 'memory' || p === 'claudeMd').join(',');
+  return `${PS_PATH}${PS_COMMON}${psFile('import-collect.ps1').replace('__PARTS__', want).replace('__TOKEN__', token)}`;
+}
+
+/** Deletes that folder again (the token only: no path from the PC goes into a command). */
+export const cleanupPs = (token: string) => {
+  if (!/^[a-f0-9]{16,64}$/.test(token)) throw new Error('bad token');
+  return `Remove-Item -LiteralPath (Join-Path ([IO.Path]::GetTempPath()) 'td-import-${token}') -Recurse -Force -ErrorAction SilentlyContinue`;
+};
+
+/** The collect script's answer: the folder and how many parts. The folder must be the one of this token. */
+export function chunksOf(out: string, token: string): { dir: string; count: number; length: number } | null {
+  const line = out.split(/\r?\n/).find((l) => l.startsWith('chunks\t'));
+  if (!line) return null;
+  const [, dir, n, len] = line.split('\t');
+  const count = Number(n);
+  const length = Number(len);
+  if (!dir || !/^([a-zA-Z]:\\|\\\\|\/)/.test(dir) || !dir.replace(/[\\/]+$/, '').endsWith(`td-import-${token}`) || !(count >= 1 && count <= 64) || !(length > 0)) return null;
+  return { dir: dir.replace(/[\\/]+$/, ''), count, length };
+}
+
+/** The parts read back (base64 of gzip) → what the import needs: the servers, CLAUDE.md and the memory files. */
+export function parseWinCollect(b64: string): { servers: unknown; claudeMd: string | null; memory: { dir: string; name: string; mtimeMs: number; content: string }[] | null } {
+  const text = gunzipSync(Buffer.from(b64, 'base64'), { maxOutputLength: 64 << 20 }).toString('utf8');
+  let servers: unknown = null;
+  let claudeMd: string | null = null;
+  let memory: { dir: string; name: string; mtimeMs: number; content: string }[] | null = null;
+  for (const line of text.split('\n')) {
+    const f = line.replace(/\r$/, '').split('\t');
+    if (f[0] === 'servers' && servers === null) {
+      try {
+        servers = JSON.parse(f[1]);
+      } catch {}
+    } else if (f[0] === 'claudemd' && claudeMd === null) claudeMd = Buffer.from(f[1] ?? '', 'base64').toString('utf8').replace(/^\uFEFF/, '');
+    else if (f[0] === 'mem' && f.length === 5) (memory ??= []).push({ dir: Buffer.from(f[1], 'base64').toString('utf8'), name: f[2], mtimeMs: Number(f[3]) || 0, content: f[4] });
+  }
+  return { servers, claudeMd, memory };
+}
+
+/** The scan's `winkit` line → the kit's names, as `_export-bundle --names` says them on a Mac or Linux. Pure. */
+export function winKitNamesOf(line: string): KitNames | 'none' {
+  try {
+    const j = JSON.parse(line) as { v?: unknown; servers?: unknown; notes?: unknown };
+    if (j?.v !== 1) return 'none';
+    const c = connectorsFromClaude(j.servers ?? {}, { values: false });
+    return { connectors: { names: Object.keys(c.connectors).sort(), keys: c.keys, missing: [], signIn: c.signIn, stay: c.stay, run: c.run }, memory: { notes: Number(j.notes) || 0 } };
+  } catch {
+    return 'none';
+  }
+}
 
 const clean = (s: string | undefined, max = 200) => {
   const v = (s ?? '').trim();
@@ -244,6 +298,7 @@ export function parseScan(out: string): RawScan {
     else if (k === 'gh') s.gh = { installed: true, login: ghLogin(v) };
     else if (k === 'claude') s.claude = { installed: true, ...claudeStatus(v.trim()) };
     else if (k === 'kit') s.kit = kitNamesOf(v);
+    else if (k === 'winkit') s.kit = winKitNamesOf(v);
     else if (k === 'pwlook') s.pwLooked = true;
     else if (k === 'end') s.complete = true;
     else if (k === 'pwread' || k === 'pwdenied') {
@@ -307,7 +362,7 @@ const kb = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round
 /** The list the person sees, from the scan and this server's state. Pure. */
 export function partsOf(raw: RawScan, here: HereState): FoundPart[] {
   const win = here.platform === 'windows';
-  const kitWhy = raw.kit === 'none' ? (win ? 'Not from Windows yet: needs Taskdesk’s command line, which runs on a Mac or Linux computer' : 'Taskdesk’s command line is not on this computer') : raw.kit === 'old' ? 'Update Taskdesk on your computer first, then scan again' : null;
+  const kitWhy = raw.kit === 'none' ? (win ? 'Could not read Claude’s settings on your computer: scan again' : 'Taskdesk’s command line is not on this computer') : raw.kit === 'old' ? 'Update Taskdesk on your computer first, then scan again' : null;
   const kit = typeof raw.kit === 'object' ? raw.kit : null;
   const out: FoundPart[] = [];
 
@@ -333,7 +388,7 @@ export function partsOf(raw: RawScan, here: HereState): FoundPart[] {
 
   const m = kit?.memory;
   if (!here.memory) out.push({ id: 'memory', title: 'Memory', detail: 'Memory is off for you here (Settings › Memory)', importable: false, tick: false, why: 'Memory is off here' });
-  else if (m && m.notes) out.push({ id: 'memory', title: 'Memory', detail: `${plural(m.notes, 'note')}, merged with the ones here (the newer one wins), plus Claude Code’s own memory there`, importable: true, tick: true });
+  else if (m && m.notes) out.push({ id: 'memory', title: 'Memory', detail: win ? `${plural(m.notes, 'note')} of Claude Code’s memory there, merged with the ones here (the newer one wins)` : `${plural(m.notes, 'note')}, merged with the ones here (the newer one wins), plus Claude Code’s own memory there`, importable: true, tick: true });
   else out.push({ id: 'memory', title: 'Memory', detail: kitWhy ?? 'No notes on your computer', importable: false, tick: false, ...(kitWhy ? { why: kitWhy } : { none: true }) });
 
   out.push(

@@ -41,8 +41,12 @@ test('TSX: inline svg, dialog, fixed inline styles and hex colors', () => {
     'const g = <button className="btn primary" />',
     'const h = <button className={`icon-btn ${on ? "on" : ""}`} />',
     'const k = <button className="btn-row" />',
+    'const m = <button>{tr("Archive")} <kbd>E</kbd></button>',
+    'const n = <Kbd hint>E</Kbd>',
   ].join('\n')
-  assert.deepEqual(rules('web/X.tsx', tsx), ['svg-inline', 'dialog-raw', 'inline-style', 'color-raw', 'btn-class', 'btn-class', 'button-raw'])
+  assert.deepEqual(rules('web/X.tsx', tsx), ['svg-inline', 'dialog-raw', 'inline-style', 'color-raw', 'btn-class', 'btn-class', 'button-raw', 'kbd-raw'])
+  assert.deepEqual(rules('web/ui/parts.tsx', '<kbd className={className} aria-hidden={hint ? "true" : undefined}>'), [], 'Kbd itself')
+  assert.deepEqual(rules('web/components/ui/dropdown-menu.tsx', '<kbd data-slot="dropdown-menu-shortcut" />'), [], 'shared dropdown shortcut')
   assert.deepEqual(rules('web/ui/parts.tsx', 'const g = <button className="btn primary" />'), [])
 })
 

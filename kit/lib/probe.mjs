@@ -1,6 +1,7 @@
 // How a remote MCP server wants you to log in, read from its public OAuth metadata (RFC 9728 / 8414):
 //   login    OAuth that lets a client register itself: a one-time browser login via /mcp just works
 //   own-app  OAuth without self-registration: it needs an OAuth app of your own (client ID)
+//   cimd     OAuth without registration and no console for an app: it takes a client metadata document (CIMD)
 //   open     answers without any login
 //   unknown  nothing readable (Claude Code will still try when you connect)
 
@@ -41,7 +42,14 @@ export async function loginMethod(url) {
   const issuers = resource?.authorization_servers?.length ? resource.authorization_servers : [u.origin]
   for (const iss of issuers) {
     const m = await serverMetadata(iss)
-    if (m) return m.registration_endpoint ? 'login' : 'own-app'
+    if (m) {
+      // DCR: a browser login just works. Without it the service may still take a client metadata document
+      // (CIMD): the client id is then a public https address the person publishes (docs/connectors.md,
+      // "Client metadata document"), so it is a login, not an OAuth app of your own.
+      if (m.registration_endpoint) return 'login'
+      if (m.client_id_metadata_document_supported === true) return 'cimd'
+      return 'own-app'
+    }
   }
   return 'unknown'
 }
@@ -68,6 +76,7 @@ async function answersOpen(url) {
 export const LOGIN_TEXT = {
   login: 'browser login',
   'own-app': 'needs an OAuth app of your own',
+  cimd: 'needs a client metadata document',
   open: 'no login',
   unknown: 'login unknown',
   key: 'key',

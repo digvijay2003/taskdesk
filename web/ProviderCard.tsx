@@ -2,6 +2,7 @@
 // (ModelsPage.tsx): T3 Code's provider cards (MIT) in Taskdesk's look. A pick area (a click or ↵ uses the provider)
 // with number, logo, name, badges, the plan or kind, the status and the usage bars; the key hints of the card under
 // the keyboard; a ⋯ menu in the corner with every action and its key; forms (key, cap, edit, sharing) below.
+import { ariaKeys } from './keys.ts';
 import { Children, type ReactNode } from 'react';
 import { Kbd } from './ui.tsx';
 import { RowMenu, type Item } from './RowMenu.tsx';
@@ -57,7 +58,7 @@ export function ProviderCard({
 }) {
   const body = (
     <>
-      {num === undefined ? null : num < 9 ? <Kbd>{num + 1}</Kbd> : <span className="kbd-space" />}
+      {num === undefined ? null : num < 9 ? <Kbd hint={!!onPick}>{num + 1}</Kbd> : <span className="kbd-space" />}
       <span className="acct-head">
         {logo}
         <span className="acct-email">{name}</span>
@@ -68,7 +69,7 @@ export function ProviderCard({
       {note && <span className={`acct-note ${noteBad ? 'bad' : ''}`}>{note}</span>}
       {bars}
       {on && keys && keys.length > 0 && (
-        <span className="pcard-keys">
+        <span className="pcard-keys" aria-hidden={onPick ? true : undefined}>
           {keys.map(([k, label]) => (
             <span key={k}>
               <Kbd>{k}</Kbd> {label}
@@ -81,7 +82,7 @@ export function ProviderCard({
   return (
     <div className={`pcard ${on ? 'on' : ''} ${current ? 'current' : ''} ${off ? 'faded' : ''} ${className}`} onMouseEnter={onHover}>
       {onPick ? (
-        <button type="button" className="pcard-pick" disabled={disabled} onClick={onPick}>
+        <button type="button" className="pcard-pick" disabled={disabled} onClick={onPick} aria-keyshortcuts={ariaKeys(num !== undefined && num < 9 && num + 1)}>
           {body}
         </button>
       ) : (

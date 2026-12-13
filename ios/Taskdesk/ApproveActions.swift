@@ -26,7 +26,10 @@ enum ApproveActions {
             } catch { return await failed(api: api, path: "/api/vault/grants/\(g.id)", error) }
         }
         guard let acc = page.accounts.first(where: { $0.id == g.account }), let p = page.providers.first(where: { $0.id == acc.provider }) else {
-            return await failed(api: api, path: "/api/vault/grants/\(g.id)", APIError.http(0, tr("This account is not set up on this phone.")))
+            // The server knows the account, but not as a sign-in this app can open (a kind of connector newer than this
+            // build): say to update the app, not that the account is missing.
+            let known = page.accounts.contains { $0.id == g.account }
+            return await failed(api: api, path: "/api/vault/grants/\(g.id)", APIError.http(0, known ? tr("This request needs a newer Taskdesk app. Update the app and try again.") : tr("This account is not set up on this phone.")))
         }
         do {
             let write = g.mode == "write"

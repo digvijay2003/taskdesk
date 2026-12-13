@@ -84,7 +84,7 @@ jobs:
           msg="CWS_WIF_PROVIDER, CWS_SERVICE_ACCOUNT and CWS_PUBLISHER_ID are not all set in the environment chrome-web-store (docs/RELEASING.md, \"The Chrome extension\")."
           # A beta goes on without the store (the file still lands on the release); a stable must not skip it quietly.
           if [ "$CHANNEL" = stable ]; then echo "::error::$msg"; exit 1; fi
-          echo "::warning::$msg The extension stays out of the store for this beta."
+          echo "::warning::$msg The extension stays out of the store for this beta, and server features that need it (EXT_NEEDS in server/chromestore.ts) stay off until a later beta or stable sends it."
           echo "ok=false" >> "$GITHUB_OUTPUT"
       - name: Sign in to Google (no key)
         id: gauth

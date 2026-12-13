@@ -1927,8 +1927,8 @@ export function InboxThreadPane(props: {
           page
           title={error ? tr("This conversation is gone") : <span className="td-shimmer-text">{tr("Loading…")}</span>}
           actions={
-            <Button onClick={props.onBack}>
-              {tr("Back to the Inbox")} <Kbd>Esc</Kbd>
+            <Button onClick={props.onBack} kbd="Esc">
+              {tr("Back to the Inbox")}
             </Button>
           }
         />
@@ -2387,9 +2387,9 @@ export function InboxThreadPane(props: {
           </div>
           {t.draft?.note && <div className="ib-used">{tr("Used: {note}", { note: t.draft.note })}</div>}
           <div className="snd-hints">
-            <span>{tn("{key} send", { key: <kbd>⌘↵</kbd> })}</span>
-            <span>{tn("{key} send later", { key: <kbd>⌘⇧↵</kbd> })}</span>
-            <span>{tn("{key} remind me if no reply", { key: <kbd>⇧H</kbd> })}</span>
+            <span>{tn("{key} send", { key: <Kbd>⌘↵</Kbd> })}</span>
+            <span>{tn("{key} send later", { key: <Kbd>⌘⇧↵</Kbd> })}</span>
+            <span>{tn("{key} remind me if no reply", { key: <Kbd>⇧H</Kbd> })}</span>
           </div>
         </div>
         {laterOpen && <TimePicker onPick={(r) => (setLaterOpen(false), r.at && sendIt(r.at))} onClose={() => setLaterOpen(false)} />}

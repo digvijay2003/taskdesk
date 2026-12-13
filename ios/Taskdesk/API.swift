@@ -1255,8 +1255,14 @@ struct API {
     /// `voice`: a recording as the task (`prompt` may be empty then; the title says "Voice message" until the transcript is in).
     /// `id`: picked by the app; it is also the send's Idempotency-Key (`newTaskKey`), so the same new task sent again (a
     /// try whose answer was lost, Open New task after "Not started", the voice outbox) never starts a second task.
-    func newTask(prompt: String, cwd: String, place: String? = nil, id: String? = nil, incognito: Bool = false, voice: String? = nil, voiceText: Bool = false) async throws -> TaskItem {
+    /// `provider`/`model`: the model picked on New task (none: the default model; "auto": Automatic); `traits` its
+    /// options (reasoning, speed, …), not for an incognito task.
+    func newTask(prompt: String, cwd: String, place: String? = nil, id: String? = nil, incognito: Bool = false, voice: String? = nil, voiceText: Bool = false,
+                 provider: String? = nil, model: String? = nil, traits: ModelOptions.Traits? = nil) async throws -> TaskItem {
         var body: [String: Any] = ["prompt": prompt, "cwd": cwd]
+        if let provider, !provider.isEmpty { body["provider"] = provider }
+        if let model, !model.isEmpty { body["model"] = model }
+        if let traits, !traits.isEmpty, !incognito { body["traits"] = traits.mapValues { v -> Any in v.string ?? v.isOn } }
         if let voice { body["voice"] = voice }
         if voice != nil, voiceText { body["voiceText"] = true }
         if incognito { body["incognito"] = true }

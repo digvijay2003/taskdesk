@@ -892,7 +892,7 @@ export const DE_ONBOARDING: Record<string, string> = {
   "Nothing found on {name}": "Nichts gefunden auf {name}",
   "Nothing found": "Nichts gefunden",
   "Not available": "Nicht verfügbar",
-  "Not from Windows yet: needs Taskdesk’s command line, which runs on a Mac or Linux computer": "Von Windows noch nicht: Das braucht die Taskdesk-Kommandozeile, die auf einem Mac oder Linux-Computer läuft",
+  "Could not read Claude’s settings on your computer: scan again": "Claudes Einstellungen auf deinem Computer ließen sich nicht lesen: noch einmal lesen",
   "Taskdesk’s command line is not on this computer": "Die Taskdesk-Kommandozeile ist nicht auf diesem Computer",
   "Update Taskdesk on your computer first, then scan again": "Aktualisiere zuerst Taskdesk auf deinem Computer und scanne dann erneut",
   "Asking {computer}…": "Frage {computer} …",

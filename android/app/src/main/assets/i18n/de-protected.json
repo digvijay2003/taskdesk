@@ -495,6 +495,7 @@
   "This phone has no logins key.": "Dieses Handy hat keinen Login-Schlüssel.",
   "“{vault}” is not handed to this phone yet: it still opens only on the phone it was set up with. Keep your computer on with Taskdesk running for a few minutes; it hands the vault over by itself. Then approve again. (A vault without a computer copy needs its setup again on this phone.)": "„{vault}“ ist diesem Handy noch nicht übergeben: Er öffnet sich nur auf dem Handy, auf dem er eingerichtet wurde. Lass deinen Computer mit laufendem Taskdesk ein paar Minuten an; er übergibt den Tresor von selbst. Gib dann erneut frei. (Ein Tresor ohne Kopie auf dem Computer muss auf diesem Handy neu eingerichtet werden.)",
   "This account is not set up on this phone.": "Dieses Konto ist auf diesem Handy nicht eingerichtet.",
+  "This request needs a newer Taskdesk app. Update the app and try again.": "Für diese Anfrage brauchst du eine neuere Taskdesk-App. Aktualisiere die App und versuch es nochmal.",
   "Read and write access to {name}": "Lese- und Schreibzugriff auf {name}",
   "Read access to {name}": "Lesezugriff auf {name}",
   "{n} min for {task}: {reason}": "{n} Min. für {task}: {reason}",

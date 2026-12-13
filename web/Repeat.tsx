@@ -1,6 +1,7 @@
 // The Repeat picker (web/repeat.ts has the rules): New task's Repeat chip (⇧⌘E) and the Scheduled page's Edit
 // schedule (S) use it. A small popover: how often (↑/↓ or 1-6), then the time, the weekday or the day of the month,
 // or a cron of the person's own. ↵ or Done takes it, esc closes.
+import { ariaKeys } from "./keys.ts";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { I } from "./icons.tsx";
 import { Button, Select, Kbd } from "./ui.tsx";
@@ -80,10 +81,10 @@ export function RepeatPicker({ value, onDone, onClose, edit = false, className =
     >
       <div className="pick-list rp-kinds" ref={listRef} role="radiogroup">
         {kinds.map((k, i) => (
-          <button key={k} type="button" role="radio" aria-checked={r.kind === k} data-kind={k} className={`pick-row ${r.kind === k ? "on" : ""}`} onClick={() => set({ kind: k })}>
+          <button key={k} type="button" role="radio" aria-checked={r.kind === k} data-kind={k} className={`pick-row ${r.kind === k ? "on" : ""}`} onClick={() => set({ kind: k })} aria-keyshortcuts={ariaKeys(i + 1)}>
             {k === "off" ? <I.close /> : k === "cron" ? <I.terminal /> : <I.repeat />}
             <span className="pick-name">{tr(KIND_LABEL[k])}</span>
-            <Kbd className="rp-key">{i + 1}</Kbd>
+            <Kbd hint className="rp-key">{i + 1}</Kbd>
             {r.kind === k && (
               <span className="pick-check">
                 <I.check />

@@ -32,10 +32,9 @@ export function AppsBox({ head, onOpen, rows, onClose, onPair, onInstall }: Prop
     <div className="apps-box">
       <div className="apps-head">
         {head ? (
-          <Button variant="ghost" className="apps-open" onClick={onOpen} data-tip={tr("Open the setup session · ⇧S")}>
+          <Button variant="ghost" className="apps-open" onClick={onOpen} data-tip={tr("Open the setup session · ⇧S")} kbd="⇧S">
             <span className="team-state" />
             <strong>{head}</strong>
-            <Kbd>⇧S</Kbd>
           </Button>
         ) : (
           <strong>{tr("Get the Taskdesk apps")}</strong>
@@ -51,8 +50,8 @@ export function AppsBox({ head, onOpen, rows, onClose, onPair, onInstall }: Prop
               {tr("Install")}
             </Button>
           ) : (
-            <Button variant="ghost" size="sm" className="apps-act" onClick={onPair} data-tip={tr("Shows the QR code for the phone · ⇧I")}>
-              {tr("Connect")} <Kbd>⇧I</Kbd>
+            <Button variant="ghost" size="sm" className="apps-act" onClick={onPair} data-tip={tr("Shows the QR code for the phone · ⇧I")} kbd="⇧I">
+              {tr("Connect")}
             </Button>
           )}
         </div>

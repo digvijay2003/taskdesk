@@ -70,6 +70,10 @@ final class VoiceOutbox: ObservableObject {
             var cwd: String
             var place: String?
             var incognito: Bool
+            /// The model picked on New task and its options (nil: the default model).
+            var provider: String? = nil
+            var model: String? = nil
+            var traits: ModelOptions.Traits? = nil
         }
 
         var event: ChatEvent {
@@ -192,7 +196,7 @@ final class VoiceOutbox: ObservableObject {
             guard !text.isEmpty else { throw APIError.http(0, tr("Nothing heard")) }
             if let n = it.newTask {
                 let taskId = it.taskId
-                _ = try await Self.retrying { try await api.newTask(prompt: text, cwd: n.incognito ? "" : n.cwd, place: n.place, id: taskId, incognito: n.incognito) }
+                _ = try await Self.retrying { try await api.newTask(prompt: text, cwd: n.incognito ? "" : n.cwd, place: n.place, id: taskId, incognito: n.incognito, provider: n.provider, model: n.model, traits: n.traits) }
                 _ = await store.refresh()
             } else {
                 let taskId = it.taskId, askId = it.askId
@@ -212,7 +216,7 @@ final class VoiceOutbox: ObservableObject {
         if let n = it.newTask {
             let typed = it.typed, taskId = it.taskId, asText = it.asText == true
             _ = try await Self.retrying {
-                try await api.newTask(prompt: typed, cwd: n.incognito ? "" : n.cwd, place: n.place, id: taskId, incognito: n.incognito, voice: voiceId, voiceText: asText)
+                try await api.newTask(prompt: typed, cwd: n.incognito ? "" : n.cwd, place: n.place, id: taskId, incognito: n.incognito, voice: voiceId, voiceText: asText, provider: n.provider, model: n.model, traits: n.traits)
             }
             _ = await store.refresh()
         } else {

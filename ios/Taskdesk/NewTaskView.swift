@@ -14,6 +14,12 @@ struct NewTaskView: View {
     @State private var place = ""
     /// Incognito: the agent runs in an empty box and knows nothing of the person. No folder, no place.
     @State private var incognito = false
+    /// The model picked here (nil: the default model; provider "auto": Automatic) and its options (reasoning, speed, …).
+    @State private var model: ModelRows.Pick?
+    @State private var traits: ModelOptions.Traits = [:]
+    @State private var models: [ModelItem] = []
+    @State private var providers: [ProviderUsage] = []
+    @State private var pickingModel = false
     @State private var error: String?
     @FocusState private var focused: Bool
     // Held, not observed (see TaskDetailView): only the voice row below observes them.
@@ -106,6 +112,7 @@ struct NewTaskView: View {
                     if cwd == "auto" { Text(tr("Taskdesk picks the folder from the task, or makes a new one.")) }
                 }
                 }
+                if !incognito { Section { modelField } }
                 if store.places.count > 1 && !incognito {
                     Section {
                         Picker(tr("Runs on"), selection: $place) {
@@ -122,6 +129,17 @@ struct NewTaskView: View {
                     }
                 }
                 if let error { Text(error).foregroundStyle(.red) }
+            }
+            .sheet(isPresented: $pickingModel) {
+                if let api = store.api {
+                    ModelPicker(current: model ?? .init(provider: "", model: ""), picked: traits, api: api,
+                                startTab: UserDefaults.standard.string(forKey: "demoModelTab"), onTraits: { traits = $0 }) { provider, m in
+                        pickingModel = false
+                        let next = ModelRows.Pick(provider: provider, model: m ?? (provider == "auto" ? "auto" : ""))
+                        if next != model { traits = [:] }  // a new model starts with its defaults
+                        model = next
+                    }
+                }
             }
             .navigationTitle(tr("New task"))
             .scrollDismissesKeyboard(.interactively)
@@ -156,9 +174,25 @@ struct NewTaskView: View {
                     if v == "locked" { voice.phase = .locked }
                     return
                 }
-                #endif
+                // `-demoNewModel <provider>/<model>`: New task with that model picked; `-demoNewModels 1` opens the picker.
+                if let m = UserDefaults.standard.string(forKey: "demoNewModel"), let slash = m.firstIndex(of: "/") {
+                    model = .init(provider: String(m[..<slash]), model: String(m[m.index(after: slash)...]))
+                    traits = ["effort": .choice("high"), "fastMode": .on(true)]
+                }
+                if UserDefaults.standard.bool(forKey: "demoNewModels") {
+                    Task { try? await Task.sleep(for: .seconds(2)); pickingModel = true }
+                }
+                // The Model row's shots: no keyboard over it.
+                focused = UserDefaults.standard.string(forKey: "demoNewModel") == nil
+                #else
                 focused = true
+                #endif
                 guard let api = store.api else { return }
+                // For the Model field's name, logo and options; the picker loads its own.
+                async let m = try? api.models()
+                async let p = try? api.providers()
+                models = await m ?? []
+                providers = await p ?? []
                 do {
                     folders = try await api.folders()
                 } catch { self.error = error.localizedDescription }
@@ -166,6 +200,31 @@ struct NewTaskView: View {
                 if place.isEmpty { place = store.places.first { $0.default }?.id ?? store.places.first?.id ?? "" }
             }
         }
+    }
+
+    /// The model as a row like Folder: "Default", or the provider's logo, the model and its options ("Opus 5.5 · High ·
+    /// Fast"). A tap opens the model picker (ModelPicker, the same as a task's, with the options bar).
+    private var modelField: some View {
+        let pick = model
+        let m = pick.flatMap { p in models.first { $0.provider == p.provider && $0.id == p.model } }
+        let name = pick == nil ? tr("Default") : pick?.provider == "auto" ? tr("Automatic") : (m?.label.flatMap { $0.isEmpty ? nil : $0 } ?? pick?.model ?? "")
+        let detail = pick.map { ModelOptions.detail(ModelPicker.options(models, $0), traits).split(separator: " · ").map { tr(String($0)) }.joined(separator: " · ") } ?? ""
+        let provider = pick.flatMap { p in providers.first { $0.id == p.provider } }
+        return Button { pickingModel = true } label: {
+            HStack(spacing: 8) {
+                Text(tr("Model")).foregroundStyle(Palette.ink)
+                Spacer(minLength: 8)
+                if pick?.provider == "auto" { Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(.secondary) }
+                else if let provider {
+                    ProviderLogo(key: ModelRows.logoKey(.init(id: provider.id, name: provider.name, kind: provider.kind, ready: provider.ready, agent: provider.agent)), size: 16)
+                }
+                Text(detail.isEmpty ? name : "\(name) · \(detail)").foregroundStyle(.secondary).lineLimit(1)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.inkFaint)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel([tr("Model"), name, detail].filter { !$0.isEmpty }.joined(separator: ", "))
     }
 
     /// What another app shared: its text goes into the box (after what is there), its files are attached and uploaded.
@@ -254,6 +313,7 @@ struct NewTaskView: View {
         let t = pendingTask(id: id, text: text, voice: file != nil, cwd: cwd, place: place, incognito: incognito)
         let files = self.files
         let cwd = self.cwd, place = self.place, incognito = self.incognito
+        let pick = incognito ? nil : model, picks = incognito ? [:] : traits
         if let file {
             let st = store
             store.add(t)
@@ -261,7 +321,8 @@ struct NewTaskView: View {
             onCreated(id)
             Task {
                 let full = await files.composeWhenReady(text)
-                VoiceOutbox.shared.send(taskId: id, file: file, typed: full, newTask: .init(cwd: cwd, place: place.isEmpty ? nil : place, incognito: incognito), store: st,
+                VoiceOutbox.shared.send(taskId: id, file: file, typed: full, newTask: .init(cwd: cwd, place: place.isEmpty ? nil : place, incognito: incognito,
+                                                                                                provider: pick?.provider, model: pick?.model, traits: picks.isEmpty ? nil : picks), store: st,
                                         asText: true, heard: rec?.heard ?? "", voiceId: rec?.voiceId)
             }
             return
@@ -273,7 +334,8 @@ struct NewTaskView: View {
         Task {
             do {
                 let full = await files.composeWhenReady(text)
-                _ = try await api.newTask(prompt: full, cwd: incognito ? "" : cwd, place: place.isEmpty ? nil : place, id: id, incognito: incognito)
+                _ = try await api.newTask(prompt: full, cwd: incognito ? "" : cwd, place: place.isEmpty ? nil : place, id: id, incognito: incognito,
+                                       provider: pick?.provider, model: pick?.model, traits: picks)
                 _ = await store.refresh()
             } catch {
                 // The answer may be what got lost: when the server knows the id, the task did start.

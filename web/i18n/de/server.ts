@@ -387,4 +387,23 @@ export const DE_SERVER: Record<string, string> = {
   "This sign-in has ended. Start it again.": "Diese Anmeldung ist beendet. Starte sie neu.",
   "The sign-in page is not there yet. Try again in a moment.": "Die Anmeldeseite ist noch nicht da. Versuche es gleich noch einmal.",
   "That is not a sign-in page Taskdesk opens on your computer.": "Das ist keine Anmeldeseite, die Taskdesk auf deinem Computer öffnet.",
+
+  // Messenger cards (server/channels.ts cardAsk, cardDone): Taskdesk's own words around the agent's question, choices
+  // and steps on WhatsApp, Telegram, Slack, Discord and Email, in the person's language
+  'Reply with one line each:': 'Antworte mit je einer Zeile:',
+  '(e.g. {example})': '(z. B. {example})',
+  'Tap a choice or answer in your own words.': 'Tippe auf eine Auswahl oder antworte in eigenen Worten.',
+  'Answer with a number or answer in your own words.': 'Antworte mit einer Zahl oder in eigenen Worten.',
+  'Tap one, or write several numbers (e.g. 1, 3).': 'Tippe auf eine, oder schreib mehrere Zahlen (z. B. 1, 3).',
+  'Answer with one or more numbers (e.g. 1, 3), or write.': 'Antworte mit einer oder mehreren Zahlen (z. B. 1, 3) oder schreib.',
+  'Tap a choice, or write.': 'Tippe auf eine Auswahl oder schreib.',
+  'Answer with a number, or write.': 'Antworte mit einer Zahl oder schreib.',
+  'Commands run from the Taskdesk app.': 'Befehle laufen aus der Taskdesk-App.',
+  'A passkey approval waits in the Taskdesk app.': 'Eine Passkey-Freigabe wartet in der Taskdesk-App.',
+  '{label} waits in the Taskdesk app.': '{label} wartet in der Taskdesk-App.',
+  'A sign-in waits in the Taskdesk live view:': 'Eine Anmeldung wartet in der Live-Ansicht von Taskdesk:',
+  'Next:': 'Weiter:',
+  'Tap a step to go on.': 'Tippe auf einen Schritt, um weiterzumachen.',
+  'Reply with a number (or several) to go on.': 'Antworte mit einer Zahl (oder mehreren), um weiterzumachen.',
+  '(open it in the Taskdesk app)': '(in der Taskdesk-App öffnen)',
 };

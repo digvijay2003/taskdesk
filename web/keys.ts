@@ -96,3 +96,25 @@ export function localizeKeys(root: Element = document.body, mac = IS_MAC): () =>
   obs.observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });
   return () => obs.disconnect();
 }
+
+const ARIA_MOD: Record<string, (mac: boolean) => string> = { '⌃': () => 'Control', '⌘': (mac) => (mac ? 'Meta' : 'Control'), '⌥': () => 'Alt', '⇧': () => 'Shift' };
+const ARIA_MOD_ORDER = ['Control', 'Alt', 'Shift', 'Meta'];
+const ARIA_KEY: Record<string, string> = { '↵': 'Enter', esc: 'Escape', '↑': 'ArrowUp', '↓': 'ArrowDown', '←': 'ArrowLeft', '→': 'ArrowRight', '⌫': 'Backspace', '⇥': 'Tab', space: 'Space' };
+
+/**
+ * A key hint the app shows ("⇧⌘I", "⌘↵", "esc", "E", 3) as the value of aria-keyshortcuts ("Shift+Meta+I" on the
+ * Mac, "Control+Shift+I" elsewhere; "Escape", "E", "3"), so a control whose key cap is hidden from screen readers
+ * (`<Kbd hint>`) still tells them its key. Modifiers first (Control, Alt, Shift, Meta), then the key as
+ * KeyboardEvent.key names it. Nothing (undefined) for no hint (false, null, ""), a modifier alone or text that is no
+ * single key ("1–9", a sequence like the palette's "G T" or "⇧ D, I"): then the attribute is left out. Modifiers
+ * may stand apart ("⇧ ⌘ E", the palette's way). Tested in keys.test.ts.
+ */
+export function ariaKeys(hint: string | number | false | null | undefined, mac = IS_MAC): string | undefined {
+  if (hint === false || hint === null || hint === undefined) return undefined;
+  const m = /^((?:(?:[⌃⌘⌥⇧]|Ctrl\+) ?)*)(.+)$/.exec(String(hint).trim());
+  if (!m) return undefined;
+  const mods = [...new Set([...m[1].replace(/Ctrl\+/g, '⌃').replace(/ /g, '')].map((c) => ARIA_MOD[c](mac)))].sort((a, b) => ARIA_MOD_ORDER.indexOf(a) - ARIA_MOD_ORDER.indexOf(b));
+  const raw = m[2];
+  const key = ARIA_KEY[raw] ?? ARIA_KEY[raw.toLowerCase()] ?? ([...raw].length === 1 && !/[⌃⌘⌥⇧\s–-]/.test(raw) ? raw.toUpperCase() : /^F(?:[1-9]|1[0-2])$/.test(raw) ? raw : '');
+  return key ? [...mods, key].join('+') : undefined;
+}

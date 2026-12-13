@@ -29,7 +29,7 @@ import type { Ctx } from './ctx.ts';
 import { isMultiplayer, personByLogin } from './people.ts';
 import { viaSocket as viaServe } from './routes/router.ts';
 import { DATA_DIR, addEvent, broadcast, getEvents, getTask, listTasks, patchEvent, type Command } from './store.ts';
-import { mcpTokenOk } from './authz.ts';
+import { turnMcpTokenOk } from './authz.ts';
 import { mcpDispatch } from './mcpdispatch.ts';
 import { afterCardCommand } from './asks.ts';
 import { type MacAction, actionLabel } from './macactions.ts';
@@ -779,13 +779,13 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
       return;
     }
     // An agent of a task that runs on this computer (runner.ts acpTurn, the "my computer" place) calls its Taskdesk
-    // tools: only for a task of this connection's person, with that task's token (authz.ts).
+    // tools: only for a task of this connection's person, with that turn's own token (authz.ts openTurnMcpToken).
     if (m.t === 'mcp' && typeof m.id === 'string' && conn.ready) {
       const r = m as { id: string; task?: unknown; connector?: unknown; token?: unknown; body?: unknown };
       const task = typeof r.task === 'string' ? getTask(r.task) : undefined;
       const channelMcp = mcpDispatch();
-      // Only while the task runs on this computer (its place, a turn going): an old token found there later is no key.
-      if (!task || (task.owner ?? null) !== conn.person || task.place !== 'my-mac' || !task.busy || !channelMcp || !mcpTokenOk(task.id, r.token)) {
+      // Only while the task runs on this computer with this turn's token: an old token found there later is no key.
+      if (!task || (task.owner ?? null) !== conn.person || task.place !== 'my-mac' || !task.busy || !channelMcp || !turnMcpTokenOk(task.id, r.token)) {
         send({ t: 'answer', id: r.id, error: 'Forbidden: not a running task of this person on this computer, or a wrong token.', forbidden: true });
         return;
       }

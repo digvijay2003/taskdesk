@@ -178,6 +178,12 @@ async function splitReminder(ctx: Ctx, task: Task, until: number, then: NonNulla
   if ('error' in m) return m;
   const { want, routed, model } = m;
   const prompt = reminderPrompt(task, then.reply, until);
+  // The same reminder (same follow-up, same time) that still waits is the one the person asked for: no second task.
+  const twin = listTasks().find((t) => t.parentTaskId === task.id && t.status === 'input' && t.remindAt === until && t.remindThen?.reply === prompt);
+  if (twin) {
+    if (then.askId) patchEvent(task.id, then.askId, { answered: true });
+    return { newTaskId: twin.id };
+  }
   const next = createTask({ prompt, cwd: task.cwd, provider: want, model, title: title || then.reply.split('\n')[0].slice(0, 80), place: task.place, parentTaskId: task.id, ...(routed ? { route: { pick: 'pending' } as const } : {}), ...origin(ctx, task.owner) });
   // No turn now: it waits in Later, and when it is due its first message starts the session (fireReminders).
   updateTask(next.id, { status: 'input', pending: null, remindAt: until, remindThen: { reply: prompt } });
@@ -1111,10 +1117,13 @@ export function register(router: Router) {
           if (step.kind === 'remind') {
             // Not a choice that ends the card: the task hides until then and comes back with the card still open.
             if (!can(ctx, task, 'remind')) return json(res, 403, { error: deniedMessage(task, 'remind') });
+            // Set once per card: a second click (a stale card, a double tap) makes no second reminder.
+            if (done.reminded?.includes(index)) return json(res, 200, { ok: true, already: true });
             const r = resolveRemind(task, { step: index });
             if ('error' in r) return json(res, 400, { error: r.error });
             const done2 = await remindTask(ctx, task, r.until, r.then, r.title);
             if (done2.error) return json(res, 400, { error: done2.error });
+            patchEvent(task.id, done.id, { reminded: [...(done.reminded ?? []), index] });
             return json(res, 200, { ok: true, until: r.until, ...(done2.newTaskId ? { newTaskId: done2.newTaskId } : {}) });
           }
           if (step.kind === 'here') {
@@ -1330,10 +1339,14 @@ export function register(router: Router) {
           return json(res, 200, { ok: true });
         }
         if (action === 'remind') {
+          // A "remind" step of the done card is set once: a second click (a stale card, a double tap) makes no second reminder.
+          const card = body.step !== undefined ? [...getEvents(task.id)].reverse().find((e): e is Extract<ChatEvent, { kind: 'done' }> => e.kind === 'done') : undefined;
+          if (card?.reminded?.includes(Number(body.step))) return json(res, 200, { ok: true, already: true });
           const r = resolveRemind(task, body);
           if ('error' in r) return json(res, 400, { error: r.error });
           const done2 = await remindTask(ctx, task, r.until, r.then, r.title, body.tz);
           if (done2.error) return json(res, 400, { error: done2.error });
+          if (card) patchEvent(task.id, card.id, { reminded: [...(card.reminded ?? []), Number(body.step)] });
           return json(res, 200, { ok: true, until: r.until, ...(done2.newTaskId ? { newTaskId: done2.newTaskId } : {}) });
         }
         if (action === 'restore') {

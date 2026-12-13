@@ -41,8 +41,8 @@ export function UpdatePanel({ feed, startedAt, onClose, onRetry }: { feed: Updat
         {v.detail && <span className="up-detail">{v.detail}</span>}
       </div>
       {v.tone === "failed" && onRetry && (
-        <Button size="sm" onClick={onRetry} data-tip={tr("Try again · ⇧U")}>
-          {tr("Try again")} <Kbd>⇧U</Kbd>
+        <Button size="sm" onClick={onRetry} data-tip={tr("Try again · ⇧U")} kbd="⇧U">
+          {tr("Try again")}
         </Button>
       )}
     </div>

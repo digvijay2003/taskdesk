@@ -39,6 +39,8 @@ Android (`android/…/Theme.kt`) apps use the same tokens and button kinds. Wher
      `Progress` bar. Lint: `spinner`.
 8. **Keycaps.** `<Kbd>`: on the Mac the modifiers are drawn glyphs (⇧ ⌘ ⌥ ⌃ ↵ ⌫ ⇥ and the arrows,
    `web/ui/keycap.ts`), elsewhere the words ("Ctrl+Shift+K"). Never a raw `<kbd>`.
+   Use `<Button kbd="E">` to keep the shortcut out of the accessible name. For other controls, use `<Kbd hint>`
+   and set `aria-keyshortcuts={ariaKeys("E")}` on the control. Keep keys in help and instructions readable.
 
 A new page or component follows these rules from its first version; screenshots of every UI change (light and dark)
 go into its PR.

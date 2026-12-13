@@ -4,6 +4,7 @@
 // computer. Keys: S scans again, L looks for a password export (on a Mac only then: macOS asks for Downloads, Desktop
 // and Documents, and the row says so before), 1–9 tick a part, ⌘↵ imports. The person's own click only (the server
 // refuses agents).
+import { ariaKeys } from "./keys.ts";
 import { keyAway } from "./surface.tsx";
 import { Button } from "./ui/parts.tsx";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
@@ -202,8 +203,8 @@ export function ImportComputer({
           // In the tour the primary button reads the computer the first time; a second button for the same thing
           // would only make people wonder which one to press. It shows once a scan is there, to read again.
           compact && !scan ? undefined : (
-            <Button busy={busy === "scan"} size="sm" disabled={!!busy} tip={scan ? tr("Read your computer again · S") : tr("Read your computer · S")} onClick={() => doScan()}>
-              {busy === "scan" ? tr("Reading…") : scan ? tr("Read it again") : tr("Read my computer")} <Kbd>S</Kbd>
+            <Button busy={busy === "scan"} size="sm" disabled={!!busy} tip={scan ? tr("Read your computer again · S") : tr("Read your computer · S")} onClick={() => doScan()} kbd="S">
+              {busy === "scan" ? tr("Reading…") : scan ? tr("Read it again") : tr("Read my computer")}
             </Button>
           )
         }
@@ -235,13 +236,13 @@ export function ImportComputer({
               ) : p.importable ? (
                 <span className="import-tick" data-tip={tr("Import it · {key}", { key: keys[p.id] ?? "" })}>
                   <Label htmlFor={`import-${p.id}`} className="import-tick-key">
-                    <Kbd>{keys[p.id]}</Kbd>
+                    <Kbd hint>{keys[p.id]}</Kbd>
                   </Label>
-                  <Checkbox id={`import-${p.id}`} checked={ticks.has(p.id)} disabled={!!busy} onCheckedChange={() => toggle(p.id)} aria-label={tr("Import {name}", { name: tr(p.title) })} />
+                  <Checkbox id={`import-${p.id}`} aria-keyshortcuts={ariaKeys(keys[p.id])} checked={ticks.has(p.id)} disabled={!!busy} onCheckedChange={() => toggle(p.id)} aria-label={tr("Import {name}", { name: tr(p.title) })} />
                 </span>
               ) : p.look && !results ? (
-                <Button busy={busy === "scan" && looking} size="sm" disabled={!!busy} tip={tr("Look in Downloads, Desktop and Documents · L")} onClick={() => doScan(true)}>
-                  {busy === "scan" && looking ? tr("Looking…") : p.look === "again" ? tr("Look again") : tr("Look for an export file")} <Kbd>L</Kbd>
+                <Button busy={busy === "scan" && looking} size="sm" disabled={!!busy} tip={tr("Look in Downloads, Desktop and Documents · L")} onClick={() => doScan(true)} kbd="L">
+                  {busy === "scan" && looking ? tr("Looking…") : p.look === "again" ? tr("Look again") : tr("Look for an export file")}
                 </Button>
               ) : p.here ? (
                 <Badge tone="ok">{tr("Ready here")}</Badge>
@@ -278,8 +279,8 @@ export function ImportComputer({
       {scan && !results && !compact && (
         <div className="import-bar">
           <span className="muted">{ticked.length ? tr("{n} ticked", { n: ticked.length }) : tr("Tick what to import")}</span>
-          <Button busy={busy === "run"} variant="primary" disabled={!ticked.length || !!busy} tip={tr("Import the ticked parts · ⌘↵")} onClick={run}>
-            {busy === "run" ? tr("Importing…") : tr("Import")} <Kbd>⌘↵</Kbd>
+          <Button busy={busy === "run"} variant="primary" disabled={!ticked.length || !!busy} tip={tr("Import the ticked parts · ⌘↵")} onClick={run} kbd="⌘↵">
+            {busy === "run" ? tr("Importing…") : tr("Import")}
           </Button>
         </div>
       )}

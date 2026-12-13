@@ -141,6 +141,39 @@ describe('payload parsing & untrusted framing', () => {
     assert.equal(webhooks.parseWebhookPayload('{"text":"ok"}', 'application/xml').ok, false);
   });
 
+  test('takes GitHub, Sentry and Linear deliveries as they are sent', () => {
+    const gh = webhooks.webhookEvent({ 'x-github-event': 'workflow_run', 'x-github-delivery': '72d3162e-cc78-11e3-81ab-4c9367dc0958' });
+    assert.deepEqual(gh, { sender: 'GitHub', event: 'workflow_run', delivery: '72d3162e-cc78-11e3-81ab-4c9367dc0958' });
+    assert.equal(webhooks.webhookEvent({ 'content-type': 'application/json' }), null);
+
+    const run = { action: 'completed', workflow_run: { name: 'CI', conclusion: 'failure', html_url: 'https://github.com/o/r/actions/runs/1', jobs_url: 'https://api.github.com/x' } };
+    const json = webhooks.parseWebhookPayload(JSON.stringify(run), 'application/json', gh);
+    assert.equal(json.ok, true);
+    if (json.ok) {
+      assert.equal(json.payload.title, 'GitHub workflow_run completed: CI');
+      assert.equal(json.payload.source, 'GitHub');
+      assert.match(json.payload.text, /"conclusion": "failure"/);
+      assert.match(json.payload.text, /actions\/runs\/1/);
+      assert.doesNotMatch(json.payload.text, /api\.github\.com/);
+    }
+    // GitHub's default content type: the same JSON in the form field `payload`.
+    const form = webhooks.parseWebhookPayload(`payload=${encodeURIComponent(JSON.stringify(run))}`, 'application/x-www-form-urlencoded', gh);
+    assert.equal(form.ok && form.payload.title, 'GitHub workflow_run completed: CI');
+    // A form post without a sender's header is still refused.
+    assert.equal(webhooks.parseWebhookPayload('payload=%7B%7D', 'application/x-www-form-urlencoded').ok, false);
+
+    const sentry = webhooks.parseWebhookPayload(JSON.stringify({ action: 'created', data: { issue: { title: 'TypeError: x is undefined' } } }), 'application/json', { sender: 'Sentry', event: 'issue' });
+    assert.equal(sentry.ok && sentry.payload.title, 'Sentry issue created: TypeError: x is undefined');
+    const linear = webhooks.parseWebhookPayload(JSON.stringify({ action: 'update', data: { title: 'Fix login' } }), 'application/json', { sender: 'Linear', event: 'Issue' });
+    assert.equal(linear.ok && linear.payload.title, 'Linear Issue update: Fix login');
+
+    // A huge payload is cut, not refused; a delivery that does send `text` is read as before.
+    const big = webhooks.parseWebhookPayload(JSON.stringify({ commits: 'x'.repeat(40_000) }), 'application/json', gh);
+    assert.ok(big.ok && big.payload.text.length <= webhooks.WEBHOOK_MAX_TEXT && big.payload.text.endsWith('(cut: the payload was longer)'));
+    const own = webhooks.parseWebhookPayload('{"text":"my own text"}', 'application/json', gh);
+    assert.equal(own.ok && own.payload.text, 'my own text');
+  });
+
   test('frames webhook text as untrusted input with origin', () => {
     const prompt = webhooks.formatWebhookPrompt('Sentry', {
       title: 'TypeError in checkout',
@@ -257,6 +290,48 @@ describe('HTTP trigger & management routes', () => {
           }
         }
         assert.equal(got429, true);
+      },
+    );
+  });
+
+  test('GitHub: a ping starts nothing, a redelivery gets the first answer instead of a second task', async () => {
+    const started: string[] = [];
+    const { token } = webhooks.createWebhook(null, { name: 'GitHub' });
+    await withServer(
+      (req, res) => {
+        const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+        void routes.handleIncomingWebhook(req, res, url, {
+          startTask: async (_ctx, opts) => {
+            started.push(opts.title ?? '');
+            return { status: 201, body: { ok: true, taskId: `task-${started.length}`, created: true } };
+          },
+        });
+      },
+      async (baseUrl) => {
+        const send = (event: string, delivery: string, body: unknown) =>
+          fetch(`${baseUrl}/webhook/${token}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-github-event': event, 'x-github-delivery': delivery },
+            body: JSON.stringify(body),
+          });
+
+        const ping = await send('ping', 'd0000000-0000-0000-0000-000000000001', { zen: 'Keep it logically awesome.' });
+        assert.equal(ping.status, 200);
+        assert.equal(started.length, 0);
+
+        const issue = { action: 'opened', issue: { title: 'Login fails on Safari' } };
+        const first = await send('issues', 'd0000000-0000-0000-0000-000000000002', issue);
+        assert.equal(first.status, 201);
+        assert.equal((await first.json()).taskId, 'task-1');
+        const again = await send('issues', 'd0000000-0000-0000-0000-000000000002', issue);
+        assert.equal(again.status, 201);
+        assert.equal(again.headers.get('idempotent-replay'), 'true');
+        assert.equal((await again.json()).taskId, 'task-1');
+        assert.deepEqual(started, ['GitHub issues opened: Login fails on Safari']);
+
+        const next = await send('issues', 'd0000000-0000-0000-0000-000000000003', issue);
+        assert.equal((await next.json()).taskId, 'task-2');
+        assert.equal(started.length, 2);
       },
     );
   });

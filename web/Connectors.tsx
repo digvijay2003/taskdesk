@@ -267,11 +267,11 @@ export function Connectors({
         {server && onTerminal && <ServerSignIn onTerminal={onTerminal} />}
         <div className="dialog-bar">
           <span style={{ flex: 1 }} />
-          <Button variant="ghost" onClick={onClose}>
-            {tr("Cancel")} <Kbd>esc</Kbd>
+          <Button variant="ghost" onClick={onClose} kbd="esc">
+            {tr("Cancel")}
           </Button>
-          <Button variant="primary" disabled={!data} onClick={save}>
-            {tr("Save")} <Kbd>⌘↵</Kbd>
+          <Button variant="primary" disabled={!data} onClick={save} kbd="⌘↵">
+            {tr("Save")}
           </Button>
         </div>
     </Surface>

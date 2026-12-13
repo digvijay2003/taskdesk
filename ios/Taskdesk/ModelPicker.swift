@@ -4,9 +4,12 @@ import SwiftUI
 /// model, a row of tabs under it (♥ Favorites, then one logo per provider), and the rows of the tab. ♥ shows Automatic,
 /// the favourites (the same list on every device, GET/POST /api/settings/favorites), then each ready provider's last
 /// used model (kept on this phone) and its recommended one. The rules are ModelRows (the web's, tested with the same
-/// cases); Android's ModelSheet is the same picker. A pick posts the task action `model`.
+/// cases); Android's ModelSheet is the same picker. A task's pick posts the task action `model`; New task keeps it.
 struct ModelPicker: View {
-    let task: TaskItem
+    /// The model in use: a task's, or New task's pick (provider "" = the default model: no options to show).
+    let current: ModelRows.Pick
+    /// The picks of the model's options so far (a task's `traits`, or New task's).
+    var picked: ModelOptions.Traits? = nil
     let api: API
     /// The tab to open on instead of the usual one (the simulator shots' `-demoModelTab`).
     var startTab: String? = nil
@@ -25,7 +28,8 @@ struct ModelPicker: View {
     /// The picks shown in the options bar: the task's, then every change here at once.
     @State private var traits: ModelOptions.Traits?
 
-    private var current: ModelRows.Pick {
+    /// A task's model as the picker shows it (Automatic while its routing is on).
+    static func current(of task: TaskItem) -> ModelRows.Pick {
         task.route != nil ? .init(provider: "auto", model: "auto") : .init(provider: task.provider ?? "claude", model: task.model ?? "")
     }
     private var shown: [ModelRows.Provider] {
@@ -39,8 +43,11 @@ struct ModelPicker: View {
         return ModelRows.rows(models: list, providers: shown, favs: favs, recents: recents, tab: tab ?? ModelRows.fav, q: q, open: open, auto: true, current: current)
     }
     /// The options of the task's model (Reasoning, Speed, Ultracode, …), from its row of `GET /api/models`.
-    private var options: [ModelOptions.Descriptor] {
-        guard current.provider != "auto", let models else { return [] }
+    private var options: [ModelOptions.Descriptor] { Self.options(models ?? [], current) }
+
+    /// The options of a model (from its row of `GET /api/models`); none for Automatic and the default model.
+    static func options(_ models: [ModelItem], _ current: ModelRows.Pick) -> [ModelOptions.Descriptor] {
+        guard current.provider != "auto", !current.provider.isEmpty else { return [] }
         let mine = models.filter { $0.provider == current.provider }
         let m = mine.first { $0.id == current.model } ?? (current.model.isEmpty ? mine.first { $0.isDefault == true } : nil)
         return m?.options ?? []
@@ -80,10 +87,10 @@ struct ModelPicker: View {
     }
 
     /// The model's options as chips under the list: a select opens a menu of its choices (the default marked
-    /// Recommended), a switch turns on and off. Each change goes to the task at once.
+    /// Recommended), a switch turns on and off. Each change goes out at once (a task's action, or New task's pick).
     private var optionsBar: some View {
         let opts = options
-        let picks = traits ?? task.traits
+        let picks = traits ?? picked
         return VStack(spacing: 0) {
             Divider()
             ScrollView(.horizontal, showsIndicators: false) {
@@ -134,7 +141,7 @@ struct ModelPicker: View {
     }
 
     private func setOption(_ id: String, _ v: ModelOptions.Value) {
-        let next = ModelOptions.next(options, traits ?? task.traits, id: id, value: v)
+        let next = ModelOptions.next(options, traits ?? picked, id: id, value: v)
         traits = next
         onTraits(next)
     }

@@ -138,6 +138,8 @@ test('the prompt names the configured folder and no fixed person, path or routin
   assert.match(p, /~\/assistant\/wa\/threads\.md/);
   assert.doesNotMatch(p, /\.claude\/wa/);
   assert.doesNotMatch(p, /\bTim\b|Janik|reminders\.json|7:30/);
+  assert.match(p, /no ask_user for it/, 'the routine question goes out once, not as text and card');
+  assert.match(p, /Never both a question in your text and the same question on ask_user/);
   assert.match(whatsappNote('Cara'), /~\/\.claude\/wa\/threads\.md/);
 });
 

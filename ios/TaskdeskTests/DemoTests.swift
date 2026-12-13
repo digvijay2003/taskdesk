@@ -15,7 +15,7 @@ final class DemoTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(tasks.count, 8)
         for t in tasks { _ = try JSONDecoder().decode([ChatEvent].self, from: get("/api/tasks/\(t.id)/events")) }
         let me = try JSONDecoder().decode(Me.self, from: get("/api/me"))
-        XCTAssertEqual(me.caps?.vault, false)
+        XCTAssertEqual(me.caps?.vault, true)
         _ = try JSONDecoder().decode(TodosPage.self, from: get("/api/todos"))
         _ = try JSONDecoder().decode([Folder].self, from: get("/api/folders"))
         _ = try JSONDecoder().decode([PlaceItem].self, from: get("/api/places"))
@@ -62,6 +62,27 @@ final class DemoTests: XCTestCase {
         XCTAssertEqual(after?.owner, "demo")
         XCTAssertNil(after?.ownerOffer)
         XCTAssertEqual(try JSONDecoder().decode([ChatEvent].self, from: get("/api/tasks/b2/events")).first { $0.id == card?.id }?.answered, true)
+    }
+
+    /// #1813: the card payment of "Renew the domain" (t12) shows through /api/vault, like Android's demo, and
+    /// approving or denying it answers the task like a real card_fill would.
+    func testCardPaymentApproval() throws {
+        _ = try get("/api/tasks/t12/events") // opening the chat asks, as login_fill/card_fill would
+        let logins = try JSONDecoder().decode(LoginsEnvelope.self, from: get("/api/vault")).logins
+        let grant = logins?.grants.first { $0.id == "demo-pay" }
+        XCTAssertEqual(grant?.taskId, "t12")
+        XCTAssertEqual(grant?.state, "pending")
+        XCTAssertEqual(grant?.kind, "card")
+        XCTAssertEqual(grant?.amount, "$12.00")
+        XCTAssertNotNil(grant?.shown, "the signed text decodes (v2, same id and rev)")
+
+        try post("/api/vault/logins/demo-pay/approve", [:])
+        let after = try JSONDecoder().decode(LoginsEnvelope.self, from: get("/api/vault")).logins
+        XCTAssertEqual(after?.grants.first { $0.id == "demo-pay" }?.state, "active")
+        let t = try JSONDecoder().decode([TaskItem].self, from: get("/api/tasks")).first { $0.id == "t12" }
+        XCTAssertEqual(t?.pending, "done")
+        let events = try JSONDecoder().decode([ChatEvent].self, from: get("/api/tasks/t12/events"))
+        XCTAssertTrue(events.contains { $0.text?.contains("Paid $12.00") == true })
     }
 
     func testRequestsToTheDemoHostStayInTheApp() async throws {

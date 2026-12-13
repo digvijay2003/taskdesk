@@ -131,12 +131,12 @@ test('an ACP agent on an SSH place runs there, in the folder there, with its Tas
   assert.match(fs.readFileSync(path.join(log, 'ssh'), 'utf8'), /^box\.example\.com R cd /m);
   const sess = JSON.parse(fs.readFileSync(path.join(log, 'sessions'), 'utf8').trim().split('\n')[0]) as { cwd: string; mcpServers: { command: string; env: { name: string; value: string }[] }[] };
   assert.equal(sess.cwd, work);
-  // The bridge is `node` there and goes through the socket, always with the task's token.
+  // The bridge is `node` there and goes through the socket, with a per-turn token (never the task's own token).
   const tk = sess.mcpServers.find((s) => s.env.some((e) => e.name === 'TASKDESK_MCP_SOCKET'));
   assert.equal(tk?.command, 'node');
   assert.equal(seen[0]?.task, t.id);
   assert.equal(seen[0]?.connector, '');
-  assert.ok(issuedMcpToken(t.id));
+  assert.equal(issuedMcpToken(t.id), undefined, 'SSH turns use a per-turn token, not the task token');
   assert.deepEqual(hits, [], "nothing reached the service's port");
   // The turn's socket here is closed with the turn.
   await until('forward closed', () => !fs.readdirSync(path.join(data, 'fwd')).length, 5000);
@@ -144,32 +144,70 @@ test('an ACP agent on an SSH place runs there, in the folder there, with its Tas
   await until('socket removed', () => !fs.readdirSync(path.join(dir, '.taskdesk-mirror', 'sock')).length, 5000);
 });
 
-test("the turn's socket serves only that task's MCP endpoints, each call with its token", async () => {
+test("the turn's socket serves only that task's MCP endpoints, each call with its per-turn token, plus /ping", async () => {
   const fwd = await openMcpForward('t1', path.join(dir, 'fwd-test'));
-  const call = (url: string, headers: Record<string, string> = {}, method = 'POST') =>
+  const call = (socketPath: string, url: string, headers: Record<string, string> = {}, method = 'POST') =>
     new Promise<number>((resolve, reject) => {
-      const r = http.request({ socketPath: fwd.path, path: url, method, headers: { 'content-type': 'application/json', ...headers } }, (res) => {
+      const r = http.request({ socketPath, path: url, method, headers: { 'content-type': 'application/json', ...headers } }, (res) => {
         res.resume();
         resolve(res.statusCode ?? 0);
       });
       r.on('error', reject);
-      r.end(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }));
+      r.end(method === 'POST' ? JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) : undefined);
     });
-  const token = { 'x-taskdesk-token': mcpTokenFor('t1') };
+  const token = { 'x-taskdesk-token': fwd.token };
   const before = seen.length;
   try {
     assert.equal((fs.statSync(fwd.path).mode & 0o777).toString(8), '600');
-    assert.equal(await call('/mcp/t1'), 403, 'no token');
-    assert.equal(await call('/mcp/t1', { 'x-taskdesk-token': 'wrong' }), 403, 'wrong token');
-    assert.equal(await call('/mcp/t2', { 'x-taskdesk-token': mcpTokenFor('t2') }), 404, 'another task');
-    assert.equal(await call('/api/terminal', { ...token, 'x-taskdesk': '1', host: '127.0.0.1' }), 404, 'the API');
-    assert.equal(await call('/mcp/t1', token, 'GET'), 405);
+    assert.equal(await call(fwd.path, '/ping', {}, 'GET'), 204, 'liveness ping');
+    assert.equal(await call(fwd.path, '/mcp/t1'), 403, 'no token');
+    assert.equal(await call(fwd.path, '/mcp/t1', { 'x-taskdesk-token': 'wrong' }), 403, 'wrong token');
+    assert.equal(await call(fwd.path, '/mcp/t1', { 'x-taskdesk-token': mcpTokenFor('t1') }), 403, 'task token refused on turn socket');
+    assert.equal(await call(fwd.path, '/mcp/t2', { 'x-taskdesk-token': mcpTokenFor('t2') }), 404, 'another task');
+    assert.equal(await call(fwd.path, '/api/terminal', { ...token, 'x-taskdesk': '1', host: '127.0.0.1' }), 404, 'the API');
+    assert.equal(await call(fwd.path, '/mcp/t1', token, 'GET'), 405);
     assert.equal(seen.length, before);
-    assert.equal(await call('/mcp/t1', token), 200);
-    assert.equal(await call('/mcp/t1/github', token), 200);
+    assert.equal(await call(fwd.path, '/mcp/t1', token), 200);
+    assert.equal(await call(fwd.path, '/mcp/t1/github', token), 200);
     assert.deepEqual(seen.slice(before).map((x) => [x.task, x.connector]), [['t1', ''], ['t1', 'github']]);
+    // A second turn gets its own token and refuses the first turn's token.
+    const fwd2 = await openMcpForward('t1', path.join(dir, 'fwd-test'));
+    try {
+      assert.notEqual(fwd2.token, fwd.token);
+      assert.equal(await call(fwd2.path, '/mcp/t1', token), 403, 'old turn token refused');
+      assert.equal(await call(fwd2.path, '/mcp/t1', { 'x-taskdesk-token': fwd2.token }), 200);
+    } finally {
+      fwd2.close();
+    }
   } finally {
     fwd.close();
   }
   assert.ok(!fs.existsSync(fwd.path));
+});
+
+test('when the hub stops answering /ping (silent SSH network drop), the remote watcher ends the agent', async () => {
+  const { remoteAgent } = await import('./places.ts');
+  const sockDir = path.join(dir, '.taskdesk-mirror', 'sock');
+  fs.mkdirSync(sockDir, { recursive: true });
+  const sock = path.join(sockDir, 'mcp-drop.sock');
+  fs.rmSync(sock, { force: true });
+  const fwd = await openMcpForward('drop-test', path.join(dir, 'fwd-drop'));
+  const child = remoteAgent(
+    { id: 'box', name: 'Box', ssh: 'box.example.com', home: dir },
+    { cwd: work, bin: 'node', args: ['-e', 'setInterval(() => {}, 60000)'], sock, local: fwd.path, heartbeat: { intervalMs: 100, timeoutMs: 80, maxMisses: 3 } },
+  );
+  let exited: number | null = null;
+  child.on('exit', (code) => { exited = code ?? -1; });
+  try {
+    // While /ping succeeds, the remote agent stays alive past several intervals.
+    await new Promise((r) => setTimeout(r, 400)); // allow: let several 100ms heartbeat intervals pass to verify liveness
+    assert.equal(exited, null, 'agent stays alive while hub answers /ping');
+    // Close the hub's forward socket while the SSH shell's parent stays alive: simulates a silent network drop.
+    fwd.close();
+    await until('remote watcher ended the agent', () => exited !== null, 5000);
+    assert.ok(!fs.existsSync(sock), 'remote socket removed');
+  } finally {
+    fwd.close();
+    if (exited === null) child.kill('SIGKILL');
+  }
 });

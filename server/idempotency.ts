@@ -104,15 +104,15 @@ function digestOf(req: http.IncomingMessage, ms: number): Promise<string | undef
 
 /**
  * Runs `handle` once per (who, method, path, key). `who` names the caller (the person, or "" single-user), so one
- * person's key never answers another's request. Without a valid key, or for GET/HEAD, `handle` just runs.
+ * person's key never answers another's request. The key is the `Idempotency-Key` header unless the caller names one
+ * (a webhook's delivery id). Without a valid key, or for GET/HEAD, `handle` just runs.
  * A repeat of a finished request gets the kept answer (with `Idempotent-Replay: true`), or 422 when its body differs;
  * a repeat of a running one waits for it first. The answer is kept even when the phone left before it came (the
  * repeat then gets it). A first request whose handler threw or never answered, or whose answer is not worth keeping
  * (`keepable`), is forgotten: one waiting repeat becomes the first and runs, the others wait for it.
  */
-export async function idempotent(who: string, req: http.IncomingMessage, res: http.ServerResponse, handle: () => Promise<unknown> | unknown, now = Date.now()): Promise<void> {
+export async function idempotent(who: string, req: http.IncomingMessage, res: http.ServerResponse, handle: () => Promise<unknown> | unknown, now = Date.now(), key: unknown = req.headers[IDEMPOTENCY_HEADER]): Promise<void> {
   const method = req.method ?? 'GET';
-  const key = req.headers[IDEMPOTENCY_HEADER];
   if (method === 'GET' || method === 'HEAD' || !validKey(key)) {
     await handle();
     return;

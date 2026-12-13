@@ -12,7 +12,7 @@ import { RadioGroup, RadioGroupItem } from "./components/ui/radio-group.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./components/ui/dropdown-menu.tsx";
 import { answerText, answered, emptyPage, pagesOf, pickOn, type PageState } from "./multiask.ts";
-import { modKey } from "./keys.ts";
+import { ariaKeys, modKey } from "./keys.ts";
 import { archiveKey } from "./view.ts";
 import {
   ExplainBtn,
@@ -286,8 +286,9 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
                   data-hint={on && cmds + k < 9 ? "option" : undefined}
                   data-hint-key={String(cmds + k + 1)}
                   data-tip={note ? tr("Sends this option with your text from the reply box as a note") : undefined}
+                  aria-keyshortcuts={ariaKeys(on && cmds + k < 9 && cmds + k + 1)}
                 >
-                  {on && cmds + k < 9 && <Kbd>{cmds + k + 1}</Kbd>}
+                  {on && cmds + k < 9 && <Kbd hint>{cmds + k + 1}</Kbd>}
                   <span className="opt-text">
                     <span className="opt-label">{noteLabel(tr, o.label, note)}</span>
                     {o.description && <span className="opt-desc">{o.description}</span>}
@@ -304,8 +305,8 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
         {reminds.length > 0 && <RemindChips task={task} items={reminds.map(({ o, i }) => ({ at: o.at!, reply: o.reply, from: { askId: ask.id, option: i } }))} onRemind={p.onRemind} />}
         <LinkChips links={extraLinks(ask.links, ask.question, ask.context)} />
         {text && !ask.fields?.length && (
-          <Button variant="ghost" size="sm" className="dock-write" onClick={p.onWrite}>
-            <Kbd>↵</Kbd> {tr("Write your answer")}
+          <Button variant="ghost" size="sm" className="dock-write" onClick={p.onWrite} aria-keyshortcuts={ariaKeys("↵")}>
+            <Kbd hint>↵</Kbd> {tr("Write your answer")}
           </Button>
         )}
       </div>
@@ -448,12 +449,12 @@ function DockPages({ ask, cmds, onRunCmd, onSend }: { ask: AskEv; cmds: number; 
     // The whole row is the control's label: a click anywhere on it picks (Radix RadioGroup / Checkbox), arrows move.
     return (
       <Label key={k} htmlFor={id} className={`ask-page-opt${on ? " on" : ""}`}>
-        {page.multi ? <Checkbox id={id} className="ask-mark box" checked={on} onCheckedChange={() => choose(k)} /> : <RadioGroupItem id={id} value={String(k)} className="ask-mark dot" onFocus={(e) => { if (!on && e.currentTarget.matches(":focus-visible")) choose(k); }} />}
+        {page.multi ? <Checkbox id={id} aria-keyshortcuts={ariaKeys(n <= 9 && n)} className="ask-mark box" checked={on} onCheckedChange={() => choose(k)} /> : <RadioGroupItem id={id} aria-keyshortcuts={ariaKeys(n <= 9 && n)} value={String(k)} className="ask-mark dot" onFocus={(e) => { if (!on && e.currentTarget.matches(":focus-visible")) choose(k); }} />}
         <span className="opt-text">
           <span className="opt-label">{label}</span>
           {desc && <span className="opt-desc">{desc}</span>}
         </span>
-        {n <= 9 && <Kbd>{n}</Kbd>}
+        {n <= 9 && <Kbd hint>{n}</Kbd>}
       </Label>
     );
   };
@@ -696,9 +697,9 @@ function SuggestMore<O extends { label: string; description?: string }>({ items,
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top">
         {items.map((x) => (
-          <DropdownMenuItem key={x.o.label} title={x.o.description} onSelect={() => onPick(x.o)}>
+          <DropdownMenuItem key={x.o.label} title={x.o.description} onSelect={() => onPick(x.o)} aria-keyshortcuts={ariaKeys(x.key <= 9 && x.key)}>
             {x.o.label}
-            {x.key <= 9 && <Kbd>{x.key}</Kbd>}
+            {x.key <= 9 && <Kbd hint>{x.key}</Kbd>}
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>
@@ -714,7 +715,7 @@ function DockDone({ p, done }: { p: DockProps; done: DoneEv }) {
   const steps = done.nextSteps ?? [];
   const todos = done.todos ?? [];
   const openTodos = todos.filter((t) => !t.done).length;
-  const s = doneSteps(steps);
+  const s = doneSteps(steps, done.reminded);
   const picks = usePicks(true, (idx) => p.onNextMany(idx.map((k) => s.keys[k]).filter((i) => i !== undefined), note));
   const explained = useExplained((i: number) => p.onExplain(done.id, i));
   useExplainKey(true, (k) => k < s.keys.length && explained.explain(s.keys[k]));
@@ -758,8 +759,9 @@ function DockDone({ p, done }: { p: DockProps; done: DoneEv }) {
                   className={`dock-opt${k === 0 ? " first" : ""}`}
                   onClick={() => p.onNext(i, note)}
                   data-tip={steps[i].kind === "new" ? `${tr("Archives this task and starts a new task in the same folder")} · ${k + 1}` : `${tr("The agent goes on with this here")} · ${k + 1}`}
+                  aria-keyshortcuts={ariaKeys(k < 9 && k + 1)}
                 >
-                  {k < 9 && <Kbd>{k + 1}</Kbd>}
+                  {k < 9 && <Kbd hint>{k + 1}</Kbd>}
                   <span className="opt-text">
                     <span className="opt-label">{noteLabel(tr, steps[i].label, note)}</span>
                     {stepText(steps[i]) && <span className="opt-desc">{stepText(steps[i])}</span>}
