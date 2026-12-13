@@ -125,20 +125,21 @@ test('agentAppend: to-dos are for human-only work with a due date, reminders are
   assert.match(t, /use its `due` date for \*when\* — today \(`YYYY-MM-DD`\) if actionable right now, or that future date\/time/i);
 });
 
-test('systemFixPrompt: outside server mode the cleanup tips and the ps options fit the system', () => {
+test('systemFixPrompt: the cleanup tips and the ps options fit the system, a server gets the ones of Linux', () => {
+  const server = process.env.TASKDESK_MODE === 'server'; // CI runs the tests in both modes
   const macOnly = /Library\/Caches|brew|Xcode|xcrun|Colima|command -r/;
   const linuxOnly = /~\/\.cache|ps -eo [^`]*--sort=-%cpu/;
   const mac = systemFixPrompt('Ada', ['disk 97% full'], true);
   assert.match(mac, macOnly);
   assert.doesNotMatch(mac, linuxOnly);
-  // The Linux desktop app's service: macOS's folders and tools are not there, and its ps refuses `-r`.
+  // A server and the Linux desktop app's service: macOS's folders and tools are not there, and their ps refuses `-r`.
   const linux = systemFixPrompt('Ada', ['disk 97% full'], false);
   assert.match(linux, /~\/\.cache/);
   assert.match(linux, /ps -eo [^`]*--sort=-%cpu/);
   assert.doesNotMatch(linux, macOnly);
   for (const text of [mac, linux]) {
-    assert.match(text, /^This computer is near its limit: disk 97% full\./);
-    assert.match(text, /Do not quit Ada's own apps/);
+    assert.match(text, server ? /^This server \(.+\) is near its limit: disk 97% full\./ : /^This computer is near its limit: disk 97% full\./);
+    assert.match(text, server ? /Do not quit the Taskdesk service/ : /Do not quit Ada's own apps/);
   }
-  assert.equal(systemFixPrompt('Ada', ['disk 97% full']), process.platform === 'darwin' ? mac : linux);
+  assert.equal(systemFixPrompt('Ada', ['disk 97% full']), !server && process.platform === 'darwin' ? mac : linux);
 });
