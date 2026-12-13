@@ -22,6 +22,8 @@ The Inbox (docs/inbox.md): every message other people send the person, in one li
 
 New mail uses the same recipient separators for address parsing, contact suggestions and validation (`splitAddressList` in `web/mailview.ts`). A comma inside a quoted display name stays part of that recipient, including while the name is still being typed.
 
+Gmail gives each mail part's own bytes: a text part reads in the charset its Content-Type names (`partText` in `kit/lib/inboxsync.mjs`, `TextDecoder`; ISO-8859-1, Windows-1252, Shift_JIS, KOI8-R, …), UTF-8 when it names none or one the runtime does not know. Used by the Inbox text (`bodyOf`) and the thread view (`mailParts`). Test `bodyOf and mailParts: a text part reads in the charset its Content-Type names`.
+
 Slack follow-ups: `slackHits` accepts replies from either side in a thread already in this source's `known` keys. The other person's reply can reopen an answered thread without another mention. Match the whole thread key, never the channel alone (`server/inbox.test.ts`).
 
 See also (notes that name the same files; read them before you change shared rules): `cards-web`.

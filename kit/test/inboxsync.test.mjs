@@ -41,6 +41,22 @@ test('bodyOf: text/plain first, html as text', () => {
   assert.equal(s.bodyOf({ mimeType: 'text/html', body: { data: enc('<p>Hi &amp; bye</p><br>x') } }).trim(), 'Hi & bye\n\nx')
 })
 
+test('bodyOf and mailParts: a text part reads in the charset its Content-Type names', () => {
+  // Gmail gives each part's own bytes: a mail from Outlook in Windows-1252, or in Shift_JIS or KOI8-R, is not UTF-8.
+  const part = (type, contentType, bytes) => ({ mimeType: type, headers: contentType ? [{ name: 'Content-Type', value: contentType }] : [], body: { data: Buffer.from(bytes).toString('base64url') } })
+  assert.equal(s.bodyOf(part('text/plain', 'text/plain; charset="iso-8859-1"', Buffer.from('Viele Grüße aus Köln', 'latin1'))), 'Viele Grüße aus Köln')
+  // Windows-1252: é, the dash and the euro sign are the bytes 0xE9, 0x96 and 0x80.
+  assert.equal(s.bodyOf(part('text/html', 'text/html; charset=windows-1252', [...Buffer.from('<p>Caf'), 0xe9, 0x20, 0x96, 0x20, 0x35, 0x20, 0x80, ...Buffer.from('</p>')])), 'Café – 5 €')
+  assert.equal(s.bodyOf(part('text/plain', 'text/plain; charset=Shift_JIS', [0x93, 0xfa, 0x96, 0x7b])), '日本')
+  assert.equal(s.bodyOf(part('text/plain', 'text/plain; format=flowed; charset="koi8-r"', [0xf0, 0xd2, 0xc9, 0xd7, 0xc5, 0xd4])), 'Привет')
+  // Each part of a multipart mail in its own charset, also the thread view's HTML.
+  const mixed = { mimeType: 'multipart/alternative', parts: [part('text/plain', 'text/plain; charset=iso-8859-1', Buffer.from('Grüße', 'latin1')), part('text/html', 'text/html; charset=iso-8859-1', Buffer.from('<p>Grüße</p>', 'latin1'))] }
+  assert.deepEqual([s.mailParts(mixed).text, s.mailParts(mixed).html], ['Grüße', '<p>Grüße</p>'])
+  // No charset, or one the runtime does not know: UTF-8, as before.
+  assert.equal(s.bodyOf(part('text/plain', null, Buffer.from('Grüße'))), 'Grüße')
+  assert.equal(s.bodyOf(part('text/plain', 'text/plain; charset=x-unknown', Buffer.from('Grüße'))), 'Grüße')
+})
+
 test('decodeWords: RFC 2047 encoded-words in header values read as text', () => {
   assert.equal(s.decodeWords('=?UTF-8?Q?J=C3=BCrgen_M=C3=BCller?= <j@example.com>'), 'Jürgen Müller <j@example.com>')
   assert.equal(s.decodeWords('=?UTF-8?B?5bCP5p6X?= <x@example.com>'), '小林 <x@example.com>')
