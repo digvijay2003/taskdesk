@@ -35,12 +35,12 @@ export function behindNotice(i: BehindInput): BehindNotice | null {
   const gap = b.days > 0 ? (b.days === 1 ? tr("{changes}, {n} day older", { changes, n: b.days }) : tr("{changes}, {n} days older", { changes, n: b.days })) : changes;
   if (!i.server) return { title, meta: gap, action: "update", tip: tr("Its automatic update did not run. Update now (⇧U) fetches the newest Taskdesk.") };
   // With the update timer everyone of the server can update it now; without it only an admin, as root.
-  if (i.installed) return { title, meta: gap, action: "update", tip: tr("Update now (⇧U). Settings › Care › Server updates shows why it fell behind (automatic updates off, or a failed update).") };
+  if (i.installed) return { title, meta: gap, action: "update", tip: tr("Update now (⇧U). Settings › General › Update settings shows why it fell behind (automatic updates off, or a failed update).") };
   if (!i.admin) return { title, meta: tr("{gap} · ask an admin to update it", { gap }), action: "none", tip: tr("The apps show what the server runs: a new app on an old server still shows the old Taskdesk. This server has no update timer yet: an admin sets it up once as root.") };
   return {
     title,
     meta: tr("{gap} · run once as root: {command}", { gap, command: UPDATE_COMMAND }),
     action: "copy",
-    tip: tr("This server has no update timer yet. The command updates it once and sets up automatic updates; after that ⇧U and Settings › Care › Server updates work."),
+    tip: tr("This server has no update timer yet. The command updates it once and sets up automatic updates; after that ⇧U and Settings › General › Update settings work."),
   };
 }

@@ -233,7 +233,7 @@ export function WhatsAppPage({ onChanged, flash }: { onChanged: () => void; flas
 
       <SetGroup
         title={tr("Privacy")}
-        note={tn("Linking uses the WhatsApp Web protocol through an unofficial library (Baileys), not a WhatsApp business API. WhatsApp may limit or block numbers that act like bots, so use a number of its own, not your main one. The link keys and the chat log stay on this server, in Taskdesk's data folder. An admin turns WhatsApp off for the whole server with {env}.", { env: <span className="mono">TASKDESK_WHATSAPP=off</span> })}
+        foot={tn("Linking uses the WhatsApp Web protocol through an unofficial library (Baileys), not a WhatsApp business API. WhatsApp may limit or block numbers that act like bots, so use a number of its own, not your main one. The link keys and the chat log stay on this server, in Taskdesk's data folder. An admin turns WhatsApp off for the whole server with {env}.", { env: <span className="mono">TASKDESK_WHATSAPP=off</span> })}
       >
         <SetRow label={tr("Agent's folder for this chat")} tip={tr("Where the chat agent keeps its notes (threads.md, reminders); change it with `notes` in the WhatsApp config.json")}>
           <span className="mono">{st.notes}</span>
@@ -250,7 +250,7 @@ function AllowList({ allow, busy, add, setAdd, onSave }: { allow: string[]; busy
     if (v) onSave([...allow, v]);
   };
   return (
-    <SetGroup title={tr("Who may write to the assistant")} note={allow.length ? undefined : tr("Nobody yet: add your own WhatsApp number, with the country code.")}>
+    <SetGroup title={tr("Who may write to the assistant")} foot={allow.length ? undefined : tr("Nobody yet: add your own WhatsApp number, with the country code.")}>
       {allow.map((n) => (
         <SetRow key={n} label={<span className="mono">+{n}</span>}>
           <Button variant="ghost" size="sm" onClick={() => onSave(allow.filter((x) => x !== n))} disabled={busy} tip={tr("Remove this number")}>
@@ -309,7 +309,7 @@ function ShareLine({ number }: { number: string | null }) {
         </Button>
       </SetRow>
       {made && (
-        <SetRow label={tr("Code for {name}", { name: name(made.person) })} tip={tr("Valid until {when}", { when: new Date(made.until).toLocaleString(uiLocale()) })}>
+        <SetRow label={tr("Code for {name}", { name: name(made.person) })} status={tr("Valid until {when}", { when: new Date(made.until).toLocaleString(uiLocale()) })}>
           <span className="mono" data-testid="wa-invite-code">{made.code}</span>
           <span className="muted">
             {number ? tn("They send it from their WhatsApp to {number}.", { number: <span className="mono">+{number}</span> }) : tr("They send it from their WhatsApp to this number.")}

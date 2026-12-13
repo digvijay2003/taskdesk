@@ -14,6 +14,7 @@ import { Tabs } from "radix-ui";
 import { Switch as UiSwitch } from "../components/ui/switch.tsx";
 import { cn } from "../lib/utils.ts";
 import { useT } from "../i18n.ts";
+import { ariaKeys } from "../keys.ts";
 import { keyName, keyParts } from "./keycap.ts";
 import { badgeClass, buttonClass, cardClass, chipClass, dotClass, emptyClass, menuClass, noticeRole, progressClass, progressValue, iconButtonClass, noticeClass, type BadgeTone, type DotTone, type ProgressSize, type ProgressTone, type ButtonSize, type ButtonVariant, type IconButtonSize, type NoticeTone } from "./classes.ts";
 
@@ -26,10 +27,10 @@ const ICON_SIZE = { md: "icon", sm: "icon-sm", xs: "icon-xs" } as const;
 
 export function Button({ variant = "outline", size = "md", icon, kbd, tip, busy = false, disabled, className, type = "button", children, ...rest }: NativeButton & { variant?: ButtonVariant; size?: ButtonSize; icon?: ReactNode; kbd?: string; tip?: string; /** waiting for the answer of its own click: the label shimmers, no clicks (web/css/motion.css) */ busy?: boolean }) {
   return (
-    <UiButton type={type} variant={BUTTON_VARIANT[variant]} size={size === "md" ? "default" : size} className={cn(buttonClass(variant, size), className)} data-tip={tip} aria-busy={busy || undefined} aria-disabled={busy || undefined} disabled={disabled} {...rest} onClick={busy ? undefined : rest.onClick}>
+    <UiButton type={type} variant={BUTTON_VARIANT[variant]} size={size === "md" ? "default" : size} className={cn(buttonClass(variant, size), className)} data-tip={tip} aria-keyshortcuts={ariaKeys(kbd)} aria-busy={busy || undefined} aria-disabled={busy || undefined} disabled={disabled} {...rest} onClick={busy ? undefined : rest.onClick}>
       {icon}
       {busy ? <span className="btn-label">{children}</span> : children}
-      {kbd && <Kbd>{kbd}</Kbd>}
+      {kbd && <Kbd hint>{kbd}</Kbd>}
     </UiButton>
   );
 }
@@ -120,7 +121,7 @@ export function Empty({ size = "md", center, boxed, page, icon, title, actions, 
   );
 }
 
-export type SegOption<T extends string> = { value: T; label: ReactNode; tip?: string; disabled?: boolean; count?: number };
+export type SegOption<T extends string> = { value: T; label: ReactNode; tip?: string; disabled?: boolean; count?: number; kbd?: number | string };
 
 /** A row of options where one is picked (a radio group), or tabs over one view (`tabs`). `label` names the group for
  *  screen readers; `count` shows a small number after an option's label. */
@@ -128,6 +129,7 @@ export function Segmented<T extends string>({ value, onChange, options, label, t
   const inner = (o: SegOption<T>) => (
     <>
       {o.label}
+      {o.kbd !== undefined && <Kbd hint>{o.kbd}</Kbd>}
       {o.count !== undefined && <span className="seg-n">{o.count}</span>}
     </>
   );
@@ -136,13 +138,13 @@ export function Segmented<T extends string>({ value, onChange, options, label, t
     return (
       <Tabs.Root value={value} onValueChange={(v) => onChange(v as T)} asChild>
         <TabsList className={cn("seg", className)} aria-label={label} asChild={as !== "div"}>
-          {as !== "div" ? <SegTag as={as}>{options.map((o) => <TabsTrigger key={o.value} value={o.value} aria-controls={undefined} disabled={o.disabled} data-tip={o.tip} className={o.value === value ? "on" : undefined}>{inner(o)}</TabsTrigger>)}</SegTag> : options.map((o) => <TabsTrigger key={o.value} value={o.value} aria-controls={undefined} disabled={o.disabled} data-tip={o.tip} className={o.value === value ? "on" : undefined}>{inner(o)}</TabsTrigger>)}
+          {as !== "div" ? <SegTag as={as}>{options.map((o) => <TabsTrigger key={o.value} value={o.value} aria-controls={undefined} disabled={o.disabled} data-tip={o.tip} aria-keyshortcuts={ariaKeys(o.kbd)} className={o.value === value ? "on" : undefined}>{inner(o)}</TabsTrigger>)}</SegTag> : options.map((o) => <TabsTrigger key={o.value} value={o.value} aria-controls={undefined} disabled={o.disabled} data-tip={o.tip} aria-keyshortcuts={ariaKeys(o.kbd)} className={o.value === value ? "on" : undefined}>{inner(o)}</TabsTrigger>)}
         </TabsList>
       </Tabs.Root>
     );
   return (
     <ToggleGroup type="single" value={value} onValueChange={(v) => v && onChange(v as T)} className={cn("seg", className)} aria-label={label} role="radiogroup" asChild={as !== "div"}>
-      {as !== "div" ? <SegTag as={as}>{options.map((o) => <ToggleGroupItem key={o.value} value={o.value} disabled={o.disabled} data-tip={o.tip} className={o.value === value ? "on" : undefined}>{inner(o)}</ToggleGroupItem>)}</SegTag> : options.map((o) => <ToggleGroupItem key={o.value} value={o.value} disabled={o.disabled} data-tip={o.tip} className={o.value === value ? "on" : undefined}>{inner(o)}</ToggleGroupItem>)}
+      {as !== "div" ? <SegTag as={as}>{options.map((o) => <ToggleGroupItem key={o.value} value={o.value} disabled={o.disabled} data-tip={o.tip} aria-keyshortcuts={ariaKeys(o.kbd)} className={o.value === value ? "on" : undefined}>{inner(o)}</ToggleGroupItem>)}</SegTag> : options.map((o) => <ToggleGroupItem key={o.value} value={o.value} disabled={o.disabled} data-tip={o.tip} aria-keyshortcuts={ariaKeys(o.kbd)} className={o.value === value ? "on" : undefined}>{inner(o)}</ToggleGroupItem>)}
     </ToggleGroup>
   );
 }
@@ -190,7 +192,7 @@ export function Card({ size = "md", selected = false, as, className, children, o
   );
 }
 
-/** A small popover menu: its children are plain <button>s (a `danger` class for a destructive one, a <kbd> for its
+/** A small popover menu: its children are plain <button>s (a `danger` class for a destructive one, a <Kbd hint> for its
  *  key, an icon first), <MenuSep /> between groups. Placement (fixed at the pointer, a flyout) stays with the caller's
  *  class or style; `up` opens it above its button. */
 export function Menu({ up = false, as: Tag = "div", className, label, ref, children, ...rest }: HTMLAttributes<HTMLElement> & { up?: boolean; as?: "div" | "span"; label?: string; ref?: Ref<HTMLDivElement> }) {
@@ -206,15 +208,15 @@ export function MenuSep() {
   return <span className="menu-sep" role="separator" />;
 }
 
-/** A key as it shows in buttons, tooltips and the ? help. */
-export function Kbd({ children, className }: { children: ReactNode; className?: string }) {
+/** Use hint inside a control so its key stays out of the accessible name. Give the control aria-keyshortcuts. */
+export function Kbd({ children, className, hint }: { children: ReactNode; className?: string; hint?: boolean }) {
   // A plain text key ("⇧⌘K", "esc"): on the Mac its modifiers as drawn glyphs, elsewhere "Ctrl+Shift+K" (keycap.ts).
   const text = typeof children === "string" ? children : Array.isArray(children) && children.every((c) => typeof c === "string" || typeof c === "number") ? children.join("") : null;
-  if (text === null) return <kbd className={className}>{children}</kbd>;
+  if (text === null) return <kbd className={className} aria-hidden={hint || undefined}>{children}</kbd>;
   const parts = keyParts(text);
   const glyphs = parts.some((p) => "glyph" in p);
   return (
-    <kbd className={className} aria-label={glyphs ? keyName(parts) : undefined} data-keycap="">
+    <kbd className={className} aria-hidden={hint || undefined} aria-label={!hint && glyphs ? keyName(parts) : undefined} data-keycap="">
       {parts.map((p, i) => ("glyph" in p ? <span key={i} className="kbd-glyph" aria-hidden="true">{I[p.glyph]()}</span> : <span key={i} aria-hidden={glyphs || undefined}>{p.text}</span>))}
     </kbd>
   );

@@ -95,14 +95,17 @@ test('schedule: fresh with no connectors by default, a gate for more than hourly
   const no = (await own.schedule({ cron: '*/10 * * * *', prompt: 'Check.' })) as { isError?: boolean; content: { text: string }[] };
   assert.equal(no.isError, true);
   assert.match(no.content[0].text, /more than once an hour/);
-  await own.schedule({ cron: '*/10 * * * *', prompt: 'Check.', gate: 'exit 1' });
+  await own.schedule({ cron: ' */10  * * * * ', prompt: 'Check.', gate: 'exit 1' });
   let job = store.getTask(t.id)!.workflow!.jobs[0];
+  assert.equal(job.cron, '*/10 * * * *');
   assert.equal(job.fresh, true);
   assert.deepEqual(job.connectors, []);
   const id = job.id;
-  store.updateTask(t.id, { workflow: { jobs: [{ ...job, paused: Date.now(), failures: 3 }] } });
+  store.updateTask(t.id, { workflow: { jobs: [{ ...job, cron: '*/10   * * * *', paused: Date.now(), failures: 3 }] } });
   await own.schedule({ cron: '*/10 * * * *', prompt: 'Check again.', gate: 'exit 1', connectors: ['slack-acme'] });
   job = store.getTask(t.id)!.workflow!.jobs[0];
+  assert.equal(store.getTask(t.id)!.workflow!.jobs.length, 1);
+  assert.equal(job.cron, '*/10 * * * *');
   assert.equal(job.id, id);
   assert.equal(job.paused ?? null, null);
   assert.deepEqual(job.connectors, ['slack-acme']);
@@ -110,9 +113,37 @@ test('schedule: fresh with no connectors by default, a gate for more than hourly
   const daily = store.getTask(t.id)!.workflow!.jobs.find((j) => j.cron === '0 9 * * *')!;
   assert.equal(daily.fresh, undefined);
   assert.equal(daily.connectors, undefined);
-  await own.unschedule({ cron: '0 9 * * *' });
+  store.updateTask(t.id, { workflow: { jobs: [job, { ...daily, cron: ' 0  9 * * *' }] } });
+  await own.unschedule({ cron: '0\t9 * * *' });
   assert.deepEqual(store.getTask(t.id)!.workflow!.jobs.map((j) => j.cron), ['*/10 * * * *']);
   assert.match(((await own.run_input({})) as { content: { text: string }[] }).content[0].text, /No scheduled run/);
+});
+
+test('schedule and unschedule leave older jobs alone when the cron matches more than one', async () => {
+  const t = task('Two weekday jobs');
+  const own = tools(t.id);
+  const jobs = [
+    { id: 'first', cron: '0  9 * * 1-5', prompt: 'First job', nextRunAt: Date.now() },
+    { id: 'second', cron: '0 9 * * 1-5', prompt: 'Second job', nextRunAt: Date.now() },
+  ];
+  store.updateTask(t.id, { workflow: { jobs } });
+  assert.ok((await own.schedule({ cron: '0 9 * * 1-5', prompt: 'Replacement' })).isError);
+  assert.ok((await own.unschedule({ cron: '0 9 * * 1-5' })).isError);
+  assert.deepEqual(store.getTask(t.id)!.workflow!.jobs, jobs);
+});
+
+test('cancelling one job with different cron spacing renews the warning about the remaining schedule', async () => {
+  const t = task('Two recurring jobs');
+  const own = tools(t.id);
+  await own.schedule({ cron: '0 9 * * *', prompt: 'First job', title: 'First' });
+  const report = () => own.report_done({ summary: 'Finished' });
+  assert.match((await report()).content[0].text, /still has an active recurring job/);
+
+  await own.schedule({ cron: '0 12 * * *', prompt: 'Second job', title: 'Second' });
+  const cancelled = await own.unschedule({ cron: '0  12 * * *' });
+  assert.ok(!cancelled.isError, cancelled.content[0].text);
+  assert.deepEqual(store.getTask(t.id)!.workflow!.jobs.map((job) => job.cron), ['0 9 * * *']);
+  assert.match((await report()).content[0].text, /still has an active recurring job/);
 });
 
 test('undo (restore) leaves its own row: Archive then Undo shows Unarchived (undo)', async () => {

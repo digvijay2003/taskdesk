@@ -17,12 +17,12 @@ concurrency:
 # Runners: GitHub's own (free for a public repository, also for forks). The job names are the required checks: keep
 # them as they are.
 jobs:
-  # Which parts a push to master touches, for the macOS-only checks below (Swift helpers and Mac Cua Driver).
-  # The Windows and Linux desktop app builds and checks live in desktop-release.yml so master never builds the
-  # desktop app twice; PRs wait only for the core checks (typecheck/test/build, server mode, secret and private data).
+  # Which parts a push to master (or a PR) touches, for the macOS-only checks below (Swift helpers and Mac Cua Driver,
+  # on master only) and the Windows import check (also on PRs). The Windows and Linux desktop app builds and checks
+  # live in desktop-release.yml so master never builds the desktop app twice; PRs wait only for the core checks
+  # (typecheck/test/build, server mode, secret and private data).
   changes:
     name: Changed parts
-    if: github.event_name == 'push'
     runs-on: ${{ vars.RUNNERS != 'github' && 'depot-ubuntu-24.04' || 'ubuntu-24.04' }}
     timeout-minutes: 5
     permissions:
@@ -30,20 +30,24 @@ jobs:
     outputs:
       mac_cua: ${{ steps.files.outputs.mac_cua }}
       native: ${{ steps.files.outputs.native }}
+      win_import: ${{ steps.files.outputs.win_import }}
     steps:
       - id: files
         env:
           GH_TOKEN: ${{ github.token }}
-          BEFORE: ${{ github.event.before }}
-          AFTER: ${{ github.sha }}
+          BEFORE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          AFTER: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
           # The Mac Cua Driver check and what its tests read.
           MAC_CUA: '^(electron/(cuadriver|localservice)|scripts/mac-cua-check\.mjs$|package\.json$|\.nvmrc$|\.github/workflows/ci\.yml$)'
           # The Mac's Swift helpers and what their self tests read.
           NATIVE: '^(native/|electron/allowpanel\.cases\.json$|\.github/workflows/ci\.yml$)'
+          # Import from your computer on a Windows PC: the PowerShell scripts and what turns their answer into the kit's.
+          WIN_IMPORT: '^(server/ps/|server/computerimport|kit/lib/(wincomputer|memstore|memory-io)\.|electron/computeragent\.cjs$|\.github/workflows/ci\.yml$)'
         run: |
           if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ] || ! files="$(gh api "repos/$GITHUB_REPOSITORY/compare/${BEFORE}...${AFTER}" --jq '.files[] | .filename, (.previous_filename // empty)' 2>/dev/null)"; then
             echo "mac_cua=true" >> "$GITHUB_OUTPUT"
             echo "native=true" >> "$GITHUB_OUTPUT"
+            echo "win_import=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           echo "$files"
@@ -57,6 +61,11 @@ jobs:
             echo "native=true" >> "$GITHUB_OUTPUT"
           else
             echo "native=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [ "$(printf '%s\n' "$files" | wc -l)" -ge 300 ] || printf '%s\n' "$files" | grep -qE "$WIN_IMPORT"; then
+            echo "win_import=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "win_import=false" >> "$GITHUB_OUTPUT"
           fi
 
   check:
@@ -169,6 +178,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/mac-cua-check.mjs
+
+  win-import:
+    # "Import from a Windows PC": the import's PowerShell scripts (server/ps/) run for real, in Windows PowerShell 5.1
+    # and PowerShell 7, started the way the desktop app starts a command there (server/computerimport-ps.test.ts).
+    # Only when those files change; GitHub's own Windows runner (free for a public repository). Not a required check.
+    name: Import from a Windows PC
+    needs: changes
+    if: needs.changes.outputs.win_import == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+      - name: PowerShell scripts, both shells
+        run: node --test server/computerimport-ps.test.ts
 
   secrets:
     name: Secret scan

@@ -10,6 +10,7 @@
 //   direct user authorization for destructive or sensitive actions.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import type http from 'node:http';
 import path from 'node:path';
 import { DATA_DIR } from './store.ts';
 
@@ -246,9 +247,50 @@ export function extractWebhookToken(pathname: string, authHeader?: string): stri
   return null;
 }
 
+/** Senders that post their own JSON (no `text` field), told apart by their event header; their delivery id lets a
+ *  redelivery get the first answer instead of starting a second task. */
+const SENDERS = [
+  { name: 'GitHub', event: 'x-github-event', delivery: 'x-github-delivery' },
+  { name: 'Sentry', event: 'sentry-hook-resource', delivery: 'request-id' },
+  { name: 'Linear', event: 'linear-event', delivery: 'linear-delivery' },
+] as const;
+
+export type WebhookEvent = { sender: string; event: string; delivery?: string };
+
+/** The sender and event of a GitHub, Sentry or Linear delivery, from its headers (null: an ordinary call). */
+export function webhookEvent(headers: http.IncomingHttpHeaders): WebhookEvent | null {
+  for (const s of SENDERS) {
+    const event = headers[s.event];
+    if (typeof event !== 'string' || !event.trim()) continue;
+    const delivery = headers[s.delivery];
+    return { sender: s.name, event: event.trim().slice(0, 40), ...(typeof delivery === 'string' ? { delivery } : {}) };
+  }
+  return null;
+}
+
+// Where a sender's payload names what happened: a pull request, an issue, a failed run, a Sentry issue, a Linear issue.
+const SUBJECTS = ['pull_request.title', 'issue.title', 'workflow_run.name', 'check_run.name', 'release.name', 'data.issue.title', 'data.event.title', 'data.title'];
+
+function pick(obj: Record<string, unknown>, dotted: string): unknown {
+  return dotted.split('.').reduce<unknown>((v, k) => (v && typeof v === 'object' ? (v as Record<string, unknown>)[k] : undefined), obj);
+}
+
+/** A sender's own JSON as a task: what happened as the title, the payload itself (API links left out, cut to size) as
+ *  the text. It stays untrusted input like any other webhook text. */
+function eventPayload(obj: Record<string, unknown>, ev: WebhookEvent): WebhookPayload {
+  const action = pick(obj, 'action') ?? pick(obj, 'data.action');
+  const subject = SUBJECTS.map((p) => pick(obj, p)).find((v) => typeof v === 'string' && v.trim());
+  const title = `${ev.sender} ${ev.event}${typeof action === 'string' ? ` ${action}` : ''}${subject ? `: ${String(subject).trim()}` : ''}`;
+  // GitHub repeats dozens of `*_url` API links in every object; the web link (`html_url`) is the one worth reading.
+  let text = JSON.stringify(obj, (k, v) => (k.endsWith('_url') && k !== 'html_url' ? undefined : v), 1);
+  if (text.length > WEBHOOK_MAX_TEXT) text = `${text.slice(0, WEBHOOK_MAX_TEXT - 40)}\n… (cut: the payload was longer)`;
+  return { title: title.replace(/\s+/g, ' ').slice(0, WEBHOOK_MAX_TITLE), text, source: ev.sender };
+}
+
 export function parseWebhookPayload(
   raw: string,
   contentType = 'application/json',
+  ev: WebhookEvent | null = null,
 ): { ok: true; payload: WebhookPayload } | { ok: false; error: string } {
   const ct = contentType.split(';')[0].trim().toLowerCase();
   if (ct === 'text/plain') {
@@ -257,7 +299,9 @@ export function parseWebhookPayload(
     if (text.length > WEBHOOK_MAX_TEXT) return { ok: false, error: `Webhook text exceeds ${WEBHOOK_MAX_TEXT} characters.` };
     return { ok: true, payload: { text } };
   }
-  if (ct && ct !== 'application/json') {
+  // GitHub's default content type: the JSON comes as the form field `payload`.
+  if (ev && ct === 'application/x-www-form-urlencoded') raw = new URLSearchParams(raw).get('payload') ?? '';
+  else if (ct && ct !== 'application/json') {
     return { ok: false, error: 'Content-Type must be application/json or text/plain.' };
   }
   let parsed: unknown;
@@ -270,6 +314,7 @@ export function parseWebhookPayload(
     return { ok: false, error: 'JSON body must be an object.' };
   }
   const obj = parsed as Record<string, unknown>;
+  if (ev && typeof obj.text !== 'string') return { ok: true, payload: eventPayload(obj, ev) };
   const rawText = typeof obj.text === 'string' ? obj.text : '';
   const text = rawText.trim();
   if (!text) return { ok: false, error: 'Field "text" is required and must be a non-empty string.' };

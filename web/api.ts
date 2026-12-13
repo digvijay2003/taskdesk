@@ -308,7 +308,8 @@ export type ProviderStub = { id: string; kind: ProviderKind; name: string; agent
 export type LoginMethod = { id: string; label: string; kind: 'terminal' | 'key' | 'browser' | 'device'; command?: string; keyName?: string; hint?: string; link?: string; /** The link came from the agent itself (ACP authMethods). */ linkFromAgent?: boolean };
 /** One entry of the add-provider wizard's list (server/providers.ts providerCatalog). */
 export type CatalogEntry = { kind: ProviderKind; agent?: string; label: string; hint: string; vendor?: string; docs?: string; installed?: boolean; install?: string; multi: boolean; account?: boolean };
-export type ProviderCatalog = { entries: CatalogEntry[]; admin: boolean; canEdit: boolean; server: boolean; shared: boolean };
+/** `existing`: the providers already added, without their live status (servers before it: missing). */
+export type ProviderCatalog = { entries: CatalogEntry[]; existing?: ProviderStub[]; admin: boolean; canEdit: boolean; server: boolean; shared: boolean };
 /** The provider signs in with an account of its own (Codex: ChatGPT, Antigravity: Google). Older servers: by kind. */
 export const signsIn = (p: Pick<ProviderStatus, 'kind' | 'signIn'>) => !!p.signIn || p.kind === 'codex' || p.kind === 'antigravity' || p.kind === 'acp';
 /** The logo of a provider (Logo.tsx): its kind, or for an ACP agent the agent itself, so each looks different. */
@@ -354,7 +355,7 @@ export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelle
   | { kind: 'assistant'; text: string }
   | { kind: 'tool'; name: string; summary: string; input: string; result?: string; isError?: boolean; file?: string; added?: number; removed?: number }
   | { kind: 'ask'; question: string; context?: string; options: Option[]; /** the person may tick several options (else one choice) */ multi?: boolean; /** more questions on the same card, one page each (multiask.ts) */ more?: { question: string; options: Option[]; multi?: boolean }[]; /** a small next-step box: one action and Not now (ask_user `offer`) */ offer?: boolean; /** the card asks for a written answer: a text field first, options below */ input?: { placeholder?: string }; /** a small form in the card: values only the person has (ask_user `fields`) */ fields?: CardField[]; links: Link[]; commands: Command[]; media?: string[]; answered?: boolean; /** the orchestrator answered it, not the person: shows "Answered by Taskdesk" */ byOrchestrator?: boolean; /** server mode: a sign-in page for the server browser */ browser?: string; /** a passkey OK on a page of another site (server/approval.ts): opens in-app, closes by itself */ approval?: { url: string; label?: string; check?: string; done?: number; /** when the site's request ends (ms) */ expires?: number; /** when Taskdesk saw it end: the page has nothing to approve any more */ expired?: number }; /** a merge or split card: only its buttons answer it */ proposal?: { kind: 'merge' | 'split' | 'move' | 'mac' | 'budget' | 'bug' | 'takeover'; report?: string; /** split: the new task's title and brief */ title?: string; brief?: string; /** takeover: the person the Bot is offered to, and its owner (web/takeover.ts) */ to?: string; from?: string }; /** the agent closed it (close_question, a done report): why */ closed?: string; /** Mac commands approved but not done yet (by index) */ mac?: Record<number, { state: 'queued' | 'running'; by: string }> }
-  | { kind: 'done'; summary: string; links: Link[]; media?: string[]; nextSteps?: NextStep[]; todos?: Todo[]; chosen?: number; chosenMany?: number[]; newTaskIds?: string[]; newTaskId?: string }
+  | { kind: 'done'; summary: string; links: Link[]; media?: string[]; nextSteps?: NextStep[]; todos?: Todo[]; chosen?: number; reminded?: number[]; chosenMany?: number[]; newTaskIds?: string[]; newTaskId?: string }
   | { kind: 'orchestrator'; action: 'continue' | 'answer' | 'escalate'; text: string; reason?: string }
   | { kind: 'command'; label: string; command: string; exitCode: number | null; secret?: boolean; output?: string; askId?: string; index?: number; where?: 'mac'; approvedBy?: string }
   | { kind: 'status'; text: string }
@@ -971,7 +972,7 @@ const rawApi = {
   awake: () => call<AwakeStatus>('GET', '/api/awake'),
   system: () => call<SystemStatus>('GET', '/api/system'),
   fixSystem: () => call<Task>('POST', '/api/system/fix'),
-  loadHistory: (days: number) => call<LoadHistory>('GET', `/api/system/history?days=${days}`),
+  loadHistory: (days: number, machine: 'server' | 'computer' = 'server') => call<LoadHistory>('GET', `/api/system/history?days=${days}${machine === 'computer' ? '&machine=computer' : ''}`),
   /** Working as its own tab (each person's own, every device; off = one Active tab). Returns the new state. */
   /** The person's favorite models (the model picker's stars), the whole list in order. `was`: the list before, only for
    *  Undo (undoapi.ts). */
@@ -1276,7 +1277,7 @@ export type BrowserStatus = {
 export type SiteInfo = { site: string; cookies: number; blocked: string | null };
 export type MacBrowserStatus = { profile: string; running: boolean; server: string; /** The desktop app shows a server: an empty address sends there. */ appServer?: boolean; ssh: string; passkeyProfile: string; passkeySites: string[]; passkeyRelayPort: number; share: { on: boolean; until: number | null; target: string | null; error: string | null } };
 export type ChromeBridgeClaim = { tabId?: number; targetId?: string; title?: string; url?: string; cid: number; label: string; since: number };
-export type ChromeBridgeStatus = { connected: boolean; version: string; extensionVersion: string; connectedAt: number | null; tabCount: number | null; clients: number; claims: ChromeBridgeClaim[]; hasToken: boolean; macOnline: boolean; dir: string; serverUrl: string; storeUrl?: string };
+export type ChromeBridgeStatus = { connected: boolean; version: string; extensionVersion: string; connectedAt: number | null; tabCount: number | null; clients: number; claims: ChromeBridgeClaim[]; hasToken: boolean; macOnline: boolean; dir: string; serverUrl: string; storeUrl?: string; storeVersion?: string };
 /** A one-time connect code for the Chrome extension (10 minutes, single use); connectUrl only once the store id is known. */
 export type ChromeBridgeOffer = { code: string; expiresAt: number; server: string; pasteCode: string; connectUrl: string; storeUrl: string };
 
@@ -1331,6 +1332,8 @@ export type LoadHistory = {
   days: number; bucketMin: number; buckets: LoadBucket[];
   stats: { minutes: number; cpuBusyShare: number; memTightShare: number; cpuP95: number; loadP95: number; memP95: number; tasksP95: number; tasksMax: number; disk: number; cores: number; memGb: number };
   advice: { verdict: 'collecting' | 'ok' | 'watch' | 'upgrade'; reasons: { kind: 'cpu' | 'memory' | 'disk'; level: 'watch' | 'upgrade'; share?: number; pct?: number }[]; suggest: { cores?: number; memGb?: number; disk?: boolean } };
+  /** Server mode: the person's paired computer (its history with `machine=computer`), null without one. */
+  computer?: { name: string } | null;
 };
 export type AwakeStatus = { on: boolean; working: number; holding: boolean; ready: boolean; command: string | null };
 export type CuaPermissions = { installed: boolean; accessibility: boolean; screenRecording: boolean };

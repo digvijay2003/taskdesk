@@ -1,0 +1,16 @@
+/* settings-popup: on a wide screen Settings is a window over the app (the app stays visible behind a dimmed
+   backdrop; a click on it or esc closes). Under 700 px it stays full screen (web/css/settings-phone.css). */
+.settings-scrim { position: fixed; inset: 0; z-index: 44; /* design-lint: allow just under .settings (45, styles.css): the app's dialogs (50 and up) still open over Settings */ background: var(--scrim); animation: set-scrim-in 160ms ease-out; }
+.settings.popup { inset: auto; top: 50%; left: 50%; width: min(1040px, calc(100vw - 64px)); height: min(740px, calc(100vh - 64px)); transform: translate(-50%, -50%); border-radius: var(--radius-bubble); overflow: hidden; box-shadow: var(--shadow-dialog), 0 0 0 1px var(--line); animation: set-pop-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+/* The window's title bar: a centred title and a close button, no back link (the app is right behind it). */
+.settings.popup .settings-top { height: 44px; padding: 0 8px 0 16px; }
+.settings.popup .settings-top h1 { text-align: center; padding-left: 64px; }
+.electron .settings.popup .settings-top { padding-left: 16px; -webkit-app-region: no-drag; }
+/* Dark: the app behind is near black already, so the backdrop goes darker and the window's edge lighter. */
+@media (prefers-color-scheme: dark) {
+  .settings-scrim { background: color-mix(in srgb, var(--scrim) 60%, var(--bg)); }
+  .settings.popup { box-shadow: var(--shadow-dialog), 0 0 0 1px color-mix(in srgb, var(--ink) 18%, transparent); }
+}
+@keyframes set-scrim-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes set-pop-in { from { opacity: 0; transform: translate(-50%, -48%) scale(0.98); } to { opacity: 1; transform: translate(-50%, -50%); } }
+@media (prefers-reduced-motion: reduce) { .settings-scrim, .settings.popup { animation: none; } }

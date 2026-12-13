@@ -2,6 +2,7 @@
 // or "Approve for later" while the Mac is away), the person's Mac state, and ⇧D: pair the Mac, the log of what ran.
 // An agent's run_on_mac asks on a card (Run on my computer / Always run on my computer / Don't run) unless the person switched on
 // "Run on my computer without asking" here (or with "Always run on my computer" on a card).
+import { ariaKeys } from "./keys.ts";
 import { Button, IconButton } from "./ui/parts.tsx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { record } from "./undo.ts";
@@ -19,6 +20,7 @@ import { Button as UiButton } from "./components/ui/button.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
 import { Label } from "./components/ui/label.tsx";
+import { SetGroup } from "./Settings.tsx";
 
 type Ev<K extends ChatEvent["kind"]> = Extract<ChatEvent, { kind: K }>;
 export const MAC_EVENT = "taskdesk:mac";
@@ -539,8 +541,9 @@ export function MacCmd({
                     ? tr("Runs on {name} now; the agent gets the output and exit code", { name })
                     : tr("Your computer is not connected: approve it now, it runs when the computer is back")
             }
+            aria-keyshortcuts={ariaKeys(!shown && n)}
           >
-            {run ? <I.repeat /> : <I.play />} {shown?.state === "running" ? <span className="td-shimmer-text">{label}</span> : label} {!shown && n && <Kbd>{n}</Kbd>}
+            {run ? <I.repeat /> : <I.play />} {shown?.state === "running" ? <span className="td-shimmer-text">{label}</span> : label} {!shown && n && <Kbd hint>{n}</Kbd>}
           </Button>
         )}
       </div>
@@ -635,7 +638,8 @@ export function MacDialog({ onClose, onImport }: { onClose: () => void; onImport
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if (keyAway()) return;
-      if (e.key !== "Escape" || rowMenuOpen()) return;
+      // An open ⓘ card takes Esc first (it closes only the card).
+      if (e.key !== "Escape" || rowMenuOpen() || document.querySelector(".infotip.open")) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       onClose();
@@ -754,15 +758,6 @@ export function MacDialog({ onClose, onImport }: { onClose: () => void; onImport
                   </div>
                 </div>
               ))}
-              <div className="mrow set-row" data-tip={tr("Commands of your agents (shell syntax and file writes too), named actions and moves of a task to your computer run at once, without a card. Offline, they wait for the computer · A")}>
-                <Label htmlFor="mac-auto" className="set-label">
-                  {tr("Run on my {cw} without asking", { cw: cwT })} <Kbd>A</Kbd>
-                </Label>
-                <Switch id="mac-auto" checked={auto.on} onCheckedChange={setAuto} />
-              </div>
-              {rows.some((m) => (m.platform ?? "mac") !== "windows") && <UseMacRow cw={cw} />}
-              <CaptchaOnComputerRow cw={cw} />
-              {rows.some((m) => m.online) && <ClosingRow cw={cw} />}
               {onImport && rows.length > 0 && (
                 <div className="mrow set-row" data-tip={tr("Connectors and their keys, memory, your rules and git from your {cw} · I", { cw: cwT })}>
                   <span className="set-label">
@@ -773,21 +768,36 @@ export function MacDialog({ onClose, onImport }: { onClose: () => void; onImport
                   </Button>
                 </div>
               )}
+            </div>
+            {/* Where the work goes: new tasks, the browser fallback, and what happens when the computer closes. */}
+            <SetGroup title={tr("Where tasks run")}>
+              {rows.some((m) => (m.platform ?? "mac") !== "windows") && <UseMacRow cw={cw} />}
+              <CaptchaOnComputerRow cw={cw} />
+              {rows.some((m) => m.online) && <ClosingRow cw={cw} />}
+            </SetGroup>
+            {/* What agents may do there without you. */}
+            <SetGroup title={tr("Security")}>
+              <div className="mrow set-row" data-tip={tr("Commands of your agents (shell syntax and file writes too), named actions and moves of a task to your computer run at once, without a card. Offline, they wait for the computer · A")}>
+                <Label htmlFor="mac-auto" className="set-label">
+                  {tr("Run on my {cw} without asking", { cw: cwT })} <Kbd hint>A</Kbd>
+                </Label>
+                <Switch id="mac-auto" aria-keyshortcuts={ariaKeys("A")} checked={auto.on} onCheckedChange={setAuto} />
+              </div>
               {/* The Computer guard is the Mac's (Touch ID decides there); a Windows or Linux computer has none. */}
               {rows.some((m) => (m.platform ?? "mac") === "mac") && <MacGuard guard={s.guard ?? null} online={s.online} />}
               <ChromeBridgeRow online={s.online} />
               <MacLogins />
-            </div>
+            </SetGroup>
 
             <Collapsible asChild open={logOpen} onOpenChange={setLogOpen}>
               <div className="mgroup mac-log">
-                <CollapsibleTrigger className={`mgroup-head mac-log-head${logOpen ? " open" : ""}`} data-tip={tr(logOpen ? "Hide the commands that ran on your {cw} · W" : "Show the commands that ran on your {cw} · W", { cw: cwT })}>
+                <CollapsibleTrigger className={`mgroup-head mac-log-head${logOpen ? " open" : ""}`} data-tip={tr(logOpen ? "Hide the commands that ran on your {cw} · W" : "Show the commands that ran on your {cw} · W", { cw: cwT })} aria-keyshortcuts={ariaKeys("W")}>
                   <span className="chev">
                     <I.chevron />
                   </span>
                   {tr("What ran")}{s.log.length ? ` (${s.log.length})` : ""}
                   <span className="mrow-fill" />
-                  <Kbd>W</Kbd>
+                  <Kbd hint>W</Kbd>
                 </CollapsibleTrigger>
                 <CollapsibleContent className="mac-log-rows">
                   {logOpen && s.log.length === 0 && <div className="mrow muted">{tr("Nothing yet.")}</div>}

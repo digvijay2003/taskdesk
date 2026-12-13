@@ -192,7 +192,7 @@ export function NetworkPage({ flash }: { flash: (text: string) => void }) {
           <SetRow
             key={s.id}
             label={<>{s.label}</>}
-            sub={s.people.length ? tr("Port {port} · {people}", { port: s.port, people: s.people.join(", ") }) : tr("Port {port} · Only you", { port: s.port })}
+            status={s.people.length ? tr("Port {port} · {people}", { port: s.port, people: s.people.join(", ") }) : tr("Port {port} · Only you", { port: s.port })}
             tip={s.link}
           >
             <Button size="sm" onClick={() => openShare(s)}>

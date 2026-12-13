@@ -13,12 +13,14 @@
 // applies them (`placeTurn` in runner.ts).
 import fs from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 import { execFile } from 'node:child_process';
 import type { Task } from './store.ts';
 import { availableMb } from './places.ts';
 import { getPerson, isMultiplayer } from './people.ts';
 import { runAs } from './runas.ts';
 import { prepareMacFolder } from './macplace.ts';
+import { touchedOf } from './closing.ts';
 
 import { type UseMac, useMacOf } from './settings.ts';
 export { type UseMac, useMacOf };
@@ -88,11 +90,22 @@ export function macRoom(m: MacState, lim = LIMITS): string | null {
 
 export type Folder = { git: boolean; origin: boolean; changed: number; ahead: number; upstream: boolean };
 
-// Browser work: the server browser has the person's sign-ins, logins from the password manager, the live view.
-const BROWSER = /\b(server browser|live ?view|browser|log ?in|sign ?in|signed in|website|web ?site|dashboard|passkey|2fa|captcha|login_fill|sms code|checkout|order|book a)\b/i;
+/** A folder the task worked in (closing.ts `touchedOf`): how many files it edited there and its git state (null: the
+ *  folder is gone, e.g. a removed worktree). */
+export type Checkout = { dir: string; files: number; folder: Folder | null };
+/** What the task did so far, beyond its own folder: the checkouts it touched (a session's only), whether it used the
+ *  server browser, and whether its folder, when it is no repository itself, holds repositories (like ~/Source). */
+export type Work = { checkouts: Checkout[]; browser: boolean; holdsRepos: boolean };
+export const NO_WORK: Work = { checkouts: [], browser: false, holdsRepos: false };
+
+// Browser work: the server browser has the person's sign-ins, logins from the password manager, the live view. The
+// first prompt and the new message count, in English and German. `\b` does not know umlauts, so the word edges are
+// letters and digits of any script (`u` flag). A session that already used the server browser stays (`Work.browser`).
+const BROWSER = /(?<![\p{L}\p{N}_])(server browser|live ?view|browser|log ?in|sign ?in|signed in|website|web ?site|webseite|dashboard|passkey|2fa|captcha|login_fill|login_otp|sms code|checkout|order|book a|anmelden|anmeldung|einloggen|bestellen|bestellung|buchen|buchung|kaufen|passwort)(?![\p{L}\p{N}_])/iu;
+const pending = (f: Folder) => f.changed > 0 || f.ahead > 0 || !f.upstream;
 
 /** Why this task must run on the server, in words; null when it may go to the computer. */
-export function serverNeed(t: Pick<Task, 'workflow' | 'bot' | 'channel' | 'incognito' | 'systemFix' | 'sessionId' | 'prompt' | 'freshRun'>, folder: Folder, engineOk: boolean, text = ''): string | null {
+export function serverNeed(t: Pick<Task, 'workflow' | 'bot' | 'channel' | 'incognito' | 'systemFix' | 'sessionId' | 'prompt' | 'freshRun'>, folder: Folder, engineOk: boolean, text = '', work: Work = NO_WORK): string | null {
   if (t.incognito) return 'an incognito task stays on the server';
   if (t.bot) return 'a Bot stays on the server';
   if (t.channel) return 'the chat stays on the server';
@@ -100,9 +113,60 @@ export function serverNeed(t: Pick<Task, 'workflow' | 'bot' | 'channel' | 'incog
   if (t.systemFix) return 'it works on the server itself';
   if (!engineOk) return 'its model runs only on the server';
   if (BROWSER.test(`${t.prompt}\n${text}`)) return 'it may need the server browser';
-  if (!folder.git || !folder.origin) return 'its folder is not a git repository with an origin';
-  if (t.sessionId && (folder.changed > 0 || folder.ahead > 0 || !folder.upstream)) return 'its folder has work that is not pushed';
+  if (t.sessionId && work.browser) return 'it works in the server browser';
+  // A folder that is no repository but holds some (like ~/Source): the computer has the same folder (or gets an empty
+  // one) and the agent clones or adds worktrees there. Else the computer could not get its files.
+  if (folder.git ? !folder.origin : !work.holdsRepos) return 'its folder is not a git repository with an origin';
+  if (t.sessionId) {
+    if (folder.git && pending(folder)) return 'its folder has work that is not pushed';
+    // Every checkout the session worked in must be pushed: a worktree it added, a repository below its folder.
+    for (const c of work.checkouts) {
+      if (!c.folder) continue;
+      if (!c.folder.git) {
+        if (c.files > 0) return `it changed files outside git (${c.dir})`;
+      } else if (pending(c.folder)) return `its work in ${c.dir} is not pushed`;
+    }
+  }
   return null;
+}
+
+type WorkEvent = Parameters<typeof touchedOf>[1][number];
+/** Tools that drive the server browser or its sign-ins. */
+const browserTool = (name: string) => /^mcp__browser__/.test(name) || /(^|__)(login_fill|login_otp|sms_code)$/.test(name);
+
+/** Whether the session drove the server browser since its last move (the same window as `touchedOf`). */
+export function usedBrowser(events: WorkEvent[]): boolean {
+  let from = 0;
+  events.forEach((e, i) => {
+    if (e.kind === 'activity' && e.act === 'place' && typeof e.text === 'string' && /^Moved to /.test(e.text)) from = i + 1;
+  });
+  return events.slice(from).some((e) => e.kind === 'tool' && !!e.name && browserTool(e.name));
+}
+
+/** The work of a task for `serverNeed`, read as its owner: only what the decision needs (a new task in a git folder
+ *  reads nothing). */
+export async function workOf(person: string | null, task: Pick<Task, 'cwd' | 'sessionId'>, folder: Folder, events: WorkEvent[]): Promise<Work> {
+  // On a shared server the service may not read a person's home (only git runs as them): there a folder counts as
+  // holding no repositories and every touched folder as present, so such tasks stay as before.
+  const shared = !!person && isMultiplayer();
+  const holdsRepos = !folder.git && !shared && holdsRepositories(task.cwd);
+  if (!task.sessionId) return { checkouts: [], browser: false, holdsRepos };
+  const checkouts: Checkout[] = [];
+  for (const [dir, files] of touchedOf(task.cwd, events).dirs) {
+    if (dir === task.cwd && folder.git) continue; // the folder itself: `folder` above
+    const there = shared || fs.existsSync(dir);
+    checkouts.push({ dir, files: files.length, folder: there ? await folderState(person, dir) : null });
+  }
+  return { checkouts, browser: usedBrowser(events), holdsRepos };
+}
+
+/** A folder with a git repository one level below (like ~/Source). */
+export function holdsRepositories(dir: string): boolean {
+  try {
+    return fs.readdirSync(dir, { withFileTypes: true }).some((d) => d.isDirectory() && !d.name.startsWith('.') && fs.existsSync(path.join(dir, d.name, '.git')));
+  } catch {
+    return false;
+  }
 }
 
 export type Decision = { where: 'server' | 'mac' | 'wait'; reason: string };
@@ -221,6 +285,8 @@ export async function folderState(person: string | null, cwd: string): Promise<F
 export const placementDeps = {
   load: () => serverLoad(),
   folder: (person: string | null, cwd: string) => folderState(person, cwd),
+  /** What the task did beyond its folder (workOf). */
+  work: (person: string | null, task: Pick<Task, 'cwd' | 'sessionId'>, folder: Folder, events: WorkEvent[]) => workOf(person, task, folder, events),
   /** The task's folder on the computer (cloned there when missing): a turn goes there only once this worked. */
   macFolder: (person: string | null, taskId: string, cwd: string, log: (text: string) => void) => prepareMacFolder(person, taskId, cwd, log),
 };

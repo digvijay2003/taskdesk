@@ -134,6 +134,15 @@ export function insideReal(root: string, p: string): boolean {
 /** The header a Codex task sends its token in (put it into the task's MCP server config next to x-taskdesk). */
 export const MCP_TOKEN_HEADER = 'x-taskdesk-token';
 const mcpTokens = new Map<string, string>();
+const turnMcpTokens = new Map<string, Set<string>>();
+
+/** Constant-time equality for a secret token. */
+export function tokenEq(want: string, given: unknown): boolean {
+  if (typeof given !== 'string') return false;
+  const a = Buffer.from(given);
+  const b = Buffer.from(want);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
 
 /** The /mcp token of a task: random, made on first use, kept while the service runs. The runner puts it into the
  *  Codex config as the MCP_TOKEN_HEADER header of `taskdesk` (`http_headers`). Never log it. */
@@ -156,16 +165,47 @@ export function restoreMcpToken(taskId: string, token: string) {
   if (/^[A-Za-z0-9_-]{40,}$/.test(token)) mcpTokens.set(taskId, token);
 }
 
-/** Forgets a task's token (the task was deleted). */
-export const dropMcpToken = (taskId: string) => void mcpTokens.delete(taskId);
+/** Forgets a task's tokens (the task was deleted). */
+export function dropMcpToken(taskId: string) {
+  mcpTokens.delete(taskId);
+  turnMcpTokens.delete(taskId);
+}
 
 /** The request's token is the task's (compared in constant time). Without a token made for the task: false. */
 export function mcpTokenOk(taskId: string, given: unknown): boolean {
   const want = mcpTokens.get(taskId);
-  if (!want || typeof given !== 'string') return false;
-  const a = Buffer.from(given);
-  const b = Buffer.from(want);
-  return a.length === b.length && timingSafeEqual(a, b);
+  return !!want && tokenEq(want, given);
+}
+
+/** A fresh token for one turn on another place (e.g. the person's computer), valid only until `close()` runs in the
+ *  turn's `finally`. Separate from `mcpTokenFor`, so a token an agent saved on that machine's disk never works after
+ *  the turn — not on a later turn there, and never on the hub's own `/mcp`. */
+export function openTurnMcpToken(taskId: string): { token: string; close: () => void } {
+  const token = randomBytes(32).toString('base64url');
+  let set = turnMcpTokens.get(taskId);
+  if (!set) turnMcpTokens.set(taskId, (set = new Set()));
+  set.add(token);
+  let closed = false;
+  return {
+    token,
+    close: () => {
+      if (closed) return;
+      closed = true;
+      const cur = turnMcpTokens.get(taskId);
+      if (!cur) return;
+      cur.delete(token);
+      if (!cur.size) turnMcpTokens.delete(taskId);
+    },
+  };
+}
+
+/** The request's token is an active per-turn token of `taskId` (compared in constant time). */
+export function turnMcpTokenOk(taskId: string, given: unknown): boolean {
+  const set = turnMcpTokens.get(taskId);
+  if (!set || typeof given !== 'string') return false;
+  let ok = false;
+  for (const want of set) if (tokenEq(want, given)) ok = true;
+  return ok;
 }
 
 /** Multiplayer needs the token on /mcp; single-user keeps the loopback trust of before (a token, when sent, must fit). */

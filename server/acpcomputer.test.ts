@@ -222,7 +222,7 @@ test("an ACP agent on the computer runs there, with its Taskdesk tools through t
     fs.readFileSync(path.join(log, "sessions"), "utf8").trim().split("\n")[0],
   ) as {
     cwd: string;
-    mcpServers: { name: string; command: string; args: string[] }[];
+    mcpServers: { name: string; command: string; args: string[]; env: { name: string; value: string }[] }[];
   };
   // The folder on the computer: the same path below its home (macCwd).
   assert.equal(sess.cwd, path.join(dir, "repo"));
@@ -233,7 +233,9 @@ test("an ACP agent on the computer runs there, with its Taskdesk tools through t
     `http://127.0.0.1:${process.env.TASKDESK_PORT}/servermcp/${t.id}`,
   );
   assert.equal(calls[0]?.task, t.id);
-  assert.ok(issuedMcpToken(t.id));
+  assert.equal(issuedMcpToken(t.id), undefined, "computer turns use a per-turn token, not the task token");
+  const turn1Token = tk.env.find((e) => e.name === "TASKDESK_MCP_TOKEN")?.value ?? "";
+  assert.ok(turn1Token.length >= 40);
 });
 
 test("the channel refuses a wrong token and another person's task", async () => {
@@ -270,14 +272,35 @@ test("the channel refuses a wrong token and another person's task", async () => 
   assert.equal(calls.length, before);
 });
 
-test('after the turn, the same token no longer reaches the tools through the computer', async () => {
+test('after the turn, neither the leaked turn token nor the task token reaches the tools through the computer, even during another turn', async () => {
   const t = store.listTasks().find((x) => x.place === 'my-mac' && x.provider === 'kiro')!;
   assert.equal(store.getTask(t.id)?.busy, false);
-  const { mcpTokenFor } = await import('./authz.ts');
+  const sess = JSON.parse(fs.readFileSync(path.join(log, 'sessions'), 'utf8').trim().split('\n')[0]) as {
+    mcpServers: { name: string; env: { name: string; value: string }[] }[];
+  };
+  const leaked = sess.mcpServers.find((s) => s.name === 'taskdesk')!.env.find((e) => e.name === 'TASKDESK_MCP_TOKEN')!.value;
+  const { mcpTokenFor, openTurnMcpToken } = await import('./authz.ts');
   const before = calls.length;
-  const r = await agent.serverMcp(t.id, '', mcpTokenFor(t.id), { jsonrpc: '2.0', id: 1, method: 'tools/list' });
-  assert.match(String(r?.error), /Forbidden/);
-  assert.equal(calls.length, before);
+  const r1 = await agent.serverMcp(t.id, '', leaked, { jsonrpc: '2.0', id: 1, method: 'tools/list' });
+  assert.match(String(r1?.error), /Forbidden/);
+  const r2 = await agent.serverMcp(t.id, '', mcpTokenFor(t.id), { jsonrpc: '2.0', id: 1, method: 'tools/list' });
+  assert.match(String(r2?.error), /Forbidden/);
+  // Even while a new turn is running on the computer, turn 1's leaked token and the task token stay forbidden.
+  store.updateTask(t.id, { busy: true });
+  const turn2 = openTurnMcpToken(t.id);
+  try {
+    const r3 = await agent.serverMcp(t.id, '', leaked, { jsonrpc: '2.0', id: 1, method: 'tools/list' });
+    assert.match(String(r3?.error), /Forbidden/);
+    const r4 = await agent.serverMcp(t.id, '', mcpTokenFor(t.id), { jsonrpc: '2.0', id: 1, method: 'tools/list' });
+    assert.match(String(r4?.error), /Forbidden/);
+    assert.equal(calls.length, before);
+    const ok = await agent.serverMcp(t.id, '', turn2.token, { jsonrpc: '2.0', id: 1, method: 'tools/list' });
+    assert.equal(ok?.error, undefined);
+    assert.equal(calls.length, before + 1);
+  } finally {
+    turn2.close();
+    store.updateTask(t.id, { busy: false });
+  }
 });
 
 test("an agent's own key and settings reach it on the computer, never what decides which programs run", () => {

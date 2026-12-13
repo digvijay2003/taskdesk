@@ -21,12 +21,18 @@ class Link implements Transport {
   onerror?: (e: Error) => void;
   private next = 1;
   private readonly waiting = new Map<number, (a: Answer) => void>();
-  readonly ready: Promise<void>;
+  private closed = false;
+  private finishConnecting!: () => void;
+  private readonly ready: Promise<void>;
   constructor(server: SdkServer) {
-    this.ready = server.instance.connect(this);
+    // A turn can end while connect is still pending. Release its callers even if it never finishes.
+    const stopped = new Promise<void>((resolve) => (this.finishConnecting = resolve));
+    this.ready = Promise.race([server.instance.connect(this), stopped]);
   }
   async start() {}
   async close() {
+    this.closed = true;
+    this.finishConnecting();
     for (const [, done] of this.waiting) done({ jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Taskdesk: the connector closed.' } });
     this.waiting.clear();
   }
@@ -41,6 +47,7 @@ class Link implements Transport {
   }
   async request(msg: Rpc): Promise<Answer> {
     await this.ready;
+    if (this.closed) return { jsonrpc: '2.0', id: msg.id ?? null, error: { code: -32000, message: 'Taskdesk: the connector closed.' } };
     const id = this.next++;
     const out = new Promise<Answer>((resolve) => this.waiting.set(id, resolve));
     this.onmessage?.({ jsonrpc: '2.0', id, method: msg.method ?? '', ...(msg.params ? { params: msg.params } : {}) } as JSONRPCMessage);

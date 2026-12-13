@@ -3,10 +3,10 @@
 // shared server a sign-in runs right there in a small window, and a key, an own OAuth app or an account goes to a
 // Taskdesk task that does it for the person (`byAgent`); on a computer on its own a short task does every one.
 // How it went shows under the service's own row (`rowNote`), with "Let an agent do it" when it failed.
-import { useState, type RefObject } from "react";
+import { useState, type ReactNode, type RefObject } from "react";
 import { CATALOG, CATALOG_GROUPS, HOW_TEXT, connectedAs, entryOf, logoOf, type CatalogEntry, type CatalogGroup } from "./connectorCatalog.ts";
 import { I } from "./icons.tsx";
-import { Badge, Select, Button, Kbd } from "./ui.tsx";
+import { Badge, Button, Kbd } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { useT } from "./i18n.ts";
 
@@ -46,6 +46,10 @@ export function ConnectorLogo({ name, entry }: { name: string; entry?: CatalogEn
 // English (the keys); translated where they show.
 // i18n-ignore
 const SHORT_HOW: Record<CatalogEntry["how"], string> = { login: "Sign-in", key: "API key", app: "Own app", account: "Account", none: "No sign-in" };
+
+
+/** The icon of each group's chip. */
+const GROUP_ICON: Record<string, string> = { work: "message", tasks: "check", code: "code", cloud: "server", sales: "people", money: "tag", data: "gauge", design: "pencil", web: "globe", auto: "repeat" };
 
 export function ConnectorCatalog({
   connected,
@@ -109,8 +113,8 @@ export function ConnectorCatalog({
           <Button variant="ghost" size="sm" onClick={onKeyCancel}>
             {tr("Later")}
           </Button>
-          <Button variant="primary" size="sm" disabled={!value} onClick={() => (onKey?.(value), setValue(""))}>
-            {tr("Save")} <Kbd>↵</Kbd>
+          <Button variant="primary" size="sm" disabled={!value} onClick={() => (onKey?.(value), setValue(""))} kbd="↵">
+            {tr("Save")}
           </Button>
         </span>
       </div>
@@ -170,18 +174,23 @@ export function ConnectorCatalog({
             spellCheck={false}
           />
         </div>
-        <Select
-          className="cc-group-pick"
-          value={group}
-          onChange={(v) => setGroup(v as typeof group)}
-          ariaLabel={tr("Group")}
-          tip={tr("Show one group")}
-          options={[
-            { value: "all", label: tr("All groups") },
-            { value: "popular", label: tr("Popular") },
-            ...CATALOG_GROUPS.map((g) => ({ value: g.id, label: `${tr(g.title)} (${open.filter((e) => e.group === g.id).length})`, short: tr(g.title) })),
-          ]}
-        />
+      </div>
+      {/* The groups as one row of chips with icons (scrolls sideways when narrow): one click shows one group. */}
+      <div className="cc-cats" role="toolbar" aria-label={tr("Group")}>
+        {[
+          { value: "all", label: tr("All"), icon: "tray", n: open.length },
+          { value: "popular", label: tr("Popular"), icon: "star", n: open.filter((e) => e.popular).length },
+          ...CATALOG_GROUPS.map((g) => ({ value: g.id, label: tr(g.title), icon: GROUP_ICON[g.id], n: open.filter((e) => e.group === g.id).length })),
+        ].map((c) => {
+          const Ico = I[c.icon as keyof typeof I] as () => ReactNode;
+          return (
+            <Button key={c.value} variant="ghost" size="sm" className={`cc-cat ${group === c.value ? "on" : ""}`} aria-pressed={group === c.value} onClick={() => setGroup(c.value as typeof group)}>
+              <Ico />
+              <span>{c.label}</span>
+              <span className="cc-cat-n">{c.n}</span>
+            </Button>
+          );
+        })}
       </div>
       {blocks
         .filter(([, l]) => l.length)
@@ -197,8 +206,8 @@ export function ConnectorCatalog({
         <div className="cc-more">
           {!shown.length && <span>{tr("No service in the list matches.")}</span>}
           {onSearchAll && (
-            <Button size="sm" onClick={searchAll}>
-              {isUrl ? tr("Add this URL") : tr("Search all connectors for “{q}”", { q: q.trim() })} <Kbd>↵</Kbd>
+            <Button size="sm" onClick={searchAll} kbd="↵">
+              {isUrl ? tr("Add this URL") : tr("Search all connectors for “{q}”", { q: q.trim() })}
             </Button>
           )}
         </div>

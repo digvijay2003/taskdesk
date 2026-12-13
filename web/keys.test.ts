@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isMacLike, keyText, modKey } from "./keys.ts";
+import { ariaKeys, isMacLike, keyText, modKey } from "./keys.ts";
 
 test("keyText: Mac symbols read the Windows way, the Mac keeps them", () => {
   const win = (s: string) => keyText(s, false);
@@ -45,4 +45,36 @@ test("keyText: ⌘, is the settings key at the end, a comma after a key is punct
   assert.equal(keyText("Settings · ⌘,", false), "Settings · Ctrl+,");
   assert.equal(keyText("(⌘,)", false), "(Ctrl+,)");
   assert.equal(keyText("⌘K, then a word", false), "Ctrl+K, then a word");
+});
+
+test("ariaKeys: a key hint as aria-keyshortcuts, ⌘ is Meta on the Mac and Control elsewhere", () => {
+  const mac = (h: Parameters<typeof ariaKeys>[0]) => ariaKeys(h, true);
+  const win = (h: Parameters<typeof ariaKeys>[0]) => ariaKeys(h, false);
+  assert.equal(mac("E"), "E");
+  assert.equal(mac("e"), "E");
+  assert.equal(mac(3), "3");
+  assert.equal(mac("⇧U"), "Shift+U");
+  assert.equal(mac("⌘↵"), "Meta+Enter");
+  assert.equal(win("⌘↵"), "Control+Enter");
+  assert.equal(mac("⇧⌘I"), "Shift+Meta+I");
+  assert.equal(win("⇧⌘I"), "Control+Shift+I");
+  assert.equal(mac("⌘⇧J"), "Shift+Meta+J", "the order of the symbols does not matter");
+  assert.equal(mac("⌃⌥R"), "Control+Alt+R");
+  assert.equal(win("Ctrl+3"), "Control+3", "ModelPicker writes Ctrl+ itself off the Mac");
+  assert.equal(mac("⇧↵"), "Shift+Enter");
+  assert.equal(mac("⌥↵"), "Alt+Enter");
+  for (const esc of ["esc", "Esc"]) assert.equal(mac(esc), "Escape");
+  assert.equal(mac("↑"), "ArrowUp");
+  assert.equal(mac("→"), "ArrowRight");
+  assert.equal(mac("?"), "?");
+  assert.equal(mac("/"), "/");
+  assert.equal(mac("⌘,"), "Meta+,");
+  assert.equal(mac("⌘\\"), "Meta+\\");
+  assert.equal(mac("F5"), "F5");
+  assert.equal(mac("⇧ ⌘ E"), "Shift+Meta+E", "the palette writes modifiers apart");
+  assert.equal(win("⌥ ⌘ L"), "Control+Alt+L");
+});
+
+test("ariaKeys: no attribute for no hint, a modifier alone or text that is no single key", () => {
+  for (const h of [undefined, null, false, "", "  ", "⇧", "⌘", "1–9", "Open", "J K", "G T", "⇧ D, I"] as Parameters<typeof ariaKeys>[0][]) assert.equal(ariaKeys(h, true), undefined, String(h));
 });

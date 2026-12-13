@@ -1,4 +1,7 @@
-/* Settings › Load (G L, Load.tsx): the verdict, the key figures (.usum of Usage) and a chart of CPU and memory. */
+/* Settings › Load (G L, Load.tsx): the verdict, the key figures (.usum of Usage) and a chart of CPU and memory.
+   .lmachine: on a server with a paired computer, the switch between the two, in its own row under the title. */
+.lmachine { display: flex; margin: 0 0 var(--space-3); }
+.lmachine .seg { margin: 0; }
 .lverdict { display: flex; align-items: flex-start; gap: var(--space-3); margin: 0 0 var(--space-3); padding: var(--space-3) 14px; border-radius: var(--radius-md); background: var(--surface); box-shadow: 0 0 0 1px var(--line); font-size: var(--fs-sm); }
 .lverdict > :first-child { flex: none; }
 .lverdict p { margin: 0 0 4px; }

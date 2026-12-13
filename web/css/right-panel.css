@@ -57,3 +57,10 @@
   .app.phone > .rpanel:not(.off) { flex: 1; min-height: 0; width: 100%; border-left: 0; }
   .app.phone.with-preview > .center { display: none; }
 }
+
+/* The chat header's Details and side panel buttons (Chat.tsx): outside the quick actions, so a narrow header keeps them. */
+.panel-toggles { display: flex; align-items: center; gap: 2px; flex: none; -webkit-app-region: no-drag; }
+.app.phone .panel-toggles { display: none; }
+
+/* The preview's address bar (Artifact.tsx): where the page is, like a browser's; ↵ opens what is typed. */
+.preview-head .preview-address { flex: 1; min-width: 80px; height: 28px; margin: 0 4px 0 6px; font-size: var(--fs-sm); -webkit-app-region: no-drag; }

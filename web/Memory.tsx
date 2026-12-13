@@ -4,10 +4,10 @@
 import { keyAway } from "./surface.tsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type MemoryMode, type MemoryNote, type MemoryNoteMeta, type MemoryState, type MemoryType } from "./api.ts";
-import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
+import { SetAdvanced, SetGroup, SetRow, SetTitle } from "./Settings.tsx";
 import { isTyping } from "./typing.ts";
 import { uiLocale, useT } from "./i18n.ts";
-import { Empty, Segmented, Badge, Button, SkeletonRows } from "./ui.tsx";
+import { Empty, Segmented, Select, Badge, Button, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
@@ -127,28 +127,32 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
   return (
     <>
       <SetTitle title={tr("Memory")}>
-        <Button busy={busy} variant="ghost" size="sm" onClick={importNow} disabled={busy} tip={tr("Bring in what Claude Code saved in its own memory folders (also runs every 6 hours)")}>
-          {busy ? tr("Importing…") : tr("Import from Claude Code")}
-        </Button>
         <Button variant="primary" size="sm" onClick={() => setAdding(true)} tip={tr("Write a note yourself")}>
           {tr("Add note")}
         </Button>
       </SetTitle>
-      <SetGroup title={tr("How agents remember")} tip={tr("Taskdesk memory: one store in your home folder (~/.taskdesk/memory) that every model uses. Claude Code reads it as its own memory; the other models through Taskdesk's memory tools.")}>
-        <Segmented className="mem-mode" label={tr("Memory")} value={state.setting} onChange={setMode} options={MODES.map(([m, label, tip]) => ({ value: m, label: tr(label), tip: tr(tip) }))} />
+      <SetGroup>
+        <SetRow label={tr("How agents remember")} tip={tr("Taskdesk memory: one store in your home folder (~/.taskdesk/memory) that every model uses. Claude Code reads it as its own memory; the other models through Taskdesk's memory tools.")}>
+          <Select
+            className="mem-mode"
+            ariaLabel={tr("How agents remember")}
+            value={state.setting}
+            onChange={(m) => setMode(m as MemoryMode)}
+            options={MODES.map(([m, label, tip]) => ({
+              value: m,
+              short: tr(label),
+              label: (
+                <span className="mem-mode-opt">
+                  <span>{tr(label)}</span>
+                  <small>{tr(tip)}</small>
+                </span>
+              ),
+            }))}
+          />
+        </SetRow>
         {state.mode !== state.setting && (
           <SetRow label={tr("This server")}>
             <span className="muted">{tr("An admin set it to “{mode}” for everyone", { mode: tr(MODES.find(([m]) => m === state.mode)?.[1] ?? "") })}</span>
-          </SetRow>
-        )}
-        <SetRow label={tr("Notes")} tip={state.dir}>
-          <span className="muted">
-            {l.notes} · {kb(l.bytes)} · {tr("index {size}", { size: kb(l.indexBytes) })}
-          </span>
-        </SetRow>
-        {issues.length > 0 && (
-          <SetRow label={tr("To tidy")} tip={tr("The nightly run merges duplicates, removes what is stale and keeps the index small")}>
-            <span className="muted">{issues.join(" · ")}</span>
           </SetRow>
         )}
       </SetGroup>
@@ -165,10 +169,11 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
           />
         </SetGroup>
       )}
-      <SetGroup title={q ? tr("Notes · {n} of {total}", { n: shown.length, total: state.notes.length }) : tr("Notes")}>
-        <div className="mrow mem-search">
-          <Input ref={searchRef} className="set-input" placeholder={tr("Search notes  /")} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Escape" && (setQ(""), e.currentTarget.blur())} aria-label={tr("Search notes")} spellCheck={false} />
-        </div>
+      <SetGroup
+        title={q ? tr("Notes · {n} of {total}", { n: shown.length, total: state.notes.length }) : tr("Notes")}
+        tip={`${l.notes} · ${kb(l.bytes)} · ${tr("index {size}", { size: kb(l.indexBytes) })} · ${state.dir}`}
+        actions={<Input ref={searchRef} className="set-input mem-search-input" placeholder={tr("Search notes  /")} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Escape" && (setQ(""), e.currentTarget.blur())} aria-label={tr("Search notes")} spellCheck={false} />}
+      >
         {gone && (
           <div className="mrow mem-gone">
             <span>
@@ -185,22 +190,38 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
           <NoteRow key={n.name} note={n} open={open === n.name} onToggle={() => setOpen(open === n.name ? null : n.name)} onForget={() => forget(n.name)} onSaved={() => void load()} flash={flash} />
         ))}
       </SetGroup>
-      {state.trash.length > 0 && (
-        <SetGroup title={tr("Trash")} tip={tr("Forgotten notes: bring one back with Restore. The trash keeps the last 200 for 180 days.")}>
-          {state.trash.slice(0, 8).map((t) => (
-            <SetRow key={`${t.name}-${t.at}`} label={<span className="mem-trash-name">{t.name}</span>}>
-              <span className="muted">{new Date(t.at).toLocaleDateString(uiLocale())}</span>
-              {!state.notes.some((n) => n.name === t.name) && (
-                <Button variant="ghost" size="sm" onClick={() => restore(t.name)}>
-                  {tr("Restore")}
-                </Button>
-              )}
-            </SetRow>
-          ))}
-        </SetGroup>
-      )}
+      <SetAdvanced>
+        <SetRow label={tr("Import from Claude Code")} tip={tr("Bring in what Claude Code saved in its own memory folders (also runs every 6 hours)")}>
+          <Button busy={busy} size="sm" onClick={importNow} disabled={busy}>
+            {busy ? tr("Importing…") : tr("Import")}
+          </Button>
+        </SetRow>
+        {issues.length > 0 && (
+          <SetRow label={tr("To tidy")} tip={tr("The nightly run merges duplicates, removes what is stale and keeps the index small")}>
+            <span className="muted">{issues.join(" · ")}</span>
+          </SetRow>
+        )}
+        {state.trash.length > 0 && <SetRow label={tr("Trash")} tip={tr("Forgotten notes: bring one back with Restore. The trash keeps the last 200 for 180 days.")} />}
+        {state.trash.slice(0, 8).map((t) => (
+          <SetRow key={`${t.name}-${t.at}`} label={<span className="mem-trash-name">{t.name}</span>}>
+            <span className="muted">{new Date(t.at).toLocaleDateString(uiLocale())}</span>
+            {!state.notes.some((n) => n.name === t.name) && (
+              <Button variant="ghost" size="sm" onClick={() => restore(t.name)}>
+                {tr("Restore")}
+              </Button>
+            )}
+          </SetRow>
+        ))}
+      </SetAdvanced>
     </>
   );
+}
+
+/** A note's day, short for a long list: "12 Dec", with the year only when it is not this year. */
+function shortDay(d: Date): string {
+  if (Number.isNaN(d.getTime())) return "";
+  const thisYear = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleDateString(uiLocale(), thisYear ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" });
 }
 
 function NoteRow({ note, open, onToggle, onForget, onSaved, flash }: { note: MemoryNoteMeta; open: boolean; onToggle: () => void; onForget: () => void; onSaved: () => void; flash: (t: string) => void }) {
@@ -227,7 +248,7 @@ function NoteRow({ note, open, onToggle, onForget, onSaved, flash }: { note: Mem
           <span className="mem-name">{note.name}</span>
           <span className="mem-desc">{note.description}</span>
         </span>
-        <span className="muted mem-date">{note.updated ?? new Date(note.mtimeMs).toISOString().slice(0, 10)}</span>
+        <span className="muted mem-date" title={note.updated ?? new Date(note.mtimeMs).toISOString().slice(0, 10)}>{shortDay(note.updated ? new Date(note.updated) : new Date(note.mtimeMs))}</span>
       </CollapsibleTrigger>
       <CollapsibleContent>
       {full && !editing && (

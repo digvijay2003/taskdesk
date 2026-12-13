@@ -122,3 +122,16 @@ export async function frameShot(frame: HTMLIFrameElement, p: Picked, n: number):
     return null;
   }
 }
+
+/** What the address bar shows: a task's file as its path in the preview's folder (the token is no help to read), a
+ *  web page as its address. */
+export function shownAddress(url: string, start: string): string {
+  try {
+    const u = new URL(url, typeof location !== "undefined" ? location.href : "http://localhost/");
+    const scope = /^\/preview\/[\w-]+\//.exec(u.pathname)?.[0];
+    if (scope && isFilePreview(start)) return `/${decodeURIComponent(u.pathname.slice(scope.length))}${u.search}${u.hash}`;
+    return u.href;
+  } catch {
+    return url;
+  }
+}

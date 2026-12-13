@@ -115,3 +115,53 @@ test('a card link the phone cannot open from a messenger says where to open it',
   assert.match(text, /🔗 Preview \(open it in the Taskdesk app\)/);
   assert.match(text, /🔗 PR: https:\/\/github.com\/example\/repo\/pull\/1/);
 });
+
+test('cards: the hints follow the person’s language, the agent’s words stay as they are', () => {
+  const ask = (more: object, buttons = false, lang: 'en' | 'de' = 'de') =>
+    ch.cardAsk({ id: 'a', at: 1, kind: 'ask', question: 'Welche Routinen?', options: [{ label: 'Morgenbriefing' }, { label: 'Abendcheck' }], links: [], commands: [], ...more } as never, buttons, lang);
+  // The footer of a multi-pick card: German, the choices as the agent wrote them (issue #1435).
+  const multi = ask({ multi: true });
+  assert.match(multi, /1\. Morgenbriefing\n2\. Abendcheck/);
+  assert.match(multi, /_Antworte mit einer oder mehreren Zahlen \(z\. B\. 1, 3\) oder schreib\._$/);
+  assert.doesNotMatch(multi, /Answer with/);
+  assert.match(ask({ multi: true }, true), /_Tippe auf eine, oder schreib mehrere Zahlen \(z\. B\. 1, 3\)\._$/);
+  assert.match(ask({}), /_Antworte mit einer Zahl oder schreib\._$/);
+  assert.match(ask({ input: true }, true), /_Tippe auf eine Auswahl oder antworte in eigenen Worten\._$/);
+  const fields = ask({ options: [], fields: [{ label: 'USt-IdNr.', placeholder: 'DE123456789' }] });
+  assert.match(fields, /✏️ Antworte mit je einer Zeile:\nUSt-IdNr\.: \(z\. B\. DE123456789\)/);
+  assert.match(ask({ approval: { label: 'Die Zahlung' } }), /🔑 Die Zahlung wartet in der Taskdesk-App\./);
+  assert.match(ask({ approval: {} }), /🔑 Eine Passkey-Freigabe wartet in der Taskdesk-App\./);
+  assert.match(ask({ links: [{ label: 'Vorschau', url: 'http://localhost:5173/' }] }), /🔗 Vorschau \(in der Taskdesk-App öffnen\)/);
+  const done = ch.cardDone({ id: 'd', at: 1, kind: 'done', summary: 'Gebucht.', links: [], nextSteps: [{ label: 'Alice Bescheid geben' }] } as never, false, 'de');
+  assert.match(done, /\*\*Weiter:\*\*\n1\. Alice Bescheid geben\n\n_Antworte mit einer Zahl \(oder mehreren\), um weiterzumachen\._/);
+  // English (the default) stays word for word as before.
+  assert.match(ask({ multi: true }, false, 'en'), /_Answer with one or more numbers \(e\.g\. 1, 3\), or write\._$/);
+  assert.match(ch.cardDone({ id: 'd', at: 1, kind: 'done', summary: 'Booked.', links: [], nextSteps: [{ label: 'Tell Alice' }] } as never, true), /\*\*Next:\*\*\n1\. Tell Alice\n\n_Tap a step to go on\._/);
+});
+
+test('outgoingMd: a card goes out in the language it is given', () => {
+  const ev = { id: 'm', at: 1, kind: 'ask', question: 'Welche?', options: [{ label: 'A' }, { label: 'B' }], links: [], commands: [], multi: true } as never;
+  assert.match(ch.outgoingMd(ev, false, 'de')!.text, /Antworte mit einer oder mehreren Zahlen/);
+  assert.match(ch.outgoingMd(ev)!.text, /Answer with one or more numbers/);
+});
+
+test('a question the agent text just asked goes out once: the card adds only its hint and buttons', async () => {
+  sent.length = 0;
+  store.addEvent(task.id, { kind: 'assistant', text: 'Hi! Which routines should I set up? You can pick several:\n1. Morning briefing\n2. Evening check' } as never);
+  const ask = store.addEvent(task.id, { kind: 'ask', question: 'Which routines should I set up?', multi: true, options: [{ label: 'Morning briefing' }, { label: 'Evening check' }] } as never);
+  await settle();
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].parts.join(''), '_Tap one, or write several numbers (e.g. 1, 3)._');
+  assert.deepEqual(sent[1].choices, [{ label: 'Morning briefing' }, { label: 'Evening check' }], 'the buttons still pick');
+  store.patchEvent(task.id, ask.id, { answered: 'Evening check' });
+});
+
+test('repeatsAsk: the question or every choice in the text; the repeat hint in the person’s language', () => {
+  const ev = { id: 'q', at: 1, kind: 'ask', question: 'Which routines should I set up?', options: [{ label: 'Morning briefing' }, { label: 'Mail follow-ups' }] } as Parameters<typeof ch.repeatsAsk>[0];
+  assert.equal(ch.repeatsAsk(ev, '**Which routines should I set up?** Pick several.'), true);
+  assert.equal(ch.repeatsAsk(ev, 'I can do:\n1. *Morning briefing* (7:30)\n2. Mail follow-ups'), true);
+  assert.equal(ch.repeatsAsk(ev, 'Booked your train for Friday.'), false);
+  assert.equal(ch.repeatsAsk(ev, 'Morning briefing is set.'), false, 'one choice alone is no copy');
+  assert.equal(ch.cardAsk(ev, false, 'en', true), '_Answer with a number, or write._');
+  assert.equal(ch.cardAsk({ ...ev, multi: true }, false, 'de', true), '_Antworte mit einer oder mehreren Zahlen (z. B. 1, 3) oder schreib._');
+});

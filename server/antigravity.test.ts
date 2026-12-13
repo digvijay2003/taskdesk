@@ -256,6 +256,19 @@ test('the bridge waits for Taskdesk while it restarts: a refused connection and 
   assert.deepEqual(JSON.parse(out), { jsonrpc: '2.0', id: 1, result: { ok: true } });
 });
 
+test('Grok Build: a command moved to the background keeps its Bash row (empty input and new _meta do not wipe it)', () => {
+  const tools: [string, ToolEv, boolean][] = [];
+  const u = new Updates({ text: () => {}, tool: (id, ev, done) => tools.push([id, ev, done]), context: () => {} });
+  const meta = (name: string) => ({ 'x.ai/tool': { version: 1, name, kind: 'execute', namespace: 'grok_build' } });
+  u.on({ sessionUpdate: 'tool_call', toolCallId: 'b1', title: 'run_terminal_command', rawInput: { command: 'sleep 75; date', description: 'Sleep' }, _meta: meta('run_terminal_command') });
+  u.on({ sessionUpdate: 'tool_call_update', toolCallId: 'b1', kind: 'execute', title: 'Execute `sleep 75; date`', rawInput: { variant: 'Bash', command: 'sleep 75; date' } });
+  u.on({ sessionUpdate: 'tool_call_update', toolCallId: 'b1', kind: 'other', title: '[bg] sleep 75; date (call-f92)', rawInput: {}, _meta: { 'x.ai/background': true }, status: 'completed', content: [{ type: 'content', content: { type: 'text', text: 'moved to the background' } }] });
+  const [, ev] = tools.filter((t) => t[0] === 'b1').at(-1)!;
+  assert.equal(ev.name, 'Bash');
+  assert.equal(ev.summary, 'sleep 75; date');
+  assert.match(ev.result ?? '', /background/);
+});
+
 test('Grok Build: partial tool updates keep the name and input of the row (a real sequence)', () => {
   const tools: [string, ToolEv, boolean][] = [];
   const u = new Updates({ text: () => {}, tool: (id, ev, done) => tools.push([id, ev, done]), context: () => {} });

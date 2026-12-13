@@ -29,7 +29,8 @@ import { botsShown, getSettings, userName } from '../settings.ts';
 import { systemFixPrompt } from '../prompts.ts';
 import { awakeStatus, sudoersReady } from '../awake.ts';
 import { systemStatus, type SystemStatus } from '../system.ts';
-import { loadHistory } from '../loadhistory.ts';
+import { computerDir, loadHistory } from '../loadhistory.ts';
+import { macStatusOf } from '../macchannel.ts';
 import { MODE, caps, hubName, isServer } from '../mode.ts';
 import { linkedServer, privateMode } from '../private.ts';
 import { uiCaps } from '../caps.ts';
@@ -375,7 +376,7 @@ export function register(router: Router) {
     // {name}). Never an agent: names are how people see each other.
     if (parts[1] === 'people' && parts.length === 3 && method === 'POST') {
       if (!isMultiplayer()) return json(res, 404, { error: 'A shared server only.' });
-      if (!isAdmin(ctx) || ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only an admin renames another person (everyone renames themselves in Settings › General).' });
+      if (!isAdmin(ctx) || ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only an admin renames another person (everyone renames themselves in Settings › Profile).' });
       const body = await readBody(req);
       const p = renamePerson(parts[2], typeof body.name === 'string' ? body.name : '');
       if (!p) return json(res, 400, { error: 'An existing person and a name of one line.' });
@@ -400,9 +401,17 @@ export function register(router: Router) {
     }
     if (parts[1] === 'awake' && method === 'GET') return json(res, 200, awakeStatus());
     // Settings › Load: the last 1 to 30 days of one-minute samples as chart buckets, stats and the upgrade verdict.
+    // Server mode: `computer` names the person's paired computer (null without one); `?machine=computer` gives its
+    // history instead of the server's (loadhistory.ts keeps it while the computer is online).
     if (parts[1] === 'system' && parts[2] === 'history' && method === 'GET') {
       const days = Math.min(30, Math.max(1, Math.round(Number(url.searchParams.get('days')) || 7)));
-      return json(res, 200, loadHistory(days));
+      const paired = isServer() ? macStatusOf(ctx.person).paired : null;
+      const computer = paired ? { name: paired.name } : null;
+      if (url.searchParams.get('machine') === 'computer') {
+        if (!paired) return json(res, 404, { error: 'No computer is paired.' });
+        return json(res, 200, { ...loadHistory(days, computerDir(ctx.person)), computer });
+      }
+      return json(res, 200, { ...loadHistory(days), computer });
     }
     if (parts[1] === 'system' && method === 'GET' && parts.length === 2) return json(res, 200, DEMO ? DEMO_SYSTEM : await systemStatus());
     if (parts[1] === 'system' && parts[2] === 'fix' && method === 'POST') {

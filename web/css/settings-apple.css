@@ -1,0 +1,182 @@
+/* Settings in the look of the system settings on computers and phones, in our own colours: an account card on top,
+   a small heading over each group, each section with an icon tile (one tone for all), and on the right a large
+   title over grouped boxes on a soft page. Tones (Settings.tsx TONE): neutral, action, info, live, prio. */
+
+/* The list on the left */
+.settings:not(.beside) .settings-nav { width: 248px; padding: 12px 10px 20px; }
+.settings .settings-group + .settings-group { margin-top: 16px; }
+.settings .settings-group-name { padding: 0 8px 4px; font-size: var(--fs-2xs); font-weight: 600; color: var(--ink-faint); }
+.settings .settings-item { gap: 9px; height: 30px; padding: 0 8px; border-radius: var(--radius-sm); font-size: var(--fs-md); }
+.settings .settings-item.sel { background: var(--action); color: var(--on-action); font-weight: 500; }
+.settings .settings-item.sel .settings-item-state, .settings .settings-item.sel .settings-item-keys { color: color-mix(in srgb, var(--on-action) 75%, transparent); }
+.settings .settings-item.sel .settings-item-state.warn { color: var(--on-action); font-weight: 600; }
+.settings .settings-item.sel:hover { background: var(--action); }
+
+/* Icon tiles: a white glyph on its group's colour, as in the system settings (one colour per group: You blue, AI purple,
+   Access green, Devices orange, Taskdesk gray). A tile without a group (the welcome tour) takes the primary colour. */
+.set-tile { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: var(--radius-xs); color: var(--on-action); background: var(--action); }
+.set-tile svg { width: 13px; height: 13px; stroke-width: 2.2; }
+.set-tile[data-group] { color: var(--on-tile); }
+.set-tile[data-group="you"] { background: var(--tile-blue); }
+.set-tile[data-group="ai"] { background: var(--tile-purple); }
+.set-tile[data-group="access"] { background: var(--tile-green); }
+.set-tile[data-group="devices"] { background: var(--tile-orange); }
+.set-tile[data-group="taskdesk"] { background: var(--tile-gray); }
+
+/* The account card */
+.settings .settings-who { display: flex; height: auto; justify-content: flex-start; font-weight: 400; align-items: center; gap: 10px; width: 100%; margin: 0 0 14px; padding: 8px; border: 0; border-radius: var(--radius-lg); background: none; color: var(--ink); text-align: left; cursor: pointer; }
+.settings-who:hover { background: var(--sidebar-hover); }
+.settings-who:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.settings-who-pic { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: var(--radius-full); background: var(--ink-muted); color: var(--bg); font-weight: 600; font-size: var(--fs-lg); }
+.settings-who-pic svg { width: 18px; height: 18px; }
+.settings-who-text { min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.settings-who-text b { font-size: var(--fs-md); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings-who-text span { font-size: var(--fs-xs); color: var(--ink-faint); }
+.settings.beside .settings-who { display: none; }
+
+/* The page on the right: a large title over grouped boxes on a soft page */
+/* Light: a white list on the left, the page a faint gray so its white boxes still stand out */
+.settings .settings-nav { background: var(--bg); }
+.settings .settings-pane { background: color-mix(in srgb, var(--surface-hover) 55%, var(--bg)); }
+.settings .settings-pane-inner { max-width: 720px; padding: 22px 36px 56px; gap: 18px; }
+.settings .mpage-head h2 { margin: 0; font-size: var(--fs-3xl); font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; }
+.settings .mpage-sub { font-size: var(--fs-sm); color: var(--ink-faint); }
+.settings .mgroup { background: var(--bg); border-radius: var(--radius-lg); box-shadow: 0 0 0 1px color-mix(in srgb, var(--line) 70%, transparent); overflow: hidden; }
+.settings .mgroup-head { border-bottom: 0; padding: 12px 16px 4px; font-size: var(--fs-sm); font-weight: 600; color: var(--ink-faint); letter-spacing: 0; }
+.settings .mgroup-head .mgroup-sub { font-size: var(--fs-xs); }
+.settings .mgroup-note { border-top: 0; padding: 6px 16px 12px; font-size: var(--fs-xs); color: var(--ink-faint); }
+.settings .set-row { min-height: 46px; }
+.settings .mrow + .mrow { border-top: 0; background: linear-gradient(var(--line), var(--line)) 16px 0 / calc(100% - 16px) 1px no-repeat; }
+.settings .settings-search { border-color: transparent; background: color-mix(in srgb, var(--ink) 6%, var(--sidebar)); }
+.settings .settings-nav .settings-search { z-index: 2; }
+
+/* Settings beside the chat keeps its one row of sections: smaller tiles there */
+.settings.beside .set-tile { width: 18px; height: 18px; border-radius: var(--radius-2xs); }
+.settings.beside .set-tile svg { width: 11px; height: 11px; }
+
+/* A phone: the list is one row that scrolls sideways (styles.css), so no account card and no headings */
+@media (max-width: 700px) {
+  .settings:not(.beside) .settings-nav { width: auto; padding: 8px 10px; }
+  .settings .settings-who, .settings .settings-group-name { display: none; }
+  .settings .settings-group + .settings-group { margin-top: 0; }
+  .settings .settings-item { width: auto; flex: none; white-space: nowrap; }
+  .settings .settings-pane-inner { padding: 18px 16px 40px; }
+  .settings .mpage-head h2 { font-size: var(--fs-2xl); }
+}
+
+/* No key hints in Settings: the keys still work and stay in the tooltips; only the search's / shows */
+.settings kbd:not(.settings-search kbd), .settings .settings-item-keys { display: none; }
+
+/* Same parts in the same columns: in a list of connectors every badge and every action starts at the same place */
+.cc-on, .cc-connect { min-width: 96px; justify-content: center; }
+
+/* Dark: the page is the darkest, the boxes one step lighter (as in the system settings) */
+@media (prefers-color-scheme: dark) {
+  .settings .settings-nav { background: var(--sidebar); }
+  .settings .settings-pane { background: var(--bg); }
+  .settings .mgroup { background: var(--surface-hover); box-shadow: none; }
+  .settings .set-adv-groups > .set-adv-head { background: var(--surface-hover); }
+}
+
+/* The list moves the pick and the focus together (↑ ↓): a focus left on an unpicked row after a click elsewhere draws no ring */
+.settings .settings-item:not(.sel):focus-visible { box-shadow: none; }
+
+/* Advanced: one row at the end of a page that folds the rarely needed rows (Settings.tsx SetAdvanced) */
+.settings .set-adv-head { display: flex; width: 100%; height: 46px; padding: 0 16px; justify-content: space-between; border-radius: 0; font-weight: 400; color: var(--ink-muted); background: none; }
+.settings .set-adv-head:hover { background: var(--sidebar-hover); }
+.settings .set-adv-head svg { width: 14px; height: 14px; transition: transform 0.15s; }
+.settings .set-adv.open .set-adv-head svg { transform: rotate(180deg); }
+.settings .set-adv.open .set-adv-head { color: var(--ink); }
+.settings .set-adv-body > .mrow:first-child { background: linear-gradient(var(--line), var(--line)) 16px 0 / calc(100% - 16px) 1px no-repeat; }
+
+/* The name card when Profile is open: picked like a row of the list */
+.settings .settings-who.sel, .settings .settings-who.sel:hover { background: var(--action); color: var(--on-action); }
+.settings .settings-who.sel .settings-who-text span { color: color-mix(in srgb, var(--on-action) 70%, transparent); }
+.settings .settings-who.sel .settings-who-pic { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--on-action) 50%, transparent); }
+
+/* AI models: each provider's accounts as one grouped list (no card per account), one compact line each: name and plan
+   left, the usage bars right, reset times in the bar's tooltip. */
+.settings .pcards { gap: 0; }
+.settings .pcards-vendor { padding: 14px 4px 6px; min-height: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--ink-faint); }
+.settings .pcards-vendor:first-child { padding-top: 0; }
+/* --set-box: the box colour of a group: the page colour in light, one step lighter in dark (as .mgroup) */
+.settings .pcard { --set-box: var(--bg); border: 0; border-radius: 0; background: var(--set-box); }
+.settings .pcard + .pcard { background: linear-gradient(var(--line), var(--line)) 16px 0 / calc(100% - 16px) 1px no-repeat, var(--set-box); }
+.settings .pcards-vendor + .pcard, .settings .pcard:first-child { border-top-left-radius: var(--radius-lg); border-top-right-radius: var(--radius-lg); }
+.settings .pcard:last-child, .settings .pcard:has(+ :not(.pcard)) { border-bottom-left-radius: var(--radius-lg); border-bottom-right-radius: var(--radius-lg); }
+/* Every row white, the signed-in account too (its name is bold instead) */
+.settings .pcard.on, .settings .mcards > .pcard.on { background-color: var(--set-box); }
+.settings .pcard.current { border: 0; }
+.settings .pcard.current .acct-email { font-weight: 600; }
+@media (prefers-color-scheme: dark) { .settings .pcard { --set-box: var(--surface-hover); } }
+.settings .pcard .pcard-pick { grid-template-columns: minmax(0, 1fr) minmax(0, 280px); align-items: center; gap: 1px 20px; padding: 9px 44px 9px 16px; }
+.settings .pcard .pcard-pick > .acct-head { grid-column: 1; grid-row: 1; padding-right: 0; }
+.settings .pcard .acct-head > * { max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.settings .pcard .pcard-pick > .acct-sub { grid-column: 1; grid-row: 2; font-size: var(--fs-xs); color: var(--ink-faint); }
+.settings .pcard .pcard-pick > .acct-bars, .settings .pcard .pcard-pick > .acct-note { grid-column: 2; grid-row: 1 / span 2; margin: 0; }
+.settings .pcard .pcard-pick > .pcard-keys, .settings .pcard .acct-checked { display: none; }
+.settings .pcard .acct-note { font-size: var(--fs-xs); color: var(--ink-faint); text-align: right; }
+.settings .pcard .ubar { gap: 3px; font-size: var(--fs-xs); }
+.settings .pcard .ubar-top > span + span { display: none; }
+.settings .pcard .pcard-menu { top: 50%; transform: translateY(-50%); }
+@media (max-width: 700px) {
+  .settings .pcard .pcard-pick { grid-template-columns: minmax(0, 1fr); }
+  .settings .pcard .pcard-pick > .acct-bars, .settings .pcard .pcard-pick > .acct-note { grid-column: 1; grid-row: auto; text-align: left; }
+}
+
+/* Memory: the notes as a compact list, one line each (type, name, what it says, date); the search sits in the
+   list's head. */
+.settings .mem-search-input { width: 200px; height: 28px; font-size: var(--fs-sm); }
+.settings .mgroup-head:has(.mem-search-input) { align-items: center; padding-bottom: 8px; }
+.settings .mem-note + .mem-note { border-top: 0; background: linear-gradient(var(--line), var(--line)) 16px 0 / calc(100% - 16px) 1px no-repeat; }
+/* Notes: one compact line each, so a long list stays readable: the kind as a quiet fixed column, name, description, day */
+.settings .mem-head { min-height: 32px; padding: 4px 16px; gap: 10px; }
+.settings .mem-text { flex-direction: row; align-items: baseline; gap: 8px; }
+.settings .mem-name { flex: none; max-width: 45%; }
+.settings .mem-desc { flex: 1; color: var(--ink-faint); }
+.settings .mem-note.open .mem-text { flex-direction: column; gap: 2px; }
+.settings .mem-note.open .mem-name { max-width: none; }
+.settings .mem-type { width: 84px; overflow: visible; min-width: 0; justify-content: flex-start; padding: 0; height: auto; border: 0; background: none; color: var(--ink-faint); font-size: var(--fs-xs); font-weight: 400; }
+.settings .mem-type.t-user, .settings .mem-type.t-feedback { background: none; }
+.settings .mem-type::before { content: ""; flex: none; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--tile-gray); }
+.settings .mem-type.t-user::before { background: var(--tile-blue); }
+.settings .mem-type.t-feedback::before { background: var(--tile-orange); }
+.settings .mem-type.t-project::before { background: var(--tile-green); }
+.settings .mem-type.t-reference::before { background: var(--tile-purple); }
+.settings .mem-body { padding-left: 110px; }
+.settings .mem-date { font-size: var(--fs-xs); color: var(--ink-faint); }
+/* How agents remember: a menu (three long choices do not fit a segmented control); each choice says what it does */
+.mem-mode-opt { display: flex; flex-direction: column; gap: 1px; max-width: 300px; white-space: normal; }
+.mem-mode-opt small { font-size: var(--fs-xs); line-height: 16px; color: var(--ink-faint); }
+.settings .acct-dialog .pick-list.pcards { gap: 0; padding: 0; }
+.settings .acct-dialog.embedded { width: 100%; max-width: none; }
+.settings .pcard .acct-bars { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 14px; }
+/* A fold of whole groups (Usage › Details): the head is a box of its own, the groups follow it when open */
+.settings .set-adv-groups { display: flex; flex-direction: column; gap: 18px; }
+.settings .set-adv-groups > .set-adv-head { background: var(--bg); border-radius: var(--radius-lg); }
+.settings .set-adv-groups > .set-adv-body { display: flex; flex-direction: column; gap: 18px; }
+.settings .set-adv-groups > .set-adv-body[hidden] { display: none; }
+
+/* Usage and Load: two tabs of one page */
+.settings .usage-tabs { display: flex; margin: 0 0 16px; }
+/* Switch labels (a <label>) read like every other row label */
+.settings .mrow label.set-label { font-weight: 400; }
+/* A switch stays on the right of its label, also when a long label wraps (narrow windows, phones) */
+.settings .set-row:has(> button[role="switch"]) { flex-wrap: nowrap; }
+.settings .set-row:has(> button[role="switch"]) > .set-label { flex: 1 1 0; min-width: 0; }
+/* Dark: a fold of whole groups gets its box like the groups (it vanished into the page) */
+@media (prefers-color-scheme: dark) { .settings .set-adv-groups > .set-adv-head { background: var(--surface-hover); } }
+
+/* A line under a box that always shows (SetFoot, SetGroup's foot in web/Settings.tsx): what people must read, outside
+   the box like a group footer. */
+.settings .set-group-wrap { display: flex; flex-direction: column; gap: 6px; }
+.settings .set-foot { padding: 0 16px; font-size: var(--fs-xs); line-height: 17px; color: var(--ink-muted); }
+.settings .set-foot b { color: var(--ink); font-weight: 600; }
+/* A row with a status line wraps its label in one inline span (no flex gap there): keep the ⓘ off the last word. */
+.settings .set-label-2 > span:first-child > .set-info { margin-left: 4px; vertical-align: middle; }
+/* The Advanced row is a ghost button inside a box: no button face of its own (it would show as a second box in dark mode) */
+.settings .set-adv > .set-adv-head.btn.ghost:not(.danger) { background: none; box-shadow: none; }
+.settings .set-adv > .set-adv-head.btn.ghost:not(.danger):hover { background: var(--sidebar-hover); }
+/* A service's logo before its page title (SetTitle icon): the title's height, in the text colour */
+.settings .set-title-ico { display: inline-grid; place-items: center; }
+.settings .set-title-ico svg { width: 0.85em; height: 0.85em; }

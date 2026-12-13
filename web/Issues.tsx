@@ -7,6 +7,7 @@
 // everything edits in place, no dialogs. Keys on this page: C new issue, J/K move, ↵ open, S status, P priority,
 // A start with an agent, M give it to me, F Mine/All/Agents, X done, ⌫ delete (Z undo), V board/list, / search, Esc close.
 // The open to-dos of done cards are issues assigned to me (server/issues.ts `syncCardTodos`): ticking one ticks its card.
+import { ariaKeys } from "./keys.ts";
 import { DatePick, TimePick } from "./DatePick.tsx";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { agoText } from "./ago.ts";
@@ -1079,8 +1080,8 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
         {/* A click anywhere on the box puts the focus into its field. */}
         <div className="is-search" onMouseDown={(e) => e.target !== searchRef.current && (e.preventDefault(), searchRef.current?.focus())}>
           <I.search />
-          <Input bare ref={searchRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("Search")} aria-label={tr("Search to-dos")} />
-          {!q && <Kbd>/</Kbd>}
+          <Input bare ref={searchRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("Search")} aria-label={tr("Search to-dos")} aria-keyshortcuts={ariaKeys("/")} />
+          {!q && <Kbd hint>/</Kbd>}
         </div>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -1320,6 +1321,7 @@ function QuickAdd({ inputRef, onAdd, groupName }: { inputRef: React.RefObject<HT
         onChange={(e) => setV(e.target.value)}
         placeholder={groupName ? tr("New to-do in {group}… we sort and tag it for you", { group: groupName }) : tr("New to-do… we sort and tag it for you")}
         aria-label={tr("New to-do")}
+        aria-keyshortcuts={ariaKeys("C")}
         onKeyDown={(e) => {
           if (e.key === "Enter") {
             e.preventDefault();
@@ -1340,7 +1342,7 @@ function QuickAdd({ inputRef, onAdd, groupName }: { inputRef: React.RefObject<HT
           </Button>
         </span>
       ) : (
-        <Kbd className="is-add-key">C</Kbd>
+        <Kbd hint className="is-add-key">C</Kbd>
       )}
     </div>
   );

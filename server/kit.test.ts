@@ -1,3 +1,4 @@
+import { getEventListeners } from 'node:events';
 // kit.ts, the multiplayer connector routes and the person's session connectors, against a fake sudo, a fake run-as
 // wrapper and a fake taskdesk (no root, no systemd, no real kit): argv, key values on stdin only, JSON parsing,
 // timeouts, the gateway sign-in round trip and that one person never reaches the other's kit.
@@ -353,4 +354,18 @@ test('waitsForOf: a key the gateway names but the store lacks is what the connec
   assert.deepEqual(waitsForOf([], { keys: ['X_KEY'], protected: 'google' }, have), []);
   assert.deepEqual(waitsForOf([], { keys: ['X_KEY'] }, null), []);
   assert.deepEqual(waitsForOf([], undefined, have), []);
+});
+
+test('a cancelled kit request never starts the wrapper', async () => {
+  const before = argvLog();
+  await assert.rejects(kit.kitJson(alice, ['list'], { signal: AbortSignal.abort() }), /cancelled/);
+  assert.equal(argvLog(), before);
+});
+
+test('completed kit calls release their abort listeners on success and failure', async () => {
+  const { signal } = new AbortController();
+  await kit.kitJson(alice, ['list'], { signal });
+  assert.equal(getEventListeners(signal, 'abort').length, 0);
+  await assert.rejects(kit.kitJson(alice, ['garbage'], { signal }), /did not print JSON/);
+  assert.equal(getEventListeners(signal, 'abort').length, 0);
 });

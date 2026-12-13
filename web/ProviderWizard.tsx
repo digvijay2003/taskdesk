@@ -4,8 +4,9 @@
 // field, a one-time code, the app terminal, or a key field that goes to the key store). The status line follows the
 // provider's live status. Opened from Settings › Models (A), the model picker's + and ⌘K "Add a provider…".
 // Installing an agent is never done from here: an admin gets the exact pinned install command to run.
+import { ariaKeys } from './keys.ts';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { api, logoKey, type CatalogEntry, type LoginMethod, type ProviderCatalog, type ProviderKind, type ProviderStatus } from './api.ts';
+import { api, logoKey, type CatalogEntry, type LoginMethod, type ProviderCatalog, type ProviderKind, type ProviderStatus, type ProviderStub } from './api.ts';
 import { KIND_INFO } from './dialogs.tsx';
 import { Logo } from './Logo.tsx';
 import { TerminalPane, type TermSpec } from './Terminal.tsx';
@@ -63,11 +64,15 @@ const fallback = (): ProviderCatalog => ({
 
 export type ProviderWizardResult = { provider?: ProviderStatus; checking?: boolean };
 
-export function ProviderWizard({ initialKind, onClose, onAdded }: { initialKind?: ProviderKind; onClose: (result?: ProviderWizardResult) => void; onAdded?: (p: ProviderStatus) => void }) {
+/** A provider already added: its live status when the opener has it, else only what the catalog lists. */
+type Known = ProviderStatus | ProviderStub;
+const statusOf = (k: Known): ProviderStatus | null => ('ready' in k ? k : null);
+
+export function ProviderWizard({ initialKind, existing, onClose, onAdded }: { initialKind?: ProviderKind; existing?: Known[]; onClose: (result?: ProviderWizardResult) => void; onAdded?: (p: ProviderStatus) => void }) {
   const tr = useT();
   const uid = useId();
   const [catalog, setCatalog] = useState<ProviderCatalog | null>(null);
-  const [providers, setProviders] = useState<ProviderStatus[]>([]);
+  const [providers, setProviders] = useState<Known[]>(() => existing ?? []);
   const [step, setStep] = useState<WizardStep>('provider');
   const [entry, setEntry] = useState<CatalogEntry | null>(null);
   const [query, setQuery] = useState('');
@@ -78,6 +83,8 @@ export function ProviderWizard({ initialKind, onClose, onAdded }: { initialKind?
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [prov, setProv] = useState<ProviderStatus | null>(null);
+  // The added provider picked again, while its live status is still on the way (prov stays null until it lands).
+  const [provId, setProvId] = useState<string | null>(null);
   const [created, setCreated] = useState<ProviderStatus | null>(null);
   const [checkingAfterLogin, setCheckingAfterLogin] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -88,12 +95,19 @@ export function ProviderWizard({ initialKind, onClose, onAdded }: { initialKind?
 
   useEffect(() => {
     let live = true;
-    Promise.all([api.providerCatalog().catch(fallback), api.providers().then((r) => r.providers).catch(() => [] as ProviderStatus[])]).then(([c, list]) => {
+    // Step 1 shows as soon as the catalog is here: it lists the providers already added (`existing`), so it never
+    // waits on GET /api/providers, whose live status checks take seconds per CLI provider.
+    api.providerCatalog().catch(fallback).then((c) => {
       if (!live) return;
+      // Keep the live status the opener passed in for a provider the catalog lists too.
+      const list: Known[] = c.existing ? c.existing.map((x) => existing?.find((p) => p.id === x.id) ?? x) : (existing ?? []);
       setCatalog(c);
       setProviders(list);
       const start = initialKind ? c.entries.find((e) => e.kind === initialKind) : undefined;
       if (start) choose(start, list);
+      // Older servers without `existing`: the list comes in the background, step 1 does not wait for it.
+      if (!c.existing)
+        api.providers().then((r) => live && setProviders((l) => r.providers.reduce<Known[]>((acc, p) => mergeProvider(acc, p), l))).catch(() => {});
     });
     return () => {
       live = false;
@@ -114,10 +128,12 @@ export function ProviderWizard({ initialKind, onClose, onAdded }: { initialKind?
     setCheckingAfterLogin(false);
     const have = reuses(e, list) ? existingOf(e, list)[0] : null;
     if (have) {
-      setProv(have);
+      setProv(statusOf(have));
+      setProvId(have.id);
       setStep('signin');
     } else {
       setProv(null);
+      setProvId(null);
       setStep(nextStep(e, 'provider') ?? 'signin');
     }
   };
@@ -141,7 +157,8 @@ export function ProviderWizard({ initialKind, onClose, onAdded }: { initialKind?
         : await api.addProvider(addBody(entry, name, values));
       setCreated(p);
       setProv(p);
-      setProviders((l) => mergeProvider(l, p));
+      setProvId(p.id);
+      setProviders((l) => mergeProvider<Known>(l, p));
       setCheckingAfterLogin(false);
       setStep('signin');
     } catch (e) {
@@ -152,7 +169,7 @@ export function ProviderWizard({ initialKind, onClose, onAdded }: { initialKind?
   };
   const back = async () => {
     if (busy) return;
-    const action = backAction({ step, entry, providers, created, prov, canEdit: !!catalog?.canEdit });
+    const action = backAction({ step, entry, providers, created, prov: prov ?? (provId ? { id: provId, ready: false } : null), canEdit: !!catalog?.canEdit });
     if (action.step === 'close') return closeWizard();
     setError(null);
     if (action.removeId) {
@@ -162,6 +179,7 @@ export function ProviderWizard({ initialKind, onClose, onAdded }: { initialKind?
         setProviders((l) => l.filter((x) => x.id !== action.removeId));
         setCreated(null);
         setProv(null);
+        setProvId(null);
         setCheckingAfterLogin(false);
       } catch (e) {
         setError((e as Error).message);
@@ -175,8 +193,9 @@ export function ProviderWizard({ initialKind, onClose, onAdded }: { initialKind?
   };
   const handleProvUpdate = useCallback((p: ProviderStatus) => {
     setProv(p);
+    setProvId(p.id);
     setCreated((c) => (c?.id === p.id ? p : c));
-    setProviders((l) => mergeProvider(l, p));
+    setProviders((l) => mergeProvider<Known>(l, p));
     if (p.ready) onAdded?.(p);
   }, [onAdded]);
 
@@ -237,11 +256,11 @@ export function ProviderWizard({ initialKind, onClose, onAdded }: { initialKind?
           />
           <div className="wiz-grid" role="radiogroup" aria-label={tr('Provider')}>
             {shown.map((e, i) => (
-              <Card key={entryKey(e)} size="sm" selected={i === active} className="wiz-card" role="radio" aria-checked={i === active} onMouseEnter={() => setActive(i)} onClick={() => choose(e)}>
+              <Card key={entryKey(e)} size="sm" selected={i === active} className="wiz-card" role="radio" aria-checked={i === active} onMouseEnter={() => setActive(i)} onClick={() => choose(e)} aria-keyshortcuts={ariaKeys(i < 9 && i + 1)}>
                 <span className="wiz-card-top">
                   <Logo kind={logoKey({ kind: e.kind, agent: e.agent })} size={18} />
                   <span className="wiz-card-name">{tr(e.label)}</span>
-                  {i < 9 && <Kbd>{i + 1}</Kbd>}
+                  {i < 9 && <Kbd hint>{i + 1}</Kbd>}
                 </span>
                 <span className="wiz-card-hint">{serverText(e.hint)}</span>
                 {(added(e) || e.installed === false) && (
@@ -255,8 +274,8 @@ export function ProviderWizard({ initialKind, onClose, onAdded }: { initialKind?
             {!shown.length && <p className="acct-note">{tr('No provider or agent matches “{q}”.', { q: query })}</p>}
           </div>
           {!query && moreCount(catalog.entries) > 0 && (
-            <Chip size="sm" on={more} className="wiz-more" onClick={() => setMore((m) => !m)} data-tip={tr('More coding agents (ACP) · M')}>
-              {more ? tr('Show fewer') : tr('Show more ({n})', { n: moreCount(catalog.entries) })} <Kbd>M</Kbd>
+            <Chip size="sm" on={more} className="wiz-more" onClick={() => setMore((m) => !m)} data-tip={tr('More coding agents (ACP) · M')} aria-keyshortcuts={ariaKeys("M")}>
+              {more ? tr('Show fewer') : tr('Show more ({n})', { n: moreCount(catalog.entries) })} <Kbd hint>M</Kbd>
             </Chip>
           )}
         </>
@@ -310,6 +329,7 @@ export function ProviderWizard({ initialKind, onClose, onAdded }: { initialKind?
           entry={entry}
           catalog={catalog}
           prov={prov}
+          provId={provId}
           onProv={handleProvUpdate}
           checkingAfterLogin={checkingAfterLogin}
           onCheckingAfterLogin={setCheckingAfterLogin}
@@ -351,6 +371,7 @@ function SignInStep({
   entry,
   catalog,
   prov,
+  provId,
   onProv,
   checkingAfterLogin,
   onCheckingAfterLogin,
@@ -360,6 +381,8 @@ function SignInStep({
   entry: CatalogEntry;
   catalog: ProviderCatalog;
   prov: ProviderStatus | null;
+  /** The provider's id while its live status is still on the way (prov null). */
+  provId: string | null;
   onProv: (p: ProviderStatus) => void;
   checkingAfterLogin: boolean;
   onCheckingAfterLogin: (v: boolean) => void;
@@ -368,7 +391,7 @@ function SignInStep({
 }) {
   const tr = useT();
   const claude = entry.kind === 'claude';
-  const id = claude ? 'claude' : prov?.id;
+  const id = claude ? 'claude' : (prov?.id ?? provId ?? undefined);
   const [status, setStatus] = useState<ProviderStatus | null>(prov);
   const [method, setMethod] = useState<string | null>(null);
   const [term, setTerm] = useState<TermSpec | null>(null);
@@ -569,7 +592,7 @@ function SignInStep({
         ) : (
           <>
             {methods.length > 1 && (
-              <Segmented label={tr('Sign-in method')} className="wiz-methods" value={m.id} onChange={pick} options={methods.map((x, i) => ({ value: x.id, label: <>{serverText(x.label)}{i < 9 && <Kbd>{i + 1}</Kbd>}</>, tip: x.hint ? serverText(x.hint) : undefined }))} />
+              <Segmented label={tr('Sign-in method')} className="wiz-methods" value={m.id} onChange={pick} options={methods.map((x, i) => ({ value: x.id, label: serverText(x.label), kbd: i < 9 ? i + 1 : undefined, tip: x.hint ? serverText(x.hint) : undefined }))} />
             )}
             {m.hint && <p className="tm-note">{serverText(m.hint)}</p>}
             {m.kind === 'key' ? (
@@ -609,7 +632,7 @@ function SignInStep({
       <div className="dialog-bar">
         <Button variant="ghost" kbd="esc" onClick={onBack}>{tr('Back')}</Button>
         {docs && (
-          <UiButton asChild variant="ghost" className={buttonClass('ghost')}><a href={docs} target="_blank" rel="noreferrer" data-tip={tr('Open the docs · D')}>{tr('Open docs')} <Kbd>D</Kbd></a></UiButton>
+          <UiButton asChild variant="ghost" className={buttonClass('ghost')}><a href={docs} target="_blank" rel="noreferrer" data-tip={tr('Open the docs · D')} aria-keyshortcuts={ariaKeys("D")}>{tr('Open docs')} <Kbd hint>D</Kbd></a></UiButton>
         )}
         <Button variant="ghost" kbd="R" busy={checking} onClick={() => check(true)} tip={tr('Check the status again · R')}>{tr('Check again')}</Button>
         <span className="mrow-fill" />

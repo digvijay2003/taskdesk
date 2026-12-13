@@ -4,13 +4,14 @@
 // (ModelTrigger), New task, ⌘K › Model, ⇧A and the Models page. The options per model come from the service
 // (`Model.options`, web/modeloptions.ts); a task keeps its picks in `Task.traits`; the last picks per model are kept
 // on this device (like T3's sticky options) and go with the next pick of that model. Pure rules in modelpicker.ts.
+import { ariaKeys } from './keys.ts';
 import { useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes } from 'react';
 import { api, logoKey, type Model, type ProviderStatus, type Task } from './api.ts';
 import { I } from './icons.tsx';
 import { useT } from './i18n.ts';
 import { Logo } from './Logo.tsx';
 import { barOptions, claudeOptions, columnOptions, currentValue, nextTraits, reasoningOf, triggerDetail, validTraits, type OptionDescriptor, type Traits } from './modeloptions.ts';
-import { FAV, favKey, initialTab, kindTags, readRecents, rowsFor, saveRecent, stickyTraits, saveSticky, type Fav, type PickRow } from './modelpicker.ts';
+import { FAV, favKey, foldAccounts, foldPicks, initialTab, kindTags, readRecents, rowsFor, saveRecent, stickyTraits, saveSticky, type Fav, type PickRow } from './modelpicker.ts';
 import { AUTO_PICK, isAutoPick, useModels, type Pick } from './Models.tsx';
 import { Badge, Chip, Segmented, Kbd } from './ui.tsx';
 import { Button as UiButton } from './components/ui/button.tsx';
@@ -115,10 +116,15 @@ export function ModelPicker({
   focusEffort?: boolean;
 }) {
   const tr = useT();
-  const [favs, toggleFav] = useFavorites();
+  const [allFavs, toggleFav] = useFavorites();
   const [q, setQ] = useState('');
-  const [recents] = useState(readRecents);
-  const [tab, setTab] = useState<string>(() => initialTab({ providers, favs, recents, current, only, auto }));
+  const [allRecents] = useState(readRecents);
+  // Several accounts of one service (Codex, Antigravity, an ACP agent) show as one provider, like Claude's accounts.
+  const visible = useMemo(() => providers.filter((p) => (!only || p.id === only) && (!incognito || (p.caps ? p.caps.incognito : p.id === 'claude')) && (p.ready || p.id === current.provider || models.some((m) => m.provider === p.id))), [providers, only, incognito, current.provider, models]);
+  const { shown: shownProviders, repOf, count } = useMemo(() => foldAccounts(visible, current.provider), [visible, current.provider]);
+  const favs = useMemo(() => foldPicks(allFavs, repOf), [allFavs, repOf]);
+  const recents = useMemo(() => foldPicks(allRecents, repOf), [allRecents, repOf]);
+  const [tab, setTab] = useState<string>(() => initialTab({ providers: shownProviders, favs, recents, current, only, auto }));
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [active, setActive] = useState(0);
   const input = useRef<HTMLInputElement>(null);
@@ -126,16 +132,15 @@ export function ModelPicker({
   const column = useRef<HTMLDivElement>(null);
   const rail = useRef<HTMLDivElement>(null);
 
-  const shownProviders = useMemo(() => providers.filter((p) => (!only || p.id === only) && (!incognito || (p.caps ? p.caps.incognito : p.id === 'claude')) && (p.ready || p.id === current.provider || models.some((m) => m.provider === p.id))), [providers, only, incognito, current.provider, models]);
   const rows = useMemo(() => rowsFor({ models, providers: shownProviders, favs, recents, tab, q, open, auto: !!auto && !only && !incognito, current }), [models, shownProviders, favs, recents, tab, q, open, auto, only, incognito, current]);
   const tags = useMemo(() => kindTags(shownProviders), [shownProviders]);
   const pickable = rows.filter((r): r is Extract<PickRow, { kind: 'model' }> => r.kind === 'model');
-  const name = (id: string) => providers.find((p) => p.id === id)?.name ?? id;
+  const name = (id: string) => (shownProviders.find((p) => p.id === id) ?? providers.find((p) => p.id === id))?.name ?? id;
   const kindOf = (id: string) => {
     const p = providers.find((x) => x.id === id);
     return p ? logoKey(p) : id === 'claude' ? 'claude' : id === 'auto' ? 'auto' : 'anthropic';
   };
-  const tabProvider = tab === FAV ? null : providers.find((p) => p.id === tab);
+  const tabProvider = tab === FAV ? null : shownProviders.find((p) => p.id === tab) ?? providers.find((p) => p.id === tab);
 
   useEffect(() => {
     const i = rows.findIndex((r) => r.kind === 'model' && r.provider === current.provider && r.id === current.model);
@@ -210,7 +215,9 @@ export function ModelPicker({
             <span className="mp-rail-sep" />
             {shownProviders.map((p) => (
               <Btn key={p.id} className={`mp-rail-btn${tab === p.id && !q ? ' sel' : ''}${p.ready === false ? ' off' : ''}`} aria-pressed={tab === p.id}
-                data-tip={[p.ready === false ? tr('{name}: Not ready. {msg}', { name: p.name, msg: p.status ?? '' }) : p.name, p.email].filter(Boolean).join(' · ')}
+                data-tip={(count.get(p.id) ?? 1) > 1
+                  ? `${p.name} · ${tr('{n} accounts', { n: count.get(p.id) ?? 1 })}`
+                  : [p.ready === false ? tr('{name}: Not ready. {msg}', { name: p.name, msg: p.status ?? '' }) : p.name, p.email].filter(Boolean).join(' · ')}
                 onClick={() => { setQ(''); setTab(p.id); }} onKeyDown={(e) => railKey(e, rail.current, input.current)}>
                 <Logo kind={logoKey(p)} size={18} />
                 {tags.get(p.id) && <span className="mp-rail-tag">{tags.get(p.id)}</span>}
@@ -273,7 +280,7 @@ export function ModelPicker({
               const fav = favs.some((f) => f.provider === r.provider && f.model === r.id);
               return (
                 <div key={`${r.typed ? 't' : ''}${r.provider}/${r.id}`} className={`mp-row${i === active ? ' on' : ''}`} role="option" aria-selected={sel}
-                  onMouseEnter={() => setActive(i)} onClick={() => pick(r)}>
+                  onMouseEnter={() => setActive(i)} onClick={() => pick(r)} aria-keyshortcuts={ariaKeys(num <= 9 && `⌘${num}`)}>
                   <span className="mp-row-icon">{r.provider === 'auto' ? <I.repeat /> : <Logo kind={kindOf(r.provider)} size={16} />}</span>
                   <span className="mp-row-name" title={r.label}>{r.provider === 'auto' ? tr(r.label) : r.label}</span>
                   {r.isDefault && <span className="mp-row-sub">{tab === FAV && !q ? tr('Recommended') : tr('Default')}</span>}
@@ -287,7 +294,7 @@ export function ModelPicker({
                         <I.heart />
                       </Btn>
                     )}
-                    {num <= 9 && <Kbd className="mp-kbd">{isMac ? '⌘' : 'Ctrl+'}{num}</Kbd>} {/* i18n-ignore: key names */}
+                    {num <= 9 && <Kbd hint className="mp-kbd">{isMac ? '⌘' : 'Ctrl+'}{num}</Kbd>} {/* i18n-ignore: key names */}
                   </span>
                 </div>
               );

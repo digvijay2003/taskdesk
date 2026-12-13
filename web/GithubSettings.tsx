@@ -7,8 +7,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type GithubAppState } from "./api.ts";
 import { appProblem } from "../kit/lib/githubapp.mjs";
-import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
+import { SetAdvanced, SetGroup, SetRow, SetTitle } from "./Settings.tsx";
 import { Button, Notice, Skeleton } from "./ui.tsx";
+import { I } from "./icons.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { useT } from "./i18n.ts";
 
@@ -89,9 +90,9 @@ export function GithubSettings({ onSignIn, flash }: { onSignIn: () => void; flas
 
   return (
     <>
-      <SetTitle title="GitHub" sub={tr("One sign-in for your agents: git, gh and the github connector reach only the repositories you pick.")} />
+      <SetTitle title="GitHub" icon={<I.github />} sub={tr("One sign-in for your agents: git, gh and the github connector reach only the repositories you pick.")} />
       {signedOut && (
-        <Notice tone="warn" action={<Button size="sm" variant="primary" onClick={onSignIn}>{tr("Sign in to GitHub")}</Button>}>
+        <Notice tone="warn" action={<Button size="sm" variant="primary" icon={<I.github />} onClick={onSignIn}>{tr("Sign in to GitHub")}</Button>}>
           {tr("The old GitHub sign-in belonged to the other app and is gone. Sign in again.")}
         </Notice>
       )}
@@ -102,7 +103,7 @@ export function GithubSettings({ onSignIn, flash }: { onSignIn: () => void; flas
           ) : login ? (
             <span className="muted">{tr("Signed in as {login}", { login })}</span>
           ) : (
-            <Button size="sm" onClick={onSignIn}>
+            <Button size="sm" icon={<I.github />} onClick={onSignIn}>
               {tr("Sign in to GitHub")}
             </Button>
           )}
@@ -116,15 +117,12 @@ export function GithubSettings({ onSignIn, flash }: { onSignIn: () => void; flas
           </Button>
         </SetRow>
       </SetGroup>
-      <SetGroup
-        title={tr("Use your own GitHub App")}
-        note={tr("For a server you run yourself: register a GitHub App of your own with device flow on (no secret needed) and the same permissions as Taskdesk Agents. Whoever owns an app can see where it is installed, so with Taskdesk Agents the Taskdesk team can; with your own app nobody else can. Changing the app signs you out of GitHub. Bug reports as GitHub issues need Taskdesk Agents; with your own app, send them privately.")}
-        actions={
+      <SetAdvanced title={tr("Use your own GitHub App")}>
+        <SetRow label={tr("Your own GitHub App")} tip={tr("For a server you run yourself: register a GitHub App of your own with device flow on (no secret needed) and the same permissions as Taskdesk Agents. Whoever owns an app can see where it is installed, so with Taskdesk Agents the Taskdesk team can; with your own app nobody else can. Changing the app signs you out of GitHub. Bug reports as GitHub issues need Taskdesk Agents; with your own app, send them privately.")}>
           <Button size="sm" variant="ghost" onClick={() => window.open(GITHUB_APP_DOCS, "_blank", "noopener")}>
             {tr("How to set one up")}
           </Button>
-        }
-      >
+        </SetRow>
         <SetRow label={tr("App slug")} tip={tr("The last part of github.com/apps/<slug>")}>
           <Input
             className="set-input mono"
@@ -168,7 +166,7 @@ export function GithubSettings({ onSignIn, flash }: { onSignIn: () => void; flas
             <Notice tone="danger" inline>{err}</Notice>
           </div>
         )}
-      </SetGroup>
+      </SetAdvanced>
     </>
   );
 }

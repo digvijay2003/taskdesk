@@ -22,8 +22,10 @@ import {
   revokeWebhook,
   updateWebhook,
   verifyWebhookToken,
+  webhookEvent,
   webhookTaskNote,
 } from '../webhooks.ts';
+import { idempotent } from '../idempotency.ts';
 import { allowedHost, expandHome, json, readBody, requestHost, route, type Router } from './router.ts';
 import { replyTaskFromWebhook, startTaskFromWebhook } from './tasks.ts';
 
@@ -124,53 +126,66 @@ export async function handleIncomingWebhook(
     return;
   }
 
-  const rl = checkWebhookRateLimit(rec.id);
-  if (!rl.ok) {
-    res.writeHead(429, {
-      'content-type': 'application/json',
-      'retry-after': String(rl.retryAfterSeconds),
-      'cache-control': 'no-store',
-    });
-    res.end(JSON.stringify({ error: 'Rate limit exceeded. Try again later.' }));
+  const ev = webhookEvent(req.headers);
+  // GitHub checks a new hook with a ping; answering it with an error marks the hook as failing there.
+  if (ev?.sender === 'GitHub' && ev.event === 'ping') {
+    req.resume();
+    json(res, 200, { ok: true });
     return;
   }
 
-  const bodyRes = await readRawBody(req, WEBHOOK_BODY_LIMIT);
-  if (!bodyRes.ok) {
-    json(res, bodyRes.status, { error: bodyRes.error });
-    return;
-  }
-
-  const parsed = parseWebhookPayload(bodyRes.raw, String(req.headers['content-type'] ?? 'application/json'));
-  if (!parsed.ok) {
-    json(res, 400, { error: parsed.error });
-    return;
-  }
-
-  const payload = parsed.payload;
-  const prompt = formatWebhookPrompt(rec.name, payload);
-  const ctx: Ctx = { person: rec.person, actor: { kind: 'system' } };
-  const startTask = deps.startTask ?? startTaskFromWebhook;
-  const replyTask = deps.replyTask ?? replyTaskFromWebhook;
-
-  const result = await asPerson(rec.person, async () => {
-    if (payload.taskId) {
-      if (!rec.allowReply) {
-        return { status: 403, body: { error: 'This webhook is not allowed to reply to existing tasks.' } };
-      }
-      return replyTask(ctx, payload.taskId, { prompt, webhookName: rec.name });
+  // A sender that delivers again (a timeout, a 5xx, Redeliver) gets the first answer instead of starting a second
+  // task: GitHub, Sentry and Linear by their delivery id, anything else by an Idempotency-Key. Called before anything
+  // awaits, so the body is hashed as it comes in.
+  await idempotent(`webhook:${rec.id}`, req, res, async () => {
+    const rl = checkWebhookRateLimit(rec.id);
+    if (!rl.ok) {
+      res.writeHead(429, {
+        'content-type': 'application/json',
+        'retry-after': String(rl.retryAfterSeconds),
+        'cache-control': 'no-store',
+      });
+      res.end(JSON.stringify({ error: 'Rate limit exceeded. Try again later.' }));
+      return;
     }
-    return startTask(ctx, {
-      title: payload.title,
-      prompt,
-      cwd: payload.cwd ?? rec.cwd,
-      note: webhookTaskNote(rec.name, payload.source),
-      webhookName: rec.name,
-    });
-  });
 
-  if (result.status < 400) recordWebhookUse(rec.id);
-  json(res, result.status, result.body);
+    const bodyRes = await readRawBody(req, WEBHOOK_BODY_LIMIT);
+    if (!bodyRes.ok) {
+      json(res, bodyRes.status, { error: bodyRes.error });
+      return;
+    }
+
+    const parsed = parseWebhookPayload(bodyRes.raw, String(req.headers['content-type'] ?? 'application/json'), ev);
+    if (!parsed.ok) {
+      json(res, 400, { error: parsed.error });
+      return;
+    }
+
+    const payload = parsed.payload;
+    const prompt = formatWebhookPrompt(rec.name, payload);
+    const ctx: Ctx = { person: rec.person, actor: { kind: 'system' } };
+    const startTask = deps.startTask ?? startTaskFromWebhook;
+    const replyTask = deps.replyTask ?? replyTaskFromWebhook;
+
+    const result = await asPerson(rec.person, async () => {
+      if (payload.taskId) {
+        if (!rec.allowReply) {
+          return { status: 403, body: { error: 'This webhook is not allowed to reply to existing tasks.' } };
+        }
+        return replyTask(ctx, payload.taskId, { prompt, webhookName: rec.name });
+      }
+      return startTask(ctx, {
+        title: payload.title,
+        prompt,
+        cwd: payload.cwd ?? rec.cwd,
+        note: webhookTaskNote(rec.name, payload.source),
+        webhookName: rec.name,
+      });
+    });
+
+    if (result.status < 400) recordWebhookUse(rec.id);
+    json(res, result.status, result.body);
+  }, Date.now(), ev?.delivery);
 }
 
 /** Registers authenticated management routes `/api/webhooks` and `/api/webhooks/:id`. */

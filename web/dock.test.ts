@@ -261,3 +261,9 @@ test('the answers of a card with several questions close it, though they repeat 
   // A typed question on the same card still keeps it open.
   assert.equal(sideQuestion(card, 'What does the cap cost?'), true);
 });
+
+test('done steps: a reminder that is already set is not offered again', () => {
+  const steps = [{ label: 'Later', kind: 'remind' as const, at: '+1d' }, { label: 'Soon', kind: 'remind' as const, at: '+1h' }];
+  assert.deepEqual(doneSteps(steps, [0]).remind, [1]);
+  assert.equal(doneSteps(steps, [0, 1]).main, 'archive');
+});

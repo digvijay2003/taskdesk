@@ -299,24 +299,57 @@ export function remoteSpawner(p: Place, cwd: string, secrets: PlaceSecrets, onSt
 /** Names of environment variables that may go to an agent on a place (its own API key, its fixed settings). */
 const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
 
+// Runs on the SSH place next to the agent (process group `c`): ends that group when either the SSH session (`ppid`)
+// exits or the reverse-forwarded hub socket (`sock`) stops answering `GET /ping` (a silent network drop that sshd
+// would otherwise notice only at TCP keepalive, ~2 h). Exits by itself as soon as the agent exits.
+const REMOTE_WATCHER = [
+  'const h=require("node:http");',
+  'const [c,pp,s,iv,to,mx]=process.argv.slice(1).map((x,i)=>i===2?x:Number(x));',
+  'const alive=(p)=>{try{process.kill(p,0);return true}catch(e){return e&&e.code!=="ESRCH"}};',
+  'let dying=false,miss=0;',
+  'const die=()=>{if(dying)return;dying=true;try{process.kill(-c,"SIGTERM")}catch{}setTimeout(()=>{try{process.kill(-c,"SIGKILL")}catch{}process.exit(0)},5000)};',
+  'setInterval(()=>{if(!alive(c))process.exit(0);if(!alive(pp))die()},Math.min(2000,iv));',
+  'const ping=()=>{if(dying)return;if(!alive(c))return process.exit(0);let done=false;',
+  'const fail=()=>{if(done)return;done=true;if(++miss>=mx)die()};',
+  'const ok=()=>{if(done)return;done=true;miss=0};',
+  'const r=h.request({socketPath:s,path:"/ping",method:"GET",timeout:to},(res)=>{res.resume();res.statusCode===204?ok():fail()});',
+  'r.on("timeout",()=>{r.destroy();fail()});r.on("error",fail);r.end()};',
+  'setInterval(ping,iv);',
+].join('');
+
 /**
  * An ACP agent (Antigravity, Kiro, OpenCode, …) on the place over SSH: `bin args` in the task's folder there, its
  * stdin/stdout carry ACP. Its Taskdesk tools come back through SSH: the place's unix socket `sock` is forwarded to the
- * turn's own socket here (`local`, mcpforward.ts), which serves only this task's MCP endpoints and requires its token,
- * never the service's port. Only the person's own user on the place can open `sock` (SSH makes it 0600). `env`: the agent's
- * key and settings, sent on stdin (never in a command line or in `ps` there). Like remoteSpawner, the agent runs in its
- * own process group that ends when SSH closes.
+ * turn's own socket here (`local`, mcpforward.ts), which serves only this task's MCP endpoints and requires this turn's
+ * token, never the service's port. Only the person's own user on the place can open `sock` (SSH makes it 0600). `env`:
+ * the agent's key and settings, sent on stdin (never in a command line or in `ps` there). The agent runs in its own
+ * process group, and a watcher ends that group both when SSH closes and when the hub stops answering `/ping` over the
+ * forward (a silent network drop).
  */
-export function remoteAgent(p: Place, o: { cwd: string; bin: string; args: string[]; env?: Record<string, string>; sock: string; local: string }) {
+export function remoteAgent(
+  p: Place,
+  o: {
+    cwd: string;
+    bin: string;
+    args: string[];
+    env?: Record<string, string>;
+    sock: string;
+    local: string;
+    heartbeat?: { intervalMs?: number; timeoutMs?: number; maxMisses?: number };
+  },
+) {
   const env = Object.entries(o.env ?? {}).filter(([k]) => ENV_NAME.test(k));
   const reads = env.map(([k]) => `IFS= read -r ${k}; export ${k}; `).join('');
+  const iv = Math.max(50, Math.floor(o.heartbeat?.intervalMs ?? 15_000));
+  const to = Math.max(50, Math.floor(o.heartbeat?.timeoutMs ?? 10_000));
+  const mx = Math.max(1, Math.floor(o.heartbeat?.maxMisses ?? 4));
   const script =
     `cd ${sq(o.cwd)} || exit 1; ${reads}PATH="$HOME/.local/bin:$HOME/.npm-global/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; export PATH; ` +
     `command -v ${sq(o.bin)} >/dev/null 2>&1 || { echo ${sq(`${o.bin} is not installed on ${p.name}.`)} >&2; exit 127; }; ` +
     `command -v node >/dev/null 2>&1 || { echo ${sq(`Node.js is not installed on ${p.name}; the agent's Taskdesk tools need it there.`)} >&2; exit 127; }; ` +
     `exec 3<&0; setsid ${sq(o.bin)} ${o.args.map(sq).join(' ')} <&3 & c=$!; exec 3<&-; ` +
-    `( while kill -0 $PPID 2>/dev/null; do sleep 2; done; kill -TERM -- -$c 2>/dev/null; sleep 5; kill -KILL -- -$c 2>/dev/null ) </dev/null >/dev/null 2>&1 & ` +
-    `wait $c; s=$?; rm -f ${sq(o.sock)}; exit $s`;
+    `node -e ${sq(REMOTE_WATCHER)} "$c" "$PPID" ${sq(o.sock)} ${iv} ${to} ${mx} </dev/null >/dev/null 2>&1 & w=$!; ` +
+    `wait $c; s=$?; kill "$w" 2>/dev/null; rm -f ${sq(o.sock)}; exit $s`;
   const fwd = ['-o', 'ExitOnForwardFailure=yes', '-R', `${o.sock}:${o.local}`];
   const child = spawn('ssh', [...SSH_OPTS, ...fwd, p.ssh!, script], { stdio: ['pipe', 'pipe', 'pipe'] });
   child.stdin.on('error', () => {}); // EPIPE when it exited first: never crash the service

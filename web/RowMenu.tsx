@@ -1,5 +1,6 @@
 // A row's actions for the quiet lists of Settings (Models, Places, Connectors, Your Mac).
 // A wide row shows them as direct buttons; only a narrow row folds them into a ⋯ menu.
+import { ariaKeys } from './keys.ts';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { I } from './icons.tsx';
 import { useT } from './i18n.ts';
@@ -85,9 +86,10 @@ export function RowMenu({ items, label, menu = false }: { items: Item[]; label: 
                 setArmed(null);
                 it.run();
               }}
+              aria-keyshortcuts={ariaKeys(armed !== it.label && it.keys)}
             >
               {armed === it.label ? it.confirm : it.label}
-              {it.keys && armed !== it.label && <Kbd>{it.keys}</Kbd>}
+              {it.keys && armed !== it.label && <Kbd hint>{it.keys}</Kbd>}
             </DropdownMenuItem>
           ))}
         </DropdownMenuContent>

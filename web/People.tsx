@@ -112,7 +112,7 @@ export function PeoplePage({ flash }: { flash: (text: string) => void }) {
       <SetGroup title={tr("People on this server")}>
         {data === null && <SkeletonRows rows={2} label={tr("Loading…")} className="set-skel" />}
         {data?.people.map((p) => (
-          <SetRow key={p.id} label={<span className="row-person"><Avatar person={p.id} size={20} /> {p.name}</span>} sub={data.mesh ? undefined : p.login}>
+          <SetRow key={p.id} label={<span className="row-person"><Avatar person={p.id} size={20} /> {p.name}</span>} status={data.mesh ? undefined : p.login}>
             {p.admin && <span className="muted">{tr("admin")}</span>}
           </SetRow>
         ))}

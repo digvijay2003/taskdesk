@@ -224,6 +224,8 @@ export const DE_CHAT: Record<string, string> = {
     'Die Claude-Anmeldung ist abgelaufen. Melde dich wieder an (oder wechsle das Konto) und antworte dann, um weiterzumachen.',
   'Usage limit reached on all resetting providers. Continue with a credit-based provider or switch account.':
     'Nutzungslimit bei allen sich zurücksetzenden Anbietern erreicht. Mach mit einem Anbieter mit Guthaben weiter oder wechsle das Konto.',
+  '{provider} needs an API key in an incognito task: its sign-in stays out of the box. Add a key (⇧A → {provider} → API key) or start the task without incognito.':
+    '{provider} braucht in einer Inkognito-Aufgabe einen API-Schlüssel: Die Anmeldung bleibt außerhalb der Box. Füge einen Schlüssel hinzu (⇧A → {provider} → API key) oder starte die Aufgabe ohne Inkognito.',
   '{provider} is not signed in here. Sign in (⇧A → {provider}) or switch the provider, then reply to go on.':
     '{provider} ist hier nicht angemeldet. Melde dich an (⇧A → {provider}) oder wechsle den Anbieter, dann antworte, um weiterzumachen.',
   '{provider} hit its usage limit. Switch the account or provider and the task goes on.':

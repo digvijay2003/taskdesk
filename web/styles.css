@@ -681,7 +681,7 @@ textarea.polishing, input.polishing { color: var(--ink-faint); transition: color
 .cc-bar .cc-search { flex: 1; height: 32px; }
 .cc-bar .cc-search input { width: auto; flex: 1; min-width: 0; }
 .cc-group-pick { max-width: 40%; }
-.cc-how { flex: none; }
+.cc-how { flex: none; min-width: 76px; justify-content: center; }
 .cc-n { color: var(--ink-faint); margin-left: 4px; }
 .cc-mine { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 0; }
 .cc-mine-label { font-size: var(--fs-xs); color: var(--ink-faint); margin-right: 2px; }
@@ -2797,12 +2797,12 @@ details[open] > summary:not(:has(svg))::before { transform: rotate(90deg); }
 /* Icon (web/ui/parts.tsx): an icon of web/icons.tsx in a box that sits in the text's middle. */
 .icon { display: inline-flex; align-items: center; justify-content: center; flex: none; vertical-align: middle; }
 
-/* ⓘ with a hover card (InfoTip in web/ui.tsx). */
+/* ⓘ with a card that opens on tap or click, and on hover with a mouse (InfoTip in web/ui.tsx). */
 .infotip { position: relative; display: inline-flex; vertical-align: middle; }
 /* The ⓘ after a settings row's label (SetSwitch, SetRow in web/Settings.tsx), close to the label. */
 .set-info { display: inline-flex; margin-left: -4px; }
-.infotip-btn { display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--ink-faint); cursor: help; }
-.infotip-btn:hover, .infotip:focus-within .infotip-btn { color: var(--ink); background: var(--surface-hover); }
+.infotip-btn { display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--ink-faint); cursor: pointer; }
+.infotip-btn:hover, .infotip.open .infotip-btn, .infotip-btn:focus-visible { color: var(--ink); background: var(--surface-hover); }
 .infotip-card {
   display: none; position: absolute; top: 100%; left: -8px; z-index: 90; width: max-content; max-width: 340px; margin-top: 6px;
   padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-dialog);
@@ -2816,8 +2816,11 @@ details[open] > summary:not(:has(svg))::before { transform: rotate(90deg); }
 
 /* a bridge, so the pointer can move from the ⓘ into the card */
 .infotip-card::before { content: ""; position: absolute; left: 0; right: 0; top: -8px; height: 8px; }
-.infotip:hover .infotip-card, .infotip:focus-within .infotip-card { display: block; }
+.infotip.open .infotip-card { display: block; }
+@media (hover: hover) { .infotip:hover .infotip-card { display: block; } }
 .infotip-card a { color: inherit; text-decoration: underline; }
+/* A finger needs about 44 px: the ⓘ stays 24 px to look at, its tap area grows around it. */
+@media (pointer: coarse) { .infotip-btn { position: relative; } .infotip-btn::after { content: ""; position: absolute; inset: -10px; } }
 
 /* Settings groups: a card with a real title (16px), an optional one-line description, rows below. */
 .mgroup { display: flex; flex-direction: column; background: var(--surface); border-radius: var(--radius-md); box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgb(var(--ink-rgb) / 0.04), 0 2px 8px -4px rgb(var(--ink-rgb) / 0.06); }

@@ -1,6 +1,7 @@
 // Places: where an agent runs. This computer, another machine over SSH (same account, connectors and logins), or Auto (⇧P).
 // A Taskdesk server is not a place: a computer joins it with its invite link (electron/connect.cjs, docs/deploy.md).
 import { useEffect, useId, useRef, useState } from 'react';
+import { ariaKeys } from "./keys.ts";
 import { record } from './undo.ts';
 import { api, type Place, type Task } from './api.ts';
 import { I } from './icons.tsx';
@@ -76,7 +77,7 @@ export function PlacePicker({ places, current, onPick, onClose }: { places: Plac
       <div className="pick-section">{tr("Runs on")}</div>
       <div className="pick-list">
         {places.map((p, i) => (
-          <button type="button" key={p.id} className={`pick-row place-row ${i === active ? 'on' : ''}`} onMouseEnter={() => setActive(i)} onClick={() => onPick(p.id)}>
+          <button type="button" key={p.id} className={`pick-row place-row ${i === active ? 'on' : ''}`} onMouseEnter={() => setActive(i)} onClick={() => onPick(p.id)} aria-keyshortcuts={ariaKeys(i + 1)}>
             {p.id === AUTO ? <span className="svc auto" /> : <span className={`svc ${p.status.ok ? '' : 'bad'}`} />}
             <span className="place-text">
               <span className="pick-name">{serverText(p.name)}</span>
@@ -87,7 +88,7 @@ export function PlacePicker({ places, current, onPick, onClose }: { places: Plac
                 <I.check />
               </span>
             ) : (
-              <Kbd>{i + 1}</Kbd>
+              <Kbd hint>{i + 1}</Kbd>
             )}
           </button>
         ))}
@@ -273,8 +274,8 @@ export function PlacesDialog({ task, onClose, onDone }: { task?: Task | null; on
                   <Input id={`${uid}-ssh`} value={ssh} onChange={(e) => setSsh(e.target.value)} placeholder="my-server" spellCheck={false} />
                 </Label>
                 <div className="mrow-actions">
-                  <Button variant="ghost" size="sm" onClick={() => setAdding(false)}>
-                    {tr("Cancel")} <Kbd>esc</Kbd>
+                  <Button variant="ghost" size="sm" onClick={() => setAdding(false)} kbd="esc">
+                    {tr("Cancel")}
                   </Button>
                   <Button variant="primary" size="sm" busy={busy} disabled={!busy && (!name.trim() || !ssh.trim())} onClick={() => void add()} kbd="↵">
                     {busy ? tr('Checking…') : tr('Add and check')}

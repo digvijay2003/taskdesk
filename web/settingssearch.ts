@@ -25,7 +25,8 @@ export type SettingsHit = { key: string; section: SettingsId; sectionLabel: stri
 
 /** Words for a whole section, so "claude" finds Models and "phone" finds Phone app before its rows. */
 const SECTION_WORDS: Partial<Record<SettingsId, string>> = {
-  general: "version update about name account help",
+  profile: "me my name account picture avatar personal",
+  general: "version update about help keep awake server",
   behavior: "preferences options how taskdesk acts",
   features: "modules side products turn on off inbox assistant messengers passwords vaults",
   people: "people team members users add person invite colleague teammate join admin login",
@@ -57,14 +58,18 @@ const SECTION_WORDS: Partial<Record<SettingsId, string>> = {
 
 // The labels stay English here (the keys of web/i18n.ts); settingsRows shows them in the person's language.
 export const SETTINGS_INDEX: SettingsEntry[] = [
+  // Profile (the name card on top of the list)
+  { section: "profile", label: "Profile", words: "me my account personal" }, // i18n-ignore
+  { section: "profile", label: "Language", words: "english german deutsch sprache ui language translate" }, // i18n-ignore
   // General
-  { section: "general", label: "Your name", words: "name call me", only: ["single"] }, // i18n-ignore
-  { section: "general", label: "Profile picture", words: "avatar photo picture image initials google account face", only: ["mp"] }, // i18n-ignore
-  { section: "general", label: "Signed in as", words: "account user who am i admin", only: ["mp"] }, // i18n-ignore
+  { section: "profile", label: "Your name", words: "name call me", only: ["single"] }, // i18n-ignore
+  { section: "profile", label: "Profile picture", words: "avatar photo picture image initials google account face", only: ["mp"] }, // i18n-ignore
+  { section: "profile", label: "Signed in as", words: "account user who am i admin", only: ["mp"] }, // i18n-ignore
   { section: "general", label: "Keep the computer awake while tasks work", words: "sleep awake caffeinate lid closed battery", only: ["mac"] }, // i18n-ignore
   { section: "general", label: "Also while the server runs tasks here", words: "keep awake sleep server sessions commands lid", only: ["mac"] }, // i18n-ignore
   { section: "general", label: "Also while an agent uses this computer", words: "keep awake sleep computer use cua lock lease chrome", only: ["mac"] }, // i18n-ignore
-  { section: "general", label: "Version", words: "update upgrade new version reload", find: "Version" }, // i18n-ignore
+  { section: "general", label: "Updates", words: "update upgrade new version reload build number about release desktop app server which version behind" }, // i18n-ignore
+  { section: "general", label: "Update settings", words: "update channel automatic versions devices" }, // i18n-ignore
   { section: "general", label: "Versions", words: "version channel stable beta edge devices phone iphone android desktop app server build which version" }, // i18n-ignore
   { section: "features", label: "Features", words: "modules side products on off" }, // i18n-ignore
   { section: "features", label: "Developer", group: "Features", words: "developer coding code git folders branches terminal changes places models compact programmer" }, // i18n-ignore
@@ -72,17 +77,17 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "features", label: "Personal assistant", group: "Features", words: "whatsapp telegram slack discord email messenger chat" }, // i18n-ignore
   { section: "features", label: "Passwords", group: "Features", words: "vaults logins passkeys password manager autofill", only: ["server"] }, // i18n-ignore
   { section: "features", label: "Computer use", group: "Features", words: "cua driver apps mac computer click type accessibility screen recording permissions" }, // i18n-ignore
-  { section: "care", label: "Server updates", words: "update upgrade server deploy", only: ["server"] }, // i18n-ignore
-  { section: "care", label: "This server", group: "Server updates", words: "commit version server", only: ["server"] }, // i18n-ignore
-  { section: "care", label: "Update now", group: "Server updates", words: "upgrade deploy install", only: ["server"] }, // i18n-ignore
-  { section: "care", label: "Update automatically", group: "Server updates", words: "auto updates timer automatic", only: ["server"] }, // i18n-ignore
-  { section: "care", label: "Channel", group: "Server updates", words: "update channel stable beta edge trunk release", only: ["server"] }, // i18n-ignore
-  { section: "care", label: "One track", group: "Server updates", words: "track channel sync server desktop phone mobile match same stable beta edge", only: ["server"] }, // i18n-ignore
-  { section: "care", label: "Channel", group: "Keeps itself healthy", words: "update channel stable beta edge trunk release", only: ["mac"] }, // i18n-ignore
+  { section: "general", label: "Server updates", words: "update upgrade server deploy", only: ["server"] }, // i18n-ignore
+  { section: "general", label: "This server", group: "Server updates", words: "commit version server", only: ["server"] }, // i18n-ignore
+  { section: "general", label: "Update now", group: "Server updates", words: "upgrade deploy install", only: ["server"] }, // i18n-ignore
+  { section: "general", label: "Update automatically", group: "Server updates", words: "auto updates timer automatic", only: ["server"] }, // i18n-ignore
+  { section: "general", label: "Channel", group: "Server updates", words: "update channel stable beta edge trunk release", only: ["server"] }, // i18n-ignore
+  { section: "general", label: "One track", group: "Server updates", words: "track channel sync server desktop phone mobile match same stable beta edge", only: ["server"] }, // i18n-ignore
+  { section: "general", label: "This computer", group: "Update settings", words: "this computer updates automatic channel", only: ["mac"] }, // i18n-ignore
+  { section: "general", label: "Channel", group: "This computer", words: "update channel stable beta edge trunk release", only: ["mac"] }, // i18n-ignore
   { section: "general", label: "Server", words: "server connection address connect disconnect sign out log out switch change tailscale network" }, // i18n-ignore
   { section: "general", label: "Address", group: "Server", words: "server address connect disconnect sign out log out switch change url host" }, // i18n-ignore
   { section: "general", label: "Your servers", group: "Server", words: "servers saved list switch change another several multiple add remove forget server picker" }, // i18n-ignore
-  { section: "general", label: "Updates", group: "Server", words: "server update version behind upgrade", only: ["server"] }, // i18n-ignore
   { section: "general", label: "Windows", words: "window layout arrange", only: ["electron"] }, // i18n-ignore
   { section: "general", label: "Private sessions, only on this computer", group: "Windows", words: "private local incognito", only: ["electron", "server"] }, // i18n-ignore
   { section: "general", label: "Help" }, // i18n-ignore
@@ -90,49 +95,51 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "general", label: "Bring in sessions", group: "Bring in sessions", words: "import sessions claude code codex antigravity take over move history conversations migrate" }, // i18n-ignore
   { section: "general", label: "Welcome tour", group: "Help", words: "onboarding intro tutorial start" }, // i18n-ignore
   // Behavior
-  { section: "behavior", label: "Bring Taskdesk to the front when a task needs you", words: "focus raise window popup foreground", only: ["electron"] }, // i18n-ignore
-  { section: "behavior", label: "Sound when a task needs you", words: "sound chime audio ding beep alert ping own custom mp3 upload" }, // i18n-ignore
-  { section: "behavior", label: "Open the next task after Archive or a reminder", words: "auto next inbox flow" }, // i18n-ignore
-  { section: "behavior", label: "Undo send", words: "inbox mail send delay cancel take back seconds undo window gmail" }, // i18n-ignore
-  { section: "behavior", label: "Shortcut hints", words: "key hints tips keyboard" }, // i18n-ignore
-  { section: "behavior", label: "Voice input", words: "mic microphone dictation speech voice messages transcribe fn" }, // i18n-ignore
+  { section: "behavior", label: "Task list", words: "list order tabs bots" }, // i18n-ignore
+  { section: "behavior", label: "Agents", words: "agents follow-ups scheduled names" }, // i18n-ignore
+  { section: "behavior", label: "Input", words: "typing voice keys links" }, // i18n-ignore
+  { section: "profile", label: "Bring Taskdesk to the front when a task needs you", words: "focus raise window popup foreground", only: ["electron"] }, // i18n-ignore
+  { section: "profile", label: "Sound when a task needs you", words: "sound chime audio ding beep alert ping own custom mp3 upload" }, // i18n-ignore
+  { section: "behavior", label: "Open the next task after Archive or a reminder", group: "Task list", words: "auto next inbox flow" }, // i18n-ignore
+  { section: "behavior", label: "Undo send", group: "Input", words: "inbox mail send delay cancel take back seconds undo window gmail" }, // i18n-ignore
+  { section: "behavior", label: "Shortcut hints", group: "Advanced", words: "key hints tips keyboard" }, // i18n-ignore
+  { section: "behavior", label: "Voice input", group: "Input", words: "mic microphone dictation speech voice messages transcribe fn" }, // i18n-ignore
   { section: "voice", label: "Voice", words: "speech to text transcription dictation whisper parakeet model mic" }, // i18n-ignore
   { section: "voice", label: "Transcribe with", words: "engine local model apple speech openai openrouter gemini google xai grok elevenlabs custom whisper server cloud off download parakeet canary api key add change check recommended better transcripts paid free" }, // i18n-ignore
   { section: "voice", label: "Free tier", words: "gemini google ai studio free key no card training" }, // i18n-ignore
-  { section: "voice", label: "Silence filtering", words: "vad voice activity silero noise hallucination" }, // i18n-ignore
-  { section: "voice", label: "Remove filler words", words: "um uh äh filler" }, // i18n-ignore
-  { section: "voice", label: "Clean up transcripts", words: "cleanup clean-up polish punctuation ai sonnet haiku model" }, // i18n-ignore
-  { section: "voice", label: "Clean-up model", words: "cleanup clean-up model sonnet haiku openrouter recommended" }, // i18n-ignore
+  { section: "voice", label: "Silence filtering", group: "Advanced", words: "vad voice activity silero noise hallucination" }, // i18n-ignore
+  { section: "voice", label: "Remove filler words", group: "Advanced", words: "um uh äh filler" }, // i18n-ignore
+  { section: "voice", label: "Clean up transcripts", group: "Advanced", words: "cleanup clean-up polish punctuation ai sonnet haiku model" }, // i18n-ignore
+  { section: "voice", label: "Clean-up model", group: "Advanced", words: "cleanup clean-up model sonnet haiku openrouter recommended" }, // i18n-ignore
   { section: "voice", label: "Microphone", words: "mic microphone input headset airpods usb order", find: "Voice input uses the first" }, // i18n-ignore
   { section: "voice", label: "Apple Speech", words: "apple speech mac on device local siri dictation", find: "Transcribe with" }, // i18n-ignore
   { section: "voice", label: "Test it", words: "test try record transcription check speech microphone" }, // i18n-ignore
   { section: "voice", label: "Languages", words: "language languages english german deutsch spoken dictation detect multilingual" }, // i18n-ignore
   { section: "voice", label: "Your dictionary", words: "dictionary custom words names vocabulary spelling learn corrections" }, // i18n-ignore
   { section: "voice", label: "Your snippets", words: "snippets text expansion shortcut cue saved text" }, // i18n-ignore
-  { section: "behavior", label: "Show Bots", words: "bots agents hide" }, // i18n-ignore
-  { section: "behavior", label: "Task names in the app's language", words: "task title name language english german deutsch rename" }, // i18n-ignore
-  { section: "behavior", label: "Compact at", words: "context window compaction 400k 1m tokens compact summary" }, // i18n-ignore
-  { section: "behavior", label: "Working as its own tab", words: "active needs you working tabs split list" }, // i18n-ignore
-  { section: "behavior", label: "Follow-ups in the same task", words: "split new task same thread" }, // i18n-ignore
-  { section: "behavior", label: "Scheduled runs decide what needs you", words: "quiet fyi bot workflow wake-up needs input notify interrupt low impact back to workflows" }, // i18n-ignore
-  { section: "behavior", label: "Smart order", words: "priority sort needs you order important top rank agent" }, // i18n-ignore
-  { section: "behavior", label: "Only my tasks", words: "mine everyone filter team", only: ["mp"] }, // i18n-ignore
-  { section: "behavior", label: "Open links in", words: "links browser server browser this device ask", only: ["server"] }, // i18n-ignore
+  { section: "behavior", label: "Show Bots", group: "Task list", words: "bots agents hide" }, // i18n-ignore
+  { section: "profile", label: "Task names in the app's language", words: "task title name language english german deutsch rename" }, // i18n-ignore
+  { section: "behavior", label: "Compact at", group: "Advanced", words: "context window compaction 400k 1m tokens compact summary" }, // i18n-ignore
+  { section: "behavior", label: "Working as its own tab", group: "Task list", words: "active needs you working tabs split list" }, // i18n-ignore
+  { section: "behavior", label: "Follow-ups in the same task", group: "Agents", words: "split new task same thread" }, // i18n-ignore
+  { section: "behavior", label: "Scheduled runs decide what needs you", group: "Advanced", words: "quiet fyi bot workflow wake-up needs input notify interrupt low impact back to workflows" }, // i18n-ignore
+  { section: "behavior", label: "Smart order", group: "Task list", words: "priority sort needs you order important top rank agent" }, // i18n-ignore
+  { section: "behavior", label: "Only my tasks", group: "Task list", words: "mine everyone filter team", only: ["mp"] }, // i18n-ignore
+  { section: "behavior", label: "Open links in", group: "Input", words: "links browser server browser this device ask", only: ["server"] }, // i18n-ignore
   // Notifications
-  { section: "general", label: "Notifications", words: "browser notifications desktop alerts allow push" }, // i18n-ignore
-  { section: "general", label: "This browser", group: "Notifications", words: "browser notifications desktop alerts allow", find: "This browser" }, // i18n-ignore
-  { section: "general", label: "With no tab open", group: "Notifications", words: "web push notifications background closed tab phone android service worker test", find: "With no tab open" }, // i18n-ignore
+  { section: "profile", label: "Notifications", words: "browser notifications desktop alerts allow push" }, // i18n-ignore
+  { section: "profile", label: "This browser", group: "Notifications", words: "browser notifications desktop alerts allow", find: "This browser" }, // i18n-ignore
+  { section: "profile", label: "With no tab open", group: "Notifications", words: "web push notifications background closed tab phone android service worker test", find: "With no tab open" }, // i18n-ignore
   // Bug reports (in Care)
   { section: "care", label: "Bug reports", words: "bug issue feedback idea report problem" }, // i18n-ignore
   { section: "care", label: "Report a bug or share an idea", words: "bug issue feedback idea problem send" }, // i18n-ignore
-  { section: "care", label: "GitHub", group: "Bug reports", words: "github sign in login star gh" }, // i18n-ignore
-  { section: "care", label: "Offer a report when Taskdesk hits an error", words: "error crash automatic report" }, // i18n-ignore
+  { section: "care", label: "GitHub", group: "Advanced", words: "github sign in login star gh" }, // i18n-ignore
+  { section: "care", label: "Offer a report when Taskdesk hits an error", group: "Advanced", words: "error crash automatic report" }, // i18n-ignore
   // Care (docs/care.md)
   { section: "care", label: "Keeps itself healthy", words: "care health self heal repair maintenance" }, // i18n-ignore
-  { section: "care", label: "Version", words: "version build number about release desktop app server which version" }, // i18n-ignore
-  { section: "care", label: "Repair failures at once", words: "repair fix failed run gate paused stuck bot" }, // i18n-ignore
+  { section: "care", label: "Repair failures at once", group: "Advanced", words: "repair fix failed run gate paused stuck bot" }, // i18n-ignore
   { section: "care", label: "Nightly care", words: "nightly retro night maintenance update check" }, // i18n-ignore
-  { section: "care", label: "Report problems in Taskdesk", words: "report upstream github issue pull request pr bug automatic" }, // i18n-ignore
+  { section: "care", label: "Report problems in Taskdesk", group: "Advanced", words: "report upstream github issue pull request pr bug automatic" }, // i18n-ignore
   { section: "care", label: "Last nightly run", words: "nightly last run summary" }, // i18n-ignore
   { section: "care", label: "Show all reported bugs", words: "your sent reports history status list" }, // i18n-ignore
   { section: "care", label: "Reported bugs", words: "your sent reports history status list" }, // i18n-ignore
@@ -156,18 +163,19 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "memory", label: "Memory", words: "remember notes facts what agents know about me" }, // i18n-ignore
   { section: "memory", label: "How agents remember", words: "mode taskdesk memory native own off claude code codex antigravity" }, // i18n-ignore
   { section: "memory", label: "Notes", words: "search edit forget import claude code memory" }, // i18n-ignore
-  { section: "memory", label: "To tidy", words: "duplicates clean up lint stale" }, // i18n-ignore
+  { section: "memory", label: "To tidy", group: "Advanced", words: "duplicates clean up lint stale" }, // i18n-ignore
+  { section: "memory", label: "Import from Claude Code", group: "Advanced", words: "import claude code memory folders" }, // i18n-ignore
   { section: "memory", label: "New note", words: "add remember write note" }, // i18n-ignore
-  { section: "memory", label: "Trash", words: "restore forgotten deleted undo" }, // i18n-ignore
+  { section: "memory", label: "Trash", group: "Advanced", words: "restore forgotten deleted undo" }, // i18n-ignore
   // Usage
   { section: "usage", label: "Per person", words: "people team cost", only: ["mp"] }, // i18n-ignore
   { section: "usage", label: "Limits", words: "reset resets 5 hour week weekly limit when until time claude account remaining left", find: "Limits" }, // i18n-ignore
   { section: "usage", label: "Paid per use", words: "api cost paid money spend" }, // i18n-ignore
   { section: "usage", label: "Subscriptions", words: "plan subscription max pro price set plan", find: "Subscriptions" }, // i18n-ignore
-  { section: "usage", label: "Per kind", words: "tasks workflows subagents orchestrator" }, // i18n-ignore
-  { section: "usage", label: "Per category", words: "coding ops research category" }, // i18n-ignore
-  { section: "usage", label: "Why the limits fill fast", words: "limits why usage high context cache" }, // i18n-ignore
-  { section: "usage", label: "What the cost pays for", words: "cache read write output input night" }, // i18n-ignore
+  { section: "usage", label: "Per kind", group: "Details", words: "tasks workflows subagents orchestrator" }, // i18n-ignore
+  { section: "usage", label: "Per category", group: "Details", words: "coding ops research category" }, // i18n-ignore
+  { section: "usage", label: "Why the limits fill fast", group: "Details", words: "limits why usage high context cache" }, // i18n-ignore
+  { section: "usage", label: "What the cost pays for", group: "Details", words: "cache read write output input night" }, // i18n-ignore
   { section: "load", label: "CPU and memory", words: "cpu memory ram chart busy limit history upgrade size" }, // i18n-ignore
   { section: "usage", label: "Top tasks", words: "expensive biggest tasks" }, // i18n-ignore
   // Connectors (several people: one page)
@@ -186,6 +194,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "connector-github", label: "GitHub App", words: "github app taskdesk agents installation" }, // i18n-ignore
   { section: "connector-github", label: "Repositories", words: "github repos pick install access" }, // i18n-ignore
   { section: "connector-github", label: "Use your own GitHub App", words: "own github app self host self-hosted client id slug device flow" }, // i18n-ignore
+  { section: "connector-github", label: "Your own GitHub App", group: "Use your own GitHub App", words: "how to set up own app docs" }, // i18n-ignore
   { section: "connector-github", label: "App slug", group: "Use your own GitHub App", words: "github app slug name" }, // i18n-ignore
   { section: "connector-github", label: "Client ID", group: "Use your own GitHub App", words: "github app client id iv23 oauth" }, // i18n-ignore
   { section: "connector-github", label: "Back to Taskdesk Agents", group: "Use your own GitHub App", words: "default reset github app" }, // i18n-ignore
@@ -209,14 +218,16 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "secrets", label: "Name for scripts", group: "Secrets", words: "taskdesk secret get env variable script command", find: "Name for scripts" }, // i18n-ignore
   // Your computer (server)
   { section: "mac", label: "Paired computers", group: "Your computer", words: "mac pc pair forget default connected offline", find: "Your computer", only: ["server"] }, // i18n-ignore
-  { section: "mac", label: "Run on my computer without asking", words: "auto approve commands run_on_mac without asking", find: "without asking", only: ["server"] }, // i18n-ignore
-  { section: "mac", label: "Use my computer for tasks", words: "placement server busy prefer my computer offload", find: "for tasks", only: ["server"] }, // i18n-ignore
-  { section: "mac", label: "Tasks on my computer at once", words: "limit max maximum unlimited no limit how many tasks parallel computer placement", find: "at once", only: ["server"] }, // i18n-ignore
-  { section: "mac", label: "Retry failed browser steps on my computer", words: "captcha bot check cloudflare fallback server browser browser_mac retry failed blocked computer pc", find: "Retry failed browser", only: ["server"] }, // i18n-ignore
-  { section: "mac", label: "Closing your computer? Move its tasks here first", words: "closing lid move tasks to server leave", find: "Closing your", only: ["server"] }, // i18n-ignore
-  { section: "mac", label: "Computer guard", words: "guard touch id approval face id security mac guard", only: ["server"] }, // i18n-ignore
-  { section: "mac", label: "Your Chrome", group: "Your computer", words: "chrome extension browser_mac tabs bridge connect install web store add to chrome connect code pair", only: ["server"] }, // i18n-ignore
-  { section: "mac", label: "Website logins", group: "Your computer", words: "approve logins touch id 1password", only: ["server"] }, // i18n-ignore
+  { section: "mac", label: "Where tasks run", words: "placement where tasks run server computer", only: ["server"] }, // i18n-ignore
+  { section: "mac", label: "Security", words: "security guard permissions approve without asking", only: ["server"] }, // i18n-ignore
+  { section: "mac", label: "Run on my computer without asking", group: "Security", words: "auto approve commands run_on_mac without asking", find: "without asking", only: ["server"] }, // i18n-ignore
+  { section: "mac", label: "Use my computer for tasks", group: "Where tasks run", words: "placement server busy prefer my computer offload", find: "for tasks", only: ["server"] }, // i18n-ignore
+  { section: "mac", label: "Tasks on my computer at once", group: "Where tasks run", words: "limit max maximum unlimited no limit how many tasks parallel computer placement", find: "at once", only: ["server"] }, // i18n-ignore
+  { section: "mac", label: "Retry failed browser steps on my computer", group: "Where tasks run", words: "captcha bot check cloudflare fallback server browser browser_mac retry failed blocked computer pc", find: "Retry failed browser", only: ["server"] }, // i18n-ignore
+  { section: "mac", label: "Closing your computer? Move its tasks here first", group: "Where tasks run", words: "closing lid move tasks to server leave", find: "Closing your", only: ["server"] }, // i18n-ignore
+  { section: "mac", label: "Computer guard", group: "Security", words: "guard touch id approval face id security mac guard", only: ["server"] }, // i18n-ignore
+  { section: "mac", label: "Your Chrome", group: "Security", words: "chrome extension browser_mac tabs bridge connect install web store add to chrome connect code pair", only: ["server"] }, // i18n-ignore
+  { section: "mac", label: "Website logins", group: "Security", words: "approve logins touch id 1password", only: ["server"] }, // i18n-ignore
   { section: "mac", label: "What ran", words: "log history commands ran", only: ["server"] }, // i18n-ignore
   { section: "mac", label: "Import from your computer", words: "import move bring setup connectors keys memory claude.md rules git export-to migrate copy", only: ["server"] }, // i18n-ignore
   // Import from your computer
@@ -242,8 +253,8 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "telegram", label: "Bot", words: "telegram bot connected disconnect" }, // i18n-ignore
   { section: "telegram", label: "Link your account", words: "link code telegram account start" }, // i18n-ignore
   { section: "telegram", label: "Who may write to the assistant", group: "Telegram", words: "allowlist allow telegram user id" }, // i18n-ignore
-  { section: "telegram", label: "Add an account by ID", group: "Who may write to the assistant", words: "telegram user id allow" }, // i18n-ignore
-  { section: "telegram", label: "Privacy", group: "Telegram", words: "data privacy token log off" }, // i18n-ignore
+  { section: "telegram", label: "Add an account by ID", group: "Advanced", words: "telegram user id allow" }, // i18n-ignore
+  { section: "telegram", label: "Privacy", group: "Telegram", words: "data privacy token log off", find: "Telegram" }, // i18n-ignore
   // Slack (Messenger.tsx)
   { section: "slack", label: "Connect a Slack app", words: "slack app manifest tokens connect socket mode", find: "Connect a Slack app" }, // i18n-ignore
   { section: "slack", label: "Bot token", group: "Connect a Slack app", words: "xoxb bot user oauth token install" }, // i18n-ignore
@@ -251,15 +262,15 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "slack", label: "App", words: "slack app workspace connected disconnect" }, // i18n-ignore
   { section: "slack", label: "Link your account", words: "link code slack account direct message" }, // i18n-ignore
   { section: "slack", label: "Who may write to the assistant", group: "Slack", words: "allowlist allow slack member id" }, // i18n-ignore
-  { section: "slack", label: "Add an account by ID", group: "Who may write to the assistant", words: "slack member id allow" }, // i18n-ignore
-  { section: "slack", label: "Privacy", group: "Slack", words: "data privacy token log off" }, // i18n-ignore
+  { section: "slack", label: "Add an account by ID", group: "Advanced", words: "slack member id allow" }, // i18n-ignore
+  { section: "slack", label: "Privacy", group: "Slack", words: "data privacy token log off", find: "Slack" }, // i18n-ignore
   { section: "discord", label: "Connect a Discord bot", words: "discord bot developer portal application token connect", find: "Connect a Discord bot" }, // i18n-ignore
   { section: "discord", label: "Bot token", group: "Connect a Discord bot", words: "discord bot token reset copy" }, // i18n-ignore
   { section: "discord", label: "Bot", words: "discord bot connected disconnect" }, // i18n-ignore
   { section: "discord", label: "Link your account", words: "link code discord account direct message server invite add" }, // i18n-ignore
   { section: "discord", label: "Who may write to the assistant", group: "Discord", words: "allowlist allow discord user id" }, // i18n-ignore
-  { section: "discord", label: "Add an account by ID", group: "Who may write to the assistant", words: "discord user id developer mode allow" }, // i18n-ignore
-  { section: "discord", label: "Privacy", group: "Discord", words: "data privacy token log off" }, // i18n-ignore
+  { section: "discord", label: "Add an account by ID", group: "Advanced", words: "discord user id developer mode allow" }, // i18n-ignore
+  { section: "discord", label: "Privacy", group: "Discord", words: "data privacy token log off", find: "Discord" }, // i18n-ignore
   { section: "email", label: "Connect a mailbox", words: "email mailbox imap smtp gmail icloud fastmail connect", find: "Connect a mailbox" }, // i18n-ignore
   { section: "email", label: "Mailbox address", group: "Connect a mailbox", words: "email address agent mailbox" }, // i18n-ignore
   { section: "email", label: "App password", group: "Connect a mailbox", words: "app password mail program security" }, // i18n-ignore
@@ -268,8 +279,8 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "email", label: "Mailbox", words: "mailbox connected disconnect email" }, // i18n-ignore
   { section: "email", label: "Link your address", group: "Email", words: "link code email address mail subject" }, // i18n-ignore
   { section: "email", label: "Who may write to the assistant", group: "Email", words: "allowlist allow email address sender" }, // i18n-ignore
-  { section: "email", label: "Add an address", group: "Who may write to the assistant", words: "email address allow sender" }, // i18n-ignore
-  { section: "email", label: "Privacy", group: "Email", words: "data privacy password log off" }, // i18n-ignore
+  { section: "email", label: "Add an address", group: "Advanced", words: "email address allow sender" }, // i18n-ignore
+  { section: "email", label: "Privacy", group: "Email", words: "data privacy password log off", find: "Email" }, // i18n-ignore
   // Personal assistant
   { section: "chats", label: "Personal assistant", words: "chat apps messengers whatsapp telegram slack discord email" }, // i18n-ignore
   // WhatsApp
@@ -290,11 +301,12 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   // Webhooks
   { section: "webhooks", label: "Webhooks", words: "incoming webhook url token ci sentry form funnel" }, // i18n-ignore
   { section: "webhooks", label: "New webhook URL", group: "Webhooks", words: "secret url token copy curl" }, // i18n-ignore
-  { section: "webhooks", label: "Create webhook", group: "Webhooks", words: "add new incoming webhook token" }, // i18n-ignore
-  { section: "webhooks", label: "Name", group: "Create webhook", words: "webhook label title" }, // i18n-ignore
-  { section: "webhooks", label: "Default folder", group: "Create webhook", words: "cwd directory path repo" }, // i18n-ignore
-  { section: "webhooks", label: "May reply to existing tasks", group: "Create webhook", words: "reply taskId existing task allowReply" }, // i18n-ignore
-  { section: "webhooks", label: "Secret token", group: "Create webhook", words: "generate create token key" }, // i18n-ignore
+  { section: "webhooks", label: "New webhook", group: "Active webhooks", words: "add new create incoming webhook token", find: "Active webhooks" }, // i18n-ignore
+  { section: "webhooks", label: "Create webhook", group: "Active webhooks", words: "add new incoming webhook token form", find: "Active webhooks" }, // i18n-ignore
+  { section: "webhooks", label: "Name", group: "Create webhook", words: "webhook label title", find: "Active webhooks" }, // i18n-ignore
+  { section: "webhooks", label: "Default folder", group: "Create webhook", words: "cwd directory path repo", find: "Active webhooks" }, // i18n-ignore
+  { section: "webhooks", label: "May reply to existing tasks", group: "Create webhook", words: "reply taskId existing task allowReply", find: "Active webhooks" }, // i18n-ignore
+  { section: "webhooks", label: "Secret token", group: "Create webhook", words: "generate create token key", find: "Active webhooks" }, // i18n-ignore
   { section: "webhooks", label: "Active webhooks", group: "Webhooks", words: "list revoke active tokens" }, // i18n-ignore
   { section: "webhooks", label: "No incoming webhooks yet", group: "Active webhooks", words: "empty off" }, // i18n-ignore
 ];
@@ -449,8 +461,16 @@ export function findRow(pane: HTMLElement, find: string): HTMLElement | null {
   const all = pane.querySelectorAll<HTMLElement>(".set-label, .mrow-name, .mgroup-head, h2, label, .mrow, button, span, div");
   let starts: HTMLElement | null = null;
   let contains: HTMLElement | null = null;
+  // The text a row shows: an ⓘ card's text (hidden until opened) does not count.
+  const shown = (el: HTMLElement) => {
+    if (!el.querySelector(".infotip-card")) return el.textContent ?? "";
+    const copy = el.cloneNode(true) as HTMLElement;
+    copy.querySelectorAll(".infotip-card").forEach((c) => c.remove());
+    return copy.textContent ?? "";
+  };
   for (const el of all) {
-    const text = fold(el.textContent ?? "").trim();
+    if (el.closest(".infotip-card")) continue;
+    const text = fold(shown(el)).trim();
     if (!text || text.length > want.length + 60) continue;
     if (text.startsWith(want)) {
       if (!starts || starts.contains(el)) starts = el;

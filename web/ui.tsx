@@ -1,6 +1,6 @@
 // Shared UI parts (docs/ui.md, docs/design-system.md): shadcn components (web/components/ui/, Radix + Tailwind on our
 // tokens) behind the app's own props, so pages import one place.
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { I } from "./icons.tsx";
 import { useT } from "./i18n.ts";
 import { Select as UiSelect, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "./components/ui/select.tsx";
@@ -13,16 +13,43 @@ export { Shimmer } from "./components/ui/shimmer.tsx";
 export { Surface as Dialog, CloseButton } from "./surface.tsx";
 export type { ButtonVariant, ButtonSize, BadgeTone, DotTone, ProgressTone, NoticeTone, IconButtonSize } from "./ui/classes.ts";
 
-/** An ⓘ next to a title: its help text shows in a small card on hover or keyboard focus, so the page keeps one short
- *  line. The card stays open while the pointer moves into it (links inside it can be clicked). */
+/** An ⓘ next to a title or a settings row: extra detail people can skip (never a cost, a risk or a state: those stay
+ *  on the page). A tap or click opens its card and closes it again; Esc or a tap outside closes it too. On a device with
+ *  a mouse the card also shows on hover (links inside it can be clicked). `label` names what it explains ("Keep awake"),
+ *  so a screen reader says "More about Keep awake". */
 export function InfoTip({ children, label, side = "start" }: { children: ReactNode; label?: string; side?: "start" | "end" }) {
   const tr = useT();
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLSpanElement>(null);
+  const cardId = useId();
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && (e.stopPropagation(), setOpen(false));
+    document.addEventListener("pointerdown", away, true);
+    document.addEventListener("keydown", esc, true);
+    return () => {
+      document.removeEventListener("pointerdown", away, true);
+      document.removeEventListener("keydown", esc, true);
+    };
+  }, [open]);
   return (
-    <span className={`infotip ${side}`}>
-      <button type="button" className="infotip-btn" aria-label={label ?? tr("More info")}>
+    <span ref={box} className={`infotip ${side} ${open ? "open" : ""}`}>
+      <button
+        type="button"
+        className="infotip-btn"
+        aria-label={label ? tr("More about {name}", { name: label }) : tr("More info")}
+        aria-expanded={open}
+        aria-controls={cardId}
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          setOpen((o) => !o);
+        }}
+      >
         <I.info />
       </button>
-      <span className="infotip-card" role="tooltip">
+      <span id={cardId} className="infotip-card" role="tooltip">
         {children}
       </span>
     </span>

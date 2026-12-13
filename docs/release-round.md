@@ -34,7 +34,10 @@ has room for one VM at a time next to one emulator.
 5. **Beta.N** on the final commit, the re-checks on it.
 6. **Chrome extension.** When the extension changed, its `manifest.json` version is raised before the beta, and the
    beta submits it to the Chrome Web Store's review as staged. Before the stable, check that the dashboard shows it
-   "Staged" (approved); the stable then makes it live (RELEASING.md, "The Chrome extension").
+   "Staged" (approved); the stable then makes it live (RELEASING.md, "The Chrome extension"). A server feature that
+   needs the new extension is in `EXT_NEEDS` (`server/chromestore.ts`) and stays off until the store has the version
+   live, so the stable never waits for the review. A beta whose run warns that the store sign-in is missing sent
+   nothing to the store: fix the sign-in first, or the gated features stay off.
 7. **Mobile first when it helps.** Store reviews take a day or more. When the phone builds are tested and only the
    server or desktop still waits, submit the phones already (below).
 8. **Stable dry run, then the owner's OK, then stable**: `promote.yml -f to=stable -f commit=<beta commit>`. A stable

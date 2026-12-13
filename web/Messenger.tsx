@@ -3,7 +3,7 @@
 // account (a one-time code you send to the bot once), and who may write. docs/channels.md.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type ChannelId, type ChannelStatus } from "./api.ts";
-import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
+import { SetAdvanced, SetFoot, SetGroup, SetRow, SetTitle } from "./Settings.tsx";
 import { Notice, Button, Badge, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { t, tNodes, useT, useTN } from "./i18n.ts";
@@ -320,20 +320,25 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
   );
   return (
     <>
-      <SetTitle title={name}>
+      {/* What it does and who reaches it: behind the title's ⓘ. Where messages go (privacy) stays on the page, at its end. */}
+      <SetTitle
+        title={name}
+        info={
+          <>
+            <p>{tr(spec.intro)}</p>
+            <ul className="wa-points">
+              <li>{spec.email ? tr("Only the addresses you link or allow below reach the assistant. Every other mail is ignored.") : tr("Only the accounts you link or allow below reach the assistant. Every other chat is ignored.")}</li>
+              <li>{tr(spec.points ?? "Voice notes work (Taskdesk writes them down), and so do photos and files. Questions come with buttons.")}</li>
+              <li>{tn("Commands: {list}.", { list: spec.commands() })}</li>
+            </ul>
+          </>
+        }
+      >
         <span data-testid="ch-state">
           <Badge tone={state.tone || "neutral"}>{state.text}</Badge>
         </span>
       </SetTitle>
       <AssistantNote mail={spec.email} />
-      <SetGroup>
-        <p className="wa-intro">{tr(spec.intro)}</p>
-        <ul className="wa-points">
-          <li>{spec.email ? tr("Only the addresses you link or allow below reach the assistant. Every other mail is ignored.") : tr("Only the accounts you link or allow below reach the assistant. Every other chat is ignored.")}</li>
-          <li>{tr(spec.points ?? "Voice notes work (Taskdesk writes them down), and so do photos and files. Questions come with buttons.")}</li>
-          <li>{tn("Commands: {list}.", { list: spec.commands() })}</li>
-        </ul>
-      </SetGroup>
 
       {!st.bot ? (
         <SetGroup title={tr(spec.connectTitle)}>
@@ -370,7 +375,6 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
         <SetGroup title={tr(spec.botTitle)}>
           <SetRow
             label={<span className="mono">{spec.botWord(st.bot)}{st.team ? <span className="ch-id"> · {st.team}</span> : null}</span>}
-            tip={kind === "mailbox" ? tr("The mailbox Taskdesk answers as") : kind === "app" ? tr("The app Taskdesk answers as") : tr("The bot Taskdesk answers as")}
           >
             <Badge tone={st.state === "connected" ? "ok" : st.state === "error" ? "bad" : "neutral"}>{st.state === "connected" ? tr("Connected") : st.state === "error" ? tr("Problem") : tr("Connecting…")}</Badge>
             <Button size="sm" onClick={unlink} disabled={busy} tip={tr("Forget the bot's token and who may write")}>
@@ -413,7 +417,8 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
       )}
 
       {st.bot && (
-        <SetGroup title={tr("Who may write to the assistant")} note={st.allow.length ? undefined : tr("Nobody yet: link your account above.")}>
+        <SetGroup title={tr("Who may write to the assistant")}>
+          {st.allow.length === 0 && <SetRow label={tr("Nobody yet: link your account above.")} />}
           {st.allow.map((n) => (
             <SetRow
               key={n}
@@ -430,6 +435,10 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
               </Button>
             </SetRow>
           ))}
+        </SetGroup>
+      )}
+      {st.bot && (
+        <SetAdvanced>
           <SetRow label={spec.email ? tr("Add an address") : tr("Add an account by ID")} tip={tr("A {id}; linking with a code is easier", { id: tr(spec.idWord) })}>
             <Input
               className="set-input mono"
@@ -446,22 +455,20 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
               {tr("Add")}
             </Button>
           </SetRow>
-        </SetGroup>
+        </SetAdvanced>
       )}
       {error && <Notice tone="danger" inline as="p" className="mrow">{error}</Notice>}
-
-      <SetGroup title={tr("Privacy")}>
-        <p className="wa-intro wa-privacy">
-          {tn(
-            kind === "mailbox"
-              ? "Messages go through your mail provider's servers to your mailbox, and from there to this server; its app password and the chat log stay in Taskdesk's data folder here. Use one chat: the messengers share one assistant chat, which answers where you wrote last. An admin turns {name} off for the whole server with {env}."
-              : kind === "app"
-              ? "Messages go through {name}'s servers to your app, and from there to this server; its tokens and the chat log stay in Taskdesk's data folder here. Use one chat: the messengers share one assistant chat, which answers where you wrote last. An admin turns {name} off for the whole server with {env}."
-              : "Messages go through {name}'s servers to your bot, and from there to this server; its token and the chat log stay in Taskdesk's data folder here. Use one chat: the messengers share one assistant chat, which answers where you wrote last. An admin turns {name} off for the whole server with {env}.",
-            { name, env: <span className="mono">TASKDESK_{id.toUpperCase()}=off</span> },
-          )}
-        </p>
-      </SetGroup>
+      <SetFoot>
+        <b>{tr("Privacy")}</b>{" "}
+        {tn(
+          kind === "mailbox"
+            ? "Messages go through your mail provider's servers to your mailbox, and from there to this server; its app password and the chat log stay in Taskdesk's data folder here. Use one chat: the messengers share one assistant chat, which answers where you wrote last. An admin turns {name} off for the whole server with {env}."
+            : kind === "app"
+            ? "Messages go through {name}'s servers to your app, and from there to this server; its tokens and the chat log stay in Taskdesk's data folder here. Use one chat: the messengers share one assistant chat, which answers where you wrote last. An admin turns {name} off for the whole server with {env}."
+            : "Messages go through {name}'s servers to your bot, and from there to this server; its token and the chat log stay in Taskdesk's data folder here. Use one chat: the messengers share one assistant chat, which answers where you wrote last. An admin turns {name} off for the whole server with {env}.",
+          { name, env: <span className="mono">TASKDESK_{id.toUpperCase()}=off</span> },
+        )}
+      </SetFoot>
     </>
   );
 }

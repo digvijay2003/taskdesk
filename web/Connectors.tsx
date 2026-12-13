@@ -197,7 +197,7 @@ export function Connectors({
                   <span className="mrow-fill" />
                   <span className="mrow-usage">{github === undefined ? "" : github ? tr("Signed in as {login}", { login: github }) : tr("Not signed in")}</span>
                   {github === null && onGithubSignIn && (
-                    <Button size="sm" onClick={onGithubSignIn} tip={tr("A one-time code in a terminal here, typed on github.com")}>
+                    <Button size="sm" icon={<I.github />} onClick={onGithubSignIn} tip={tr("A one-time code in a terminal here, typed on github.com")}>
                       {tr("Sign in to GitHub")}
                     </Button>
                   )}
@@ -267,11 +267,11 @@ export function Connectors({
         {server && onTerminal && <ServerSignIn onTerminal={onTerminal} />}
         <div className="dialog-bar">
           <span style={{ flex: 1 }} />
-          <Button variant="ghost" onClick={onClose}>
-            {tr("Cancel")} <Kbd>esc</Kbd>
+          <Button variant="ghost" onClick={onClose} kbd="esc">
+            {tr("Cancel")}
           </Button>
-          <Button variant="primary" disabled={!data} onClick={save}>
-            {tr("Save")} <Kbd>⌘↵</Kbd>
+          <Button variant="primary" disabled={!data} onClick={save} kbd="⌘↵">
+            {tr("Save")}
           </Button>
         </div>
     </Surface>

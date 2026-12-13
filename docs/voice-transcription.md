@@ -57,6 +57,8 @@ Every engine's text gets the same fixes:
 
 Without an OpenRouter key, voice messages use `gpt-transcribe` like dictation. Settings: `TASKDESK_VOICE_STT_MODEL` (an OpenRouter speech model, or `off`), `TASKDESK_STT_MODEL`, `TASKDESK_STT_RETRY_MODEL`, `TASKDESK_VOICE_STT_WAIT_MS`, `TASKDESK_VOICE_MERGE_WAIT_MS`.
 
+**Your language**: with one language (or a fixed one), these engines get it as Whisper's two-letter code ("pt-BR" is "pt"; `legacyLanguage` in `server/dictate.ts`), so they do not have to detect it. Several languages, or one Whisper does not know: the engine detects. An engine that refuses the code (Voxtral knows fewer languages than Whisper: Hebrew, Swahili, Welsh and others get a 400) is asked once more without it and detects. The cloud prompt's hint that German and English are often mixed goes only to German, English and detected speech; every other language gets the vocabulary alone.
+
 **Too-short check** (`looksCut` in `server/dictate.ts`): complete transcripts have 2.3 or more words per second of loud audio. Transcripts with skipped sentences had 0.3 to 0.9. Below 1.2 words per second (and at least 4 s of speech), the next engine transcribes the recording again, and the longer text wins.
 
 ## Credits

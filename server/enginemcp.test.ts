@@ -100,3 +100,46 @@ test('connectors: call_tool reaches the taskdesk tools too', async () => {
   assert.equal(r!.id, 9);
   assert.equal((r!.result as { content: { text: string }[] }).content[0].text, 't4:report_done');
 });
+
+test('replacing a turn releases calls still waiting for connect and never dispatches them later', async () => {
+  let release!: () => void;
+  const connecting = new Promise<void>((resolve) => (release = resolve));
+  const old = fake('old');
+  const connect = old.instance.connect;
+  old.instance.connect = async (t) => {
+    await connecting;
+    await connect(t);
+  };
+  registerEngineServers('pending', { browser: old });
+  const direct = handleEngineMcp('pending', 'browser', { id: 'old', method: 'tools/call' });
+  const viaCaller = handleEngineMcp('pending', CALLER, { id: 2, method: 'tools/call', params: { name: 'call_tool', arguments: { server: 'browser', tool: 'click' } } });
+  const next = fake('new');
+  registerEngineServers('pending', { browser: next });
+  try {
+    // Both callers must finish even if the previous connector never becomes ready.
+    assert.equal((await direct)?.error?.code, -32000);
+    const reply = await viaCaller;
+    assert.equal(reply?.id, 2);
+    assert.equal((reply?.result as { isError: boolean }).isError, true);
+    release();
+    const list = await handleEngineMcp('pending', 'browser', { id: 'old', method: 'tools/list' });
+    assert.ok(list?.result);
+    assert.deepEqual(old.calls, []);
+    assert.deepEqual(next.calls, ['tools/list']);
+  } finally {
+    release();
+    dropEngineServers('pending');
+  }
+});
+
+test('dropping a turn before dispatch does not call a ready connector', async () => {
+  const server = fake('browser');
+  registerEngineServers('ending', { browser: server });
+  await handleEngineMcp('ending', 'browser', { id: 1, method: 'tools/list' });
+  const call = handleEngineMcp('ending', 'browser', { id: 0, method: 'tools/call' });
+  dropEngineServers('ending');
+  const reply = await call;
+  assert.equal(reply?.id, 0);
+  assert.equal(reply?.error?.code, -32000);
+  assert.deepEqual(server.calls, ['tools/list']);
+});

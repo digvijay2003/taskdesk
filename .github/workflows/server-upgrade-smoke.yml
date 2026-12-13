@@ -1,0 +1,77 @@
+name: Server upgrade smoke
+
+# Layer 2 of #1058. Use a fresh hosted VM per run. No live data or model accounts.
+on:
+  workflow_dispatch:
+    inputs:
+      stable:
+        description: 'Stable service tag (defaults to the last stable before this beta)'
+        required: false
+        type: string
+      beta:
+        description: 'Candidate service tag (for example v0.4.0-beta.5)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  upgrade:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Resolve the service tags in a separate deploy checkout
+        id: refs
+        shell: bash
+        env:
+          STABLE: ${{ inputs.stable }}
+          BETA: ${{ inputs.beta }}
+        run: |
+          set -euo pipefail
+          [[ -z "$STABLE" || "$STABLE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Expected a stable service tag'; exit 1; }
+          [[ "$BETA" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]] || { echo 'Expected a beta service tag'; exit 1; }
+          sudo git clone --quiet --no-checkout https://github.com/taskdeskdev/taskdesk.git /opt/taskdesk-deploy
+          deploy_git() { sudo git -C /opt/taskdesk-deploy "$@"; }
+          candidate=$(deploy_git rev-parse --verify "refs/tags/$BETA^{commit}")
+          # Stable promotion can put the stable tag on the very same commit as its last beta.
+          if [[ -z "$STABLE" ]]; then
+            STABLE=$(deploy_git tag --merged "$candidate^" --sort=-version:refname --list 'v*' |
+              awk '/^v[0-9]+[.][0-9]+[.][0-9]+$/ && !seen++ { print }')
+            [[ -n "$STABLE" ]] || { echo 'No earlier stable service tag found'; exit 1; }
+          fi
+          baseline=$(deploy_git rev-parse --verify "refs/tags/$STABLE^{commit}")
+          if [[ "$baseline" == "$candidate" ]] || ! deploy_git merge-base --is-ancestor "$baseline" "$candidate"; then
+            echo 'The stable commit must be a strict ancestor of the beta'
+            exit 1
+          fi
+          deploy_git checkout --detach "$baseline"
+          echo "baseline=$baseline" >> "$GITHUB_OUTPUT"
+          echo "candidate=$candidate" >> "$GITHUB_OUTPUT"
+          echo "Testing $STABLE ($baseline) → $BETA ($candidate)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Make the runner's Node available to the systemd units
+        run: |
+          # The installer finds Node on PATH, but both services start /usr/bin/node.
+          if [[ ! -e /usr/bin/node ]]; then
+            sudo ln -s "$(command -v node)" /usr/bin/node
+          fi
+          ls -l /usr/bin/node
+          /usr/bin/node --version
+      - name: Install the single-user baseline with automatic updates disabled
+        run: |
+          sudo env TASKDESK_AUTO_UPDATE=0 TASKDESK_MULTIPLAYER=0 SKIP_DOCKER=1 SKIP_TAILSCALE=1 WITH_DICTATION=0 \
+            /opt/taskdesk-deploy/scripts/install-server.sh
+      - name: Upgrade and verify the five synthetic records
+        env:
+          BASELINE: ${{ steps.refs.outputs.baseline }}
+          CANDIDATE: ${{ steps.refs.outputs.candidate }}
+        run: sudo node scripts/smoke-server-upgrade.mjs --disposable-vm "$BASELINE" "$CANDIDATE"
+      - name: Show service status on failure
+        if: failure()
+        run: |
+          sudo systemctl show taskdesk -p ActiveState -p SubState -p Result -p ExecMainStatus
+          sudo journalctl -u taskdesk -n 50 --no-pager -o cat | grep -E '^(Error|TypeError|SyntaxError|ReferenceError|RangeError|Node.js|taskdesk.service:|Failed to)' || true

@@ -2,6 +2,7 @@
 // of web/ui.tsx in all its states, in the theme the computer uses (light or dark). It is the page the design audit
 // (scripts/design-audit.mjs) and the screenshot check run on first, and the place to look before building new UI:
 // docs/design-system.md.
+import { ariaKeys } from "./keys.ts";
 import { useEffect, useState } from "react";
 import { inOverlay } from "./typing.ts";
 import { Page } from "./Page.tsx";
@@ -75,7 +76,7 @@ function MenuDemo() {
         <DropdownMenuContent align="start" aria-label={tr("Actions")}>
           <DropdownMenuLabel>{tr("Show")}</DropdownMenuLabel>
           <DropdownMenuItem><Icon name="pin" /> {tr("Pin")}</DropdownMenuItem>
-          <DropdownMenuItem><Icon name="pencil" /> {tr("Rename")} <DropdownMenuShortcut>R</DropdownMenuShortcut></DropdownMenuItem>
+          <DropdownMenuItem aria-keyshortcuts={ariaKeys("R")}><Icon name="pencil" /> {tr("Rename")} <DropdownMenuShortcut aria-hidden="true">R</DropdownMenuShortcut></DropdownMenuItem>
           <DropdownMenuItem disabled><Icon name="folder" /> {tr("Move to folder…")}</DropdownMenuItem>
           <DropdownMenuCheckboxItem checked={shown} onCheckedChange={setShown}>{tr("Show archived")}</DropdownMenuCheckboxItem>
           <DropdownMenuSub>
@@ -101,7 +102,7 @@ function MenuDemo() {
         <ContextMenuContent aria-label={tr("Context menu")}>
           <ContextMenuLabel>{tr("Task")}</ContextMenuLabel>
           <ContextMenuItem><Icon name="pin" /> {tr("Pin")}</ContextMenuItem>
-          <ContextMenuItem><Icon name="archive" /> {tr("Archive##verb")} <Kbd>E</Kbd></ContextMenuItem>
+          <ContextMenuItem aria-keyshortcuts={ariaKeys("E")}><Icon name="archive" /> {tr("Archive##verb")} <Kbd hint>E</Kbd></ContextMenuItem>
           <ContextMenuSub>
             <ContextMenuSubTrigger>{tr("Move to folder…")}</ContextMenuSubTrigger>
             <ContextMenuSubContent>

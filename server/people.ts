@@ -161,7 +161,7 @@ export function reloadPeople(): void {
 }
 
 /**
- * A person's own name, changed in the app (the welcome tour's first step, Settings › General, the move from their
+ * A person's own name, changed in the app (the welcome tour's first step, Settings › Profile, the move from their
  * computer): written into people.json, the one place a shared server keeps it, so the sidebar, owner names and the
  * agents follow at once. A git name that was the old name follows too. Everything else in the file stays as it was
  * (other people, fields, mode). Returns the person as read again, or null (unknown person, a name that is not one line).

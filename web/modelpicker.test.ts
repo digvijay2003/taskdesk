@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FAV, SHOWN, initialTab, kindTags, rowsFor, score } from './modelpicker.ts';
+import { FAV, SHOWN, foldAccounts, foldPicks, initialTab, kindTags, rowsFor, score } from './modelpicker.ts';
 
 const providers = [
   { id: 'claude', name: 'Claude', kind: 'claude' as const, ready: true },
@@ -101,4 +101,37 @@ test('every case of modelpicker.cases.json (the iPhone and Android apps run the 
   for (const c of d.rows) assert.deepEqual(rowsFor({ ...c.input, open: new Set(c.input.open) }), c.rows, c.name);
   for (const c of d.initialTab) assert.equal(initialTab(c.input), c.tab, c.name);
   assert.deepEqual(Object.fromEntries(kindTags(d.kindTags.input)), d.kindTags.tags);
+});
+
+test('foldAccounts: several Codex accounts show as one provider, OpenRouter keys and endpoints stay apart', () => {
+  const ps = [
+    { id: 'claude', kind: 'claude', name: 'Claude' },
+    { id: 'codex', kind: 'codex', name: 'OpenAI Codex', ready: true },
+    { id: 'codex-2', kind: 'codex', name: 'Codex gpt-2', ready: true },
+    { id: 'codex-3', kind: 'codex', name: 'Codex gpt-3', ready: false },
+    { id: 'or1', kind: 'openrouter', name: 'OpenRouter' },
+    { id: 'or2', kind: 'openrouter', name: 'OpenRouter 2' },
+    { id: 'kiro', kind: 'acp', agent: 'kiro', name: 'Kiro' },
+    { id: 'cursor', kind: 'acp', agent: 'cursor', name: 'Cursor' },
+  ];
+  const f = foldAccounts(ps);
+  assert.deepEqual(f.shown.map((p) => p.id), ['claude', 'codex', 'or1', 'or2', 'kiro', 'cursor']);
+  assert.equal(f.count.get('codex'), 3);
+  assert.equal(f.repOf.get('codex-3'), 'codex');
+  // The current account stands for the service, under the service's first name.
+  const g = foldAccounts(ps, 'codex-2');
+  const codex = g.shown.find((p) => p.kind === 'codex')!;
+  assert.equal(codex.id, 'codex-2');
+  assert.equal(codex.name, 'OpenAI Codex');
+  // Not ready first account: the first ready one stands for it.
+  const h = foldAccounts([{ id: 'a', kind: 'codex', ready: false }, { id: 'b', kind: 'codex', ready: true }]);
+  assert.equal(h.shown[0]!.id, 'b');
+});
+
+test('foldPicks: favourites of other accounts move onto the shown one, no doubles', () => {
+  const repOf = new Map([['codex', 'codex'], ['codex-2', 'codex']]);
+  assert.deepEqual(foldPicks([{ provider: 'codex-2', model: 'gpt-6.2' }, { provider: 'codex', model: 'gpt-6.2' }, { provider: 'claude', model: 'opus' }], repOf), [
+    { provider: 'codex', model: 'gpt-6.2' },
+    { provider: 'claude', model: 'opus' },
+  ]);
 });

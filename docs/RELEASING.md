@@ -203,6 +203,27 @@ earlier release), so nightly betas do not restart it; a changed package of the s
 A rejected version fails the job with the dashboard to look at. `node scripts/chrome-store.mjs status` (with the same
 environment) prints what is live and what is in review.
 
+**Only what the live store version understands.** People get the extension from the store, and the store's review
+takes days, so the server never waits for it and never gets ahead of it: Taskdesk hands the store extension only what
+the version live in the store understands. A server change that needs a newer extension (a new address, message,
+code or protocol) names that version in `EXT_NEEDS` (`server/chromestore.ts`) and asks `extFeatureOn(feature,
+installedVersion)` before it uses it: the feature turns on by itself once the store has that version live (the server
+reads it from the store's public update check, every 6 hours), and at once for a person whose connected extension is
+new enough already (a developer install). Until then the person reads why and what to do instead
+(`notInStoreText`). Example: the desktop app's relay on the Taskdesk network (`relayV2`, 1.2.0): Connect refuses with
+"needs Taskdesk for Chrome 1.2.0, the store still has 1.1.1" instead of a code the store extension rejects. A stable
+may go out while the extension is still in review; nothing breaks, the feature only waits. The other way round, the
+extension keeps working with every server still on `beta` and `stable` (below). `TASKDESK_CHROME_STORE_VERSION` sets
+the version by hand and turns the check off (offline servers, forks). Rule note: `.claude/rules/chrome-extension-compat.md`.
+
+**No separate beta listing.** A second store item (unlisted, or private for trusted testers) was weighed and left out:
+it goes through the same review (so it is not earlier than the staged main item), has an extension id of its own (a
+second id for Connect, the pairing origin and the docs), and both installed side by side would fight over the one
+bridge connection per person. Maintainers try an unreleased extension with Settings › Your Chrome › Developer install
+(or the zip on the beta's release); everyone else gets it from the store once approved, and the gate above keeps both
+working meanwhile. A developer install replaces the store one only while testing: afterwards remove it, switch the
+store one back on and turn Developer mode off (chrome://extensions).
+
 Stores review: submit the extension with the beta it should ship with, and before a stable check in the developer
 dashboard that the version is "Staged" (approved). If it was still in review at the stable, it goes live on its own once
 approved; `gh workflow run chrome-store.yml -f channel=stable -f sha=<the stable's commit> -f version=<X.Y.Z>` runs

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { MIN_MINUTES, advise, bucketMinutes, bucketsOf, cpuSaturated, memTight, parseLine, percentile, prune, readHistory, readPressure, statsOf, summarize, type LoadSample } from './loadhistory.ts';
+import { MIN_MINUTES, advise, bucketMinutes, bucketsOf, computerDir, computerSample, cpuSaturated, memTight, parseLine, percentile, prune, readHistory, readPressure, statsOf, summarize, type LoadSample } from './loadhistory.ts';
 
 const T0 = Date.UTC(2026, 0, 10, 0, 0);
 const sample = (i: number, over: Partial<LoadSample> = {}): LoadSample => ({ at: T0 + i * 60_000, cpu: 30, load: 2, cores: 8, mem: 50, memGb: 24, disk: 40, memPsi: 0, cpuPsi: 0, tasks: 3, ...over });
@@ -118,4 +118,31 @@ test('day files: read the window back, skip broken lines, prune old days', () =>
   assert.equal(fs.existsSync(path.join(dir, '2025-01-01.jsonl')), false);
   assert.equal(fs.readdirSync(dir).length, 2);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('a computer sample: its own CPU number, memory from what is free, no PSI', () => {
+  const s = computerSample({ cpuPct: 41, load: 8.21, cpus: 11, memTotalMb: 36864, memAvailableMb: 16957, diskFree: 116e9, diskTotal: 494e9 }, 2, T0);
+  assert.deepEqual(s, { at: T0, cpu: 41, load: 8.2, cores: 11, mem: 54, memGb: 36, disk: 77, memPsi: null, cpuPsi: null, tasks: 2, cpuOnly: true });
+  // Without its own CPU number: the load per core, at most 100 %.
+  assert.equal(computerSample({ load: 4, cpus: 8, memTotalMb: 16384 }, 0, T0)?.cpu, 50);
+  assert.equal(computerSample({ load: 40, cpus: 8, memTotalMb: 16384 }, 0, T0)?.cpu, 100);
+  // Before the computer sent its stats: no sample.
+  assert.equal(computerSample({}, 0, T0), null);
+});
+
+test("a computer's CPU counts, not its load average (macOS counts far more there)", () => {
+  const mac = computerSample({ cpuPct: 75, load: 74.7, cpus: 11, memTotalMb: 36864, memAvailableMb: 13271 }, 6, T0)!;
+  assert.equal(cpuSaturated(mac), false);
+  assert.equal(cpuSaturated({ ...mac, cpu: 93 }), true);
+  // The same numbers from the server itself would count as saturated (run queue over twice the cores).
+  assert.equal(cpuSaturated({ ...mac, cpuOnly: undefined }), true);
+  // The suggested size follows the CPU only, not the load average.
+  const busy = Array.from({ length: MIN_MINUTES }, (_, i) => ({ ...mac, at: T0 + i * 60_000, cpu: 95 }));
+  assert.equal(advise(statsOf(busy), busy).suggest.cores, 16);
+});
+
+test("each person's computer has its own folder", () => {
+  assert.equal(path.basename(computerDir('jakob', '/d')), 'jakob');
+  assert.equal(computerDir(null, '/d'), path.join('/d', 'computer', '_'));
+  assert.equal(path.basename(computerDir('../x', '/d')), '___x');
 });

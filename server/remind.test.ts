@@ -296,3 +296,20 @@ test('task_action remind on a workflow task needs text; schedule refuses a one-d
   const monthly = await tool('schedule').handler({ cron: '0 10 3 * *', prompt: 'monthly check' });
   assert.notEqual(monthly.isError, true);
 });
+
+test('a remind step clicked again makes no second reminder; on a workflow task no second split task', async () => {
+  const t = newTask();
+  store.updateTask(t.id, { title: 'Runs', workflow: { jobs: [{ id: 'j1', cron: '7 * * * *', prompt: 'run', nextRunAt: Date.now() + H }] } });
+  const report = () => tools(t.id)('report_done').handler({ summary: 'Waiting', next_steps: [{ label: 'Check in 2 d', description: 'd', kind: 'remind', at: '+2d', reply: 'Check the answer' }] });
+  await report(); // refused once because of the running job; the same call again goes through
+  assert.notEqual((await report()).isError, true);
+  const asked = () => store.listTasks().filter((x) => x.parentTaskId === t.id);
+  const first = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/remind`, { step: 0 });
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  assert.equal(asked().length, 1);
+  const again = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/remind`, { step: 0 });
+  assert.equal(again.status, 200);
+  assert.equal(asked().length, 1); // the card remembers it
+  const done = store.getEvents(t.id).find((e) => e.kind === 'done') as { reminded?: number[] };
+  assert.deepEqual(done.reminded, [0]);
+});

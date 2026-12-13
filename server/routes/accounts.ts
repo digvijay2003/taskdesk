@@ -8,7 +8,7 @@ import { serverAccountsHere } from '../privatelogin.ts';
 import { DEMO, DEMO_CONNECTIONS, DEMO_LOGIN, allowedOrigin, json, readBody, route } from './router.ts';
 import { providerLimitedUntil, resumeLimited, resumeOnServerAccount } from '../runner.ts';
 import { agentSpec } from '../acpagents.ts';
-import { type Provider, type ProviderStatus, KINDS, accountOf as providerAccount, addProvider, allModels, demoPending, demoSignIn, getProvider, providerCatalog, providerModels, keyCommand, listProviders, providerEmail, providerStatus, refreshSignInModels, removeProvider, updateProvider } from '../providers.ts';
+import { type Provider, type ProviderStatus, KINDS, accountOf as providerAccount, addProvider, allModels, catalogExisting, demoPending, demoSignIn, getProvider, providerCatalog, providerModels, keyCommand, listProviders, providerEmail, providerStatus, refreshSignInModels, removeProvider, updateProvider } from '../providers.ts';
 import { forgetProbe, openAgent } from '../acpprobe.ts';
 import {
   reloginNow,
@@ -299,12 +299,7 @@ export function register(router: Router) {
         // Models page can lay out every section with skeleton cards at once and fill each vendor in as its status lands.
         if (url.searchParams.get('fast') === '1')
           return json(res, 200, {
-            providers: listProviders().map((p) => ({
-              id: p.id,
-              kind: p.kind,
-              name: p.name,
-              ...(p.agent ? { agent: p.agent } : {}),
-            })),
+            providers: catalogExisting(),
             use: shownUse(getSettings().use),
             routeMode: getSettings().routeMode ?? 'balanced',
             subscriptions: subscriptionsFor(ctx.person).map((p) => p.id),
@@ -354,6 +349,8 @@ export function register(router: Router) {
       const admin = isAdmin(ctx);
       return json(res, 200, {
         entries: providerCatalog().map((e) => (admin ? e : { ...e, install: undefined })),
+        // The providers already added, as ?fast=1 lists them: step 1 shows its Added badges without the live checks.
+        existing: catalogExisting(),
         admin,
         canEdit: editsProviders(ctx),
         server: isServer(),

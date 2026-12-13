@@ -16,7 +16,7 @@ process.env.HOME = root
 process.env.TASKDESK_KIT_HOME = path.join(root, '.config', 'taskdesk')
 process.env.TASKDESK_KIT_SECRETS = 'file'
 const secrets = await import('../lib/secrets.mjs')
-const { collect, SERVER_MEMORY, REMOTE, gatewayInstall, layoutFor, pickPort } = await import('../lib/export.mjs')
+const { collect, claudeServers, SERVER_MEMORY, REMOTE, gatewayInstall, layoutFor, pickPort } = await import('../lib/export.mjs')
 const { loginsOf } = await import('../lib/connectors.mjs')
 
 const mode = f => fs.statSync(f).mode & 0o777
@@ -86,6 +86,32 @@ test('collect: keys, Google files, logins, the extra servers of ~/.claude.json, 
   assert.equal(bundle.claudeMd, '# Global\n\nRules.\n\n## On the server\n')
   assert.deepEqual(bundle.marketplaces, { b: { source: { source: 'github', repo: 'o/b' } } }, 'marketplaces added by command go along, without Mac paths')
   assert.deepEqual(collect({ connectors: { 'notion-x': CONNECTORS['notion-x'] }, secret: () => null, logins: { 'notion-x|11': {} }, withLogins: false }).report.signIn, ['notion-x'])
+})
+
+test('claudeServers and collect: a project\'s own servers come in only for the import, a taken name gets -2', () => {
+  const claudeJson = {
+    mcpServers: { 'stripe-y': { type: 'http', url: 'https://mcp.stripe.com' } },
+    projects: {
+      '/b': { mcpServers: { 'stripe-y': { url: 'https://mcp.stripe.com', type: 'http' }, 'notion-x': { type: 'http', url: 'https://mcp.notion.com/mcp' }, 'canva-x': { type: 'http', url: 'https://canva.example.com/mcp' }, docs: { type: 'sse', url: 'https://docs.example.com/sse' } } },
+      '/a': { mcpServers: { 'stripe-y': { type: 'http', url: 'https://other.example.com/mcp' }, local: { command: 'foo' } } },
+      '/c': 'not an object',
+    },
+  }
+  assert.deepEqual(
+    claudeServers(claudeJson, { 'notion-x': CONNECTORS['notion-x'], 'canva-x': CONNECTORS['canva-x'] }).map(([n, , o]) => [n, o]),
+    [['stripe-y', 'stripe-y'], ['stripe-y-2', 'stripe-y'], ['local', 'local'], ['canva-x-2', 'canva-x'], ['docs', 'docs']],
+    'folders sorted; the same setup (also the kit\'s at the same URL) once; a name another setup holds gets the next number',
+  )
+  const logins = { 'stripe-y|1': { accessToken: 'a', serverUrl: 'https://mcp.stripe.com' }, 'stripe-y|2': { accessToken: 'b', serverUrl: 'https://other.example.com/mcp' }, 'canva-x|3': { accessToken: 'c' } }
+  const base = { connectors: { 'notion-x': CONNECTORS['notion-x'], 'canva-x': CONNECTORS['canva-x'] }, claudeJson, secret: () => null, logins }
+  assert.deepEqual(collect(base).report.extra, ['stripe-y'], 'export-to and use-server: user-wide servers only')
+  const { bundle, report } = collect({ ...base, projects: true })
+  assert.deepEqual(report.extra, ['stripe-y', 'stripe-y-2', 'canva-x-2', 'docs'])
+  assert.equal(bundle.logins['canva-x'].accessToken, 'c')
+  assert.equal(bundle.logins['canva-x-2'], undefined, 'a login without its URL never goes to a renamed one')
+  assert.deepEqual(bundle.connectors['stripe-y-2'], { source: 'url', type: 'http', url: 'https://other.example.com/mcp', login: 'login' })
+  assert.equal(bundle.logins['stripe-y-2'].accessToken, 'b', 'its login is the one Claude Code keeps under its own name, for its URL')
+  assert.equal(bundle.logins['stripe-y'].accessToken, 'a')
 })
 
 // The CLI on the "server": its own HOME, the file store, a fake `claude` that registers servers in ~/.claude.json.

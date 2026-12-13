@@ -25,6 +25,43 @@ export function kindTags(ps: { id: string; kind: string; agent?: string }[]): Ma
   return out;
 }
 
+/** Kinds whose providers are accounts of one service (several ChatGPT, Google or Grok sign-ins): the server already
+ *  moves a task to the next account of the same kind (fallback.ts sameKindFirst), so the picker shows them as one
+ *  provider, like Claude's accounts. OpenRouter keys and custom endpoints stay apart (different keys, bills or services). */
+const ACCOUNT_KINDS = new Set(['codex', 'antigravity', 'acp']);
+const accountKey = (p: { id: string; kind: string; agent?: string }) => (ACCOUNT_KINDS.has(p.kind) ? `${p.kind}:${p.agent ?? ''}` : `id:${p.id}`);
+
+/** One provider per service: the accounts of a kind fold into one entry, the current provider's when it is one of them,
+ *  else the first ready one, else the first, under the first account's name. `repOf` maps every provider id to the id that stands for it. */
+export function foldAccounts<T extends { id: string; kind: string; agent?: string; ready?: boolean; name?: string }>(ps: T[], current?: string): { shown: T[]; repOf: Map<string, string>; count: Map<string, number> } {
+  const groups = new Map<string, T[]>();
+  for (const p of ps) groups.set(accountKey(p), [...(groups.get(accountKey(p)) ?? []), p]);
+  const repOf = new Map<string, string>();
+  const count = new Map<string, number>();
+  const shown: T[] = [];
+  for (const g of groups.values()) {
+    const rep = g.find((p) => p.id === current) ?? g.find((p) => p.ready !== false) ?? g[0]!;
+    // The service's name is the first account's (the one set up first), not the account that stands for it.
+    shown.push(g.length > 1 && g[0]!.name ? { ...rep, name: g[0]!.name } : rep);
+    count.set(rep.id, g.length);
+    for (const p of g) repOf.set(p.id, rep.id);
+  }
+  return { shown, repOf, count };
+}
+
+/** Favourites and recent picks of a folded account, moved onto the account that stands for it (no doubles). */
+export function foldPicks(picks: Fav[], repOf: Map<string, string>): Fav[] {
+  const seen = new Set<string>();
+  const out: Fav[] = [];
+  for (const f of picks) {
+    const m = { provider: repOf.get(f.provider) ?? f.provider, model: f.model };
+    if (seen.has(favKey(m))) continue;
+    seen.add(favKey(m));
+    out.push(m);
+  }
+  return out;
+}
+
 /** The tab the picker opens on: the current provider when it is not ready (its setup notice shows), else Favorites when
  *  there are favourites or recent picks (or Automatic is the current pick), else the current provider. */
 export function initialTab(o: { providers: Pick<ProviderStatus, 'id' | 'ready'>[]; favs: Fav[]; recents?: Fav[]; current: Fav; only?: string; auto?: boolean }): string {

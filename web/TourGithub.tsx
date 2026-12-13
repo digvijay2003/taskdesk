@@ -185,7 +185,7 @@ export function ConnectGithub({ onKeys, onLogin, here = false }: { onKeys: (on: 
       {!ghReady && toolList}
       {!term ? (
         <div className="tm-actions">
-          <Button variant="primary" kbd="G" disabled={!ghReady} onClick={() => signIn()} tip={ghReady ? tr('Sign in to GitHub (G)') : tr('Install the GitHub CLI first')}>
+          <Button variant="primary" kbd="G" icon={<I.github />} disabled={!ghReady} onClick={() => signIn()} tip={ghReady ? tr('Sign in to GitHub (G)') : tr('Install the GitHub CLI first')}>
             {tr('Sign in to GitHub')}
           </Button>
         </div>

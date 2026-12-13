@@ -355,7 +355,8 @@ function TaskBrief({ task }: { task: Task }) {
   useEffect(() => {
     if (!task.brief && task.prompt) api.brief(task.id).catch(() => {});
   }, [task.id, task.brief, task.prompt]);
-  const text = task.brief ?? firstSentence(task.prompt);
+  // A task can come without its prompt (an older or imported one): no brief then, never a crash.
+  const text = task.brief ?? (task.prompt ? firstSentence(task.prompt) : '');
   // The header shows the title already: no second copy of it.
   if (!text || text.trim().replace(/[.!?]$/, '') === task.title.trim()) return null;
   return (

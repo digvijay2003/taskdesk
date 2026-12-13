@@ -9,6 +9,7 @@ import { splitDiff } from "./sidepane.ts";
 import { I } from "./icons.tsx";
 import { useT } from "./i18n.ts";
 import { Button, CloseX, IconButton, Kbd } from "./ui.tsx";
+import { ariaKeys } from "./keys.ts";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./components/ui/dropdown-menu.tsx";
 import type { TabId, Tool } from "./paneltabs.ts";
 
@@ -56,13 +57,13 @@ export function RightPanel({ off = false, tabs, active, narrow, items, launcher,
   const list = (inMenu: boolean) =>
     items.map((it) =>
       inMenu ? (
-        <DropdownMenuItem key={it.id} onSelect={it.run}>
+        <DropdownMenuItem key={it.id} onSelect={it.run} aria-keyshortcuts={ariaKeys(it.keys)}>
           {it.icon} {it.label}
           {it.extra && <span className="rp-extra">{it.extra}</span>}
-          {it.keys && <Kbd>{it.keys}</Kbd>}
+          {it.keys && <Kbd hint>{it.keys}</Kbd>}
         </DropdownMenuItem>
       ) : (
-        <Button key={it.id} variant="ghost" className="rp-launch" icon={it.icon} kbd={it.keys} onClick={it.run}>
+        <Button key={it.id} variant="ghost" className="rp-launch" icon={it.icon} kbd={it.keys} onClick={() => { setLauncher(false); it.run(); }}>
           <span className="rp-launch-label">{it.label}</span>
           {it.extra && <span className="rp-extra">{it.extra}</span>}
         </Button>
@@ -82,7 +83,9 @@ export function RightPanel({ off = false, tabs, active, narrow, items, launcher,
             </span>
           ))}
         </div>
-        {items.length > 0 && <DropdownMenu open={launcher} onOpenChange={setLauncher}>
+        {/* The + menu opens only over a tab: without one the same list stands in the panel's middle. A menu left open
+            there (a tool picked from the middle) kept the whole page from taking clicks (the menu is modal). */}
+        {items.length > 0 && <DropdownMenu open={launcher && active !== null} onOpenChange={(v) => setLauncher(v && active !== null)}>
           <DropdownMenuTrigger asChild>
             <IconButton className="rp-add" tip={tr("Open a tool · +")} label={tr("Open a tool")}>
               <I.plus />

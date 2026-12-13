@@ -20,6 +20,7 @@ import { CONFIG_DIR, HOME, KIT, PROGRAM_NAME, readJson, tryRun, writeJson } from
 import { isProxyGateway, mayCall, meshGatewayBase, onMesh, proxyHeaders, readLive, sshDest } from './meshlive.mjs'
 import { INDEX, localSide, mergeIndex, planSync, remoteSide, saveMemoryConfig, sshRemote, syncSides, targetOf } from './memsync.mjs'
 import { MEMORY_NAME, listMemory, readMemory, writeMemory } from './memory-io.mjs'
+import { memoryFromClaudeFiles } from './wincomputer.mjs'
 
 /** HTTP connectors that log in with OAuth in Claude Code (no key of ours in their headers). */
 export const isOAuth = c => (c.type === 'http' || c.type === 'sse') && !secretsOf(c).length
@@ -50,18 +51,53 @@ export function kitPath(p, kit = KIT) {
 /** The memory folder every session on the server shares (settings.autoMemoryDirectory): the person's Taskdesk memory. */
 export const SERVER_MEMORY = STORE_SETTING
 
+const sameJson = (a, b) => JSON.stringify(sortKeys(a)) === JSON.stringify(sortKeys(b))
+const sortKeys = v => (Array.isArray(v) ? v.map(sortKeys) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sortKeys(v[k])])) : v)
+
+/**
+ * Claude Code's MCP servers in ~/.claude.json (pure): the user-wide ones (`mcpServers`), then each project's own
+ * (`projects.<folder>.mcpServers`, folders in sorted order). A project's server with a name already taken by another
+ * setup gets the first free `<name>-2`, `-3`, …; the same setup under the same name comes once. taken: the connectors
+ * there are already ({ name: connector }, the kit's; they win; one at the same URL without headers is the same).
+ * → [[name, server, name in Claude Code]]
+ */
+export function claudeServers(claudeJson = {}, taken = {}) {
+  const out = []
+  const byName = new Map(Object.entries(taken))
+  const same = (a, b) => !!a && (sameJson(a, b) || (typeof a.url === 'string' && a.url === b.url && !a.headers && !b.headers && !b.headersHelper))
+  const add = (name, s, scoped) => {
+    if (!s || typeof s !== 'object' || Array.isArray(s)) return
+    let n = name
+    if (scoped) {
+      for (let i = 2; byName.has(n); i++) {
+        if (same(byName.get(n), s)) return
+        n = `${name}-${i}`
+      }
+    } else if (byName.has(n)) return
+    byName.set(n, s)
+    out.push([n, s, name])
+  }
+  for (const [name, s] of Object.entries(claudeJson.mcpServers ?? {})) add(name, s, false)
+  const projects = claudeJson.projects && typeof claudeJson.projects === 'object' ? claudeJson.projects : {}
+  for (const dir of Object.keys(projects).sort()) for (const [name, s] of Object.entries(projects[dir]?.mcpServers ?? {})) add(name, s, true)
+  return out
+}
+
 /**
  * What goes to the server. Pure: everything it reads comes in as arguments.
  * connectors: the kit's; claudeJson: ~/.claude.json (for connectors added outside the kit); secret(name) → value;
  * google: { file name → content } of the Google login folder; creds: Claude Code's credentials item (parsed).
  */
-export function collect({ connectors, claudeJson = {}, secret, google = {}, logins = {}, settings = {}, marketplaces = {}, claudeMd = null, addendum = '', withLogins = true }) {
+export function collect({ connectors, claudeJson = {}, secret, google = {}, logins = {}, settings = {}, marketplaces = {}, claudeMd = null, addendum = '', withLogins = true, projects = false }) {
   const out = { connectors: structuredClone(connectors), secrets: {}, google: {}, logins: {}, settings: {}, claudeMd: null }
   const report = { missing: [], signIn: [], extra: [] }
-  // HTTP servers registered in Claude Code by hand (e.g. a second Stripe login): the same, as a URL connector.
-  for (const [name, s] of Object.entries(claudeJson.mcpServers ?? {})) {
+  // HTTP servers registered in Claude Code by hand (e.g. a second Stripe login), with projects also each project's own
+  // (the import from a computer): the same, as a URL connector. origin: the name Claude Code keeps its login under.
+  const origin = {}
+  for (const [name, s, orig] of claudeServers(projects ? claudeJson : { mcpServers: claudeJson.mcpServers }, out.connectors)) {
     if (out.connectors[name] || !(s.type === 'http' || s.type === 'sse') || !s.url || s.headers || s.headersHelper) continue
     out.connectors[name] = { source: 'url', type: s.type, url: s.url, login: 'login' }
+    origin[name] = orig
     report.extra.push(name)
   }
   for (const c of Object.values(out.connectors)) {
@@ -84,7 +120,8 @@ export function collect({ connectors, claudeJson = {}, secret, google = {}, logi
   const norm = u => (u ?? '').replace(/\/+$/, '')
   for (const [name, c] of Object.entries(out.connectors)) {
     if (!isOAuth(c)) continue
-    const mine = withLogins ? Object.entries(logins).filter(([k, v]) => k.split('|')[0] === name && v?.accessToken && (!v.serverUrl || norm(v.serverUrl) === norm(c.url))) : []
+    // A renamed one (a project's, name-2): only a login that names its URL; one without could be the other's.
+    const mine = withLogins ? Object.entries(logins).filter(([k, v]) => k.split('|')[0] === (origin[name] ?? name) && (!origin[name] || origin[name] === name || v?.serverUrl) && v?.accessToken && (!v.serverUrl || norm(v.serverUrl) === norm(c.url))) : []
     mine.sort(([, a], [, b]) => (b.expiresAt ?? 0) - (a.expiresAt ?? 0))
     if (mine.length) out.logins[name] = { serverUrl: c.url, ...mine[0][1] }
     else report.signIn.push(name)
@@ -226,7 +263,7 @@ export function gatherLocal({ withLogins = true, names: namesOnly = false } = {}
   } catch {}
   const connectors = loadConnectors()
   const claudeJson = readJson(path.join(HOME, '.claude.json'), {})
-  const names = [...new Set([...Object.keys(connectors), ...Object.keys(claudeJson.mcpServers ?? {})])]
+  const names = [...new Set([...Object.keys(connectors), ...claudeServers(claudeJson).map(([, , n]) => n)])]
   let claudeMd = null
   try {
     claudeMd = fs.readFileSync(path.join(HOME, '.claude', 'CLAUDE.md'), 'utf8')
@@ -521,7 +558,7 @@ export function computerBundle({ names = false, parts = COMPUTER_PARTS, home = H
     const local = gatherLocal({ withLogins: false, names })
     // Connectors that drive this computer itself (Cua Driver, its Chrome) stay here; Google login files never go.
     const connectors = Object.fromEntries(Object.entries(local.connectors).filter(([, c]) => !thisMachine(c)))
-    const { bundle, report } = collect({ ...local, connectors, google: {}, withLogins: false, claudeMd: null })
+    const { bundle, report } = collect({ ...local, connectors, google: {}, withLogins: false, claudeMd: null, projects: true })
     delete bundle.secrets[GATEWAY_TOKEN]
     out.connectors = names
       ? { names: Object.keys(bundle.connectors).sort(), keys: Object.keys(bundle.secrets).sort(), missing: report.missing.sort(), signIn: report.signIn, stay: Object.keys(local.connectors).filter(n => !connectors[n]).sort(), run: runOf(bundle.connectors) }
@@ -683,7 +720,7 @@ function importGitPart(g, { git = 'git' } = {}) {
 /**
  * On the server, as the person (`taskdesk _import-from-computer --json`, the bundle on stdin): each part the person
  * ticked on its own (one that fails does not stop the others). Returns names and counts only, never a value.
- * b: { from, connectors?: computerBundle().connectors, memory?, claudeMd?: { text }, git?: { name, email } }
+ * b: { from, connectors?: computerBundle().connectors, memory? (or { claudeFiles } from a Windows PC), claudeMd?: { text }, git?: { name, email } }
  */
 export function importFromComputer(b, { git = 'git', home = HOME, now = new Date() } = {}) {
   const parts = {}
@@ -697,7 +734,9 @@ export function importFromComputer(b, { git = 'git', home = HOME, now = new Date
   if (b.connectors) run('connectors', () => importConnectorsPart(b.connectors))
   if (b.memory)
     run('memory', () => {
-      const r = mergeMemoryIn(storeDir(home), b.memory, now)
+      // A Windows PC sends Claude Code's own memory files (no kit there): the same import as on a Mac, here.
+      const incoming = Array.isArray(b.memory?.claudeFiles) ? memoryFromClaudeFiles(b.memory.claudeFiles) : b.memory
+      const r = mergeMemoryIn(storeDir(home), incoming, now)
       const bits = [r.added ? `${count(r.added, 'new note')}` : '', r.updated ? `${r.updated} updated` : '', r.kept ? `${r.kept} kept (newer here)` : ''].filter(Boolean)
       return part(r.added || r.updated ? 'done' : 'skipped', bits.join(', ') || 'Already the same here')
     })

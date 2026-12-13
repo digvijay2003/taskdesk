@@ -32,7 +32,7 @@ import { approvedOption, parseApproval, renewOption } from './approval.ts';
 import { parseWatch, type CardWatch } from './cardwatch.ts';
 import { askBeforeAnswer, closableAsks, questionOnlyDone, closeAsk, openAsks, orchestrate, placeMedia, send } from './runner.ts';
 import { jobConnectors } from './schedgate.ts';
-import { addJob, checkCron } from './addjob.ts';
+import { addJob, checkCron, jobAtCron, normalizeCron } from './addjob.ts';
 import { workText } from './worklist.ts';
 import { can, deniedMessage, isAdmin, personHome } from './authz.ts';
 import { proposeSplit } from './streams.ts';
@@ -631,7 +631,9 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         if (!c.ok && c.why === 'one-date') return text('Not scheduled: this cron fires on one date only, so it is a one-off timer, not a recurring run. A workflow keeps only recurring runs: set it as a reminder instead (task_action remind with `until` and a `text` that stands on its own); in a workflow task Taskdesk puts it into a task of its own that starts when it is due.', true);
         if (!c.ok) return text(`Not scheduled: this cron runs more than once an hour (every ${Math.round((c.gap ?? 0) / 60_000)} min at times). Add a \`gate\` (a shell command that passes only when there is something new), or run it at most once an hour.`, true);
         const fresh = args.fresh !== false;
-        const { next, connectors, task: t, tz } = addJob(taskId, { cron: args.cron, prompt: args.prompt, gate, fresh, connectors: fresh ? (jobConnectors(args.connectors) ?? []) : null, model: args.model, title: args.title, about: args.about });
+        const added = addJob(taskId, { cron: c.cron, prompt: args.prompt, gate, fresh, connectors: fresh ? (jobConnectors(args.connectors) ?? []) : null, model: args.model, title: args.title, about: args.about });
+        if (added.error !== undefined) return text(added.error, true);
+        const { next, connectors, task: t, tz } = added;
         return text(`Scheduled. Next run: ${new Date(next).toISOString()}${tz ? ` (${timeLabel(next, tz)} in ${tz})` : ' (the server\'s time zone: the person\'s is not known yet)'}.${fresh ? ` Fresh runs with ${connectors?.length ? `the connectors ${connectors.join(', ')}` : 'no connectors'} (plus Taskdesk's tools).` : ''} ${t?.bot ? ' The Bot waits in the Bots list between runs.' : ' The task waits in the Scheduled list between runs.'}`);
       },
     ),
@@ -641,13 +643,17 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
       { cron: z.string().optional().describe('Only the job with this cron; the others go on.') },
       async (args) => {
         const jobs = getTask(taskId)?.workflow?.jobs ?? [];
-        const cron = args.cron?.trim();
-        if (cron && jobs.some((j) => j.cron !== cron)) {
-          if (!jobs.some((j) => j.cron === cron)) return text(`No job with the cron "${cron}". Jobs: ${jobs.map((j) => j.cron).join('; ')}`, true);
-          scheduleRefused.delete(taskId);
-          updateTask(taskId, { workflow: { jobs: jobs.filter((j) => j.cron !== cron) } });
-          activity(taskId, 'unschedule', `Job ${cron} ended`);
-          return text(`The job ${cron} is ended. The other jobs go on.`);
+        const cron = normalizeCron(args.cron ?? '');
+        if (cron && jobs.length) {
+          const match = jobAtCron(jobs, cron);
+          if (match.error !== undefined) return text(match.error, true);
+          if (!match.job) return text(`No job with the cron "${cron}". Jobs: ${jobs.map((j) => j.cron).join('; ')}`, true);
+          if (jobs.length > 1) {
+            scheduleRefused.delete(taskId);
+            updateTask(taskId, { workflow: { jobs: jobs.filter((j) => j !== match.job) } });
+            activity(taskId, 'unschedule', `Job ${cron} ended`);
+            return text(`The job ${cron} is ended. The other jobs go on.`);
+          }
         }
         scheduleRefused.delete(taskId);
         updateTask(taskId, { workflow: null });

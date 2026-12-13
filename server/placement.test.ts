@@ -1,9 +1,13 @@
 // Server first, then the person's computer (placement.ts): when the server counts as busy, when the computer has
 // room, which tasks stay on the server, and the decision per setting.
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { macTasksOf } from './settings.ts';
-import { busyReason, cpuOver, serverMemLimit, decide, macCpu, macRoom, parseFolder, readPsi, readStat, serverNeed, waitText, type Folder } from './placement.ts';
+import { NO_WORK, busyReason, cpuOver, serverMemLimit, decide, holdsRepositories, macCpu, macRoom, parseFolder, readPsi, readStat, serverNeed, usedBrowser, waitText, workOf, type Folder } from './placement.ts';
 
 const load = (o: Partial<Parameters<typeof busyReason>[0]> = {}) => ({ cpus: 8, cpuPct5: 30, memAvailableMb: 12_000, memTotalMb: 32_768, psiFull60: 0, ...o });
 
@@ -148,4 +152,76 @@ test('folder state from git status --porcelain=v2 --branch', () => {
 
 test('the wait note names the reason, the latest start and Start now', () => {
   assert.match(waitText('the server is busy, and your computer is offline', 30 * 60_000), /^Waiting for room: the server is busy, and your computer is offline\. .*after 30 min.*Start now/);
+});
+
+test('browser words: English and German, the first prompt and the new message', () => {
+  for (const words of ['Fix the order of the list', 'the dashboard shows 0', 'use the server browser', 'log in to the portal', 'enter the SMS code', 'use login_otp',
+    'Bitte im Portal anmelden', 'Die Anmeldung schlägt fehl', 'Einloggen und Rechnung holen', 'Kannst du das bestellen?', 'Die Bestellung prüfen',
+    'Flug buchen', 'Buchung stornieren', 'Tickets kaufen', 'Im Browser öffnen', 'Auf der Webseite nachsehen', 'Passwort ändern', 'Captcha lösen'])
+    assert.match(serverNeed(task({ prompt: words }), clean, true)!, /server browser/, words);
+  // Word edges that know umlauts and other letters: no match inside a longer word.
+  for (const words of ['Fix the ordering of imports', 'Buchungssystem refactoren', 'übersicht der Kaufentscheidung', 'Passwörter im Code entfernen', 'Logins zählen'])
+    assert.equal(serverNeed(task({ prompt: words }), clean, true), null, words);
+  // A session: the first prompt still counts.
+  assert.match(serverNeed(task({ sessionId: 's', prompt: 'Sign in to Stripe' }), clean, true, 'now fix the test')!, /server browser/);
+  // A session that drove the server browser stays.
+  assert.match(serverNeed(task({ sessionId: 's' }), clean, true, 'go on', { ...NO_WORK, browser: true })!, /works in the server browser/);
+});
+
+test('a folder that holds repositories (like ~/Source) may go; its touched checkouts must be pushed', () => {
+  const holder: Folder = { git: false, origin: false, changed: 0, ahead: 0, upstream: false };
+  const work = { ...NO_WORK, holdsRepos: true };
+  // Not a repository and holds none: stays, as before.
+  assert.match(serverNeed(task(), holder, true)!, /not a git repository/);
+  // A new task: goes.
+  assert.equal(serverNeed(task(), holder, true, '', work), null);
+  // A session: only when every checkout it touched is pushed.
+  const s = task({ sessionId: 's' });
+  const pushed = { dir: '/h/Source/app-x', files: 3, folder: clean };
+  assert.equal(serverNeed(s, holder, true, '', { ...work, checkouts: [pushed] }), null);
+  assert.match(serverNeed(s, holder, true, '', { ...work, checkouts: [pushed, { ...pushed, dir: '/h/Source/app-y', folder: { ...clean, ahead: 1 } }] })!, /work in \/h\/Source\/app-y is not pushed/);
+  assert.match(serverNeed(s, holder, true, '', { ...work, checkouts: [{ ...pushed, folder: { ...clean, changed: 2 } }] })!, /not pushed/);
+  assert.match(serverNeed(s, holder, true, '', { ...work, checkouts: [{ ...pushed, folder: { ...clean, upstream: false } }] })!, /not pushed/);
+  // Files edited outside git stay with the server; a folder outside git it only read does not hold it.
+  assert.match(serverNeed(s, holder, true, '', { ...work, checkouts: [{ dir: '/h/Source', files: 1, folder: holder }] })!, /outside git/);
+  assert.equal(serverNeed(s, holder, true, '', { ...work, checkouts: [{ dir: '/h/Source', files: 0, folder: holder }] }), null);
+  // A removed worktree is no reason to stay.
+  assert.equal(serverNeed(s, holder, true, '', { ...work, checkouts: [{ ...pushed, folder: null }] }), null);
+  // A git folder's session: a worktree it added elsewhere counts too.
+  assert.match(serverNeed(s, clean, true, '', { ...NO_WORK, checkouts: [{ ...pushed, folder: { ...clean, ahead: 2 } }] })!, /not pushed/);
+});
+
+test('usedBrowser: browser tools since the last move', () => {
+  const tool = (name: string) => ({ kind: 'tool', name });
+  assert.equal(usedBrowser([tool('Bash'), tool('Edit')]), false);
+  assert.equal(usedBrowser([tool('mcp__browser__navigate_page')]), true);
+  assert.equal(usedBrowser([tool('mcp__taskdesk__login_fill')]), true);
+  assert.equal(usedBrowser([tool('mcp__browser__click'), { kind: 'activity', act: 'place', text: 'Moved to Laptop: the server is busy' }, tool('Bash')]), false);
+});
+
+test('workOf: a folder that holds repositories, the checkouts a session touched', async () => {
+  const run = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, ...args], { stdio: 'pipe' });
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'td-work-'));
+  const origin = path.join(root, 'origin.git');
+  run(root, 'init', '-q', '--bare', origin);
+  const src = path.join(root, 'Source');
+  const app = path.join(src, 'app');
+  fs.mkdirSync(src);
+  run(src, 'clone', '-q', origin, app);
+  run(app, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '--allow-empty', '-m', 'one');
+  run(app, 'push', '-q', '-u', 'origin', 'HEAD');
+  assert.equal(holdsRepositories(src), true);
+  assert.equal(holdsRepositories(app), false);
+  const holder = { git: false, origin: false, changed: 0, ahead: 0, upstream: false };
+  const fresh = await workOf(null, { cwd: src, sessionId: null }, holder, []);
+  assert.deepEqual(fresh, { checkouts: [], browser: false, holdsRepos: true });
+  // The session edited a file in the app: its checkout is read; pushed and clean until the edit stays uncommitted.
+  const edit = { kind: 'tool', name: 'Edit', file: path.join(app, 'a.txt') };
+  fs.writeFileSync(path.join(app, 'a.txt'), 'x');
+  const w = await workOf(null, { cwd: src, sessionId: 's' }, holder, [edit]);
+  const c = w.checkouts.find((x) => x.dir === app)!;
+  assert.equal(c.files, 1);
+  assert.equal(c.folder?.changed, 1);
+  assert.match(serverNeed(task({ sessionId: 's' }), holder, true, '', w)!, /not pushed/);
+  fs.rmSync(root, { recursive: true, force: true });
 });

@@ -2,6 +2,8 @@
 // one sample a minute for 35 days in `<data>/load/YYYY-MM-DD.jsonl` (UTC days) and reads them back as a chart and an
 // upgrade verdict (Settings › Load, `GET /api/system/history`). The rules are pure (`summarize`, `advise`) and tested;
 // the sampler only adds the numbers of the moment. `TASKDESK_LOAD_HISTORY=off` turns the sampler off.
+// Server mode also keeps each person's paired computer (the numbers its Taskdesk sends every minute over the computer
+// channel) in `<data>/load/computer/<person>/`, so Settings › Load shows how busy the computer is that tasks move to.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,7 +12,7 @@ import { lastSystem } from './system.ts';
 
 /** One minute: CPU busy % (1-minute average), load average per the 1-minute window, memory and disk used %, memory
  *  and CPU pressure (Linux PSI avg60, else null) and how many tasks were working. */
-export type LoadSample = { at: number; cpu: number; load: number; cores: number; mem: number; memGb: number; disk: number; memPsi: number | null; cpuPsi: number | null; tasks: number };
+export type LoadSample = { at: number; cpu: number; load: number; cores: number; mem: number; memGb: number; disk: number; memPsi: number | null; cpuPsi: number | null; tasks: number; cpuOnly?: boolean };
 
 export type LoadBucket = { at: number; cpu: number; cpuMax: number; load: number; mem: number; tasks: number; busy: number };
 
@@ -40,8 +42,10 @@ const KEEP_DAYS = 35;
 /** Less than this many minutes of samples: no verdict yet. */
 export const MIN_MINUTES = 6 * 60;
 
-/** A minute in which the CPU could not keep up: 90 % busy or more, or twice as many runnable processes as cores. */
-export const cpuSaturated = (s: LoadSample) => s.cpu >= 90 || (s.cores > 0 && s.load / s.cores >= 2);
+/** A minute in which the CPU could not keep up: 90 % busy or more, or twice as many runnable processes as cores. A
+ *  computer's sample (`cpuOnly`) counts its CPU only: macOS counts far more than runnable processes in its load average
+ *  (load 70 on 11 cores at 75 % CPU is normal there). */
+export const cpuSaturated = (s: LoadSample) => s.cpu >= 90 || (!s.cpuOnly && s.cores > 0 && s.load / s.cores >= 2);
 /** A minute in which memory was tight: 90 % used or more, or processes stalled on memory (PSI full avg60 ≥ 5 %). */
 export const memTight = (s: LoadSample) => s.mem >= 90 || (s.memPsi ?? 0) >= 5;
 
@@ -88,7 +92,7 @@ export function advise(st: LoadStats, samples: LoadSample[]): LoadAdvice {
   const suggest: LoadAdvice['suggest'] = {};
   if (cpuLevel === 'upgrade' && st.cores) {
     // Demand in cores: the busy share of the cores, or the run queue when it is longer (the CPU was the limit).
-    const demand = percentile(samples.map((s) => Math.max((s.cpu / 100) * s.cores, s.load)), 95);
+    const demand = percentile(samples.map((s) => Math.max((s.cpu / 100) * s.cores, s.cpuOnly ? 0 : s.load)), 95);
     const want = Math.ceil(demand / 0.7);
     suggest.cores = Math.max(st.cores + 2, Math.min(st.cores * 2, want + (want % 2)));
   }
@@ -162,7 +166,44 @@ export function readHistory(days: number, now = Date.now(), dir = DIR): LoadSamp
   return out;
 }
 
-export const loadHistory = (days: number) => summarize(readHistory(days), days);
+export const loadHistory = (days: number, dir = DIR) => summarize(readHistory(days, Date.now(), dir), days);
+
+/** The folder of a person's paired computer (server mode; `_` without people). */
+export const computerDir = (person: string | null, dir = DIR) => path.join(dir, 'computer', person ? person.replace(/[^A-Za-z0-9_-]/g, '_') : '_');
+
+/** What a computer sends every minute over the computer channel (macagent.ts `machine()`). */
+export type ComputerStats = { cpuPct?: number; load?: number; cpus?: number; memTotalMb?: number; memAvailableMb?: number; diskFree?: number; diskTotal?: number };
+
+/** A computer's minute from its stats; null before it sent any. CPU is the computer's own number (else its load per
+ *  core), memory from what it has free; it has no PSI. `tasks`: Taskdesk tasks working there. */
+export function computerSample(i: ComputerStats, tasks: number, at = Date.now()): LoadSample | null {
+  if (!i.cpus || !i.memTotalMb) return null;
+  const load = i.load ?? 0;
+  const cpu = i.cpuPct ?? Math.min(100, (100 * load) / i.cpus);
+  return {
+    at,
+    cpu: Math.round(cpu),
+    load: round1(load),
+    cores: i.cpus,
+    mem: i.memAvailableMb === undefined ? 0 : Math.max(0, Math.min(100, Math.round(100 * (1 - i.memAvailableMb / i.memTotalMb)))),
+    memGb: Math.round(i.memTotalMb / 1024),
+    disk: i.diskTotal ? Math.round((100 * (i.diskTotal - (i.diskFree ?? 0))) / i.diskTotal) : 0,
+    memPsi: null,
+    cpuPsi: null,
+    tasks,
+    cpuOnly: true,
+  };
+}
+
+/** Server mode: the paired computers online now, one sample each (set in index.ts, which knows the computer channel). */
+type ComputerSource = () => { person: string | null; sample: LoadSample }[];
+let computers: ComputerSource | null = null;
+export const setComputerSource = (fn: ComputerSource | null) => void (computers = fn);
+
+function append(dir: string, s: LoadSample) {
+  fs.mkdirSync(dir, { recursive: true });
+  fs.appendFileSync(path.join(dir, `${dayOf(s.at)}.jsonl`), `${JSON.stringify(s)}\n`);
+}
 
 /** PSI avg60 of one line ("some" or "full") of a /proc/pressure file. */
 export function readPressure(text: string, line: 'some' | 'full'): number | null {
@@ -207,6 +248,18 @@ export function prune(now = Date.now(), dir = DIR) {
   for (const n of names) if (/^\d{4}-\d{2}-\d{2}\.jsonl$/.test(n) && n.slice(0, 10) < oldest) fs.rmSync(path.join(dir, n), { force: true });
 }
 
+/** prune for every computer's folder too. */
+function pruneAll(now: number) {
+  prune(now);
+  let people: string[] = [];
+  try {
+    people = fs.readdirSync(path.join(DIR, 'computer'));
+  } catch {
+    return;
+  }
+  for (const p of people) prune(now, path.join(DIR, 'computer', p));
+}
+
 let timer: NodeJS.Timeout | null = null;
 /** One sample a minute (after system.ts has its first minute of CPU samples), pruned once a day. */
 export function startLoadHistory() {
@@ -216,11 +269,11 @@ export function startLoadHistory() {
     const s = sampleNow();
     if (!s) return;
     try {
-      fs.mkdirSync(DIR, { recursive: true });
-      fs.appendFileSync(path.join(DIR, `${dayOf(s.at)}.jsonl`), `${JSON.stringify(s)}\n`);
+      append(DIR, s);
+      for (const c of computers?.() ?? []) append(computerDir(c.person), { ...c.sample, at: s.at });
       if (s.at - lastPrune > 86_400_000) {
         lastPrune = s.at;
-        prune(s.at);
+        pruneAll(s.at);
       }
     } catch (e) {
       console.error(`[load] ${(e as Error).message}`);

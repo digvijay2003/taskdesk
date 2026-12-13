@@ -1,30 +1,32 @@
 // The end of an SSH place's reverse forward on this machine (places.ts remoteAgent): a unix socket of one turn, in a
 // folder only the service can open, that serves exactly one task's MCP endpoints (`/mcp/<task>` and
-// `/mcp/<task>/<connector>`) and nothing else, each call with that task's token (a missing one is refused, also on a
-// single-user Taskdesk). Never the service's own port: a process on the SSH machine that reaches the socket there
-// must not reach the rest of the API. Closed when the turn's SSH ends.
+// `/mcp/<task>/<connector>`) and nothing else, each call with that turn's own token (a missing or old one is refused,
+// also on a single-user Taskdesk). Never the service's own port: a process on the SSH machine that reaches the socket
+// there must not reach the rest of the API. Also answers `GET /ping` (204) for the remote watcher's liveness check.
+// Closed when the turn's SSH ends.
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { DATA_DIR } from "./store.ts";
-import { MCP_TOKEN_HEADER, mcpTokenOk } from "./authz.ts";
+import { MCP_TOKEN_HEADER, tokenEq } from "./authz.ts";
 import { mcpDispatch } from "./mcpdispatch.ts";
 
 const MAX_BODY = 8 << 20;
 
-export type McpForward = { path: string; close: () => void };
+export type McpForward = { path: string; token: string; close: () => void };
 
 // No turn on an SSH place outlives the service (never under the relay): sockets a crash left behind go at startup.
 fs.rmSync(path.join(DATA_DIR, 'fwd'), { recursive: true, force: true });
 
-/** Opens the socket for `taskId`. `dir`: where (tests); else `<data>/fwd`, 0700. */
+/** Opens the socket and a fresh per-turn token for `taskId`. `dir`: where (tests); else `<data>/fwd`, 0700. */
 export async function openMcpForward(
   taskId: string,
   dir = path.join(DATA_DIR, "fwd"),
 ): Promise<McpForward> {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   fs.chmodSync(dir, 0o700);
+  const token = randomBytes(32).toString("base64url");
   const file = path.join(
     dir,
     `${taskId.replace(/[^A-Za-z0-9_-]/g, "")}-${randomBytes(6).toString("hex")}.sock`,
@@ -37,10 +39,11 @@ export async function openMcpForward(
       );
       res.end(body === undefined ? undefined : JSON.stringify(body));
     };
+    if (req.method === "GET" && req.url === "/ping") return send(204);
     const m = /^\/mcp\/([^/?#]+)(?:\/([^/?#]+))?$/.exec(req.url ?? "");
     if (!m || m[1] !== taskId) return send(404, { error: "Not found" });
     if (req.method !== "POST") return send(405);
-    if (!mcpTokenOk(taskId, req.headers[MCP_TOKEN_HEADER]))
+    if (!tokenEq(token, req.headers[MCP_TOKEN_HEADER]))
       return send(403, { error: "Forbidden: wrong or missing task token." });
     let connector = "";
     try {
@@ -87,6 +90,7 @@ export async function openMcpForward(
   let closed = false;
   return {
     path: file,
+    token,
     close: () => {
       if (closed) return;
       closed = true;

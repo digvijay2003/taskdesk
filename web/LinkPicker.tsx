@@ -1,4 +1,5 @@
 // L: the task's important links in one list; 1–9 opens one in the default browser (the server browser on a server).
+import { ariaKeys } from './keys.ts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChatEvent, Link } from './api.ts';
 import { I } from './icons.tsx';
@@ -91,8 +92,9 @@ export function LinkPicker({ links, onClose }: { links: Link[]; onClose: () => v
                 className={`pick-row ${i === active ? 'on' : ''}`}
                 onMouseEnter={() => setActive(i)}
                 onClick={(e) => open(l, e.altKey)}
+                aria-keyshortcuts={ariaKeys(i < 9 && i + 1)}
               >
-                {i < 9 ? <Kbd>{i + 1}</Kbd> : <span className="kbd-space" />}
+                {i < 9 ? <Kbd hint>{i + 1}</Kbd> : <span className="kbd-space" />}
                 <span className="pick-name">{l.label}</span>
                 <span className="pick-path">{host[i]}</span>
                 <I.external />

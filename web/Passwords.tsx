@@ -8,7 +8,7 @@ import { useRef, useState } from "react";
 import { api } from "./api.ts";
 import { OwnVaults } from "./PasswordVaults.tsx";
 import { useSiteLogins } from "./Mac.tsx";
-import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
+import { SetAdvanced, SetGroup, SetRow, SetTitle } from "./Settings.tsx";
 import { Notice, Segmented, Button, Kbd, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { useT, useTN } from "./i18n.ts";
@@ -151,7 +151,7 @@ export function PasswordsPage({ flash }: { flash: (text: string) => void }) {
       <OwnVaults flash={flash} />
       <SetGroup
         title={tr("Connected password managers")}
-        note={tr("Logins stay in that app and Taskdesk reads them from there. Agents never see a password or a card number: Taskdesk types them into the page. Copy a connected vault into one of yours above to stop depending on it.")}
+        foot={tr("Logins stay in that app and Taskdesk reads them from there. Agents never see a password or a card number: Taskdesk types them into the page. Copy a connected vault into one of yours above to stop depending on it.")}
         actions={
           !connecting && (
             <Button size="sm" onClick={() => setConnecting(true)} tip={tr("1Password, Bitwarden or KeePassXC, a vault that fills at once")}>
@@ -213,8 +213,8 @@ export function PasswordsPage({ flash }: { flash: (text: string) => void }) {
               aria-label={tr(placeholder)}
             />
           ))}
-          <Button variant="primary" size="sm" style={fields.length > 2 ? { justifySelf: "end" } : undefined} disabled={busy} onClick={add} aria-label={tr("Add the vault")}>
-            {tr(busy ? "Checking…" : "Add")} <Kbd>↵</Kbd>
+          <Button variant="primary" size="sm" style={fields.length > 2 ? { justifySelf: "end" } : undefined} disabled={busy} onClick={add} aria-label={tr("Add the vault")} kbd="↵">
+            {tr(busy ? "Checking…" : "Add")}
           </Button>
         </div>
         {error && <Notice tone="danger" inline>{error}</Notice>}
