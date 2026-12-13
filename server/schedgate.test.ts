@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { until } from './testuntil.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-gate-'));
 process.env.TASKDESK_DATA = path.join(dir, 'data');
@@ -203,16 +204,20 @@ test('two jobs due at the same time both run: the second waits for the next free
   const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', title: 'Two jobs' });
   const due = Date.now() - 1000;
   store.updateTask(t.id, { status: 'input', pending: null, workflow: { jobs: [{ id: 'a', cron: '0 9 * * *', prompt: 'daily', nextRunAt: due, gate: 'exit 1', fresh: true }, { id: 'b', cron: '0 9 * * 1', prompt: 'weekly', nextRunAt: due, gate: 'exit 1', fresh: true }] } });
+  const job = (id: string) => store.getTask(t.id)!.workflow!.jobs.find((j) => j.id === id)!;
   tick();
-  let jobs = store.getTask(t.id)!.workflow!.jobs;
-  assert.ok(jobs.find((j) => j.id === 'a')!.nextRunAt > Date.now(), 'the first ran and moved on');
-  assert.equal(jobs.find((j) => j.id === 'b')!.nextRunAt, due, 'the second still waits');
-  await new Promise((r) => setTimeout(r, 1500));
+  assert.ok(job('a').nextRunAt > Date.now(), 'the first ran and moved on');
+  assert.equal(job('b').nextRunAt, due, 'the second still waits');
+  // Tick again before yielding to the gate's child process, as when a gate takes longer than 30 s.
   tick();
-  jobs = store.getTask(t.id)!.workflow!.jobs;
-  assert.ok(jobs.find((j) => j.id === 'b')!.nextRunAt > Date.now(), 'then the second ran');
-  assert.equal(jobs.find((j) => j.id === 'a')!.tally?.checks, 1, 'each gate check counts');
-  assert.equal(jobs.find((j) => j.id === 'a')!.tally?.runs ?? 0, 0, 'a skipped check is no run');
+  assert.equal(job('b').nextRunAt, due, 'the second stays due while the first gate is pending');
+  await until('first gate finished', () => job('a').lastCheckAt);
+  tick();
+  await until('second gate finished', () => job('b').lastCheckAt);
+  assert.ok(job('b').nextRunAt > Date.now(), 'then the second ran');
+  assert.equal(job('a').tally?.checks, 1, 'the first gate was checked once');
+  assert.equal(job('b').tally?.checks, 1, 'the second gate was checked once');
+  assert.equal(job('a').tally?.runs ?? 0, 0, 'a skipped check is no run');
 });
 
 test('a workflow done card with nothing to decide goes back to Workflows by itself', () => {

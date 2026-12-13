@@ -5541,12 +5541,13 @@ export function tick() {
     if (!due.length) continue;
     // Busy, or stopped on something only the person can fix (limit, error, stop, a reminder): skip this run, plan the
     // next one. A question card does not stop it: the run goes on in the background and the card stays (waitsWhileRun).
-    const free = freeForRun(t) && !gating.has(t.id);
+    const checkingGate = gating.has(t.id);
+    const free = freeForRun(t) && !checkingGate;
     // One run at a time: the first due job runs now. Other jobs due at the same time wait for the next free tick
-    // (up to 2 h) while this task's own scheduled run is going; busy for another reason, they are skipped.
+    // (up to 2 h) while this task's gate or scheduled run is going; busy for another reason, they are skipped.
     const job = due[0];
     const lastRun = job.lastRunAt ?? undefined;
-    const waits = (j: (typeof jobs)[number]) => (free ? j.id !== job.id : scheduledRuns.has(t.id)) && now - j.nextRunAt < 2 * 3_600_000;
+    const waits = (j: (typeof jobs)[number]) => (free ? j.id !== job.id : checkingGate || scheduledRuns.has(t.id)) && now - j.nextRunAt < 2 * 3_600_000;
     const next = jobs.map((j) => (j.nextRunAt <= now && !j.paused && !waits(j) ? { ...j, nextRunAt: nextCron(j.cron, Math.max(now, now + MIN_GAP - 60_000), jobZone(t, j)) ?? now + 3_600_000, lastRunAt: free && !j.gate ? now : j.lastRunAt } : j));
     updateTask(t.id, { workflow: { jobs: next } });
     if (!free) continue;

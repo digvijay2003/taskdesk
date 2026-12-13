@@ -5300,8 +5300,8 @@ export function App() {
         setCreating(true);
         return;
       }
-      // ⇧⌘E: a new task that repeats (New task itself handles it while open: the Repeat picker).
-      if (modKey(e) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "e" && !creating) {
+      // ⇧⌘E: a new task that repeats (New task itself handles it while open; a selected task opens its effort picker).
+      if (!e.defaultPrevented && modKey(e) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "e" && !creating && !selectedRef.current) {
         e.preventDefault();
         newScheduled();
         return;

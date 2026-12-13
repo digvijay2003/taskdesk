@@ -208,7 +208,10 @@ async function watch(slug, o = {}) {
     }
     const r = await fetch(claim.stateUrl(claim.RELAY, t.id), { cache: 'no-store', signal: AbortSignal.timeout(15_000) }).catch(() => null);
     if (r && r.status === 404) tracker.gone();
-    else if (r && r.ok) tracker.report(await claim.open((await r.json()).sealed, keys, t.id).catch(() => null));
+    else if (r && r.ok) {
+      const data = await r.json().catch(() => null);
+      if (data) tracker.report(await claim.open(data.sealed, keys, t.id).catch(() => null));
+    }
     const v = tracker.view();
     const line = `${v.phase}: ${v.steps.map((s) => `${s.id}=${s.status}`).join(' ')}${v.body ? ` · ${v.body}` : ''}`;
     if (line !== last) say(`    ${new Date().toISOString().slice(11, 19)} ${(last = line)}`);
