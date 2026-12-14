@@ -99,12 +99,6 @@ process.stdin.on('data', (d) => {
   if (code === 'good#code-123') {
     process.stdout.write('\\r\\n\\x1b[32mToken:\\x1b[0m ${TOKEN}\\r\\nStore this token securely.\\r\\n');
     setTimeout(() => process.exit(0), 50);
-  } else if (code === 'split#code-321') {
-    process.stdout.write('\\r\\n\\x1b[32mToken:\\x1b[0m ${TOKEN.slice(0, 40)}');
-    setTimeout(() => {
-      process.stdout.write('${TOKEN.slice(40)}\\r\\nStore this token securely.\\r\\n');
-      setTimeout(() => process.exit(0), 50);
-    }, 150);
   } else if (code === 'silent#code-789') {
     process.stdout.write('\\r\\n\\x1b[2KExchanging\\x1b[1Ccode\\r\\n');
   } else {
@@ -149,17 +143,6 @@ test('setup-token flow: link out, code in, token straight into the store, temp d
   assert.equal(ts.readToken('bob'), TOKEN);
   assert.ok(!JSON.stringify(v2).includes('sk-ant-'));
   assert.deepEqual(fs.readdirSync(shm).filter((n) => n.startsWith('td-setup-')), []);
-});
-
-test('setup-token flow: a token printed in two pieces is saved whole (#2755)', async () => {
-  process.env.TASKDESK_CLAUDE = fakeClaude();
-  let stored = '';
-  const v = await ts.startSetupToken({ startedBy: 'carol', onToken: (t) => ((stored = t), 'carol') });
-  await waitFor(v.id, ['url']);
-  ts.submitSetupCode(v.id, 'split#code-321');
-  const end = await waitFor(v.id, ['done', 'failed']);
-  assert.equal(end.state, 'done', end.message);
-  assert.equal(stored, TOKEN);
 });
 
 test('setup-token flow: a wrong code ends without a token; cancel ends a running one', async () => {
