@@ -29,6 +29,7 @@ import { type Ctx, LOCAL_CTX } from './ctx.ts';
 import { isMultiplayer, getPerson } from './people.ts';
 import { asPerson, getSettings, userName } from './settings.ts';
 import { personZone, timeLabel } from './cronzone.ts';
+import { instantOf } from '../web/wallclock.ts';
 import { isServer, sudoBlocked } from './mode.ts';
 import { Router } from './routes/router.ts';
 import { type AskEv, answerFirst, commandNotShown, writeTextNow, leftOutOfCard, leftOutText, replacedUnseen, sudoCardError } from './asks.ts';
@@ -1014,19 +1015,24 @@ export function pageRow(taskId: string, url: string, label: string, where: 'prev
   addEvent(taskId, { kind: 'activity', act: 'page', text: `Opened ${host} in the ${where === 'browser' ? 'browser' : 'preview'}`, url, label: label.slice(0, 120), where });
 }
 
-/** "2026-12-03" or "2026-12-03 18:30" (local time) as ms; a bare day as its start, or its end with `end`. */
-export function parseWhen(v: string | undefined, end = false): number | undefined {
+/** "2026-12-03" or "2026-12-03 18:30" as ms, on the clock of `tz` (the person's zone, `personZone`; the server's when
+ *  none, #2757); a bare day as its start, or its end with `end`. */
+export function parseWhen(v: string | undefined, end = false, tz?: string | null): number | undefined {
   if (!v?.trim()) return undefined;
   const bad = () => new Error(`Not a date: "${v}" (use 2026-12-03 or 2026-12-03 18:30)`);
   const m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2}):(\d{2}))?$/.exec(v.trim());
   if (!m) throw bad();
   const [y, mo, d, h, mi] = m.slice(1).map((x) => (x === undefined ? undefined : Number(x)));
-  // new Date rolls out-of-range fields over instead of failing (2026-02-31 → Mar 3, 25:10 → 1:10 next
-  // day); a field that moved means the caller reads a silently shifted range, so it is refused too.
-  const dt = new Date(y!, mo! - 1, d!, h ?? 0, mi ?? 0);
-  if (dt.getFullYear() !== y || dt.getMonth() !== mo! - 1 || dt.getDate() !== d || dt.getHours() !== (h ?? 0) || dt.getMinutes() !== (mi ?? 0)) throw bad();
-  if (h !== undefined) return dt.getTime();
-  return end ? new Date(y!, mo! - 1, d! + 1).getTime() - 1 : dt.getTime();
+  // The fields as a wall clock (a UTC date whose fields are the zone's). Date.UTC rolls out-of-range fields over
+  // instead of failing (2026-02-31 → Mar 3, 25:10 → 1:10 next day); a field that moved means the caller reads a
+  // silently shifted range, so it is refused too.
+  const w = Date.UTC(y!, mo! - 1, d!, h ?? 0, mi ?? 0);
+  const dt = new Date(w);
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo! - 1 || dt.getUTCDate() !== d || dt.getUTCHours() !== (h ?? 0) || dt.getUTCMinutes() !== (mi ?? 0)) throw bad();
+  // The instant that wall clock shows in the zone (a time the clock skips: the time it skipped to).
+  const at = (wall: number) => instantOf(wall, -Infinity, tz ?? undefined)!;
+  if (h !== undefined) return at(w);
+  return end ? at(w + 86_400_000) - 1 : at(w);
 }
 
 /** `cwd` with a home-dir prefix shown as `~`; a home-dir string mid-path is left alone. */
@@ -1133,7 +1139,8 @@ function chatTools(taskId: string, n: string): ToolDef[] {
       },
       async (a) => {
         try {
-          return text(searchChat(person, { query: a.query, regex: a.regex, from: a.from, since: parseWhen(a.since), until: parseWhen(a.until, true), context: a.context, limit: a.limit }, n).text);
+          const tz = personZone(person);
+          return text(searchChat(person, { query: a.query, regex: a.regex, from: a.from, since: parseWhen(a.since, false, tz), until: parseWhen(a.until, true, tz), context: a.context, limit: a.limit, tz }, n).text);
         } catch (e) {
           return fail(e);
         }
@@ -1148,11 +1155,12 @@ function chatTools(taskId: string, n: string): ToolDef[] {
       },
       async (a) => {
         try {
-          const since = parseWhen(a.since);
+          const tz = personZone(person);
+          const since = parseWhen(a.since, false, tz);
           if (since === undefined) throw new Error('chat_read needs a since date (use 2026-12-03 or 2026-12-03 18:30)');
-          const until = a.until ? parseWhen(a.until, true)! : /^\d{4}-\d{2}-\d{2}$/.test(a.since.trim()) ? parseWhen(a.since, true)! : Date.now();
+          const until = a.until ? parseWhen(a.until, true, tz)! : /^\d{4}-\d{2}-\d{2}$/.test(a.since.trim()) ? parseWhen(a.since, true, tz)! : Date.now();
           const list = readChat(person, since, until);
-          return text(list.length ? renderChat(list, n, 80_000) : 'No messages in this range.');
+          return text(list.length ? renderChat(list, n, 80_000, tz) : 'No messages in this range.');
         } catch (e) {
           return fail(e);
         }
