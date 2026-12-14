@@ -189,6 +189,10 @@ export type Task = {
   freshCards?: FreshRun[] | null;
   /** Fresh runs happened since the task's own session last ran: its next turn gets what they did (since this time). */
   freshSince?: number | null;
+  /** A scheduled run in the task's own session (a job without `fresh`) that Taskdesk goes on with by itself: a retry,
+   *  another account or provider, the end of a limit. Its job and where the task was before the run, until the turn
+   *  that goes on starts (runner.ts; a fresh run keeps its job in freshRun). Kept across a restart. */
+  runOn?: { jobId: string; prior?: { status: Status; pending: Pending } } | null;
   /** A card waits for the person (a question, a Mac command): the task shows in Needs input, also while its agent still
    *  works. A suggestion of Taskdesk (merge, split, bug report, …) counts only while the agent does not work, so a working
    *  task stays in Working (waitsOnCard). Kept by addEvent/patchEvent (syncAsking) and updateTask. */

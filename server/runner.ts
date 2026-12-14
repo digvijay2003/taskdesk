@@ -1774,6 +1774,15 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     task = { ...task, sessionId: fr.sessionId, sessionProvider: fr.sessionId ? (fr.sessionProvider ?? provider.id) : null, lastUuid: fr.lastUuid, resumeAt: null, ...(fr.model && provider.kind === 'claude' ? { model: fr.model } : {}) };
   } else {
     if (runModel && provider.kind === 'claude') task = { ...task, model: runModel };
+    // Taskdesk goes on with a scheduled run in the task's own session (settleTurn's goOn, #2852): it is still that job's
+    // run, as for a fresh run above. Any other turn (the person's, an answer to a card) ends what was left of it.
+    const on = getTask(task.id)?.runOn;
+    if (on) updateTask(task.id, { runOn: null });
+    if (on && by === 'system' && !askId && !scheduledRuns.has(task.id)) {
+      scheduledRuns.add(task.id);
+      runJobs.set(task.id, on.jobId);
+      if (on.prior) run.prior = on.prior;
+    }
     // Messages no engine read (no usable account, or a session that failed before it read them; settleTurn): the agent
     // reads them first, e.g. a message queued before a crash, before "Continue where you stopped". One cancelled or
     // rewound meanwhile (its events hidden) is left out.
@@ -4124,6 +4133,12 @@ async function settleTurn(taskId: string, run: Run) {
   const scheduled = scheduledRuns.delete(taskId);
   const jobId = runJobs.get(taskId);
   runJobs.delete(taskId);
+  // Taskdesk goes on with the run by itself below (a retry, another account or provider, the end of a limit): the turn
+  // that goes on is still the job's run, also after a restart (Task.runOn, read in runTurn). A fresh run keeps its job
+  // in Task.freshRun (#2852).
+  const goOn = () => {
+    if (scheduled && jobId && !run.fresh) updateTask(taskId, { runOn: { jobId, ...(run.prior ? { prior: run.prior } : {}) } });
+  };
   updateTask(taskId, { busy: false, queue: [] });
   broadcast({ type: 'delta-clear', taskId });
   // A turn on the account worked: a problem noted on it before is over (multiplayer).
@@ -4215,6 +4230,7 @@ async function settleTurn(taskId: string, run: Run) {
       activity(taskId, 'account', `Account switched from ${hit.from} to ${hit.next}: ${problem!.reason}`);
       const text = 'The Claude account was switched after a problem with the account. Continue where you stopped.';
       addEvent(taskId, { kind: 'user', text, by: 'system', mode: 'continue' });
+      goOn();
       await runTurn(task, text, 'continue', 'system');
       return;
     }
@@ -4243,6 +4259,7 @@ async function settleTurn(taskId: string, run: Run) {
         activity(taskId, 'account', `Account switched from ${from} to ${next.email}: ${limited ? 'usage limit' : problem!.reason}`);
         const text = 'The Claude account was switched after a problem with the account. Continue where you stopped.';
         addEvent(taskId, { kind: 'user', text, by: 'system', mode: 'continue' });
+        goOn();
         await runTurn(task, text, 'continue', 'system');
         return;
       }
@@ -4251,6 +4268,7 @@ async function settleTurn(taskId: string, run: Run) {
         activity(taskId, 'account', `Account switched from ${from} to this computer's Claude login: ${limited ? 'usage limit' : problem!.reason}`);
         const text = 'The Claude account was switched after a problem with the account. Continue where you stopped.';
         addEvent(taskId, { kind: 'user', text, by: 'system', mode: 'continue' });
+        goOn();
         await runTurn(task, text, 'continue', 'system');
         return;
       }
@@ -4302,6 +4320,7 @@ async function settleTurn(taskId: string, run: Run) {
       // Waits like at a limit (also after a restart), but goes on by itself unless the person moved or answered it.
       updateTask(taskId, { status: 'input', pending: 'limit', limitResetsAt: Date.now() + secs * 1000 });
       run.keepFresh = true;
+      goOn();
       setTimeout(() => {
         const t = getTask(taskId);
         if (!t || t.status === 'archived' || running.has(taskId) || t.pending !== 'limit' || t.provider !== task.provider || transientTries.get(taskId) !== tries) return;
@@ -4355,6 +4374,7 @@ async function settleTurn(taskId: string, run: Run) {
         const here = getProvider(cur.provider);
         const text = `${from.name} ran out of quota (${outcome.limit.text.replace(/\.?$/, '')}). This task is back on ${here.name}. Continue where you stopped.`;
         addEvent(taskId, { kind: 'user', text, by: 'system', mode: 'continue' });
+        goOn();
         await runTurn(cur, text, 'continue', 'system');
         return;
       }
@@ -4370,6 +4390,7 @@ async function settleTurn(taskId: string, run: Run) {
           ? `${from.name} is signed out (${outcome.limit.text.replace(/\.?$/, '')}). Taskdesk moved this task to ${to.name}. Continue where you stopped.`
           : `${from.name} ran out of quota (${outcome.limit.text.replace(/\.?$/, '')}). Taskdesk moved this task to ${to.name}. Continue where you stopped.`;
         addEvent(taskId, { kind: 'user', text, by: 'system', mode: 'continue' });
+        goOn();
         await runTurn(getTask(taskId) ?? cur, text, 'continue', 'system');
         return;
       }
@@ -4378,6 +4399,7 @@ async function settleTurn(taskId: string, run: Run) {
     addEvent(taskId, { kind: 'status', text: noModel ? outcome.limit.text : `${outcome.limit.text} Switch the account or provider (⇧A) to go on.` });
     updateTask(taskId, { status: 'input', pending: 'limit', limitResetsAt: outcome.limit.resetsAt, limitLogin: loginFailed && !noModel, limitNoModel: noModel, limitSignedOut: !!outcome.limit.signedOut && !noModel });
     run.keepFresh = true;
+    goOn();
     if (onServerClaude && !outcome.limit.partial) {
       resumeOnServerAccount();
       // If claudeReadyFor(owner) flipped false between the check above and resumeOnServerAccount(), move to a fallback
@@ -4421,6 +4443,7 @@ async function settleTurn(taskId: string, run: Run) {
     const freshInput = run.fresh && !outcome.read && run.first ? [run.first.text] : [];
     addEvent(taskId, { kind: 'status', text: `${provider.name} stopped shortly after Taskdesk started. Trying again.` });
     updateTask(taskId, { status: 'working', pending: null });
+    goOn();
     try {
       await send(taskId, freshInput.length ? [...freshInput, note].join('\n\n') : note, mode, 'system');
     } finally {
@@ -4452,6 +4475,7 @@ async function settleTurn(taskId: string, run: Run) {
       activity(taskId, 'provider', `Moved from ${from.name} to ${to.name} after a failed turn`);
       const text = `${from.name} could not finish the turn. Continue where you stopped and check which actions already completed.`;
       addEvent(taskId, { kind: 'user', text, by: 'system', mode: 'continue' });
+      goOn();
       await runTurn(getTask(taskId)!, text, 'continue', 'system');
       return;
     }
@@ -4471,6 +4495,7 @@ async function settleTurn(taskId: string, run: Run) {
     if (secs !== null) {
       crashTries.set(taskId, tries);
       run.keepFresh = true;
+      goOn();
       const engine = capsOf(engineOf(getProvider(getTask(taskId)?.provider))).label;
       const why = images !== null ? `The model takes ${most} per request and the session held more; Taskdesk starts a new one with the conversation so far.` : lost ? `The ${engine} session of this task is gone; Taskdesk starts a new one with the conversation so far.` : outcome.error.replace(/\.?$/, '.');
       addEvent(taskId, { kind: 'status', text: `${why} Trying again in ${secs} s (${tries}/${CRASH_RETRIES}).` });
@@ -4507,6 +4532,7 @@ async function settleTurn(taskId: string, run: Run) {
       transientTries.delete(taskId);
       addEvent(taskId, { kind: 'status', text: `${from.name} could not finish the turn: ${reason} Taskdesk goes on when another subscription has room.` });
       run.keepFresh = true;
+      goOn();
       report(outcome.error);
       return;
     }
