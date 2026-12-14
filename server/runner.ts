@@ -999,7 +999,7 @@ function chatHooks(task: Task, fresh: boolean): Options['hooks'] | undefined {
         matcher: 'compact',
         hooks: [
           async () => ({
-            hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: chatContext(task.owner ?? null, chatNotesDir(task.owner ?? null, homeOf(task)), ownerName(task), 'compact', Date.now(), isMultiplayer() ? homeOf(task) : undefined) },
+            hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: chatContext(task.owner ?? null, chatNotesDir(task.owner ?? null, homeOf(task)), ownerName(task), 'compact', Date.now(), isMultiplayer() ? homeOf(task) : undefined, personZone(task.owner)) },
           }),
         ],
       },
@@ -1746,7 +1746,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     message = `[Taskdesk: this task moved to ${place.name}. This is a new session there; files that were not committed and pushed on the other machine are not here. The conversation so far (oldest first, long parts cut):\n${transcript(task.id, HANDOVER_CHARS)}\n]\n\n${message}`;
     // Keep the old session id until the new session starts: a turn that fails before (clone, SSH) hands over again next time.
     task = { ...task, sessionId: null };
-  } else if (isChat(task) && task.sessionId && !note && !openAsks(task.id).length && newDaySession(lastPersonAt(task.id, evIds))) {
+  } else if (isChat(task) && task.sessionId && !note && !openAsks(task.id).length && newDaySession(lastPersonAt(task.id, evIds), Date.now(), personZone(task.owner))) {
     // The WhatsApp chat: the first message of a new chat day (after a quiet night) starts a new session. The chat log
     // (chatlog.ts) and the open threads carry over; a session that runs for days only gets slower and dearer.
     activity(task.id, 'provider', 'New chat day: new session (the chat log and open threads carry over)');
@@ -1772,7 +1772,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   }
 
   // A new session of the WhatsApp chat starts with its open threads and the last two days of the chat.
-  if (isChat(task) && !fresh && !task.sessionId) message = `${chatContext(task.owner ?? null, chatNotesDir(task.owner ?? null, homeOf(task)), ownerName(task), 'new', Date.now(), isMultiplayer() ? homeOf(task) : undefined)}\n\n${message}`;
+  if (isChat(task) && !fresh && !task.sessionId) message = `${chatContext(task.owner ?? null, chatNotesDir(task.owner ?? null, homeOf(task)), ownerName(task), 'new', Date.now(), isMultiplayer() ? homeOf(task) : undefined, personZone(task.owner))}\n\n${message}`;
 
   await driveTurn(task, run, provider, async () => {
     providerOf(task);
