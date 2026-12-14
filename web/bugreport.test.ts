@@ -42,3 +42,4 @@ test('canSend, dataUrlBytes, statusText', () => {
   assert.equal(statusText('github'), 'Taken to GitHub');
   assert.match(statusText('kept'), /Kept/);
 });
+

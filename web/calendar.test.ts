@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { dayKey, dayLabel, monthGrid, timeOptions } from "./calendar.ts";
+import { dayKey, dayLabel, monthGrid, parseDay, timeOptions } from "./calendar.ts";
 
 test("monthGrid: 6 weeks, Monday first, covers the month", () => {
   const g = monthGrid(new Date(2026, 11, 8)); // December 2026 starts on a Tuesday
@@ -26,4 +26,10 @@ test("timeOptions: half hours, keeps an odd current value", () => {
   assert.equal(t.at(-1), "23:30");
   assert.ok(timeOptions("09:15").includes("09:15"));
   assert.equal(timeOptions("09:15").indexOf("09:15"), timeOptions("09:15").indexOf("09:00") + 1);
+});
+
+test("parseDay: a YYYY-MM-DD is that calendar day here, in any time zone (not midnight UTC)", () => {
+  const d = parseDay("2026-12-14")!;
+  assert.deepEqual([d.getFullYear(), d.getMonth(), d.getDate(), d.getHours()], [2026, 11, 14, 0]);
+  assert.equal(parseDay("14.12.2026"), null);
 });

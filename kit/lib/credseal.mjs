@@ -116,6 +116,8 @@ export function importCred(name, c, bundle, { dir = CONFIG_DIR } = {}) {
   }
 }
 
+const safeName = n => typeof n === 'string' && n.length > 0 && n !== '.' && n !== '..' && !/[/\\\0]/.test(n)
+
 /**
  * An approval's own copy of the files, in its folder (tmpfs): the env that points the connector's server there.
  * Returns { env, files: [{ env, path, name? }] }.
@@ -124,10 +126,13 @@ export function materialize(c, bundle, grantDir) {
   const env = {}
   const files = []
   for (const f of bundle?.files ?? []) {
-    if (!CRED_ENV[f.env] || typeof f.content !== 'string') continue
+    if (!Object.hasOwn(CRED_ENV, f.env) || typeof f.content !== 'string') continue
+    const name = f.name !== undefined ? f.name : path.basename(expand(c.env?.[f.env] ?? 'credential.json', grantDir))
+    // Keep token files strictly inside the approval folder (reject separators, traversal, or empty names).
+    if (!safeName(name)) continue
     const d = path.join(grantDir, f.env.toLowerCase())
     fs.mkdirSync(d, { recursive: true, mode: 0o700 })
-    const file = path.join(d, f.name ?? path.basename(expand(c.env?.[f.env] ?? 'credential.json', grantDir)))
+    const file = path.join(d, name)
     fs.writeFileSync(file, f.content, { mode: 0o600 })
     env[f.env] = CRED_ENV[f.env] === 'dir' ? d : file
     files.push({ env: f.env, path: file, ...(f.name ? { name: f.name } : {}) })
@@ -144,6 +149,8 @@ export function collect(bundle, files) {
     if (!at) return f
     let now
     try {
+      const st = fs.lstatSync(at.path)
+      if (!st.isFile() || st.size > MAX_FILE) return f
       now = fs.readFileSync(at.path, 'utf8')
     } catch {
       return f

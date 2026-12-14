@@ -5,6 +5,7 @@
 // How it went shows under the service's own row (`rowNote`), with "Let an agent do it" when it failed.
 import { useState, type ReactNode, type RefObject } from "react";
 import { CATALOG, CATALOG_GROUPS, HOW_TEXT, connectedAs, entryOf, logoOf, type CatalogEntry, type CatalogGroup } from "./connectorCatalog.ts";
+import { fold, hasFolded } from "./find.ts";
 import { I } from "./icons.tsx";
 import { Badge, Button, Kbd } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
@@ -77,9 +78,9 @@ export function ConnectorCatalog({
   const [q, setQ] = useState("");
   const [group, setGroup] = useState<"all" | "popular" | CatalogGroup>("all");
   const [value, setValue] = useState("");
-  const query = q.trim().toLowerCase();
+  const query = fold(q.trim());
   const isUrl = /^https?:\/\//i.test(q.trim());
-  const match = (e: CatalogEntry) => !query || `${e.title} ${e.about} ${tr(e.about)}`.toLowerCase().includes(query);
+  const match = (e: CatalogEntry) => !query || hasFolded(`${e.title} ${e.about} ${tr(e.about)}`, query);
   const inGroup = (e: CatalogEntry) => group === "all" || (group === "popular" ? !!e.popular : e.group === group);
   const isOn = (e: CatalogEntry) => !!connectedAs(e, connected);
   // Only what is still to connect: a connected service has its own row above, with its logo.

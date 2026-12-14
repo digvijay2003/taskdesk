@@ -13,7 +13,9 @@ import { serverText, uiLocale, t, useT, useTN } from "./i18n.ts";
 
 /** A phone number as WhatsApp keys it (the server's normalizeNumber): digits with the country code, else null. */
 export function waNumber(raw: string): string | null {
-  let d = raw.replace(/[^\d+]/g, "");
+  let d = raw.trim();
+  if (/^(\+|00)/.test(d)) d = d.replace(/\(\s*0\s*\)/, "");
+  d = d.replace(/[^\d+]/g, "");
   if (d.startsWith("+")) d = d.slice(1);
   else if (d.startsWith("00")) d = d.slice(2);
   d = d.replace(/\D/g, "");

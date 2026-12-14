@@ -115,6 +115,11 @@ test('Grouping per layout, the drop into a board column, recent done ones, prope
   assert.equal(dropFields(a, 'status', 'todo', 'todo'), null);
   assert.equal(existingGroup([{ id: '1', name: 'Bills' }], ' bills ')?.id, '1');
   assert.equal(existingGroup([{ id: '1', name: 'Bills' }], 'Tax'), undefined);
+  // Cleaned the server's way: double spaces collapse and names cap at 40, so these are the existing group,
+  // never a new one whose Undo would delete it.
+  assert.equal(existingGroup([{ id: '1', name: 'Side project' }], 'Side  project')?.id, '1');
+  assert.equal(existingGroup([{ id: '1', name: 'a'.repeat(40) }], `${'a'.repeat(40)}b`)?.id, '1');
+  assert.equal(existingGroup([{ id: '1', name: 'Side project' }], '   '), undefined);
   const now = 100 * 86_400_000;
   const done = (days: number) => ({ status: 'done', doneAt: now - days * 86_400_000, updatedAt: 0 });
   assert.ok(recentEnough(done(3), now) && !recentEnough(done(20), now));

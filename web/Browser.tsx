@@ -10,6 +10,7 @@ import { PICK_NOTE_EVENT, PICKED_EVENT, type PickedDetail, type PickNoteDetail }
 import type { Picked as PagePick } from './picker.ts';
 import { CloseButton, Surface } from './surface.tsx';
 import { tabForUrl } from './tabpick.ts';
+import { altGrText } from './keys.ts';
 import { isTyping } from './typing.ts';
 import { recordCant } from './undo.ts';
 import { Button, CloseX, Dot, IconButton, Notice, Skeleton } from "./ui.tsx";
@@ -599,7 +600,7 @@ export function ServerBrowser({
       } else if (SPECIAL.includes(e.key)) {
         e.preventDefault();
         send({ t: 'key', key: e.key, shift: e.shiftKey, alt: e.altKey });
-      } else if (t === stage.current && e.key.length === 1 && !e.metaKey && !e.ctrlKey) {
+      } else if (t === stage.current && e.key.length === 1 && !e.metaKey && (!e.ctrlKey || altGrText(e))) {
         e.preventDefault();
         send({ t: 'text', text: e.key });
       }

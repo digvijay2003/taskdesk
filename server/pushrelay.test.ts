@@ -18,7 +18,7 @@ delete process.env.TASKDESK_SECRET_FCM_KEY;
 delete process.env.TASKDESK_FCM_KEY;
 delete process.env.TASKDESK_FCM_KEY_FILE;
 
-const { forDevice, groupId, notifyTest, registerPhone, removeDevice, wantsRelay } = await import('./push.ts');
+const { forDevice, groupId, notifyTask, notifyTest, registerPhone, removeDevice, wantsRelay } = await import('./push.ts');
 const { open, opaqueId, relayBody, seal, tokenHash, MAX_SEALED, AAD } = await import('./pushrelay.ts');
 const { fcmData } = await import('./fcm.ts');
 const relayMod = './../push-relay/src/index.js';
@@ -134,6 +134,10 @@ test('relayBody: alerts, silent pushes, badge-only pushes, and a text too long i
   const opened = open(key, long.sealed!) as { taskId: string; answer?: string };
   assert.equal(opened.taskId, 't');
   assert.equal(opened.answer, undefined);
+  const emoji = relayBody(key, { aps: { alert: { title: 'a'.repeat(158) + '😀' + 'b'.repeat(1500), body: 'a'.repeat(58) + '😀' + 'b'.repeat(1500) } }, taskId: 't' }, 't', 'alert')!;
+  const openedEmoji = open(key, emoji.sealed!) as { aps: { alert: { title: string; body: string } } };
+  assert.equal(openedEmoji.aps.alert.title, 'a'.repeat(158) + '…');
+  assert.equal(openedEmoji.aps.alert.body, 'a'.repeat(58) + '😀' + 'b'.repeat(99) + '…');
 });
 
 test('a wrong key does not open the blob', () => {
@@ -256,4 +260,39 @@ test('badgeSum through the relay: the count only inside the sealed blob, a badge
   // Without badgeSum: the badge-only push as before.
   const c = forDevice({ sid: d.sid }, { aps: { badge: 3 } }, 'alert');
   assert.deepEqual(relayBody(key, c.payload, 'b', c.type), { type: 'badge', badge: 3 });
+});
+
+// #2929: one task's push goes to several people (owner, a Bot's team, followers); each reads Taskdesk's words in their own app language.
+async function botTask(pending: 'reply' | 'ask') {
+  const { saveSettings } = await import('./settings.ts');
+  const { createTask, updateTask } = await import('./store.ts');
+  const { reloadPeople } = await import('./people.ts');
+  const person = (id: string) => ({ id, name: id, logins: [`${id}@example.com`], linuxUser: `td-${id}`, admin: false, git: { name: id, email: `${id}@example.com` }, gateway: { port: 1 }, accountOrder: [], allowAgentWake: 'notify' });
+  fs.writeFileSync(path.join(process.env.TASKDESK_DATA!, 'people.json'), JSON.stringify({ people: [person('ana'), person('ben')] }));
+  reloadPeople();
+  saveSettings({ language: 'de' }, 'ana');
+  saveSettings({ language: 'en' }, 'ben');
+  const phones = { ana: 'a1'.repeat(32), ben: 'b1'.repeat(32) };
+  for (const [who, token] of Object.entries(phones)) await registerPhone({ token, env: 'production', name: 'iPhone', bundle: 'com.example.taskdesk', key: KEY }, who);
+  const t = createTask({ prompt: 'ship it', cwd: os.tmpdir(), model: 'opus' });
+  const task = updateTask(t.id, { owner: 'ana', title: '', status: 'input', pending, bot: { team: ['ben'], notify: 'team' } } as never)!;
+  apple.length = 0;
+  return { task, phones };
+}
+
+/** The alert each phone got, by the person it belongs to. */
+function alertsOf(phones: Record<string, string>) {
+  return Object.fromEntries(Object.entries(phones).map(([who, token]) => {
+    const hit = apple.find((a) => a.url.endsWith(token));
+    return [who, hit ? (open(Buffer.from(KEY, 'base64'), hit.body.e!) as { aps: { alert: unknown } }).aps.alert : null];
+  }));
+}
+
+test("a teammate's phone push reads in the teammate's language, the owner's in the owner's (#2929)", async () => {
+  // Given: ana (de) owns a Bot task with notify: 'team'; ben (en) is on its team; each has a phone
+  const { task, phones } = await botTask('reply');
+  // When
+  await notifyTask(task);
+  // Then
+  assert.deepEqual(alertsOf(phones), { ana: { title: 'Taskdesk', body: 'Wartet auf deine Antwort' }, ben: { title: 'Taskdesk', body: 'Waits for your reply' } });
 });

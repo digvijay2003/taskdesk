@@ -58,6 +58,20 @@ test('a new task sent again with the same key is made once and both get the same
   }
 });
 
+test("a key's value (Keys › Show/Copy) is never kept for a repeat: the same key runs it again and nothing stays in memory", async () => {
+  const l = await listener();
+  try {
+    const a = await l.post('/api/secrets/reveal', { prompt: 'v' }, 'reveal:test-1');
+    const b = await l.post('/api/secrets/reveal', { prompt: 'v' }, 'reveal:test-1');
+    assert.equal(a.status, 200);
+    assert.equal(b.headers.get('idempotent-replay'), null);
+    assert.equal(l.made.length, 2);
+    assert.equal(keptBytes(), 0);
+  } finally {
+    l.close();
+  }
+});
+
 test('a repeat that comes while the first still runs waits for it and does not run again', async () => {
   const l = await listener(300);
   try {
@@ -204,4 +218,22 @@ test('the kept answers stay under MAX_BYTES', async () => {
     await idempotent('', req, r, () => { r.end(big); });
   }
   assert.ok(keptBytes() <= MAX_BYTES, String(keptBytes()));
+});
+
+test('a replay keeps the headers the handler gave to writeHead (the JSON content type, a gzip encoding)', async () => {
+  const server = http.createServer((req, res) => void idempotent('u1', req, res, () => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end('{"a":1}');
+  }));
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/x`;
+  const send = () => fetch(url, { method: 'POST', headers: { 'idempotency-key': 'test:write-head' } });
+  try {
+    await (await send()).text();
+    const again = await send();
+    assert.equal(again.headers.get('idempotent-replay'), 'true');
+    assert.equal(again.headers.get('content-type'), 'application/json');
+  } finally {
+    server.close();
+  }
 });

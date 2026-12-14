@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type ChannelId, type ChannelStatus } from "./api.ts";
 import { SetAdvanced, SetFoot, SetGroup, SetRow, SetTitle } from "./Settings.tsx";
-import { Notice, Button, Badge, SkeletonRows } from "./ui.tsx";
+import { Notice, Button, Badge, Shimmer, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { t, tNodes, useT, useTN } from "./i18n.ts";
 
@@ -376,7 +376,7 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
           <SetRow
             label={<span className="mono">{spec.botWord(st.bot)}{st.team ? <span className="ch-id"> · {st.team}</span> : null}</span>}
           >
-            <Badge tone={st.state === "connected" ? "ok" : st.state === "error" ? "bad" : "neutral"}>{st.state === "connected" ? tr("Connected") : st.state === "error" ? tr("Problem") : tr("Connecting…")}</Badge>
+            <Badge tone={st.state === "connected" ? "ok" : st.state === "error" ? "bad" : "neutral"}>{st.state === "connected" ? tr("Connected") : st.state === "error" ? tr("Problem") : <Shimmer>{tr("Connecting…")}</Shimmer>}</Badge>
             <Button size="sm" onClick={unlink} disabled={busy} tip={tr("Forget the bot's token and who may write")}>
               {tr("Disconnect")}
             </Button>

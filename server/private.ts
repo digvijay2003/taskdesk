@@ -56,6 +56,21 @@ export function meshHeaders(server: string, home = os.homedir()): Record<string,
   }
 }
 
+/**
+ * The loopback port of the app's Chrome relay on the Taskdesk network (mesh-live.json `chromePort`, electron/main.cjs),
+ * when `server` is that network's proxy; else 0. The computer channel's hello and stats say it (macagent.ts), so the
+ * phone app can make a connect code for this computer's Chrome (chromebridge.ts phoneBridgeUrl).
+ */
+export function meshChromePort(server: string, home = os.homedir()): number {
+  try {
+    const live = JSON.parse(fs.readFileSync(path.join(home, APP_DIR, 'mesh-live.json'), 'utf8'));
+    const port = Number(live.chromePort);
+    return live.url === server && Number.isInteger(port) && port >= 1024 && port <= 65535 ? port : 0;
+  } catch {
+    return 0;
+  }
+}
+
 /** The server address that makes this service the private side (the channel switch does not matter here). */
 function knownServer(env: NodeJS.ProcessEnv, home: string): string | null {
   if (env.TASKDESK_MAC_CHANNEL_URL) return env.TASKDESK_MAC_CHANNEL_URL.replace(/\/$/, '');

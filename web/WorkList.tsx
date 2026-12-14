@@ -11,6 +11,7 @@ import { pausedTip, runJobNow, toggleJob } from './jobs.tsx';
 import { isMine } from './team.ts';
 import { getLang, langLocale, t, useT } from './i18n.ts';
 import { STATUS_LABEL, sortWork, type WorkItem, type WorkStatus } from './worklist.ts';
+import { safeHref } from './links.ts';
 import { Button, Dot, Empty, IconButton, Segmented } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 
@@ -45,8 +46,8 @@ function ItemRow({ task, w, onRemove }: { task: Task; w: WorkItem; onRemove: (w:
       </IconButton>
       <div className="work-body">
         <div className="work-title">
-          {w.url ? (
-            <a href={w.url} target="_blank" rel="noreferrer">
+          {safeHref(w.url) ? (
+            <a href={safeHref(w.url)!} target="_blank" rel="noreferrer">
               {w.title}
             </a>
           ) : (

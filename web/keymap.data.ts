@@ -65,7 +65,8 @@ const LOGINS = 'body[data-settings="logins"]'; // Connectors with several people
 const CREATING = 'body[data-creating]';
 const COMPOSER = '.composer'; // a task's reply box
 const STACK = '.stack-card'; // the decision stack
-const TOAST_NEXT = '.toast-btn.go'; // the toast's Next task
+const TOAST_NEXT = '.toast-btn[data-hint="next"]'; // the toast's Next task when its key is available
+export const STACK_INSTRUCTIONS_KEY = '⌘I';
 const PEEK = '.peek'; // the priority task's pop-up
 const PANEL_TABS = '.rp-tabs';
 const DETAILS = 'aside.panel';
@@ -220,11 +221,11 @@ export const KEYMAP: KeyAction[] = [
   { id: 'cards.explain', group: 'Cards', label: 'Ask the agent to explain an option', keys: [], fixed: '⌥1 – ⌥9' },
   { id: 'cards.next-task', group: 'Cards', label: 'After a decision: open the next task that needs you', keys: ['→'], note: 'Next task', where: TOAST_NEXT },
   { id: 'cards.stack-plain', group: 'Cards', label: 'Decision stack: the card in plain words, with its risks', keys: ['W'], where: STACK },
-  { id: 'cards.stack-skip', group: 'Cards', label: 'Decision stack: skip the card, it comes again at the end', keys: ['S', '→'], where: STACK },
-  { id: 'cards.stack-back', group: 'Cards', label: 'Decision stack: the card before, also a decided one to change it', keys: ['←'], where: STACK },
+  { id: 'cards.stack-skip', group: 'Cards', label: 'Decision stack: next card, wrapping to the first', keys: ['→'], where: STACK },
+  { id: 'cards.stack-back', group: 'Cards', label: 'Decision stack: previous card, wrapping to the last', keys: ['←'], where: STACK },
   { id: 'cards.stack-overview', group: 'Cards', label: 'Decision stack: every card with its state', keys: ['B'], where: STACK },
-  { id: 'cards.stack-undo', group: 'Cards', label: 'Decision stack: undo your last pick', keys: ['Z'], where: STACK },
-  { id: 'cards.stack-ask', group: 'Cards', label: 'Decision stack: ask about the card', keys: ['Q'], where: STACK },
+  { id: 'cards.stack-undo', group: 'Cards', label: 'Decision stack: undo the last action', keys: ['Z'], where: STACK },
+  { id: 'cards.stack-ask', group: 'Cards', label: 'Decision stack: add custom instructions', keys: [STACK_INSTRUCTIONS_KEY], where: STACK },
 
   // ---------- This task ----------
   { id: 'task.find', group: 'This task', label: 'Find in this task: ↵ older match, ⇧↵ newer', keys: ['⌘F'] },
@@ -286,9 +287,10 @@ export const KEYMAP: KeyAction[] = [
   { id: 'taskdesk.help', group: 'Taskdesk', label: 'Keyboard shortcuts (this list)', keys: ['?'] },
   { id: 'taskdesk.settings', group: 'Taskdesk', label: 'Settings', keys: ['⌘,'] },
   { id: 'taskdesk.settings-beside', group: 'Taskdesk', label: 'Settings beside the chat, or full screen', keys: ['⇧⌘,'] },
+  { id: 'taskdesk.clipboard-copy', group: 'Taskdesk', label: 'Copy the text an agent sent to your clipboard', keys: [], fixed: '⌥⇧C', note: 'the Copy offer at the top, in a browser' },
   { id: 'taskdesk.settings-search', group: 'Taskdesk', label: 'Search all settings (in Settings; / too)', keys: ['⌘F', '/'], where: SETTINGS },
   { id: 'taskdesk.mine', group: 'Taskdesk', label: 'Mine / Everyone', keys: ['O'], when: 'multiplayer' },
-  { id: 'taskdesk.only-mine', group: 'Taskdesk', label: 'Only my tasks', keys: ['⇧O'], when: 'multiplayer' },
+  { id: 'taskdesk.only-mine', group: 'Taskdesk', label: 'Only my sessions', keys: ['⇧O'], when: 'multiplayer' },
   { id: 'taskdesk.providers', group: 'Taskdesk', label: 'AI providers', keys: ['⇧A'] },
   { id: 'taskdesk.connectors', group: 'Taskdesk', label: 'Connectors', keys: ['⇧M'] },
   { id: 'taskdesk.places', group: 'Taskdesk', label: 'Places: {here} or another machine', keys: ['⇧P'], params: { here: 'here' } },

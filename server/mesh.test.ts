@@ -9,7 +9,7 @@ import path from 'node:path';
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-mesh-'));
 after(() => fs.rmSync(data, { recursive: true, force: true }));
 process.env.TASKDESK_DATA = data;
-const { joinCode, joinedWithOwnCode, meshConfig, meshDevices, removeDevice, personOfMeshLogin, setHeadscaleForTest, meshLogin, notAPersonText } = await import('./mesh.ts');
+const { joinCode, joinedWithOwnCode, meshConfig, meshDevices, removeDevice, removePersonDevices, personOfMeshLogin, setHeadscaleForTest, meshLogin, notAPersonText, deviceKind, selfDeviceId } = await import('./mesh.ts');
 const { reloadPeople, personByLogin } = await import('./people.ts');
 
 const person = (id: string, logins: string[], port: number) => ({
@@ -132,7 +132,7 @@ test('joinCode: never for an agent, nobody, or without the network', async () =>
 test('devices: only my own untagged nodes; I can remove only those', async () => {
   const hs = fakeHeadscale();
   const mine = await meshDevices(alice);
-  assert.deepEqual(mine, [{ id: '2', name: 'alice-mac', ip: '100.64.0.2', online: true, lastSeen: new Date(1796650953 * 1000).toISOString() }]);
+  assert.deepEqual(mine, [{ id: '2', name: 'alice-mac', ip: '100.64.0.2', online: true, lastSeen: new Date(1796650953 * 1000).toISOString(), kind: 'phone' }]); // key 42 is the phone code alice made in the test above: the code says the kind, not the name
   assert.equal(await removeDevice(alice, '3'), false); // bob's
   assert.equal(await removeDevice(alice, '1'), false); // the server
   assert.equal(await removeDevice(aliceAgent, '2'), false);
@@ -140,6 +140,42 @@ test('devices: only my own untagged nodes; I can remove only those', async () =>
   assert.ok(!hs.calls.some((c) => c[1] === 'delete'));
   assert.equal(await removeDevice(alice, '2'), true);
   assert.deepEqual(hs.calls.at(-1), ['nodes', 'delete', '--identifier', '2']);
+});
+
+test('deviceKind: the join code says it, else the phone apps\' names; everything else is a computer', () => {
+  assert.equal(deviceKind('iphone'), 'phone');
+  assert.equal(deviceKind('ipad-2'), 'phone');
+  assert.equal(deviceKind('android-pixel-8'), 'phone');
+  assert.equal(deviceKind('alex-macbook'), 'computer');
+  assert.equal(deviceKind('iphone-backup', 'desktop'), 'phone'); // the name of the phone apps wins over a desktop code
+  assert.equal(deviceKind('studio', 'phone'), 'phone');
+  assert.equal(deviceKind('studio', 'desktop'), 'computer');
+  assert.equal(deviceKind('atlas-taskdesk-server'), 'server');
+  assert.equal(deviceKind('iphoneish'), 'computer');
+});
+
+test('selfDeviceId: the device whose network address made the request; none without one', () => {
+  const devs = [
+    { id: '2', name: 'alex-macbook', ip: '100.64.0.2', online: true, lastSeen: null, kind: 'computer' as const },
+    { id: '5', name: 'iphone', ip: 'fd7a:115c:a1e0::5', online: true, lastSeen: null, kind: 'phone' as const },
+  ];
+  assert.equal(selfDeviceId(devs, '100.64.0.2'), '2');
+  assert.equal(selfDeviceId(devs, '::ffff:100.64.0.2'), '2');
+  assert.equal(selfDeviceId(devs, 'FD7A:115C:A1E0::5'), '5');
+  assert.equal(selfDeviceId(devs, '100.64.0.9'), null);
+  assert.equal(selfDeviceId(devs, null), null);
+});
+
+test('removePersonDevices: every device of that person leaves, nobody else\'s; then their Headscale user', async () => {
+  const hs = fakeHeadscale();
+  hs.users.push({ id: 7, name: 'bob@taskdesk.invalid' });
+  assert.equal(await removePersonDevices('bob'), 1);
+  const deletes = hs.calls.filter((c) => c[1] === 'delete');
+  assert.deepEqual(deletes, [['nodes', 'delete', '--identifier', '3']]);
+  assert.deepEqual(hs.calls.at(-1), ['users', 'destroy', '--identifier', '7']);
+  assert.equal(await removePersonDevices('bob; rm -rf /'), 0);
+  delete process.env.TASKDESK_MESH_CONTROL;
+  assert.equal(await removePersonDevices('alice'), 0, 'no network here');
 });
 
 test('single-user server: the one person is "owner"', async () => {

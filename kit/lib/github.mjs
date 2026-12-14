@@ -11,6 +11,11 @@
 //   taskdesk github status    who is signed in, until when, and which repositories the token reaches
 //   taskdesk github app       which GitHub App the sign-in uses; `app set --slug <s> --client-id <id>` uses the
 //                             person's own app instead (self-hosting), `app reset` goes back to Taskdesk Agents
+//   taskdesk github logout    signs out: gh forgets every github.com account and the app's token file goes (Settings ›
+//                             Connectors › GitHub › Sign out, the person's own click). git's credential helper stays
+//                             (it only asks gh, which then has nothing: git cannot fall back to other saved
+//                             credentials), and so do the GitHub App setting, the github connector (no token: it
+//                             reaches nothing) and the repositories picked on GitHub; the next sign-in uses them again.
 //
 // The token goes to the GitHub CLI (`gh auth login --with-token`) and git uses it through `gh auth setup-git`, so every
 // tool that used the CLI's login before keeps working. User tokens last 8 hours; the refresh token (6 months) renews
@@ -22,6 +27,7 @@
 // never sends a refresh token to another client ID than the one recorded with it (`client_id` in the record; records
 // from before it were made by Taskdesk Agents). docs/github-app.md.
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { CONFIG_DIR } from './util.mjs'
@@ -180,31 +186,92 @@ export function record(answer, now = Date.now(), login = null, clientId = DEFAUL
 /** True when the token ends within `before` ms (a token without an end never needs it). */
 export const needsRenewal = (t, now = Date.now(), before = RENEW_BEFORE_MS) => !!t?.expires_at && t.expires_at - now < before
 
-/** Hands the token to the GitHub CLI (its token store) and sets git's credential helper to it. */
-function giveToGh(token) {
-  const r = spawnSync('gh', ['auth', 'login', '--hostname', 'github.com', '--git-protocol', 'https', '--with-token'], { input: token, encoding: 'utf8', env: { ...process.env, GH_PROMPT_DISABLED: '1' } })
-  if (r.error) throw new Error('The GitHub CLI (gh) is not installed.')
-  if (r.status !== 0) throw new Error(`gh auth login failed: ${(r.stderr || '').trim().slice(0, 300)}`)
-  spawnSync('gh', ['auth', 'setup-git', '--hostname', 'github.com'], { stdio: 'ignore' })
+/** The real GitHub CLI config folder of this user (not $HOME: tests point HOME elsewhere), resolved through links. */
+function realGhConfig() {
+  let home
+  try {
+    home = os.userInfo().homedir
+  } catch {
+    home = os.homedir()
+  }
+  const dir = path.join(home, '.config', 'gh')
+  try {
+    return fs.realpathSync(dir)
+  } catch {
+    return dir
+  }
 }
 
-const GH_ENV = () => ({ ...process.env, GH_PROMPT_DISABLED: '1' })
+/** Inside a test run (node --test sets NODE_TEST_CONTEXT, its children inherit it) gh may only change a login in a
+ *  config folder of the test's own: a test that reached the user's real `gh` would sign this machine out of GitHub.
+ *  Throws before any gh call that writes (login, logout) unless GH_CONFIG_DIR is set and is not the real folder. */
+export function guardRealGh(env = process.env) {
+  if (!env.NODE_TEST_CONTEXT && !process.env.NODE_TEST_CONTEXT) return
+  const dir = env.GH_CONFIG_DIR
+  let resolved = dir ? path.resolve(dir) : ''
+  try {
+    if (resolved) resolved = fs.realpathSync(resolved)
+  } catch {}
+  if (!resolved || resolved === realGhConfig()) throw new Error('Refused in a test: gh would change the real GitHub login of this user. Set GH_CONFIG_DIR to a temp folder (and a fake gh first on PATH).')
+}
 
-export const ghAccounts = out => [...new Set([...String(out).matchAll(/github\.com account ([A-Za-z0-9-]+(?:_[A-Za-z0-9]+)?)/g)].map(m => m[1]))]
+/** Hands the token to the GitHub CLI (its token store) and sets git's credential helper to it. */
+function giveToGh(token, env = process.env) {
+  guardRealGh(env)
+  const r = spawnSync('gh', ['auth', 'login', '--hostname', 'github.com', '--git-protocol', 'https', '--with-token'], { input: token, encoding: 'utf8', env: { ...env, GH_PROMPT_DISABLED: '1' } })
+  if (r.error) throw new Error('The GitHub CLI (gh) is not installed.')
+  if (r.status !== 0) throw new Error(`gh auth login failed: ${(r.stderr || '').trim().slice(0, 300)}`)
+  spawnSync('gh', ['auth', 'setup-git', '--hostname', 'github.com'], { stdio: 'ignore', env })
+}
 
-/** The GitHub CLI's state on github.com: its active token and the accounts signed in there. */
+/** The accounts `gh auth status` names on github.com: "account <login>" (gh 2.40 and newer) or "as <login>" (older). */
+export const ghAccounts = out => [...new Set([...String(out).matchAll(/github\.com (?:account|as) ([A-Za-z0-9-]+(?:_[A-Za-z0-9]+)?)/g)].map(m => m[1]))]
+
+/** The GitHub CLI's state on github.com, run with `env` (the service passes its cleanEnv(): the PATH sessions use).
+ *  `accounts` throws when gh cannot run at all (not installed): "no accounts" must not read as "signed out". */
+export function ghCliFor(env = process.env) {
+  const run = (args, opts = {}) => spawnSync('gh', args, { encoding: 'utf8', env: { ...env, GH_PROMPT_DISABLED: '1' }, ...opts })
+  return {
+    token() {
+      const r = run(['auth', 'token', '--hostname', 'github.com'])
+      return r.status === 0 ? r.stdout.trim() || null : null
+    },
+    accounts() {
+      const r = run(['auth', 'status', '--hostname', 'github.com'])
+      if (r.error) throw new Error(`The GitHub CLI (gh) could not run: ${r.error.code ?? r.error.message}`)
+      return ghAccounts(`${r.stdout}\n${r.stderr}`)
+    },
+    logout(user) {
+      guardRealGh(env)
+      // gh before 2.40 has no --user: then the plain logout (it had one account per host).
+      const r = run(['auth', 'logout', '--hostname', 'github.com', '--user', user], { stdio: 'ignore' })
+      if (r.status !== 0) run(['auth', 'logout', '--hostname', 'github.com'], { stdio: 'ignore' })
+    },
+  }
+}
+
+/** The GitHub CLI with this process's environment. */
 export const ghCli = {
-  token() {
-    const r = spawnSync('gh', ['auth', 'token', '--hostname', 'github.com'], { encoding: 'utf8', env: GH_ENV() })
-    return r.status === 0 ? r.stdout.trim() || null : null
-  },
-  accounts() {
-    const r = spawnSync('gh', ['auth', 'status', '--hostname', 'github.com'], { encoding: 'utf8', env: GH_ENV() })
-    return ghAccounts(`${r.stdout}\n${r.stderr}`)
-  },
-  logout(user) {
-    spawnSync('gh', ['auth', 'logout', '--hostname', 'github.com', '--user', user], { stdio: 'ignore', env: GH_ENV() })
-  },
+  token: () => ghCliFor().token(),
+  accounts: () => ghCliFor().accounts(),
+  logout: user => ghCliFor().logout(user),
+}
+
+/** Signs the person out of GitHub: gh forgets every account on github.com (the row in Settings shows gh's login,
+ *  whichever it is) and the app's token file goes, so the renewal has nothing to renew. Returns who was signed in
+ *  (`login`), whether anything was (`signedOut`) and the accounts gh still holds afterwards (`left`: should be none). */
+export function logout({ file = TOKEN_FILE, cli = ghCli } = {}) {
+  const t = loadToken(file)
+  // The token file goes first: a renewal running now must not hand it back to gh (refresh checks it is still there).
+  fs.rmSync(file, { force: true })
+  const accounts = cli.accounts()
+  const hadToken = !!cli.token()
+  for (const a of accounts) cli.logout(a)
+  // Look again, whatever gh said: an account still listed, or a token gh still hands out (GH_TOKEN, a login the
+  // status did not name), means agents still reach GitHub.
+  const left = cli.accounts()
+  if (!left.length && cli.token()) left.push('(a token gh still uses, e.g. GH_TOKEN)')
+  return { signedOut: !!t || accounts.length > 0 || hadToken, login: t?.login ?? accounts[0] ?? null, left }
 }
 
 /** One way only (a security rule): the GitHub CLI may hold only the token of Taskdesk's GitHub App. Any other login
@@ -318,6 +385,8 @@ export async function refresh({ fetchImpl = fetch, file = TOKEN_FILE, force = fa
     throw new Error(`GitHub: ${a.error_description || a.error || 'no token'}`)
   }
   const next = record(a, now, t.login, clientId)
+  // Signed out while GitHub answered (`logout` deleted the file): the new token must not bring the sign-in back.
+  if (!loadToken(file)) return 'none'
   saveToken(next, file)
   gh(next.access_token)
   return 'renewed'
@@ -369,7 +438,23 @@ export async function githubCommand(sub, flags = {}) {
     return
   }
   if (sub === 'app') return appCommand(flags)
-  throw new Error('taskdesk github login | refresh [--quiet] [--force] | status | app [set --slug <slug> --client-id <id> | reset] [--json]')
+  if (sub === 'logout') {
+    let r
+    try {
+      r = logout()
+    } catch (e) {
+      if (!flags.json) throw e
+      console.log(JSON.stringify({ ok: false, error: e.message }))
+      process.exitCode = 1
+      return
+    }
+    const error = r.left.length ? `gh is still signed in: ${r.left.join(', ')}: run gh auth logout --hostname github.com` : null
+    if (flags.json) console.log(JSON.stringify({ ok: !error, ...r, ...(error ? { error } : {}) }))
+    else console.log(error ?? (r.signedOut ? `Signed out of GitHub${r.login ? ` (${r.login})` : ''}. Sign in again with taskdesk github login.` : 'Not signed in to GitHub.'))
+    if (error) process.exitCode = 1
+    return
+  }
+  throw new Error('taskdesk github login | logout | refresh [--quiet] [--force] | status | app [set --slug <slug> --client-id <id> | reset] [--json]')
 }
 
 /** `taskdesk github app [set --slug s --client-id id | reset] [--json]`: which GitHub App the sign-in uses. */

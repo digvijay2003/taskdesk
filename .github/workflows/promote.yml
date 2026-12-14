@@ -2,7 +2,7 @@ name: Promote
 
 # Service and desktop promote on every release (docs/RELEASING.md). Manual betas can also opt into iPhone,
 # Android, or both. Stable inherits the exact phone builds and platform selection of its source beta.
-# Only by hand: no schedule cuts a beta or a stable (the maintainer decides each release). STABLE_PROMOTE holds stable.
+# No schedule: the release agent runs it (a standing OK for betas and stables whose gates hold, docs/RELEASING.md "Who promotes"). STABLE_PROMOTE holds stable.
 # Hotfixes for an older stable promote from release/X.Y via inputs.branch without touching edge.
 on:
   workflow_dispatch:
@@ -30,6 +30,14 @@ on:
         description: 'Allow a desktop build older than the commit (only when nothing after it changed the app)'
         type: boolean
         default: false
+      reviewed_tag:
+        description: 'Release tag from the dry run required to publish, along with its full commit SHA'
+        required: false
+        default: ''
+      reviewed_notes:
+        description: 'Approved Markdown for the GitHub release, required to publish'
+        required: false
+        default: ''
       dry_run:
         description: 'Only print the plan, change nothing'
         type: boolean
@@ -92,8 +100,10 @@ jobs:
           BRANCH: ${{ inputs.branch }}
           COMMIT: ${{ inputs.commit }}
           PLATFORMS: ${{ inputs.platforms || 'server,desktop' }}
+          REVIEWED_TAG: ${{ inputs.reviewed_tag }}
+          REVIEWED_NOTES: ${{ inputs.reviewed_notes }}
           PLAY_PROMOTE: ${{ vars.PLAY_PROMOTE }}
-        run: node scripts/promote.mjs plan --to "$TO" ${BRANCH:+--branch "$BRANCH"} --commit "$COMMIT" --platforms "$PLATFORMS" --out "$RUNNER_TEMP/plan.json" ${{ inputs.older_desktop && '--older-desktop' || '' }} ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: node scripts/promote.mjs plan --to "$TO" ${BRANCH:+--branch "$BRANCH"} --commit "$COMMIT" --reviewed-tag "$REVIEWED_TAG" --platforms "$PLATFORMS" --out "$RUNNER_TEMP/plan.json" ${{ inputs.older_desktop && '--older-desktop' || '' }} ${{ inputs.dry_run && '--dry-run' || '' }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.plan.outcome == 'success'
         with:

@@ -63,19 +63,40 @@ test('which tabs freeze: idle web pages only; never a kept, busy, frozen or blan
 
 class FakeChrome extends EventEmitter {
   sent: { method: string; sessionId?: string }[] = [];
+  /** How long Chrome takes to apply a tab switch after it answered (Infinity: never); until then the tab reads hidden. */
+  applyMs = 0;
+  shown: string | null = null;
+  switches: string[] = [];
+  /** Switches that came while one before was not applied yet. */
+  early = 0;
+  private applying = 0;
   send(s: string) {
-    const m = JSON.parse(s) as { id: number; method: string; sessionId?: string };
+    const m = JSON.parse(s) as { id: number; method: string; sessionId?: string; params?: { targetId?: string; frameId?: string; contextId?: number } };
     this.sent.push({ method: m.method, sessionId: m.sessionId });
-    const p = (JSON.parse(s) as { params?: { targetId?: string } }).params;
-    const result = m.method === 'Target.getTargets' ? { targetInfos: ['tab-a', 'tab-b'].map((targetId) => ({ targetId, type: 'page' })) } : m.method === 'Browser.getWindowForTarget' ? { windowId: 1 } : m.method === 'Target.attachToBrowserTarget' ? { sessionId: `browser-${this.sent.length}` } : m.method === 'Target.attachToTarget' ? { sessionId: `s-${p?.targetId}` } : {};
-    setImmediate(() => this.emit('message', JSON.stringify({ id: m.id, result, ...(m.sessionId ? { sessionId: m.sessionId } : {}) })));
+    const p = m.params;
+    const tab = p?.targetId ?? p?.frameId ?? (m.sessionId?.startsWith('s-') ? m.sessionId.slice(2) : undefined);
+    const reply = (body: object) => setImmediate(() => this.emit('message', JSON.stringify({ id: m.id, ...body, ...(m.sessionId ? { sessionId: m.sessionId } : {}) })));
+    if (m.method === 'Target.activateTarget' && p?.targetId) this.activate(p.targetId);
+    const result = m.method === 'Target.getTargets' ? { targetInfos: ['tab-a', 'tab-b'].map((targetId) => ({ targetId, type: 'page' })) } : m.method === 'Browser.getWindowForTarget' ? { windowId: 1 } : m.method === 'Target.attachToBrowserTarget' ? { sessionId: `browser-${this.sent.length}` } : m.method === 'Target.attachToTarget' ? { sessionId: `s-${p?.targetId}` } : m.method === 'Page.createIsolatedWorld' ? { executionContextId: 1 } : m.method === 'Runtime.evaluate' && p?.contextId !== undefined ? { result: { value: this.shown === tab ? 'visible' : 'hidden' } } : {};
+    reply({ result });
+  }
+  private activate(targetId: string) {
+    this.switches.push(targetId);
+    if (this.applying > 0) this.early++;
+    if (this.applyMs === 0) this.shown = targetId;
+    else if (Number.isFinite(this.applyMs)) {
+      this.applying++;
+      setTimeout(() => {
+        this.applying--;
+        this.shown = targetId;
+      }, this.applyMs);
+    }
   }
 }
 
 test('the mux: a message for a frozen tab waits for the thaw, the order stays, other tabs and the freezer go at once', async () => {
   const chrome = new FakeChrome();
   const mux = new CdpMux(chrome);
-  mux.redrawPauseMs = 0;
   const agent = await mux.addClient('agent', () => {});
   const freezer = await mux.addClient('internal', () => {});
   freezer.exempt = true;
@@ -151,6 +172,21 @@ test('the mux: a tab thawed in the background is shown once more before a client
   const n = activations();
   await view.cdp.call('Target.activateTarget', { targetId: 'tab-a' });
   assert.equal(activations(), n + 1, 'only once after a thaw');
+  view.client.close();
+});
+
+test('the mux: redraw sends each tab switch only after Chrome applied the one before', async () => {
+  // Given: a Chrome that applies a switch 100 ms after it answered (a loaded machine), and a tab thawed in the background
+  const chrome = new FakeChrome();
+  chrome.applyMs = 100;
+  const mux = new CdpMux(chrome);
+  const view = await mux.caller('view');
+  mux.markFrozen('tab-a', async () => {});
+  await view.cdp.call('Runtime.evaluate', {}, (await view.cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId: 'tab-a', flatten: true })).sessionId);
+  // When
+  await view.cdp.call('Target.activateTarget', { targetId: 'tab-a' });
+  // Then
+  assert.deepEqual({ switches: chrome.switches, early: chrome.early }, { switches: ['tab-a', 'tab-b', 'tab-a'], early: 0 });
   view.client.close();
 });
 

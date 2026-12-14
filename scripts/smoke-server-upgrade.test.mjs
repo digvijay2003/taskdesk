@@ -43,3 +43,37 @@ test('upgrade verification detects a changed or missing record in each category'
     await assert.rejects(verifyUpgradeRecords(requestFor({ ...responses(), [path]: value }), fixture), error);
   }
 });
+
+test('the admin socket comes from the env file, else the unit, and only when it is a socket', async () => {
+  const { adminSocket, overSocket } = await import('./smoke-server-upgrade.mjs');
+  const { mkdtempSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const http = (await import('node:http')).default;
+  const dir = mkdtempSync(join(tmpdir(), 'upgrade-smoke-'));
+  const sock = join(dir, 'admin.sock');
+  const seen = [];
+  const server = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', () => {
+      seen.push({ url: req.url, method: req.method, header: req.headers['x-taskdesk'], body });
+      res.writeHead(req.url === '/api/missing' ? 404 : 200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: true }));
+    });
+  });
+  await new Promise((r) => server.listen(sock, r));
+  try {
+    assert.equal(adminSocket(`TASKDESK_MODE=server\nTASKDESK_ADMIN_SOCKET=${sock}\n`, ''), sock);
+    assert.equal(adminSocket('', `TASKDESK_MODE=server TASKDESK_ADMIN_SOCKET=${sock}`), sock);
+    const plain = join(dir, 'plain');
+    writeFileSync(plain, '');
+    assert.equal(adminSocket(`TASKDESK_ADMIN_SOCKET=${plain}\n`, ''), null);
+    assert.equal(adminSocket('', ''), null);
+    assert.deepEqual(await overSocket(sock, 'passwords/reveal', { slug: 's', id: 'i' }), { ok: true });
+    assert.deepEqual(seen[0], { url: '/api/passwords/reveal', method: 'POST', header: '1', body: '{"slug":"s","id":"i"}' });
+    await assert.rejects(overSocket(sock, 'missing'), /HTTP 404/);
+  } finally {
+    server.close();
+  }
+});

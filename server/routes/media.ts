@@ -222,7 +222,25 @@ type Mention = { by: string | null; at: number };
 /** Per task: every media path its events name, with who named it and when. Built once, then only new events; again
  *  from the start after an event changed in place. */
 const mentions = new Map<string, { n: number; patches: number; refs: Map<string, Mention[]> }>();
-const MEDIA_PATH = /\/[^"\n\\]*?\.(?:png|jpe?g|gif|webp|mp4|webm|mov)(?!\w|\.\w)/gi;
+const MEDIA_EXT = /\.(?:png|jpe?g|gif|webp|mp4|webm|mov)(?!\w|\.\w)/gi;
+
+/** Every non-overlapping `/….<ext>` span in a JSON-stringified text, in linear time (no regex backtracking on `/`). */
+export function mediaSpans(s: string): string[] {
+  const out: string[] = [];
+  let floor = 0;
+  for (const m of s.matchAll(MEDIA_EXT)) {
+    const end = m.index + m[0].length;
+    let firstSlash = -1;
+    for (let i = m.index - 1; i >= floor; i--) {
+      const ch = s.charCodeAt(i);
+      if (ch === 34 || ch === 10 || ch === 92) break; // ", \n, \
+      if (ch === 47) firstSlash = i; // /
+    }
+    if (firstSlash >= 0) out.push(s.slice(firstSlash, end));
+    floor = end;
+  }
+  return out;
+}
 
 /** What of an event counts as a mention, and whose: only what its author wrote. A person's message (its writer), the
  *  agent's text and its cards' text, media and links (the task's owner: their agent). Not tool calls, to-dos, activity
@@ -251,10 +269,11 @@ function indexOf(taskId: string): Map<string, Mention[]> {
   for (const ev of evs.slice(c.n)) {
     const m0 = mentionOf(ev, owner);
     if (!m0) continue;
-    for (const m of JSON.stringify(m0.text).matchAll(MEDIA_PATH)) {
+    for (const span of mediaSpans(JSON.stringify(m0.text))) {
       // A match may start at an earlier "/" of the text ("I/O, see /a/b.png"): every "/" in it may start the path.
-      for (let k = 0; k >= 0; k = m[0].indexOf('/', k + 1)) {
-        const key = m[0].slice(k);
+      for (let k = 0; k >= 0; k = span.indexOf('/', k + 1)) {
+        const key = span.slice(k);
+        if (key.length > 4096) continue;
         // Also under its real path (a home reached through a link, "..") when the file is there: lookups use that.
         let real: string | undefined;
         try {

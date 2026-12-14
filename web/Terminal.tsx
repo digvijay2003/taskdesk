@@ -8,7 +8,7 @@ import { wsUrl } from './api.ts';
 import { linksIn, signInFrom, type SignIn } from './termlinks.ts';
 import { isPasteKey } from './termkeys.ts';
 import { useT } from './i18n.ts';
-import { Button } from './ui.tsx';
+import { Button, Shimmer } from './ui.tsx';
 
 const openUrl = (url: string) => window.open(url, '_blank', 'noopener');
 
@@ -113,7 +113,7 @@ export function TerminalPane({ spec, onClose, docked = false, hidden = false }: 
     <div className={docked ? "term docked" : "term"} hidden={hidden}>
       <div className="term-head">
         <span className="term-title">{spec.label}</span>
-        {!spec.id && <span className="term-starting">{tr("Starting…")}</span>}
+        {!spec.id && <Shimmer className="term-starting">{tr("Starting…")}</Shimmer>}
         {exit !== null && (
           <span className={exit === 0 ? 'term-ok' : 'term-bad'}>
             {exit === 0 ? (spec.autoClose ? tr('Done. The agent continues.') : tr('Done.')) : tr('Failed (exit {code})', { code: exit })}

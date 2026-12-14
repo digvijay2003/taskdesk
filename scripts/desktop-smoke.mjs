@@ -176,7 +176,7 @@ function checkInstalledPkg(pkgPath, target, label) {
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
   const errs = verifyPackageVersion(pkg, target);
   if (errs.length) throw new Error(`${label} package.json check failed: ${errs.join('; ')}`);
-  ok(`${label} package.json matches ${target.label} (${target.technical})`);
+  ok(`${label} package.json matches ${target.label ?? target.technical} (${target.technical})`);
 }
 
 async function runMac({ target, previous, serverUrl, workDir }) {
@@ -284,7 +284,7 @@ try {
     fs.rmSync(workDir, { recursive: true, force: true });
     process.exit(0);
   }
-  console.log(`Desktop smoke (${PLATFORM}/${ARCH}): target ${target.tag} (${target.label}), previous ${previous ? previous.tag : 'none'}`);
+  console.log(`Desktop smoke (${PLATFORM}/${ARCH}): target ${target.tag} (${target.label ?? target.technical}), previous ${previous ? previous.tag : 'none'}`);
 
   server = await startLocalServer(workDir);
   if (PLATFORM === 'darwin') await runMac({ target, previous, serverUrl: server.url, workDir });

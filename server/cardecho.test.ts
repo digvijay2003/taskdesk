@@ -62,3 +62,13 @@ test('a text with new content after a card still shows', () => {
   assert.equal(repeatsAfterCard('One more thing: the 9:12 is often late on Mondays, so the 8:42 is a safer choice if you need to be there by 10:30.', turn), false);
   assert.equal(repeatsAfterCard('', turn), false);
 });
+
+// #3002: Ask mode on a done task: report_done is held back, and the agent then points at its answer once more.
+test('after a held done card, a short restatement of the answer is a repeat; a new fact still shows', () => {
+  const tokyo = 'In Tokio ist es gerade **22:39 Uhr** (14.12.2026) — Tokio liegt in UTC+9.';
+  const turn = { ask: null, done: null, said: ['Tokio: 22:39 Uhr (UTC+9).', tokyo], earlier: [tokyo], lastText: tokyo };
+  assert.equal(repeatsAfterCard('Die Antwort steht oben im Chat: **22:39 Uhr** in Tokio (UTC+9).', turn), true);
+  assert.equal(repeatsAfterCard('In Osaka ist es übrigens auch 22:39 Uhr, in Seoul dagegen schon 23:39 Uhr.', turn), false);
+  // Without a held card the looser rule does not apply.
+  assert.equal(repeatsAfterCard('Die Antwort steht oben im Chat: **22:39 Uhr** in Tokio (UTC+9).', { ...turn, said: [], done: { summary: 'Zeit in Tokio nachgeschaut.' } }), false);
+});

@@ -71,6 +71,8 @@ export function firstNameOf(who: string): string {
   if (!first) {
     const local = (a?.email || who).split("@")[0] ?? "";
     // An address like "jane.doe" or "jane_doe" gives "Jane"; "info", "hello", "noreply" give nothing.
+    // "no-reply" and "do-not-reply" are checked whole, before the split would turn them into "No" or "Do".
+    if (/^(?:do[-_.]?not[-_.]?reply|no[-_.]?reply)(?:[._+-]|$)/i.test(local)) return "";
     const w = local.split(/[._+-]/)[0] ?? "";
     if (!/^\p{L}{2,}$/u.test(w) || /^(info|hello|hi|mail|office|team|support|contact|sales|admin|no-?reply|kontakt)$/i.test(w) || w === local && /\d/.test(local)) return "";
     first = w;

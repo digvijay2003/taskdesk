@@ -11,7 +11,7 @@ import { useT } from "./i18n.ts";
 import { Button, CloseX, IconButton, Kbd } from "./ui.tsx";
 import { ariaKeys } from "./keys.ts";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./components/ui/dropdown-menu.tsx";
-import type { TabId, Tool } from "./paneltabs.ts";
+import { toolOf, type TabId, type Tool } from "./paneltabs.ts";
 
 /** A tool in the launcher. `extra`: what it has now (Changes: +N −M, Background jobs: how many run). */
 export type LauncherItem = { id: Tool; label: string; icon: ReactNode; keys?: string; extra?: ReactNode; run: () => void };
@@ -77,7 +77,7 @@ export function RightPanel({ off = false, tabs, active, narrow, items, launcher,
       <div className="preview-head rp-strip">
         <div className="rp-tabs" role="tablist" aria-label={tr("Open tools")} ref={strip} onKeyDown={onKey}>
           {tabs.map((t) => (
-            <span key={t.id} className={`rp-tab${t.id === active ? " on" : ""}`}>
+            <span key={t.id} data-tool={toolOf(t.id)} className={`rp-tab${t.id === active ? " on" : ""}`}>
               <Button variant="ghost" size="sm" className="rp-tab-name" role="tab" aria-selected={t.id === active} tabIndex={t.id === active ? 0 : -1} onClick={() => onPick(t.id)} title={t.title ?? t.label}>
                 {t.icon}
                 <span>{t.label}</span>

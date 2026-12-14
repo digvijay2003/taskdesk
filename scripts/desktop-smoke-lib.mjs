@@ -62,7 +62,9 @@ export function parseReleaseInfo(release) {
     const nm = TITLE_RE.exec(String(release.name || '').trim());
     const version = nm ? nm[1] : technical;
     const build = nm && nm[2] !== undefined ? Number(nm[2]) : null;
-    const label = build === null ? version : `${version} (build ${build})`;
+    // A bridge's title names no shown version ("Taskdesk desktop bridge (0.5.225)"): its app shows the beta's or
+    // stable's name, so there is no label to compare (verifySmokeResult skips it).
+    const label = !nm ? null : build === null ? version : `${version} (build ${build})`;
     return { tag, technical, version, build, label, assets, kind: /<!--\s*bridge\s*-->/.test(String(release.body || '')) ? 'bridge' : 'legacy' };
   }
   const rt = RELEASE_TAG_RE.exec(tag);

@@ -24,6 +24,16 @@ export function recentKeys(rows: Row[], now = Date.now(), days = 3): Set<string>
 
 export const picksOf = (rows: Row[], keys: Set<string>): SessionPick[] => rows.filter((r) => keys.has(r.key)).map((r) => ({ from: r.from, engine: r.engine, id: r.id }));
 
+/** Picks per request: the server brings in at most 100 at once (`MAX_PICKS` in server/sessionimport.ts). */
+export const PICKS_PER_REQUEST = 100;
+
+/** The picks in requests of at most `n` each, in order, so "Bring in all" brings in all of them. */
+export function batches<T>(list: T[], n = PICKS_PER_REQUEST): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < list.length; i += n) out.push(list.slice(i, i + n));
+  return out;
+}
+
 /** Count local dates for both the heading and the row, even when a day lasts 23 or 25 hours. */
 function daysAgo(at: number, now: number): number {
   const midnight = (ms: number) => new Date(ms).setHours(0, 0, 0, 0);

@@ -275,7 +275,7 @@ scopes. (The sealed box's AAD names its purpose since 06.12.2026, docs/logins.md
   tags count too.
 - Channels: internal testing is `edge` (the maintainers), open testing (track `beta`, opt in at
   https://play.google.com/apps/testing/dev.taskdesk.mobile) is `beta`, production is `stable`. A build moves on only
-  through `.github/workflows/promote.yml` (`gh workflow run promote.yml -f to=beta` / `-f to=stable`), which makes the
+  through [Promote](../RELEASING.md#review-the-github-release-notes-before-publishing), which makes the
   newest `android-b*` (or older `android-v*`) build on or before the promoted commit that track's release (`scripts/play-promote.mjs`, Play
   Developer API edits, status completed, the release notes it had on internal). The service account may only
   release to testing tracks: production gets a 403 until it also has "Release to production, exclude devices, and use

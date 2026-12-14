@@ -138,6 +138,10 @@ export const UNDO_TABLE: Record<string, Entry> = {
   usagePlan: { what: () => t("Set an account's plan"), why: () => t("Pick the plan again on the Usage page.") },
   // Server
   setServerUpdate: { what: () => t("Changed server updates"), why: () => t("An update cannot be taken back; change the setting again.") },
+  // Team changes server access or issues a one-time credential.
+  setPersonAdmin: { what: () => t("Changed a person's role"), why: SECURITY },
+  removePerson: { what: () => t("Removed a person from the server"), why: SECURITY },
+  newInvite: { what: () => t("Made an invite link"), why: SECURITY },
   // WhatsApp
   whatsappLink: { what: () => t("Linked WhatsApp"), why: () => t("Unlink it in Settings › Chat apps › WhatsApp.") },
   whatsappUnlink: { what: () => t("Unlinked WhatsApp"), why: () => t("Link it again with a new QR code.") },
@@ -197,6 +201,7 @@ export const UNDO_TABLE: Record<string, Entry> = {
   loginAgain: { what: () => t("Signed in again"), why: SECRET },
   loginDevice: { what: () => t("Signed in again"), why: SECRET },
   setConnectorLevel: { what: () => t("Changed a connector's level"), why: () => t("Set it again in Connectors.") },
+  githubLogout: { what: () => t("Signed out of GitHub"), why: () => t("Sign in again in Settings › Connectors › GitHub.") },
   // The GitHub App of the sign-in: a change drops the old app's token, so going back needs a new sign-in too.
   setGithubApp: { what: () => t("Changed the GitHub App"), why: () => t("Set the other app again in Settings › Connectors › GitHub and sign in again.") },
   // Server browser
@@ -264,7 +269,7 @@ export const UNDO_TABLE: Record<string, Entry> = {
 /** Change calls whose place of the click records the step itself (with a real inverse where there is one): the
  *  table must not record them a second time. */
 export const AT_CLICK = [
-  "setModel", "use", "switchAccount", "defaultPlace", "openSideChat", "setSeen", "create", "todoTask", "reply", "setBugOffers",
+  "setModel", "use", "switchAccount", "defaultPlace", "openSideChat", "setSeen", "create", "todoTask", "reply", "setBugOffers", "setClipboard",
   "remind", "fork", "setBot", "nameJob", "cronJob", "setWork", "rename", "saveSettings", "accountOrder", "providerEmail",
   "addTodo", "editTodo", "deleteTodo", "addTodoGroup", "editTodoGroup", "deleteTodoGroup",
   "addIssue", "editIssue", "deleteIssue", "restoreIssue", "addIssueGroup", "editIssueGroup", "deleteIssueGroup",
@@ -284,6 +289,8 @@ export const NO_STEP = [
   "openClaude", "browserTicket", "macBrowserOpen", "checkLogin", "accountCheck", "addAccountStatus", "retryVoice", "cancelVoice",
   // The tour's answers: each step has its own Back in the tour.
   "onboardingStep",
+  // The bug report preview (web/BugReport.tsx): it only builds the report to show; nothing is sent or saved.
+  "bugPreview",
   // A widget page's preview address: only adds the page to the task's Preview list, like opening it.
   "widgetPreview",
   // The profile picture (Settings › Updates and system): the row itself is the way back (Use initials, Use account picture, Upload…).
@@ -292,6 +299,8 @@ export const NO_STEP = [
   "devServerStart", "devServerRestart", "devServerStop",
   // The desktop app reports its own version (Settings › Maintenance › Versions); nothing the person changed.
   "deviceSeen",
+  // clipboard_set (server/clipboard.ts): a window says it is in use, a device reports a copy; nothing to take back.
+  "clipboardHere", "clipboardCopied",
   // The app reports the person's time zone on start (App.tsx): no click of the person's.
   "setTimeZone",
   // Learned dictionary words from edits to dictated text (web/dictlearn.ts): automatic background learning, removable in Settings › Voice › Dictionary.

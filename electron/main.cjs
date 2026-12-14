@@ -7,6 +7,8 @@ const { app, autoUpdater, BrowserWindow, Menu, Notification, clipboard, dialog, 
 const updater = require('./updater.cjs');
 // Squirrel gives the shortcut hook 15 seconds. Handle it before loading the normal desktop startup modules.
 if (process.platform === 'win32' && updater.handleSquirrelEvent(app)) return;
+// If that hook was cancelled before the shortcuts were written, create them on this start (#1474).
+if (process.platform === 'win32') updater.repairMissingShortcuts(app);
 
 const { execFile, execFileSync, spawn } = require('node:child_process');
 const fs = require('node:fs');
@@ -304,6 +306,16 @@ ipcMain.handle('window:capture', async (e) => {
   } catch {
     return null;
   }
+});
+
+// clipboard_set (server/clipboard.ts, preload.cjs clipboardWrite): only the app's own top window writes, plain text up
+// to 32 KB (the server's limit); never reads the clipboard.
+ipcMain.handle('clipboard:write', (e, text) => {
+  const w = BrowserWindow.fromWebContents(e.sender);
+  if (!w || w.isDestroyed() || (w !== win && w !== privateWin) || !e.senderFrame || e.senderFrame.parent) return false;
+  if (typeof text !== 'string' || !text || Buffer.byteLength(text) > 32 * 1024) return false;
+  clipboard.writeText(text);
+  return true;
 });
 
 ipcMain.handle('window:front', (e) => {
@@ -1069,6 +1081,7 @@ async function ensureChromeRelay() {
       server.writeMesh(SERVER_FILE, { ...MESH, chromePort: relayPort });
     }
     writeMeshLive();
+    computer?.refresh(); // the computer channel tells the server the relay's port at once (phone app: Your Chrome)
   } catch (err) {
     console.log('[chrome relay]', err.message);
     relay = null;
@@ -1892,6 +1905,10 @@ function startComputer() {
     // The app's own files (its server address, its window state, the device key and its pairing) are not for agents.
     refused: [app.getPath('userData')],
     headers: meshHeaders,
+    // Settings › Maintenance › Update settings on the web or the phone: this app's own channel, picked by the person.
+    channel: { get: () => ownChannel.now(), set: (c) => updater.setUpdateChannel(c) },
+    // The Chrome relay's port on the Taskdesk network: the phone app makes a connect code for this Chrome with it.
+    chromePort: () => relayPort,
     log: (...a) => console.log('[computer]', ...a),
     onStatus: (s) => (console.log(`[computer] ${s.state}${s.error ? `: ${s.error}` : ''}`), menu()),
   });

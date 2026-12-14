@@ -85,9 +85,13 @@ export function whoOf(ev: { kind: string; by?: string; person?: string }, me: st
   return `${nameOf(ev.person)}'s message`;
 }
 
-/** The newest of `events` whose excerpt is this quote's: where a click on a quote jumps to. */
-export function sourceOf<E extends { id: string; text: string }>(events: E[], quote: Quote): E | undefined {
-  for (let i = events.length - 1; i >= 0; i--) if (excerptOf(events[i].text) === quote.excerpt) return events[i];
+/** The newest of `events` whose excerpt is this quote's: where a click on a quote jumps to. `reply`: the id of the
+ *  message that carries the quote. A reply quotes only what came before it, so the search stops at the reply: a later
+ *  message with the same words, or the reply itself, is never its source. A reply not in `events` (not sent yet)
+ *  comes after all of them. */
+export function sourceOf<E extends { id: string; text: string }>(events: E[], quote: Quote, reply?: string): E | undefined {
+  const at = reply === undefined ? -1 : events.findIndex((e) => e.id === reply);
+  for (let i = (at >= 0 ? at : events.length) - 1; i >= 0; i--) if (excerptOf(events[i].text) === quote.excerpt) return events[i];
   return undefined;
 }
 

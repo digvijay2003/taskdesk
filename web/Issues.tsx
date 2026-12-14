@@ -12,6 +12,7 @@ import { DatePick, TimePick } from "./DatePick.tsx";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { agoText } from "./ago.ts";
 import { api, type Issue, type IssueFields, type IssueGroup, type IssueList, type IssueStatus, type Task } from "./api.ts";
+import { fold, hasFolded } from "./find.ts";
 import { I } from "./icons.tsx";
 import { Badge, Button, Chip, Dot, Empty, IconButton, Segmented, Select, Kbd, SkeletonRows } from "./ui.tsx";
 import { Button as UiButton } from "./components/ui/button.tsx";
@@ -105,9 +106,9 @@ function TagPick({ value, onChange, tags, onPick }: { value: string; onChange: (
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(0);
   const field = useRef<HTMLInputElement>(null);
-  const q = value.trim().toLowerCase();
-  const shown = tags.filter((t) => t.name.toLowerCase().includes(q)).slice(0, 12);
-  const fresh = q && !tags.some((t) => t.name.toLowerCase() === q) ? value.trim() : null;
+  const q = fold(value.trim());
+  const shown = tags.filter((t) => hasFolded(t.name, q)).slice(0, 12);
+  const fresh = q && !tags.some((t) => fold(t.name) === q) ? value.trim() : null;
   const rows: { name: string; color?: string; fresh?: boolean }[] = [...shown, ...(fresh ? [{ name: fresh, fresh: true }] : [])];
   const pick = (n: string) => {
     onPick(n);
@@ -1097,6 +1098,8 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
               disabled={importing}
               onSelect={() => {
                 setImporting(true);
+                // The menu closes on the click: the toast says it runs (Linear can take a few seconds).
+                flash(tr("Importing from Linear…"));
                 api.importLinear().then(
                   (r) => {
                     setImporting(false);

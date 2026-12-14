@@ -95,8 +95,10 @@ export function leftNote(events: ChatEvent[], ask: AskEv): string {
 // ---- sudo on a server card ----
 
 /** A command that runs sudo: at its start, at the start of a later line, or after ;, &, |, ( (so also after &&, || and
- *  inside $(…)). A guard, not a security boundary: backticks or `bash -c "sudo …"` stay out of scope. */
-export const usesSudo = (command: string) => /(^|[;&|(\n])\s*sudo\b/.test(command);
+ *  inside $(…)), with an optional path in front of it (/usr/bin/sudo). A guard, not a security boundary: backticks or
+ *  `bash -c "sudo …"` stay out of scope, and so does sudo as a word or an argument (grep sudo /etc/group,
+ *  ls -la /usr/bin/sudo). */
+export const usesSudo = (command: string) => /(^|[;&|(\n])\s*(?:\S*\/)?sudo\b/.test(command);
 
 /**
  * ask_user, when sudo cannot work in the server's terminal (sudoBlocked in mode.ts): the error for a card with a

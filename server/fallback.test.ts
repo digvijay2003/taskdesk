@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LimitBook, byRoom, fallbackOf, firstLive, isSubscription, orderSubscriptions, pickFallback, quotaText, rankFallbacks, resetsIn, roomOf, sameKindFirst, signedOutError, tierModels } from './fallback.ts';
+import { LimitBook, byRoom, exhaustedUntil, fallbackOf, firstLive, isSubscription, orderSubscriptions, pickFallback, quotaText, rankFallbacks, resetsIn, roomOf, sameKindFirst, signedOutError, tierModels } from './fallback.ts';
 
 const c = (id: string, ready = true) => ({ id, ready });
 const none = () => false;
@@ -21,6 +21,13 @@ test('resetsIn reads Antigravity, Codex and general API reset durations', () => 
   assert.equal(resetsIn('Too many requests, retry in 45s'), 45_000);
   assert.equal(resetsIn('Available again in 1 day 3 hrs'), (24 + 3) * 3600_000);
   assert.equal(resetsIn('quota reached'), null);
+});
+
+test('resetsIn reads milliseconds and decimal seconds, as OpenAI-compatible APIs word a short rate limit', () => {
+  // "820ms" is not 820 minutes: the task would wait for 13.7 hours instead of a second.
+  assert.equal(resetsIn('Rate limit reached for gpt-4o-mini on requests per min (RPM): Limit 3, Used 3, Requested 1. Please try again in 820ms.'), 820);
+  assert.equal(resetsIn('Please try again in 1.5s.'), 1500);
+  assert.equal(resetsIn('Please try again in 6m0s.'), 6 * 60_000);
 });
 
 test('quotaText: the short quota note counts, the agent work does not', () => {
@@ -92,6 +99,12 @@ test('tierModels: strong and fast of each subscription from its own list', () =>
     { id: 'gpt-6-luna', description: 'Fast and affordable model for easier tasks.' },
   ];
   assert.deepEqual(tierModels('codex', codex), { strong: 'gpt-6.2-astra', fast: 'gpt-6.2-sol' });
+  const codexDefaultStrong = [
+    { id: 'gpt-6.3-astra', description: 'Our most capable and intuitive model.', isDefault: true },
+    { id: 'gpt-6.2-sol', description: 'Fast, go-to model for coding and everyday work.' },
+    { id: 'gpt-6-luna', description: 'Fast and affordable model for easier tasks.' },
+  ];
+  assert.deepEqual(tierModels('codex', codexDefaultStrong), { strong: 'gpt-6.3-astra', fast: 'gpt-6.2-sol' });
   const gemini = [{ id: 'gemini-4-flash', label: 'Gemini 4 Flash' }, { id: 'gemini-4-pro', label: 'Gemini 4 Pro' }];
   assert.deepEqual(tierModels('antigravity', gemini), { strong: 'gemini-4-pro', fast: 'gemini-4-flash' });
   const gemini4 = [
@@ -141,4 +154,16 @@ test('sameKindFirst: a limited Codex or Antigravity account moves to the next ac
   assert.deepEqual(sameKindFirst(subs, 'codex').map((s) => s.id), ['codex-2', 'codex-3', 'claude', 'antigravity']);
   assert.deepEqual(sameKindFirst(subs, 'antigravity').map((s) => s.id), ['antigravity', 'claude', 'codex-2', 'codex-3']);
   assert.deepEqual(sameKindFirst(subs, undefined), subs);
+});
+
+test('exhaustedUntil: returns capped reset time only when a live window is at 100 %', () => {
+  const now = 1_000_000;
+  assert.equal(exhaustedUntil(null, now), null);
+  assert.equal(exhaustedUntil([], now), null);
+  assert.equal(exhaustedUntil([{ pct: 60, resetsAt: now + 60_000 }], now), null);
+  assert.equal(exhaustedUntil([{ pct: 100, resetsAt: now - 1000 }], now), null);
+  assert.equal(exhaustedUntil([{ pct: 100, resetsAt: now + 30_000 }], now, 180_000), now + 30_000);
+  assert.equal(exhaustedUntil([{ pct: 100, resetsAt: now + 3_600_000 }], now, 180_000), now + 180_000);
+  assert.equal(exhaustedUntil([{ pct: 100, resetsAt: null }], now, 180_000), now + 60_000);
+  assert.equal(exhaustedUntil([{ pct: 100, resetsAt: now + 90_000 }, { pct: 100, resetsAt: now + 20_000 }], now, 180_000), now + 20_000);
 });

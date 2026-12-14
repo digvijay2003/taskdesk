@@ -15,6 +15,11 @@ test('only http://localhost callbacks on a free port are opened', () => {
     'http://localhost:22/x',
     'http://localhost:5270/api/tasks',
     'http://localhost:5272/x',
+    'http://localhost:5710/cb?code=1',
+    'http://localhost:9333/cb?code=1',
+    'http://localhost:9222/cb?code=1',
+    'http://localhost:7400/cb?code=1',
+    'http://localhost:50443/cb?code=1',
     'http://user:pw@localhost:54123/callback',
     'file:///etc/passwd',
     'not a url',
@@ -39,6 +44,12 @@ test('finishCallback opens the address here and says how it went, without the pa
     const bad = await finishCallback(`http://127.0.0.1:${port}/bad?code=x`);
     assert.equal(bad.ok, false);
     assert.match(bad.message, /400/);
+    // Multiplayer: a port owned by another user / root is never fetched and returns the generic "nothing waits" message.
+    got = '';
+    const foreign = await finishCallback(`http://127.0.0.1:${port}/callback?code=x`, { person: 'bob', multi: true, checkPort: () => 'forbidden' });
+    assert.equal(foreign.ok, false);
+    assert.match(foreign.message, /Nothing waits/);
+    assert.equal(got, '');
   } finally {
     srv.close();
   }

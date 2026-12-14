@@ -230,14 +230,24 @@ export const dropSeal = (person: string, name: string) => recOf(person, name) &&
 
 const modeText = (g: Pick<Grant, 'mode'>) => (g.mode === 'write' ? 'read and write' : 'read only');
 
-/** The key request a sealed connector's task request waits for (vault.ts `request`), or null (not sealed). */
+/** The key request a connector's task request waits for (vault.ts `request`), or null (no linked device). */
 function link(g: Grant): string | null {
-  const name = g.account.replace(/^kit_/, '');
+  if (!g.account.startsWith('kit_')) return null;
+  const name = g.account.slice(4);
   const seal = sealOf(g.person, name);
-  if (seal === 'none') return null;
   if (seal === 'locked') throw new Error(`${name}: ${LOCKED} (Settings › Connectors).`);
-  const [first, ...more] = itemsOf(g.person, name);
-  const lg = requestSecret({ person: g.person, taskId: g.taskId, taskTitle: g.taskTitle, reason: `${modeText(g)}, ${g.minutes} min · ${g.reason}`, item: first, more, site: `${name} (${modeText(g)})`, minutes: g.minutes });
+  if (seal === 'sealed') {
+    const [first, ...more] = itemsOf(g.person, name);
+    const lg = requestSecret({ person: g.person, taskId: g.taskId, taskTitle: g.taskTitle, reason: `${modeText(g)}, ${g.minutes} min · ${g.reason}`, item: first, more, site: `${name} (${modeText(g)})`, minutes: g.minutes });
+    return lg.id;
+  }
+  // Unsealable connector at "Asks you" (e.g. github, or key-only with only shared keys):
+  // ask every linked device (computer Touch ID + phone Face ID) via the person's "Asks you" vault.
+  if (!hasDevice(g.person)) return null;
+  const v = credVault(g.person);
+  if (!opensOn(g.person, v.slug).length) return null;
+  const label = `${name} (${modeText(g)})`;
+  const lg = requestSecret({ person: g.person, taskId: g.taskId, taskTitle: g.taskTitle, reason: `${modeText(g)}, ${g.minutes} min · ${g.reason}`, item: { vault: v.slug, id: '', name: label }, site: label, minutes: g.minutes });
   return lg.id;
 }
 
@@ -267,9 +277,16 @@ function onKeyRequest(lg: LoginGrant) {
     const vals = takeSecretValues(lg.id);
     for (const g of waiting) {
       try {
-        const cred = vals && credOf(g.person, g.account.replace(/^kit_/, ''), vals);
-        if (cred) approve(g.person, g.id, undefined, undefined, undefined, cred);
-        else fail(g.person, g.id, 'The sign-in could not be opened.');
+        const name = g.account.replace(/^kit_/, '');
+        if (recOf(g.person, name)) {
+          const cred = vals && credOf(g.person, name, vals);
+          if (cred) approve(g.person, g.id, undefined, undefined, undefined, cred);
+          else fail(g.person, g.id, 'The sign-in could not be opened.');
+        } else if (vals) {
+          approve(g.person, g.id, undefined, undefined, undefined, undefined, true);
+        } else {
+          fail(g.person, g.id, 'The approval could not be verified.');
+        }
       } catch (e) {
         fail(g.person, g.id, (e as Error).message);
       }

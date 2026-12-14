@@ -323,7 +323,19 @@ struct MacPage: Decodable {
     var pendingList: [Asking]?
     var refused: [Asking]?
     /// Every paired computer with its `platform` (mac, windows, linux; missing: a Mac): the Computer guard is a Mac's alone.
-    struct Paired: Decodable { var id: String; var platform: String? }
+    struct Paired: Decodable, Identifiable {
+        /// What the computer said in its hello: its caps (`update-channel`: its channel can be switched from here) and
+        /// its own install's update channel.
+        struct Info: Decodable { var caps: [String]?; var channel: String? }
+        var id: String
+        var platform: String?
+        var name: String?
+        var hostName: String?
+        var online: Bool?
+        var info: Info?
+        var label: String { hostName ?? name ?? tr("A computer") }
+        var canSwitchChannel: Bool { online == true && info?.caps?.contains("update-channel") == true }
+    }
     var macs: [Paired]?
 }
 
@@ -486,6 +498,11 @@ struct MeshDevice: Decodable, Identifiable, Hashable {
     var lastSeen: String?
     /// The place id when the server found this device to be the person's computer running tasks (shown once, as that place; DeviceGroups.swift).
     var place: String?
+    /// "phone", "computer" or "server" (newer servers; nil: a computer). Settings › Environments groups by it (EnvMap.swift).
+    var kind: String? = nil
+    /// The device that asked (`GET /api/mesh?self=<the phone's own network address>`): this phone.
+    var isSelf: Bool? = nil
+    private enum CodingKeys: String, CodingKey { case id, name, ip, online, lastSeen, place, kind, isSelf = "self" }
 }
 /// GET /api/tasks/<id>/devservers (server/devservers.ts): the dev servers of the task's .taskdesk/launch.json and their state.
 struct DevServerList: Decodable { var servers: [DevServer] = [] }
@@ -514,6 +531,30 @@ struct MeshShareItem: Decodable, Identifiable, Equatable { var id: String; var p
 struct MeshShareMade: Decodable { var share: Share; struct Share: Decodable { var id: String } }
 /// POST /api/mesh/join: the one-time code (valid once, until `expires`).
 struct MeshJoin: Decodable { var code: String; var expires: String }
+/// GET /api/mobile/pair (routes/mobile.ts): the person's own Tailscale pairing link (taskdesk://pair?host&port&token),
+/// for another phone to scan while the Taskdesk network is off; `mesh`: the server is on the Taskdesk network (then
+/// Add a phone makes a network invite link instead). No `url`: no Tailscale here.
+struct MobilePair: Decodable { var url: String?; var mesh: Bool? }
+
+/// Settings › Environments › Load (GET /api/system/history, server/loadhistory.ts; web/Load.tsx's LoadHistory): the
+/// last 1, 7 or 30 days of one-minute samples as chart buckets, the stats and the verdict.
+struct LoadHistory: Decodable {
+    struct Bucket: Decodable { var at: Double; var cpu: Double; var mem: Double; var busy: Double }
+    struct Stats: Decodable {
+        var minutes: Double; var cpuBusyShare: Double; var memTightShare: Double; var cpuP95: Double; var loadP95: Double
+        var tasksMax: Double; var disk: Double; var cores: Double; var memGb: Double
+    }
+    struct Reason: Decodable { var kind: String; var share: Double?; var pct: Double? }
+    struct Suggest: Decodable { var cores: Double?; var memGb: Double?; var disk: Bool? }
+    struct Advice: Decodable { var verdict: String; var reasons: [Reason]; var suggest: Suggest }
+    struct Computer: Decodable { var name: String }
+    var days: Int
+    var buckets: [Bucket]
+    var stats: Stats
+    var advice: Advice
+    /// A server with a paired computer: its name (`machine=computer` gives its history); nil without one.
+    var computer: Computer?
+}
 
 struct PlaceItem: Codable, Hashable, Identifiable {
     let id: String
@@ -1235,13 +1276,16 @@ struct API {
         struct Resp: Codable { var providers: [ProviderUsage] }
         return try JSONDecoder().decode(Resp.self, from: await send("/api/providers", timeout: 35)).providers
     }
-    /// Settings › AI cost of the web: what was paid in the last `days` days, split by provider, day, person and task.
-    func usage(days: Int) async throws -> UsageSummary {
-        try JSONDecoder().decode(UsageSummary.self, from: await send("/api/usage?days=\(days)", timeout: 40))
+    /// Settings › AI cost: the selected period, then subscription costs once the provider lookup finishes.
+    func usage(days: Int, month: String? = nil, waitPlans: Bool = false) async throws -> UsageSummary {
+        let period = month.map { "month=\($0)" } ?? "days=\(days)" // i18n-ignore: API query parameters
+        let path = "/api/usage?\(period)&report=1" + (waitPlans ? "&waitPlans=1" : "")
+        return try JSONDecoder().decode(UsageSummary.self, from: await send(path, timeout: waitPlans ? 55 : 12))
     }
-    /// The same for one calendar month (`YYYY-MM`, UTC like the ledger's days).
-    func usage(month: String) async throws -> UsageSummary {
-        try JSONDecoder().decode(UsageSummary.self, from: await send("/api/usage?month=\(month)", timeout: 40))
+    /// Settings › AI cost › By provider › Pick plan: the plan of a Claude account whose plan Anthropic does not say
+    /// (nil: unknown again). The route lets only admins, or the single person outside a shared server, set it.
+    func setUsagePlan(account: String, plan: String?) async throws {
+        _ = try await send("/api/usage/plan", method: "POST", body: ["account": account, "plan": plan.map { $0 as Any } ?? NSNull()], timeout: 20)
     }
     /// The limit row: put this account first for new tasks (tasks that wait on a limit go on), or let Taskdesk sign a
     /// rejected login in again by itself (a "Claude account re-login" task; shared server only).
@@ -1328,6 +1372,16 @@ struct API {
     /// Update now (`now`), or an admin's channel or automatic updates.
     func askServerUpdate(_ body: [String: Any]) async throws -> ServerUpdate {
         try JSONDecoder().decode(ServerUpdate.self, from: await send("/api/server-update", method: "POST", body: body, timeout: 15))
+    }
+    /// Update settings › Versions: each device's Taskdesk version and channel (routes/update.ts, server/devices.ts).
+    func devices() async throws -> [SeenDevice] {
+        struct R: Decodable { var devices: [SeenDevice] }
+        return try JSONDecoder().decode(R.self, from: await send("/api/devices", timeout: 10)).devices
+    }
+    /// Update settings › Your computers: a paired computer's own update channel, the person's pick (the computer writes it).
+    func setComputerChannel(_ channel: String, mac: String) async throws -> String {
+        struct R: Decodable { var channel: String }
+        return try JSONDecoder().decode(R.self, from: await send("/api/mac/update-channel", method: "POST", body: ["channel": channel, "mac": mac], timeout: 20)).channel
     }
     // Settings › Maintenance (routes/care.ts): the status, and the person's own care settings (`repair`, `reports`, `nightly`).
     func care() async throws -> CareStatus { try JSONDecoder().decode(CareStatus.self, from: await send("/api/care", timeout: 15)) }
@@ -1422,9 +1476,20 @@ struct API {
     func defaultPlace(_ id: String) async throws { _ = try await send("/api/places/default", method: "POST", body: ["place": id], timeout: 15) }
 
     // The Taskdesk network (server/routes/mesh.ts): the person's devices, a one-time code for a new one, removing one.
-    func mesh() async throws -> MeshPage { try JSONDecoder().decode(MeshPage.self, from: await send("/api/mesh", timeout: 15)) }
+    /// `selfIP`: this phone's own address on the Taskdesk network (MeshNet's endpoint): the server marks that device
+    /// `self` (its requests come through a local forward, so the server cannot see the phone's address itself).
+    func mesh(selfIP: String? = nil) async throws -> MeshPage {
+        let ip = (selfIP ?? "").addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: ".:"))) ?? ""
+        return try JSONDecoder().decode(MeshPage.self, from: await send(ip.isEmpty ? "/api/mesh" : "/api/mesh?self=\(ip)", timeout: 15))
+    }
     /// `kind`: "desktop" (a code to paste into the desktop app) or "phone" (a QR code another phone app scans).
     func meshJoin(_ kind: String) async throws -> MeshJoin { try JSONDecoder().decode(MeshJoin.self, from: await send("/api/mesh/join", method: "POST", body: ["kind": kind], timeout: 20)) }
+    /// Add a phone while the Taskdesk network is off: the person's own pairing link (only theirs; the server refuses agents).
+    func mobilePair() async throws -> MobilePair { try JSONDecoder().decode(MobilePair.self, from: await send("/api/mobile/pair", timeout: 20)) }
+    /// Settings › Environments › Load: `machine` "computer" for the paired computer's history.
+    func loadHistory(days: Int, computer: Bool) async throws -> LoadHistory {
+        try JSONDecoder().decode(LoadHistory.self, from: await send("/api/system/history?days=\(days)\(computer ? "&machine=computer" : "")", timeout: 20))
+    }
     func meshRemove(_ id: String) async throws { _ = try await send("/api/mesh/devices/\(id)", method: "DELETE", timeout: 20) }
     /// Settings › Environments › Shared links: the share links the person sees (GET /api/mesh/shares, server/meshshare.ts).
     func meshShares() async throws -> [MeshShareItem] {

@@ -294,8 +294,26 @@ function fetchFor(pr) {
     execFileSync('git', [...auth, 'clone', '--quiet', '--filter=blob:none', '--no-checkout', `https://github.com/${REPO}.git`, dir], { stdio: 'ignore' });
   }
   git('remote', 'set-url', 'origin', `https://github.com/${REPO}.git`);
-  git('fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${TRUNK}:refs/remotes/origin/${TRUNK}`, `+refs/pull/${pr.number}/head:refs/mq/head`);
-  return git;
+  git('fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${TRUNK}:refs/remotes/origin/${TRUNK}`);
+  let first = null;
+  for (const { remote, ref } of headSources(pr)) {
+    try {
+      git('fetch', '--quiet', '--no-tags', remote, `+${ref}:refs/mq/head`);
+      return git;
+    } catch (err) {
+      first ||= err;
+    }
+  }
+  throw first;
+}
+
+// Where the PR's head is fetched from, in order: GitHub's pull ref, then the branch in the repository it lives in
+// (GitHub sometimes never makes refs/pull/N/head for a PR). Callers check refs/mq/head is still pr.sha.
+export function headSources(pr, repo = REPO) {
+  return [
+    { remote: 'origin', ref: `refs/pull/${pr.number}/head` },
+    { remote: `https://github.com/${pr.headRepo || repo}.git`, ref: `refs/heads/${pr.head}` },
+  ];
 }
 
 // The control: the repository variable MERGE_QUEUE ('' | 'pause <reason>' | 'force'), else the labels `merge-queue:pause`

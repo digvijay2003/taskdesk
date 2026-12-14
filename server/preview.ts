@@ -281,11 +281,12 @@ addEventListener("message",function(e){
 
 /** Puts the shim first into an HTML page (before the page's own scripts), whatever shape its head has. */
 export function withShim(html: string, shim: string): string {
-  const m = /<head[^>]*>/i.exec(html);
+  // [^<>]: a page full of '<head' without a closing '>' stays linear (each try stops at the next '<').
+  const m = /<head\b[^<>]*>/i.exec(html);
   if (m) return html.slice(0, m.index + m[0].length) + shim + html.slice(m.index + m[0].length);
-  const h = /<html[^>]*>/i.exec(html);
+  const h = /<html\b[^<>]*>/i.exec(html);
   if (h) return html.slice(0, h.index + h[0].length) + shim + html.slice(h.index + h[0].length);
-  const d = /<!doctype[^>]*>/i.exec(html);
+  const d = /<!doctype\b[^<>]*>/i.exec(html);
   if (d) return html.slice(0, d.index + d[0].length) + shim + html.slice(d.index + d[0].length);
   return shim + html;
 }

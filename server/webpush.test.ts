@@ -7,7 +7,7 @@ import { createDecipheriv, createECDH, createPublicKey, hkdfSync, randomBytes, v
 
 process.env.TASKDESK_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'td-webpush-'));
 delete process.env.TASKDESK_SECRET_VAPID_PRIVATE_KEY;
-const { addWebSub, encrypt, endpointAllowed, notifyBrowsers, removeWebSub, sendWebPush, vapid, vapidAuth, vapidFrom, webSubscriptions } = await import('./webpush.ts');
+const { addWebSub, encrypt, endpointAllowed, noteBody, notifyBrowsers, removeWebSub, sendWebPush, vapid, vapidAuth, vapidFrom, webSubscriptions } = await import('./webpush.ts');
 
 const b64url = (b: Buffer) => b.toString('base64url');
 
@@ -169,4 +169,13 @@ test('a to-do reminder reaches the browser in the person\'s language; the to-do 
   }
   assert.deepEqual(sent.map((x) => JSON.parse(b.open(x)).title), ['To-do due in 2 days', 'To-do in 2 Tagen fällig']);
   assert.equal(JSON.parse(b.open(sent[1])).body, 'Done', 'the to-do text is the person\'s own, even when it reads like a server text');
+});
+
+test('noteBody: cutting at the title or body limit never splits an emoji in two', () => {
+  const note = JSON.parse(noteBody({
+    title: 'a'.repeat(118) + '😀' + 'b'.repeat(10),
+    body: 'a'.repeat(398) + '😀' + 'b'.repeat(10),
+  }).toString('utf8')) as { title: string; body: string };
+  assert.equal(note.title, 'a'.repeat(118) + '…');
+  assert.equal(note.body, 'a'.repeat(398) + '…');
 });

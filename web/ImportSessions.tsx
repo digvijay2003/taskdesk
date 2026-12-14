@@ -15,7 +15,7 @@ import { Checkbox } from './components/ui/checkbox.tsx';
 import { TourChoice } from './TourChoice.tsx';
 import { useT } from './i18n.ts';
 import type { Foot } from './SetupShell.tsx';
-import { ENGINE_LABEL, ago, enginesFound, folderName, grouped, picksOf, rowsOf } from './sessionpick.ts';
+import { ENGINE_LABEL, ago, batches, enginesFound, folderName, grouped, picksOf, rowsOf } from './sessionpick.ts';
 
 type Choice = 'all' | 'pick' | 'none';
 
@@ -62,19 +62,33 @@ export function ImportSessions({ tour = false, onDone, onSkip, onBack, bindKeys,
     if (busy) return;
     if (!keys.size) return onSkip?.();
     setBusy(true);
-    api.importSessions(picksOf(rows, keys)).then(
-      (r) => {
-        setBusy(false);
-        setResult({ imported: r.imported.length, failed: r.failed });
-        setPicked(new Set());
-        setPicking(false);
-        if (!tour) load();
-      },
-      (e: Error) => {
-        setBusy(false);
-        setError(e.message);
-      },
-    );
+    void (async () => {
+      // The server brings in PICKS_PER_REQUEST at a time: send every pick, one batch after the other.
+      const done: { imported: number; failed: { id: string; error: string }[] } = { imported: 0, failed: [] };
+      const all = batches(picksOf(rows, keys));
+      for (let i = 0; i < all.length; i++) {
+        try {
+          const r = await api.importSessions(all[i]);
+          done.imported += r.imported.length;
+          done.failed.push(...r.failed);
+        } catch (e) {
+          const why = (e as Error).message;
+          // Nothing answered yet: the error alone. Else what came in, and the picks not sent with the error.
+          if (i === 0) {
+            setBusy(false);
+            setError(why);
+            return;
+          }
+          for (const b of all.slice(i)) done.failed.push(...b.map((p) => ({ id: p.id, error: why })));
+          break;
+        }
+      }
+      setBusy(false);
+      setResult(done);
+      setPicked(new Set());
+      setPicking(false);
+      if (!tour) load();
+    })();
   }, [busy, rows, onSkip, tour, load]);
 
   /** ↵ on the choice: bring in all, open the list, or go on without. */

@@ -84,7 +84,7 @@ function helperCall(cmd: string, input: Record<string, unknown>): Promise<Record
       return resolve({ ok: false, error: 'The logins helper is missing (scripts/install.sh builds it).' });
     }
     let out = '';
-    p.stdout?.on('data', (d: Buffer) => (out += d.toString('utf8')));
+    p.stdout?.setEncoding('utf8').on('data', (d: string) => (out += d));
     p.on('error', () => resolve({ ok: false, error: 'The logins helper did not start.' }));
     p.on('close', () => {
       try {

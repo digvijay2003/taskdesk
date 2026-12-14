@@ -58,7 +58,12 @@ export const blockers = c => c.protected ? [] : viaGateway(c) ? (hasSecret(GATEW
 // Absolute node + script paths: the desktop app may start Claude Code without Homebrew on the PATH.
 // A kit with its own config folder (TASKDESK_KIT_HOME, e.g. one person's folder on a server) passes it on to the
 // commands Claude Code runs, so they read that folder's keys.
-const helper = name => `${process.env.TASKDESK_KIT_HOME ? `TASKDESK_KIT_HOME='${CONFIG_DIR}' ` : ''}'${NODE}' '${BIN}' headers ${name}`
+// Every part quoted for the shell Claude Code runs it in: a name or path never becomes a command of its own.
+// A plain name (NAME_RULE) needs no quotes, so the helpers already in ~/.claude.json stay as they are.
+const shq = s => `'${String(s).replace(/'/g, `'\\''`)}'`
+/** A connector's name: what the gateway's path and Claude Code's server list take (`notion`, `notion-work`). */
+export const NAME_RULE = /^[a-z0-9][a-z0-9-]{0,79}$/
+const helper = name => `${process.env.TASKDESK_KIT_HOME ? `TASKDESK_KIT_HOME=${shq(CONFIG_DIR)} ` : ''}${shq(NODE)} ${shq(BIN)} headers ${NAME_RULE.test(name) ? name : shq(name)}`
 function claudeConfig(name, c) {
   const gw = viaGateway(c) && serverMode()
   if (gw) return { type: 'http', url: `${gw.replace(/\/$/, '')}/mcp/${name}`, headersHelper: helper(name) }
@@ -153,6 +158,7 @@ export async function addConnector(input, { name: wanted, account, email, client
   const label = account ? slug(account) : null
   // A name with no Latin letter or digit gives no label: it would be saved as the plain service, over that connector.
   if (account != null && !label) throw new Error(`--account ${account}: use a name with a Latin letter or digit (it becomes part of the connector's name, e.g. --account work)`)
+  if (wanted !== undefined && !NAME_RULE.test(wanted)) throw new Error(`--name ${wanted}: use lower-case letters, digits and dashes.`)
   const named = base => wanted ?? (label ? `${base}-${label}` : base)
   let name
   let c
@@ -275,7 +281,7 @@ export function renameConnector(from, to) {
   const c = all[from]
   if (!c) throw new Error(`No connector ${from}. See: taskdesk list`)
   if (all[to]) throw new Error(`${to} exists already.`)
-  if (!/^[a-z0-9][a-z0-9-]*$/.test(to)) throw new Error('Use lower-case letters, digits and dashes.')
+  if (!NAME_RULE.test(to)) throw new Error('Use lower-case letters, digits and dashes.')
   const logins = savedLogins(from)
   const moved = Object.fromEntries(Object.entries(logins).map(([k, v]) => [`${to}|${k.split('|')[1]}`, v]))
   const base = c.recipe ?? from

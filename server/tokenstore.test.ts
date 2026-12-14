@@ -61,6 +61,14 @@ test('the token and the link are read from TUI output', () => {
   assert.equal(ts.extractToken('no token here sk-ant-api03-short'), null);
 });
 
+test('a token cut at the end of the output so far is not taken: it counts once something follows it (#2755)', () => {
+  const head = `\x1b[32m✓\x1b[0m Token: \x1b[1m${TOKEN.slice(0, 40)}`;
+  assert.equal(ts.extractToken(head), null);
+  assert.equal(ts.extractToken(`\x1b[32m✓\x1b[0m Token: \x1b[1m${TOKEN}\x1b[0m`), null, 'a colour code alone is no end');
+  assert.equal(ts.extractToken(`${head}${TOKEN.slice(40)}\x1b[0m\r\n`), TOKEN);
+  assert.equal(ts.extractToken(`${TOKEN} `), TOKEN);
+});
+
 test('wipeDir removes everything below', () => {
   const d = fs.mkdtempSync(path.join(shm, 'w-'));
   fs.mkdirSync(path.join(d, 'a/b'), { recursive: true });

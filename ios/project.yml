@@ -252,6 +252,8 @@ targets:
         buildPhase: resources
       - path: ../web/devicegroups.cases.json  # the server and My devices on Settings › Environments, the same cases as web/devicegroups.test.ts
         buildPhase: resources
+      - path: ../web/envmap.cases.json
+        buildPhase: resources
       - path: ../web/servers.cases.json  # the saved servers (key, add, remove, labels), the same cases as web/servers.test.ts
         buildPhase: resources
       - path: ../web/projects.cases.json  # the list in projects and a project page's chats, the same cases as web/projects.test.ts

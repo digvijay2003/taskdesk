@@ -26,10 +26,10 @@ export function SelectTrigger({ className, children, ...props }: ComponentProps<
   );
 }
 
-export function SelectContent({ className, children, position = "popper", onKeyDown, ...props }: ComponentProps<typeof SelectPrimitive.Content>) {
+export function SelectContent({ className, children, position = "popper", collisionPadding = 8, onKeyDown, ...props }: ComponentProps<typeof SelectPrimitive.Content>) {
   return (
     <SelectPrimitive.Portal>
-      <SelectPrimitive.Content data-slot="select-content" position={position} sideOffset={4} onKeyDown={(e) => { onKeyDown?.(e); e.stopPropagation(); }} className={cn("relative z-menu max-h-(--radix-select-content-available-height) min-w-[max(var(--radix-select-trigger-width),180px)] max-w-[360px] overflow-hidden rounded-sm border border-line-soft bg-popover text-popover-foreground shadow-md data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0", className)} {...props}>
+      <SelectPrimitive.Content data-slot="select-content" position={position} sideOffset={4} collisionPadding={collisionPadding} onKeyDown={(e) => { onKeyDown?.(e); e.stopPropagation(); }} className={cn("relative z-menu max-h-(--radix-select-content-available-height) min-w-[max(var(--radix-select-trigger-width),180px)] max-w-[min(360px,calc(100vw-16px))] overflow-hidden rounded-sm border border-line-soft bg-popover text-popover-foreground shadow-md data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0", className)} {...props}>
         <SelectPrimitive.ScrollUpButton className="flex h-6 items-center justify-center text-ink-faint">
           <Chevron up />
         </SelectPrimitive.ScrollUpButton>

@@ -3,6 +3,7 @@
 // ↵ opens the reply box for a question that needs a few words. Each step waits for its key; Z undoes the last
 // step at any time. The practice ends when nothing needs you. Pure rules here (tested in practice.test.ts); the
 // screen is web/Practice.tsx.
+import { t } from './i18n.ts';
 
 export type Need = 'archive' | 'option' | 'later' | 'reply';
 export type Where = 'input' | 'working' | 'later' | 'archived';
@@ -127,11 +128,12 @@ export function sayFor(p: Practice): { say: string; why: string } {
   }
 }
 
-/** The times the remind dialog offers; typing filters them by word starts. */
+/** The times the remind dialog offers; typing filters them by word starts, in English or in the words shown in the
+ *  app's language ("morgen" finds "Morgen früh"), as the Remind dialog does (`RemindDialog` in dialogs.tsx). */
 export const REMIND = ['Tomorrow morning', 'This evening', 'Monday morning', 'In one week'];
 export function remindRows(text: string): string[] {
   const words = text.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  return REMIND.filter((r) => words.every((w) => r.toLowerCase().split(' ').some((x) => x.startsWith(w))));
+  return REMIND.filter((r) => words.every((w) => `${r} ${t(r)}`.toLowerCase().split(' ').some((x) => x.startsWith(w))));
 }
 
 type Key = { key: string; meta?: boolean; ctrl?: boolean; alt?: boolean; shift?: boolean };

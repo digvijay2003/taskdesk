@@ -16,7 +16,7 @@ export function macFocusFilter(raw: string): { forward?: string; reply?: string 
   } catch {
     return { forward: raw };
   }
-  if (typeof m.method !== 'string') return { forward: raw };
+  if (typeof m?.method !== 'string') return { forward: raw };
   if (RAISES.has(m.method)) {
     if (m.id === undefined) return {};
     return { reply: JSON.stringify({ id: m.id, result: {}, ...(m.sessionId !== undefined ? { sessionId: m.sessionId } : {}) }) };

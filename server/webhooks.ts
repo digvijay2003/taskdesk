@@ -5,7 +5,8 @@
 // - Secret tokens are high-entropy (`tdwh_` + 32 random bytes base64url), shown once on creation, and stored only as
 //   SHA-256 hashes in `<DATA_DIR>/webhooks.json` (mode 0600, written atomically).
 // - Token lookup compares every stored hash in constant time (timingSafeEqual).
-// - Per-token sliding-window rate limit (10 requests/minute) and strict body size limit (64 KiB).
+// - Per-token sliding-window rate limit (10 requests/minute) and strict body size limit (64 KiB; 1 MiB for the
+//   deliveries of GitHub, Sentry and Linear).
 // - Incoming text is framed as untrusted external input so the agent knows where it came from and does not treat it as
 //   direct user authorization for destructive or sensitive actions.
 import crypto from 'node:crypto';
@@ -17,6 +18,8 @@ import { setAside } from './setaside.ts';
 
 export const WEBHOOK_PREFIX = '/webhook/';
 export const WEBHOOK_BODY_LIMIT = 64 * 1024;
+// GitHub, Sentry and Linear send their whole event (form-encoded by GitHub's default), often over 64 KiB.
+export const WEBHOOK_SENDER_BODY_LIMIT = 1024 * 1024;
 export const WEBHOOK_MAX_TEXT = 32_000;
 export const WEBHOOK_MAX_TITLE = 120;
 export const WEBHOOK_MAX_SOURCE = 80;

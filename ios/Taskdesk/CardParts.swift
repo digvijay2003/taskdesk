@@ -38,13 +38,17 @@ enum CardParts {
         return (host.hasPrefix("www.") ? String(host.dropFirst(4)) : host) + path
     }
 
-    /// The site's own name: "stripe" for dashboard.stripe.com, "bbc" for www.bbc.co.uk.
+    /// Second-level labels that are part of a country's suffix (co.uk, com.au, ac.jp), not a site's name; the same
+    /// list as the web and Android. A short name alone is not enough: web.de, gmx.de and x.ai are sites.
+    static let suffixSecond: Set<String> = ["ac", "co", "com", "edu", "gob", "gov", "ltd", "mil", "ne", "net", "nhs", "or", "org", "plc", "sch"]
+
+    /// The site's own name: "stripe" for dashboard.stripe.com, "bbc" for www.bbc.co.uk, "gmx" for mail.gmx.de.
     static func siteOf(_ url: String) -> String {
         guard let h = URL(string: url)?.host else { return "" }
         let host = h.hasPrefix("www.") ? String(h.dropFirst(4)) : h
         let parts = host.split(separator: ".").map(String.init)
         guard parts.count >= 2, Int(parts[parts.count - 1]) == nil else { return host }
-        let i = parts.count >= 3 && parts[parts.count - 2].count <= 3 && parts[parts.count - 1].count == 2 ? parts.count - 3 : parts.count - 2
+        let i = parts.count >= 3 && suffixSecond.contains(parts[parts.count - 2]) && parts[parts.count - 1].count == 2 ? parts.count - 3 : parts.count - 2
         return parts[i]
     }
 

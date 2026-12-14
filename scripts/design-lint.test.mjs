@@ -182,3 +182,23 @@ test('spinner: no turning spinners, in CSS or in a class', () => {
   assert.deepEqual(rules('web/css/x.css', '@keyframes rot { to { transform: rotate(360deg); } }'), ['spinner'])
   assert.deepEqual(rules('web/x.tsx', '<span className="spin sm" />\n<Shimmer>Checking…</Shimmer>'), ['spinner'])
 })
+
+test('loading-static: empty Suspense fallbacks and static loading text are findings; Shimmer and Skeleton are not', () => {
+  const bad = [
+    '<Suspense fallback={null}><Page /></Suspense>',
+    '<Suspense fallback={<div className="lazy-page" aria-busy="true" />}><Page /></Suspense>',
+    '<p className="muted">{tr("Loading…")}</p>',
+    '<li className="fv-wait">{tr("Searching…")}</li>',
+    '<SetRow label={tr("Loading…")} />',
+    '<Badge>{tr("Checking…")}</Badge>',
+  ].join('\n')
+  assert.deepEqual(rules('web/x.tsx', bad), ['loading-static', 'loading-static', 'loading-static', 'loading-static', 'loading-static', 'loading-static'])
+  const good = [
+    '<Suspense fallback={<PageSkeleton />}><Page /></Suspense>',
+    '<p className="muted"><Shimmer>{tr("Loading…")}</Shimmer></p>',
+    '<span className="td-shimmer-text">{tr("Loading…")}</span>',
+    '<Badge><Shimmer>{tr("Checking…")}</Shimmer></Badge>',
+    '<SkeletonRows rows={3} label={tr("Loading…")} />',
+  ].join('\n')
+  assert.deepEqual(rules('web/x.tsx', good), [])
+})

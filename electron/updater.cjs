@@ -258,6 +258,48 @@ function squirrelEvent(argv) {
   return a ? String(a).slice('--squirrel-'.length) : null;
 }
 
+/** Whether `dir` (or one folder in it) holds a Taskdesk shortcut; symlinks are not followed. */
+function hasTaskdeskShortcut(dir, fsx = fs, depth = 1) {
+  let entries;
+  try {
+    entries = fsx.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return false;
+  }
+  return entries.some((e) => /^Taskdesk.*\.lnk$/i.test(e.name) || (depth > 0 && e.isDirectory() && !e.isSymbolicLink() && hasTaskdeskShortcut(path.join(dir, e.name), fsx, depth - 1)));
+}
+
+/**
+ * Squirrel cancels `--squirrel-install` after 15 seconds, sometimes before `--createShortcut` finished (#1474).
+ * The first start after an install creates missing shortcuts; a later start a missing Start menu shortcut once
+ * per version (one the person deleted stays deleted). Never throws.
+ */
+function repairMissingShortcuts(app, { argv = process.argv, execPath = process.execPath, env = process.env, fsx = fs, exists = fs.existsSync, spawnFn = spawn } = {}) {
+  try {
+    const update = updateExe(execPath);
+    const exe = path.basename(execPath);
+    if (!windowsIdentity(execPath, exists).installed || path.basename(path.dirname(update)).toLowerCase() !== 'taskdesk') return false;
+    if (!/^[A-Za-z0-9._-]+\.exe$/i.test(exe) || !env.APPDATA) return false;
+    const version = app.getVersion();
+    const marker = path.join(app.getPath('userData'), 'shortcut-repair');
+    let seen = null;
+    try {
+      seen = fsx.readFileSync(marker, 'utf8').trim();
+    } catch {}
+    const startMenu = hasTaskdeskShortcut(path.join(env.APPDATA, 'Microsoft', 'Windows', 'Start Menu', 'Programs'), fsx);
+    const first = argv.includes('--squirrel-firstrun');
+    const repair = first ? !startMenu || !hasTaskdeskShortcut(app.getPath('desktop'), fsx) : seen !== version && !startMenu;
+    if (seen !== version) {
+      fsx.mkdirSync(path.dirname(marker), { recursive: true });
+      fsx.writeFileSync(marker, `${version}\n`);
+    }
+    if (repair) spawnFn(update, [`--createShortcut=${exe}`, '--shortcut-locations=StartMenu,Desktop'], { detached: true, stdio: 'ignore', windowsHide: true }).on('error', () => {});
+    return repair;
+  } catch {
+    return false;
+  }
+}
+
 /** "1.2.3" → [1, 2, 3], else null. */
 function parse(v) {
   const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(String(v || ''));
@@ -936,4 +978,4 @@ function setupLinux({ app, net, shell, kind, appImage = process.env.APPIMAGE, re
   };
 }
 
-module.exports = { buildOf, EDGE_TAG, LEGACY_UNTIL, uninstallCleanup, windowsHomeFiles, wantsUpdateNow, shownOf, channelOf, channelFile, updateChannel, setUpdateChannel, startChannel, firstChannel, ownChannel, pointerTag, isHotfixRelease, releaseSource, squirrelEvent, pickRelease, pickMacRelease, macAssets, MAC_ZIP, MAC_FEED, newer, downloadedBytes, updateExe, loginItem, startupItem, windowsIdentity, handleSquirrelEvent, setup, linuxAsset, pickLinuxRelease, parseSums, swapAppImage, setupLinux, REPO, SQUIRREL_ID };
+module.exports = { buildOf, EDGE_TAG, LEGACY_UNTIL, uninstallCleanup, windowsHomeFiles, wantsUpdateNow, shownOf, channelOf, channelFile, updateChannel, setUpdateChannel, startChannel, firstChannel, ownChannel, pointerTag, isHotfixRelease, releaseSource, squirrelEvent, repairMissingShortcuts, pickRelease, pickMacRelease, macAssets, MAC_ZIP, MAC_FEED, newer, downloadedBytes, updateExe, loginItem, startupItem, windowsIdentity, handleSquirrelEvent, setup, linuxAsset, pickLinuxRelease, parseSums, swapAppImage, setupLinux, REPO, SQUIRREL_ID };

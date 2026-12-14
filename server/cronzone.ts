@@ -24,6 +24,7 @@ export function dueZone(tz: string | null | undefined): ((wall: number) => numbe
   return zone ? (wall) => instantOf(wall, -Infinity, zone)! : undefined;
 }
 
+const DAY = 86_400_000;
 /** Next time (ms) a 5-field cron matches, after `from`, on the wall clock of `tz` (the server's zone when none or
  *  unknown). Null when the cron is invalid. */
 export function nextCron(expr: string, from: number, tz?: string | null): number | null {
@@ -60,11 +61,20 @@ export function nextCron(expr: string, from: number, tz?: string | null): number
   const dow7 = parse(f[4], 0, 7, 6, true);
   const dow = dow7 && new Set([...dow7].map((v) => v % 7));
   if (!min || !hour || !dom || !mon || !dow) return null;
-  const domAny = f[2] === '*';
-  const dowAny = f[4] === '*';
+  // `*/1` is still a star field, not a restriction: with a restricted other day field, that field alone decides.
+  // Only two restricted day fields use cron's OR rule below.
+  const anyDay = (field: string) => field === '*' || /^\*\/0*1$/.test(field);
+  const domAny = anyDay(f[2]);
+  const dowAny = anyDay(f[4]);
   const zone = zoneOrNull(tz) ?? undefined;
   // Walk the wall clock (a UTC date whose fields are the zone's), then turn the match into an instant.
-  const d = new Date(wallOf(from, zone));
+  const wall = wallOf(from, zone);
+  // Right after the clock jumped forward, the times it skipped still run (2:30 at 3:30, #2468). `jump`: how far it
+  // went forward in the last day. For that long the walk starts on the clock from before the jump; a skipped time's
+  // run waits in `skipped`, and the earlier of it and the first match after `wall` is next.
+  const jump = wall - wallOf(from - DAY, zone) - DAY;
+  const d = new Date(jump > 0 ? wallOf(from - jump, zone) + jump : wall);
+  let skipped = Infinity;
   d.setUTCSeconds(0, 0);
   d.setUTCMinutes(d.getUTCMinutes() + 1);
   for (let i = 0; i < 200_000; i++) {
@@ -88,7 +98,8 @@ export function nextCron(expr: string, from: number, tz?: string | null): number
       continue;
     }
     const at = instantOf(d.getTime(), from, zone);
-    if (at !== null) return at;
+    if (at !== null && d.getTime() > wall) return Math.min(at, skipped);
+    skipped = Math.min(skipped, at ?? Infinity);
     d.setUTCMinutes(d.getUTCMinutes() + 1, 0, 0);
   }
   return null;
@@ -108,6 +119,12 @@ export function personZone(owner?: string | null): string | null {
  *  current one, else null (the server's). */
 export function jobZone(task: { owner?: string | null }, job: { tz?: string | null }): string | null {
   return zoneOrNull(job.tz) ?? personZone(task.owner);
+}
+
+/** A clock time for an activity row or a message to the agent: "09:00", in `tz`, else the server's zone. */
+export function clockLabel(at: number, tz?: unknown): string {
+  const zone = zoneOrNull(tz);
+  return new Date(at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', ...(zone ? { timeZone: zone } : {}) });
 }
 
 /** A time for an activity row: "Mon 21 Nov, 09:00", in `tz`, else the server's zone. */

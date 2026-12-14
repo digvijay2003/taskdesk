@@ -123,11 +123,12 @@ test('the phone reads the models and sets the model of a task, nothing more', ()
   assert.equal(ok('POST', '/api/tasks/t1/context'), false);
 });
 
-test('the phone may read the Usage page, not pick a plan', () => {
+test('the phone may read the Usage page and pick a Claude account\'s plan (the route checks who may)', () => {
   assert.equal(ok('GET', '/api/usage'), true);
   assert.equal(ok('POST', '/api/usage'), false);
-  assert.equal(ok('POST', '/api/usage/plan'), false);
+  assert.equal(ok('POST', '/api/usage/plan'), true);
   assert.equal(ok('GET', '/api/usage/plan'), false);
+  assert.equal(ok('POST', '/api/usage/plan/x'), false);
 });
 
 test('the phone may turn a task\'s priority on and off', () => {
@@ -211,15 +212,38 @@ test('Settings parity: the phone reads and changes what the web shows on AI prov
   assert.equal(ok('POST', '/api/use/x'), false);
   // Passwords and keys: the vault list, a new vault, import (preview first), copy a connected vault in.
   assert.equal(ok('GET', '/api/passwords'), true);
-  for (const p of ['vault', 'preview', 'import', 'copy', 'stop-sync']) assert.equal(ok('POST', `/api/passwords/${p}`), true, p);
-  for (const p of ['reveal', 'code', 'item', 'delete-item', 'delete-vault', 'level', 'rename', 'move', 'move-many', 'generate']) assert.equal(ok('POST', `/api/passwords/${p}`), false, p);
+  // A vault's page: Rename and Delete vault (an item's archive, restore and delete for good go through /api/vault/passwords).
+  // Move to a protected vault…: the suggestions and move-many (a single move is sealed again on the phone itself).
+  for (const p of ['vault', 'preview', 'import', 'copy', 'stop-sync', 'rename', 'delete-vault', 'move-many']) assert.equal(ok('POST', `/api/passwords/${p}`), true, p);
+  for (const p of ['reveal', 'code', 'item', 'delete-item', 'restore-item', 'level', 'move', 'generate']) assert.equal(ok('POST', `/api/passwords/${p}`), false, p);
+  assert.equal(ok('GET', '/api/passwords/work/suggestions'), true);
+  assert.equal(ok('POST', '/api/passwords/work/suggestions'), false);
+  assert.equal(ok('GET', '/api/passwords/rename'), false);
   assert.equal(ok('GET', '/api/passwords/work/items'), false);
   assert.equal(ok('POST', '/api/passwords'), false);
   // Your computer › Your Chrome and Import from your computer.
   assert.equal(ok('GET', '/api/chromebridge'), true);
   assert.equal(ok('POST', '/api/chromebridge/reload'), true);
   assert.equal(ok('POST', '/api/chromebridge/rotate'), true);
-  for (const p of ['install', 'code', 'download']) assert.equal(ok('POST', `/api/chromebridge/${p}`), false, p);
+  // A connect code and Developer install / Update & reload on the person's own computer; the .zip and the tabs stay off.
+  assert.equal(ok('POST', '/api/chromebridge/code'), true);
+  assert.equal(ok('POST', '/api/chromebridge/install'), true);
+  assert.equal(ok('GET', '/api/chromebridge/install'), false);
+  assert.equal(ok('GET', '/api/chromebridge/download'), false);
+  assert.equal(ok('POST', '/api/chromebridge/download'), false);
+  assert.equal(ok('GET', '/api/chromebridge/tabs'), false);
+  assert.equal(ok('POST', '/api/chromebridge/tabs/1/share'), false);
+  assert.equal(ok('POST', '/api/chromebridge/install/x'), false);
+  // Agent browser › Taskdesk Chrome: state, sites, cookie names, open, send, share; never its settings.
+  assert.equal(ok('GET', '/api/macbrowser'), true);
+  assert.equal(ok('GET', '/api/macbrowser/sites'), true);
+  assert.equal(ok('GET', '/api/macbrowser/preview'), true);
+  for (const p of ['open', 'send', 'share']) assert.equal(ok('POST', `/api/macbrowser/${p}`), true, p);
+  assert.equal(ok('POST', '/api/macbrowser/settings'), false);
+  assert.equal(ok('POST', '/api/macbrowser'), false);
+  assert.equal(ok('GET', '/api/macbrowser/send'), false);
+  assert.equal(ok('POST', '/api/macbrowser/sites'), false);
+  assert.equal(ok('POST', '/api/macbrowser/send/x'), false);
   assert.equal(ok('GET', '/api/import-computer'), true);
   assert.equal(ok('POST', '/api/import-computer/scan'), true);
   assert.equal(ok('POST', '/api/import-computer/run'), true);
@@ -286,7 +310,7 @@ test('Settings › Chat apps on the phone: WhatsApp and the other messengers set
   ] as const) assert.equal(ok(m, p), false, `${m} ${p}`);
 });
 
-test('Settings › Passwords and keys › Keys on the phone: the list and changes, never a value back (no reveal)', () => {
+test('Settings › Passwords and keys › Keys on the phone: the list, changes and Show/Copy like the web (the route keeps reveal to the own keys that fill at once)', () => {
   for (const [m, p] of [
     ['GET', '/api/secrets'],
     ['GET', '/api/secrets/needs'],
@@ -295,10 +319,11 @@ test('Settings › Passwords and keys › Keys on the phone: the list and change
     ['POST', '/api/secrets/level'],
     ['POST', '/api/secrets/check'],
     ['POST', '/api/secrets/title'],
+    ['POST', '/api/secrets/reveal'],
   ] as const) assert.equal(ok(m, p), true, `${m} ${p}`);
   for (const [m, p] of [
-    ['POST', '/api/secrets/reveal'],
     ['GET', '/api/secrets/reveal'],
+    ['POST', '/api/secrets/reveal/x'],
     ['POST', '/api/secrets'],
     ['GET', '/api/secrets/set'],
     ['POST', '/api/secrets/set/x'],
@@ -317,6 +342,9 @@ test('Settings › Webhooks, Agent browser and Team on the phone', () => {
     ['POST', '/api/browser/sensitive'],
     ['GET', '/api/people-admin'],
     ['POST', '/api/people-admin'],
+    ['POST', '/api/people-admin/x'],
+    ['DELETE', '/api/people-admin/x'],
+    ['POST', '/api/people-admin/x/invite'],
   ] as const) assert.equal(ok(m, p), true, `${m} ${p}`);
   for (const [m, p] of [
     ['POST', '/api/webhooks/w1'],
@@ -327,7 +355,56 @@ test('Settings › Webhooks, Agent browser and Team on the phone', () => {
     ['POST', '/api/browser/default/import'],
     ['POST', '/api/browser/routes/x'],
     ['DELETE', '/api/people-admin'],
-    ['POST', '/api/people-admin/x'],
+    ['GET', '/api/people-admin/x'],
+    ['DELETE', '/api/people-admin/x/y'],
+    ['POST', '/api/people-admin/x/y'],
+    ['GET', '/api/people-admin/x/invite'],
     ['POST', '/api/people/x'],
   ] as const) assert.equal(ok(m, p), false, `${m} ${p}`);
+});
+
+test('Settings › Maintenance parity: the phone reads every device version and picks a paired computer’s channel', () => {
+  assert.equal(ok('GET', '/api/devices'), true);
+  assert.equal(ok('POST', '/api/devices'), false);
+  // A desktop app's own report stays on the desktop app.
+  assert.equal(ok('POST', '/api/devices/seen'), false);
+  assert.equal(ok('POST', '/api/mac/update-channel'), true);
+  assert.equal(ok('GET', '/api/mac/update-channel'), false);
+  // The server's own channel stays POST /api/server-update; a computer's local route is not the phone's.
+  assert.equal(ok('POST', '/api/update-channel'), false);
+});
+
+test('Settings › Environments: Load (read only) and the pairing link (GET only); the rest of /api/system and /api/mobile stays off', () => {
+  assert.equal(allowed('GET', ['api', 'system', 'history']), true);
+  assert.equal(allowed('GET', ['api', 'mobile', 'pair']), true);
+  for (const [m, p] of [['POST', 'system/history'], ['GET', 'system'], ['POST', 'system/fix'], ['GET', 'system/history/x'], ['POST', 'mobile/pair'], ['POST', 'mobile/token'], ['GET', 'mobile/token'], ['GET', 'mobile/pair/x']] as const) {
+    assert.equal(allowed(m, ['api', ...p.split('/')]), false, `${m} ${p}`);
+  }
+});
+
+test('Settings parity: Passwords and keys on the phone connects Bitwarden or KeePassXC, gives the phone a computer\'s vaults and removes a computer', () => {
+  assert.equal(ok('POST', '/api/site-logins/vault'), true);
+  assert.equal(ok('POST', '/api/site-logins/computer/share'), true);
+  assert.equal(ok('POST', '/api/site-logins/mac/remove'), true);
+  // The rest stays the web's (or goes through /api/vault on the phone): reading the page, the setup of a computer,
+  // the index, requests and the Mac's dialog.
+  for (const p of ['remove', 'index', 'phone-token', 'ask-mac', 'ask-phone', 'deny', 'sync']) assert.equal(ok('POST', `/api/site-logins/${p}`), false, p);
+  assert.equal(ok('GET', '/api/site-logins'), false);
+  assert.equal(ok('GET', '/api/site-logins/vault'), false);
+  assert.equal(ok('POST', '/api/site-logins/mac/approve'), false);
+  assert.equal(ok('POST', '/api/site-logins/computer/other'), false);
+});
+
+test('an export file for Import may be as large as the import route reads; other bodies stay small', async () => {
+  const { bodyLimitOf } = await import('./mobile.ts');
+  assert.equal(bodyLimitOf('/api/passwords/import'), 45 * 1024 * 1024);
+  assert.equal(bodyLimitOf('/api/passwords/preview'), 45 * 1024 * 1024);
+  assert.equal(bodyLimitOf('/api/passwords/vault'), 1024 * 1024);
+  assert.equal(bodyLimitOf('/api/site-logins/vault'), 1024 * 1024);
+  assert.equal(bodyLimitOf('/api/upload'), 50 * 1024 * 1024);
+});
+
+test('Settings parity: the phone sets a connected computer up for the vaults', () => {
+  assert.equal(ok('POST', '/api/site-logins/computer'), true);
+  assert.equal(ok('GET', '/api/site-logins/computer'), false);
 });

@@ -87,7 +87,7 @@ This is the one exception to "nothing leaves without a click" ([bug-reports.md](
   immediate repair turns report nothing (they only mark the cause for the nightly run). Report a bug (⇧Q), the offer
   cards and an agent's draft card still wait for the person's click.
 - **Public or private:** with the person's own GitHub login, a **public** issue in `taskdeskdev/taskdesk` (or a comment
-  on the same one) under that login; Issue and fix (`issue+pr`) adds a public pull request. Without a GitHub login,
+  on the same one) under that login. Without a GitHub login,
   **privately** to the Taskdesk team's report endpoint (`TASKDESK_REPORT_URL`); with `TASKDESK_REPORT_URL=off` nothing
   goes that way and the failure stays unreported.
 - **Who changes it:** the person, or their own sessions (their agents, through `POST /api/care/settings`, like
@@ -103,8 +103,9 @@ Setting **Report problems in Taskdesk** (`careReports`, each person's own):
 | Value | What happens |
 | --- | --- |
 | `issue` (default) | With a GitHub login: searches open and closed issues and PRs of `taskdeskdev/taskdesk` (`TASKDESK_REPORT_REPO`) for the same problem; comments there with what is new, else opens one issue by the bug template: what happened, steps, versions, the masked error and trail, the suspected cause with file:line, a suggested fix. Without a GitHub login: the private report endpoint (`TASKDESK_REPORT_URL`, `POST /api/care/failures/<id>/send`). At most 3 new issues a night, one per cause. |
-| `issue+pr` | The same, and a fix pull request with a test from a fork or a worktree (CONTRIBUTING.md). Never merged by itself. |
 | `off` | Nothing leaves by itself. Report a bug (⇧Q) and the offer cards still work. |
+
+Existing `issue+pr` settings are treated as `issue`.
 
 **What is sent:** the masked bug report of the failure (`GET /api/care/failures/<id>/report`, schema
 `taskdesk.bug-report/1`): versions (Taskdesk, Claude Code, Node, OS), the error and the summary of the failure, the
@@ -122,12 +123,32 @@ Report problems in Taskdesk, the last nightly run (a tap opens its task), Bug re
 (a tap opens the task, a long press the upstream report). Their words come from the same rules as the web's
 (`web/care.ts`), checked by the shared cases in `web/care.cases.json`.
 
+Like the web, Update settings also has:
+
+- **Versions:** the Taskdesk version and update channel of each of the person's devices heard from in 30 days
+  (`GET /api/devices`, the rows of `deviceRows` in `web/devices.ts`; cases `devices`).
+- **Your computers** (on a server): the update channel of Taskdesk on each paired computer, picked here and switched by
+  the computer itself (`POST /api/mac/update-channel {channel, mac?}`, below). Offline or too old a computer says so.
+- **Update progress:** Update now shows the update's steps, a progress bar, what happens now and the time, read every
+  2 s from `GET /api/server-update` (`updateView` and `serverFeed` of `web/updateprogress.ts`; cases `progress` and
+  `feed`). A failure stays with Try again; an end goes after 2 s.
+- **Bug reports › Sending reports:** "Off on your Taskdesk" when `TASKDESK_REPORT_URL=off` (also on the web).
+
+## A computer's own update channel
+
+A paired computer (a Mac's service, the desktop app on Windows and Linux) says its channel and the cap `update-channel`
+in its hello and stats. `POST /api/mac/update-channel {channel: stable|beta|edge, mac?}` (the person's own click only,
+403 for agents) sends `update-channel` over the computer channel; the computer writes `~/.taskdesk/update-channel`
+itself (`channelHere` in `server/macagent.ts`, `channelAnswer` in `electron/computeragent.cjs`) and follows it from its
+next update. It is no job, so the computer guard asks nothing. 409 when the computer is offline or too old; a computer
+that runs a checkout by hand (no channel file) refuses. The phone listener allows it and `GET /api/devices`.
+
 ## API (`server/routes/care.ts`; the phone listener allows the status and the settings)
 
 | Call | Body / answer |
 | --- | --- |
 | `GET /api/care[?days=7]` | `{settings: {repair, reports}, nightly: {available, on, taskId, cron, nextRunAt, lastRunAt, last, summary, summaryAt}, update: {mode: 'server'|'computer', …server-update fields, version}, summary: {total, open, fixed, repairs, reported, taskdesk}, failures: [...], repo, github, sending}` |
-| `POST /api/care/settings` | `{repair?: boolean, reports?: 'issue'|'issue+pr'|'off', nightly?: boolean}` → the status (the person or their own sessions) |
+| `POST /api/care/settings` | `{repair?: boolean, reports?: 'issue'|'off', nightly?: boolean}` → the status (the person or their own sessions) |
 | `POST /api/care/failures/<id>` | `{cause?, note?, fixed?, report?: {url}}` → the row (repair turns and the nightly run) |
 | `GET /api/care/failures/<id>/report` | the masked report |
 | `POST /api/care/failures/<id>/send` | sends it privately; 403 while reports are `off`, 409 when `TASKDESK_REPORT_URL=off` |

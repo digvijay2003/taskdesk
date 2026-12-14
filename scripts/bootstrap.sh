@@ -142,6 +142,14 @@ else
   fi
 fi
 g() { git -c safe.directory="$DIR" -C "$DIR" "$@"; }
+# One install or update of the deploy checkout at a time (update-server.sh takes the same lock): a second run waits
+# here, before it fetches or checks anything out, so it never moves the checkout under a running install (#2955).
+# Children get the lock's fd closed (8>&-), so nothing they leave running keeps it.
+exec 8>/run/lock/taskdesk-deploy.lock
+if ! flock -n 8; then
+  echo "  another Taskdesk install or update runs: waiting for it"
+  flock 8
+fi
 if [ -d "$DIR/.git" ]; then
   g fetch --quiet --tags origin
 else
@@ -152,8 +160,18 @@ else
 fi
 TRUNK="$(g symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##')" || true
 TRUNK="${TRUNK:-master}"
-# shellcheck source=scripts/update-channel.sh disable=SC1091
-. "$DIR/scripts/update-channel.sh"
+# The channel's release is picked by the freshly fetched trunk's update-channel.sh, not the copy of the checkout from
+# an earlier install: an older copy does not know newer kinds of release tags (hotfix tags on release/X.Y) (#2955).
+CH_HELPER="$(mktemp)"
+if g show "origin/$TRUNK:scripts/update-channel.sh" >"$CH_HELPER" 2>/dev/null && [ -s "$CH_HELPER" ]; then
+  # shellcheck disable=SC1090
+  . "$CH_HELPER"
+else
+  # shellcheck source=scripts/update-channel.sh disable=SC1091
+  . "$DIR/scripts/update-channel.sh"
+fi
+rm -f "$CH_HELPER"
+declare -F td_install_target >/dev/null || die "scripts/update-channel.sh of $REPO is too old for this installer"
 EXISTING=0
 [ -f /etc/taskdesk/deployed-commit ] && EXISTING=1
 
@@ -185,11 +203,11 @@ if [ -n "${TASKDESK_REF:-}" ]; then
 else
   HEAD_NOW=""
   [ "$EXISTING" = 1 ] && HEAD_NOW="$(cat /etc/taskdesk/deployed-commit)"
-  if OUT="$(td_update_target g "$CHANNEL" "$HEAD_NOW" "$(g rev-parse "origin/$TRUNK")")"; then
-    TARGET="${OUT%% *}" WHAT="${OUT#* }"
-  else
-    TARGET="$(g rev-parse "origin/$TRUNK")" WHAT="$TRUNK (no release yet)"
-  fi
+  # The trunk only when the channel has no release at all; any other failure stops here, nothing checked out.
+  OUT="$(td_install_target g "$CHANNEL" "$HEAD_NOW" "$(g rev-parse "origin/$TRUNK")")" \
+    || die "Channel $CHANNEL: its newest release could not be picked (see above). Not installing unreleased code; $DIR is unchanged."
+  TARGET="${OUT%% *}" WHAT="${OUT#* }"
+  [ "$WHAT" = "trunk (no release yet)" ] && WHAT="$TRUNK (no release yet)"
   # A release older than this one-step setup (or than its Taskdesk network path) lacks that script: take the trunk.
   if ! g cat-file -e "$TARGET:$FINISH" 2>/dev/null; then
     TARGET="$(g rev-parse "origin/$TRUNK")" WHAT="$TRUNK (the newest release predates $FINISH)"
@@ -263,7 +281,7 @@ HARDEN="${WITH_HARDEN:-1}"
 SR_STEP=install
 report step install running "Node, Claude Code, Chrome, Docker and the Taskdesk service (10 to 15 minutes)"
 rc=0
-WITH_HARDEN="$HARDEN" TASKDESK_MULTIPLAYER=1 "$DIR/scripts/install-server.sh" \
+WITH_HARDEN="$HARDEN" TASKDESK_MULTIPLAYER=1 "$DIR/scripts/install-server.sh" 8>&- \
   | sed -u '/^Left for you/,$d' || rc=${PIPESTATUS[0]}
 [ "$rc" = 0 ] || die "install-server.sh failed (see above and $LOG)"
 report step install "done"
@@ -291,10 +309,10 @@ LATER_HARDEN="$([ "$HARDEN" = 1 ] && echo 0 || echo "${WITH_HARDEN:-1}")"
 if [ "$NETWORK" = mesh ]; then
   say "4/4 The Taskdesk network"
   # mesh-first.sh reports its own steps (network, person, harden, join) to the setup page.
-  TASKDESK_SETUP_HARDENED="$HARDEN" WITH_HARDEN="$LATER_HARDEN" "$DIR/scripts/server/mesh-first.sh"
+  TASKDESK_SETUP_HARDENED="$HARDEN" WITH_HARDEN="$LATER_HARDEN" "$DIR/scripts/server/mesh-first.sh" 8>&-
 else
   say "4/4 On your tailnet"
-  WITH_HARDEN="$LATER_HARDEN" "$DIR/scripts/server/tailnet.sh"
+  WITH_HARDEN="$LATER_HARDEN" "$DIR/scripts/server/tailnet.sh" 8>&-
 fi
 
 echo

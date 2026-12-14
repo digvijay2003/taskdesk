@@ -133,7 +133,7 @@ function machine(home = os.homedir()) {
 // "chrome-extra": chrome-install writes the extension's extra files too (popup, confirm page, icons; server checks it).
 // `device`: this computer holds a key for the person's vaults (devicekey.cjs): it answers what the Mac's logins helper
 // answers (set up, link with the phone, give it vaults, approve a release).
-const capsFor = (platform, cua = false, device = false) => [...(platform === 'windows' ? ['resume'] : ['spawn', 'resume']), 'chrome-extra', ...(cua ? ['cua'] : []), ...(device ? DEVICE_CAPS : [])];
+const capsFor = (platform, cua = false, device = false, channel = false) => [...(platform === 'windows' ? ['resume'] : ['spawn', 'resume']), 'chrome-extra', ...(cua ? ['cua'] : []), ...(device ? DEVICE_CAPS : []), ...(channel ? ['update-channel'] : [])];
 
 /** Claude Code's config text → signed in (it names an account) and its email; no secret is read. The same rule as
  *  server/claudethere.ts `claudeOfConfig` (the Mac's service), tested with the same cases. */
@@ -183,9 +183,40 @@ function claudeHere(home = os.homedir(), env = process.env, platform = process.p
   return v;
 }
 
+/** The loopback port of this app's Chrome relay on the Taskdesk network (chromerelay.cjs), or nothing: the phone app
+ *  makes a connect code for this computer's Chrome with it (server/chromebridge.ts phoneBridgeUrl). */
+const chromePortOf = (port) => (Number.isInteger(port) && port >= 1024 && port <= 65535 ? { chromePort: port } : {});
+
+/** This app's update channel now (`channel.get`, the updater's), or null when it cannot say. */
+function channelNow(channel) {
+  try {
+    const c = channel.get();
+    return typeof c === 'string' && c ? c : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The person picked this computer's update channel on the web or the phone (server/macchannel.ts setChannelOn): the
+ * app's own channel file, which its updater follows (`channel.set`, electron/updater.cjs setUpdateChannel). Not a job:
+ * no command runs, so no local OK is asked. The answer is the channel the app follows now.
+ */
+function channelAnswer(channel, wanted) {
+  if (!channel) return { ok: false, error: 'This app does not switch its channel from the server.' };
+  if (!['stable', 'beta', 'edge'].includes(wanted)) return { ok: false, error: 'channel must be stable, beta or edge' };
+  let now = null;
+  try {
+    now = channel.set(wanted);
+  } catch {}
+  if (!now) return { ok: false, error: 'The channel could not be written on this computer.' };
+  return { ok: true, channel: now };
+}
+
 /** The hello: who this computer is and what it can do. */
-function helloOf({ platform = platformName(), host = os.hostname(), version = '', agent, home = os.homedir(), cua = false, device = null, claude } = {}) {
-  return { t: 'hello', platform, host: String(host).replace(/\.local$/, ''), version, agent, caps: capsFor(platform, cua, !!device), home, ...(device ? { guard: device.guardInfo() } : {}), ...machine(home), ...(claude ? { claude } : {}) };
+function helloOf({ platform = platformName(), host = os.hostname(), version = '', agent, home = os.homedir(), cua = false, device = null, claude, channel = null, chromePort = 0 } = {}) {
+  const ch = channel ? channelNow(channel) : null;
+  return { t: 'hello', platform, host: String(host).replace(/\.local$/, ''), version, agent, caps: capsFor(platform, cua, !!device, !!channel), home, ...(ch ? { channel: ch } : {}), ...(device ? { guard: device.guardInfo() } : {}), ...machine(home), ...(claude ? { claude } : {}), ...chromePortOf(chromePort) };
 }
 
 /** The one process a computer without `spawn` (Windows) starts for the server: Cua Driver's MCP server, by the full
@@ -274,7 +305,7 @@ function killTree(p, signal = 'SIGTERM') {
  * The agent. `confirm({task, command, kind})` asks the person on this computer and resolves true (allowed for the
  * task) or false; `refused` are files file.read/file.write never touch (the app's own data).
  */
-function createAgent({ server, platform = platformName(), host = os.hostname(), version = '', home = os.homedir(), confirm = async () => false, refused = [], log = () => {}, WebSocketImpl = globalThis.WebSocket, onStatus = () => {}, headers = () => ({}), cua = () => null, device = null, kitPath = [] } = {}) {
+function createAgent({ server, platform = platformName(), host = os.hostname(), version = '', home = os.homedir(), confirm = async () => false, refused = [], log = () => {}, WebSocketImpl = globalThis.WebSocket, onStatus = () => {}, headers = () => ({}), cua = () => null, device = null, kitPath = [], channel = null, chromePort = () => 0 } = {}) {
   const AGENT = randomUUID();
   const status = { state: 'off', server: server || null, error: null, since: null, runs: 0 };
   const jobs = new Map();
@@ -430,10 +461,10 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
       let out = '';
       let late = false;
       const add = (d) => {
-        out = (out + d.toString()).slice(-OUTPUT_MAX * 2);
+        out = (out + d).slice(-OUTPUT_MAX * 2);
       };
-      p.stdout.on('data', add);
-      p.stderr.on('data', add);
+      p.stdout.setEncoding('utf8').on('data', add);
+      p.stderr.setEncoding('utf8').on('data', add);
       const t = setTimeout(() => {
         late = true;
         killTree(p, 'SIGTERM');
@@ -528,7 +559,10 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
     }
   }
 
-  const statsOf = () => ({ t: 'stats', caps: capsFor(platform, !!cua(), !!device), ...(device ? { guard: device.guardInfo() } : {}), ...machine(home), claude: claudeHere(home) });
+  const statsOf = () => {
+    const ch = channel ? channelNow(channel) : null;
+    return { t: 'stats', caps: capsFor(platform, !!cua(), !!device, !!channel), ...(ch ? { channel: ch } : {}), ...(device ? { guard: device.guardInfo() } : {}), ...machine(home), claude: claudeHere(home), ...chromePortOf(chromePort()) };
+  };
 
   /**
    * This computer as a device for the person's vaults (devicekey.cjs): the Mac's messages (server/macagent.ts), the
@@ -573,7 +607,7 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
     sock.addEventListener('open', () => {
       retry = 2_000;
       status.error = null;
-      send(helloOf({ platform, host, version, agent: AGENT, home, cua: !!cua(), device, claude: claudeHere(home) }));
+      send(helloOf({ platform, host, version, agent: AGENT, home, cua: !!cua(), device, claude: claudeHere(home), channel, chromePort: chromePort() }));
       // The caps go along: Cua Driver may come (or go) while the app runs.
       stats = setInterval(() => send(statsOf()), 60_000);
       beat = setInterval(() => {
@@ -603,6 +637,11 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
       if (m.t === 'ack' && typeof m.id === 'string') {
         if (jobs.get(m.id)?.state === 'done') jobs.delete(m.id);
         return;
+      }
+      if (status.state === 'connected' && m.t === 'update-channel' && typeof m.id === 'string') {
+        const r = channelAnswer(channel, m.channel === 'trunk' ? 'edge' : m.channel);
+        if (r.ok) log(`update channel: ${r.channel}`);
+        return send({ t: 'guard-result', id: m.id, ...r });
       }
       if (status.state === 'connected' && device && onDevice(m, send)) return;
       // The Mac's other extras (Computer guard, passkeys, items) are not asked of a computer without those caps.
@@ -724,4 +763,4 @@ function confirmText({ task, command, kind, purpose }) {
   };
 }
 
-module.exports = { baseEnv, claudeOfConfig, claudeHere, commandPreview, PURPOSES, platformName, channelUrl, onPath, shellFor, expandPath, samePath, insideAny, machine, capsFor, helloOf, toolSpawn, checkFileAction, jobText, taskOf, openFolder, createAgent, shouldRun, confirmText, GRANT_MS, ASK_MS };
+module.exports = { baseEnv, claudeOfConfig, claudeHere, commandPreview, PURPOSES, platformName, channelUrl, onPath, shellFor, expandPath, samePath, insideAny, machine, capsFor, helloOf, channelAnswer, toolSpawn, checkFileAction, jobText, taskOf, openFolder, createAgent, shouldRun, confirmText, GRANT_MS, ASK_MS };

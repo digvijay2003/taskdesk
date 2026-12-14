@@ -308,7 +308,7 @@ enum Demo {
             case "/api/usage": return usage(now)
             case "/api/folders": return encode(["api", "web-app", "admin", "infra", "docs"].enumerated().map { ["path": dir + $1, "recent": $0 < 2] })
             case "/api/places": return encode([["id": "auto", "name": "Auto", "default": true], ["id": "mac", "name": "This server", "default": false, "tasks": 3, "status": ["ok": true, "memAvailableMb": 41_000, "memTotalMb": 64_000]], ["id": "laptop", "name": "Your computer", "mac": true, "default": false, "tasks": 1, "status": ["ok": true, "memAvailableMb": 9_000, "memTotalMb": 16_000]], ["id": "build", "name": "Build server", "ssh": "ci@build.example.com", "default": false, "tasks": 0, "status": ["ok": true, "memAvailableMb": 30_000, "memTotalMb": 32_000]], ["id": "old", "name": "Old box", "ssh": "me@old.example.com", "default": false, "tasks": 0, "status": ["ok": false, "error": "Not reachable"]]])
-            case "/api/mesh": return encode(["on": true, "devices": [["id": "1", "name": "work-laptop", "ip": "100.64.0.2", "online": true], ["id": "2", "name": "phone", "ip": "100.64.0.3", "online": false, "lastSeen": "2026-12-01T09:00:00Z"]]])
+            case "/api/mesh": return encode(["on": true, "devices": [["id": "1", "name": "work-laptop", "ip": "100.64.0.2", "online": true], ["id": "2", "name": "phone", "kind": "phone", "ip": "100.64.0.3", "online": false, "lastSeen": "2026-12-01T09:00:00Z"]]])
             case "/api/vault": return encode(["logins": ["person": "demo", "minutes": 120, "vaults": [Any](), "grants": s.grants] as [String: Any]])
             // Connectors with Connect a service (server/routes/logins.ts `catalogFor`), and the brief a Connect starts.
             case "/api/logins": return encode(Self.logins(now))
@@ -332,7 +332,10 @@ enum Demo {
         case "/api/settings/bug-offers": s.bugOffers = b["on"] as? Bool == true; return encode(["on": s.bugOffers])
         case "/api/bug-reports/preview":
             var r = b; r["screenshot"] = nil; r["schema"] = "taskdesk.bug-report/1"
-            return encode(["report": r, "sending": false])
+            let text = (b["text"] as? String) ?? ""
+            let title = text.split(separator: "\n").first.map(String.init) ?? "Bug" // i18n-ignore: demo data
+            let issueURL = "https://github.com/taskdeskdev/taskdesk/issues/new?title=" + (title.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")
+            return encode(["report": r, "sending": false, "issue": ["title": title, "body": text, "url": issueURL]])
         case "/api/bug-reports/github":
             let text = b["text"] as? String ?? ""
             let t = githubTask(s, now, text)
@@ -503,7 +506,7 @@ enum Demo {
 
     /// The task "Take it to GitHub" starts; its id.
     private static func githubTask(_ s: State, _ now: Double, _ text: String) -> String {
-        let prompt = "Take this bug report to GitHub: open an issue and, when you can, a pull request with the fix." + (text.isEmpty ? "" : "\n\n\(text)")
+        let prompt = "Prepare a public GitHub issue with steps to reproduce the bug." + (text.isEmpty ? "" : "\n\n\(text)")
         var t = newTask(s, now, prompt, dir + "taskdesk")
         t["title"] = "Bug report on GitHub"
         s.tasks[0] = t
@@ -515,12 +518,17 @@ enum Demo {
         for (id, until) in s.workUntil where until <= now {
             s.workUntil[id] = nil
             guard let i = s.index(id), s.tasks[i]["busy"] as? Bool == true else { continue }
+            let isBugReport = s.tasks[i]["title"] as? String == "Bug report on GitHub"
+            let nextSteps: [[String: String]] = isBugReport ? [] : [
+                ["label": "Open a pull request", "kind": "here"],
+                ["label": "Check it again tomorrow", "kind": "remind", "at": "tomorrow 9:00"],
+            ]
             s.n += 1
             s.events[id, default: []].append([
                 "id": "r\(s.n)", "at": now, "kind": "done",
                 "summary": "**Done.** This is the demo, so nothing ran. On your own Taskdesk an agent does the work on your computer or server and reports back here.",
                 "links": [Any](), "todos": [Any](),
-                "nextSteps": [["label": "Open a pull request", "kind": "here"], ["label": "Check it again tomorrow", "kind": "remind", "at": "tomorrow 9:00"]],
+                "nextSteps": nextSteps,
             ])
             s.tasks[i].merge(["busy": false, "status": "input", "pending": "done", "now": NSNull(), "preview": "Done.", "updatedAt": now]) { _, x in x }
         }

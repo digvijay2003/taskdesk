@@ -17,7 +17,7 @@ fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [perso
 const { reloadPeople } = await import('./people.ts');
 reloadPeople();
 const store = await import('./store.ts');
-const { mayView } = await import('./routes/media.ts');
+const { mayView, mediaSpans } = await import('./routes/media.ts');
 
 const ann = { person: 'ann', actor: { kind: 'person' as const, person: 'ann' } };
 const shots = path.join(people, 'td-bob', 'ui-walkthroughs');
@@ -54,4 +54,12 @@ test('the owner\'s card media and the agent\'s text share the file; a patch that
   assert.equal(mayView(ann, { file: f2 }), true);
   store.addEvent(t.id, { kind: 'assistant', text: `The shot is at ${f3}.` } as never);
   assert.equal(mayView(ann, { file: f3 }), true);
+});
+
+test('mediaSpans extracts media paths and finishes in linear time on 50,000 slashes', () => {
+  assert.deepEqual(mediaSpans(JSON.stringify('see /a/b.png and /c/d.JPG, not /e/f.png.bak')), ['/a/b.png', '/c/d.JPG']);
+  assert.deepEqual(mediaSpans(JSON.stringify('I/O, see /a/b.png\n/c/d.webp')), ['/O, see /a/b.png', '/c/d.webp']);
+  const t0 = performance.now();
+  assert.deepEqual(mediaSpans(JSON.stringify('/'.repeat(50_000))), []);
+  assert.ok(performance.now() - t0 < 50, 'should finish in <50 ms');
 });

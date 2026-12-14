@@ -21,3 +21,7 @@ test('everything else passes unchanged', () => {
   assert.equal(macFocusFilter(raw).forward, raw);
   assert.equal(macFocusFilter('not json').forward, 'not json');
 });
+
+test('the JSON null passes like anything else that is no call', () => {
+  assert.equal(macFocusFilter('null').forward, 'null');
+});

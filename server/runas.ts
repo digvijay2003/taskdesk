@@ -326,7 +326,7 @@ export function attachCommand(unit: string, offset: number) {
 export type RelayStart = { attach: boolean; from: number; replay?: string[]; initResponse?: unknown; onChild?: (c: RelayChild) => void };
 
 /** Env of a Claude Code session that may go along as plain env; everything else of the SDK's env stays here. */
-const CLAUDE_ENV = /^(ANTHROPIC_MODEL|CLAUDE_CODE_[A-Z_]+|TASKDESK_SESSION|TASKDESK_TASK|TASKDESK_TASK_KEY|TASKDESK_BOT_LEVEL|FORCE_COLOR|NO_COLOR)$/;
+const CLAUDE_ENV = /^(ANTHROPIC_MODEL|CLAUDE_CODE_[A-Z_]+|TASKDESK_SESSION|TASKDESK_TASK|TASKDESK_BOT_LEVEL|FORCE_COLOR|NO_COLOR)$/;
 
 type SdkSpawnOptions = { command: string; args: string[]; cwd?: string; env: Record<string, string | undefined>; signal: AbortSignal };
 
@@ -345,6 +345,7 @@ export function claudeSpawnerFor(
     // An incognito box gets nothing of the service's env but the Claude Code switches, and no GitHub token.
     if (opts.box) {
       delete secrets.GH_TOKEN;
+      delete secrets.TASKDESK_MCP_TOKEN;
       delete env.TASKDESK_SESSION;
     }
     const child = runAs(person, opts.box ? 'incognito' : 'claude', o.args, { cwd: opts.cwd, env, secrets, unit: opts.unit, box: opts.box });
@@ -369,6 +370,10 @@ function splitEnv(o: SdkSpawnOptions, extra: Record<string, string>) {
   for (const [k, v] of Object.entries(o.env)) {
     if (v == null) continue;
     if (SECRET_KEY.has(k)) secrets[k] = v;
+    // The task's own key (runner.ts; an "Asks you" secret needs it, secrets.ts) is a secret, so never argv. It is the
+    // value of TASKDESK_MCP_TOKEN (authz.ts mcpTokenFor) and goes under that name, which every wrapper lets through;
+    // the kit reads either name (kit/lib/secrets.mjs).
+    else if (k === 'TASKDESK_TASK_KEY') secrets.TASKDESK_MCP_TOKEN = v;
     else if (CLAUDE_ENV.test(k) && !SECRET_LIKE.test(k) && !/[\0\n]/.test(v)) env[k] = v;
   }
   Object.assign(secrets, extra);

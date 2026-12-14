@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { uploadCopyName } from './uploadpaths.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-macplace-'));
 const data = path.join(dir, 'data');
@@ -204,7 +205,7 @@ test('a file dropped into a message goes to the Mac: the message names its copy 
   const outside = path.join(dir, 'secret.txt');
   fs.writeFileSync(outside, 'no');
   const msg = await mp.sendUploadsToMac('ann', 't7', `see ${up}\nand ${outside}`);
-  const onMac = path.join(dir, 'tmp', 'taskdesk-uploads', '2026-12-08-k1-Bildschirmfoto_1.png');
+  const onMac = path.join(dir, 'tmp', 'taskdesk-uploads', uploadCopyName(up));
   assert.equal(msg, `see ${onMac}\nand ${outside}`, 'only uploads are copied and renamed');
   assert.deepEqual(fs.readFileSync(onMac), bytes);
   assert.equal(fs.statSync(onMac).mode & 0o077, 0, 'only the person can read it');
@@ -220,7 +221,7 @@ test('a voice message whose transcription failed: its audio goes to the Mac too,
   const v = voice.saveVoice(head, 'ann');
   voice.claimVoice(v.id, 't8');
   const said = voice.voiceForAgent('', { state: 'failed', text: '', error: 'down' }, v.id);
-  const onMac = path.join(dir, 'tmp', 'taskdesk-uploads', `voice-${v.id}.wav`);
+  const onMac = path.join(dir, 'tmp', 'taskdesk-uploads', uploadCopyName(voice.voiceFile(v.id)));
   assert.equal(await mp.sendUploadsToMac('ann', 't8', said), said.replace(voice.voiceFile(v.id), onMac));
   assert.deepEqual(fs.readFileSync(onMac), head);
   assert.equal(await mp.sendUploadsToMac('ann', 't9', said), said, 'another task keeps the path');

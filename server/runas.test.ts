@@ -166,13 +166,14 @@ test('claudeSpawnerFor: fits the SDK, only allowed env goes along, tokens move t
   const child = spawner({
     command: '/usr/local/bin/claude',
     args: ['sleep'],
-    env: { CLAUDE_CODE_OAUTH_TOKEN: 'tok', CLAUDE_CODE_ENTRYPOINT: 'sdk-ts', TASKDESK_SECRET_X: 'no', TASKDESK_DATA: '/srv', HOME: '/home/taskdesk', MAX_THINKING_TOKENS: '9', NOPE: undefined },
+    env: { CLAUDE_CODE_OAUTH_TOKEN: 'tok', CLAUDE_CODE_ENTRYPOINT: 'sdk-ts', TASKDESK_SECRET_X: 'no', TASKDESK_DATA: '/srv', HOME: '/home/taskdesk', MAX_THINKING_TOKENS: '9', NOPE: undefined, TASKDESK_TASK_KEY: 'task-key' },
     signal: ac.signal,
   });
   const exit = done(child);
   await waitFor('td-task-abc.pid');
   assert.deepEqual(read('td-task-abc.args').trim().split('\n'), ['td-alice', 'claude', 'td-task-abc', '--cwd', '/home/td-alice/w', '--env', 'CLAUDE_CODE_ENTRYPOINT=sdk-ts']);
-  assert.equal(read('td-task-abc.secrets'), 'CLAUDE_CODE_OAUTH_TOKEN=tok\nGH_TOKEN=gh\n');
+  // The task's own key (an "Asks you" secret needs it, secrets.ts) is a secret too: on stdin, under the name the wrapper knows.
+  assert.equal(read('td-task-abc.secrets'), 'CLAUDE_CODE_OAUTH_TOKEN=tok\nTASKDESK_MCP_TOKEN=task-key\nGH_TOKEN=gh\n');
   assert.equal(read('td-task-abc.argv'), 'sleep\n');
   ac.abort();
   await exit;
@@ -196,7 +197,7 @@ test('incognito: the box goes to the wrapper; a box only with the incognito mode
   assert.throws(() => runAs(person, 'incognito', [], { cwd: '/home/user', box: '../x' }), /bad box/);
   assert.throws(() => runAs(person, 'incognito', [], { cwd: '/home/user', box: 'Box' }), /bad box/);
   const spawner = claudeSpawnerFor(person, { cwd: '/home/user', unit: 'td-task-box2', secrets: { CLAUDE_CODE_OAUTH_TOKEN: 'tok', GH_TOKEN: 'gh' }, box: 'task-box2' });
-  const e = spawner({ command: 'claude', args: ['echo', 'hi'], env: { TASKDESK_SESSION: '1', CLAUDE_CODE_ENTRYPOINT: 'sdk-ts', GH_TOKEN: 'gh2' }, signal: new AbortController().signal });
+  const e = spawner({ command: 'claude', args: ['echo', 'hi'], env: { TASKDESK_SESSION: '1', CLAUDE_CODE_ENTRYPOINT: 'sdk-ts', GH_TOKEN: 'gh2', TASKDESK_TASK_KEY: 'task-key' }, signal: new AbortController().signal });
   e.stdout!.resume();
   await new Promise((r) => e.on('close', r));
   assert.deepEqual(read('td-task-box2.args').trim().split('\n'), ['td-alice', 'incognito', 'td-task-box2', '--cwd', '/home/user', '--box', 'task-box2', '--env', 'CLAUDE_CODE_ENTRYPOINT=sdk-ts']);

@@ -233,7 +233,7 @@ apt_key() {  # apt_key URL FILE: a repository's signing key, swapped in at once
   rm -f "$2.new"
   return 1
 }
-PKGS=(ca-certificates curl gnupg git jq rsync sudo unzip build-essential python3 ffmpeg procps qrencode xvfb xauth xfonts-base
+PKGS=(ca-certificates curl gnupg git jq rsync sudo acl unzip build-essential python3 ffmpeg procps qrencode xvfb xauth xfonts-base
   libgl1-mesa-dri xdotool openssh-client less fonts-liberation fonts-noto-color-emoji fonts-noto-core)
 # cmake: scripts/server/dictation.sh builds whisper.cpp with it (speech to text, below).
 [ "${WITH_DICTATION:-0}" != 1 ] || PKGS+=(cmake)
@@ -272,7 +272,7 @@ if [ "${SKIP_TAILSCALE:-0}" != 1 ] && ! have tailscale; then
 fi
 apt_update
 apt_get install -y -qq --no-install-recommends "${PKGS[@]}" >/dev/null
-ok "git, curl, jq, rsync, build tools, ffmpeg, qrencode, keepassxc-cli, fonts"
+ok "git, curl, jq, rsync, acl, build tools, ffmpeg, qrencode, keepassxc-cli, fonts"
 # The folders the units and tmpfiles below go to (a container without systemd has none of them).
 install -d -m 0755 /etc/systemd/system /etc/tmpfiles.d
 
@@ -445,6 +445,9 @@ dictation_job() { TASKDESK_USER="$USER_NAME" TASKDESK_HOME="$HOME_DIR" "$ROOT/sc
 [ "${WITH_DICTATION:-0}" != 1 ] || bg_start dictation dictation_job
 # The Codex CLI of that lockfile, shared root-owned, so every person runs Codex as themselves (OpenAI Codex engine).
 "$APP/scripts/install-codex.sh" "$APP" | sed 's/^/  /' || warn "Codex CLI not installed: the OpenAI Codex provider stays off on this server"
+# Claude Code of the same lockfile, shared root-owned the same way: a new person runs it as themselves, with nothing
+# installed in their home (add-person.sh installs no engine; people added before keep their own ~/.local/bin/claude).
+"$APP/scripts/install-claude.sh" "$APP" | sed 's/^/  /' || warn "Claude Code not installed for everyone: new people get no Claude engine until it is"
 
 step "Kit (connectors, gateway, keys, accounts) in /opt/taskdesk/kit"
 # One copy for every person's user: root-owned and readable, updated with every deploy. Each person's own files stay

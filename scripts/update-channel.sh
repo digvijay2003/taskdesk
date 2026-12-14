@@ -153,3 +153,17 @@ td_update_target() {
   if [ -n "$cur" ] && [ "$new" != "$cur" ] && ! td_update_is_forward "$git" "$cur" "$new"; then new="$cur"; fi
   printf '%s %s\n' "$new" "$tag"
 }
+
+# td_install_target <git function> <channel> <running commit or ""> <trunk commit>: what a (re)install checks out,
+# "<commit> <label>" like td_update_target. Only a repository without any tag for the channel (4) installs the trunk;
+# any other failure (5: the newest tag is off the trunk and its release branch) returns it, and the installer stops:
+# a stable or beta install never ends on unreleased trunk code (#2955).
+td_install_target() {
+  local rc=0 out
+  out="$(td_update_target "$@")" || rc=$?
+  case "$rc" in
+    0) printf '%s\n' "$out" ;;
+    4) printf '%s %s (no release yet)\n' "$4" trunk ;;
+    *) return "$rc" ;;
+  esac
+}

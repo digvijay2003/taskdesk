@@ -128,12 +128,19 @@ export function secretIn(text) {
   const checks = [
     [/-----BEGIN [A-Z ]*PRIVATE KEY-----/, 'a private key'],
     [/\b(?:sk|rk|pk)-(?:live|test|proj|ant|or)?-?[A-Za-z0-9_-]{20,}/, 'an API key'],
-    [/\bgh[pousr]_[A-Za-z0-9]{30,}/, 'a GitHub token'],
+    // Stripe writes its secret and restricted keys with underscores (sk_live_…, rk_test_…), not dashes.
+    [/\b[sr]k_(?:live|test)_[A-Za-z0-9]{20,}/, 'a Stripe key'],
+    // Fine-grained tokens (github_pat_…) are GitHub's default now; the classic ones start with ghp_, gho_ and kin.
+    [/\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})/, 'a GitHub token'],
     [/\bxox[abprs]-[A-Za-z0-9-]{10,}/, 'a Slack token'],
     [/\bAKIA[0-9A-Z]{16}\b/, 'an AWS key'],
     [/\bAIza[0-9A-Za-z_-]{30,}/, 'a Google API key'],
     [/\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/, 'a token (JWT)'],
     [/\b(?:password|passwort|passwd|pwd|secret|api[_ -]?key|token)\s*[:=]\s*\S{6,}/i, 'a password or key written out'],
+    // A connection string with its password in it (postgres://app:…@db, mongodb+srv://…, redis://:…@host).
+    // Placeholders (<password>, ${DB_PASS}, $PASS, {{pass}}, ***, the word password) and a password equal to
+    // the user name (postgres:postgres@localhost, a local default) are not secrets.
+    [/\b[a-z][a-z0-9+.-]*:\/\/([^\s:/@]*):(?![<${[*]|(?:password|passwort|passwd|pass|pwd|secret|x+)@|\1@)[^\s/@]{3,}@[^\s/@]/i, 'a password in a connection string'],
   ]
   for (const [re, what] of checks) if (re.test(text)) return what
   return null
@@ -142,7 +149,7 @@ export function secretIn(text) {
 // ---------- similarity ----------
 
 const STOP = new Set('the a an and or of to in on for with is are be it this that as at by from not no use when what how into only'.split(' '))
-const words = (s) => new Set(String(s ?? '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w.length > 2 && !STOP.has(w)))
+const words = (s, min = 3) => new Set(String(s ?? '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w.length >= min && !STOP.has(w)))
 /** Word overlap of two texts, 0..1 (Jaccard). */
 export function similarity(a, b) {
   const A = words(a)
@@ -376,17 +383,18 @@ export class Store {
       .sort((a, b) => b.at - a.at)
   }
 
-  /** Notes that match the words of `query` (all words count, more is better), best first. */
+  /** Notes that match the words of `query` (all words count, more is better), best first. Two-letter words count too ("AI", "Go", "db"), but only as the exact word. */
   search(query, { limit = 10, project = null } = {}) {
-    const q = [...words(query)]
+    const q = [...words(query, 2)]
     if (!q.length) return []
     const hits = []
     for (const n of this.notes()) {
       if (!fits(n, project, this.home)) continue
-      const head = words(`${n.name} ${n.description}`)
-      const all = words(`${n.name} ${n.description} ${n.body}`)
+      const head = words(`${n.name} ${n.description}`, 2)
+      const all = words(`${n.name} ${n.description} ${n.body}`, 2)
       let score = 0
-      for (const w of q) score += head.has(w) ? 3 : all.has(w) ? 1 : [...all].some((x) => x.startsWith(w) || w.startsWith(x)) ? 0.5 : 0
+      // Prefix matches only between words of 3+ letters: "go" must not hit "google" or "good".
+      for (const w of q) score += head.has(w) ? 3 : all.has(w) ? 1 : w.length > 2 && [...all].some((x) => x.length > 2 && (x.startsWith(w) || w.startsWith(x))) ? 0.5 : 0
       if (score > 0) hits.push({ name: n.name, description: n.description, type: n.type, updated: n.updated, project: n.project, score, excerpt: excerpt(n.body, q) })
     }
     return hits.sort((a, b) => b.score - a.score).slice(0, Math.max(1, Math.min(50, limit)))

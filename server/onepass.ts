@@ -212,8 +212,8 @@ export const runOp: OpRunner = (token, args) =>
     let out = '';
     let err = '';
     const t = setTimeout(() => p.kill('SIGKILL'), 30_000);
-    p.stdout.on('data', (d: Buffer) => (out.length < 4_000_000 ? (out += d.toString('utf8')) : undefined));
-    p.stderr.on('data', (d: Buffer) => (err.length < 20_000 ? (err += d.toString('utf8')) : undefined));
+    p.stdout.setEncoding('utf8').on('data', (d: string) => (out.length < 4_000_000 ? (out += d) : undefined));
+    p.stderr.setEncoding('utf8').on('data', (d: string) => (err.length < 20_000 ? (err += d) : undefined));
     const clean = () => {
       clearTimeout(t);
       opDirs.delete(cfg);

@@ -29,7 +29,47 @@ struct ChromeBridgeInfo: Decodable {
     var extensionVersion: String?
     var tabCount: Int?
     var claims: [Claim]?
+    /// The paired computer is online (Developer install and Update & reload run there).
+    var macOnline: Bool?
+    /// The extension in the Chrome Web Store (empty until it is published).
+    var storeUrl: String?
 }
+
+/// GET /api/macbrowser: the Taskdesk Chrome (a Chrome profile of its own on the person's Mac, server/macbrowser.ts).
+/// On a server the answer comes from the paired Mac over the computer channel.
+struct MacBrowserInfo: Decodable {
+    struct Share: Decodable { var on: Bool; var until: Double?; var error: String? }
+    var running: Bool
+    var server: String?
+    var ssh: String?
+    var appServer: Bool?
+    var share: Share
+}
+/// GET /api/macbrowser/sites: the sites the Taskdesk Chrome has cookies for (`blocked`: why it cannot be sent).
+struct MacBrowserSites: Decodable {
+    struct Site: Decodable, Identifiable { var site: String; var cookies: Int; var blocked: String?; var id: String { site } }
+    var running: Bool?
+    var sites: [Site]
+}
+/// GET /api/macbrowser/preview: the cookie names of one site (never values).
+struct MacBrowserPreview: Decodable {
+    struct Cookie: Decodable { var name: String }
+    var blocked: String?
+    var cookies: [Cookie]
+}
+/// POST /api/macbrowser/send: what went to the server's browser, and whether the site still showed a sign-in page there.
+struct MacBrowserSent: Decodable {
+    struct Check: Decodable { var signedOut: Bool }
+    var site: String
+    var cookies: Int
+    var check: Check?
+}
+
+/// POST /api/chromebridge/code: a one-time connect code (10 minutes, once) to paste into the extension on the computer.
+struct ChromeBridgeOffer: Decodable { var pasteCode: String; var storeUrl: String? }
+
+/// POST /api/chromebridge/install: the extension written on the person's computer (and reloaded when it was connected).
+struct ChromeBridgeInstall: Decodable { var dir: String?; var openedChrome: Bool?; var reloaded: Bool? }
 
 /// Import from your computer (GET /api/import-computer): the paired computer, what a scan found, the last results.
 struct ImportComputerState: Decodable {
@@ -63,6 +103,37 @@ extension API {
     func chromeBridgeReload() async throws -> Bool {
         struct R: Decodable { var ok: Bool }
         return try JSONDecoder().decode(R.self, from: await send("/api/chromebridge/reload", method: "POST", body: [:], timeout: 20)).ok
+    }
+    /// Connect: a one-time code the extension on the computer takes (POST /api/chromebridge/code).
+    func chromeBridgeCode() async throws -> ChromeBridgeOffer {
+        try JSONDecoder().decode(ChromeBridgeOffer.self, from: await send("/api/chromebridge/code", method: "POST", body: [:], timeout: 20))
+    }
+    /// Developer install, or Update & reload while connected: the paired computer writes the extension's files.
+    func chromeBridgeInstall() async throws -> ChromeBridgeInstall {
+        try JSONDecoder().decode(ChromeBridgeInstall.self, from: await send("/api/chromebridge/install", method: "POST", body: [:], timeout: 40))
+    }
+    // The Taskdesk Chrome (routes/browser.ts `macbrowser`): on a server each call runs on the paired Mac.
+    func macBrowser() async throws -> MacBrowserInfo {
+        try JSONDecoder().decode(MacBrowserInfo.self, from: await send("/api/macbrowser", timeout: 70))
+    }
+    func macBrowserSites() async throws -> MacBrowserSites {
+        try JSONDecoder().decode(MacBrowserSites.self, from: await send("/api/macbrowser/sites", timeout: 70))
+    }
+    func macBrowserPreview(_ site: String) async throws -> MacBrowserPreview {
+        let q = site.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+        return try JSONDecoder().decode(MacBrowserPreview.self, from: await send("/api/macbrowser/preview?site=\(q)", timeout: 70))
+    }
+    /// Opens the Taskdesk Chrome on the computer (the person signs in there).
+    func macBrowserOpen() async throws -> MacBrowserInfo {
+        try JSONDecoder().decode(MacBrowserInfo.self, from: await send("/api/macbrowser/open", method: "POST", body: [:], timeout: 70))
+    }
+    /// Send login to server: one site's cookies and storage from the Taskdesk Chrome to the server's browser.
+    func macBrowserSend(_ site: String) async throws -> MacBrowserSent {
+        try JSONDecoder().decode(MacBrowserSent.self, from: await send("/api/macbrowser/send", method: "POST", body: ["site": site], timeout: 150))
+    }
+    /// Share with the server's agents (on: an SSH tunnel for 2 hours) or stop.
+    func macBrowserShare(_ on: Bool) async throws -> MacBrowserInfo {
+        try JSONDecoder().decode(MacBrowserInfo.self, from: await send("/api/macbrowser/share", method: "POST", body: ["on": on], timeout: 150))
     }
     /// Disconnect: a new token, so the extension must be connected again on the computer.
     func chromeBridgeRotate() async throws {

@@ -26,6 +26,8 @@ test("a key press reads as its step, on the Mac and elsewhere", () => {
   assert.equal(seqText([stepOf(ev({ key: "?", code: "Slash", shiftKey: true }), true)!]), "?");
   assert.equal(seqText([stepOf(ev({ key: "#", code: "Digit3", shiftKey: true }), true)!]), "#");
   assert.equal(seqText([stepOf(ev({ key: "ˆ", code: "KeyI", altKey: true }), true)!]), "⌥I", "letters by their key, also with ⌥ on the Mac");
+  assert.equal(seqText([stepOf(ev({ key: "z", code: "KeyY", ctrlKey: true }), false)!]), "⌘Z", "the printed letter, not the US position (QWERTZ, AZERTY)");
+  assert.equal(seqText([stepOf(ev({ key: "ф", code: "KeyA", ctrlKey: true }), false)!]), "⌘A", "a non-Latin layout goes by the key");
   assert.equal(seqText([stepOf(ev({ key: "Enter", code: "Enter" }), true)!]), "↵");
   assert.equal(stepOf(ev({ key: "Shift", code: "ShiftLeft", shiftKey: true }), true), null);
 });

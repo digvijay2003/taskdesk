@@ -4,7 +4,7 @@
 .kb-key { min-width: 64px; justify-content: center; gap: var(--space-1); }
 .kb-key.kb-mine { border-color: var(--ink-faint); }
 .kb-key.kb-rec { border-color: var(--ink-faint); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink-faint) 22%, transparent); }
-.kb-fixed { display: inline-flex; align-items: center; gap: var(--space-1); opacity: 0.7; }
+.kb-fixed { display: inline-flex; align-items: center; gap: var(--space-1); }
 .kb-note { font-weight: 400; }
 .kb-ask { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2) var(--space-4) var(--space-3); color: var(--warn); }
 .kb-ask > span { color: var(--ink); flex: 1 1 200px; }

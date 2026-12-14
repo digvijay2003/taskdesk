@@ -174,3 +174,13 @@ test('widget: one row with the title and the html; empty or too big is refused',
   const rows = store.getEvents(a.id).flatMap((e) => (e.kind === 'activity' && e.act === 'widget' ? [[e.text, e.title, e.html, e.folded]] : []));
   assert.deepEqual(rows, [['Made a visual: Calls per month', 'Calls per month', '<input type="range">', true]]);
 });
+
+test("archive without a named task is refused: a misnamed id field never ends the agent's own task", async () => {
+  const t = task('Keep me');
+  const own = tools(t.id);
+  const r = await own.task_action({ task: 'other', action: 'archive' } as never);
+  assert.equal(r.isError, true);
+  assert.notEqual(store.getTask(t.id)!.status, 'archived');
+  assert.ok(!(await own.task_action({ taskId: 'self', action: 'archive' })).isError, 'self names this task');
+  assert.equal(store.getTask(t.id)!.status, 'archived');
+});

@@ -37,8 +37,10 @@ class TaskdeskMessaging : FirebaseMessagingService() {
             .putExtra(MainActivity.EXTRA_TASK, taskId)
             .putExtra(MainActivity.EXTRA_OPEN, d["open"])
             .putExtra(MainActivity.EXTRA_GRANT, d["grant"])
+            .putExtra(MainActivity.EXTRA_CLIP, d["clip"])
             .putExtra(MainActivity.EXTRA_SID, sid)
-        val tag = Push.tag(sid, taskId ?: d["open"] ?: "taskdesk")
+        // Each clip its own notification (clipboard_set, server/clipboard.ts), so a newer one does not replace it.
+        val tag = Push.tag(sid, taskId ?: d["clip"]?.let { "clip-$it" } ?: d["open"] ?: "taskdesk")
         val pi = PendingIntent.getActivity(this, tag.hashCode(), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         // A priority task's card (push.ts `priority: "true"`): its own high-importance channel, shown as heads-up.
         val priority = taskId != null && d["priority"] == "true"
@@ -92,6 +94,8 @@ class TaskdeskMessaging : FirebaseMessagingService() {
             b.addAction(0, dev.taskdesk.mobile.tr("Remind in 1 hour"), action(NotificationActions.REMIND) {})
             if (d["category"] == "td-done") b.addAction(0, dev.taskdesk.mobile.tr("Archive##verb"), action(NotificationActions.ARCHIVE) {})
         }
+        // clipboard_set: Copy opens the app on the clip, which puts its text into the clipboard (MainActivity).
+        if (d["open"] == "clipboard" && d["clip"] != null) b.addAction(0, dev.taskdesk.mobile.tr("Copy"), pi)
         val n = b.build()
         runCatching { nm.notify(tag, 1, n) } // SecurityException when notifications are not allowed: nothing to show
     }

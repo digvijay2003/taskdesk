@@ -78,6 +78,33 @@ test('materialize puts the files into the approval folder; collect sees a renewa
   assert.equal(cs.collect(b, m.files).files[0].content, 'C2')
 })
 
+test('materialize and collect keep token files strictly inside the approval folder', () => {
+  const grant = fs.mkdtempSync(path.join(root, 'grant-'))
+  const env = 'WORKSPACE_MCP_CREDENTIALS_DIR'
+  const bad = ['../escaped.json', '../../escaped.json', '..\\escaped.json', 'sub/inner.json', '..', '.', '']
+  const b = {
+    v: 1,
+    files: [
+      ...bad.map(name => ({ env, name, content: 'X' })),
+      { env: 'toString', name: 'proto.json', content: 'X' },
+      { env: 'MS365_MCP_TOKEN_CACHE_PATH', content: 'X' },
+      { env, name: 'me@example.com.json', content: 'G1' },
+    ],
+  }
+  const m = cs.materialize({ ...google, env: { ...google.env, MS365_MCP_TOKEN_CACHE_PATH: '..' } }, b, grant)
+  assert.deepEqual(m.files.map(f => f.name), ['me@example.com.json'])
+  assert.equal(m.env.toString, Object.prototype.toString)
+  assert.ok(!fs.existsSync(path.join(grant, 'escaped.json')))
+  assert.ok(!fs.existsSync(path.join(path.dirname(grant), 'escaped.json')))
+  assert.equal(fs.readFileSync(path.join(m.env[env], 'me@example.com.json'), 'utf8'), 'G1')
+  // A symlink planted at the token path is not followed on renewal.
+  const outside = path.join(root, 'outside-secret.json')
+  fs.writeFileSync(outside, 'SECRET')
+  fs.rmSync(m.files[0].path)
+  fs.symlinkSync(outside, m.files[0].path)
+  assert.equal(cs.collect(b, m.files), null)
+})
+
 // A local connector whose server reads its token file and renews it on every call.
 const fake = path.join(root, 'fake-sealed.mjs')
 fs.writeFileSync(

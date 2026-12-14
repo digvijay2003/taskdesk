@@ -25,7 +25,7 @@ export function DefaultFolderRow({ value, onSaved, flash }: { value: string | nu
     );
   };
   return (
-    <SetRow label={tr("Default folder")} tip={tr("New tasks with the Automatic folder start here when your message names no project; a project you name still wins. None: your Source folder")}>
+    <SetRow label={tr("Default folder")} tip={tr("New sessions with the Automatic folder start here when your message names no project; a project you name still wins. None: your Source folder")}>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <Button variant="ghost" size="sm" className={`pill${open ? " on" : ""}`} tip={tr("Default folder")}>

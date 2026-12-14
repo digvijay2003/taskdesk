@@ -2,7 +2,7 @@
 // reminders that end on a reply.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cleanRemind, cleanSendAt, cleanZone, DAY, dueSends, followUpStep, HOUR, LATE_MAX, noReplyFirst, noReplyIds, partsIn, pruneItems, remindAt, scheduledList, scheduledOf, secondsLeft, sendLaterPresets, tooLate, undoSecondsOf, zonedTime, type FollowUp, type OutItem } from "./sendlater.ts";
+import { cleanRemind, cleanSendAt, cleanZone, DAY, dueSends, followUpStep, givenBackText, HOUR, LATE_MAX, noReplyFirst, noReplyIds, partsIn, pruneItems, remindAt, scheduledList, scheduledOf, secondsLeft, sendLaterPresets, tooLate, undoSecondsOf, zonedTime, type FollowUp, type OutItem } from "./sendlater.ts";
 
 const item = (over: Partial<OutItem>): OutItem => ({ id: "k1234567", kind: "reply", thread: "t1", source: "s1", body: { text: "hi" }, createdAt: 0, sendAt: 10_000, undo: true, state: "waiting", ...over });
 
@@ -130,4 +130,13 @@ test("send keys: one per attempt, kept after a lost answer, new after an answer 
   assert.equal(isNetworkError(new Error("HTTP 502")), true, "a proxy's bare 502: the service may have it");
   assert.equal(isNetworkError(new Error("The conversation is gone.")), false);
   assert.equal(isNetworkError(new Error("HTTP 400")), false);
+});
+
+test("givenBackText: a send's text back in the reply box keeps what is there now", () => {
+  assert.equal(givenBackText("First reply", ""), "First reply", "an empty box takes it as it was");
+  assert.equal(givenBackText("First reply", "  \n"), "First reply");
+  assert.equal(givenBackText("First reply", "First reply"), "First reply", "the same text is not doubled");
+  assert.equal(givenBackText("First reply", "First reply\n\nP.S. one more thing"), "First reply\n\nP.S. one more thing", "an edit of it stays as it is");
+  assert.equal(givenBackText("First reply", "A newer draft"), "First reply\n\nA newer draft", "a newer draft stays, under it");
+  assert.equal(givenBackText("", "A newer draft"), "A newer draft");
 });

@@ -33,6 +33,12 @@
   "sites": [
     { "url": "https://dashboard.stripe.com/x", "site": "stripe" },
     { "url": "https://www.bbc.co.uk/news", "site": "bbc" },
+    { "url": "https://mail.gmx.de/", "site": "gmx" },
+    { "url": "https://login.web.de/", "site": "web" },
+    { "url": "https://console.x.ai/", "site": "x" },
+    { "url": "https://www.abc.net.au/news", "site": "abc" },
+    { "url": "https://www.example.com.br/", "site": "example" },
+    { "url": "https://www.u-tokyo.ac.jp/", "site": "u-tokyo" },
     { "url": "https://github.com/a", "site": "github" },
     { "url": "http://localhost:5173/", "site": "localhost" },
     { "url": "http://192.0.2.4:80/", "site": "192.0.2.4" }

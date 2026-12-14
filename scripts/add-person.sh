@@ -13,18 +13,26 @@
 #   --git-email E    (default: the first login)
 #   --port P         port of the person's connector gateway (default: the first free one from 7391)
 #   --color C        hex colour, e.g. #3b82f6
-#   --accounts A,B   order of Claude account labels the person's tasks use (default: all they may use)
+#   --accounts A,B   order of Claude account labels the person's tasks use (default: all they may use; the other
+#                    engines' accounts have their own order in the app, Settings › AI models)
 #   --wake W         allowAgentWake: yes | notify (default) | no
 #   --docker         rootless Docker for the person (an own daemon in their user manager; no docker group)
 #   --sudo           general passwordless sudo for the person's user (their agents can then do anything as root;
 #                    their task units run without the sandbox). Leave it out unless you trust every agent they run.
+#   --no-gateway     write the gateway's files but start no gateway (scripts/server/people-request.sh starts it as
+#                    a step of its own, so the app can show it)
 #   --dry-run        show what would change, change nothing
 #
 # What it does (each part skipped when already done; safe to run again):
-#  1. Linux user td-<id>: no password, no SSH key (reachable only through Taskdesk's wrapper and root), home 0750 with
-#     the group td-<id>, which the user taskdesk joins (so the service can read what it must; secret files stay 0600),
+#  1. Linux user td-<id>: no password, no SSH key (reachable only through Taskdesk's wrapper and root), home 0750,
 #     ~/tmp ~/Source ~/.local/bin, subuid/subgid ranges, linger on (a user manager for /run/user/<uid>).
-#  2. Claude Code for that user (the official installer, to ~/.local/bin/claude).
+#  2. The service's access to the home, at once and without a restart: an ACL for the user taskdesk on the home
+#     (u:taskdesk:rwX, and as the default for what is made in it: a file's own group bits still cap it, so secret
+#     files made 0600 stay the person's alone), the home in the service's writable paths (a drop-in of its own,
+#     taskdesk.service.d/person-td-<id>.conf, and `systemctl bind` into the running service; a restart only where
+#     that cannot work), and taskdesk in the group td-<id> as before (for files that come in without the ACL; it
+#     counts from the service's next restart). No engine is installed for the person: Claude Code, Codex and the
+#     other engines are installed once for everyone (scripts/install-claude.sh, install-codex.sh, ...).
 #  3. /etc/taskdesk/people.allow (who the wrapper may run as), with --sudo also /etc/taskdesk/people.sudo and
 #     /etc/sudoers.d/td-<id>.
 #  4. An entry in /srv/taskdesk/data/people.json (taskdesk 0640). Creating that file turns Taskdesk into a shared
@@ -34,9 +42,9 @@
 #  5. The kit and the connector gateway: ~/.config/taskdesk/gateway.json {person, port}, td-<id> in
 #     /etc/taskdesk/kit.people, then scripts/person-gateway.sh (links /opt/taskdesk/kit, starts
 #     taskdesk-gateway@td-<id> on 127.0.0.1:<port> and the Tailscale address).
-# Afterwards (printed at the end): run install-server.sh again with TASKDESK_MULTIPLAYER=1 (it adds the home to the
-# service's writable paths and restarts the service, which reads people.json then), and optionally copy the person's
-# connectors and keys from their Mac with `taskdesk export-to <server> --user td-<id> --use-server`.
+# The service reads people.json again by itself when the app asked for the person (people-request.sh); after a run
+# by hand, restart it once (printed at the end). Optionally copy the person's connectors and keys from their computer
+# with `taskdesk export-to <server> --user td-<id> --use-server`.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source-path=SCRIPTDIR source=server/lib.sh
@@ -44,12 +52,12 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 parse_dry "$@"
 set -- "${ARGS[@]+"${ARGS[@]}"}"
 
-usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 [ $# -ge 1 ] || usage
 case "$1" in -h | --help) usage ;; esac
 ID="$1"
 shift
-NAME="" ADMIN=false GIT_NAME="" GIT_EMAIL="" PORT="" COLOR="" ACCOUNTS="" WAKE=notify DOCKER=0 SUDO=0
+NAME="" ADMIN=false GIT_NAME="" GIT_EMAIL="" PORT="" COLOR="" ACCOUNTS="" WAKE=notify DOCKER=0 SUDO=0 GATEWAY=1
 LOGINS=()
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -64,6 +72,7 @@ while [ $# -gt 0 ]; do
     --wake) WAKE="${2:?}"; shift 2 ;;
     --docker) DOCKER=1; shift ;;
     --sudo) SUDO=1; shift ;;
+    --no-gateway) GATEWAY=0; shift ;;
     *) die "unknown option $1 (--help)" ;;
   esac
 done
@@ -108,6 +117,44 @@ add_line() {
   { cat "$file" 2>/dev/null || true; echo "$line"; } | write_file "$file" 0644 root:root
 }
 
+# The service (user taskdesk) gets the new home at once, without a restart (step 2 in the header).
+DROPIN_DIR=${TASKDESK_DROPIN_DIR:-/etc/systemd/system/taskdesk.service.d}
+grant_service_access() {
+  step "2. Service access"
+  if ! id taskdesk >/dev/null 2>&1; then
+    dry || die "no user taskdesk: run scripts/install-server.sh first"
+  fi
+  if ! have setfacl; then
+    if dry; then echo "    would install acl (setfacl)"; else apt_install acl; fi
+  fi
+  # Named user taskdesk, rwX, on the home and as its default: what the person makes later carries it too, capped by the
+  # file's own group bits (a file made 0600 stays theirs alone). The home stays 0750 for everyone else.
+  run setfacl -m u:taskdesk:rwX -m d:u:taskdesk:rwX "$H"
+  # The group as before: it reaches files that came in without the ACL (moved in from elsewhere), from the service's
+  # next restart on.
+  run usermod -aG "$U" taskdesk
+  # The service's sandbox (ProtectSystem=strict) writes only where ReadWritePaths says: this person's home, in a drop-in
+  # of its own for the next start (install-server.sh's multiplayer.conf lists everyone on its next run), and into the
+  # running service's mount namespace now.
+  if [ -d "$DROPIN_DIR" ] || dry; then
+    printf '%s\n' "# Written by Taskdesk's add-person.sh: the service may write $U's home (remove-person.sh deletes it)." \
+      '[Service]' "ReadWritePaths=-$H" | write_file "$DROPIN_DIR/person-$U.conf" 0644 root:root
+    if changed && systemd_up; then run systemctl daemon-reload; fi
+  fi
+  if dry; then
+    echo "    would bind $H into the running taskdesk.service (systemctl bind)"
+  elif systemd_up && systemctl is-active -q taskdesk.service; then
+    if systemctl bind taskdesk.service "$H" "$H" 2>/dev/null; then
+      ok "taskdesk.service may write $H now (no restart)"
+    else
+      # An older systemd (bind came in 243) or a mount it refuses: a restart does it (working tasks resume).
+      warn "could not bind $H into the running service: restarting it once"
+      systemctl try-restart taskdesk.service || warn "taskdesk.service did not restart: run it by hand"
+    fi
+  fi
+  ok "the service reaches $H (ACL for taskdesk, its writable paths)"
+}
+
 step "1. Linux user $U"
 if id "$U" >/dev/null 2>&1; then
   ok "$U exists (uid $(id -u "$U"))"
@@ -123,26 +170,18 @@ if id "$U" >/dev/null 2>&1; then
   fi
 fi
 run chmod 0750 "$H"
-id taskdesk >/dev/null 2>&1 && run usermod -aG "$U" taskdesk
-run install -d -o "$U" -g "$U" -m 0700 "$H/tmp"
-run install -d -o "$U" -g "$U" -m 0750 "$H/Source" "$H/.local" "$H/.local/bin"
 if id "$U" >/dev/null 2>&1; then
   ensure_subid /etc/subuid --add-subuids
   ensure_subid /etc/subgid --add-subgids
 fi
 systemd_up && run loginctl enable-linger "$U"
-ok "home 0750 (group $U, taskdesk is in it), ~/tmp ~/Source ~/.local/bin, linger on"
+ok "home 0750, linger on"
 
-step "2. Claude Code"
-if [ -x "$H/.local/bin/claude" ]; then
-  ok "Claude Code $(as_person "$H/.local/bin/claude" --version 2>/dev/null | head -1)"
-elif dry; then
-  echo "    would install Claude Code for $U (curl -fsSL https://claude.ai/install.sh | bash, as $U)"
-else
-  as_person bash -c 'curl -fsSL https://claude.ai/install.sh | bash' >/dev/null
-  [ -x "$H/.local/bin/claude" ] || die "Claude Code did not install to $H/.local/bin/claude"
-  ok "Claude Code $(as_person "$H/.local/bin/claude" --version 2>/dev/null | head -1)"
-fi
+grant_service_access
+# After the ACL: these folders inherit its default (their own modes cap it: ~/tmp stays the person's alone).
+run install -d -o "$U" -g "$U" -m 0700 "$H/tmp"
+run install -d -o "$U" -g "$U" -m 0750 "$H/Source" "$H/.local" "$H/.local/bin"
+ok "$H/tmp, Source, .local/bin"
 
 if [ "$DOCKER" = 1 ]; then
   step "Rootless Docker"
@@ -235,7 +274,9 @@ else
   ok "$GW (person $ID, port $PORT)"
 fi
 add_line "$ETC/kit.people" "$U"
-if dry; then
+if [ "$GATEWAY" = 0 ]; then
+  ok "gateway files ready (started separately)"
+elif dry; then
   echo "    would run scripts/person-gateway.sh $U"
 elif [ -x /opt/taskdesk/kit/bin/taskdesk ] && systemd_up; then
   "$ROOT/scripts/person-gateway.sh" "$U" | sed 's/^/  /' || warn "kit for $U: see above"
@@ -245,9 +286,9 @@ fi
 
 step "Next"
 cat <<NEXT
-  1. Let the service use the new home and read people.json (restarts Taskdesk; working tasks resume):
-       sudo TASKDESK_MULTIPLAYER=1 /srv/taskdesk/app/scripts/install-server.sh
-     (with scripts/server/limits.sh in use, run it again too: it caps the new user's slice)
+  1. Added from the app: nothing to do. By hand: let the service read people.json (restarts Taskdesk; working tasks
+     resume):  sudo systemctl restart taskdesk
+     (with scripts/server/limits.sh in use, run it again: it caps the new user's slice)
   2. The person opens https://<this machine>.<tailnet>.ts.net/ signed in to Tailscale as ${LOGINS[0]:-their login}.
   3. Optional, their connectors and keys from their Mac:  taskdesk export-to <this machine> --user $U --use-server
   4. Optional, GitHub for their agents:  sudo -u $U -H gh auth login

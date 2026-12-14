@@ -10,13 +10,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type ConnectorLevel, type KitSearchHit, type LoginConnector, type LoginGroup, type LoginSecret, type LoginsPage } from './api.ts';
 import { ago } from './md.tsx';
+import { parseDay } from './calendar.ts';
 import { I } from './icons.tsx';
 import { CloseButton, Surface, keyAway } from './surface.tsx';
 import { RowMenu, rowMenuOpen, type Item } from './RowMenu.tsx';
 import { ConnectorCatalog, ConnectorLogo, type KeyAsk, type RowNote } from './ConnectorCatalog.tsx';
 import { CATALOG, byAgent, connectedAs, entryOf, newName as addedName, type CatalogEntry } from './connectorCatalog.ts';
 import { isTyping, inOverlay } from './typing.ts';
-import { Notice, Dot, Badge, Button, IconButton, Kbd, Segmented, SkeletonRows } from "./ui.tsx";
+import { Notice, Dot, Badge, Button, IconButton, Kbd, Segmented, Shimmer, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { t, uiLocale, useT } from './i18n.ts';
 import { SecretLink, openPasswords } from './secretlink.tsx';
@@ -78,7 +79,8 @@ function subOf(c: LoginConnector, secrets: LoginSecret[]): string {
   // A phone-held account (until the date in its error, server/vault.ts PHONE_ACCOUNTS_UNTIL): it still works.
   if (groupOf(c) === 'protected') {
     const until = c.error?.match(/\d{4}-\d{2}-\d{2}/)?.[0];
-    const works = until ? t('works on your phone until {date}', { date: new Date(until).toLocaleDateString(uiLocale(), { day: 'numeric', month: 'short', year: 'numeric' }) }) : '';
+    // The day as that calendar day here (parseDay), not midnight UTC, which reads as the day before west of UTC.
+    const works = until ? t('works on your phone until {date}', { date: (parseDay(until) ?? new Date(until)).toLocaleDateString(uiLocale(), { day: 'numeric', month: 'short', year: 'numeric' }) }) : '';
     return [c.email, works].filter(Boolean).join(' · ') || t('sign-in on your phone');
   }
   // Sealed to devices of which none is linked now (server/connseal.ts): only a new sign-in helps.
@@ -691,7 +693,7 @@ export function Logins({
           {tr('Sign-ins come back to {url}, and nothing outside the server has reached it yet. If a sign-in ends on a page that does not load, open its port in the firewall in front of the server.', { url: data.signinAddress.url })}
         </Notice>
       )}
-      {busy === 'search' && <div className="mrow muted">{tr('Searching all connectors…')}</div>}
+      {busy === 'search' && <div className="mrow muted"><Shimmer>{tr('Searching all connectors…')}</Shimmer></div>}
       {data?.available && needsRows.length > 0 && (
         <div className="mgroup logins-needs" aria-label={tr('Needs you')}>
           <div className="mgroup-head" data-tip={tr("What does not work now: the sidebar's “A connector needs you” means these")}>

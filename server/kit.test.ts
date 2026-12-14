@@ -27,7 +27,7 @@ const opt = (f) => (args.includes(f) ? args[args.indexOf(f) + 1] : undefined);
 const [cmd, sub, name] = pos;
 const out = (o) => process.stdout.write(JSON.stringify(o));
 if (cmd === 'list') out({ connectors: Object.entries(st.connectors).map(([n, c]) => ({ name: n, type: 'http', kind: c.kind, state: c.state, waitsFor: c.waitsFor ?? [], describe: n + ' thing' })) });
-else if (cmd === 'gateway' && sub === 'status') out({ person: user.slice(3), port: 7391, connectors: Object.entries(st.connectors).map(([n, c]) => ({ name: n, kind: c.kind, ...(c.kind === 'login' ? { signedIn: !!st.logins[n], renews: true } : {}) })) });
+else if (cmd === 'gateway' && sub === 'status') out({ person: user.slice(3), port: 7391, connectors: Object.entries(st.connectors).map(([n, c]) => ({ name: n, kind: c.kind, ...(c.kind === 'login' ? { signedIn: !!st.logins[n], renews: true } : {}), ...(c.level ? { level: c.level } : {}), ...(c.clear !== undefined ? { clear: c.clear } : {}), ...(c.sealed !== undefined ? { sealed: c.sealed } : {}) })) });
 else if (cmd === 'gateway' && sub === 'login' && args.includes('--start')) out({ connector: name, url: 'https://auth.example.com/authorize?redirect_uri=' + encodeURIComponent(opt('--redirect')) + (opt('--redirect').startsWith('http://127.0.0.1:') ? '&state=s1' : ''), state: 's1', expiresAt: '2030-01-01T00:00:00Z' });
 else if (cmd === 'gateway' && sub === 'login' && opt('--finish')) {
   const u = new URL(opt('--finish'));
@@ -368,4 +368,27 @@ test('completed kit calls release their abort listeners on success and failure',
   assert.equal(getEventListeners(signal, 'abort').length, 0);
   await assert.rejects(kit.kitJson(alice, ['garbage'], { signal }), /did not print JSON/);
   assert.equal(getEventListeners(signal, 'abort').length, 0);
+});
+
+test('gatewayStatus preserves sealed and clear flags for connseal', async () => {
+  const file = path.join(dir, 'td-alice.json');
+  const st = JSON.parse(fs.readFileSync(file, 'utf8'));
+  st.connectors['google-clear'] = { kind: 'local', state: 'registered', level: 'approval', clear: true, sealed: false };
+  st.connectors['google-sealed'] = { kind: 'local', state: 'registered', level: 'approval', clear: false, sealed: true };
+  fs.writeFileSync(file, JSON.stringify(st));
+  try {
+    const status = await kit.gatewayStatus(alice);
+    const clearRow = status.connectors.find((c) => c.name === 'google-clear');
+    const sealedRow = status.connectors.find((c) => c.name === 'google-sealed');
+    assert.equal(clearRow?.level, 'approval');
+    assert.equal(clearRow?.clear, true);
+    assert.equal(clearRow?.sealed, undefined);
+    assert.equal(sealedRow?.level, 'approval');
+    assert.equal(sealedRow?.sealed, true);
+    assert.equal(sealedRow?.clear, undefined);
+  } finally {
+    delete st.connectors['google-clear'];
+    delete st.connectors['google-sealed'];
+    fs.writeFileSync(file, JSON.stringify(st));
+  }
 });

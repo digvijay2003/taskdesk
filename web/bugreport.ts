@@ -85,3 +85,4 @@ export function statusText(status: string): string {
   if (status === 'github') return tr('Taken to GitHub');
   return tr('Sending');
 }
+

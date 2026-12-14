@@ -1,0 +1,1647 @@
+{
+ "note": "Shared by web/envmap.test.ts, the iPhone's EnvMapTests and the Android app's EnvMapTest (Settings › Environments: the devices, their actions, the map's layout, fit and zoom). Written by scripts/envmap-cases.ts from web/envmap.ts. The phones lay out the narrow form only; wide is web-only.",
+ "scenarios": [
+  {
+   "name": "server with every kind",
+   "input": {
+    "hub": "server",
+    "hubName": "This server",
+    "client": {
+     "kind": "computer",
+     "name": "This browser"
+    },
+    "places": [
+     {
+      "id": "auto",
+      "name": "Auto",
+      "default": false,
+      "tasks": 0,
+      "status": {
+       "ok": true
+      }
+     },
+     {
+      "id": "mac",
+      "name": "atlas",
+      "default": true,
+      "tasks": 3,
+      "status": {
+       "ok": true
+      }
+     },
+     {
+      "id": "gpu",
+      "name": "gpu-box",
+      "ssh": "user@gpu.example.com",
+      "default": false,
+      "tasks": 0,
+      "status": {
+       "ok": true
+      }
+     }
+    ],
+    "devices": [
+     {
+      "id": "2",
+      "name": "alex-macbook",
+      "ip": "100.64.0.2",
+      "online": true,
+      "lastSeen": null,
+      "kind": "computer",
+      "self": true
+     },
+     {
+      "id": "3",
+      "name": "studio-mac",
+      "ip": "100.64.0.3",
+      "online": false,
+      "lastSeen": "2026-12-14T08:00:00.000Z",
+      "kind": "computer"
+     },
+     {
+      "id": "4",
+      "name": "Alex's iPhone",
+      "ip": "100.64.0.4",
+      "online": true,
+      "lastSeen": null,
+      "kind": "phone"
+     },
+     {
+      "id": "5",
+      "name": "Pixel 8",
+      "ip": "100.64.0.5",
+      "online": false,
+      "lastSeen": "2026-12-13T10:00:00.000Z",
+      "kind": "phone"
+     }
+    ],
+    "servers": [
+     {
+      "id": "atlas",
+      "name": "atlas",
+      "host": "atlas.example.com",
+      "current": true
+     },
+     {
+      "id": "home",
+      "name": "home-server",
+      "host": "home.example.com",
+      "current": false
+     }
+    ]
+   },
+   "forget": [
+    "atlas",
+    "home"
+   ],
+   "devices": [
+    {
+     "id": "place:mac",
+     "kind": "server",
+     "name": "atlas",
+     "state": "working",
+     "tasks": 3,
+     "me": false,
+     "netName": null,
+     "isDefault": true,
+     "where": "net",
+     "place": "mac",
+     "device": null,
+     "server": "atlas",
+     "linked": false,
+     "ssh": null,
+     "host": "atlas.example.com",
+     "lastSeen": null
+    },
+    {
+     "id": "server:home",
+     "kind": "server",
+     "name": "home-server",
+     "state": "unknown",
+     "tasks": 0,
+     "me": false,
+     "netName": null,
+     "isDefault": false,
+     "where": "list",
+     "place": null,
+     "device": null,
+     "server": "home",
+     "linked": false,
+     "ssh": null,
+     "host": "home.example.com",
+     "lastSeen": null
+    },
+    {
+     "id": "device:2",
+     "kind": "computer",
+     "name": "alex-macbook",
+     "state": "online",
+     "tasks": 0,
+     "me": true,
+     "netName": null,
+     "isDefault": false,
+     "where": "net",
+     "place": null,
+     "device": "2",
+     "server": null,
+     "linked": false,
+     "ssh": null,
+     "host": null,
+     "lastSeen": null
+    },
+    {
+     "id": "device:3",
+     "kind": "computer",
+     "name": "studio-mac",
+     "state": "offline",
+     "tasks": 0,
+     "me": false,
+     "netName": null,
+     "isDefault": false,
+     "where": "net",
+     "place": null,
+     "device": "3",
+     "server": null,
+     "linked": false,
+     "ssh": null,
+     "host": null,
+     "lastSeen": "2026-12-14T08:00:00.000Z"
+    },
+    {
+     "id": "device:4",
+     "kind": "phone",
+     "name": "Alex's iPhone",
+     "state": "online",
+     "tasks": 0,
+     "me": false,
+     "netName": null,
+     "isDefault": false,
+     "where": "net",
+     "place": null,
+     "device": "4",
+     "server": null,
+     "linked": false,
+     "ssh": null,
+     "host": null,
+     "lastSeen": null
+    },
+    {
+     "id": "device:5",
+     "kind": "phone",
+     "name": "Pixel 8",
+     "state": "offline",
+     "tasks": 0,
+     "me": false,
+     "netName": null,
+     "isDefault": false,
+     "where": "net",
+     "place": null,
+     "device": "5",
+     "server": null,
+     "linked": false,
+     "ssh": null,
+     "host": null,
+     "lastSeen": "2026-12-13T10:00:00.000Z"
+    },
+    {
+     "id": "place:gpu",
+     "kind": "ssh",
+     "name": "gpu-box",
+     "state": "online",
+     "tasks": 0,
+     "me": false,
+     "netName": null,
+     "isDefault": false,
+     "where": "ssh",
+     "place": "gpu",
+     "device": null,
+     "server": null,
+     "linked": false,
+     "ssh": "user@gpu.example.com",
+     "host": null,
+     "lastSeen": null
+    }
+   ],
+   "actions": {
+    "place:mac": {
+     "admin": [
+      "use",
+      "remove"
+     ],
+     "member": [
+      "remove"
+     ]
+    },
+    "server:home": {
+     "admin": [
+      "switch",
+      "remove"
+     ],
+     "member": [
+      "switch",
+      "remove"
+     ]
+    },
+    "device:2": {
+     "admin": [],
+     "member": []
+    },
+    "device:3": {
+     "admin": [
+      "remove"
+     ],
+     "member": [
+      "remove"
+     ]
+    },
+    "device:4": {
+     "admin": [
+      "remove"
+     ],
+     "member": [
+      "remove"
+     ]
+    },
+    "device:5": {
+     "admin": [
+      "remove"
+     ],
+     "member": [
+      "remove"
+     ]
+    },
+    "place:gpu": {
+     "admin": [
+      "use",
+      "remove"
+     ],
+     "member": []
+    }
+   },
+   "narrow": {
+    "w": 380,
+    "h": 366,
+    "area": {
+     "x": 8,
+     "y": 8,
+     "w": 364,
+     "h": 250,
+     "r": 22
+    },
+    "label": {
+     "x": 23,
+     "y": 19
+    },
+    "cardW": 158,
+    "cardH": 56,
+    "nodes": {
+     "place:mac": {
+      "x": 96,
+      "y": 69
+     },
+     "device:3": {
+      "x": 96,
+      "y": 222
+     },
+     "device:4": {
+      "x": 284,
+      "y": 69
+     },
+     "device:5": {
+      "x": 284,
+      "y": 222
+     },
+     "place:gpu": {
+      "x": 190,
+      "y": 325
+     },
+     "device:2": {
+      "x": 190,
+      "y": 148
+     }
+    },
+    "lines": [
+     {
+      "id": "place:mac",
+      "x1": 190,
+      "y1": 148,
+      "x2": 96,
+      "y2": 69,
+      "state": "working"
+     },
+     {
+      "id": "device:3",
+      "x1": 190,
+      "y1": 148,
+      "x2": 96,
+      "y2": 222,
+      "state": "offline"
+     },
+     {
+      "id": "device:4",
+      "x1": 190,
+      "y1": 148,
+      "x2": 284,
+      "y2": 69,
+      "state": "online"
+     },
+     {
+      "id": "device:5",
+      "x1": 190,
+      "y1": 148,
+      "x2": 284,
+      "y2": 222,
+      "state": "offline"
+     },
+     {
+      "id": "place:gpu",
+      "x1": 190,
+      "y1": 148,
+      "x2": 190,
+      "y2": 325,
+      "state": "online"
+     }
+    ],
+    "pills": [
+     {
+      "id": "place:gpu",
+      "x": 190,
+      "y": 274
+     }
+    ]
+   },
+   "wide": {
+    "w": 880,
+    "h": 380,
+    "area": {
+     "x": 16,
+     "y": 16,
+     "w": 600,
+     "h": 348,
+     "r": 36
+    },
+    "label": {
+     "x": 36,
+     "y": 28
+    },
+    "cardW": 176,
+    "cardH": 56,
+    "nodes": {
+     "place:mac": {
+      "x": 130,
+      "y": 100
+     },
+     "device:3": {
+      "x": 130,
+      "y": 280
+     },
+     "device:4": {
+      "x": 502,
+      "y": 100
+     },
+     "device:5": {
+      "x": 502,
+      "y": 280
+     },
+     "place:gpu": {
+      "x": 770,
+      "y": 190
+     },
+     "device:2": {
+      "x": 316,
+      "y": 190
+     }
+    },
+    "lines": [
+     {
+      "id": "place:mac",
+      "x1": 316,
+      "y1": 190,
+      "x2": 130,
+      "y2": 100,
+      "state": "working"
+     },
+     {
+      "id": "device:3",
+      "x1": 316,
+      "y1": 190,
+      "x2": 130,
+      "y2": 280,
+      "state": "offline"
+     },
+     {
+      "id": "device:4",
+      "x1": 316,
+      "y1": 190,
+      "x2": 502,
+      "y2": 100,
+      "state": "online"
+     },
+     {
+      "id": "device:5",
+      "x1": 316,
+      "y1": 190,
+      "x2": 502,
+      "y2": 280,
+      "state": "offline"
+     },
+     {
+      "id": "place:gpu",
+      "x1": 616,
+      "y1": 190,
+      "x2": 770,
+      "y2": 190,
+      "state": "online"
+     }
+    ],
+    "pills": [
+     {
+      "id": "place:gpu",
+      "x": 649,
+      "y": 190
+     }
+    ]
+   }
+  },
+  {
+   "name": "this computer runs agents",
+   "input": {
+    "hub": "me",
+    "hubName": "This computer",
+    "client": {
+     "kind": "computer",
+     "name": "This computer"
+    },
+    "places": [
+     {
+      "id": "mac",
+      "name": "Alex's MacBook",
+      "default": false,
+      "tasks": 0,
+      "status": {
+       "ok": true
+      }
+     },
+     {
+      "id": "gpu",
+      "name": "gpu-box",
+      "ssh": "gpu",
+      "default": true,
+      "tasks": 2,
+      "status": {
+       "ok": true
+      }
+     },
+     {
+      "id": "old",
+      "name": "old-box",
+      "ssh": "user@old.example.com",
+      "default": false,
+      "tasks": 0,
+      "status": {
+       "ok": false,
+       "error": "Not reachable"
+      }
+     }
+    ],
+    "devices": [],
+    "servers": []
+   },
+   "forget": [],
+   "devices": [
+    {
+     "id": "place:mac",
+     "kind": "computer",
+     "name": "Alex's MacBook",
+     "state": "online",
+     "tasks": 0,
+     "me": true,
+     "netName": null,
+     "isDefault": false,
+     "where": "net",
+     "place": "mac",
+     "device": null,
+     "server": null,
+     "linked": false,
+     "ssh": null,
+     "host": null,
+     "lastSeen": null
+    },
+    {
+     "id": "place:gpu",
+     "kind": "ssh",
+     "name": "gpu-box",
+     "state": "working",
+     "tasks": 2,
+     "me": false,
+     "netName": null,
+     "isDefault": true,
+     "where": "ssh",
+     "place": "gpu",
+     "device": null,
+     "server": null,
+     "linked": false,
+     "ssh": "gpu",
+     "host": null,
+     "lastSeen": null
+    },
+    {
+     "id": "place:old",
+     "kind": "ssh",
+     "name": "old-box",
+     "state": "offline",
+     "tasks": 0,
+     "me": false,
+     "netName": null,
+     "isDefault": false,
+     "where": "ssh",
+     "place": "old",
+     "device": null,
+     "server": null,
+     "linked": false,
+     "ssh": "user@old.example.com",
+     "host": null,
+     "lastSeen": null
+    }
+   ],
+   "actions": {
+    "place:mac": {
+     "admin": [
+      "use"
+     ],
+     "member": []
+    },
+    "place:gpu": {
+     "admin": [
+      "use"
+     ],
+     "member": []
+    },
+    "place:old": {
+     "admin": [
+      "use",
+      "remove"
+     ],
+     "member": []
+    }
+   },
+   "narrow": {
+    "w": 380,
+    "h": 368,
+    "area": {
+     "x": 8,
+     "y": 8,
+     "w": 364,
+     "h": 176,
+     "r": 22
+    },
+    "label": {
+     "x": 23,
+     "y": 19
+    },
+    "cardW": 158,
+    "cardH": 56,
+    "nodes": {
+     "place:gpu": {
+      "x": 190,
+      "y": 251
+     },
+     "place:old": {
+      "x": 190,
+      "y": 327
+     },
+     "place:mac": {
+      "x": 190,
+      "y": 148
+     }
+    },
+    "lines": [
+     {
+      "id": "place:gpu",
+      "x1": 190,
+      "y1": 148,
+      "x2": 190,
+      "y2": 251,
+      "state": "working"
+     },
+     {
+      "id": "place:old",
+      "x1": 190,
+      "y1": 148,
+      "x2": 190,
+      "y2": 327,
+      "state": "offline"
+     }
+    ],
+    "pills": [
+     {
+      "id": "place:gpu",
+      "x": 190,
+      "y": 200
+     }
+    ]
+   },
+   "wide": {
+    "w": 880,
+    "h": 200,
+    "area": {
+     "x": 16,
+     "y": 16,
+     "w": 600,
+     "h": 168,
+     "r": 36
+    },
+    "label": {
+     "x": 36,
+     "y": 28
+    },
+    "cardW": 176,
+    "cardH": 56,
+    "nodes": {
+     "place:gpu": {
+      "x": 770,
+      "y": 62
+     },
+     "place:old": {
+      "x": 770,
+      "y": 138
+     },
+     "place:mac": {
+      "x": 316,
+      "y": 100
+     }
+    },
+    "lines": [
+     {
+      "id": "place:gpu",
+      "x1": 616,
+      "y1": 74.889868,
+      "x2": 770,
+      "y2": 62,
+      "state": "working"
+     },
+     {
+      "id": "place:old",
+      "x1": 616,
+      "y1": 125.110132,
+      "x2": 770,
+      "y2": 138,
+      "state": "offline"
+     }
+    ],
+    "pills": [
+     {
+      "id": "place:gpu",
+      "x": 649,
+      "y": 72.127753
+     },
+     {
+      "id": "place:old",
+      "x": 649,
+      "y": 127.872247
+     }
+    ]
+   }
+  },
+  {
+   "name": "phone paired with a computer",
+   "input": {
+    "hub": "computer",
+    "hubName": "This computer",
+    "client": {
+     "kind": "phone",
+     "name": "This phone"
+    },
+    "places": [
+     {
+      "id": "mac",
+      "name": "studio-mac",
+      "default": true,
+      "tasks": 0,
+      "status": {
+       "ok": true
+      }
+     }
+    ],
+    "devices": [],
+    "servers": []
+   },
+   "forget": [],
+   "devices": [
+    {
+     "id": "place:mac",
+     "kind": "computer",
+     "name": "studio-mac",
+     "state": "online",
+     "tasks": 0,
+     "me": false,
+     "netName": null,
+     "isDefault": true,
+     "where": "net",
+     "place": "mac",
+     "device": null,
+     "server": null,
+     "linked": false,
+     "ssh": null,
+     "host": null,
+     "lastSeen": null
+    },
+    {
+     "id": "this",
+     "kind": "phone",
+     "name": "This phone",
+     "state": "online",
+     "tasks": 0,
+     "me": true,
+     "netName": null,
+     "isDefault": false,
+     "where": "net",
+     "place": null,
+     "device": null,
+     "server": null,
+     "linked": false,
+     "ssh": null,
+     "host": null,
+     "lastSeen": null
+    }
+   ],
+   "actions": {
+    "place:mac": {
+     "admin": [
+      "use"
+     ],
+     "member": []
+    },
+    "this": {
+     "admin": [],
+     "member": []
+    }
+   },
+   "narrow": {
+    "w": 380,
+    "h": 192,
+    "area": {
+     "x": 8,
+     "y": 8,
+     "w": 364,
+     "h": 176,
+     "r": 22
+    },
+    "label": {
+     "x": 23,
+     "y": 19
+    },
+    "cardW": 158,
+    "cardH": 56,
+    "nodes": {
+     "place:mac": {
+      "x": 96,
+      "y": 69
+     },
+     "this": {
+      "x": 190,
+      "y": 148
+     }
+    },
+    "lines": [
+     {
+      "id": "place:mac",
+      "x1": 190,
+      "y1": 148,
+      "x2": 96,
+      "y2": 69,
+      "state": "online"
+     }
+    ],
+    "pills": []
+   },
+   "wide": {
+    "w": 632,
+    "h": 200,
+    "area": {
+     "x": 16,
+     "y": 16,
+     "w": 600,
+     "h": 168,
+     "r": 36
+    },
+    "label": {
+     "x": 36,
+     "y": 28
+    },
+    "cardW": 176,
+    "cardH": 56,
+    "nodes": {
+     "place:mac": {
+      "x": 130,
+      "y": 100
+     },
+     "this": {
+      "x": 316,
+      "y": 100
+     }
+    },
+    "lines": [
+     {
+      "id": "place:mac",
+      "x1": 316,
+      "y1": 100,
+      "x2": 130,
+      "y2": 100,
+      "state": "online"
+     }
+    ],
+    "pills": []
+   }
+  },
+  {
+   "name": "browser on a server with many computers",
+   "input": {
+    "hub": "server",
+    "hubName": "This server",
+    "client": {
+     "kind": "computer",
+     "name": "This browser"
+    },
+    "places": [
+     {
+      "id": "mac",
+      "name": "atlas",
+      "default": false,
+      "tasks": 0,
+      "status": {
+       "ok": true
+      }
+     },
+     {
+      "id": "my-mac",
+      "name": "Alex's MacBook",
+      "mac": true,
+      "default": false,
+      "tasks": 1,
+      "status": {
+       "ok": true
+      }
+     },
+     {
+      "id": "auto",
+      "name": "Auto",
+      "default": true,
+      "tasks": 0,
+      "status": {
+       "ok": true
+      }
+     }
+    ],
+    "devices": [
+     {
+      "id": "2",
+      "name": "alex-macbook",
+      "ip": "100.64.0.2",
+      "online": true,
+      "lastSeen": null,
+      "kind": "computer",
+      "place": "my-mac"
+     },
+     {
+      "id": "3",
+      "name": "studio-mac",
+      "ip": "100.64.0.3",
+      "online": true,
+      "lastSeen": null
+     },
+     {
+      "id": "6",
+      "name": "lab-pc",
+      "ip": "100.64.0.6",
+      "online": false,
+      "lastSeen": null,
+      "kind": "computer"
+     },
+     {
+      "id": "7",
+      "name": "render-box",
+      "ip": "100.64.0.7",
+      "online": true,
+      "lastSeen": null,
+      "kind": "computer"
+     },
+     {
+      "id": "8",
+      "name": "iphone",
+      "ip": "100.64.0.8",
+      "online": true,
+      "lastSeen": null,
+      "kind": "phone",
+      "self": false
+     }
+    ],
+    "servers": [
+     {
+      "id": "atlas",
+      "name": "atlas",
+      "host": "atlas",
+      "current": true
+     }
+    ]
+   },
+   "forget": [
+    "atlas"
+   ],
+   "devices": [
+    {
+     "id": "place:mac",
+     "kind": "server",
+     "name": "atlas",
+     "state": "online",
+     "tasks": 0,
+     "me": false,
+     "netName": null,
+     "isDefault": false,
+     "where": "net",
+     "place": "mac",
+     "device": null,
+     "server": "atlas",
+     "linked": false,
+     "ssh": null,
+     "host": null,
+     "lastSeen": null
+    },
+    {
+     "id": "this",
+     "kind": "computer",
+     "name": "This browser",
+     "state": "online",
+     "tasks": 0,
+     "me": true,
+     "netName": null,
+     "isDefault": false,
+     "where": "net",
+     "place": null,
+     "device": null,
+     "server": null,
+     "linked": false,
+     "ssh": null,
+     "host": null,
+     "lastSeen": null
+    },
+    {
+     "id": "device:2",
+     "kind": "computer",
+     "name": "Alex's MacBook",
+     "state": "working",
+     "tasks": 1,
+     "me": false,
+     "netName": "alex-macbook",
+     "isDefault": false,
+     "where": "net",
+     "place": "my-mac",
+     "device": "2",
+     "server": null,
+     "linked": true,
+     "ssh": null,
+     "host": null,
+     "lastSeen": null
+    },
+    {
+     "id": "device:3",
+     "kind": "computer",
+     "name": "studio-mac",
+     "state": "online",
+     "tasks": 0,
+     "me": false,
+     "netName": null,
+     "isDefault": false,
+     "where": "net",
+     "place": null,
+     "device": "3",
+     "server": null,
+     "linked": false,
+     "ssh": null,
+     "host": null,
+     "lastSeen": null
+    },
+    {
+     "id": "device:6",
+     "kind": "computer",
+     "name": "lab-pc",
+     "state": "offline",
+     "tasks": 0,
+     "me": false,
+     "netName": null,
+     "isDefault": false,
+     "where": "net",
+     "place": null,
+     "device": "6",
+     "server": null,
+     "linked": false,
+     "ssh": null,
+     "host": null,
+     "lastSeen": null
+    },
+    {
+     "id": "device:7",
+     "kind": "computer",
+     "name": "render-box",
+     "state": "online",
+     "tasks": 0,
+     "me": false,
+     "netName": null,
+     "isDefault": false,
+     "where": "net",
+     "place": null,
+     "device": "7",
+     "server": null,
+     "linked": false,
+     "ssh": null,
+     "host": null,
+     "lastSeen": null
+    },
+    {
+     "id": "device:8",
+     "kind": "phone",
+     "name": "iphone",
+     "state": "online",
+     "tasks": 0,
+     "me": false,
+     "netName": null,
+     "isDefault": false,
+     "where": "net",
+     "place": null,
+     "device": "8",
+     "server": null,
+     "linked": false,
+     "ssh": null,
+     "host": null,
+     "lastSeen": null
+    }
+   ],
+   "actions": {
+    "place:mac": {
+     "admin": [
+      "use",
+      "remove"
+     ],
+     "member": [
+      "remove"
+     ]
+    },
+    "this": {
+     "admin": [],
+     "member": []
+    },
+    "device:2": {
+     "admin": [
+      "remove"
+     ],
+     "member": [
+      "remove"
+     ]
+    },
+    "device:3": {
+     "admin": [
+      "remove"
+     ],
+     "member": [
+      "remove"
+     ]
+    },
+    "device:6": {
+     "admin": [
+      "remove"
+     ],
+     "member": [
+      "remove"
+     ]
+    },
+    "device:7": {
+     "admin": [
+      "remove"
+     ],
+     "member": [
+      "remove"
+     ]
+    },
+    "device:8": {
+     "admin": [
+      "remove"
+     ],
+     "member": [
+      "remove"
+     ]
+    }
+   },
+   "narrow": {
+    "w": 380,
+    "h": 342,
+    "area": {
+     "x": 8,
+     "y": 8,
+     "w": 364,
+     "h": 326,
+     "r": 22
+    },
+    "label": {
+     "x": 23,
+     "y": 19
+    },
+    "cardW": 158,
+    "cardH": 56,
+    "nodes": {
+     "place:mac": {
+      "x": 96,
+      "y": 69
+     },
+     "device:2": {
+      "x": 96,
+      "y": 145
+     },
+     "device:3": {
+      "x": 96,
+      "y": 298
+     },
+     "device:6": {
+      "x": 284,
+      "y": 69
+     },
+     "device:7": {
+      "x": 284,
+      "y": 145
+     },
+     "device:8": {
+      "x": 284,
+      "y": 298
+     },
+     "this": {
+      "x": 190,
+      "y": 224
+     }
+    },
+    "lines": [
+     {
+      "id": "place:mac",
+      "x1": 190,
+      "y1": 224,
+      "x2": 96,
+      "y2": 69,
+      "state": "online"
+     },
+     {
+      "id": "device:2",
+      "x1": 190,
+      "y1": 224,
+      "x2": 96,
+      "y2": 145,
+      "state": "working"
+     },
+     {
+      "id": "device:3",
+      "x1": 190,
+      "y1": 224,
+      "x2": 96,
+      "y2": 298,
+      "state": "online"
+     },
+     {
+      "id": "device:6",
+      "x1": 190,
+      "y1": 224,
+      "x2": 284,
+      "y2": 69,
+      "state": "offline"
+     },
+     {
+      "id": "device:7",
+      "x1": 190,
+      "y1": 224,
+      "x2": 284,
+      "y2": 145,
+      "state": "online"
+     },
+     {
+      "id": "device:8",
+      "x1": 190,
+      "y1": 224,
+      "x2": 284,
+      "y2": 298,
+      "state": "online"
+     }
+    ],
+    "pills": []
+   },
+   "wide": {
+    "w": 632,
+    "h": 380,
+    "area": {
+     "x": 16,
+     "y": 16,
+     "w": 600,
+     "h": 348,
+     "r": 36
+    },
+    "label": {
+     "x": 36,
+     "y": 28
+    },
+    "cardW": 176,
+    "cardH": 56,
+    "nodes": {
+     "place:mac": {
+      "x": 110,
+      "y": 100
+     },
+     "device:2": {
+      "x": 110,
+      "y": 190
+     },
+     "device:3": {
+      "x": 110,
+      "y": 280
+     },
+     "device:6": {
+      "x": 522,
+      "y": 100
+     },
+     "device:7": {
+      "x": 522,
+      "y": 190
+     },
+     "device:8": {
+      "x": 522,
+      "y": 280
+     },
+     "this": {
+      "x": 316,
+      "y": 190
+     }
+    },
+    "lines": [
+     {
+      "id": "place:mac",
+      "x1": 316,
+      "y1": 190,
+      "x2": 110,
+      "y2": 100,
+      "state": "online"
+     },
+     {
+      "id": "device:2",
+      "x1": 316,
+      "y1": 190,
+      "x2": 110,
+      "y2": 190,
+      "state": "working"
+     },
+     {
+      "id": "device:3",
+      "x1": 316,
+      "y1": 190,
+      "x2": 110,
+      "y2": 280,
+      "state": "online"
+     },
+     {
+      "id": "device:6",
+      "x1": 316,
+      "y1": 190,
+      "x2": 522,
+      "y2": 100,
+      "state": "offline"
+     },
+     {
+      "id": "device:7",
+      "x1": 316,
+      "y1": 190,
+      "x2": 522,
+      "y2": 190,
+      "state": "online"
+     },
+     {
+      "id": "device:8",
+      "x1": 316,
+      "y1": 190,
+      "x2": 522,
+      "y2": 280,
+      "state": "online"
+     }
+    ],
+    "pills": []
+   }
+  },
+  {
+   "name": "nothing yet",
+   "input": {
+    "hub": "server",
+    "hubName": "This server",
+    "client": {
+     "kind": "phone",
+     "name": "This phone"
+    },
+    "places": [],
+    "devices": [],
+    "servers": []
+   },
+   "forget": [],
+   "devices": [
+    {
+     "id": "place:mac",
+     "kind": "server",
+     "name": "This server",
+     "state": "online",
+     "tasks": 0,
+     "me": false,
+     "netName": null,
+     "isDefault": false,
+     "where": "net",
+     "place": "mac",
+     "device": null,
+     "server": null,
+     "linked": false,
+     "ssh": null,
+     "host": null,
+     "lastSeen": null
+    },
+    {
+     "id": "this",
+     "kind": "phone",
+     "name": "This phone",
+     "state": "online",
+     "tasks": 0,
+     "me": true,
+     "netName": null,
+     "isDefault": false,
+     "where": "net",
+     "place": null,
+     "device": null,
+     "server": null,
+     "linked": false,
+     "ssh": null,
+     "host": null,
+     "lastSeen": null
+    }
+   ],
+   "actions": {
+    "place:mac": {
+     "admin": [
+      "use"
+     ],
+     "member": []
+    },
+    "this": {
+     "admin": [],
+     "member": []
+    }
+   },
+   "narrow": {
+    "w": 380,
+    "h": 192,
+    "area": {
+     "x": 8,
+     "y": 8,
+     "w": 364,
+     "h": 176,
+     "r": 22
+    },
+    "label": {
+     "x": 23,
+     "y": 19
+    },
+    "cardW": 158,
+    "cardH": 56,
+    "nodes": {
+     "place:mac": {
+      "x": 96,
+      "y": 69
+     },
+     "this": {
+      "x": 190,
+      "y": 148
+     }
+    },
+    "lines": [
+     {
+      "id": "place:mac",
+      "x1": 190,
+      "y1": 148,
+      "x2": 96,
+      "y2": 69,
+      "state": "online"
+     }
+    ],
+    "pills": []
+   },
+   "wide": {
+    "w": 632,
+    "h": 200,
+    "area": {
+     "x": 16,
+     "y": 16,
+     "w": 600,
+     "h": 168,
+     "r": 36
+    },
+    "label": {
+     "x": 36,
+     "y": 28
+    },
+    "cardW": 176,
+    "cardH": 56,
+    "nodes": {
+     "place:mac": {
+      "x": 130,
+      "y": 100
+     },
+     "this": {
+      "x": 316,
+      "y": 100
+     }
+    },
+    "lines": [
+     {
+      "id": "place:mac",
+      "x1": 316,
+      "y1": 100,
+      "x2": 130,
+      "y2": 100,
+      "state": "online"
+     }
+    ],
+    "pills": []
+   }
+  }
+ ],
+ "fit": [
+  {
+   "view": {
+    "w": 880,
+    "h": 0
+   },
+   "world": {
+    "w": 880,
+    "h": 380
+   },
+   "full": false,
+   "want": {
+    "s": 1,
+    "x": 0,
+    "y": 0,
+    "h": 380
+   }
+  },
+  {
+   "view": {
+    "w": 1100,
+    "h": 0
+   },
+   "world": {
+    "w": 880,
+    "h": 380
+   },
+   "full": false,
+   "want": {
+    "s": 1,
+    "x": 110,
+    "y": 0,
+    "h": 380
+   }
+  },
+  {
+   "view": {
+    "w": 388,
+    "h": 0
+   },
+   "world": {
+    "w": 380,
+    "h": 600
+   },
+   "full": false,
+   "want": {
+    "s": 1,
+    "x": 4,
+    "y": 0,
+    "h": 600
+   }
+  },
+  {
+   "view": {
+    "w": 340,
+    "h": 0
+   },
+   "world": {
+    "w": 380,
+    "h": 600
+   },
+   "full": false,
+   "want": {
+    "s": 0.894737,
+    "x": 0,
+    "y": 0.078947,
+    "h": 537
+   }
+  },
+  {
+   "view": {
+    "w": 1200,
+    "h": 700
+   },
+   "world": {
+    "w": 880,
+    "h": 380
+   },
+   "full": true,
+   "want": {
+    "s": 1.327273,
+    "x": 16,
+    "y": 97.818182,
+    "h": 700
+   }
+  },
+  {
+   "view": {
+    "w": 390,
+    "h": 760
+   },
+   "world": {
+    "w": 380,
+    "h": 600
+   },
+   "full": true,
+   "want": {
+    "s": 0.942105,
+    "x": 16,
+    "y": 97.368421,
+    "h": 760
+   }
+  }
+ ],
+ "zoom": [
+  {
+   "v": {
+    "s": 1,
+    "x": 0,
+    "y": 0
+   },
+   "factor": 1.2,
+   "at": {
+    "x": 440,
+    "y": 190
+   },
+   "want": {
+    "s": 1.2,
+    "x": -88,
+    "y": -38
+   }
+  },
+  {
+   "v": {
+    "s": 1,
+    "x": 10,
+    "y": 20
+   },
+   "factor": 0.8333333333333334,
+   "at": {
+    "x": 100,
+    "y": 100
+   },
+   "want": {
+    "s": 0.833333,
+    "x": 25,
+    "y": 33.333333
+   }
+  },
+  {
+   "v": {
+    "s": 2.8,
+    "x": 0,
+    "y": 0
+   },
+   "factor": 1.2,
+   "at": {
+    "x": 0,
+    "y": 0
+   },
+   "want": {
+    "s": 3,
+    "x": 0,
+    "y": 0
+   }
+  },
+  {
+   "v": {
+    "s": 0.4,
+    "x": 5,
+    "y": 5
+   },
+   "factor": 0.5,
+   "at": {
+    "x": 50,
+    "y": 50
+   },
+   "want": {
+    "s": 0.35,
+    "x": 10.625,
+    "y": 10.625
+   }
+  }
+ ]
+}

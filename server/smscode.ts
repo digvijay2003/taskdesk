@@ -74,7 +74,9 @@ function save() {
 /** The codes of approved requests: memory only, gone after the fill or CODE_MS. */
 const codes = new Map<string, string>();
 const waiters = new Map<string, Set<() => void>>();
-type Listener = (r: SmsRequest, change: 'requested' | 'decided' | 'used') => void;
+/** The SMS codes held right now (clipboard.ts never copies one). */
+export const heldCodes = (): string[] => [...codes.values()];
+type Listener = (r: SmsRequest, change: 'requested' | 'decided' | 'used' | 'returned') => void;
 const listeners = new Set<Listener>();
 export const onSmsChange = (fn: Listener) => void listeners.add(fn);
 const tell = (r: SmsRequest, change: Parameters<Listener>[1]) => {
@@ -216,7 +218,8 @@ export function returnCode(id: string, code: string, now = Date.now()): boolean 
   r.state = 'approved';
   codes.set(r.id, code);
   save();
-  tell(r, 'decided');
+  // Not a new decision: the person sent nothing again (no row, no message to the agent; the phone shows it again).
+  tell(r, 'returned');
   return true;
 }
 

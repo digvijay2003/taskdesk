@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fakeD1 } from './fake-d1.mjs';
 import { generateKeyPairSync } from 'node:crypto';
-import relay, { apnsPayload, checkRegister, checkSend, fcmMessage, GENERIC, LIMITS, MAX_PER_TOKEN } from './src/index.js';
+import relay, { apnsPayload, checkRegister, checkSend, fcmMessage, GENERIC, LIMITS, MAX_PER_TOKEN, STALE_MS } from './src/index.js';
 
 const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
 const pem = privateKey.export({ type: 'pkcs8', format: 'pem' });
@@ -72,7 +72,7 @@ test('one phone, several servers: each sign-up of the same token gets its own ha
   assert.equal(e.DB.db.prepare('SELECT COUNT(*) AS n FROM devices WHERE token = ?').get(TOKEN).n, 2);
 });
 
-test(`at most ${MAX_PER_TOKEN} sign-ups per token: the next one evicts the one used least recently`, async () => {
+test(`at most ${MAX_PER_TOKEN} active sign-ups per token: unauthenticated sign-ups never evict active rows, only stale ones (>30d) or authenticated replacements`, async () => {
   const e = env(fakeD1());
   const realNow = Date.now;
   let t = 1_700_000_000_000;
@@ -80,17 +80,43 @@ test(`at most ${MAX_PER_TOKEN} sign-ups per token: the next one evicts the one u
   try {
     const regs = [];
     for (let i = 0; i < MAX_PER_TOKEN; i++) regs.push(await (await call(e, 'register', { token: TOKEN }, `192.0.2.${i + 1}`)).json());
-    // The first one sends now, so the second is the least recently used.
-    assert.equal((await call(e, 'send', { handle: regs[0].handle, secret: regs[0].secret, type: 'badge', badge: 1 })).status, 200);
     const other = await (await call(e, 'register', { token: 'cd'.repeat(32) }, '192.0.2.50')).json();
-    const ninth = await (await call(e, 'register', { token: TOKEN }, '192.0.2.99')).json();
+    // A 9th unauthenticated sign-up is refused with 429 and evicts nothing.
+    const refused = await call(e, 'register', { token: TOKEN }, '192.0.2.99');
+    assert.equal(refused.status, 429);
     assert.equal(e.DB.db.prepare('SELECT COUNT(*) AS n FROM devices WHERE token = ?').get(TOKEN).n, MAX_PER_TOKEN);
-    assert.equal((await call(e, 'send', { handle: regs[1].handle, secret: regs[1].secret, type: 'badge', badge: 0 })).status, 401, 'the oldest by last went');
-    for (const r of [regs[0], ...regs.slice(2), ninth]) assert.equal((await call(e, 'send', { handle: r.handle, secret: r.secret, type: 'badge', badge: 0 })).status, 200);
+    for (const r of regs) assert.equal((await call(e, 'send', { handle: r.handle, secret: r.secret, type: 'badge', badge: 0 })).status, 200);
+    // A server holding its own handle + secret can replace its own registration without hitting the cap.
+    const rotated = await (await call(e, 'register', { token: TOKEN, handle: regs[0].handle, secret: regs[0].secret }, '192.0.2.1')).json();
+    assert.equal(rotated.ok, true);
+    assert.equal((await call(e, 'send', { handle: regs[0].handle, secret: regs[0].secret, type: 'badge', badge: 0 })).status, 401);
+    assert.equal((await call(e, 'send', { handle: rotated.handle, secret: rotated.secret, type: 'badge', badge: 0 })).status, 200);
+    // Once a row is stale (> STALE_MS without a send), a new sign-up may reclaim that stale slot (not active ones).
+    t += STALE_MS + 60_000;
+    // Touch every row except regs[1] so only regs[1] is stale.
+    for (const r of [rotated, ...regs.slice(2)]) assert.equal((await call(e, 'send', { handle: r.handle, secret: r.secret, type: 'badge', badge: 0 })).status, 200);
+    const ninth = await (await call(e, 'register', { token: TOKEN }, '192.0.2.100')).json();
+    assert.equal(ninth.ok, true);
+    assert.equal((await call(e, 'send', { handle: regs[1].handle, secret: regs[1].secret, type: 'badge', badge: 0 })).status, 401, 'the stale row went');
+    for (const r of [rotated, ...regs.slice(2), ninth]) assert.equal((await call(e, 'send', { handle: r.handle, secret: r.secret, type: 'badge', badge: 0 })).status, 200);
     assert.equal((await call(e, 'send', { handle: other.handle, secret: other.secret, type: 'badge', badge: 0 })).status, 200, 'another token is not touched');
   } finally {
     Date.now = realNow;
   }
+});
+
+test('holding only a push token cannot evict another server\'s registration', async () => {
+  const e = env(fakeD1());
+  answer = () => ({ status: 200 });
+  const victim = await (await call(e, 'register', { token: TOKEN }, '192.0.2.1')).json();
+  assert.equal(victim.ok, true);
+  // Attacker spams /register with only TOKEN across many IPs.
+  for (let i = 0; i < MAX_PER_TOKEN + 5; i++) await call(e, 'register', { token: TOKEN }, `198.51.100.${i + 1}`);
+  // Victim's registration still works.
+  assert.equal((await call(e, 'send', { handle: victim.handle, secret: victim.secret, type: 'badge', badge: 1 })).status, 200);
+  // Wrong secret cannot replace victim's registration either.
+  assert.equal((await call(e, 'register', { token: TOKEN, handle: victim.handle, secret: 'x'.repeat(32) }, '198.51.100.99')).status, 401);
+  assert.equal((await call(e, 'send', { handle: victim.handle, secret: victim.secret, type: 'badge', badge: 1 })).status, 200);
 });
 
 test('the migration to several sign-ups per token keeps the rows that were there', async () => {

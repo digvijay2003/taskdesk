@@ -3,7 +3,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import http from 'node:http';
 import { resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -23,7 +24,68 @@ function run(command, args, options = {}) {
 
 const git = (...args) => run('git', ['-C', DEPLOY, ...args]);
 
+/** The service's admin socket (install-server.sh sets TASKDESK_ADMIN_SOCKET), as doctor-server.sh uses it. This script runs
+ *  as root: over the TCP port another Unix user's request counts as an agent's (docs/local-callers.md, fails closed), so
+ *  person-only calls such as passwords/reveal are refused there. Null when there is none (then the TCP port). */
+export function adminSocket(envText = existsSync('/etc/taskdesk/env') ? readFileSync('/etc/taskdesk/env', 'utf8') : '', unitEnv = systemdEnv()) {
+  const pick = (text, sep) => {
+    let found = null;
+    for (const part of text.split(sep)) {
+      const m = /^\s*TASKDESK_ADMIN_SOCKET=(.*)$/.exec(part);
+      if (m) found = m[1].trim().replace(/^["']|["']$/g, '');
+    }
+    return found;
+  };
+  const file = pick(envText, /\r?\n/) || pick(unitEnv, /\s+/);
+  if (!file) return null;
+  try {
+    return statSync(file).isSocket() ? file : null;
+  } catch {
+    return null;
+  }
+}
+
+function systemdEnv() {
+  const r = spawnSync('systemctl', ['show', 'taskdesk', '-p', 'Environment', '--value'], { encoding: 'utf8' });
+  return r.status === 0 ? r.stdout : '';
+}
+
+export function overSocket(socketPath, path, body) {
+  return new Promise((done, fail) => {
+    const data = body === undefined ? undefined : JSON.stringify(body);
+    const req = http.request(
+      {
+        socketPath,
+        path: `/api/${path}`,
+        method: body === undefined ? 'GET' : 'POST',
+        headers: { host: '127.0.0.1:5270', 'x-taskdesk': '1', ...(data === undefined ? {} : { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) }) },
+        timeout: 5_000,
+      },
+      (res) => {
+        let text = '';
+        res.setEncoding('utf8');
+        res.on('data', (c) => (text += c));
+        res.on('end', () => {
+          if (res.statusCode < 200 || res.statusCode >= 300) return fail(new Error(`/api/${path} returned HTTP ${res.statusCode}`));
+          try {
+            done(JSON.parse(text));
+          } catch (error) {
+            fail(error);
+          }
+        });
+      },
+    );
+    req.on('timeout', () => req.destroy(new Error(`/api/${path} timed out`)));
+    req.on('error', fail);
+    if (data !== undefined) req.write(data);
+    req.end();
+  });
+}
+
 async function api(path, body) {
+  // Looked up per call: the upgrade restarts the service, which binds the socket again.
+  const sock = adminSocket();
+  if (sock) return overSocket(sock, path, body);
   const response = await fetch(`${URL}/api/${path}`, {
     method: body === undefined ? 'GET' : 'POST',
     headers: { 'x-taskdesk': '1', ...(body === undefined ? {} : { 'content-type': 'application/json' }) },

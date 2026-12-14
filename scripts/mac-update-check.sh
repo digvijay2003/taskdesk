@@ -257,7 +257,7 @@ while IFS= read -r -d '' f; do
 done < <(find "$APP/Contents" -type f -perm -u+x -print0)
 [ $n -gt 10 ] || fail "found only $n executables"
 ok "$n executables: each signed with Developer ID and the hardened runtime"
-if xattr -r -l "$APP" 2>/dev/null | grep -q com.apple.quarantine; then fail "a quarantine flag inside the app"; fi
+if grep -q com.apple.quarantine <<<"$(xattr -r -l "$APP" 2>/dev/null)"; then fail "a quarantine flag inside the app"; fi
 ok "no quarantine flag inside"
 
 # 4. The new app starts, its service answers, it quits.

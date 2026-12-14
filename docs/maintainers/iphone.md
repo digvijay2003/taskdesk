@@ -9,8 +9,8 @@ uploads a build (version name: `package.json`'s version, the same on every platf
 number; docs/RELEASING.md, "Version names") that only the internal TestFlight group "Team" gets at once (the
 `edge` channel), and tags it `ios-b<build>` on its commit. A build reaches the public TestFlight link ("Public Beta",
 the `beta` channel, after Apple's beta review) or the App Store (`stable`) only when it is promoted:
-`gh workflow run promote.yml -f to=beta` (or `-f to=stable`) picks the newest build whose tag is on or before the
-promoted commit ([RELEASING.md](../RELEASING.md), "Channels and promotion"). By hand: `BUILD=<build> node
+[Promote](../RELEASING.md#review-the-github-release-notes-before-publishing) picks the newest build whose tag is on or
+before the promoted commit. By hand: `BUILD=<build> node
 scripts/testflight-public.mjs` with the App Store Connect key. Until the first App Store release has been made by hand
 in App Store Connect, a stable promotion says "not on the App Store yet" and leaves the iPhone out.
 

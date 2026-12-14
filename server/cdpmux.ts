@@ -4,6 +4,7 @@
 // and sessions. Messages are routed by session id; ids are renumbered so clients never see each other's answers.
 // Agents can be paused (their messages wait until resume) and their activity per tab is tracked for the live view's
 // "agent is using this tab" bar. Message contents are never logged (typed text and pasted keys pass through here).
+import { randomBytes } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
 import { EventEmitter } from 'node:events';
 
@@ -94,8 +95,8 @@ export const RESUME_MS = 3_000;
 export const THAW_MS = 5_000;
 /** Each call of a redraw (a tab shown after a thaw in the background) waits at most this long. */
 export const REDRAW_STEP_MS = 3_000;
-/** Brief pause between tab switches in redraw() so Chromium's renderer processes WasShown → WasHidden → WasShown instead of coalescing back-to-back activations under load. */
-export const REDRAW_PAUSE_MS = 50;
+/** redraw() reads the tab's visibility this often while it waits for Chrome to apply a switch. */
+const REDRAW_POLL_MS = 20;
 /**
  * Calls Chrome answers at once on a frozen page (each tested on one): what an agent's client (chrome-devtools-mcp,
  * Puppeteer) and Taskdesk's watchers send to every tab when they attach. They neither thaw a tab nor count as its use,
@@ -296,8 +297,10 @@ export class CdpMux extends EventEmitter {
   /** Tabs thawed in the background and not shown since (redraw): the first time a client brings one to the front, the
    *  mux shows another tab and it again first, so it draws. */
   private readonly thawedHidden = new Set<string>();
-  /** Pause between tab activations inside redraw() so Chromium's compositor processes each visibility change. */
-  redrawPauseMs = REDRAW_PAUSE_MS;
+  /** How long each step of redraw() may take (tests set it lower). */
+  redrawStepMs = REDRAW_STEP_MS;
+  /** The isolated world redraw() reads a tab's visibility in (random: a page cannot look for it). */
+  private readonly redrawWorld = `r${randomBytes(6).toString('hex')}`;
   /** targetId → when a client (not the freezer) last sent something for this tab. */
   readonly lastUse = new Map<string, number>();
   /** targetId → calls of clients on this tab that Chrome has not answered yet (a tab mid-call is never frozen). */
@@ -451,12 +454,14 @@ export class CdpMux extends EventEmitter {
    * A tab frozen and thawed in the background (tabfreeze.ts) that never painted can stay without frames when it is
    * brought to the front: it runs, but Chrome makes no frame for it and a screenshot of it hangs (Chrome's freeze also
    * forces the tab hidden, and the thaw does not show it again). Showing another tab and it again gets it drawing. Done
-   * once, before a client's message that brings it to the front (Target.activateTarget, Page.bringToFront).
+   * once, before a client's message that brings it to the front (Target.activateTarget, Page.bringToFront). Each switch
+   * waits until Chrome applied it (the tab reads visible, then hidden, in an isolated world of the mux's own), at most
+   * redrawStepMs per switch: a fixed pause was too short on a loaded machine, and Chrome merged the switches.
    */
   private async redraw(targetId: string): Promise<void> {
     this.thawedHidden.delete(targetId);
-    const call = (method: string, params: Record<string, unknown>) =>
-      Promise.race([this.root(method, params), new Promise<Raw>((r) => setTimeout(() => r({ error: { code: -32000, message: 'timed out' } }), REDRAW_STEP_MS).unref())]);
+    const call = (method: string, params: Record<string, unknown>, sessionId?: string, until = Date.now() + this.redrawStepMs) =>
+      Promise.race([this.root(method, params, sessionId), new Promise<Raw>((r) => setTimeout(() => r({ error: { code: -32000, message: 'timed out' } }), Math.max(0, until - Date.now())).unref())]);
     const r = await call('Target.getTargets', {});
     const pages = ((r.result?.targetInfos ?? []) as { targetId: string; type: string }[]).filter((t) => t.type === 'page' && t.targetId !== targetId);
     if (!pages.length) return;
@@ -465,17 +470,37 @@ export class CdpMux extends EventEmitter {
     const win = async (t: string) => ((await call('Browser.getWindowForTarget', { targetId: t })).result?.windowId as number | undefined) ?? -1;
     const mine = await win(targetId);
     let other = candidates[0].targetId;
+    let same = false;
     for (const p of candidates) {
       if ((await win(p.targetId)) === mine) {
         other = p.targetId;
+        same = true;
         break;
       }
     }
-    const pause = () => (this.redrawPauseMs > 0 ? new Promise<void>((r) => setTimeout(r, this.redrawPauseMs).unref()) : Promise.resolve());
-    await call('Target.activateTarget', { targetId });
-    await pause();
-    await call('Target.activateTarget', { targetId: other });
-    await pause();
+    // A session and world of the mux's own: no Runtime.enable and nothing in the page's world (bot checks see those).
+    let until = Date.now() + this.redrawStepMs;
+    const sessionId = (await call('Target.attachToTarget', { targetId, flatten: true }, undefined, until)).result?.sessionId as string | undefined;
+    try {
+      // A page target's main frame has the target's id.
+      const contextId = sessionId ? ((await call('Page.createIsolatedWorld', { frameId: targetId, worldName: this.redrawWorld, grantUniveralAccess: false }, sessionId, until)).result?.executionContextId as number | undefined) : undefined;
+      const shown = async (want: 'visible' | 'hidden', until: number) => {
+        if (contextId === undefined) return;
+        while (Date.now() < until) {
+          const v = await call('Runtime.evaluate', { expression: 'document.visibilityState', contextId, returnByValue: true }, sessionId, until);
+          if (v.error || v.result?.result?.value === want) return;
+          await new Promise((r) => setTimeout(r, REDRAW_POLL_MS).unref());
+        }
+      };
+      await call('Target.activateTarget', { targetId }, undefined, until);
+      await shown('visible', until);
+      until = Date.now() + this.redrawStepMs;
+      await call('Target.activateTarget', { targetId: other }, undefined, until);
+      // Showing a tab of another window does not hide this one.
+      if (same) await shown('hidden', until);
+    } finally {
+      if (sessionId) void this.root('Target.detachFromTarget', { sessionId }).catch(() => {});
+    }
   }
 
   /** Agents active on a target within ACTIVE_MS (or on any target when targetId is empty). */
@@ -509,7 +534,7 @@ export class CdpMux extends EventEmitter {
     } catch {
       return;
     }
-    if (typeof m.id !== 'number' || typeof m.method !== 'string') return;
+    if (typeof m?.id !== 'number' || typeof m.method !== 'string') return;
     if (c.kind === 'agent' && this.paused) {
       c.queue.push(text);
       return;

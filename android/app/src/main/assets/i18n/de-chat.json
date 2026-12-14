@@ -223,6 +223,7 @@
   "Extra high effort plus multi-agent workflows": "Sehr hoher Aufwand plus Workflows mit mehreren Agenten",
   "Default": "Standard",
   "Every card is decided. The agent works on them; their state shows in the overview.": "Alle Karten sind entschieden. Der Agent arbeitet daran, den Stand siehst du in der Übersicht.",
+  "All decided. Sending your answers to the agent…": "Alles entschieden. Deine Antworten gehen an den Agenten…",
   "Decisions": "Entscheidungen",
   "{n} of {of}": "{n} von {of}",
   "{n} wait": "{n} offen",
@@ -263,5 +264,6 @@
   "Ask": "Fragen",
   "1 new message": "1 neue Nachricht",
   "{n} new messages": "{n} neue Nachrichten",
-  "Goes to the newest message": "Springt zur neuesten Nachricht"
+  "Goes to the newest message": "Springt zur neuesten Nachricht",
+  "Copied to your clipboard": "In deine Zwischenablage kopiert"
 }

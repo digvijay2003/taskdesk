@@ -67,4 +67,43 @@ class CareTest {
         val want = cases["reports"]!!.jsonArray.map { val o = it.jsonObject; s(o, "id") + "=" + s(o, "label") }
         assertEquals(want, CareRules.reports.map { it.first + "=" + it.second })
     }
+
+    /** Update settings › Versions (web/devices.ts deviceRows). */
+    @Test
+    fun deviceCases() {
+        val list = cases["devices"]!!.jsonArray
+        assertTrue(list.isNotEmpty())
+        for (c in list) {
+            val o = c.jsonObject
+            val input = o["in"]!!.jsonArray.map { json.decodeFromJsonElement(SeenDevice.serializer(), it) }
+            val want = o["out"]!!.jsonArray.map { json.decodeFromJsonElement(DeviceRow.serializer(), it) }
+            assertEquals(s(o, "name"), want, CareRules.deviceRows(input))
+        }
+    }
+
+    /** The update's steps (web/updateprogress.ts updateView). */
+    @Test
+    fun progressCases() {
+        for (c in cases["progress"]!!.jsonArray) {
+            val o = c.jsonObject
+            val v = CareRules.updateView(json.decodeFromJsonElement(UpdateFeed.serializer(), o["in"]!!))
+            val want = json.decodeFromJsonElement(UpdateProgressView.serializer(), o["out"]!!)
+            assertTrue(s(o, "name"), kotlin.math.abs(v.percent - want.percent) < 0.06)
+            assertEquals(s(o, "name"), want, v.copy(percent = want.percent))
+        }
+    }
+
+    /** A server's update state as a feed (web/updateprogress.ts serverFeed). */
+    @Test
+    fun feedCases() {
+        for (c in cases["feed"]!!.jsonArray) {
+            val o = c.jsonObject
+            val i = o["in"]!!.jsonObject
+            val srv = i["s"]?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.let { json.decodeFromJsonElement(dev.taskdesk.mobile.api.ServerUpdate.serializer(), it) }
+            val before = i["before"]?.let { json.decodeFromJsonElement(UpdateBefore.serializer(), it) }
+            val f = CareRules.serverFeed(srv, i["askedAt"]!!.jsonPrimitive.doubleOrNull!!, i["unreachable"]?.jsonPrimitive?.booleanOrNull ?: false, before)
+            val out = o["out"]!!.jsonObject
+            assertEquals(s(o, "name"), s(out, "phase") to out["message"]?.jsonPrimitive?.content, f.phase to f.message)
+        }
+    }
 }

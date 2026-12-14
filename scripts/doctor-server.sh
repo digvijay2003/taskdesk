@@ -241,8 +241,8 @@ if [ -f "$DATA/people.json" ] || [ -f "$UNITDIR/taskdesk.service.d/multiplayer.c
       problems=""
       id "$u" >/dev/null 2>&1 || problems="no such user"
       [ -z "$problems" ] && ! grep -qxF "$u" /etc/taskdesk/people.allow 2>/dev/null && problems="not in /etc/taskdesk/people.allow"
-      [ -z "$problems" ] && [ ! -x "/home/$u/.local/bin/claude" ] && problems="no Claude Code in ~/.local/bin"
-      [ -z "$problems" ] && ! grep -q -- "-/home/$u" "$UNITDIR/taskdesk.service.d/multiplayer.conf" 2>/dev/null && problems="home not writable for the service (run install-server.sh again)"
+      [ -z "$problems" ] && [ ! -x "/home/$u/.local/bin/claude" ] && [ ! -x /usr/local/bin/claude ] && problems="no Claude Code (scripts/install-claude.sh)"
+      [ -z "$problems" ] && ! cat "$UNITDIR/taskdesk.service.d/multiplayer.conf" "$UNITDIR/taskdesk.service.d/person-$u.conf" 2>/dev/null | grep -Eq -- "-/home/$u( |$)" && problems="home not writable for the service (run install-server.sh again)"
       if [ -z "$problems" ]; then ok "$u"; else bad "$u: $problems (scripts/add-person.sh)"; fi
       if [ -f "/home/$u/.config/taskdesk/gateway.json" ]; then
         systemctl is-active -q "taskdesk-gateway@$u" && ok "taskdesk-gateway@$u runs" || bad "taskdesk-gateway@$u is not running: journalctl -u taskdesk-gateway@$u -n 30"

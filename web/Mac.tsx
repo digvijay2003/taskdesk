@@ -51,15 +51,20 @@ export function SiteLoginRequests({ taskId }: { taskId?: string } = {}) {
   const [page] = useSiteLogins();
   const [note, setNote] = useState<{ id: string; ok: boolean; text: string } | null>(null);
   const [open, setOpen] = useState<Record<string, boolean>>({});
+  // The button whose call runs ("<id>:phone", "<id>:mac", "<id>:deny"): it shimmers until the answer comes.
+  const [working, setWorking] = useState<string | null>(null);
   // In a task's chat (taskId): only that task's approvals, as a card right above the reply box.
   const p = page?.available && taskId ? { ...page, requests: page.requests.filter((r) => r.taskId === taskId), phoneOnly: (page.phoneOnly ?? []).filter((r) => r.taskId === taskId) } : page;
   if (!p?.available || (!p.requests.length && !p.phoneOnly?.length)) return null;
-  const run = (id: string, fn: () => Promise<{ ok: boolean }>, ok: string, bad: string) =>
+  const run = (id: string, fn: () => Promise<{ ok: boolean }>, ok: string, bad: string, what = "") => {
+    setWorking(`${id}:${what}`);
     void fn()
       .then((x) => setNote({ id, ok: x.ok, text: x.ok ? ok : bad }))
-      .catch((e) => setNote({ id, ok: false, text: (e as Error).message }));
+      .catch((e) => setNote({ id, ok: false, text: (e as Error).message }))
+      .finally(() => setWorking(null));
+  };
   const phoneButton = (id: string) => (
-    <Button size="sm" tip={tr("Send your phone a notification that opens this approval (fingerprint or face)")} onClick={() => run(id, () => api.siteLoginsAskPhone(id), tr("Sent to your phone: tap the notification, then Approve (fingerprint or face)."), tr("Your phone did not get it: open Taskdesk on the phone (Settings › Passwords and keys)."))}>
+    <Button size="sm" busy={working === `${id}:phone`} tip={tr("Send your phone a notification that opens this approval (fingerprint or face)")} onClick={() => run(id, () => api.siteLoginsAskPhone(id), tr("Sent to your phone: tap the notification, then Approve (fingerprint or face)."), tr("Your phone did not get it: open Taskdesk on the phone (Settings › Passwords and keys)."), "phone")}>
       <I.phone /> {tr("Open on phone")}
     </Button>
   );
@@ -72,7 +77,7 @@ export function SiteLoginRequests({ taskId }: { taskId?: string } = {}) {
     </Collapsible>
   );
   const dismissButton = (id: string) => (
-    <IconButton size="sm" className="login-request-x" label={tr("Remove")} tip={tr("Remove this request: the agent is told no")} onClick={() => run(id, () => api.siteLoginsDeny(id), tr("Removed."), tr("Could not remove it."))}>
+    <IconButton size="sm" className="login-request-x" label={tr("Remove")} tip={tr("Remove this request: the agent is told no")} disabled={working === `${id}:deny`} onClick={() => run(id, () => api.siteLoginsDeny(id), tr("Removed."), tr("Could not remove it."), "deny")}>
       <I.close />
     </IconButton>
   );
@@ -90,7 +95,7 @@ export function SiteLoginRequests({ taskId }: { taskId?: string } = {}) {
           </span>
           <span className="login-request-actions">
             {r.onMac && (
-              <Button variant="primary" size="sm" tip={tr("Approve with fingerprint or face: shows the unlock dialog on your computer now")} onClick={() => run(r.id, () => api.siteLoginsAskMac(r.id), tr("Sent to your computer: the unlock dialog opens there in a moment."), tr("Your computer is not connected or cannot approve this: use the phone."))}>
+              <Button variant="primary" size="sm" busy={working === `${r.id}:mac`} tip={tr("Approve with fingerprint or face: shows the unlock dialog on your computer now")} onClick={() => run(r.id, () => api.siteLoginsAskMac(r.id), tr("Sent to your computer: the unlock dialog opens there in a moment."), tr("Your computer is not connected or cannot approve this: use the phone."), "mac")}>
                 <I.fingerprint /> {tr("Approve")}
               </Button>
             )}

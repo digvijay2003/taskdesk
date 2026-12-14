@@ -51,6 +51,7 @@ function ServerSignIn({ onTerminal }: { onTerminal: (terminalId: string, label: 
   const [url, setUrl] = useState('');
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [opening, setOpening] = useState(false);
   const finish = () => {
     if (!url.trim() || busy) return;
     setBusy(true);
@@ -76,7 +77,20 @@ function ServerSignIn({ onTerminal }: { onTerminal: (terminalId: string, label: 
       <ol className="mcp-steps">
         <li>
           <span className="mcp-step-row">
-            <Button size="sm" className="mcp-open" onClick={() => api.openTerminal('~').then((r) => onTerminal(r.terminalId, tr('taskdesk login <name>. Keep it open; ⇧M again to paste the address')))}>
+            <Button
+              size="sm"
+              className="mcp-open"
+              busy={opening}
+              onClick={() => {
+                // Starting a terminal on the server takes a moment: the button shimmers until it opens; a failure shows.
+                setOpening(true);
+                api
+                  .openTerminal('~')
+                  .then((r) => onTerminal(r.terminalId, tr('taskdesk login <name>. Keep it open; ⇧M again to paste the address')))
+                  .catch((e) => setNote({ ok: false, text: (e as Error).message }))
+                  .finally(() => setOpening(false));
+              }}
+            >
               <I.terminal /> {tr('Open a terminal on this server')}
             </Button>
             <span>

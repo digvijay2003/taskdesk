@@ -330,7 +330,7 @@ export async function planStable({ commit, branch, olderDesktop = false } = {}) 
       if (bv.major !== rb.major || bv.minor !== rb.minor) throw new Error(`${beta.tag} does not belong to ${ref}.`)
     }
   } else {
-    // The newest beta that is 72 h old (2 h for a hotfix on release/X.Y) while no regression is open
+    // The newest beta that is 24 h old (2 h for a hotfix on release/X.Y) while no regression is open
     // (docs/RELEASING.md, the release train): the newest beta may be younger than that.
     const stable = newestStable(names)
     const head = rb ? commitOf(ref) : null
@@ -348,7 +348,7 @@ export async function planStable({ commit, branch, olderDesktop = false } = {}) 
       })
       .map((t) => ({ ...t, date: releaseDate(t.tag, tags.find((x) => x.name === t.tag).sha) }))
     if (!betas.length) throw new Error(rb ? `There is no beta on ${ref} newer than the stable release: promote it to beta first.` : 'There is no beta newer than the stable release: promote to beta first.')
-    const pick = pickStableBeta({ betas, stable, regressions: openIssues('regression'), minHours: rb ? 2 : 72 })
+    const pick = pickStableBeta({ betas, stable, regressions: openIssues('regression'), minHours: rb ? 2 : 24 })
     if (!pick.beta) throw new Error(`No beta may become stable: ${pick.reason} Name one with commit=<sha> to promote it anyway.`)
     beta = pick.beta
   }
@@ -366,11 +366,11 @@ export async function planStable({ commit, branch, olderDesktop = false } = {}) 
   const commits = commitsBetween(newestStableSha(tags, names), sha)
   const warnings = []
   const age = hoursSince(releaseDate(beta.tag, sha))
-  const minAge = rb ? 2 : 72
+  const minAge = rb ? 2 : 24
   if (age !== null && age < minAge) {
     warnings.push(rb
       ? `The hotfix beta ${beta.tag} is only ${age} h old (the rule is at least 2 hours on beta).`
-      : `The beta ${beta.tag} is only ${age} h old (the rule is at least 3 days, unless it is a hotfix).`)
+      : `The beta ${beta.tag} is only ${age} h old (the rule is at least 24 hours, unless it is a hotfix).`)
   }
   const betaNotes = releaseNotes(beta.tag)
   const platforms = releasePlatformChoice(betaNotes)
@@ -378,7 +378,7 @@ export async function planStable({ commit, branch, olderDesktop = false } = {}) 
   const builds = await buildsOn(sha, tags, phones, phoneBuildsFromNotes(betaNotes))
   checkDesktop(builds, sha, olderDesktop, true)
   checkPhoneSelection(builds, phones, beta.version)
-  // Newer betas of the same version would sort below the stable: tag the newest beta again as the next minor's first
+  // Newer betas of the same version would sort below the stable: tag the newest beta again as the next version's first
   // beta, only when its commit carries that version (retagAfterStable).
   const betasWithSha = releaseTags(names).filter((t) => t.beta !== null).map((t) => ({ ...t, sha: tags.find((x) => x.name === t.tag).sha }))
   const re = retagAfterStable({ betas: betasWithSha, version: beta.version, sha, names, versionAt: pkgVersionAt })
@@ -398,6 +398,7 @@ export async function planStable({ commit, branch, olderDesktop = false } = {}) 
 /** Plan as text for the job summary and the log. */
 export function planText(p, dryRun) {
   const out = [`${dryRun ? 'Dry run: nothing changes.' : 'Promotion'}${p.hotfix ? ` (hotfix from ${p.branch})` : ''} to ${p.to}: ${p.tag} on ${p.sha.slice(0, 8)} "${p.subject ?? ''}"${p.ci ? ` (checks: ${p.ci})` : ''}`]
+  out.push(`Commit: ${p.sha}`)
   if (p.beta) out.push(`From the beta ${p.beta}.`)
   out.push(`Service installs on the ${p.to} channel: tag ${p.tag}${p.prerelease ? ' (GitHub pre-release)' : ' (GitHub release, Latest)'}.`)
   out.push(`Platforms: ${p.platforms}`)
@@ -415,10 +416,10 @@ export function planText(p, dryRun) {
   if (p.to === 'stable') {
     out.push(p.hotfix
       ? `Then a branch with CHANGELOG "${p.version}" added to ${BRANCH} (leaving ${BRANCH}'s version unchanged), for a pull request.`
-      : `Then a branch with CHANGELOG "Unreleased" → "${p.version}" and package.json, ios/project.yml and android/VERSION → the next minor version, for a pull request. Merge it right after the release with queue:hotfix: until then no beta can be made, and once Apple approves ${p.version} it refuses iPhone uploads of ${p.version}.`)
+      : `Then a branch with CHANGELOG "Unreleased" → "${p.version}" and package.json, ios/project.yml and android/VERSION → the next patch version, for a pull request. Merge it right after the release with queue:hotfix: until then no beta can be made, and once Apple approves ${p.version} it refuses iPhone uploads of ${p.version}.`)
   }
   for (const w of p.warnings ?? []) out.push(`Warning: ${w}`)
-  out.push('', `Notes (${p.commits.length} commit(s) since ${p.since ?? 'the start'}):`, p.notes)
+  out.push('', `Source notes (${p.commits.length} commit(s) since ${p.since ?? 'the start'}):`, p.notes)
   return out.join('\n')
 }
 

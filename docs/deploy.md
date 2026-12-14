@@ -76,7 +76,8 @@ A code is good for one device for 30 minutes. Every SSH login shows a fresh one 
 phone). Someone else connects as their own person:
 `sudo /srv/taskdesk/app/scripts/add-person.sh <id> --login <id>@taskdesk.invalid`, then `sudo taskdesk-join <id>`
 ([SETUP.md](../SETUP.md), "Several people"). An admin can also do this in the app: Settings › Team (name, and on a
-Tailscale server their login) shows the invite link at the end.
+Tailscale server their login) shows the invite link at the end; the ⋯ menu of a person's row there changes their role
+or removes them from the server (`scripts/remove-person.sh` by hand).
 
 Watching the install: the same SSH, `tail -f /var/log/taskdesk-bootstrap.log`.
 

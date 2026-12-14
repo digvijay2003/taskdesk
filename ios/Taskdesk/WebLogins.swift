@@ -349,6 +349,7 @@ struct WebLoginsSections: View {
     @State private var busy: String?
     @State private var note: (ok: Bool, text: String)?
     @State private var adding = false
+    @State private var other: String?
     @State private var removing: LoginVaultInfo?
 
     /// The connected password managers' vaults (Taskdesk's own vaults are under Your vaults).
@@ -384,10 +385,8 @@ struct WebLoginsSections: View {
                         Text("\(v.tier == "free" ? tr("Fills at once") : tr("Needs your approval here"))\(v.items.map { " · " + tr("{n} logins", ["n": $0]) } ?? (page.listTokens?[v.slug] != nil ? " · " + tr("list not read yet") : ""))").font(.caption).foregroundStyle(.secondary) // i18n-ignore
                     }
                 }
-                // Without a Mac this iPhone sets the vaults up itself, and takes them away again.
-                .swipeActions {
-                    if page.paired != true { Button(tr("Remove"), role: .destructive) { removing = v } }
-                }
+                // Removed here like on the web, also while a computer is paired (it forgets its token for it too).
+                .swipeActions { Button(tr("Remove"), role: .destructive) { removing = v } }
             }
             if let lt = page.listTokens, !lt.isEmpty {
                 // The lists come from the Mac too; this reads them here (for a Mac that is offline, or none).
@@ -402,20 +401,28 @@ struct WebLoginsSections: View {
         } header: {
             Text(tr(SettingsTree.Passwords.connectedManagers))
                 .sheet(isPresented: $adding) { AddVaultSheet(page: page, done: { msg in adding = false; note = msg; Task { await reload() } }).environmentObject(store) }
+                .sheet(item: Binding(get: { other.map { OtherManager(id: $0) } }, set: { other = $0?.id })) { m in
+                    OtherManagerSheet(manager: m.id, done: { msg in other = nil; if let msg { note = msg }; Task { await reload() } }).environmentObject(store)
+                }
                 .confirmationDialog(tr("Remove {name}?", ["name": removing?.name ?? ""]), isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
                     Button(tr("Remove"), role: .destructive) { if let v = removing { Task { await remove(v) } } }
                 } message: { Text(tr("Agents can no longer use its logins. The vault and its entries stay in your password manager.")) }
         } footer: {
             Text((page.paired == true ? tr("Agents in the server browser get logins from your password manager (1Password, Bitwarden or KeePassXC) without seeing them. Protected vaults open only with your approval: here with {biometry}, or on your computer (fingerprint or face); one approval covers that task and site for {n} hours.", ["biometry": Biometry.name, "n": page.minutes / 60]) : tr("Agents in the server browser get logins from your password manager (1Password, Bitwarden or KeePassXC) without seeing them. Protected vaults open only with your approval: here with {biometry}; one approval covers that task and site for {n} hours.", ["biometry": Biometry.name, "n": page.minutes / 60])) + (page.paired == true ? " " + tr("Your computer sets the vaults up and gives this phone its own access to them, so it works on its own while the computer is offline.") : ""))
         }
-        // Connect a password manager: without a paired computer this phone adds a vault itself (a 1Password
-        // service-account token); with one, the computer does (its Settings › Passwords and keys).
-        if page.paired != true, page.key != nil, LoginsKey.existing() == page.key?.publicKey {
-            Section {
-                Button { adding = true } label: { Label(tr("Connect"), systemImage: "plus") }.disabled(busy != nil)
-            } header: { Text(tr(SettingsTree.Passwords.connectManager)) } footer: {
-                Text(tr("Without a Mac, add the vaults here with a 1Password service-account token."))
+        // Connect a password manager, as on the web: 1Password (without a paired computer this phone adds the vault
+        // itself with a service-account token; with one, the computer does), Bitwarden or KeePassXC (a vault that fills
+        // at once: its credential goes straight to the server, which checks it and keeps it there).
+        Section {
+            if page.paired != true, page.key != nil, LoginsKey.existing() == page.key?.publicKey {
+                Button { adding = true } label: { Label("1Password", systemImage: "plus") }.disabled(busy != nil) // i18n-ignore: a name
+            } else if page.paired == true {
+                LabeledContent("1Password", value: tr("On your computer")) // i18n-ignore: a name
             }
+            Button { other = "bitwarden" } label: { Label("Bitwarden", systemImage: "plus") }.disabled(busy != nil) // i18n-ignore: a name
+            Button { other = "keepassxc" } label: { Label("KeePassXC", systemImage: "plus") }.disabled(busy != nil) // i18n-ignore: a name
+        } header: { Text(tr(SettingsTree.Passwords.connectManager)) } footer: {
+            Text(page.paired == true ? tr("Your computer connects 1Password vaults (its Settings › Passwords and keys). Bitwarden and KeePassXC connect here too: a vault that fills at once.") : tr("Without a Mac, add the vaults here with a 1Password service-account token."))
         }
         let open = page.grants.filter { $0.state == "pending" }
         if !open.isEmpty {
@@ -451,7 +458,12 @@ struct WebLoginsSections: View {
         do {
             _ = try await api.send("/api/vault/logins/remove", method: "POST", body: ["vault": v.slug], timeout: 20)
             KnownLists.drop(page.person, v.slug)
-            note = (true, tr("{name} is removed.", ["name": v.name]))
+            // What is left to do in the password manager itself, as the web says it.
+            switch v.manager ?? "onepassword" {
+            case "onepassword": note = (true, tr("{name} removed. Delete its service account in 1Password too.", ["name": v.name]))
+            case "bitwarden": note = (true, tr("{name} removed. Rotate the API key in Bitwarden too.", ["name": v.name]))
+            default: note = (true, tr("{name} removed.", ["name": v.name]))
+            }
         } catch { note = (false, error.localizedDescription) }
         removing = nil
         await reload()
@@ -680,6 +692,92 @@ struct AddVaultSheet: View {
             token = ""
             readOnly = ""
             done((true, text))
+        } catch { self.error = error.localizedDescription }
+    }
+}
+
+/// A connect sheet's manager (Identifiable for .sheet(item:)).
+struct OtherManager: Identifiable { let id: String }
+
+extension API {
+    /// Connect a Bitwarden (or Vaultwarden) or KeePassXC vault that fills at once (the web's siteLoginsAddFreeOther):
+    /// `fields` go straight to the server, which makes the manager's token of them, checks that it reads the vault and
+    /// keeps it there; never stored or logged on the phone.
+    func siteLoginsAddFreeOther(manager: String, name: String, account: String, fields: [String: String]) async throws -> (name: String, items: Int) {
+        let o = try JSONSerialization.jsonObject(with: await send("/api/site-logins/vault", method: "POST", body: ["name": name, "account": account, "tier": "free", "manager": manager, "fields": fields], timeout: 90)) as? [String: Any]
+        let v = o?["vault"] as? [String: Any]
+        return (v?["name"] as? String ?? name, v?["items"] as? Int ?? 0)
+    }
+}
+
+/// Connect a password manager: Bitwarden (or a self-hosted Vaultwarden) or KeePassXC, with the web's fields and words
+/// (web/Passwords.tsx FIELDS, howOf). Secrets are cleared from the sheet after every try.
+struct OtherManagerSheet: View {
+    @EnvironmentObject var store: Store
+    let manager: String
+    let done: ((ok: Bool, text: String)?) -> Void
+    @State private var vals: [String: String] = [:]
+    @State private var busy = false
+    @State private var error: String?
+
+    /// [key, label, secret, optional]; "name" is the vault (its scope).
+    private var fields: [(key: String, label: String, secret: Bool, optional: Bool)] {
+        manager == "bitwarden"
+            ? [("name", "Folder, collection or organization", false, false), ("server", "Server, e.g. https://vault.bitwarden.eu", false, true), ("clientId", "API key client_id (user.…)", false, false), ("clientSecret", "API key client_secret", true, false), ("password", "Master password", true, false)] // i18n-ignore: translated where shown
+            : [("name", "Group (e.g. Agents)", false, false), ("file", "Path of the .kdbx on this server", false, false), ("password", "Database password", true, true), ("keyFile", "Key file path on this server", false, true)] // i18n-ignore: translated where shown
+    }
+    private var how: String {
+        manager == "bitwarden"
+            ? tr("Bitwarden or a self-hosted Vaultwarden: Account settings › Security › Keys › View API key ({how}). Best a separate account for agents, with only the folder or collection they may use. Only items in the folder, collection or organization you name are ever read.", ["how": "[\(tr("how"))](https://bitwarden.com/help/personal-api-key/)"])
+            : tr("A KeePass database (.kdbx) on this server, e.g. one you keep in sync with KeePassXC. Only entries in the group you name are ever read; the recycle bin and old versions never.")
+    }
+    private func val(_ k: String) -> String { (vals[k] ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    ForEach(fields, id: \.key) { f in
+                        let label = f.optional ? tr("{field} (optional)", ["field": tr(f.label)]) : tr(f.label)
+                        let binding = Binding(get: { vals[f.key] ?? "" }, set: { vals[f.key] = $0 })
+                        Group {
+                            if f.secret { SecureField(label, text: binding) } else { TextField(label, text: binding) }
+                        }
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    }
+                } header: { Text(manager == "bitwarden" ? "Bitwarden" : "KeePassXC") } footer: { // i18n-ignore: names
+                    Text(LocalizedStringKey(how + " " + tr("Put only logins there that agents may use without asking you. Passwords and keys are checked, kept on this server only, and never shown or sent back.")))
+                }
+                if let error { Section { Text(error).foregroundStyle(.red).font(.subheadline) } }
+            }
+            .navigationTitle(tr(SettingsTree.Passwords.connectManager))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(tr("Cancel")) { clearSecrets(); done(nil) } }
+                ToolbarItem(placement: .confirmationAction) {
+                    if busy { ProgressView() } else { Button(tr("Add")) { Task { await add() } } }
+                }
+            }
+        }
+    }
+
+    private func clearSecrets() { for f in fields where f.secret { vals[f.key] = nil } }
+
+    private func add() async {
+        guard let api = store.api else { return }
+        if let missing = fields.first(where: { !$0.optional && val($0.key).isEmpty }) { error = tr("{field} is missing.", ["field": tr(missing.label)]); return }
+        if manager == "keepassxc" && val("password").isEmpty && val("keyFile").isEmpty { error = tr("A password or a key file is needed."); return }
+        busy = true
+        error = nil
+        defer { busy = false; clearSecrets() }
+        var sent: [String: String] = [:]
+        for f in fields where f.key != "name" && !val(f.key).isEmpty { sent[f.key] = val(f.key) }
+        let account = manager == "bitwarden" ? (val("server").isEmpty ? "https://vault.bitwarden.com" : val("server")) : val("file")
+        do {
+            let r = try await api.siteLoginsAddFreeOther(manager: manager, name: val("name"), account: account, fields: sent)
+            vals = [:]
+            done((true, tr("{name} added: {n} logins agents can use.", ["name": r.name, "n": r.items])))
         } catch { self.error = error.localizedDescription }
     }
 }

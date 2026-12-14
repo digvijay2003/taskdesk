@@ -661,6 +661,8 @@ final class Store: ObservableObject {
         async let projectsR = Store.projectsPoll(api, on: wantsProjects)
         let (t, i, b, p) = await (todosR, issuesR, botsR, projectsR)
         guard pairing == api.pairing else { return }
+        // An agent's text for the clipboard that waits for this phone (clipboard_set, AgentClipboard.swift).
+        await AgentClipboard.takePending(api)
         if case .success(let info)? = p {
             projectsAt = Date()
             if info != projects { withAnimation(.snappy) { projects = info } }

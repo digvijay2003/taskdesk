@@ -50,6 +50,16 @@ test('reads the message file of git commit -F', () => {
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
+test('reads the body file of gh pr/issue create --body-file and gh release create --notes-file', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ckhook-'))
+  fs.writeFileSync(path.join(dir, 'body.md'), `Fixes #1\n\n🤖 Generated with [${CLAUDE} Code](https://claude.com/claude-code)\n`)
+  for (const cmd of ['gh pr create --title Fix --body-file body.md', 'gh issue create --title Bug --body-file=body.md', 'gh pr comment 12 --body-file "body.md"', 'gh release create v1 --notes-file body.md'])
+    assert.ok(check({ ...bash(cmd), cwd: dir }).length, cmd)
+  fs.writeFileSync(path.join(dir, 'body.md'), 'Fixes #1\n\nThe login redirect keeps the page.\n')
+  assert.deepEqual(check({ ...bash('gh pr create --title Fix --body-file body.md'), cwd: dir }), [])
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
 test('GitHub and Slack MCP tools', () => {
   assert.ok(check({ tool_name: 'mcp__github-acme__create_pull_request', tool_input: { title: 'Fix', body: `Done\n\n🤖 Generated with [${CLAUDE} Code](https://claude.com/claude-code)` } }).length)
   assert.ok(check({ tool_name: 'mcp__github__create_branch', tool_input: { branch: `${CLAUDE.toLowerCase()}/fix` } }).length)

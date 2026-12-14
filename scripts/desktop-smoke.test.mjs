@@ -234,5 +234,10 @@ test('a bridge release is its own kind: its app follows the v… releases', asyn
   const { parseReleaseInfo } = await import('./desktop-smoke-lib.mjs');
   const bridge = parseReleaseInfo({ tag_name: 'desktop-v0.5.230', name: 'Taskdesk desktop bridge (0.5.230)', body: 'For apps from before.\n\n<!-- bridge -->\n', assets: [] });
   assert.equal(bridge.kind, 'bridge');
+  // Its title names no shown version, so the app's "0.5.0 (build 230)" is not compared against it.
+  assert.equal(bridge.label, null);
+  const { verifySmokeResult } = await import('./desktop-smoke-lib.mjs');
+  const shown = { platform: 'linux', technical: '0.5.230', chars: 10, mode: 'service', title: 'Taskdesk', shown: '0.5.0 (build 230)' };
+  assert.deepEqual(verifySmokeResult(shown, { platform: 'linux', technical: bridge.technical, label: bridge.label }), []);
   assert.equal(parseReleaseInfo({ tag_name: 'desktop-v0.5.198', name: 'Taskdesk desktop 0.5.0 (build 198)', body: 'Notes', assets: [] }).kind, 'legacy');
 });

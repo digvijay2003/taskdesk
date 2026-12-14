@@ -883,7 +883,7 @@ export function overviewOf(person: string) {
     passkeys: live(v).filter((i) => i.kind === 'passkey').length,
     secrets: live(v).filter((i) => i.kind === 'secret').length,
     archived: v.items.length - live(v).length,
-    onPhone: !!v.keep,
+    onPhone: !!keepPhoneOf(person, v),
     onComputer: computersOf(person).some((m) => !!keepMacOf(person, v, m)),
     // Which computers hold it (their key codes): Your devices counts what only one computer holds.
     onComputers: computersOf(person).filter((m) => !!keepMacOf(person, v, m)).map((m) => keyCodeOf(m.publicKey)),

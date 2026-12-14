@@ -61,3 +61,7 @@ test('the shared settings are there everywhere', () => {
     }
   }
 });
+
+test('clipboard_set: the desktop app writes the clipboard on every platform (Mac, Windows, Linux)', () => {
+  for (const platform of PLATFORMS) assert.ok(exposed(platform).includes('clipboardWrite'), platform);
+});

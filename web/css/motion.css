@@ -22,7 +22,9 @@
   .td-shimmer, .td-shimmer-text, [data-slot=button][aria-busy=true] > .btn-label, .td-enter, .td-pop, .skeleton-rows div, .skeleton-lines div { animation: none; }
   .td-shimmer-text, [data-slot=button][aria-busy=true] > .btn-label { -webkit-text-fill-color: currentColor; background: none; }
 }
-/* Settings group and QR placeholders while async data loads. */
+/* Settings group, lazy page and QR placeholders while async data loads. */
+.lazy-page { display: flex; flex-direction: column; gap: var(--space-4); }
+.lazy-page-title { width: 160px; height: 22px; border-radius: var(--radius-2xs); }
 .set-skel { padding: 12px 14px; }
 .set-skel-val { width: 132px; height: 14px; border-radius: var(--radius-2xs); }
 .pair-qr-skel { width: 180px; height: 180px; border-radius: var(--radius-sm); }
@@ -32,6 +34,7 @@
 .subagent-mark [data-slot=skeleton] { width: 12px; height: 12px; }
 .tour-check-mark [data-slot=skeleton] { width: 12px; height: 12px; }
 .sc-sm [data-slot=skeleton] { width: 12px; height: 12px; }
-/* The preview pane's title bar while its page loads: a short shimmering bar in the spinner's old place. */
-.art-loading { display: inline-block; width: 28px; height: 6px; flex: none; border-radius: 999px; }
+/* Preview loading status stays centered above the page without blocking the controls. */
+.preview-loading { position: absolute; inset: var(--bar-h) 0 0; display: grid; place-items: center; pointer-events: none; }
+.preview-loading-label { padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); background: var(--surface); font-size: var(--fs-sm); }
 [data-slot=button][aria-busy=true] > .btn-label kbd { -webkit-text-fill-color: currentColor; }

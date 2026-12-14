@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 
 /**
  * The upload paths a message names. File names may hold spaces ("Bildschirmfoto 2026-11-20 um 10.51.22.png"), so a
@@ -33,9 +34,12 @@ function fileOrNot(isFile: (p: string) => boolean, p: string): boolean {
   }
 }
 
-/** The file name an upload gets in the agent's ~/tmp/taskdesk-uploads: its day folder and name, safe for a shell. */
-export const uploadCopyName = (real: string): string =>
-  `${path.basename(path.dirname(real))}-${path.basename(real)}`.replace(/[^A-Za-z0-9._-]/g, '_').replace(/^\.+/, '_').slice(-200);
+/** The source fingerprint keeps names distinct after character replacement or truncation. */
+export function uploadCopyName(real: string): string {
+  const id = createHash('sha256').update(real).digest('hex').slice(0, 16);
+  const name = `${path.basename(path.dirname(real))}-${path.basename(real)}`.replace(/[^A-Za-z0-9._-]/g, '_');
+  return `${id}-${name.slice(-183)}`;
+}
 
 /**
  * The browser profile a server-browser download belongs to: `<root><profile>/<file>` (browserdownloads.ts saves one

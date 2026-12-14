@@ -674,3 +674,35 @@ test('create:token contract: a good key ends at plan, a bad or out-of-turn key e
   assert.match(early.error, /hosting company again/);
   assert.deepEqual(off.tokens, [], 'the key is not used out of turn');
 });
+
+test('a retry lookup 4xx keeps the pending record so the next retry finds the server instead of making a second one', async () => {
+  const account = doAccount({ drop: 1, hideFor: 99 });
+  const baseHttp = account.http;
+  let denyLookup = false;
+  account.http = async (method, p, body) => {
+    if (denyLookup && method === 'GET' && p.startsWith('/droplets?tag_name=')) throw cc.plainError('digitalocean', 403, { id: 'forbidden', message: 'Forbidden' });
+    return baseHttp(method, p, body);
+  };
+  const store = memoryStore();
+  const { flow, created, last } = flowWith(account, { store });
+  await toPlan(flow);
+  // First try creates the droplet, drops the answer, and cannot see it yet: record stays with sent: true.
+  await flow.act('create');
+  assert.equal(account.droplets.length, 1);
+  assert.equal(store.read().sent, true);
+
+  // Retry fails on the lookup with 403 (e.g. token revoked / missing read scope): pending record must not be cleared.
+  denyLookup = true;
+  await flow.act('create');
+  assert.equal(last().step, 'plan');
+  assert.equal(store.read()?.sent, true, 'pending record kept after lookup 403');
+
+  // Once the token works again, the next retry finds the existing droplet instead of creating a second one.
+  denyLookup = false;
+  account.reveal();
+  await flow.act('create');
+  assert.equal(last().step, 'done');
+  assert.equal(account.posts(), 1, 'no second POST /droplets');
+  assert.equal(account.droplets.length, 1);
+  assert.equal(created.length, 1);
+});

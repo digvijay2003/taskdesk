@@ -80,14 +80,17 @@ test('startup: strays of runs that are over end, a live run of another instance 
     // Until setsid has exec'd sleep, /proc/<pid>/environ can read empty: wait for both before the sweep runs. A sweep of
     // another test (the runOp test's delayed second look) may already have ended a, whose run is over: that counts too.
     await until('daemons visible in /proc', () => (!alive(a) || pidsWithEnv((e) => e === `OP_CONFIG_DIR=${gone}`).includes(a)) && pidsWithEnv((e) => e === `OP_CONFIG_DIR=${live}`).includes(b), 3000);
-    // The runOp test's delayed second look (3 s) may end this stray first, so count nothing here: check it is gone.
-    endOpStrays();
-    await until('stray of a finished run ended', () => !alive(a), 3000);
+    // Another test's service or runOp's delayed sweep may end a stray first: check it is gone, not the kill count.
+    await until('stray of a finished run ended', () => {
+      endOpStrays();
+      return !alive(a);
+    }, 3000);
     assert.ok(alive(b), 'a run going on in another instance is left alone');
     fs.rmSync(live, { recursive: true, force: true }); // that run is over
-    // Another instance or test file on this machine may end b first, or have a stray of its own ended here: no count.
-    endOpStrays();
-    await until('b ended', () => !alive(b), 3000);
+    await until("the other instance's daemon ends once its run is over", () => {
+      endOpStrays();
+      return !alive(b);
+    }, 3000);
   } finally {
     for (const pid of [a, b]) try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ }
     fs.rmSync(live, { recursive: true, force: true });

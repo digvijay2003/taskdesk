@@ -59,6 +59,7 @@ import dev.taskdesk.mobile.ui.SettingsScreen
 import dev.taskdesk.mobile.ui.TodoActions
 import dev.taskdesk.mobile.ui.TodosScreen
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import dev.taskdesk.mobile.push.Push
 import dev.taskdesk.mobile.ui.CardActions
 import dev.taskdesk.mobile.ui.ChatScreen
@@ -79,6 +80,7 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_TASK = "taskId"
         const val EXTRA_OPEN = "open"
         const val EXTRA_GRANT = "grant"
+        const val EXTRA_CLIP = "clip"
         /** The saved server a notification came from (docs/multi-server-push.md): the app switches to it first. */
         const val EXTRA_SID = "sid"
         /** A notification button of a server the app must switch to first (NotificationActions' action name). */
@@ -145,6 +147,20 @@ class MainActivity : ComponentActivity() {
                 val hasBrowser by store.hasBrowser.collectAsState()
                 /** The live view over everything (a card's sign-in page or the chat's globe); "" = what is open. */
                 var liveUrl by rememberSaveable { mutableStateOf<String?>(null) }
+                // A settings change with Undo (SettingsUndo.kt), in the same toast as a decision's.
+                val undoScope = androidx.compose.runtime.rememberCoroutineScope()
+                androidx.compose.runtime.DisposableEffect(Unit) {
+                    val post: (String, suspend () -> Unit) -> Unit = { text, back -> store.toast.value = Store.Toast(text, undo = { undoScope.launch { runCatching { back() } } }) }
+                    SettingsUndo.post = post
+                    onDispose { if (SettingsUndo.post === post) SettingsUndo.post = null }
+                }
+                // Open links in › Server browser (LinkOpening.kt): a tapped link opens in this live view.
+                LaunchedEffect(hasBrowser) { LinkOpening.serverBrowser.value = hasBrowser }
+                androidx.compose.runtime.DisposableEffect(Unit) {
+                    val hook: (String) -> Boolean = { u -> liveUrl = u; true }
+                    LinkOpening.live = hook
+                    onDispose { if (LinkOpening.live === hook) LinkOpening.live = null }
+                }
                 val todos by store.todos.collectAsState()
                 val handingTodo by store.handingTodo.collectAsState()
                 val issues by store.issues.collectAsState()
@@ -360,6 +376,7 @@ class MainActivity : ComponentActivity() {
                                 onPreview = store::previewBug,
                                 onSend = store::sendBug,
                                 onGithub = store::bugToGithub,
+                                onIssue = store::bugIssue,
                                 repo = bugReports?.repo,
                                 github = bugReports?.github,
                             )
@@ -378,7 +395,8 @@ class MainActivity : ComponentActivity() {
                         usageReport && pairing != null -> {
                             BackHandler { usageReport = false }
                             dev.taskdesk.mobile.ui.UsageReportScreen(
-                                load = { d, m -> if (m != null) Api(pairing!!).usage(m) else Api(pairing!!).usage(d) },
+                                load = { d, m, waitPlans -> Api(pairing!!).usage(d, m, waitPlans) },
+                                setPlan = { account, plan -> Api(pairing!!).setUsagePlan(account, plan) },
                                 onBack = { usageReport = false },
                                 onOpenTask = { tid -> usageReport = false; store.setTab(Store.Tab.TASKS); store.open(tid) },
                                 onLimits = { usageReport = false; dev.taskdesk.mobile.ui.SettingsNav.page = "accounts" },
@@ -609,7 +627,7 @@ class MainActivity : ComponentActivity() {
                                                 val raw = api.dictate(wav)
                                                 if (raw.isBlank()) raw else runCatching { api.cleanup(raw) }.getOrNull()?.ifBlank { null } ?: raw
                                             },
-                                            call = if (pairing?.isDemo == true) null else ({ path, method, body -> Api(pairing!!).call(path, method, body).also { if (path == "/api/settings/personal") store.applyPersonalText(it) } }),
+                                            call = if (pairing?.isDemo == true) null else ({ path, method, body -> Api(pairing!!).call(path, method, body, long = path.startsWith("/api/macbrowser") || path == "/api/chromebridge/install").also { if (path == "/api/settings/personal") store.applyPersonalText(it) } }),
                                             models = if (pairing?.isDemo == true) null else ({ Api(pairing!!).models() }),
                                             openBrowser = { store.setTab(Store.Tab.BROWSER) },
                                         ),
@@ -771,6 +789,8 @@ class MainActivity : ComponentActivity() {
             }
             // A to-do reminder (push.ts `notifyTodo`, `open: todos`): the to-do list (Issues on a server that has them).
             "todos" -> store.openTodos()
+            // An agent's text for the clipboard (push.ts `notifyClipboard`): Copy, or a tap on the notification.
+            "clipboard" -> intent.getStringExtra(EXTRA_CLIP)?.let { store.copyClip(it) }
             // Settings › Connectors (with Connect a service), e.g. for screenshots: `am start … --es open connectors`.
             "connectors" -> { store.setTab(Store.Tab.SETTINGS); subpage.value = "connectors" }
             // Settings › Environments (the map; for screenshots too). The old pages Network, Updates and system and the

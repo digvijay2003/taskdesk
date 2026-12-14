@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ago, dayGroup, enginesFound, folderName, grouped, picksOf, recentKeys, rowsOf } from './sessionpick.ts';
+import { PICKS_PER_REQUEST, ago, batches, dayGroup, enginesFound, folderName, grouped, picksOf, recentKeys, rowsOf } from './sessionpick.ts';
 import type { SessionSource } from './api.ts';
 
 const now = Date.parse('2026-12-12T12:00:00Z');
@@ -19,6 +19,14 @@ test('recent ticks the last three days only', () => {
   const rows = rowsOf(sources);
   assert.deepEqual([...recentKeys(rows, now)], ['mac1/s1', 'here/c1']);
   assert.deepEqual(picksOf(rows, recentKeys(rows, now)), [{ from: 'mac1', engine: 'claude', id: 's1' }, { from: 'here', engine: 'codex', id: 'c1' }]);
+});
+
+test('"Bring in all" sends every pick, in requests of at most the server\'s limit', () => {
+  const ids = Array.from({ length: 250 }, (_, i) => i);
+  assert.deepEqual(batches(ids).map((b) => b.length), [100, 100, 50]);
+  assert.deepEqual(batches(ids).flat(), ids);
+  assert.equal(PICKS_PER_REQUEST, 100);
+  assert.deepEqual(batches([]), []);
 });
 
 test('words', () => {

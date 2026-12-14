@@ -12,3 +12,7 @@ export function appFor(file?: string): AppInUse;
 export function tokenClientId(t: { client_id?: unknown } | null | undefined): string;
 export function loadToken(file?: string): TokenRecord | null;
 export function setApp(app: { slug?: unknown; clientId?: unknown } | null, opts?: { file?: string; cli?: { token(): string | null; accounts(): string[]; logout(user: string): void } }): { app: AppInUse; changed: boolean; signedOut: boolean };
+export type GhCli = { token(): string | null; accounts(): string[]; logout(user: string): void };
+export function ghCliFor(env?: Record<string, string | undefined>): GhCli;
+export function guardRealGh(env?: Record<string, string | undefined>): void;
+export function logout(opts?: { file?: string; cli?: GhCli }): { signedOut: boolean; login: string | null; left: string[] };

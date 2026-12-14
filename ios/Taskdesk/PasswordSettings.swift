@@ -1,4 +1,5 @@
 import SwiftUI
+import LocalAuthentication
 
 /// Settings › Passwords and keys, the blocks the web shows above the connected password managers (web/PasswordVaults.tsx):
 /// Your vaults (each vault, New vault, Import), Your devices (the phone and the computers that hold the vaults' keys) and
@@ -14,6 +15,8 @@ struct PwOverview: Decodable {
     struct Computer: Decodable, Identifiable {
         var publicKey: String
         var host: String
+        /// Its channel id (which computer the setup and Give the phone its vaults go to); nil: not connected now.
+        var mac: String?
         var online: Bool
         var linked: Bool
         var toShare: Int
@@ -34,7 +37,7 @@ struct PwOverview: Decodable {
 
 /// What an export file holds before it goes in (POST /api/passwords/preview).
 struct PwImportPreview: Decodable { var format: String; var label: String; var logins: Int; var cards: Int; var notes: Int; var skipped: Int; var warnings: [String] }
-struct PwImportResult: Decodable { var added: Int; var updated: Int; var failed: Int; var skipped: Int }
+struct PwImportResult: Decodable { var added: Int; var updated: Int; var failed: Int; var skipped: Int; var suggestions: [PwSplit]? }
 struct PwCopyResult: Decodable { var added: Int; var updated: Int; var failed: Int }
 
 extension API {
@@ -52,6 +55,20 @@ extension API {
         try JSONDecoder().decode(PwCopyResult.self, from: await send("/api/passwords/copy", method: "POST", body: ["from": from, "to": to, "sync": sync], timeout: 120))
     }
     func passwordStopSync(_ slug: String) async throws { _ = try await send("/api/passwords/stop-sync", method: "POST", body: ["slug": slug], timeout: 20) }
+    /// Your devices › Give phone {n} vaults: the computer seals the vaults only it holds to this phone's key (it asks there
+    /// first: Touch ID or its own confirmation), so the answer can take minutes (routes/sitelogins.ts computer/share).
+    func computerShare(mac: String?) async throws -> (shared: Int, error: String?) {
+        let o = try JSONSerialization.jsonObject(with: await send("/api/site-logins/computer/share", method: "POST", body: mac.map { ["mac": $0] } ?? [:], timeout: 330)) as? [String: Any]
+        return (o?["shared"] as? Int ?? 0, o?["error"] as? String)
+    }
+    /// Your devices › Set up: the computer makes its own key for the vaults (in its Secure Enclave, keyring or Windows'
+    /// data protection), over the computer channel (routes/sitelogins.ts computer; it answers within 30 s).
+    func computerSetUp(mac: String) async throws -> String {
+        let o = try JSONSerialization.jsonObject(with: await send("/api/site-logins/computer", method: "POST", body: ["replace": false, "mac": mac], timeout: 60)) as? [String: Any]
+        return o?["host"] as? String ?? ""
+    }
+    /// Your devices › Remove: the computer's copies of the vaults go; the other devices keep theirs.
+    func siteLoginsRemoveMac(publicKey: String) async throws { _ = try await send("/api/site-logins/mac/remove", method: "POST", body: ["publicKey": publicKey], timeout: 20) }
 }
 
 /// Your vaults: each of the person's vaults (opens with this phone's copy of its key), Open with Face ID or Lock, New
@@ -93,7 +110,7 @@ struct OwnVaultsSection: View {
             }
             Button { making = true } label: { Label(tr(P.newVault), systemImage: "plus") }
             if let vaults = s.page?.vaults, !vaults.isEmpty {
-                NavigationLink { PwImportView(vaults: vaults, formats: overview?.formats ?? [], reload: reload) } label: { Label(tr(P.importItems), systemImage: "square.and.arrow.down") }
+                NavigationLink { PwImportView(vaults: vaults, reload: reload) } label: { Label(tr(P.importItems), systemImage: "square.and.arrow.down") }
             }
         } header: { Text(tr(P.vaults)) } footer: {
             Text(s.unlocked ? tr("Open until you leave this page.") : tr("To fill passwords in Safari and other apps: iOS Settings › General › AutoFill & Passwords › turn on Taskdesk."))
@@ -149,13 +166,17 @@ struct NewVaultSheet: View {
     }
 }
 
-/// Import: an export file of another password manager (1Password, Bitwarden, Chrome, Apple, …) into one of the vaults.
-/// The server reads the file (POST /api/passwords/preview), says what it holds, and imports it after the person's OK.
+/// Import, two steps like the web's (web/PasswordVaults.tsx ImportFile): pick the password manager (logos, search; the one
+/// used last time first), then its export steps and the file from the phone's Files. The server reads the file (POST
+/// /api/passwords/preview), says what it holds, and imports it into one of the vaults after the person's OK. It detects
+/// the format itself: a file of another app's export is read as what it is, and the preview says so.
 struct PwImportView: View {
     @EnvironmentObject var store: Store
     let vaults: [PwVault]
-    let formats: [PwOverview.Format]
     let reload: () async -> Void
+    @AppStorage("pwImportApp") private var last = ""
+    @State private var app: PwApp?
+    @State private var q = ""
     @State private var picking = false
     @State private var file: (name: String, data: String)?
     @State private var preview: PwImportPreview?
@@ -163,11 +184,73 @@ struct PwImportView: View {
     @State private var busy = false
     @State private var error: String?
     @State private var result: String?
+    /// Right after an import into a vault that fills at once: Move to a protected vault… (its suggested items).
+    @State private var split: (slug: String, name: String, suggestions: [PwSplit])?
+
+    /// The apps in the web's order, the one used last time first; a search keeps those whose name or id matches.
+    private var shown: [PwApp] {
+        let apps = PwApps.all.sorted { ($0.id == last ? 0 : 1) < ($1.id == last ? 0 : 1) }
+        let needle = q.trimmingCharacters(in: .whitespaces).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+        guard !needle.isEmpty else { return apps }
+        return apps.filter { tr($0.name).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).contains(needle) || $0.name.lowercased().contains(needle) || $0.id.contains(needle) }
+    }
 
     var body: some View {
+        Group {
+            if let app { steps(app) } else { chooser }
+        }
+        .navigationTitle(tr(SettingsTree.Passwords.importItems))
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { if into.isEmpty { into = vaults.first?.slug ?? "" } }
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.item], allowsMultipleSelection: false) { r in
+            if case let .success(urls) = r, let url = urls.first { Task { await read(url) } }
+        }
+        .sheet(isPresented: Binding(get: { split != nil }, set: { if !$0 { split = nil } })) {
+            if let sp = split {
+                PwSplitView(from: sp.slug, fromName: sp.name, suggestions: sp.suggestions, vaults: vaults) { await reload() }
+                    .environmentObject(store)
+            }
+        }
+    }
+
+    private var chooser: some View {
         List {
             if let result { Section { Label(result, systemImage: "checkmark.circle.fill").foregroundStyle(.green).font(.subheadline) } }
+            Section {
+                ForEach(shown) { a in
+                    Button { choose(a) } label: {
+                        HStack(spacing: 12) {
+                            PwAppLogo(app: a)
+                            Text(tr(a.name)).foregroundStyle(.primary)
+                            Spacer()
+                            if a.id == last && q.isEmpty { Text(tr("last time")).font(.caption).foregroundStyle(.secondary) }
+                        }
+                    }
+                }
+                if shown.isEmpty { Text(tr("No match. Pick Other (CSV) when your app exports a CSV file.")).font(.subheadline).foregroundStyle(.secondary) }
+            } header: { Text(tr("Which password manager do you use?")) }
+        }
+        .searchable(text: $q, prompt: tr("Search password managers"))
+        .onSubmit(of: .search) { if let first = shown.first { choose(first) } }
+    }
+
+    private func steps(_ app: PwApp) -> some View {
+        List {
             if let error { Section { Text(error).foregroundStyle(.red).font(.subheadline) } }
+            Section {
+                HStack(spacing: 12) {
+                    PwAppLogo(app: app, size: 32)
+                    Text(tr("Import from {name}", ["name": tr(app.name)])).font(.headline)
+                    Spacer()
+                    Button(tr("Change")) { back() }.buttonStyle(.borderless)
+                }
+                ForEach(Array(app.steps.enumerated()), id: \.offset) { i, step in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text("\(i + 1).").foregroundStyle(.secondary).monospacedDigit() // i18n-ignore: a number
+                        Text(tr(step)).font(.subheadline)
+                    }
+                }
+            }
             Section {
                 Button { picking = true } label: {
                     if busy && preview == nil { ProgressView() } else { Label(file == nil ? tr("Pick the export file") : file!.name, systemImage: "doc") }
@@ -176,6 +259,9 @@ struct PwImportView: View {
             } footer: { Text(tr("Export your passwords from the other app as a file, then pick it here. It goes to your server only and is deleted after the import.")) }
             if let p = preview {
                 Section {
+                    if !app.formats.contains(p.format) && app.id != "other" {
+                        Text(tr("This file is a {format} export, not {app}. Taskdesk reads it as what it is.", ["format": p.label.replacingOccurrences(of: #" \(.*\)$"#, with: "", options: .regularExpression), "app": tr(app.name)])).font(.caption).foregroundStyle(.orange)
+                    }
                     LabeledContent(tr("Format"), value: p.label)
                     LabeledContent(tr("Logins"), value: "\(p.logins)") // i18n-ignore
                     if p.cards > 0 { LabeledContent(tr("Cards"), value: "\(p.cards)") } // i18n-ignore
@@ -186,28 +272,26 @@ struct PwImportView: View {
                         ForEach(vaults) { v in Text(v.name).tag(v.slug) }
                     }
                     Button { Task { await run() } } label: {
-                        if busy { ProgressView() } else { Text(tr("Import")) }
+                        if busy { ProgressView() } else { Text(tr("Import {n}", ["n": p.logins + p.cards + p.notes])) }
                     }
                     .disabled(busy || into.isEmpty)
                 }
             }
-            if !formats.isEmpty {
-                Section(tr("Where each app exports")) {
-                    ForEach(formats) { f in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(f.label).font(.subheadline.weight(.medium))
-                            Text(f.how).font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-            }
         }
-        .navigationTitle(tr(SettingsTree.Passwords.importItems))
-        .navigationBarTitleDisplayMode(.inline)
-        .onAppear { if into.isEmpty { into = vaults.first?.slug ?? "" } }
-        .fileImporter(isPresented: $picking, allowedContentTypes: [.item], allowsMultipleSelection: false) { r in
-            if case let .success(urls) = r, let url = urls.first { Task { await read(url) } }
-        }
+    }
+
+    private func choose(_ a: PwApp) {
+        app = a
+        last = a.id
+        q = ""
+        back(keepApp: true)
+    }
+
+    private func back(keepApp: Bool = false) {
+        if !keepApp { app = nil }
+        file = nil
+        preview = nil
+        error = nil
     }
 
     private func read(_ url: URL) async {
@@ -235,9 +319,12 @@ struct PwImportView: View {
         defer { busy = false }
         do {
             let r = try await api.passwordImport(slug: into, fileName: f.name, data: f.data)
-            result = tr("Imported: {added} new, {updated} updated.", ["added": r.added, "updated": r.updated]) + (r.failed > 0 ? " " + tr("{n} could not be read.", ["n": r.failed]) : "")
-            file = nil
-            preview = nil
+            result = (r.skipped > 0
+                ? tr("Imported: {added} new, {updated} updated, {skipped} skipped (nothing to keep). Delete the export file now: it holds every password in the clear.", ["added": r.added, "updated": r.updated, "skipped": r.skipped])
+                : tr("Imported: {added} new, {updated} updated. Delete the export file now: it holds every password in the clear.", ["added": r.added, "updated": r.updated]))
+                + (r.failed > 0 ? " " + tr("{n} could not be read.", ["n": r.failed]) : "")
+            back()
+            if let v = vaults.first(where: { $0.slug == into }), v.level == "free", let sg = r.suggestions, !sg.isEmpty { split = (v.slug, v.name, sg) }
             await reload()
         } catch { self.error = error.localizedDescription }
     }
@@ -245,37 +332,128 @@ struct PwImportView: View {
 
 /// Your devices: the devices that hold the vaults' keys (the web's Your devices; `overview` nil: the server has no vaults
 /// of its own), then the paired computer as an approver of website logins (`mac`: only on the phone it paired with).
-/// Setting a computer up, giving the phone its vaults and removing one happen in Taskdesk on that computer.
+/// Per computer, as on the web: Give phone {n} vaults (the computer seals the vaults only it holds to this phone; it asks
+/// there first) and Remove (its copies go; asked here, then {biometry}); a connected computer not set up yet: Set up.
 struct PwDevicesSection: View {
+    @EnvironmentObject var store: Store
     let overview: PwOverview?
     var mac: VaultMac? = nil
     var logins: WebLoginsPage? = nil
     var reload: () async -> Void = {}
+    @State private var busy: String?
+    @State private var note: (ok: Bool, text: String)?
+    @State private var removing: PwOverview.Computer?
     private typealias P = SettingsTree.Passwords
 
     var body: some View {
         Section {
+            if let note { Label(note.text, systemImage: note.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill").foregroundStyle(note.ok ? Color.green : Color.red).font(.subheadline) }
             if let overview {
                 LabeledContent(tr(P.phone), value: overview.phone == true ? tr("Ready") : tr("Not set up"))
                 let computers = overview.computers ?? []
                 let toSetUp = overview.toSetUp ?? []
-                ForEach(computers) { c in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(c.host).font(.subheadline.weight(.medium))
-                        Text([c.online ? tr("Online") : tr("Offline"), c.linked ? tr("Linked with your phone") : tr("Not linked with your phone"), c.toShare > 0 ? tr("{n} vaults only there", ["n": c.toShare]) : ""].filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary) // i18n-ignore
-                    }
-                }
-                ForEach(toSetUp) { t in
-                    LabeledContent(t.name, value: tr("Set it up in Taskdesk on this computer"))
-                }
+                ForEach(computers) { c in computerRow(c) }
+                ForEach(toSetUp) { t in setUpRow(t) }
                 if computers.isEmpty && toSetUp.isEmpty {
                     LabeledContent(tr(P.computers), value: overview.anyComputer == true ? tr("Open Taskdesk on your computer to set it up") : tr("Connect a computer first"))
                 }
             }
             if let mac { ComputerLoginsRows(mac: mac, logins: logins, reload: reload) }
-        } header: { Text(tr(P.devices)) } footer: {
+        } header: {
+            Text(tr(P.devices))
+                .confirmationDialog(tr("Remove {host}?", ["host": removing?.host ?? ""]), isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
+                    Button(tr("Remove"), role: .destructive) { if let c = removing { Task { await remove(c) } } }
+                } message: { Text(tr("Remove this computer: its copies of your vaults go, your other devices keep theirs")) }
+        } footer: {
             Text(tr("Each device keeps its own key for the vaults that ask you, and works on its own. Set up as many computers as you like; link your phone with each and they show the same vaults. A request goes to all of them, and any one decides."))
         }
+    }
+
+    private func computerRow(_ c: PwOverview.Computer) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(c.host).font(.subheadline.weight(.medium))
+            Text([c.online ? tr("Online") : tr("Offline"), c.linked ? tr("Linked with your phone") : tr("Not linked with your phone"), c.toShare > 0 ? tr("{n} vaults only there", ["n": c.toShare]) : ""].filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary) // i18n-ignore
+            HStack(spacing: 16) {
+                if c.linked && c.toShare > 0 {
+                    Button { Task { await share(c) } } label: {
+                        if busy == "share-" + c.publicKey {
+                            HStack(spacing: 6) { ProgressView(); Text(tr("Waiting for {host}…", ["host": c.host])) }
+                        } else { Text(tr("Give phone {n} vaults", ["n": c.toShare])) }
+                    }
+                    .disabled(busy != nil || !c.online)
+                }
+                Button(tr("Remove"), role: .destructive) { removing = c }.disabled(busy != nil)
+            }
+            .font(.caption.weight(.semibold))
+            .buttonStyle(.borderless)
+            if c.linked && c.toShare > 0 && !c.online {
+                Text(tr("{host} is offline: open Taskdesk there to give your phone its vaults.", ["host": c.host])).font(.caption).foregroundStyle(.orange)
+            }
+        }
+    }
+
+    /// A connected computer not set up yet: Set up starts it there (the web's "Set up" in Your devices).
+    private func setUpRow(_ t: PwOverview.ToSetUp) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(t.name).font(.subheadline.weight(.medium))
+                Text(setUpSub(t.platform)).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button { Task { await setUp(t) } } label: {
+                if busy == "setup-" + t.mac { HStack(spacing: 6) { ProgressView(); Text(tr("Setting up…")) } } else { Text(tr("Set up")) }
+            }
+            .font(.caption.weight(.semibold))
+            .buttonStyle(.borderless)
+            .disabled(busy != nil)
+        }
+    }
+
+    /// How that computer keeps its key and asks (the web's setUpSub).
+    private func setUpSub(_ platform: String?) -> String {
+        switch platform {
+        case "windows": return tr("Keeps the key with Windows' data protection; approves with Windows Hello, or a confirmation where Hello is not set up")
+        case "linux": return tr("Keeps the key in your keyring (or a file only you can read); approves with a confirmation, as Linux has no Touch ID")
+        default: return tr("Keeps the key in its Secure Enclave; approves with Touch ID")
+        }
+    }
+
+    private func setUp(_ t: PwOverview.ToSetUp) async {
+        guard let api = store.api else { return }
+        busy = "setup-" + t.mac
+        note = nil
+        defer { busy = nil }
+        do {
+            let host = try await api.computerSetUp(mac: t.mac)
+            note = (true, tr("{host} is set up for your vaults.", ["host": host.isEmpty ? t.name : host]))
+            await reload()
+        } catch { note = (false, error.localizedDescription) }
+    }
+
+    private func share(_ c: PwOverview.Computer) async {
+        guard let api = store.api else { return }
+        busy = "share-" + c.publicKey
+        note = nil
+        defer { busy = nil }
+        do {
+            let r = try await api.computerShare(mac: c.mac)
+            if let e = r.error { note = (false, e) } else if r.shared > 0 { note = (true, tr("Your phone has the vaults of {host} now.", ["host": c.host])) } else { note = (false, tr("{host} did not give any vault. Approve it there, then try again.", ["host": c.host])) }
+            await reload()
+        } catch { note = (false, error.localizedDescription) }
+    }
+
+    private func remove(_ c: PwOverview.Computer) async {
+        removing = nil
+        guard let api = store.api else { return }
+        // A destructive change of the vaults' keys: the phone's owner confirms it ({biometry} or the passcode).
+        do { try await LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: tr("Remove {host} from your vaults", ["host": c.host])) } catch { return }
+        busy = "remove-" + c.publicKey
+        defer { busy = nil }
+        do {
+            try await api.siteLoginsRemoveMac(publicKey: c.publicKey)
+            note = (true, tr("{host} removed: its copies are gone, your other devices keep approving.", ["host": c.host]))
+            await reload()
+        } catch { note = (false, error.localizedDescription) }
     }
 }
 

@@ -34,6 +34,7 @@ on:
       - 'web/takeover.cases.json'
       - 'web/netlinks.cases.json'
       - 'web/servers.cases.json'
+      - 'web/envmap.cases.json'
       - 'server/pushsid.cases.json'
       - 'server/vaultops.cjs'
       - 'server/pwstore.cases.json'

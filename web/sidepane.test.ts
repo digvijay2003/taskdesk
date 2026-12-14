@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { closeTab, crumbs, openTab, splitDiff, statusWord, toggleTab, tabLabel, parentOf } from './sidepane.ts';
+import { closeTab, crumbs, openTab, splitDiff, statusWord, toggleTab, tabLabel, parentOf, withLineEnds } from './sidepane.ts';
 
 test('tabs: open focuses an open tab, adds a new one after the active one', () => {
   let p = openTab(null, { kind: 'changes' });
@@ -92,4 +92,9 @@ test('unmerged paths show Conflict, including both-added and both-deleted paths'
   }
   assert.equal(statusWord('AM'), 'Added');
   assert.equal(statusWord('MD'), 'Deleted');
+});
+
+test('withLineEnds: a CRLF file stays CRLF after an edit in a textarea', () => {
+  assert.equal(withLineEnds('a\nb\n', 'x\r\ny\r\n'), 'a\r\nb\r\n');
+  assert.equal(withLineEnds('a\nb', 'x\ny\n'), 'a\nb');
 });

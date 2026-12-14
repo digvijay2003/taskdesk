@@ -12,6 +12,18 @@ const IS_MAC = isMacLike();
 /** ⌘ on the Mac, Ctrl elsewhere: the key that holds an app shortcut (⌘K / Ctrl+K). */
 export const modKey = (e: { metaKey: boolean; ctrlKey: boolean }, mac = IS_MAC) => (mac ? e.metaKey : e.ctrlKey);
 
+/**
+ * A character typed with AltGr, which Windows reports with Ctrl and Alt held: "\\", "@" or "€" on a German keyboard,
+ * "ą" on a Polish one. It is text, not a Ctrl shortcut. Ctrl+Alt with a plain letter or digit stays a shortcut.
+ */
+export function altGrText(e: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; getModifierState?: (k: string) => boolean }, mac = IS_MAC): boolean {
+  if (mac || e.metaKey || e.key.length !== 1) return false;
+  return !!e.getModifierState?.('AltGraph') || (e.ctrlKey && e.altKey && !/^[a-z0-9]$/i.test(e.key));
+}
+
+/** ⌘\\ (Ctrl+\\), the right panel. Not with Alt: on Windows, AltGr+ß types "\\" on a German keyboard as Ctrl+Alt+"\\". */
+export const isPanelKey = (e: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean }, mac = IS_MAC) => modKey(e, mac) && !e.altKey && e.key === '\\';
+
 const NAME: Record<string, string> = { '⌃': 'Ctrl', '⌘': 'Ctrl', '⌥': 'Alt', '⇧': 'Shift' };
 const ORDER = ['Ctrl', 'Alt', 'Shift'];
 

@@ -10,7 +10,10 @@ import path from 'node:path';
 import type { Ctx } from './ctx.ts';
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-zz4-'));
+const homes = path.join(data, 'homes');
+fs.mkdirSync(path.join(homes, 'td-bob'), { recursive: true });
 process.env.TASKDESK_DATA = data;
+process.env.TASKDESK_PEOPLE_HOME = homes;
 const person = (id: string) => ({ id, name: id, logins: [`${id}@example.com`], linuxUser: `td-${id}`, admin: id === 'ann', git: { name: id, email: `${id}@example.com` }, gateway: { port: 7400 }, accountOrder: [], allowAgentWake: 'no' });
 fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [person('ann'), person('bob')] }));
 
@@ -65,4 +68,17 @@ test('the person opens only a sign-in\'s address (with its code), never another 
   assert.deepEqual(hits, []);
   await post(`http://127.0.0.1:${victimPort}/callback?code=abc&state=s`);
   assert.deepEqual(hits, ['/callback?code=abc&state=s']);
+});
+
+test('in multiplayer mode, a person cannot probe or hit ports they do not own or internal service ports', async () => {
+  hits.length = 0;
+  ctx = { person: 'ann', actor: { kind: 'person', person: 'ann' } };
+  const blocked = await post(`http://127.0.0.1:7400/callback?code=abc&state=s`);
+  assert.equal(blocked.ok, false);
+  if (process.platform === 'linux') {
+    const foreign = await post(`http://127.0.0.1:${victimPort}/callback?code=abc&state=s`);
+    assert.equal(foreign.ok, false);
+    assert.match(foreign.message, /Nothing waits/);
+    assert.deepEqual(hits, []);
+  }
 });

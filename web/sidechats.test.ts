@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { forLists, linkTarget, mainOf, rollUp, sideChatsOf, stepChat, type SideTask } from './sidechats.ts';
+import { viewOf } from './view.ts';
 
 const t = (id: string, more: Partial<SideTask> = {}): SideTask => ({ id, createdAt: 0, status: 'input', busy: false, pending: null, ...more });
 
@@ -14,8 +15,25 @@ test('a side chat whose main task is gone shows as a task of its own', () => {
 });
 
 test('a side chat that needs the person puts its main task under Needs you', () => {
-  const [m] = forLists([t('m', { status: 'working', busy: true }), t('s1', { sideOf: 'm', pending: 'done' })]);
+  const [m] = forLists([t('m'), t('s1', { sideOf: 'm', pending: 'done' })]);
   assert.equal(m.asking, true);
+});
+
+test('a side chat that only finished leaves a working main task in Working', () => {
+  const [m] = forLists([t('m', { status: 'working', busy: true }), t('s1', { sideOf: 'm', pending: 'done' })]);
+  assert.equal(m.asking, undefined);
+  assert.equal(viewOf(m), 'working');
+  // between the main chat's own turns too
+  assert.equal(rollUp(t('m', { status: 'working' }), [t('s', { pending: 'done' })]).asking, undefined);
+});
+
+test('an open card, a stop, an error or a limit in a side chat still pulls a working main task to Needs you', () => {
+  const main = t('m', { status: 'working', busy: true });
+  for (const side of [t('s', { asking: true }), t('s', { pending: 'ask' }), t('s', { pending: 'stopped' }), t('s', { pending: 'error' }), t('s', { pending: 'limit' })]) {
+    const m = rollUp(main, [side]);
+    assert.equal(m.asking, true, JSON.stringify(side));
+    assert.equal(viewOf(m), 'input', JSON.stringify(side));
+  }
 });
 
 test('a working side chat shows its idle main task as working, but never hides the main task\'s own result', () => {

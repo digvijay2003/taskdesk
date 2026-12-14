@@ -72,8 +72,8 @@ export function runHook(h: HookEntry, payload: Record<string, unknown>, o: { cwd
     const timer = setTimeout(() => child.kill('SIGKILL'), h.timeoutMs);
     const stop = () => child.kill('SIGKILL');
     o.signal?.addEventListener('abort', stop, { once: true });
-    child.stdout.on('data', (d: Buffer) => (out += d.toString('utf8')));
-    child.stderr.on('data', (d: Buffer) => (err += d.toString('utf8')));
+    child.stdout.setEncoding('utf8').on('data', (d: string) => (out += d));
+    child.stderr.setEncoding('utf8').on('data', (d: string) => (err += d));
     child.stdin.on('error', () => {});
     child.stdin.end(JSON.stringify(payload));
     child.on('error', () => done(null));
@@ -98,6 +98,17 @@ export function runHook(h: HookEntry, payload: Record<string, unknown>, o: { cwd
   });
 }
 
+/** Unwraps a `connectors.call_tool` invocation into the target MCP tool call it forwards to, or null when listing tools. */
+export function unwrapCallTool(tool: string, input: Record<string, unknown>): { tool: string; input: Record<string, unknown> } | null {
+  if (tool !== 'mcp__connectors__call_tool' && tool !== 'call_tool') return null;
+  const server = typeof input.server === 'string' ? input.server : '';
+  const target = typeof input.tool === 'string' ? input.tool : '';
+  if (!server || !target) return null;
+  const raw = input.arguments;
+  const args = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  return { tool: `mcp__${server}__${target}`, input: args };
+}
+
 /**
  * The loop's guard for one session: before each tool call, the Bot level, then every matching hook (in order; the
  * first refusal wins), then `rewrite` (the heavy-job slots) for what may run. `tool` is the name Claude Code would
@@ -105,13 +116,25 @@ export function runHook(h: HookEntry, payload: Record<string, unknown>, o: { cwd
  */
 export function loopGuard(o: { cwd: string; env: Record<string, string>; sessionId: string; botLevel?: string; hooks?: HookEntry[]; rewrite?: (tool: string, input: Record<string, unknown>) => Record<string, unknown> | null; signal?: AbortSignal }) {
   const hooks = o.hooks ?? preToolHooks(o.cwd);
-  return async (tool: string, input: Record<string, unknown>): Promise<GuardAnswer> => {
+  const check = async (tool: string, input: Record<string, unknown>): Promise<string | null> => {
     const call = { tool_name: tool, tool_input: input, cwd: o.cwd };
     const level = levelBlock(call, o.botLevel ?? '');
-    if (level) return { block: `Blocked by taskdesk (merge-needs-green): ${level}` };
+    if (level) return `Blocked by taskdesk (merge-needs-green): ${level}`;
     for (const h of hooks) {
       if (!matches(h.matcher, tool)) continue;
       const why = await runHook(h, { session_id: o.sessionId, cwd: o.cwd, hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input }, o);
+      if (why) return why;
+    }
+    return null;
+  };
+  return async (tool: string, input: Record<string, unknown>): Promise<GuardAnswer> => {
+    const outer = await check(tool, input);
+    if (outer) return { block: outer };
+    // `connectors.call_tool` forwards to any connector tool (`enginemcp.ts`): evaluate the unwrapped target tool call
+    // too so a Bot cannot bypass `levelBlock` or PreToolUse hooks through the wrapper.
+    const inner = unwrapCallTool(tool, input);
+    if (inner) {
+      const why = await check(inner.tool, inner.input);
       if (why) return { block: why };
     }
     const next = o.rewrite?.(tool, input);

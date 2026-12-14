@@ -185,6 +185,7 @@ function capture(res: http.ServerResponse): { after: () => Promise<Answer | null
   const chunks: Buffer[] = [];
   let size = 0;
   let tooBig = false;
+  const writeHead = res.writeHead.bind(res) as (...a: unknown[]) => http.ServerResponse;
   const write = res.write.bind(res) as (...a: unknown[]) => boolean;
   const end = res.end.bind(res) as (...a: unknown[]) => http.ServerResponse;
   const add = (chunk: unknown, enc?: unknown) => {
@@ -194,6 +195,13 @@ function capture(res: http.ServerResponse): { after: () => Promise<Answer | null
     if (size > MAX_BODY) tooBig = true;
     else chunks.push(b);
   };
+  // Headers given to writeHead are not in getHeaders(): set them first, so the kept answer has them too (the JSON
+  // content type, a gzipped answer's encoding).
+  res.writeHead = ((status: number, ...rest: unknown[]) => {
+    const h = rest.find((x) => x && typeof x === 'object' && !Array.isArray(x)) as http.OutgoingHttpHeaders | undefined;
+    if (h && !res.headersSent) for (const [k, v] of Object.entries(h)) if (v !== undefined) res.setHeader(k, v);
+    return writeHead(status, ...rest.filter((x) => typeof x === 'string'));
+  }) as typeof res.writeHead;
   res.write = ((chunk: unknown, ...rest: unknown[]) => {
     add(chunk, rest[0]);
     return write(chunk, ...rest);

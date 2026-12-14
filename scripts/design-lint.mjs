@@ -26,6 +26,8 @@
 //                   shared parts: use Input, Textarea, Select, Collapsible, Dialog (web/ui.tsx, web/components/ui/)
 //   spinner         a turning spinner (a keyframe to rotate(360deg), a `spin` class): waiting is a shimmer
 //                   (Skeleton, Shimmer, <Button busy>; web/css/motion.css)
+//   loading-static  an un-animated loading state: <Suspense> with fallback={null}/false/empty element, or static
+//                   "Loading…" / "Checking…" / "Connecting…" / "Searching…" / "Starting…" text without Shimmer/Skeleton
 //   toggle-hover    a :hover rule on a toggle (.chip-btn, [aria-pressed]) that does not leave the pressed one out
 //                   (:not(.on) / :not([aria-pressed=true])): the hover face must never make an off toggle look on
 //
@@ -164,6 +166,11 @@ export function lintText(file, text, defined = null) {
       if (/<svg[\s>]/.test(l)) hit('svg-inline', i)
       if (/role=["']dialog["']/.test(l)) hit('dialog-raw', i)
       if (/className=["'`{][^"'`}]*\bspin\b/.test(l) || /<Spinner\b/.test(l)) hit('spinner', i)
+      // Every loading state must be animated with a shimmer (docs/ui.md, "Loading and motion").
+      if (/<Suspense\b/.test(l) && (/fallback=\{\s*(?:null|false|<\s*><\/\s*>)\s*\}/.test(l) || (/fallback=\{\s*<(?:div|span)\b[^>]*\/>\s*\}/.test(l) && !/td-shimmer/.test(l)))) hit('loading-static', i)
+      if (/<(p|li|span|div|small|b)\b[^>]*>\s*\{(?:tr|t)\(\s*["'`](?:Loading|Searching|Checking|Connecting|Starting|Fetching)[^"'`]*…["'`]\s*\)\s*\}\s*<\/\1>/.test(l) && !/td-shimmer/.test(l)) hit('loading-static', i)
+      if (/<SetRow\b[^>]*label=\{\s*(?:tr|t)\(\s*["'`]Loading[^"'`]*["'`]\s*\)\s*\}/.test(l)) hit('loading-static', i)
+      if (/<Badge\b[^>]*>\s*\{(?:tr|t)\(\s*["'`](?:Checking|Connecting|Loading|Starting)[^"'`]*…["'`]\s*\)\s*\}\s*<\/Badge>/.test(l)) hit('loading-static', i)
       // File pickers, sliders, colour wells and hidden fields have no shadcn part: they may stay native.
       if (/<(?:textarea|select|details)[\s>]/.test(l) || (/<input\b/.test(l) && !/type=["'](?:file|range|color|hidden)["']/.test(l)) || /className=["'`]scrim[\s"'`]/.test(l)) hit('control-raw', i)
       if (/role=["']menu["']/.test(l)) hit('menu-raw', i)

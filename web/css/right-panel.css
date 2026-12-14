@@ -19,11 +19,23 @@
 .rp-tab { display: inline-flex; align-items: center; flex: none; height: 30px; border: 1px solid transparent; border-radius: var(--radius-md); color: var(--ink-muted); -webkit-app-region: no-drag; }
 .rp-tab:hover { background: var(--surface-hover); }
 .rp-tab.on { background: var(--bg); border-color: var(--line); box-shadow: var(--shadow-xs); color: var(--ink); }
+/* Only a newly displayed preview tab has a starting style. Selecting a mounted tab is immediate. */
+@media (prefers-reduced-motion: no-preference) {
+  .rp-tab[data-tool="preview"].on {
+    transition: transform 200ms cubic-bezier(.2, .8, .2, 1), opacity 150ms ease-out;
+  }
+  @starting-style {
+    .rp-tab[data-tool="preview"].on { transform: translateY(8px); opacity: 0; }
+  }
+}
 .rp-tab-name { display: inline-flex; align-items: center; gap: 6px; height: 28px; max-width: 180px; padding: 0 4px 0 9px; border: 0; background: none; color: inherit; font: inherit; font-size: var(--fs-sm); font-weight: 400; }
 .rp-tab-name:hover { background: none; }
 .rp-tab-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rp-tab-name svg { flex: none; width: 14px; height: 14px; }
-.rp-tab-x { margin-right: 3px; opacity: 0; }
+/* Match the sidebar session actions, keeping the close target distinct from the hovered tab. */
+.rp-tab-x { width: 22px; height: 22px; margin-right: 2px; border-radius: var(--radius-xs); opacity: 0; }
+.rp-tab:hover .rp-tab-x { background: var(--surface); }
+.rp-tab.on .rp-tab-x:hover { background: var(--surface-hover); }
 .rp-tab:hover .rp-tab-x, .rp-tab.on .rp-tab-x, .rp-tab-x:focus-visible { opacity: 1; }
 /* The details width: tabs not on screen show only their icon (the name is their tooltip), so more fit. */
 .rpanel.narrow .rp-tab:not(.on) .rp-tab-name span, .rpanel.narrow .rp-tab:not(.on) .rp-tab-x { display: none; }

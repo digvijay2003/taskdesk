@@ -56,6 +56,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import dev.taskdesk.mobile.secure.Crypto
 import dev.taskdesk.mobile.tr
@@ -211,7 +213,7 @@ fun ProtectedScreen(vm: VaultModel, isServer: Boolean = false, offline: Boolean 
         passwordsSection(passwords) { vault = it }
         val w = web?.takeIf { it.available }
         if (w != null) item { VaultActions(vm, w) { reloadWeb() } }
-        devicesBlock(w, website = pg.mac?.let { { WebsiteLoginsRow(vm) } })
+        devicesBlock(w, vm, { reloadWeb() }, website = pg.mac?.let { { WebsiteLoginsRow(vm) } })
         if (w != null) copyBlock(vm, w) { reloadWeb() }
         pg.logins?.let { l -> managersSection(vm, l, busy) }
         pg.logins?.let { l -> loginRequestsSection(vm, l, busy, now) }
@@ -463,7 +465,7 @@ private fun LoginRequest(vm: VaultModel, g: LoginGrant, page: LoginsPage, busy: 
     }
 }
 
-/** The connected vaults: each with how it fills and its logins, Remove (without a computer), and reading the lists again. */
+/** The connected vaults: each with how it fills and its logins, Remove (also while a computer is paired, as on the web), and reading the lists again. */
 @Composable
 private fun ConnectedManagers(vm: VaultModel, page: LoginsPage, busy: String?) {
     val p = LocalPalette.current
@@ -477,7 +479,7 @@ private fun ConnectedManagers(vm: VaultModel, page: LoginsPage, busy: String?) {
                     Text(v.name)
                     Text((if (v.tier == "free") tr("Fills at once") else tr("Needs your approval here")) + (v.items?.let { " · " + tr("{n} logins", "n" to it) } ?: if (page.listTokens?.get(v.slug) != null) " · " + tr("list not read yet") else ""), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                 }
-                if (page.paired != true) TextButton(onClick = { removing = v }) { Text(tr("Remove"), color = p.danger) }
+                TextButton(onClick = { removing = v }) { Text(tr("Remove"), color = p.danger) }
             }
         }
         if (!page.listTokens.isNullOrEmpty()) TextButton(onClick = vm::syncLists, enabled = busy == null) { if (busy == "lists") CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(tr("Read the lists from 1Password")) }
@@ -498,6 +500,7 @@ private fun ConnectedManagers(vm: VaultModel, page: LoginsPage, busy: String?) {
 private fun LoginsSetup(vm: VaultModel, page: LoginsPage, busy: String?) {
     val p = LocalPalette.current
     var adding by remember { mutableStateOf(false) }
+    var other by remember { mutableStateOf<String?>(null) }
     val mine = LoginsKey.existing()
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (!LoginsKey.supported) Text(tr("Website logins on request need Android 12 or newer on this phone. Free vaults fill without it."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
@@ -510,11 +513,85 @@ private fun LoginsSetup(vm: VaultModel, page: LoginsPage, busy: String?) {
             Button(onClick = { vm.setUpLogins(replace = false) }, enabled = busy == null) { if (busy == "key") CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(tr("Set up")) }
         }
         if (page.key != null && page.mac == null && page.macToAdd != null) Text(tr("Open Settings › Your computer to let your computer approve too."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
-        if (page.paired != true && page.key != null && mine == page.key.publicKey) TextButton(onClick = { adding = true }, enabled = busy == null) { Text(tr("Connect")) }
+        // Connect, as on the web: 1Password here without a paired computer (with one, the computer connects it), and
+        // Bitwarden or KeePassXC: a vault that fills at once, its credential checked and kept on the server.
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (page.paired != true && page.key != null && mine == page.key.publicKey) TextButton(onClick = { adding = true }, enabled = busy == null) { Text("1Password") } // i18n-ignore: a name
+            TextButton(onClick = { other = "bitwarden" }, enabled = busy == null) { Text("Bitwarden") } // i18n-ignore: a name
+            TextButton(onClick = { other = "keepassxc" }, enabled = busy == null) { Text("KeePassXC") } // i18n-ignore: a name
+        }
+        if (page.paired == true) Text(tr("Your computer connects 1Password vaults (its Settings › Passwords and keys). Bitwarden and KeePassXC connect here too: a vault that fills at once."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
         HelpText(if (page.paired == true) tr("Agents in the server browser get logins from your password manager (1Password, Bitwarden or KeePassXC) without seeing them. Protected vaults open only with your approval: here with your fingerprint or face, or on your computer; one approval covers that task and site for {n} hours. Your computer sets the vaults up and gives this phone its own access to them, so it works on its own while the computer is offline.", "n" to page.minutes / 60)
             else tr("Agents in the server browser get logins from your password manager (1Password, Bitwarden or KeePassXC) without seeing them. Protected vaults open only with your approval: here with your fingerprint or face; one approval covers that task and site for {n} hours. Without a computer, add the vaults here with a 1Password service-account token.", "n" to page.minutes / 60))
     }
     if (adding) AddVaultDialog(vm, onDone = { adding = false })
+    other?.let { m -> OtherManagerDialog(vm, m, onDone = { other = null }) }
+}
+
+/** Connect a Bitwarden (or self-hosted Vaultwarden) or KeePassXC vault that fills at once, with the web's fields and words
+ *  (web/Passwords.tsx FIELDS, howOf): POST /api/site-logins/vault (VaultModel.siteLoginsAddFreeOther). The credential goes
+ *  straight to the server, which checks and keeps it; the secrets leave the dialog after every try. */
+@Composable
+private fun OtherManagerDialog(vm: VaultModel, manager: String, onDone: () -> Unit) {
+    val p = LocalPalette.current
+    // key, label, secret, optional; "name" is the vault (its scope).
+    data class Field(val key: String, val label: String, val secret: Boolean, val optional: Boolean = false)
+    val fields = if (manager == "bitwarden") listOf(
+        Field("name", "Folder, collection or organization", false), // i18n-ignore: translated where shown
+        Field("server", "Server, e.g. https://vault.bitwarden.eu", false, true), // i18n-ignore: translated where shown
+        Field("clientId", "API key client_id (user.…)", false), // i18n-ignore: translated where shown
+        Field("clientSecret", "API key client_secret", true), // i18n-ignore: translated where shown
+        Field("password", "Master password", true), // i18n-ignore: translated where shown
+    ) else listOf(
+        Field("name", "Group (e.g. Agents)", false), // i18n-ignore: translated where shown
+        Field("file", "Path of the .kdbx on this server", false), // i18n-ignore: translated where shown
+        Field("password", "Database password", true, true), // i18n-ignore: translated where shown
+        Field("keyFile", "Key file path on this server", false, true), // i18n-ignore: translated where shown
+    )
+    val vals = remember { mutableStateMapOf<String, String>() }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val v = { k: String -> vals[k].orEmpty().trim() }
+    val clearSecrets = { fields.filter { it.secret }.forEach { vals.remove(it.key) } }
+    val uri = LocalUriHandler.current
+    AlertDialog(
+        onDismissRequest = { clearSecrets(); onDone() },
+        title = { Text(tr(dev.taskdesk.mobile.SettingsTree.Passwords.CONNECT_MANAGER) + " · " + (if (manager == "bitwarden") "Bitwarden" else "KeePassXC")) }, // i18n-ignore: names
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                fields.forEach { f ->
+                    val label = if (f.optional) tr("{field} (optional)", "field" to tr(f.label)) else tr(f.label)
+                    OutlinedTextField(vals[f.key].orEmpty(), { vals[f.key] = it; error = null }, singleLine = true, label = { Text(label) },
+                        visualTransformation = if (f.secret) PasswordVisualTransformation() else VisualTransformation.None,
+                        keyboardOptions = KeyboardOptions(keyboardType = if (f.secret) KeyboardType.Password else KeyboardType.Uri, autoCorrectEnabled = false), modifier = Modifier.fillMaxWidth())
+                }
+                if (manager == "bitwarden") {
+                    HelpText(tr("Bitwarden or a self-hosted Vaultwarden: Account settings › Security › Keys › View API key ({how}). Best a separate account for agents, with only the folder or collection they may use. Only items in the folder, collection or organization you name are ever read.", "how" to tr("how")), color = p.ink)
+                    TextButton(onClick = { uri.openUri("https://bitwarden.com/help/personal-api-key/") }) { Text(tr("how")) }
+                } else HelpText(tr("A KeePass database (.kdbx) on this server, e.g. one you keep in sync with KeePassXC. Only entries in the group you name are ever read; the recycle bin and old versions never."), color = p.ink)
+                HelpText(tr("Put only logins there that agents may use without asking you. Passwords and keys are checked, kept on this server only, and never shown or sent back."), color = p.ink)
+                error?.let { Text(it, color = p.danger, style = MaterialTheme.typography.bodySmall) }
+            }
+        },
+        confirmButton = {
+            if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            else TextButton(onClick = {
+                val missing = fields.firstOrNull { !it.optional && v(it.key).isEmpty() }
+                if (missing != null) { error = tr("{field} is missing.", "field" to tr(missing.label)); return@TextButton }
+                if (manager == "keepassxc" && v("password").isEmpty() && v("keyFile").isEmpty()) { error = tr("A password or a key file is needed."); return@TextButton }
+                val sent = fields.filter { it.key != "name" && v(it.key).isNotEmpty() }.associate { it.key to v(it.key) }
+                val account = if (manager == "bitwarden") v("server").ifEmpty { "https://vault.bitwarden.com" } else v("file") // i18n-ignore: an address
+                busy = true
+                scope.launch {
+                    try { vm.note.value = vm.siteLoginsAddFreeOther(manager, v("name"), account, sent); vals.clear(); onDone() }
+                    catch (e: Exception) { error = e.message }
+                    finally { clearSecrets(); busy = false }
+                }
+            }) { Text(tr("Add")) }
+        },
+        dismissButton = { TextButton(onClick = { clearSecrets(); onDone() }) { Text(tr("Cancel")) } },
+    )
 }
 
 /** Adds a vault on this phone (no computer paired): a 1Password service-account token, checked here with the SDK. */

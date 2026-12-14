@@ -21,6 +21,15 @@ final class CareTests: XCTestCase {
         var update: [Update]
         var nightly: [Nightly]
         var reports: [Report]
+        struct Devices: Decodable { var name: String; var `in`: [SeenDevice]; var out: [DeviceRow] }
+        struct Progress: Decodable { var name: String; var `in`: UpdateFeed; var out: UpdateProgressView }
+        struct Facts: Decodable { var state: String?; var message: String?; var pending: Bool?; var running: String?; var checkedAt: Double?; var updatedAt: Double?; var working: Int? }
+        struct FeedIn: Decodable { var s: Facts?; var askedAt: Double; var unreachable: Bool?; var before: UpdateBefore? }
+        struct FeedOut: Decodable, Equatable { var phase: String; var message: String? }
+        struct Feed: Decodable { var name: String; var `in`: FeedIn; var out: FeedOut }
+        var devices: [Devices]
+        var progress: [Progress]
+        var feed: [Feed]
     }
 
     private func cases() throws -> Cases {
@@ -50,6 +59,30 @@ final class CareTests: XCTestCase {
 
     func testNightlyCases() throws {
         for c in try cases().nightly { XCTAssertEqual(CareRules.nightlyLine(c.in, now: c.now), c.out, c.name) }
+    }
+
+    /// Update settings › Versions (web/devices.ts deviceRows).
+    func testDeviceCases() throws {
+        for c in try cases().devices { XCTAssertEqual(CareRules.deviceRows(c.in), c.out, c.name) }
+    }
+
+    /// The update's steps (web/updateprogress.ts updateView).
+    func testProgressCases() throws {
+        for c in try cases().progress {
+            var v = CareRules.updateView(c.in)
+            XCTAssertEqual(v.percent, c.out.percent, accuracy: 0.06, c.name)
+            v.percent = c.out.percent
+            XCTAssertEqual(v, c.out, c.name)
+        }
+    }
+
+    /// A server's update state as a feed (web/updateprogress.ts serverFeed).
+    func testFeedCases() throws {
+        for c in try cases().feed {
+            let s = c.in.s.map { f in ServerUpdate(installed: true, running: f.running, state: f.state, message: f.message, checkedAt: f.checkedAt, updatedAt: f.updatedAt, working: f.working, pending: f.pending) }
+            let f = CareRules.serverFeed(s, askedAt: c.in.askedAt, unreachable: c.in.unreachable ?? false, before: c.in.before)
+            XCTAssertEqual(Cases.FeedOut(phase: f.phase, message: f.message), c.out, c.name)
+        }
     }
 
     func testReportChoices() throws {

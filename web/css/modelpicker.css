@@ -6,6 +6,7 @@
   --mp-line: var(--line);
   display: flex;
   flex-direction: column;
+  max-width: calc(100vw - 16px);
   padding: 0;
   overflow: hidden;
   border-radius: var(--radius-lg);
@@ -113,7 +114,7 @@
 /* Narrow: everything stacks (T3 below 640 px). */
 @media (max-width: 640px) {
   .mp-docked .mp-main { flex-wrap: wrap; height: auto; }
-  .mp-docked .mp-listcol { flex: 1; width: auto; height: 224px; }
-  .mp:not(.mp-docked) .mp-listcol { flex: 1; width: auto; }
+  .mp-docked .mp-listcol { flex: 1 1 100%; width: 100%; min-width: 0; height: 224px; }
+  .mp:not(.mp-docked) .mp-listcol { flex: 1 1 100%; width: 100%; min-width: 0; }
   .mp-effort { width: 100%; height: 200px; border-left: 0; border-top: 1px solid var(--mp-line); }
 }

@@ -5,12 +5,20 @@
 // - the request, written here into <data>/people/request.json (the service's own folder): who to add, already checked
 //   here. A path unit (deploy/taskdesk-people.path) starts deploy/taskdesk-people.service, which runs
 //   scripts/server/people-request.sh as root: it reads the file without following a link, checks every field again with
-//   its own rules, runs scripts/add-person.sh, then install-server.sh (the new person's home must be writable for the
-//   service, which restarts once) and, on a Taskdesk network server, makes the person's first invite link.
-// - the state, written by that script into /var/lib/taskdesk-people/status.json (root-owned, readable here): running,
-//   done (with the invite link on a Taskdesk network server) or failed (with the last lines of what went wrong).
+//   its own rules, runs scripts/add-person.sh (the account; the service gets the new home by ACL without a restart),
+//   scripts/person-gateway.sh and, on a Taskdesk network server, makes the person's first invite link. Seconds, no
+//   restart: the service reads people.json again when the status says done (invites.ts syncAddStatus).
+// - the state, written by that script into /var/lib/taskdesk-people/status.json (root-owned, readable here): running
+//   (with its step: account, gateway, invite), done (with the invite link on a Taskdesk network server) or failed (with
+//   the last lines of what went wrong).
 //
 // Who: an admin's own click (never an agent). The invite link is for the new person's first device: valid 30 minutes.
+//
+// Removing a person (Settings › Team › Remove from server, removeperson.ts) uses the same two files: the service does
+// what it may itself at once (people.json, sessions, phone token, network devices) and leaves a request with
+// `kind: "remove"` for the root part (scripts/remove-person.sh: gateway, wrapper lists, the Linux user's processes);
+// the status then carries `kind: "remove"` too. A role change needs no root: the admin flag lives in people.json,
+// which the service writes (people.ts setAdmin).
 import fs from 'node:fs';
 import path from 'node:path';
 import { spellLetters } from '../kit/lib/letters.mjs';
@@ -29,6 +37,27 @@ const LOGIN = /^[^\s,\u0000-\u001f\u007f-][^\s,\u0000-\u001f\u007f]*@[^\s,\u0000
 
 export type NewPerson = { name: string; login?: string; admin?: boolean };
 export type PersonRequest = { rid: string; id: PersonId; name: string; login: string; admin: boolean; mesh: boolean };
+/** The root part of a removal: the person is out of people.json already (the root script checks that). */
+export type RemoveRequest = { kind: 'remove'; rid: string; id: PersonId; name: string };
+
+type Member = { id: string; admin: boolean };
+/** Why an admin may not change this person's role, or null. `me`: the admin who clicks. Pure.
+ *  Never your own role (another admin does that, so nobody locks themselves out by a slip), never the last admin. */
+export function checkRoleChange(me: string, id: string, admin: boolean, people: Member[]): string | null {
+  const p = people.find((x) => x.id === id);
+  if (!p) return 'This person is not on this server.';
+  if (id === me) return 'You cannot change your own role. Ask another admin.';
+  if (!admin && p.admin && people.filter((x) => x.admin).length <= 1) return 'This server needs at least one admin.';
+  return null;
+}
+/** Why an admin may not remove this person, or null. Never yourself, never the last admin. Pure. */
+export function checkRemove(me: string, id: string, people: Member[]): string | null {
+  const p = people.find((x) => x.id === id);
+  if (!p) return 'This person is not on this server.';
+  if (id === me) return 'You cannot remove yourself. Ask another admin.';
+  if (p.admin && people.filter((x) => x.admin).length <= 1) return 'This server needs at least one admin.';
+  return null;
+}
 
 /** A display name as an id: ASCII letters and digits, dashes between words, starting with a letter. '' when nothing is left. Pure. */
 export function idFromName(name: string): string {
@@ -88,8 +117,12 @@ export type AddState = 'running' | 'done' | 'failed';
 export type AddStatus = {
   /** The root side is set up on this server (install-server.sh has run since it existed). */
   installed: boolean;
+  /** What the last run did: add a person (also when missing: runs from before removals existed) or remove one. */
+  kind?: 'add' | 'remove';
   rid?: string;
   state?: AddState;
+  /** How far a running add got: the account (Linux user, access, people.json), the connector gateway, the invite link. */
+  step?: AddStep;
   id?: string;
   name?: string;
   /** A one-time invite link for the person's first device (Taskdesk network servers only). */
@@ -101,6 +134,8 @@ export type AddStatus = {
 };
 
 const STATES: AddState[] = ['running', 'done', 'failed'];
+export type AddStep = 'account' | 'gateway' | 'invite';
+const STEPS: AddStep[] = ['account', 'gateway', 'invite'];
 
 /** The status file as the root script writes it; anything odd in it is left out, never trusted as is. Pure. */
 export function parseAddStatus(text: string | null): AddStatus {
@@ -115,7 +150,9 @@ export function parseAddStatus(text: string | null): AddStatus {
   const str = (v: unknown, max: number) => (typeof v === 'string' && v ? v.slice(0, max) : undefined);
   const rid = str(raw.rid, 32);
   if (rid && /^[0-9a-f]{8,32}$/.test(rid)) out.rid = rid;
+  if (raw.kind === 'add' || raw.kind === 'remove') out.kind = raw.kind;
   if (STATES.includes(raw.state as AddState)) out.state = raw.state as AddState;
+  if (out.state === 'running' && STEPS.includes(raw.step as AddStep)) out.step = raw.step as AddStep;
   const id = str(raw.id, 40);
   if (id && ID.test(id)) out.id = id;
   const name = str(raw.name, 60);
@@ -141,8 +178,11 @@ export function addStatus(): AddStatus {
   return st;
 }
 
+/** Whether a request still waits for root (one at a time). */
+export const requestWaiting = (): boolean => fs.existsSync(REQUEST_FILE);
+
 /** Leaves the request for root. Throws a sentence when one is already waiting or the folder is missing. */
-export function writeRequest(req: PersonRequest): void {
+export function writeRequest(req: PersonRequest | RemoveRequest): void {
   if (!fs.existsSync(PEOPLE_DIR)) throw new Error('This server cannot add people from the app yet: an admin runs scripts/install-server.sh once.');
   if (fs.existsSync(REQUEST_FILE)) throw new Error('Another person is being added. Wait until it is done.');
   const tmp = `${REQUEST_FILE}.tmp`;

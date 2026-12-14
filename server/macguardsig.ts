@@ -103,7 +103,11 @@ export const readUnpair = (keyB64: string, mac: string, text: string, signatureB
 /** What a job from the server needs: a script or command → shell, a Claude session → session, another program
  *  (Cua Driver, an MCP server) → tools. A few kit actions that only read the kit's state need nothing. */
 export const FREE_ACTIONS = new Set(['account.list', 'kit.doctor']);
-export function scopeOf(m: { t?: string; name?: unknown; argv?: unknown; script?: unknown }): GuardScope | null {
+export function scopeOf(m: { t?: string; name?: unknown; argv?: unknown; script?: unknown; op?: unknown; on?: unknown }): GuardScope | null {
+  // The Taskdesk Chrome from the phone app (macagent.ts macBrowserOp): sending a site's login out of it and sharing it
+  // with the server's agents are the person's data leaving this computer, so they need an approval like a command;
+  // its state, its site list and opening it need none.
+  if (m.t === 'macbrowser') return m.op === 'send' || (m.op === 'share' && m.on === true) ? 'shell' : null;
   if (m.t === 'action') return typeof m.name === 'string' && FREE_ACTIONS.has(m.name) ? null : 'shell';
   if (m.t === 'run') return 'shell';
   if (m.t === 'spawn') {

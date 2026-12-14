@@ -74,7 +74,10 @@ const configFile = (person: string | null) => path.join(dirOf(person), 'config.j
 
 /** A phone number as WhatsApp keys it: digits with the country code ("+1 555 …" and "001555…" → "1555…"). */
 export function normalizeNumber(raw: unknown): string | null {
-  let d = String(raw ?? '').replace(/[^\d+]/g, '');
+  let d = String(raw ?? '').trim();
+  // "+49 (0) 170": the zero in brackets is dialled inside the country only.
+  if (/^(\+|00)/.test(d)) d = d.replace(/\(\s*0\s*\)/, '');
+  d = d.replace(/[^\d+]/g, '');
   if (d.startsWith('+')) d = d.slice(1);
   else if (d.startsWith('00')) d = d.slice(2);
   d = d.replace(/\D/g, '');

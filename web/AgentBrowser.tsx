@@ -10,7 +10,7 @@ import { useT } from "./i18n.ts";
 import { amAdmin } from "./team.ts";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
 import { Input } from "./components/ui/input.tsx";
-import { Button, CloseX, Notice, Select } from "./ui.tsx";
+import { Button, CloseX, Notice, Select, Shimmer, SkeletonRows } from "./ui.tsx";
 
 type Routes = { defaultExit: string; exits: string[]; sites: Record<string, string>; careful: string[] };
 
@@ -67,7 +67,7 @@ export function AgentBrowserPage({ flash, onOpenLive, onSites }: { flash: (text:
   const counts = new Map<string, number>();
   for (const exit of Object.values(routes?.sites ?? {})) counts.set(exit, (counts.get(exit) ?? 0) + 1);
   const summary = !routes
-    ? tr("Loading…")
+    ? <Shimmer>{tr("Loading…")}</Shimmer>
     : counts.size === 0
       ? tr("Every site uses the default exit")
       : [...counts].map(([exit, n]) => tr("{n} sites through {exit}", { n, exit: exitName(exit, true) })).join(" · ");
@@ -104,7 +104,7 @@ export function AgentBrowserPage({ flash, onOpenLive, onSites }: { flash: (text:
         foot={sensitive && !sensitive.canEditSites ? tr("Only an admin changes this list.") : undefined}
       >
         {!sensitive ? (
-          <SetRow label={tr("Loading…")} />
+          <SkeletonRows rows={3} label={tr("Loading…")} className="set-skel" />
         ) : sensitive.sites.length === 0 ? (
           <SetRow label={tr("No sites yet")} />
         ) : (
@@ -181,7 +181,7 @@ export function BrowserSitesPage({ flash }: { flash: (text: string) => void }) {
   const q = query.trim().toLowerCase();
   const shown = q ? all.filter(([site]) => site.includes(q)) : all;
   const exits = [...new Set(all.map(([, exit]) => exit))].sort((a, b) => (a === "careful" ? -1 : b === "careful" ? 1 : a.localeCompare(b)));
-  const defaultText = routes ? (routes.defaultExit.startsWith("direct") ? tr("The server's own internet address") : tr("The server's default proxy")) : tr("Loading…");
+  const defaultText = routes ? (routes.defaultExit.startsWith("direct") ? tr("The server's own internet address") : tr("The server's default proxy")) : <Shimmer>{tr("Loading…")}</Shimmer>;
 
   return (
     <>

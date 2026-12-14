@@ -6,7 +6,7 @@ import os from 'node:os';
 import type { Router } from './router.ts';
 import { serverAccountsHere } from '../privatelogin.ts';
 import { DEMO, DEMO_CONNECTIONS, DEMO_LOGIN, allowedOrigin, json, readBody, route } from './router.ts';
-import { providerLimitedUntil, resumeLimited, resumeOnServerAccount } from '../runner.ts';
+import { noteProviderStatus, providerLimitedUntil, resumeLimited, resumeOnServerAccount } from '../runner.ts';
 import { agentSpec } from '../acpagents.ts';
 import { type Provider, type ProviderStatus, KINDS, accountOf as providerAccount, addProvider, allModels, catalogExisting, demoPending, demoSignIn, getProvider, providerCatalog, providerModels, keyCommand, listProviders, providerEmail, providerStatus, refreshSignInModels, removeProvider, updateProvider } from '../providers.ts';
 import { forgetProbe, openAgent } from '../acpprobe.ts';
@@ -76,6 +76,7 @@ const addsDefault = (body: Record<string, unknown>) => {
 };
 
 const withLimit = (st: ProviderStatus, person: string | null | undefined): ProviderStatus => {
+  noteProviderStatus(person, st);
   const limitedUntil = providerLimitedUntil(person, st.id);
   const email = st.email ?? providerEmail(getSettings(person).providerEmails?.[st.id]);
   const viewer = person && mp() && st.kind !== 'claude' ? getPerson(person) : undefined;

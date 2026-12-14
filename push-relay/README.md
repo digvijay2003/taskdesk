@@ -36,9 +36,10 @@ Without the phone's key nobody, the relay included, can read a notification or p
 
 A phone can save several Taskdesk servers and get notifications from all of them (docs/multi-server-push.md). Each
 server signs the same push token up on its own and gets its own handle and secret: `/register` never replaces another
-server's row. At most 8 rows per token (`MAX_PER_TOKEN`); a ninth sign-up deletes the one used least recently (`last`,
-then `created`). Migration `0003_several_servers.sql` rebuilt `devices` without the UNIQUE on `token` (rows and
-`platform` kept, an index on `token`).
+server's row. At most 8 active rows per token (`MAX_PER_TOKEN`): an unauthenticated ninth sign-up never evicts an
+active row (it returns `429`; only rows unused for 30 days are cleared, or a server replaces its own row by sending its
+existing `{handle, secret}`). Migration `0003_several_servers.sql` rebuilt `devices` without the UNIQUE on `token`
+(rows and `platform` kept, an index on `token`).
 
 ## API (JSON, POST)
 

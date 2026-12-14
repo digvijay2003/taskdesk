@@ -588,7 +588,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
         name={p.name}
         badges={
           checking ? (
-            <Badge>{tr('Checking…')}</Badge>
+            <Badge><Shimmer>{tr('Checking…')}</Shimmer></Badge>
           ) : (
             <>
               {p.ready && <Badge tone={st.tone}>{st.text}</Badge>}

@@ -135,7 +135,7 @@ jobs:
           target="$TAG"
           if ! gh release view "$TAG" -R "$R" >/dev/null 2>&1; then
             notes="$(printf 'Only for desktop apps installed before the betas and releases (v…) carried the desktop files: they update to this build once, and from then on follow their channel on the v… releases. Not a download: the files are on %s.\n\n<!-- bridge -->\n' "$AT")"
-            gh release create "$TAG" -R "$R" --target "$(gh api "repos/$R/commits/$TAG" --jq .sha)" --title "Taskdesk desktop bridge (${TAG#desktop-v})" --notes "$notes" --latest=false
+            gh release create "$TAG" -R "$R" --target "$(gh api "repos/$R/commits/$TAG" --jq .sha)" --title "Taskdesk desktop bridge for $AT (desktop ${TAG#desktop-v})" --notes "$notes" --latest=false
             echo "Made the bridge $TAG for apps from before." >> "$GITHUB_STEP_SUMMARY"
           fi
           # A bridge gets its files every time (put replaces them, --clobber): a run that made the release but failed

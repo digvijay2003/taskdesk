@@ -49,3 +49,11 @@ export function saveWaiting(drafts: Draft[]) {
   // Only persist the draft, never the service's error.
   write(key, drafts.length ? JSON.stringify(drafts, ['text', 'project']) : null);
 }
+
+// The error a failed start left on its draft, as shown now. The offline refusal (api.ts VIEW_ONLY) is about the
+// connection, not the draft: it shows only while the app is still view only and goes once Taskdesk is reachable again.
+export function shownError(error: string | null | undefined, viewOnly: boolean, offlineText: string): string | null {
+  if (!error) return null;
+  if (error === offlineText && !viewOnly) return null;
+  return error;
+}

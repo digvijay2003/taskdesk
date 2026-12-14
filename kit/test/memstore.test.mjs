@@ -145,8 +145,17 @@ test('save refuses: wrong type, no why for feedback, secrets, near duplicates (u
   store.save(fb)
   assert.throws(() => store.save({ ...fb, name: 'other-name', description: 'Merge Taskdesk PRs without asking once CI is green' }), /nearly the same: "merge-taskdesk-prs/)
   assert.equal(store.save({ ...fb, name: 'other-name', description: 'Merge Taskdesk PRs without asking once CI is green', new: true }).created, true)
+  assert.throws(() => store.save({ type: 'reference', description: 'Stripe key', body: 'Billing uses sk_live_' + 'a1B2c3D4'.repeat(3) }), /secret|Stripe key/i)
+  assert.ok(secretIn('restricted key: rk_test_' + 'a1B2c3D4'.repeat(3)))
+  assert.equal(secretIn('the column pk_user_account_relationship is the primary key'), null)
+  assert.equal(secretIn('push with github_pat_' + 'a1B2c3D4'.repeat(4) + '_' + 'e5F6g7H8'.repeat(4)), 'a GitHub token')
   assert.equal(secretIn('Tokens live in 1Password, item "Sentry"'), null)
   assert.ok(secretIn('password: hunter2hunter2'))
+  assert.equal(secretIn('prod db: postgres://app:S3cr3tPass99@db.example.com:5432/app'), 'a password in a connection string')
+  assert.equal(secretIn('cache is redis://:p4ssw0rdX@cache.example.com:6379/0'), 'a password in a connection string')
+  assert.equal(secretIn('DATABASE_URL=postgres://app:${DB_PASSWORD}@db/app'), null)
+  assert.equal(secretIn('local default is postgres://postgres:postgres@localhost:5432'), null)
+  assert.equal(secretIn('see https://example.com/a:b@c and mailto:team@example.com'), null)
 })
 
 test('forget moves to the trash with a tombstone; restore brings it back', () => {
@@ -179,6 +188,16 @@ test('search ranks title words over body words; brief puts this folder first and
   assert.equal(small.total, 2)
   assert.equal(small.shown + small.more, 2)
   assert.ok(small.more >= 1)
+  // Two-letter words count in search too ("AI", "Go", "db").
+  store.save({ type: 'reference', description: 'AI model routing', body: 'Use the cheap AI model.', new: true })
+  assert.equal(store.search('AI')[0]?.name, 'ai-model-routing')
+  assert.equal(store.search('db').length, 0)
+  // ... only as the exact word: "go" hits no "google" or "good", and "google" no "go".
+  store.save({ type: 'reference', description: 'Google sign-in is good', body: 'Works well.', new: true })
+  assert.ok(!store.search('go').some((h) => h.name === 'google-sign-in-is-good'))
+  store.save({ type: 'reference', description: 'Go toolchain', body: 'Pinned go version.', new: true })
+  assert.deepEqual(store.search('go').map((h) => h.name), ['go-toolchain'])
+  assert.ok(!store.search('googl').some((h) => h.name === 'go-toolchain'))
 })
 
 test('lint finds duplicates, missing types, index drift and paths that are gone', () => {

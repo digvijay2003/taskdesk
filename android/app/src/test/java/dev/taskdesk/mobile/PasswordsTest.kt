@@ -59,6 +59,10 @@ class PasswordsTest {
         assertEquals(1, v.logins)
         assertEquals(1, v.cards)
         assertTrue(page.items.first { it.kind == "login" }.has.containsAll(listOf("password", "username")))
+        // The vault page's Archive lists exactly the archived one (Restore, Delete for good).
+        val archive = Passwords.archivedOf(raw).getValue(v.slug)
+        assertEquals(1, archive.size)
+        assertTrue(archive.all { it.archived } && archive.none { a -> page.items.any { it.id == a.id } })
         // Another phone's copy is not offered as this phone's.
         assertEquals(null, Passwords.parse(raw, "someone-else").first.vaults.single().keep)
         // The phone's keep copy, opened with the phone's key, is the vault's key.

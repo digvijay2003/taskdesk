@@ -128,6 +128,9 @@ const inputs = () =>
 test('reads Claude Code\'s drop signals', () => {
   assert.deepEqual(promptBlock({ type: 'system', subtype: 'informational', content: 'x', prompt_submit_outcome: { kind: 'no_verdict', prompt_kept: false } }), { kept: false, noVerdict: true, reason: 'x' });
   assert.equal(promptBlock({ type: 'system', subtype: 'informational', content: 'just a note' }), null);
+  // A service restart: Claude Code blocks the prompt itself; Taskdesk sends it again like a hook that did not answer.
+  const reconnect = 'The SDK host reconnected before its prompt hook answered, so this prompt was not submitted. Send it again.';
+  assert.equal(promptBlock({ type: 'system', subtype: 'informational', content: reconnect, prompt_submit_outcome: { kind: 'blocked', prompt_kept: false } })?.noVerdict, true);
   assert.equal(commandEnded({ type: 'command_lifecycle', command_uuid: 'u1', state: 'completed' }), 'u1');
   assert.equal(commandEnded({ type: 'command_lifecycle', command_uuid: 'u1', state: 'started' }), null);
   assert.ok(PROMPT_HOOK_TIMEOUT_S >= 120, 'longer than a service restart');

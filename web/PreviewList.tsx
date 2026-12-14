@@ -10,7 +10,7 @@ import { ago } from "./md.tsx";
 import { useT } from "./i18n.ts";
 import { PAGE_STEP, previewDetail, previewKind, previewName, previewThumb } from "./previews.ts";
 import { frameSrc } from "./framehost.ts";
-import { Button, Dot, IconButton } from "./ui.tsx";
+import { Button, Dot, IconButton, Shimmer, SkeletonRows } from "./ui.tsx";
 
 export type PreviewLink = { url: string; label: string };
 
@@ -119,7 +119,7 @@ export function PreviewList({ task, current, onOpen, onBack }: { task: Task; cur
           {tr("Dev servers")}
           {servers.length > 0 && <span className="pl-count">{servers.length}</span>}
         </h3>
-        {!dev && <p className="pl-note">{tr("Loading…")}</p>}
+        {!dev && <SkeletonRows rows={2} label={tr("Loading…")} className="set-skel" />}
         {dev && !servers.length && <p className="pl-note">{tr("No dev servers yet. An agent adds them to .taskdesk/launch.json when it runs one.")}</p>}
         {servers.length > 0 && (
           <div className="pl-group">
@@ -148,7 +148,7 @@ export function PreviewList({ task, current, onOpen, onBack }: { task: Task; cur
                     </IconButton>
                   )}
                 </span>
-                {busy[s.name] && <span className="pl-busy">{busy[s.name] === "start" ? tr("Starting…") : busy[s.name] === "restart" ? tr("Restarting…") : tr("Stopping…")}</span>}
+                {busy[s.name] && <Shimmer className="pl-busy">{busy[s.name] === "start" ? tr("Starting…") : busy[s.name] === "restart" ? tr("Restarting…") : tr("Stopping…")}</Shimmer>}
                 {err[s.name] && (
                   <div className="pl-err">
                     <p>{err[s.name].error}</p>

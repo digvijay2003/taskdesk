@@ -57,7 +57,7 @@ import dev.taskdesk.mobile.Store
 /**
  * Report a bug (docs/bug-reports.md; the iPhone's and the web's sheet): Bug or Idea, what happened, an optional email for
  * a reply, what goes along (all on at first), "See what is sent", and the two ways out: "Take it to GitHub" (the
- * preferred one: a new task opens a public issue and, when it can, the fix; no screenshot) and "Send privately".
+ * preferred one: a new task prepares a public issue and, when it can, the fix; no screenshot) and "Send privately".
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -70,10 +70,14 @@ fun BugReportScreen(
     onPreview: (BugReports.Form, (String) -> Unit) -> Unit,
     onSend: (BugReports.Form) -> Unit,
     onGithub: (BugReports.Form) -> Unit,
+    onIssue: (BugReports.Form, (String, String, String) -> Unit) -> Unit = { _, _ -> },
     repo: String? = null,
     github: String? = null,
 ) {
     val p = LocalPalette.current
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    var copied by remember { mutableStateOf(false) }
     var kind by rememberSaveable { mutableStateOf("bug") }
     var text by rememberSaveable { mutableStateOf("") }
     var contact by rememberSaveable { mutableStateOf("") }
@@ -125,7 +129,7 @@ fun BugReportScreen(
             )
             Text(tr("What goes along"), style = MaterialTheme.typography.labelLarge, color = p.inkFaint, modifier = Modifier.padding(top = 8.dp))
             if (sheet.shot != null) {
-                Part(tr("Screenshot"), tr("Of the screen before this page opened. Only with Send privately, never on GitHub."), shot) { shot = it }
+                Part(tr("Screenshot"), tr("Of the screen before this page opened. Only by email, never on GitHub."), shot) { shot = it }
                 if (shot && thumb != null) Image(
                     thumb, tr("Screenshot"),
                     contentScale = ContentScale.Fit,
@@ -141,13 +145,24 @@ fun BugReportScreen(
             val ready = !offline && !sending && BugReports.canSend(form, sheet.task, sheet.offer)
             Text(githubNoteText(repo, github), style = MaterialTheme.typography.bodySmall, color = p.inkFaint, modifier = Modifier.padding(top = 8.dp))
             Button(onClick = { onGithub(form) }, enabled = ready, modifier = Modifier.fillMaxWidth()) {
-                Text(if (sending) tr("Working…") else tr("Take it to GitHub"))
+                Text(if (sending) tr("Working…") else tr("Report it (via GitHub)"))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton(onClick = { onPreview(form) { preview = it } }, enabled = !offline && !sending) { Text(tr("See what is sent")) }
-                OutlinedButton(onClick = { onSend(form) }, enabled = ready, modifier = Modifier.weight(1f)) { Text(tr("Send privately")) }
+                OutlinedButton(onClick = { onSend(form) }, enabled = ready, modifier = Modifier.weight(1f)) { Text(tr("Report it (via Email)")) }
             }
-            Text(tr("Send privately goes to the Taskdesk team only, with the screenshot when it is on."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+            Text(tr("Report it (via Email) goes to support@taskdesk.dev, not public, with the screenshot when it is on."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+            // The fallback when neither way goes (sending off, offline, no GitHub sign-in): the report as an issue text
+            // to copy, or GitHub's new-issue page filled in, in the phone's browser.
+            val canIssue = !offline && !sending && BugReports.canSend(form, sheet.task, sheet.offer)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { onIssue(form) { t, b, _ -> clipboard.setText(androidx.compose.ui.text.AnnotatedString("$t\n\n$b")); copied = true } }, enabled = canIssue) {
+                    Text(if (copied) tr("Copied") else tr("Copy report"))
+                }
+                TextButton(onClick = { onIssue(form) { _, _, url -> if (url.isNotBlank()) uri.openUri(url) } }, enabled = canIssue) {
+                    Text(tr("Open a prefilled GitHub issue in my browser"))
+                }
+            }
         }
     }
     preview?.let { json ->
@@ -179,6 +194,6 @@ private fun Part(title: String, sub: String, on: Boolean, onChange: (Boolean) ->
 /** BugReports.githubNote in the app's language: one sentence per case. */
 private fun githubNoteText(repo: String?, github: String?): String {
     val r = repo?.takeIf { it.isNotBlank() } ?: BugReports.REPO
-    return if (github.isNullOrBlank()) tr("Preferred: an agent opens a public issue in {repo} by its contribution guide and, when it can, a pull request with the fix. You see the text before it posts. It asks you to sign in to GitHub first.", "repo" to r)
-    else tr("Preferred: an agent opens a public issue in {repo} by its contribution guide and, when it can, a pull request with the fix. You see the text before it posts.", "repo" to r)
+    return if (github.isNullOrBlank()) tr("Via GitHub, an agent writes a public issue in {repo} with steps to reproduce the problem and changes no code. You see the text before it posts. It asks you to sign in to GitHub first.", "repo" to r)
+    else tr("Via GitHub, an agent writes a public issue in {repo} with steps to reproduce the problem and changes no code. You see the text before it posts.", "repo" to r)
 }

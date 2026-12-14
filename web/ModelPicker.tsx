@@ -425,8 +425,14 @@ export function ModelTrigger({ task, align = 'end' }: { task: Task; align?: 'sta
   const real: Pick = { provider: task.provider || 'claude', model: task.model };
   const opts = optionsOf(models, providers, real);
   const detail = triggerDetail(opts, task.traits);
+  const detailParts = detail?.split(' · ') ?? [];
+  const iconOnlyDetails = new Set(['Fast', 'Ultracode']);
+  const visibleDetail = detailParts.filter((w) => !iconOnlyDetails.has(w)).map((w) => tr(w)).join(' · ');
+  const iconDetail = detailParts.filter((w) => iconOnlyDetails.has(w)).map((w) => tr(w)).join(' · ');
   // The model's own name (T3: the icon says the provider); Automatic keeps its "· Auto".
   const shortName = task.route && !task.provider ? taskLabel(task) : (models.find((m) => m.provider === real.provider && m.id === real.model)?.label ?? taskLabel(task));
+
+  const triggerLabel = [shortName, visibleDetail, iconDetail].filter(Boolean).join(' ');
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -449,15 +455,15 @@ export function ModelTrigger({ task, align = 'end' }: { task: Task; align?: 'sta
       <Popover open={!!open} onOpenChange={(o) => setOpen(o ? 'models' : false)}>
         <PopoverAnchor virtualRef={frame} />
         <PopoverTrigger asChild>
-        <Btn ref={btn} className={`mp-trigger${open ? ' open' : ''}`} aria-label={`${taskLabel(task)}${detail ? `, ${detail}` : ''}`}
+        <Btn ref={btn} className={`mp-trigger${open ? ' open' : ''}`} aria-label={triggerLabel}
           data-tip={`${taskLabel(task)}${detail ? ` · ${tr(detail)}` : ''} · ${OPEN_KEY}`}>
           <Logo kind={providerKind(task.provider) ?? (task.provider || 'claude')} size={16} />
-          <span className="mp-trigger-name">{shortName}</span>
+          <span className="mp-trigger-name">{shortName}</span>{' '}
           {detail && (
             <span className="mp-trigger-detail">
               {task.traits?.fastMode === true || (task.traits?.serviceTier && task.traits.serviceTier !== 'default') ? <Bolt /> : null}
               {task.traits?.ultracode === true ? <Flow /> : null}
-              {detail.split(' · ').filter((w) => w !== 'Fast' && w !== 'Ultracode').map((w) => tr(w)).join(' · ')}
+              {visibleDetail}
             </span>
           )}
         </Btn>

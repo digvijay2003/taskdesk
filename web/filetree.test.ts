@@ -13,6 +13,9 @@ test("filterPaths: every word, own name first, then shorter", () => {
   const paths = ["web/App.tsx", "web/apps/list.ts", "server/app.ts", "docs/x.md"];
   assert.deepEqual(filterPaths(paths, ["app"]), ["web/App.tsx", "server/app.ts", "web/apps/list.ts"]);
   assert.deepEqual(filterPaths(paths, ["web", "tsx"]), ["web/App.tsx"]);
+  // A Turkish İ in a file's name counts as i, as in the sidebar search (find.ts): "istanbul" finds it.
+  assert.deepEqual(readQuery("İSTANBUL"), { kind: "name", words: ["istanbul"] });
+  assert.deepEqual(filterPaths(["src/İstanbul.ts", "src/plain.ts"], ["istanbul"]), ["src/İstanbul.ts"]);
 });
 
 test("groupHits keeps the files' order", () => {

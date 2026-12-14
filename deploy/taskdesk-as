@@ -229,7 +229,8 @@ IFS=: read -r _ _ uid gid _ home _ <<<"$pw"
 # agent, agent_dir and real (the checked file).
 mode_exe() {
   case "$1" in
-    claude) exe=$home/.local/bin/claude ;;
+    # The person's own Claude Code (people added before it was shared), else the server's one (scripts/install-claude.sh).
+    claude) if [ -e "$home/.local/bin/claude" ] || [ -L "$home/.local/bin/claude" ]; then exe=$home/.local/bin/claude; else exe=/usr/local/bin/claude; fi ;;
     agy)    exe=/usr/local/bin/agy ;;
     codex)  exe=/usr/local/bin/codex ;;
     kit)    exe=/opt/taskdesk/kit/bin/taskdesk ;;
@@ -261,6 +262,16 @@ mode_exe() {
     acp-pi-acp)    agent_env=(-E PI_SKIP_VERSION_CHECK=1); agent_path=$AGENTS/pi-acp/path: ;;
     acp-grok-build) agent_env=(-E GROK_DISABLE_AUTOUPDATER=1) ;;
   esac
+  if [ "$1" = claude ] && [ "$exe" = /usr/local/bin/claude ]; then
+    # The shared one: root-owned in its install folder (no person may put another program there), and its updater off
+    # (a deploy moves it, with the lockfile).
+    real=$(readlink -f -- "$exe") || die "claude: cannot resolve $exe"
+    cdir=${real%/*}
+    [[ $cdir == /usr/local/lib/taskdesk-claude/* && $cdir != /usr/local/lib/taskdesk-claude/*/* ]] || die "claude: $real is not a Claude Code install"
+    bad=$(find /usr/local/lib/taskdesk-claude "$cdir" "$real" -maxdepth 0 \( -perm /022 -o ! -user 0 \) -print -quit) || die "claude: cannot check $cdir"
+    [ -z "$bad" ] || die "claude: $bad must be root-owned and not writable by group or others"
+    agent_env=(-E DISABLE_AUTOUPDATER=1)
+  fi
   if [[ $1 == acp-* ]]; then
     # The file (after links) and its agent folder belong to root and nobody else may write them: a person must not be
     # able to put another program in the place of an agent that other people's tasks start.
@@ -437,10 +448,15 @@ if [ "$incognito" = 1 ]; then
   buid=$(cat "$b/uid")
   [[ $buid =~ ^[0-9]+$ ]] && [ "$buid" -ge "$BOX_UID_MIN" ] && [ "$buid" -le "$BOX_UID_MAX" ] || die "box $box has a bad uid"
   if [ "$mode" = incognito ] && [ "$engine" = claude ]; then
-  # The person's Claude Code version, as a copy root owns. Older copies go once two newer ones are there.
-  [ -x "$home/.local/bin/claude" ] || die "incognito: $home/.local/bin/claude is not installed for $person"
-  real=$(readlink -f "$home/.local/bin/claude")
+  # The person's Claude Code version (their own, else the server's), as a copy root owns. Older copies go once two
+  # newer ones are there.
+  own=$home/.local/bin/claude
+  { [ -e "$own" ] || [ -L "$own" ]; } || own=/usr/local/bin/claude
+  [ -x "$own" ] || die "incognito: Claude Code is not installed for $person"
+  real=$(readlink -f "$own")
   ver=$(basename "$real")
+  # The server's one is <hash>/claude: the folder names the version.
+  [ "$ver" = claude ] && ver=$(basename "$(dirname "$real")")
   [[ $ver =~ ^[A-Za-z0-9._-]{1,40}$ ]] || ver=current
   bin=$BOXES/bin/claude-$ver
   if [ ! -x "$bin" ] || [ "$(stat -c %s "$bin")" != "$(stat -c %s "$real")" ]; then

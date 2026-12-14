@@ -1,13 +1,7 @@
 import CoreImage.CIFilterBuiltins
 import SwiftUI
 
-/// Settings › Environments, as the web's Settings › Environments and the spec's blocks (SettingsTree.Places): Add
-/// environment, the server (one per Taskdesk network) and My devices, then Where new tasks run (Use my
-/// computer for tasks and how many at once, with a paired computer; web/Mac.tsx `ComputerPlacement`), then the network
-/// blocks (`NetworkSections`, NetworkView.swift): Taskdesk network with Add a phone / Add a computer, Connection (the
-/// server, Your servers, Disconnect) and Shared links; in the demo Leave the demo. The Tailscale banner is on top. My devices shows each machine once: the person's devices on the server's own Taskdesk network (server/mesh.ts, docs/mesh.md; a one-time code to add one,
-/// removing one) and the computers and SSH machines that run tasks (an admin adds an SSH machine, removes one and picks the default, as on the
-/// web). A computer that is both is one row (DeviceGroups.swift). Android's DevicesScreen is the same page.
+/// Settings › Environments, with the same devices in the map and the list, plus Load.
 struct DevicesView: View {
     @EnvironmentObject var store: Store
     @State private var mesh: MeshPage?
@@ -19,7 +13,11 @@ struct DevicesView: View {
     @State private var placeName = ""
     @State private var placeSSH = ""
     @State private var removingPlace: PlaceItem?
-    @State private var checking = false
+    @State private var selected: String?
+    @State private var fullMap = false
+    @State private var addingServer = false
+    @State private var joinKind: String?
+    @State private var removingServer: String?
     /// Where new tasks run: the paired computer (GET /api/mac) and the person's placement switches (useMac, macTasks).
     @State private var mac: MacPage?
     @State private var personal: PersonalSettings?
@@ -40,21 +38,44 @@ struct DevicesView: View {
                         .listRowBackground(Color.clear)
                 }
                 if let error { Section { Text(error).foregroundStyle(.red).font(.subheadline) }.id("top-error") }
-                if admin {
+                addMenu
+                if places != nil, mesh != nil {
                     Section {
-                        Button { placeName = ""; placeSSH = ""; addingPlace = true } label: { Label(tr(P.addEnvironment), systemImage: "plus") }
+                        EnvMapView(devices: devices, selected: $selected, onExpand: { fullMap = true })
+                            .listRowInsets(EdgeInsets())
+                        if let device = selectedDevice { deviceDetail(device) }
+                    }
+                    ForEach(EnvMap.groups, id: \.self) { kind in
+                        let group = devices.filter { $0.kind == kind }
+                        if !group.isEmpty {
+                            Section(tr(groupName(kind))) {
+                                ForEach(group) { device in deviceRow(device) }
+                            }
+                        }
+                    }
+                } else {
+                    ProgressView()
+                }
+                if let m = mac, m.paired != nil { placementSection(m) }
+                // Load: is this server big enough for its agents (the web's row under Where new tasks run, web/Load.tsx).
+                if store.pairing?.isDemo != true {
+                    Section {
+                        NavigationLink { LoadView().environmentObject(store) } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(tr("Load"))
+                                Text(Host.isServer ? tr("Is this server big enough for its agents?") : tr("Is this computer big enough for its agents?"))
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
                     }
                 }
-                serverSection
-                devicesSection
-                if let m = mac, m.paired != nil { placementSection(m) }
-                NetworkSections(reload: reloadNetwork, onMesh: { mesh = $0 })
+                NetworkSections(reload: reloadNetwork, onMesh: { mesh = $0 }, requestedJoin: $joinKind)
             }
             .onChange(of: error) { _, e in if e != nil { withAnimation { proxy.scrollTo("top-error", anchor: .top) } } }
         }
         .navigationTitle(tr("Environments"))
         .navigationBarTitleDisplayMode(.inline)
-        .task { await load() }
+        .task(id: store.pairing?.id) { selected = nil; await load() }
         .refreshable { reloadNetwork += 1; await load() }
         .confirmationDialog(removing.map { tr("Remove {name}?", ["name": $0.name]) } ?? "", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { d in
             Button(tr("Remove"), role: .destructive) { Task { await remove(d) } }
@@ -64,79 +85,120 @@ struct DevicesView: View {
         .confirmationDialog(removingPlace.map { tr("Remove {name}?", ["name": $0.name]) } ?? "", isPresented: Binding(get: { removingPlace != nil }, set: { if !$0 { removingPlace = nil } }), titleVisibility: .visible, presenting: removingPlace) { p in
             Button(tr("Remove"), role: .destructive) { Task { await removePlace(p) } }
         } message: { _ in
-            Text(tr("New tasks no longer run there. Add it again any time."))
+            Text(tr("New sessions no longer run there. Add it again any time."))
         }
         .sheet(isPresented: $addingPlace) { addPlaceSheet }
-    }
-
-    /// The server (one per Taskdesk network), then My devices: every machine once, a computer that is both a device of the network and a
-    /// place for tasks as one row (DeviceGroups.swift, web/devicegroups.cases.json).
-    private var groups: (server: [PlaceItem], rows: [DeviceGroups.Row])? {
-        places.map { DeviceGroups.group(places: $0, devices: mesh?.devices ?? []) }
-    }
-
-    @ViewBuilder private var serverSection: some View {
-        Section {
-            if let g = groups {
-                ForEach(g.server) { p in machineRow(place: p, device: nil, name: p.name) }
-            } else {
-                ProgressView()
-            }
-        } header: { Text(tr(P.server)) }
-    }
-
-    @ViewBuilder private var devicesSection: some View {
-        Section {
-            if let g = groups, mesh != nil {
-                if g.rows.isEmpty {
-                    Text(mesh?.on == true ? tr("No device yet. Add your computer or a phone.") : tr("The Taskdesk network is off on this server. Devices reach it through Tailscale."))
-                        .foregroundStyle(.secondary).font(.subheadline)
+        .sheet(isPresented: $addingServer) {
+            NavigationStack { PairView(onClose: { addingServer = false }) }.environmentObject(store)
+        }
+        .fullScreenCover(isPresented: $fullMap) {
+            NavigationStack {
+                VStack(spacing: 0) {
+                    EnvMapView(devices: devices, selected: $selected, full: true)
+                    if let device = selectedDevice { deviceDetail(device).padding() }
                 }
-                ForEach(g.rows) { r in machineRow(place: r.place, device: r.device, name: r.name) }
-                Button { Task { await checkAll() } } label: {
-                    HStack { Label(tr("Check again"), systemImage: "arrow.clockwise"); Spacer(); if checking { ProgressView() } }
-                }.disabled(checking)
-            } else {
-                ProgressView()
+                .navigationTitle(tr("Environments"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button(tr("Close")) { fullMap = false } } }
             }
-        } header: { Text(tr(P.myDevices)) } footer: {
-            Text(admin
-                ? tr("Swipe left on a machine to make it the default for new tasks, or to remove it. Each device reaches only this server, never another person's devices.")
-                : tr("An admin of the server adds machines and picks the default. Each device reaches only this server, never another person's devices."))
+        }
+        .confirmationDialog(tr("Remove this server?"), isPresented: Binding(get: { removingServer != nil }, set: { if !$0 { removingServer = nil } }), titleVisibility: .visible, presenting: removingServer) { id in
+            Button(tr("Remove"), role: .destructive) { store.removeServer(id); removingServer = nil }
         }
     }
 
-    /// One machine: the server, a device of the network, a computer or SSH machine that runs tasks, or a computer that is both.
-    private func machineRow(place p: PlaceItem?, device d: MeshDevice?, name: String) -> some View {
-        let own = p != nil && (p?.mac == true || p?.ssh != nil)
-        let line: String? = d.map { state($0) } ?? (p?.status?.ok == false ? (p?.status?.error ?? tr("Not reachable")) : nil)
-        let sub = [line, (p?.status?.ok == false ? nil : p?.subtitle).flatMap { $0.isEmpty ? nil : $0 }, p?.ssh.map { "ssh \($0)" }].compactMap { $0 }.joined(separator: " · ")
-        return HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(name)
-                    if p?.default == true { Text(tr("New tasks")).font(.caption2.weight(.semibold)).foregroundStyle(.secondary) }
-                    if own && p?.status?.ok != false { Text(tr("Runs agents")).font(.caption2.weight(.semibold)).foregroundStyle(.secondary) }
+    private var devices: [EnvDevice] {
+        let saved = store.servers
+        let servers = zip(saved, Servers.labels(saved)).map { server, label in
+            EnvServer(id: server.id, name: label, host: server.host, current: server.id == store.pairing?.id)
+        }
+        return EnvMap.envDevices(EnvInput(places: places ?? [], devices: mesh?.devices ?? [], servers: servers,
+                                          hub: store.pairing?.isDemo == true || Host.isServer ? "server" : "computer", hubName: tr("This server"),
+                                          client: .init(kind: "phone", name: tr("This phone"))))
+    }
+
+    private var selectedDevice: EnvDevice? { devices.first { $0.id == selected } }
+
+    private var addMenu: some View {
+        Menu {
+            if mesh?.on == true {
+                Button(tr("Add phone"), systemImage: "iphone") { joinKind = "phone" }
+                Button(tr("Add computer"), systemImage: "laptopcomputer") { joinKind = "desktop" }
+            } else if mesh != nil, store.pairing?.isDemo != true {
+                Button(tr("Add phone"), systemImage: "iphone") { joinKind = "pair" }
+            }
+            Button(tr("Add server"), systemImage: "server.rack") { addingServer = true }
+            if admin {
+                Button(tr("Add SSH environment"), systemImage: "terminal") {
+                    placeName = ""; placeSSH = ""; addingPlace = true
                 }
-                if !sub.isEmpty { Text(sub).font(.caption).foregroundStyle(p?.status?.ok == false ? Color.red : (d?.online == false ? Color.secondary : Color.green)) }
             }
-            Spacer()
-            if let n = p?.tasks, n > 0 { Text(n == 1 ? tr("1 task") : tr("{n} tasks", ["n": n])).font(.caption).foregroundStyle(.secondary) }
-        }
-        .swipeActions {
-            if let p, canRemove(p) { Button(tr("Remove"), role: .destructive) { removingPlace = p } }
-            if let d { Button(tr("Remove from the network"), role: .destructive) { removing = d } }
-            if let p, canDefault(p) { Button(tr("Default")) { Task { await makeDefault(p) } }.tint(Palette.live) }
-        }
-        .contextMenu {
-            if let p, canDefault(p) { Button(tr("Default for new tasks"), systemImage: "star") { Task { await makeDefault(p) } } }
-            if let p, canRemove(p) { Button(tr("Remove"), systemImage: "trash", role: .destructive) { removingPlace = p } }
-            if let d { Button(tr("Remove from the network"), systemImage: "trash", role: .destructive) { removing = d } }
+        } label: {
+            Label(tr("Add"), systemImage: "plus").font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 12).padding(.vertical, 7)
+                .foregroundStyle(Palette.onInk).background(Palette.ink, in: RoundedRectangle(cornerRadius: 8))
         }
     }
 
-    private func canDefault(_ p: PlaceItem) -> Bool { admin && !p.default && p.mac != true }
-    private func canRemove(_ p: PlaceItem) -> Bool { admin && p.ssh != nil && (p.tasks ?? 0) == 0 }
+    private func groupName(_ kind: EnvDevice.Kind) -> String {
+        switch kind {
+        case .server: "Servers"
+        case .computer: "Computers"
+        case .phone: "Phones"
+        case .ssh: "SSH environments"
+        }
+    }
+
+    private func deviceRow(_ device: EnvDevice) -> some View {
+        HStack {
+            Button { selected = selected == device.id ? nil : device.id } label: {
+                EnvDeviceLabel(device: device).frame(maxWidth: .infinity, alignment: .leading)
+            }.buttonStyle(.borderless)
+            let actions = deviceActions(device)
+            if !actions.isEmpty {
+                Menu { actionButtons(device, actions) } label: {
+                    Image(systemName: "ellipsis").frame(width: 32, height: 32)
+                }.accessibilityLabel(tr("Actions"))
+            }
+        }
+    }
+
+    private func deviceDetail(_ device: EnvDevice) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            EnvDeviceLabel(device: device)
+            HStack { actionButtons(device, deviceActions(device)) }.buttonStyle(.borderless)
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func canForget(_ id: String) -> Bool { id != store.pairing?.id }
+    private func deviceActions(_ device: EnvDevice) -> [EnvMap.Action] {
+        EnvMap.actionsFor(device, admin: admin, canForget: canForget)
+    }
+
+    @ViewBuilder private func actionButtons(_ device: EnvDevice, _ actions: [EnvMap.Action]) -> some View {
+        ForEach(actions, id: \.self) { action in
+            switch action {
+            case .use:
+                Button(tr("Use for new sessions")) {
+                    if let place = places?.first(where: { $0.id == device.place }) { Task { await makeDefault(place) } }
+                }.disabled(device.isDefault)
+            case .switchTo:
+                Button(tr("Switch to")) {
+                    if let id = device.server { fullMap = false; store.switchServer(id) }
+                }
+            case .remove:
+                Button(tr("Remove"), role: .destructive) {
+                    switch EnvMap.removeTarget(device, admin: admin, canForget: canForget) {
+                    case .device: removing = mesh?.devices.first { $0.id == device.device }
+                    case .place: removingPlace = places?.first { $0.id == device.place }
+                    case .server: removingServer = device.server
+                    case nil: break
+                    }
+                    fullMap = false
+                }
+            }
+        }
+    }
 
     /// USE_MAC of web/Mac.tsx: the choice, its label and what it does.
     private static let useMacChoices: [(id: String, label: String, hint: String)] = [
@@ -209,14 +271,6 @@ struct DevicesView: View {
         .presentationDetents([.medium])
     }
 
-    private func state(_ d: MeshDevice) -> String {
-        if d.online { return tr("Online") }
-        if let s = d.lastSeen, let at = ISO8601DateFormatter().date(from: s) ?? { let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f.date(from: s) }() {
-            return tr("Seen {when}", ["when": at.formatted(Date.RelativeFormatStyle(presentation: .named, locale: L10n.shared.locale))])
-        }
-        return tr("Offline")
-    }
-
     private func load() async {
         async let a: Void = loadMesh()
         async let b: Void = loadPlaces()
@@ -236,25 +290,11 @@ struct DevicesView: View {
         do { mesh = try await api.mesh(); error = nil } catch { self.error = error.localizedDescription }
     }
 
-    private func checkAll() async {
-        checking = true
-        defer { checking = false }
-        async let a: Void = loadMesh()
-        async let b: Void = checkPlaces()
-        _ = await (a, b)
-    }
-
     private func loadPlaces() async {
         guard let api = store.api else { return }
         if let p = try? await api.places() { places = p }
     }
 
-    private func checkPlaces() async {
-        guard let api = store.api else { return }
-        checking = true
-        defer { checking = false }
-        if let p = try? await api.places(fresh: true) { places = p }
-    }
 
     private func addPlace() async {
         guard let api = store.api else { return }

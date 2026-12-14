@@ -156,6 +156,15 @@ if [ "$AUTO" = 1 ] && [ -d "$REQ" ]; then
   esac
 fi
 
+# One install or update of the deploy checkout at a time (scripts/bootstrap.sh takes the same lock): the timer's run
+# skips while another runs, a run by hand waits for it. Children get the lock's fd closed (8>&-).
+DEPLOY_LOCK="${TASKDESK_DEPLOY_LOCK:-/run/lock/taskdesk-deploy.lock}"
+if { exec 8>"$DEPLOY_LOCK"; } 2>/dev/null && ! flock -n 8; then
+  if [ "$AUTO" = 1 ]; then echo "Another Taskdesk install or update runs: skipping this check."; exit 0; fi
+  echo "Another Taskdesk install or update runs: waiting for it."
+  flock 8
+fi
+
 # git as the checkout's owner (root needs safe.directory only for a checkout it does not own).
 git_root() { if [ "$OWNER" = root ]; then git -c safe.directory="$ROOT" -C "$ROOT" "$@"; else sudo -u "$OWNER" -H git -C "$ROOT" "$@"; fi; }
 
@@ -238,6 +247,14 @@ if [ "$CHANNEL" = stable ] || [ "$CHANNEL" = beta ]; then
   # server back: see td_update_target and install-server.sh).
   if ! fetch '+refs/tags/v*:refs/tags/v*'; then echo "Could not fetch the release tags from $SRC." >&2; exit 1; fi
   fetch '+refs/heads/release/*:refs/remotes/origin/release/*' 2>/dev/null || true
+  # The fetched trunk's update-channel.sh picks the release: this checkout's copy may be too old to know newer kinds
+  # of release tags (hotfix tags on release/X.Y) (#2955).
+  CH_HELPER="$(mktemp)"
+  if git_root show "$NEW:scripts/update-channel.sh" >"$CH_HELPER" 2>/dev/null && [ -s "$CH_HELPER" ]; then
+    # shellcheck disable=SC1090
+    . "$CH_HELPER"
+  fi
+  rm -f "$CH_HELPER"
   STATUS=0
   TARGET="$(td_update_target git_root "$CHANNEL" "$(git_root rev-parse HEAD)" "$NEW")" || STATUS=$?
   case "$STATUS" in
@@ -324,7 +341,7 @@ AFTER="$(git_root rev-parse --short HEAD)"
 echo "$(date '+%F %T') Updating $BEFORE → $AFTER ($WHAT from $SRC${CHANNEL:+, channel $CHANNEL})"
 status updating "Installing $AFTER."
 [ -d "$STATE_DIR" ] && date +%s >"$STATE_DIR/failed-at"
-"$ROOT/scripts/install-server.sh"
+"$ROOT/scripts/install-server.sh" 8>&-
 rm -f "$STATE_DIR/failed-at"
 if [ "$RESTARTS" = 1 ] && [ -d "$STATE_DIR" ]; then date +%s >"$STATE_DIR/restarted-at"; fi
 status updated "Updated $BEFORE → $AFTER." updated

@@ -1,0 +1,2 @@
+/* clipboard_set's Copy offer (web/ClipToast.tsx): below the main toast, so both can show. */
+.toast.clip-toast { top: calc(env(safe-area-inset-top) + 40px); }

@@ -159,6 +159,15 @@ export function personByLogin(login: string): Person | undefined {
 export function reloadPeople(): void {
   state = load();
 }
+/** The same while the service runs, after root added a person (addperson.ts syncAddStatus): a shared server never
+ *  turns single-user on the way. A file that is gone for a moment (root's `install` replaces it by unlink and copy)
+ *  keeps the people read before; a file that does not parse keeps them too. Returns whether it read a new list. */
+export function reloadPeopleLive(): boolean {
+  const next = load();
+  if (state?.multiplayer && (!next.multiplayer || next.people.length === 0)) return false;
+  state = next;
+  return true;
+}
 
 /**
  * A person's own name, changed in the app (the welcome tour's first step, Settings › Profile, the move from their
@@ -186,18 +195,30 @@ export function nameFree(id: PersonId, name: string, people: { id: string; name:
 export function renamePerson(id: PersonId, name: string): Person | null {
   const next = cleanName(name);
   if (!next || !getPerson(id) || !nameFree(id, next)) return null;
-  let data: { people?: unknown[] } & Record<string, unknown>;
-  try {
-    data = JSON.parse(fs.readFileSync(PEOPLE_FILE, 'utf8'));
-  } catch {
-    return null;
-  }
-  const entry = (Array.isArray(data.people) ? data.people : []).find((p) => isObj(p) && p.id === id) as Record<string, unknown> | undefined;
+  const data = readPeopleFile();
+  if (!data) return null;
+  const entry = data.people.find((p) => isObj(p) && p.id === id) as Record<string, unknown> | undefined;
   if (!entry) return null;
   if (entry.name === next) return getPerson(id) ?? null;
   const old = typeof entry.name === 'string' ? entry.name.trim() : '';
   entry.name = next;
   if (isObj(entry.git) && typeof entry.git.name === 'string' && entry.git.name.trim() === old) entry.git.name = next;
+  writePeopleFile(data);
+  return getPerson(id) ?? null;
+}
+
+/** people.json as it is on disk (all fields, also ones this version does not know), or null when it does not parse. */
+function readPeopleFile(): ({ people: unknown[] } & Record<string, unknown>) | null {
+  try {
+    const data = JSON.parse(fs.readFileSync(PEOPLE_FILE, 'utf8'));
+    return isObj(data) && Array.isArray(data.people) ? (data as { people: unknown[] } & Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Writes people.json whole (same mode, moved into place) and reads it again. */
+function writePeopleFile(data: Record<string, unknown>): void {
   let mode = 0o640;
   try {
     mode = fs.statSync(PEOPLE_FILE).mode & 0o777;
@@ -207,5 +228,48 @@ export function renamePerson(id: PersonId, name: string): Person | null {
   fs.chmodSync(tmp, mode);
   fs.renameSync(tmp, PEOPLE_FILE);
   reloadPeople();
+}
+
+/**
+ * A person's role (Settings › Team, an admin's own click; the route checks who may and the last-admin rule, see
+ * checkRoleChange in addperson.ts): the `admin` flag in people.json, the one place it lives. Everything else stays.
+ * Takes effect at once (the file is read again). Returns the person as read again, or null (unknown person).
+ */
+export function setAdmin(id: PersonId, admin: boolean): Person | null {
+  if (!getPerson(id)) return null;
+  const data = readPeopleFile();
+  const entry = data?.people.find((p) => isObj(p) && p.id === id) as Record<string, unknown> | undefined;
+  if (!data || !entry) return null;
+  if (entry.admin !== admin) {
+    entry.admin = admin;
+    writePeopleFile(data);
+  }
   return getPerson(id) ?? null;
+}
+
+/** Called with the id of a person just taken out of people.json (index.ts closes their open app windows). */
+const removedHooks: ((id: PersonId) => void)[] = [];
+export function onPersonRemoved(fn: (id: PersonId) => void): void {
+  removedHooks.push(fn);
+}
+
+/**
+ * Takes a person out of people.json (Settings › Team › Remove from server): from now on no login, phone token or
+ * Taskdesk network device signs in as them. Everything else in the file stays. True when they were in it.
+ */
+export function dropPerson(id: PersonId): boolean {
+  const data = readPeopleFile();
+  if (!data) return false;
+  const rest = data.people.filter((p) => !(isObj(p) && p.id === id));
+  if (rest.length === data.people.length) return false;
+  data.people = rest;
+  writePeopleFile(data);
+  for (const fn of removedHooks) {
+    try {
+      fn(id);
+    } catch (e) {
+      console.error(`taskdesk: after removing ${id}: ${(e as Error).message}`);
+    }
+  }
+  return true;
 }

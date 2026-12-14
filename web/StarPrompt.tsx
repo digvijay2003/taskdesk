@@ -87,6 +87,7 @@ export function StarPrompt() {
   const [state, setState] = useState<State | null>(null);
   const card = useRef<HTMLDivElement>(null);
   const shown = useRef(false);
+  const starring = useRef(false);
   const busy = useRef(false);
 
   useEffect(() => {
@@ -121,6 +122,7 @@ export function StarPrompt() {
   if (!state) return null;
   const url = `https://github.com/${state.repo}`;
   const close = () => {
+    if (state.phase === 'starring') return;
     if (state.phase !== 'thanks') {
       markDismissed(localStorage);
       void api.githubStarDismiss().catch(() => {});
@@ -132,8 +134,11 @@ export function StarPrompt() {
     close();
   };
   const star = async () => {
+    if (starring.current) return;
+    starring.current = true;
     setState({ ...state, phase: 'starring' });
     const ok = await api.githubStarNow().then((r) => r.ok, () => false);
+    starring.current = false;
     if (ok) {
       markDismissed(localStorage);
       setState({ ...state, phase: 'thanks' });
@@ -141,8 +146,7 @@ export function StarPrompt() {
       setTimeout(() => setState((s) => (s?.phase === 'thanks' ? null : s)), 5000);
       return;
     }
-    // No gh login here: star on the page. Browsers block a new tab once the click is too long ago.
-    if (navigator.userActivation?.isActive !== false) return openGitHub();
+    // Keep the fallback a separate click so a failed request never opens a tab unexpectedly.
     setState({ ...state, phase: 'open' });
   };
 
@@ -170,7 +174,7 @@ export function StarPrompt() {
         <strong>{tr('Enjoying Taskdesk?')}</strong>
         <span>{tr('Give us a star on GitHub to let us know!')}</span>
         <div className="star-actions">
-          <Button variant="ghost" size="sm" className="star-ghost" onClick={close}>
+          <Button variant="ghost" size="sm" className="star-ghost" disabled={state.phase === 'starring'} onClick={close}>
             {tr('Dismiss')}
           </Button>
           {state.phase === 'open' ? (
@@ -178,13 +182,13 @@ export function StarPrompt() {
               {tr('Open GitHub')}
             </Button>
           ) : (
-            <Button busy={state.phase === 'starring'} variant="primary" size="sm" className="star-main" disabled={state.phase === 'starring'} onClick={() => void star()} tip={tr('Stars it with the GitHub login of this Taskdesk (gh)')}>
+            <Button busy={state.phase === 'starring'} variant="primary" size="sm" className="star-main" disabled={state.phase === 'starring'} onClick={() => void star()} tip={tr('Stars it with your GitHub sign-in')}>
               {state.phase === 'starring' ? tr('Starring…') : tr('Star on GitHub')}
             </Button>
           )}
         </div>
       </div>
-      <CloseX label={tr('Close')} onClick={close} />
+      {state.phase !== 'starring' && <CloseX label={tr('Close')} onClick={close} />}
     </div>
   );
 }

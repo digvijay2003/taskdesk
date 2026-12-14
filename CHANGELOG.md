@@ -4,6 +4,13 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 
 ## Unreleased
 
+- A reply sent while the service restarts reaches the agent by itself once the service is back, instead of asking you to send it again.
+- A question asked in Ask mode on a finished task shows its answer once: a second text that only points back at the answer ("The answer is above: …") is left out.
+- Security: an agent can no longer bind a key to an action only the person may run (settings, approvals, the Mac guard, updates).
+- Reporting a bug or an idea offers two ways everywhere: Report it (via GitHub), an issue only, and Report it (via Email), which goes to support@taskdesk.dev without a mail account of your own. The error card adds Show me how the report will look first and Not now. The report sheet also has Copy report and Open a prefilled GitHub issue in my browser, for when neither way can go.
+- Bug reports and ideas sent to GitHub, and Care's upstream reports, now open a precise issue (or a comment on an existing one) and never start a fork or a fix pull request; the old "Issue and fix" Care setting counts as "Issue". Star Taskdesk uses your own stored GitHub sign-in, and when it fails it offers a link to star on GitHub.
+- Mail from a no-reply address (no-reply@, donotreply@ …) is no longer greeted as "No" in drafts and snippets.
+- Changed files show for a repository whose git config sets diff.noprefix or diff.mnemonicPrefix.
 - Security: every Taskdesk server requires a task's own token when an engine opens its MCP tools, including on a server with one person. Reported by Iyinoluwa Akinpelumi.
 - Security: on a server with several people, only the person adds or removes connectors, changes their keys, starts their sign-ins and edits their folder rules in Settings › Connectors; a task's agent can no longer do it through the API. Finishing a sign-in by pasting its address is the person's only too, and opens only an address a sign-in came back to (with its code). Reported by Iyinoluwa Akinpelumi.
 - Security: on a server, a connection an agent opens to the service's own unix sockets counts as the agent's, also on a single-user server where agents run as the service's user: it no longer acts as the person on the admin socket, and its own X-Forwarded-For no longer makes it a request from another device. Reported by Iyinoluwa Akinpelumi.
@@ -14,6 +21,8 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 - A task whose session was lost just before a restart picks up where it was, instead of sending its first message again.
 - A scheduled run or Run now no longer starts while the task's own turn waits for room on a computer.
 - Night use, a Bot's weekly budget and month totals count in each person's own time zone, not the server's.
+- Cards name sites like gmx.de, web.de, abc.net.au or u-tokyo.ac.jp by their own name, on the web, iPhone and Android.
+- A connector name with capitals, dots or underscores is refused when it is added, instead of being saved and then refused by the gateway.
 - The phone app sets Taskdesk up on its own, like the desktop app: a fresh app asks whether you have a server, creates one at Hetzner, DigitalOcean, Vultr or Akamai with your API token, shows the install live and joins it. Any Taskdesk code pairs the phone now, also the setup code of a new server. Then the welcome tour (name, model, GitHub by device code) and the setup session with its checklist run on the phone; what only a computer can do says so and shows a join code for the desktop app.
 - Tailscale goes: this is the last release that supports it. From the next release on the Taskdesk network is the only way your computers and phones reach a server. A device that still connects over Tailscale shows a banner now; join the Taskdesk network on it with a code from Settings › Places › Taskdesk network on a device that is in already (on the server: `sudo taskdesk-join`). `doctor-server.sh` warns on a server Taskdesk still reaches over Tailscale. Tailscale itself may stay on your machine for anything else (SSH, other services).
 - A task no longer stays stuck in Working when the orchestrator returns a malformed decision or fails after a turn; it settles into Needs you so you can see the reply and continue.

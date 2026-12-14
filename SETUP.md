@@ -479,6 +479,8 @@ One server can serve a team. Each person joins with their own invite link (Taskd
 2. Per person: `sudo ./scripts/add-person.sh <id> --login <tailscale login> [--name N] [--admin] [--docker]` (`--dry-run` first shows everything). It makes the user (no password, no SSH key), installs Claude Code for it, adds it to `people.allow`, writes its entry in `people.json`, gives it a connector gateway port and starts its gateway (`taskdesk-gateway@td-<id>`). `--sudo` gives that person's agents root; leave it out unless you trust every agent they run. Run install-server.sh with `TASKDESK_MULTIPLAYER=1` again afterwards (and `limits.sh`, when you use it).
 3. The person opens `https://<machine>.<tailnet>.ts.net/`; the Tailscale login decides who they are. Their keys and connectors: `taskdesk export-to <machine> --user td-<id> --use-server` from their Mac, or the Connectors page (⇧L).
 
+Admins change a person's role and remove a person in the app: Settings › Team, the ⋯ menu of their row (never their own row, never the last admin). Remove ends the access at once (out of `people.json`, phone token and Taskdesk network devices gone, working tasks stopped, scheduled jobs paused) and then runs `scripts/remove-person.sh` as root: the gateway stops, the user leaves `people.allow`, what still runs as `td-<id>` ends and the user is locked. Their tasks, chats and `/home/td-<id>` stay; `sudo userdel -r td-<id>` deletes the home when nobody needs it. By hand: `sudo ./scripts/remove-person.sh <id>` (`--dry-run` first).
+
 `/srv/taskdesk/data/people.json` (owner `taskdesk`, 0640; add-person.sh keeps it, editing by hand works too, then restart):
 
 ```json

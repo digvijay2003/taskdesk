@@ -270,7 +270,7 @@ export function register(router: Router) {
       // The person pastes the address their browser ended on; an agent on this machine opens its own.
       if (byAgent(ctx)) return json(res, 403, { error: 'Only the person finishes a sign-in here.' });
       const body = await readBody(req);
-      return json(res, 200, await finishCallback(String(body.url ?? '')));
+      return json(res, 200, await finishCallback(String(body.url ?? ''), { person: ctx.person }));
     }
     return false;
   });

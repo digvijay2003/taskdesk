@@ -2,6 +2,8 @@
 // wrapper) print what that person's login profile and programs print; without a cap one endless print fills the
 // service's memory for everyone. Past the cap the child is ended with SIGKILL and nothing more is kept.
 
+import { StringDecoder } from 'node:string_decoder';
+
 export type CappedOutput = {
   /** What came in, at most `cap` bytes (as text). */
   readonly text: string;
@@ -17,11 +19,13 @@ export function capOutput(child: Killable, streams: Source[], cap: number): Capp
   let text = '';
   let bytes = 0;
   let over = false;
-  const take = (d: Buffer | string) => {
+  // One decoder per stream: a pipe can split a letter (an umlaut, a dash, an emoji) between two chunks, and a chunk
+  // decoded on its own turns each half into "�". A letter cut off at the cap is left out.
+  const take = (decoder: StringDecoder) => (d: Buffer | string) => {
     if (over) return;
     const b = typeof d === 'string' ? Buffer.from(d) : d;
     if (bytes + b.length > cap) {
-      text += b.subarray(0, cap - bytes).toString();
+      text += decoder.write(b.subarray(0, cap - bytes));
       bytes = cap;
       over = true;
       try {
@@ -32,9 +36,9 @@ export function capOutput(child: Killable, streams: Source[], cap: number): Capp
       return;
     }
     bytes += b.length;
-    text += b.toString();
+    text += decoder.write(b);
   };
-  for (const s of streams) s?.on('data', take);
+  for (const s of streams) s?.on('data', take(new StringDecoder('utf8')));
   return {
     get text() {
       return text;

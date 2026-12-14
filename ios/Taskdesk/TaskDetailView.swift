@@ -313,7 +313,7 @@ struct TaskChat: View {
                                                       voiceCancel: { voiceAction("voice-cancel", e) },
                                                       voiceRetry: { voiceAction("voice-retry", e) },
                                                       reply: d.quotable.contains(e.id) ? { startQuote(e) } : nil,
-                                                      showQuote: { q in showQuoted(q) })
+                                                      showQuote: { q in showQuoted(q, reply: e.id) })
                             .equatable()
                         case let .tools(list): ToolGroup(tools: list)
                         }
@@ -375,9 +375,9 @@ struct TaskChat: View {
             }
             .background(Palette.bg)
             .scrollDismissesKeyboard(.interactively)
-            // Once, after the first layout: the newest part (the card's top when the card is taller than the screen),
-            // without animation.
-            .onAppear { DispatchQueue.main.async { scrollToNewest(proxy) } }
+            // Once, after the first layout: the very bottom, also under a tall card, without animation. Opened higher
+            // up, the chat counted as scrolled up and every new message showed the pill.
+            .onAppear { DispatchQueue.main.async { proxy.scrollTo("bottom", anchor: .bottom) } }
             .onChange(of: ScrollTrigger(rows: allRows.count, dock: dockIds, working: isWorking, sent: model.sent, loaded: loaded)) { old, new in
                 autoScroll(proxy, from: old, to: new)
             }
@@ -713,9 +713,10 @@ struct TaskChat: View {
         if focus { focused = true }
     }
 
-    /// A tap on a quote: the chat scrolls to that message (by id, else the newest message with that excerpt).
-    private func showQuoted(_ q: Quote, id: String? = nil) {
-        let target = id.flatMap { i in events.contains { $0.id == i } ? i : nil } ?? Quotes.source(events.filter { $0.kind == "user" || $0.kind == "assistant" }, q)?.id
+    /// A tap on a quote: the chat scrolls to that message (by id, else the newest message with that excerpt before the
+    /// reply `reply` that carries it).
+    private func showQuoted(_ q: Quote, id: String? = nil, reply: String? = nil) {
+        let target = id.flatMap { i in events.contains { $0.id == i } ? i : nil } ?? Quotes.source(events.filter { $0.kind == "user" || $0.kind == "assistant" }, q, reply: reply)?.id
         guard let target else { return }
         quoteJump = (target, (quoteJump?.n ?? 0) + 1)
     }
@@ -859,7 +860,8 @@ struct TaskChat: View {
         let mine = new.sent != old.sent
         let wasEmpty = old.rows == 0
         guard mine || wasEmpty || layout.atNewest(card: !old.dock.isEmpty) else { return }
-        if wasEmpty || (old.loaded != new.loaded && !mine) { scrollToNewest(proxy); return }
+        // Opening the chat (its first rows, or the load over the saved copy): the very bottom, like onAppear.
+        if wasEmpty || (old.loaded != new.loaded && !mine) { proxy.scrollTo("bottom", anchor: .bottom); return }
         // A new card is laid out first (its height decides where to go).
         if !new.dock.isEmpty, new.dock != old.dock {
             DispatchQueue.main.async { withAnimation { scrollToNewest(proxy) } }
@@ -1731,6 +1733,7 @@ struct ActivityRow: View {
         case "resume": return "play"
         case "rename": return "pencil"
         case "access": return "lock"
+        case "clipboard": return "doc.on.clipboard"
         default: return "clock"
         }
     }

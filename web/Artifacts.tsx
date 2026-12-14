@@ -10,6 +10,7 @@ import { ago } from './md.tsx';
 import { FullView, WidgetThumb } from './Widget.tsx';
 import { t, useT } from './i18n.ts';
 import { Button } from './ui.tsx';
+import { openExternal } from './links.ts';
 import { artifactMeta, collectArtifacts, type ArtifactItem } from './artifacts.ts';
 
 const FIRST = 6;
@@ -36,7 +37,7 @@ export function ArtifactsPanel({ task, events, onPreview }: { task: Task; events
     if (it.kind === 'page') setPage(it);
     else if (it.kind === 'preview') onPreview?.({ url: it.url, label: it.title });
     else if (it.kind === 'media') setMedia({ path: it.path, from: el.getBoundingClientRect() });
-    else window.open(it.url, '_blank', 'noopener,noreferrer');
+    else openExternal(it.url);
   };
   return (
     <div className={`psec${folded ? ' folded' : ''}`} data-sec="artifacts">

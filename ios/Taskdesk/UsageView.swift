@@ -430,11 +430,19 @@ struct AIModelsView: View {
         }
     }
 
-    private func pickMode(_ m: String) async {
+    /// `record`: offer Undo in the toast, as the web's (ModelsPage.tsx), not for the Undo itself.
+    private func pickMode(_ m: String, record: Bool = true) async {
         guard let api = store.api, m != (routeMode ?? "balanced") else { return }
         let was = routeMode
         routeMode = m
-        do { routeMode = try await api.setPersonal("routeMode", m).routeMode ?? m; error = nil } catch {
+        do {
+            routeMode = try await api.setPersonal("routeMode", m).routeMode ?? m
+            error = nil
+            if record, let label = Self.routeModes.first(where: { $0.id == m })?.label {
+                let back = was ?? "balanced"
+                store.show(tr("Automatic: {mode}", ["mode": tr(label)]), undo: { Task { await pickMode(back, record: false) } }, reopen: nil)
+            }
+        } catch {
             routeMode = was
             self.error = error.localizedDescription
         }

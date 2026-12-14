@@ -58,6 +58,20 @@ test('reads text, flags binary, and refuses a link out of the folder', async () 
   await rejects(readPath(undefined, root, '../secret.txt'), 400);
 });
 
+test('a file that is not UTF-8 reads as binary, not as lossy text', async () => {
+  const f = path.join(root, 'docs', 'latin1.txt');
+  try {
+    fs.writeFileSync(f, Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a])); // Latin-1 "café"
+    const l = await readPath(undefined, root, 'docs/latin1.txt');
+    assert.ok(l.kind === 'file' && l.binary && l.text === null);
+    fs.writeFileSync(f, '\ufeffcafé\n');
+    const u = await readPath(undefined, root, 'docs/latin1.txt');
+    assert.equal(u.kind === 'file' && u.text, '\ufeffcafé\n');
+  } finally {
+    fs.rmSync(f, { force: true });
+  }
+});
+
 test('saves an existing file only, inside the folder', async () => {
   const r = await writePath(undefined, root, 'docs/a.md', 'B\n');
   assert.equal(r.size, 2);
@@ -133,6 +147,10 @@ test('changes: files and the diff against HEAD; no repository says so', async ()
   assert.equal(c.repo, true);
   assert.deepEqual(c.files.map((f) => f.path).sort(), ['README.md', 'new.txt']);
   assert.match(c.diff, /\+# Changed/);
+  // A repository whose config drops or renames the a/ and b/ prefixes still gives them to the pane.
+  execFileSync('git', ['-C', root, 'config', 'diff.noprefix', 'true']);
+  assert.match((await changesOf(undefined, root)).diff, /^diff --git a\/README\.md b\/README\.md$/m);
+  execFileSync('git', ['-C', root, 'config', '--unset', 'diff.noprefix']);
 });
 
 test('a save is refused when the file changed since it was read, both sides; the mode stays', async () => {
@@ -181,4 +199,11 @@ test('parseHits: git grep -z and grep -Z lines', async () => {
     hits: [{ path: 'src/a.ts', line: 12, text: 'const x = 1;' }, { path: 'b.md', line: 3, text: 'has: colon' }],
     more: false,
   });
+});
+
+test('the file list script keeps its exit codes and NUL-ended paths without GNU-only options', () => {
+  assert.equal(runScript(SCRIPTS.all, 'missing').code, 4);
+  const all = runScript(SCRIPTS.all, 'docs');
+  assert.equal(all.code, 0);
+  assert.match(all.out.toString(), /a\.md\0/);
 });

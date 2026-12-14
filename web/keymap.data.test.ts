@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { KEYMAP, KEY_GROUPS, type KeyAction } from './keymap.data.ts';
+import { KEYMAP, KEY_GROUPS, STACK_INSTRUCTIONS_KEY, type KeyAction } from './keymap.data.ts';
 import { DE } from './i18n/de.ts';
 import { changeable, normKeys, parseSeq } from './keymap.ts';
 
@@ -20,7 +20,7 @@ const ALLOWED_SHARED: { keys: string; ids: string[]; why: string }[] = [
   { keys: 'O', ids: ['taskdesk.mine', 'todos.ordering'], why: PAGE },
   { keys: 'R', ids: ['reply.open', 'inbox.reply', 'connectors.reload', 'scheduled.run', 'todos.reverse', 'settings.wizard-check', 'settings.vault-rename', 'settings.key-replace', 'new.focus'], why: `${PAGE}; App's R goes into New task's text field while New task is open, else opens the reply box` },
   { keys: 'F', ids: ['task.files', 'inbox.forward', 'connectors.folders', 'todos.who', 'settings.key-filter'], why: PAGE },
-  { keys: 'S', ids: ['task.start-now', 'inbox.star', 'scheduled.edit', 'project.settings', 'cards.stack-skip', 'todos.status'], why: PAGE },
+  { keys: 'S', ids: ['task.start-now', 'inbox.star', 'scheduled.edit', 'project.settings', 'todos.status'], why: PAGE },
   { keys: 'L', ids: ['task.links', 'inbox.labels', 'connectors.level'], why: PAGE },
   { keys: 'A', ids: ['reply.quote', 'inbox.ask', 'todos.agent', 'taskdesk.computer-auto', 'settings.provider-add'], why: PAGE },
   { keys: 'E', ids: ['task.archive', 'inbox.archive'], why: PAGE },
@@ -36,7 +36,6 @@ const ALLOWED_SHARED: { keys: string; ids: string[]; why: string }[] = [
   { keys: '-', ids: ['task.close-tab', 'task.image-zoom-out', 'taskdesk.computer-fewer'], why: PAGE },
   { keys: 'D', ids: ['task.changes', 'todos.display', 'settings.usage-days', 'settings.load-days', 'settings.wizard-docs'], why: PAGE },
   { keys: 'V', ids: ['task.preview', 'todos.view', 'settings.key-reveal'], why: PAGE },
-  { keys: 'Q', ids: ['reply.ask', 'cards.stack-ask'], why: PAGE },
   { keys: '⇧R', ids: ['task.rewind', 'inbox.reply-all'], why: 'an open conversation takes ⇧R first (capture)' },
   { keys: '⇧H', ids: ['taskdesk.whatsapp', 'inbox.remind'], why: 'an open conversation or New mail takes ⇧H first (capture)' },
   { keys: '⇧O', ids: ['taskdesk.only-mine', 'inbox.open-source'], why: 'the Inbox takes ⇧O first while a conversation with a link is selected' },
@@ -90,6 +89,11 @@ test('keymap data: labels are set; templates name only their params', () => {
     const holes = [...a.label.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
     assert.deepEqual(holes, Object.keys(a.params ?? {}).sort(), a.id);
   }
+});
+
+test('keymap data: Custom Instructions has a shortcut of its own across the app', () => {
+  const owners = KEYMAP.filter((a) => parseable(a).some((k) => normKeys(k)?.split(' ')[0] === STACK_INSTRUCTIONS_KEY));
+  assert.deepEqual(owners.map((a) => a.id), ['cards.stack-ask']);
 });
 
 test('keymap data: no two actions share a key where both work (unless ALLOWED_SHARED says why)', () => {

@@ -10,6 +10,7 @@ import { getPerson, isMultiplayer } from '../people.ts';
 import { asPerson } from '../settings.ts';
 import {
   WEBHOOK_BODY_LIMIT,
+  WEBHOOK_SENDER_BODY_LIMIT,
   WEBHOOK_PREFIX,
   checkWebhookRateLimit,
   createWebhook,
@@ -168,7 +169,7 @@ export async function handleIncomingWebhook(
       return;
     }
 
-    const bodyRes = await readRawBody(req, WEBHOOK_BODY_LIMIT);
+    const bodyRes = await readRawBody(req, ev ? WEBHOOK_SENDER_BODY_LIMIT : WEBHOOK_BODY_LIMIT);
     if (!bodyRes.ok) {
       json(res, bodyRes.status, { error: bodyRes.error });
       return;

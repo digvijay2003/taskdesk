@@ -508,6 +508,7 @@ export function attachBridgeExtension(person: string | null, ws: WebSocket) {
     } catch {
       return;
     }
+    if (!m) return; // the JSON `null`: reading a field of it here would end the service
     if (m.ping) {
       if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ pong: 1 }));
       return;
@@ -687,6 +688,7 @@ export function attachBridgeClient(person: string | null, ws: WebSocket, opts: {
     } catch {
       return;
     }
+    if (!m) return;
     if (!b.ext || b.ext.readyState !== WebSocket.OPEN) {
       fail(m.id, 'Your Chrome extension is not connected. Open Settings › Your computer to connect Chrome.');
       return;
@@ -1081,9 +1083,27 @@ export function bridgeUrlFor(host: string, relay: string | string[] | undefined,
   return bridgeWsUrl(host);
 }
 
+/**
+ * The address the extension connects to when the person asks from the phone app (Settings › Agent browser › Your
+ * Chrome on the phone listener, mobile.ts): the phone's own address (a Tailscale IP or 127.0.0.1 behind the network's
+ * node, port 5272) is not one the computer's Chrome reaches. So the server's own names count: its first public name
+ * that is not the Taskdesk network name (the tailnet name), else, on the Taskdesk network, the relay of the desktop app
+ * on the person's computer, whose loopback port that computer says in its hello (`chromePort`, macchannel.ts). '' when
+ * there is none (the desktop app there is too old to say it, or the computer is offline). Pure.
+ */
+export function phoneBridgeUrl(publicHosts: string[], mesh: string | null, chromePort: number | null): string {
+  const named = publicHosts.find((h) => !mesh || h.toLowerCase() !== mesh.toLowerCase());
+  if (named) return bridgeWsUrl(named);
+  if (mesh && chromePort && Number.isInteger(chromePort) && chromePort >= 1024 && chromePort <= 65535) return `ws://127.0.0.1:${chromePort}/chromebridge/v2`;
+  return '';
+}
+
 /** What the person reads when there is no address for the extension (Taskdesk network, not from the desktop app). */
 export const NO_RELAY_TEXT =
   'Over the Taskdesk network, Chrome reaches Taskdesk through the desktop app. Connect Chrome from the desktop app on the computer with that Chrome (update the app if this stays).';
+/** The same from the phone app: it asks for the computer's Chrome, so that computer's desktop app must be open. */
+export const PHONE_NO_RELAY_TEXT =
+  'Over the Taskdesk network, Chrome reaches Taskdesk through the desktop app on your computer. Open the desktop app there (update it if this stays), then try again.';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Pairing the Chrome Web Store extension (one build for every server): the person's Settings click makes a one-time

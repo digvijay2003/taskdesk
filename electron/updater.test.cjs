@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { compileFunction } = require('node:vm');
-const { uninstallCleanup, windowsHomeFiles, wantsUpdateNow, squirrelEvent, pickRelease, newer, downloadedBytes, updateExe, loginItem, startupItem, windowsIdentity, SQUIRREL_ID } = require('./updater.cjs');
+const { uninstallCleanup, windowsHomeFiles, wantsUpdateNow, squirrelEvent, repairMissingShortcuts, pickRelease, newer, downloadedBytes, updateExe, loginItem, startupItem, windowsIdentity, SQUIRREL_ID } = require('./updater.cjs');
 
 test('Windows installer hooks exit before loading normal desktop modules', () => {
   const main = compileFunction(fs.readFileSync(path.join(__dirname, 'main.cjs'), 'utf8'), ['require', 'process']);
@@ -32,6 +32,21 @@ test('squirrelEvent reads the installer’s start arguments', () => {
   assert.equal(squirrelEvent(['Taskdesk.exe', '--squirrel-firstrun']), null);
   assert.equal(squirrelEvent(['Taskdesk.exe', '--server=https://example.com']), null);
   assert.equal(squirrelEvent(undefined), null);
+});
+
+test('repairMissingShortcuts recreates shortcuts the cancelled install hook did not leave', () => {
+  const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'td-repair-'));
+  const appDir = path.join(root, 'taskdesk', 'app-0.5.192');
+  fs.mkdirSync(appDir, { recursive: true });
+  fs.writeFileSync(path.join(root, 'taskdesk', 'Update.exe'), '');
+  const execPath = path.join(appDir, 'Taskdesk.exe');
+  const app = { getPath: (w) => path.join(root, w), getVersion: () => '0.5.192' };
+  const calls = [];
+  const opts = { execPath, env: { APPDATA: root }, spawnFn: (file, args) => (calls.push([file, args]), { on() {} }) };
+  assert.equal(repairMissingShortcuts(app, { ...opts, argv: ['Taskdesk.exe', '--squirrel-firstrun'] }), true);
+  assert.deepEqual(calls, [[updateExe(execPath), ['--createShortcut=Taskdesk.exe', '--shortcut-locations=StartMenu,Desktop']]]);
+  assert.equal(repairMissingShortcuts(app, { ...opts, argv: ['Taskdesk.exe'] }), false); // once per version
+  fs.rmSync(root, { recursive: true, force: true });
 });
 
 test('newer compares X.Y.Z', () => {

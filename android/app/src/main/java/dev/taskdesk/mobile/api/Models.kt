@@ -287,9 +287,33 @@ data class ChatEvent(
 /** GET /api/mesh: is the Taskdesk network on, and the person's devices on it (server/mesh.ts). */
 @Serializable data class MeshPage(val on: Boolean = false, val devices: List<MeshDevice> = emptyList())
 /** `place`: the place id when the server found this device to be the person's computer running tasks (shown once, as that place; DeviceGroups.kt). */
-@Serializable data class MeshDevice(val id: String = "", val name: String = "", val ip: String? = null, val online: Boolean = false, val lastSeen: String? = null, val place: String? = null)
+@Serializable data class MeshDevice(val id: String = "", val name: String = "", val ip: String? = null, val online: Boolean = false, val lastSeen: String? = null, val place: String? = null, val kind: String? = null, val self: Boolean? = null)
 /** POST /api/mesh/join: a one-time code (valid once, until `expires`). */
 @Serializable data class MeshJoin(val code: String = "", val expires: String = "")
+/** GET /api/mobile/pair (routes/mobile.ts): the person's own Tailscale pairing link (taskdesk://pair?host&port&token)
+ *  for another phone to scan while the Taskdesk network is off; no `url`: no Tailscale on the server. */
+@Serializable data class MobilePair(val url: String? = null, val mesh: Boolean = false)
+
+/** Settings › Environments › Load (GET /api/system/history, server/loadhistory.ts; web/Load.tsx's LoadHistory): the last
+ *  1, 7 or 30 days of one-minute samples as chart buckets, the stats and the verdict. */
+@Serializable data class LoadHistory(
+    val days: Int = 7,
+    val buckets: List<Bucket> = emptyList(),
+    val stats: Stats = Stats(),
+    val advice: Advice = Advice(),
+    /** A server with a paired computer: its name (`machine=computer` gives its history); null without one. */
+    val computer: Computer? = null,
+) {
+    @Serializable data class Bucket(val at: Double = 0.0, val cpu: Double = 0.0, val mem: Double = 0.0, val busy: Double = 0.0)
+    @Serializable data class Stats(
+        val minutes: Double = 0.0, val cpuBusyShare: Double = 0.0, val memTightShare: Double = 0.0, val cpuP95: Double = 0.0,
+        val loadP95: Double = 0.0, val tasksMax: Double = 0.0, val disk: Double = 0.0, val cores: Double = 0.0, val memGb: Double = 0.0,
+    )
+    @Serializable data class Reason(val kind: String = "", val share: Double? = null, val pct: Double? = null)
+    @Serializable data class Suggest(val cores: Double? = null, val memGb: Double? = null, val disk: Boolean? = null)
+    @Serializable data class Advice(val verdict: String = "collecting", val reasons: List<Reason> = emptyList(), val suggest: Suggest = Suggest())
+    @Serializable data class Computer(val name: String = "")
+}
 
 /** Who the phone acts as (GET /api/me), with the person's own switches the phone may change. */
 @Serializable data class Me(
@@ -535,13 +559,28 @@ data class ChatEvent(
     val perPerson: List<Share> = emptyList(),
     val perTask: List<Share> = emptyList(),
     val otherAgents: List<String> = emptyList(),
+    val actual: Breakdown? = null,
+    val plansPending: Boolean = false,
 ) {
+    @Serializable data class Breakdown(val perDay: List<Day>, val perPerson: List<Share>, val perTask: List<Share>)
+
+    fun showing(showActual: Boolean): UsageSummary {
+        val split = actual ?: return this
+        if (showActual) return copy(perDay = split.perDay, perPerson = split.perPerson, perTask = split.perTask)
+        val listProviders = providers.map { p ->
+            p.copy(cost = p.value, share = if (total.cost > 0) p.value / total.cost else 0.0)
+        }.sortedWith(compareBy<Provider> { it.paidAs == "local" }.thenByDescending { it.cost })
+        return copy(providers = listProviders)
+    }
+
     @Serializable data class Share(val id: String = "", val label: String = "", val person: String? = null, val cost: Double = 0.0, val share: Double = 0.0)
     @Serializable data class Total(val cost: Double = 0.0, val paid: Double = 0.0, val perUse: Double = 0.0, val subscriptions: Double = 0.0, val calls: Double = 0.0)
     /** `source`: api (the vendor says the plan) or manual (picked by hand, maybe out of date); `monthly` null: unknown. */
-    @Serializable data class Fee(val id: String = "", val vendor: String? = null, val label: String = "", val plan: String? = null, val planName: String? = null, val source: String? = null, val monthly: Double? = null, val inPeriod: Double = 0.0)
-    /** `stale`: the list is older than 3 days (every refresh failed); its last prices still count, with a note. */
-    @Serializable data class PlanList(val source: String = "", val fetched: Double? = null, val error: String? = null, val stale: Boolean = false)
+    @Serializable data class Fee(val id: String = "", val vendor: String? = null, val label: String = "", val plan: String? = null, val planName: String? = null, val source: String? = null, val setAt: Double? = null, val monthly: Double? = null, val inPeriod: Double = 0.0)
+    /** `stale`: the list is older than 3 days (every refresh failed); its last prices still count, with a note. `list`:
+     *  the vendor's plans (server/fees.ts), what Pick plan offers. */
+    @Serializable data class PlanList(val source: String = "", val fetched: Double? = null, val error: String? = null, val stale: Boolean = false, val list: List<Plan> = emptyList())
+    @Serializable data class Plan(val id: String = "", val name: String = "", val monthly: Double = 0.0)
     /** One provider (server/usagelog.ts `ProviderCost`): `paidAs` subscription, perUse, mixed or local. */
     @Serializable data class Provider(val kind: String = "", val label: String = "", val paidAs: String = "subscription", val cost: Double = 0.0, val share: Double = 0.0, val calls: Double = 0.0, val value: Double = 0.0)
     @Serializable data class Day(val day: String = "", val cost: Double = 0.0, val byProvider: Map<String, Double> = emptyMap())

@@ -37,12 +37,16 @@ object CardParts {
         return host.removePrefix("www.") + path
     }
 
-    /** The site's own name: "stripe" for dashboard.stripe.com, "bbc" for www.bbc.co.uk. */
+    /** Second-level labels that are part of a country's suffix (co.uk, com.au, ac.jp), not a site's name; the same
+     *  list as the web and the iPhone. A short name alone is not enough: web.de, gmx.de and x.ai are sites. */
+    private val suffixSecond = setOf("ac", "co", "com", "edu", "gob", "gov", "ltd", "mil", "ne", "net", "nhs", "or", "org", "plc", "sch")
+
+    /** The site's own name: "stripe" for dashboard.stripe.com, "bbc" for www.bbc.co.uk, "gmx" for mail.gmx.de. */
     fun siteOf(url: String): String {
         val host = hostOf(url)?.removePrefix("www.") ?: return ""
         val parts = host.split('.')
         if (parts.size < 2 || parts.last().all { it.isDigit() }) return host
-        val i = if (parts.size >= 3 && parts[parts.size - 2].length <= 3 && parts.last().length == 2) parts.size - 3 else parts.size - 2
+        val i = if (parts.size >= 3 && parts[parts.size - 2] in suffixSecond && parts.last().length == 2) parts.size - 3 else parts.size - 2
         return parts[i]
     }
 

@@ -149,8 +149,8 @@ export function sshRun(p: Place, script: string, timeoutMs = 20_000, input?: str
     let out = '';
     let err = '';
     const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
-    child.stdout.on('data', (d: Buffer) => (out.length < 4 << 20 ? (out += d.toString()) : undefined));
-    child.stderr.on('data', (d: Buffer) => (err.length < 1 << 20 ? (err += d.toString()) : undefined));
+    child.stdout.setEncoding('utf8').on('data', (d: string) => (out.length < 4 << 20 ? (out += d) : undefined));
+    child.stderr.setEncoding('utf8').on('data', (d: string) => (err.length < 1 << 20 ? (err += d) : undefined));
     child.on('error', (e) => {
       clearTimeout(timer);
       resolve({ code: 255, out, err: err || e.message });

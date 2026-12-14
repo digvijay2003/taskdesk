@@ -10,6 +10,7 @@ import { api, type InstallItem, type InstallStatus } from './api.ts';
 import { I } from './icons.tsx';
 import { Button } from './ui/parts.tsx';
 import { Skeleton } from './components/ui/skeleton.tsx';
+import { Shimmer } from './components/ui/shimmer.tsx';
 import { TourMore } from './TourChoice.tsx';
 import { serverText, t, useT } from './i18n.ts';
 
@@ -90,7 +91,7 @@ export function InstallList({ only, onStatus, onReady, autoStart = false, enterS
     return () => window.removeEventListener('keydown', onKey, true);
   }, [shown, ready, start, enterStarts, extra, startExtra, extraKey]);
 
-  if (!shown) return err ? <p className="tm-note" role="alert">{err}</p> : <p className="muted">{tr('Checking this computer…')}</p>;
+  if (!shown) return err ? <p className="tm-note" role="alert">{err}</p> : <Shimmer className="muted">{tr('Checking this computer…')}</Shimmer>;
   const needed = counted(shown.items);
   const failed = needed.some((i) => i.state === 'failed');
   const missing = needed.filter((i) => i.state === 'missing' || i.state === 'failed').length;

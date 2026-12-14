@@ -15,6 +15,8 @@
 .panel .facts { align-items: stretch; }
 .panel .facts dt { display: flex; align-items: flex-start; gap: 6px; line-height: 16px; }
 .panel .facts dd { line-height: 16px; }
+.model-btn, .model-label { max-width: 100%; min-width: 0; }
+.model-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .panel .fact-ic { display: inline-grid; place-items: center; width: 14px; height: 14px; color: var(--ink-faint); }
 .panel .fact-ic svg { width: 14px; height: 14px; }
 .panel .env-git { display: block; color: var(--ink-muted); font-size: var(--fs-2xs); }

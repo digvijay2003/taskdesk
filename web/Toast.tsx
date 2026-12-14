@@ -5,7 +5,7 @@ import { Button } from "./ui.tsx";
 
 export type ToastState = { text: string; undo?: boolean; next?: string; open?: string };
 
-export function Toast({ toast, onUndo, onOpen, onNext }: { toast: ToastState; onUndo: () => void; onOpen: () => void; onNext: () => void }) {
+export function Toast({ toast, nextShortcut = true, onUndo, onOpen, onNext }: { toast: ToastState; nextShortcut?: boolean; onUndo: () => void; onOpen: () => void; onNext: () => void }) {
   const tr = useT();
   return (
     <div className="toast" role="status">
@@ -21,7 +21,7 @@ export function Toast({ toast, onUndo, onOpen, onNext }: { toast: ToastState; on
         </Button>
       )}
       {toast.next && (
-        <Button variant="ghost" size="sm" className="toast-btn go" onClick={onNext} tip={tr("Next task that needs you · →")} data-hint="next" kbd="→">
+        <Button variant="ghost" size="sm" className="toast-btn go" onClick={onNext} tip={nextShortcut ? tr("Next task that needs you · →") : tr("Next task")} data-hint={nextShortcut ? "next" : undefined} kbd={nextShortcut ? "→" : undefined}>
           {tr("Next task")}
         </Button>
       )}

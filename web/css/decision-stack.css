@@ -1,14 +1,15 @@
 /* decision-stack: loaded after styles.css (main.tsx imports every file in web/css). */
 /* The decision stack (web/Stack.tsx, docs/cards.md "Decision stack"): one card at a time, a row of state squares, the
    overview table, and the folded line in the chat. */
-.stack-card { gap: 10px; padding: 14px 0 10px; }
+.stack-card { gap: 4px; padding: 12px 0 10px; }
+.stack-card > .dock-body { padding-bottom: 4px; }
 /* .dock-card has no padding of its own (its body brings 16px); the rest of the stack's rows need the same inset, or they touch the border. */
 .stack-card > :not(.dock-body) { margin-inline: 16px; }
 .stack-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .stack-title { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stack-meta { flex: 1; min-width: 0; color: var(--ink-faint); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.stack-dots { display: flex; flex-wrap: wrap; gap: 3px; }
+.stack-dots { display: flex; flex-wrap: wrap; gap: 6px; padding-block: 2px; }
 .stack-dot { width: 12px; height: 12px; padding: 0; border: 0; border-radius: var(--radius-2xs); background: var(--line); cursor: pointer; }
 .stack-dot.open { background: var(--surface-strong); box-shadow: inset 0 0 0 1px var(--line); }
 .stack-dot.back { background: var(--warn); }
@@ -34,11 +35,17 @@
 
 .stack-decided { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; font-size: var(--fs-sm); }
 .stack-note { color: var(--ink-muted); font-size: var(--fs-xs); }
-.stack-note-field { width: 100%; }
+.stack-comment { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 
-.stack-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.stack-foot-hint { flex: 1 1 120px; min-width: 0; text-align: right; color: var(--ink-faint); font-size: var(--fs-xs); }
+.stack-card > .stack-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 3px; margin-inline: 13px; }
+.stack-nav { display: flex; gap: 3px; margin-inline-start: auto; }
+.stack-foot .btn.sm { height: 26px; padding-inline: 3px; gap: 3px; font-size: var(--fs-xs); }
+.stack-nav .btn.sm { width: 26px; }
+.stack-foot .btn kbd { display: inline-flex; min-width: 17px; height: 17px; padding-inline: 3px; }
 .stack-empty { color: var(--ink-muted); font-size: var(--fs-sm); padding: 6px 0; }
+/* After the last pick: the answers go out (shimmering text), then went out (tick), until the stack leaves the chat. */
+.stack-finishing { display: flex; align-items: center; gap: 8px; color: var(--ink); padding: 10px 0; font-size: var(--fs-md, var(--fs-sm)); }
+.stack-finished-mark { color: var(--live); font-weight: 600; }
 
 /* The overview: a table that scrolls sideways in a narrow pane. */
 .stack-overview { max-height: 360px; overflow: auto; }

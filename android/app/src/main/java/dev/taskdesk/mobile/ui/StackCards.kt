@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -104,6 +106,13 @@ fun StackDockCard(stack: ChatEvent, a: StackActions) {
     val card = Stacks.current(cards, skipped, at ?: pinned)
     LaunchedEffect(card?.id, card?.state) { if (card != null && Stacks.waiting(card) && card.id != pin) pin = card.id }
     LaunchedEffect(card?.id) { note = ""; noteOpen = false; leftOut = emptyList(); plain = false; asking = null }
+    // The last waiting card was picked: the card says the answers go to the agent instead of staying as it was until
+    // the server's update takes the stack away, so a tap on the last card never looks lost (web/Stack.tsx). It holds the
+    // waiting cards at the pick; a stack whose waiting cards differ from them and is not empty (the agent brought one
+    // back, a pick was undone) shows the cards again.
+    var finishing by remember(stack.id) { mutableStateOf<List<String>?>(null) }
+    val waitingIds = cards.filter { Stacks.waiting(it) }.map { it.id }
+    LaunchedEffect(waitingIds) { finishing?.let { at0 -> if (waitingIds != at0 && waitingIds.isNotEmpty()) finishing = null } }
 
     fun skip() {
         val c = card ?: return
@@ -161,6 +170,10 @@ fun StackDockCard(stack: ChatEvent, a: StackActions) {
         }
         when {
             overview -> StackOverview(cards) { id -> overview = false; at = id }
+            finishing != null -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 6.dp)) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = p.inkMuted)
+                Text(tr("All decided. Sending your answers to the agent…"), color = p.ink, style = MaterialTheme.typography.bodyMedium)
+            }
             card == null -> Text(tr("Every card is decided. The agent works on them; their state shows in the overview."), color = p.inkMuted, style = MaterialTheme.typography.bodyMedium)
             else -> {
                 val waits = Stacks.waiting(card)
@@ -199,14 +212,16 @@ fun StackDockCard(stack: ChatEvent, a: StackActions) {
                             if (k > 0) Box(Modifier.fillMaxWidth().background(p.line).heightIn(min = 0.5.dp, max = 0.5.dp))
                             val first = k == 0
                             Row(
-                                Modifier.fillMaxWidth().background(if (first) p.ink else p.surface).clickable {
+                                Modifier.fillMaxWidth().background(if (first) p.ink else p.surface).clickable(enabled = finishing == null) {
                                     val n = note.trim().ifEmpty { null }
                                     val out = leftOut
                                     val next = Stacks.next(cards, skipped, card.id)
+                                    val last = next == null || next == card.id
+                                    if (last) finishing = waitingIds
                                     skipped = skipped - card.id
-                                    at = if (next != card.id) next else null
+                                    at = if (!last) next else null
                                     if (at == null) pin = null
-                                    a.pick(stack, card, k, n, out) { at = card.id }
+                                    a.pick(stack, card, k, n, out) { finishing = null; at = card.id }
                                 }.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {

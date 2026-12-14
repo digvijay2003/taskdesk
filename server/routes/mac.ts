@@ -1,9 +1,11 @@
 // The Mac channel in the app: the person's Mac (online, a Mac that waits for an OK) and the
-// log (server mode, macchannel.ts); on the Mac the state of its end (macagent.ts).
+// log (server mode, macchannel.ts); on the Mac the state of its end (macagent.ts). POST /api/mac/update-channel
+// {channel, mac?}: a paired computer's own update channel (the person only).
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import { isServer } from '../mode.ts';
-import { answerPairing, forgetRefused, macAuto, macGuardShown, macLog, macStatus, setMacAuto, resolveMac, setPrimaryMac, renameMac, unpair } from '../macchannel.ts';
+import { answerPairing, forgetRefused, macAuto, macGuardShown, macLog, macStatus, setMacAuto, resolveMac, setPrimaryMac, renameMac, setChannelOn, unpair } from '../macchannel.ts';
+import { channelOf } from '../serverupdate.ts';
 import { macAgentStatus } from '../macagent.ts';
 import { ACTIONS } from '../macactions.ts';
 import { forgetMacPhone, setMacGuard, unpairQueued } from '../macguard.ts';
@@ -84,6 +86,15 @@ export function register(router: Router) {
         const working = moving.filter((t) => t.status === 'working').length;
         void closeComputer(person).catch((e) => console.error(`[closing] ${String(e)}`));
         return json(res, 200, { moving: moving.length, working });
+      }
+      // Settings › Maintenance › Update settings: the update channel of a paired computer's own install (its service on
+      // a Mac, the desktop app on Windows and Linux), the person's own pick on the web or the phone; never an agent's.
+      if (parts[2] === 'update-channel' && parts.length === 3) {
+        if (agent) return json(res, 403, { error: 'Only the person picks the update channel of their computer, in Settings › Maintenance.' });
+        const channel = channelOf(body.channel);
+        if (!channel) return json(res, 400, { error: 'channel must be stable, beta or edge' });
+        const r = await setChannelOn(ctx.person, typeof body.mac === 'string' ? body.mac : undefined, channel);
+        return r.ok ? json(res, 200, { ok: true, channel: r.channel, ...macStatus(ctx.person) }) : json(res, r.status, { error: r.error });
       }
       // A refused computer may ask again (the person's or their agent's click: it pairs nothing).
       if (parts[2] === 'refused' && parts[3] === 'forget') {

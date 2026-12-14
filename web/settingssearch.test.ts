@@ -96,7 +96,7 @@ test("every typed word must fit; nothing found is empty", () => {
 test("rows of a section or a mode not shown here stay out", () => {
   const mac = settingsRows(SECTIONS.filter((s) => s.id !== "passwords"), { server: false, mp: false, electron: false });
   assert.ok(!mac.some((r) => r.section === "passwords"));
-  assert.ok(!mac.some((r) => r.label === "Only my tasks"));
+  assert.ok(!mac.some((r) => r.label === "Only my sessions"));
   assert.ok(mac.some((r) => r.label === "Keep the computer awake while tasks work"));
   assert.ok(!rows.some((r) => r.label === "Keep the computer awake while tasks work"));
 });
@@ -104,6 +104,23 @@ test("rows of a section or a mode not shown here stay out", () => {
 test("markParts marks what was typed, at a word's start first", () => {
   assert.deepEqual(markParts("Voice input", "inp"), [["Voice ", false], ["inp", true], ["ut", false]]);
   assert.deepEqual(markParts("Show Bots", ""), [["Show Bots", false]]);
+});
+
+test("markParts marks labels with quotes, which fold() drops", () => {
+  assert.deepEqual(markParts("Task names in the app's language", "language"), [
+    ["Task names in the app's ", false],
+    ["language", true],
+  ]);
+  assert.deepEqual(markParts("Sites with “Sign in with Google”", "google"), [
+    ["Sites with “Sign in with ", false],
+    ["Google", true],
+    ["”", false],
+  ]);
+  assert.deepEqual(markParts("Agent's folder for this chat", "folder"), [
+    ["Agent's ", false],
+    ["folder", true],
+    [" for this chat", false],
+  ]);
 });
 
 test("every fixed label of a settings row in web/ is in the index", () => {

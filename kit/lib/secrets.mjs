@@ -202,8 +202,9 @@ function vaultGet(service, name) {
   if (hit && Date.now() - hit.at < TTL) return { value: hit.value }
   const task = process.env.TASKDESK_TASK
   // The task's own key (server/authz.ts mcpTokenFor, in the session's env): an "Asks you" approval holds for the
-  // task whose session has it, not for anyone who knows the task's id.
-  const taskKey = process.env.TASKDESK_TASK_KEY
+  // task whose session has it, not for anyone who knows the task's id. On a shared server it arrives as
+  // TASKDESK_MCP_TOKEN, the name the run-as wrapper takes as a secret (server/runas.ts splitEnv).
+  const taskKey = process.env.TASKDESK_TASK_KEY || process.env.TASKDESK_MCP_TOKEN
   const r = call('/kitapi/secret/get', { body: { name, service, ...(task ? { task } : {}), ...(task && taskKey ? { taskKey } : {}), by: 'kit' }, timeoutMs: 50_000 })
   if (!fromKitApi(r)) return { local: true }
   if (r.status === 200 && typeof r.body?.value === 'string') {

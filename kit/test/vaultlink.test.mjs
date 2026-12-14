@@ -92,9 +92,16 @@ test('a refusal carries its reason; whether a key exists never reads it', () => 
     assert.equal(sec.readValueOrThrow('taskdesk', 'ASKS'), 'a')
     assert.equal(calls.at(-1).body.task, 't-1', 'the task goes along: the approval is per task')
     assert.equal(calls.at(-1).body.taskKey, 'task-key-example')
+    // On a shared server the same key arrives as TASKDESK_MCP_TOKEN (a secret of the unit, server/runas.ts splitEnv).
+    delete process.env.TASKDESK_TASK_KEY
+    process.env.TASKDESK_MCP_TOKEN = 'unit-key-example'
+    const unit = fake({ ASKS: { value: 'a', level: 'approval' } })
+    assert.equal(sec.readValueOrThrow('taskdesk', 'ASKS'), 'a')
+    assert.equal(unit.at(-1).body.taskKey, 'unit-key-example')
   } finally {
     delete process.env.TASKDESK_TASK
     delete process.env.TASKDESK_TASK_KEY
+    delete process.env.TASKDESK_MCP_TOKEN
   }
   fake({ ASKS: { value: 'a', level: 'approval' } })
   const before = sec.listItems()

@@ -43,12 +43,17 @@ own "Needs you", `connectors` the broken connectors, `total` both with a connect
 change and the move read the connectors' state again first (`refreshLogins`), so the count follows at once. The
 phones show a pointer to Settings › Passwords and keys › Keys on their Passwords page (read only).
 
+The phone apps have the same Keys page as the web, Show and Copy included: a key that fills at once shows its value
+inline with Hide, and Copy puts it on the clipboard marked sensitive, cleared after 60 s. Each Show and Copy asks for
+face, fingerprint or the device code right before the call (iPhone: LocalAuthentication; Android: `secure/Keys.kt`
+`Auth.confirm`). A key at another level opens only on a device that holds its vault, as on the web.
+
 ## One way to read a key
 
 Every reader goes through one function, which knows the levels:
 
 - In the service: `serverSecret(person, name)` (`server/secrets.ts`): model providers (`providers.ts` `readKey`/`readKeyFor`), voice, messenger bot tokens (`channels.ts`), the Secrets page's check. Only "Fills at once".
-- In the kit (`kit/lib/secrets.mjs`): `taskdesk secret get/set/rm/list/check`, `taskdesk headers`, `taskdesk run`, the connector gateway and the providers' `apiKeyHelper` (`taskdesk secret get NAME`). The kit asks the service over loopback (`/kitapi/secret/*`, `server/kitlink.ts`), with the person's own kit key. "Asks you" goes along with the session's `TASKDESK_TASK` and `TASKDESK_TASK_KEY` (the task's own key, the same one its MCP calls carry, `server/authz.ts` `mcpTokenFor`; a task's id alone is not enough) and waits for the approval (about 40 s); without them it is refused with the reason, and so is "Never for agents".
+- In the kit (`kit/lib/secrets.mjs`): `taskdesk secret get/set/rm/list/check`, `taskdesk headers`, `taskdesk run`, the connector gateway and the providers' `apiKeyHelper` (`taskdesk secret get NAME`). The kit asks the service over loopback (`/kitapi/secret/*`, `server/kitlink.ts`), with the person's own kit key. "Asks you" goes along with the session's `TASKDESK_TASK` and `TASKDESK_TASK_KEY` (the task's own key, the same one its MCP calls carry, `server/authz.ts` `mcpTokenFor`; a task's id alone is not enough; on a shared server it reaches the session as the unit's secret `TASKDESK_MCP_TOKEN`, never argv) and waits for the approval (about 40 s); without them it is refused with the reason, and so is "Never for agents".
 
 The kit's link (`TASKDESK_KIT_VAULT` in its own store: the Keychain on a Mac, `secrets.json` elsewhere) holds the service's loopback address and the person's key; the service keeps only the key's hash (`<data>/kit-links.json`). The service checks it at once at every start (key and address; `taskdesk secret link --hash` prints both) and writes a new one when either differs: on a computer into its own user's store, on a shared server through each person's kit (`taskdesk secret link --stdin`), never as root into their files. Only the service on the default port (5270) hands out links, so a second instance cannot take the kit over; `TASKDESK_KIT_LINK=on|off` overrides (a real install on another port sets `on`).
 
@@ -86,7 +91,7 @@ Otherwise the old copies stay, read only (see "Old copies"), and a key not in th
 | `POST /api/secrets/set` | `{ name, service?, value, title?, level? }` |
 | `POST /api/secrets/delete` | into its vault's archive |
 | `POST /api/secrets/level` | `{ name, service?, level }`, out of "Fills at once" |
-| `POST /api/secrets/reveal` | a "Fills at once" value; the person only, never from the server itself on a shared server |
+| `POST /api/secrets/reveal` | a "Fills at once" value; the person only, never from the server itself on a shared server; the phone apps too (the phone listener lets it through, never keeps its answer for a repeat, and the app asks for face, fingerprint or the device code first) |
 | `POST /api/secrets/check` | one cheap request with a key of a known service (Stripe, GitHub, Linear, Slack, Resend, OpenRouter, OpenAI, HubSpot, Cal.com, Telnyx) |
 | `POST /api/secrets/title` | `{ name, service?, title }` |
 

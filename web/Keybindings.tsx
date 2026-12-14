@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "./api.ts";
 import { keycaps } from "./dialogs.tsx";
+import { fold, hasFolded } from "./find.ts";
 import { I } from "./icons.tsx";
 import { useT } from "./i18n.ts";
 import { keyText } from "./keys.ts";
@@ -66,11 +67,11 @@ export function KeybindingsPage({ shown, flash, hints }: { shown: (a: KeyAction)
   // A few labels name a place ("Open a link in {where}"): filled in here.
   const label = (a: KeyAction) =>
     tr(a.label, a.params ? Object.fromEntries(Object.entries(a.params).map(([k, v]) => [k, tr(v === "linkTarget" ? linkTarget() : here())])) : undefined);
-  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const words = fold(q).split(/\s+/).filter(Boolean);
   const hit = (a: KeyAction) => {
     const keys = keysOf(a, map).join(" ");
-    const hay = `${a.label} ${label(a)} ${a.note ?? ""} ${a.note ? tr(a.note) : ""} ${tr(a.group)} ${keys} ${keyText(keys)} ${a.fixed ?? ""}`.toLowerCase();
-    return words.every((w) => hay.includes(w));
+    const hay = `${a.label} ${label(a)} ${a.note ?? ""} ${a.note ? tr(a.note) : ""} ${tr(a.group)} ${keys} ${keyText(keys)} ${a.fixed ?? ""}`;
+    return words.every((w) => hasFolded(hay, w));
   };
   const rows = useMemo(() => KEYMAP.filter((a) => shown(a) && hit(a)), [map, q, shown]); // eslint-disable-line react-hooks/exhaustive-deps
   const changed = Object.keys(map).length;
@@ -169,11 +170,11 @@ export function KeybindingsPage({ shown, flash, hints }: { shown: (a: KeyAction)
           size="sm"
           variant="outline"
           className={`kb-key${recording ? " kb-rec" : ""}${mine ? " kb-mine" : ""}`}
-          aria-label={tr("Change the key for {name}", { name: label(a) })}
           tip={recording ? tr("Press the new key · esc cancels · ⌫ no key") : tr("Change the key")}
           onClick={() => (recording ? stop() : (setAsk(null), setFirst(null), setRec(a.id)))}
         >
           {recording ? (first ? <>{keycaps(seqText([first]))} …</> : tr("Press keys…")) : keys.length ? keycaps(keysLabel(keys)) : <span className="muted">{tr("No key")}</span>}
+          <span className="sr-only">{tr("Change the key for {name}", { name: label(a) })}</span>
         </Button>
       </span>
     );
