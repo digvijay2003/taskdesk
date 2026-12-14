@@ -38,8 +38,11 @@ function botsFor(person: string | null, everyone: boolean): BotStats[] {
   const now = Date.now();
   const pa = assistantOf(person);
   const im = managerOf(person);
-  // Each Bot's week starts on Monday 00:00 where its owner is: two days more are read, so every zone's Monday is in.
-  const rows = mine.length || pa || im ? loadRows(weekStart(now) - 2 * 86_400_000, now) : [];
+  // Each Bot's week starts on Monday 00:00 where its owner is: the rows are read from the earliest of those Mondays.
+  // (Two days before the server's Monday were not enough: on a Sunday evening in Los Angeles a UTC server is already
+  // in its Monday, and the owner's week began six days before that.)
+  const owners = new Set([...mine.map((t) => t.owner), ...(pa ? [getTask(pa.task.id)?.owner] : []), ...(im ? [getTask(im.task.id)?.owner] : [])]);
+  const rows = owners.size ? loadRows(Math.min(...[...owners].map((o) => weekStart(now, personZone(o)))), now) : [];
   const weekOf = (owner: string | null | undefined): UsageRow[] => {
     const since = weekStart(now, personZone(owner));
     return rows.filter((r) => r.t >= since);
