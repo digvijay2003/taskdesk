@@ -112,6 +112,21 @@ test('the flow: waiting, the paste link, the code into its input, the token stra
   assert.doesNotMatch(JSON.stringify(keyFlowOf('ann')), /sk-ant-/);
 });
 
+test('a token that arrives in two pieces is saved whole, not its first part (#2755)', async () => {
+  _test.reset();
+  const f = fakeProc();
+  const saved: string[] = [];
+  const v = startKeyFlow('ann', { id: 'n1', name: 'anns-mac', platform: 'mac' }, null, { start: () => f.proc, save: async (token, email) => (saved.push(token), email ?? '?') });
+  f.out(`${PASTE}\n`);
+  keyCode('ann', v.id, 'code-123456789');
+  f.out(`Long-lived authentication token created\n${TOKEN.slice(0, 40)}`);
+  assert.equal(keyFlowOf('ann')?.state, 'code-sent', 'the first piece alone is not a token yet');
+  assert.ok(!f.killed());
+  f.out(`${TOKEN.slice(40)}\n`);
+  await until('done', () => keyFlowOf('ann')?.state === 'done');
+  assert.deepEqual(saved, [TOKEN]);
+});
+
 test('the flow fails with a plain line: no Claude Code, refused, ended without a key, a code not accepted, a key not kept', async () => {
   _test.reset();
   const c = { id: 'n1', name: 'anns-pc', platform: 'windows' as const };
