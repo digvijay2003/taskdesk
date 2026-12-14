@@ -73,7 +73,8 @@ before each of its tool calls (`guard` in `LoopOptions`, `loopGuard`):
   the repository root up to the task folder), in order, matched like Claude Code (`^(?:matcher)$` on the name Claude
   Code would see: `Bash`, `Edit`, `mcp__server__tool`). Each gets the call as JSON on stdin (`tool_name`,
   `tool_input`, `cwd`, `session_id`, `hook_event_name`). Exit 2, or a JSON answer with `permissionDecision: deny` or
-  `decision: block`, refuses the call; the model gets the hook's text as the tool's error. A JSON answer with
+  `decision: block`, refuses the call; the model gets the hook's text as the tool's error. `permissionDecision: ask` or
+  `defer` refuses it too, since nobody can answer during a loop turn. A JSON answer with
   `hookSpecificOutput.updatedInput` changes the call: the next hooks get the new input, the Bot level is checked on it
   again, and it is what runs. Other failures let it run.
 - A Bot's level always, also without the team profile: `levelBlock` from `kit/hooks/merge-needs-green.mjs` (below level

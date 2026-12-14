@@ -2137,6 +2137,7 @@ const hookedSharePartitions = new Set();
 function openShareWindow(shareId) {
   if (!URL) return;
   const partition = `share:${shareId}`;
+  hookDownloads(session.fromPartition(partition));
   const shareUrl = mesh.shareOrigin(URL, shareId);
   const shareWin = new BrowserWindow({
     width: 1120,
@@ -2512,6 +2513,29 @@ function takeOpen() {
   fs.rmSync(OPEN_FILE, { force: true });
   return watch.pendingOpen(saved, server.savedServers(SERVER_FILE, serversOpts()).current);
 }
+// Downloads go straight into the Downloads folder, never through the system's Save dialog (downloads.cjs): the main
+// and private windows, the preview's webview and every share window. The page that started one (a webview's: its
+// host page; a share window: the main window) gets `download:done` and shows the file's name in a toast.
+const downloads = require('./downloads.cjs');
+const downloadSessions = new WeakSet();
+function hookDownloads(ses) {
+  if (!ses || downloadSessions.has(ses)) return;
+  downloadSessions.add(ses);
+  downloads.attach(ses, {
+    dir: () => app.getPath('downloads'),
+    tell: (contents, info) => {
+      const host = contents && !contents.isDestroyed() ? contents.hostWebContents || contents : null;
+      const w = host ? BrowserWindow.fromWebContents(host) : null;
+      const page = w && (w === win || w === privateWin) ? host : win?.webContents;
+      if (page && !page.isDestroyed()) page.send('download:done', info);
+    },
+  });
+}
+app.whenReady().then(() => {
+  hookDownloads(session.defaultSession);
+  hookDownloads(session.fromPartition(ARTIFACT_PARTITION));
+});
+
 // The watchers start a little after the app (the current server and its node first) and follow the list every 5 min.
 app.whenReady().then(() => {
   setTimeout(() => void syncWatchers(), 20_000).unref?.();
