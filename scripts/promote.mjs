@@ -4,14 +4,14 @@
 //                                                         text into the log and the job summary, outputs for the jobs
 //   release                                              the tag and the GitHub release of the plan
 //   changelog                                            stable only: a branch with CHANGELOG "Unreleased" moved into
-//                                                         the release's section and package.json at the next minor (with
+//                                                         the release's section and package.json at the next patch (with
 //                                                         its copies ios/project.yml MARKETING_VERSION and android/VERSION)
 // Needs gh (GH_TOKEN); `changelog` runs in a checkout of the branch.
 import { execFileSync } from 'node:child_process'
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { planBeta, planStable, planText, REPO, BRANCH } from './release-gh.mjs'
-import { betaDownloadNotes, compareVersions, isOff, platformLine, releaseBuildLine, nextMinor, releaseChangelog, setMarketingVersion, setPackageVersion } from './release-lib.mjs'
+import { betaDownloadNotes, compareVersions, isOff, platformLine, releaseBuildLine, versionAfterStable, releaseChangelog, reviewedReleaseNotes, setMarketingVersion, setPackageVersion, thanksLines } from './release-lib.mjs'
 
 const argv = process.argv.slice(2)
 const cmd = argv[0]
@@ -31,8 +31,13 @@ async function plan() {
   if (to === 'stable' && platforms !== 'server,desktop') throw new Error('Choose mobile platforms only on a manual beta.')
   const p = to === 'beta' ? await planBeta({ commit, branch, olderDesktop, platforms }) : await planStable({ commit, branch, olderDesktop })
   if (p.android && isOff(process.env.PLAY_PROMOTE)) throw new Error('PLAY_PROMOTE blocks this Android promotion. Wait for the hold to lift or select a beta without Android.')
+  const dryRun = argv.includes('--dry-run')
+  if (!dryRun) {
+    p.review = { tag: opt('reviewed-tag'), sha: commit, text: process.env.REVIEWED_NOTES }
+    p.review.text = reviewedReleaseNotes(p, p.review)
+  }
   writeFileSync(planFile, JSON.stringify(p, null, 2))
-  const text = planText(p, argv.includes('--dry-run'))
+  const text = planText(p, dryRun)
   console.log(text)
   summary(`## Plan\n\n\`\`\`\n${text}\n\`\`\``)
   output('to', p.to)
@@ -78,9 +83,12 @@ function publish(p) {
 
 function release() {
   const p = JSON.parse(readFileSync(planFile, 'utf8'))
-  const notes = `${p.notes}\n\n${p.to === 'beta' ? `Beta of ${p.version}` : `Stable from ${p.beta}`}. ${releaseBuildLine(p)}\n${platformLine(p.platforms)}${p.to === 'beta' ? `\n\n${betaDownloadNotes(REPO)}` : ''}`
+  const reviewed = reviewedReleaseNotes(p, p.review)
+  const thanks = thanksLines(p.commits.map((commit) => commit.login))
+  const compare = p.since ? `\n\n[Full changelog](https://github.com/${REPO}/compare/${p.since}...${p.tag})` : ''
+  const notes = `${reviewed}${compare}\n\n${thanks}\n\n${p.to === 'beta' ? `Beta of ${p.version}` : `Stable from ${p.beta}`}. ${releaseBuildLine(p)}\n${platformLine(p.platforms)}${p.to === 'beta' ? `\n\n${betaDownloadNotes(REPO)}` : ''}`
   publish({ tag: p.tag, sha: p.sha, notes, prerelease: p.prerelease })
-  // Stable from an older beta: the newest beta again as the next minor's first beta, right after the stable, so the
+  // Stable from an older beta: the newest beta again as the next version's first beta, right after the stable, so the
   // beta channel (which sorts a release after all its betas) keeps the newest code (release-lib retagAfterStable).
   if (p.retag) {
     const version = p.retag.tag.replace(/^v/, '').replace(/-beta\.\d+$/, '')
@@ -98,8 +106,8 @@ function changelog() {
   const date = new Date().toISOString().slice(0, 10)
   const pkg = readFileSync('package.json', 'utf8')
   const current = JSON.parse(pkg).version
-  // The next minor (release-lib nextMinor); never back: after a hotfix X.Y.1 master is already on X.(Y+1).0 or later.
-  const next = compareVersions(nextMinor(p.version), current) > 0 ? nextMinor(p.version) : current
+  // Every stable is a patch: X.Y.Z → X.Y.(Z+1), never back (release-lib versionAfterStable).
+  const next = versionAfterStable(p.version, current)
   const bump = current !== next
   writeFileSync('CHANGELOG.md', releaseChangelog(readFileSync('CHANGELOG.md', 'utf8'), p.changelog, p.version, date))
   const files = ['CHANGELOG.md']

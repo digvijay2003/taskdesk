@@ -684,6 +684,8 @@ export function placeClaudeToken(): Promise<string | null> {
 }
 
 let ghCache: { at: number; token: string | null } | null = null;
+/** After a GitHub sign-in or sign-out: new sessions read gh's token again instead of a copy from before. */
+export const forgetGhToken = () => void (ghCache = null);
 /** The GitHub CLI login of this Mac (null without one). */
 export function placeGhToken(): string | null {
   if (ghCache && Date.now() - ghCache.at < 10 * 60_000) return ghCache.token;
@@ -1215,11 +1217,13 @@ async function checkAccount(a: RegAccount): Promise<CheckResult> {
 async function checkAccounts(r: Registry, force = false): Promise<Set<string>> {
   const now = Date.now();
   const checked = new Set<string>();
-  const results = await Promise.all(r.accounts.map((a) => (force ? !!tokenOf(a) : dueForCheck(a, now)) ? checkAccount(a) : null));
+  const snap = [...r.accounts];
+  const results = await Promise.all(snap.map((a) => (force ? !!tokenOf(a) : dueForCheck(a, now)) ? checkAccount(a) : null));
+  const live = new Set(registry().accounts);
   let changed = false;
-  r.accounts.forEach((a, i) => {
+  snap.forEach((a, i) => {
     const res = results[i];
-    if (!res) return;
+    if (!res || !live.has(a)) return;
     if (res.kind === 'unknown') return void mpUsageFailed.set(a.id, now);
     mpUsageFailed.delete(a.id);
     const had = !!a.problem;

@@ -45,6 +45,20 @@ class QuoteTest {
     }
 
     @Test
+    fun sourceCases() {
+        val list = cases["source"]!!.jsonArray
+        assertTrue(list.size >= 3)
+        for (c in list) {
+            val o = c.jsonObject
+            val name = o["name"]!!.jsonPrimitive.content
+            val events = o["events"]!!.jsonArray.map { ChatEvent(id = it.jsonObject["id"]!!.jsonPrimitive.content, kind = "assistant", text = it.jsonObject["text"]!!.jsonPrimitive.content) }
+            val reply = o["reply"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
+            val want = o["source"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
+            assertEquals(name, want, Quotes.sourceOf(events, Quote("the agent's message", o["excerpt"]!!.jsonPrimitive.content), reply)?.id)
+        }
+    }
+
+    @Test
     fun roundTrip() {
         val q = Quote("the agent's message", Quotes.excerptOf("Line one\nLine two\n\n- item"))
         val sent = Quotes.withQuote("My answer\n\nwith two paragraphs", q)

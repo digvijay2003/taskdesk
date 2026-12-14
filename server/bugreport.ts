@@ -30,7 +30,10 @@ import { getProvider } from './providers.ts';
 
 export const SCHEMA = 'taskdesk.bug-report/1';
 export const DEFAULT_REPORT_URL = 'https://reports.taskdesk.dev/api/taskdesk-reports';
-/** Where an agent takes a report on GitHub (the preferred way): issues and pull requests of the open-source repo. */
+/** Where Report it (via Email) ends up: the team's receiver (`TASKDESK_REPORT_URL`) mails each report there. */
+export const SUPPORT_EMAIL = 'support@taskdesk.dev';
+
+/** Where an agent takes a report on GitHub (the preferred way): issues of the open-source repo. */
 export const reportRepo = (env: Record<string, string | undefined> = process.env) => env.TASKDESK_REPORT_REPO?.trim() || 'taskdeskdev/taskdesk';
 export const TEXT_MAX = 5000;
 export const SCREENSHOT_MAX_BYTES = 1_500_000;
@@ -87,6 +90,9 @@ const OCTET = '(?:25[0-5]|2[0-4]\\d|[01]?\\d\\d?)';
 // Not a version after a name (a browser version after its name).
 const IPV4 = new RegExp(`(?<![A-Za-z0-9.])(?<![A-Za-z]/)(?:${OCTET}\\.){3}${OCTET}(?!\\.?[A-Za-z0-9])`, 'g');
 const IPV6 = /(?<![A-Za-z0-9:.])(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}(?![\w:])|(?<![A-Za-z0-9:.])(?:[0-9a-f]{1,4}:){1,6}:[0-9a-f]{0,4}(?::[0-9a-f]{1,4}){0,5}(?![\w:])/gi;
+/** A Windows home folder (C:\Users\<name>, d:/users/<name>, or JSON-escaped with doubled backslashes) or a WSL home
+ *  seen from Windows (\\wsl.localhost\<distro>\home\<name>, \\wsl$\…): the drive or share goes too, so only ~ is left. */
+const WINDOWS_HOME = /\b[A-Za-z]:[\\/]+(?:Users|Documents and Settings)[\\/]+[^\\/\s'"]+|\\{2,}wsl(?:\.localhost|\$)\\+[^\\\s'"]+\\+home\\+[^\\\s'"]+/gi;
 const URL_PASSWORD = /([a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^:\s/@"']*:)(?!\[secret\])([^\s/@"']+)@/g;
 const AUTH_SCHEME = /\b((?:[Bb]earer|Basic)\s+)(?!\[secret\])([^\s"',;]{8,})/g;
 const KEY_VALUE = /\b([A-Za-z0-9_-]*?(?:api[_-]?key|token|secret|password|passwd|pass|authorization|cookie|session)["']?\s*[:=]\s*(?:(?:Bearer|Basic)\s+)?)(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^\s"',;]{6,}))/gi;
@@ -132,6 +138,7 @@ export function mask(text: string, known: string[] = knownWords()): string {
     t = t.replace(new RegExp(w.includes('/') ? escape(w) : `(?<![A-Za-z0-9])${escape(w)}(?![A-Za-z0-9])`, 'gi'), label);
   }
   return t
+    .replace(WINDOWS_HOME, '~')
     .replace(/\/(?:home|Users)\/[^/\s'"]+/g, '~')
     .replace(URL_PASSWORD, '$1[secret]@')
     .replace(KEY_VALUE, (_, prefix: string, dq?: string, sq?: string) => (dq !== undefined ? `${prefix}"[secret]"` : sq !== undefined ? `${prefix}'[secret]'` : `${prefix}[secret]`))
@@ -532,11 +539,11 @@ export function offerReport(taskId: string, source: Exclude<ReportSource, 'manua
   addEvent(taskId, {
     kind: 'ask',
     question: 'Report this error to the Taskdesk team?',
-    context: `${source === 'orchestrator' ? 'Taskdesk noticed a problem' : 'Taskdesk hit an error'}: ${short}\n\nOn GitHub (the preferred way) an agent opens a public issue in ${reportRepo()} by its contribution guide and, when it can, a pull request with the fix; it asks you to sign in to GitHub first if needed and shows you the text before it posts. Or send the report privately to the Taskdesk team. Either way it holds the error with its stack trace, the versions and this task's technical steps (no chat text), with keys, emails, names, addresses and hosts masked.`,
+    context: `${source === 'orchestrator' ? 'Taskdesk noticed a problem' : 'Taskdesk hit an error'}: ${short}\n\nVia GitHub, an agent writes a public issue in ${reportRepo()} with steps to reproduce it and shows it to you before it posts; it signs you in to GitHub first if needed and changes no code.${reportUrl() ? ` Via Email, Taskdesk sends it to ${SUPPORT_EMAIL}, not public; no mail account needed.` : ''} Either way it holds the error with its stack trace, the versions and this task's technical steps (no chat text), with keys, emails, names, addresses and hosts masked.`,
     options: [
-      { label: 'Report it', reply: 'bug-github', description: `On GitHub: a new task opens an issue in ${reportRepo()} and, when it can, a pull request with the fix (public, shown to you first)` },
-      ...(reportUrl() ? [{ label: 'Send privately', reply: 'bug-send', description: 'Only to the Taskdesk team, not public', more: true }] : []),
-      { label: 'See it first', reply: 'bug-look', description: 'Opens the report: what goes along, a screenshot and your note' },
+      { label: 'Report it (via GitHub)', reply: 'bug-github', description: `A new task writes a public issue in ${reportRepo()} for you to review; no fork, no code change` },
+      ...(reportUrl() ? [{ label: 'Report it (via Email)', reply: 'bug-send', description: `To ${SUPPORT_EMAIL}, not public` }] : []),
+      { label: 'Show me how the report will look first', reply: 'bug-look', description: 'Opens the report: what goes along, a screenshot and your note' },
       { label: 'Not now', reply: 'bug-no' },
       { label: 'Never ask', reply: 'bug-never', description: 'No more offers; Report a bug still works (⌘K)', more: true },
     ],
@@ -568,10 +575,11 @@ export function offerDraft(taskId: string, kind: ReportKind, title: string, body
   const what = kind === 'idea' ? 'idea' : 'bug report';
   const card = addEvent(taskId, {
     kind: 'ask',
-    question: `Send this ${what} to the Taskdesk team on GitHub?`,
-    context: `**${t}**\n\n${b}\n\n---\n\nSend posts it as a public issue in ${reportRepo()} with your GitHub account, exactly as shown (keys, emails, names and hosts are masked). A new task posts it and, when it can, opens a pull request. To change it, write what to change.`,
+    question: `Report this ${what} to the Taskdesk team?`,
+    context: `**${t}**\n\n${b}\n\n---\n\nVia GitHub, a new task posts it as a public issue in ${reportRepo()} with your GitHub account, exactly as shown (keys, emails, names and hosts are masked).${reportUrl() ? ` Via Email, Taskdesk sends exactly this text to ${SUPPORT_EMAIL}, not public.` : ''} To change it, write what to change.`,
     options: [
-      { label: 'Send', reply: 'report-send', description: `Post it in ${reportRepo()} (public)` },
+      { label: 'Report it (via GitHub)', reply: 'report-send', description: `Post it in ${reportRepo()} (public)` },
+      ...(reportUrl() ? [{ label: 'Report it (via Email)', reply: 'report-email', description: `To ${SUPPORT_EMAIL}, not public` }] : []),
       { label: 'Not now', reply: 'report-no', description: 'Nothing is posted' },
     ],
     links: [],
@@ -596,4 +604,52 @@ export async function answerOffer(taskId: string, reportId: string, choice: stri
   if (overLimit(s.person)) return { status: 429, body: { error: `At most ${PER_HOUR} reports an hour. Try again later.` }, close: false };
   const sent = await sendReport({ person: s.person, offerId: s.id, text: note, client, task: getTask(taskId) }, fetcher);
   return { status: 200, body: { ok: true, report: { id: sent.id, status: sent.status } }, close: true };
+}
+
+/** The report as a GitHub issue (title and Markdown body): what the fallback buttons of the report dialog copy and
+ *  prefill, when neither the agent's GitHub issue nor the email to support goes (sending off, offline). The preview's
+ *  report is already masked by the server. */
+type PreviewReport = {
+  kind?: string; text?: string; summary?: string;
+  app?: { version?: string; commit?: string | null; mode?: string };
+  system?: { os?: string; release?: string; arch?: string; node?: string; claude_code?: string | null };
+  client?: { platform?: string; version?: string };
+  task?: { engine?: string; model?: string; status?: string; error?: string; steps?: string[] };
+  errors?: { client?: string[]; service?: string[] };
+};
+
+const firstLine = (s: string | undefined) => (s ?? '').split('\n').map((x) => x.trim()).find(Boolean) ?? '';
+
+export function issueOf(r: PreviewReport): { title: string; body: string } {
+  const idea = r.kind === 'idea';
+  const head = firstLine(r.text) || firstLine(r.summary) || (idea ? 'Idea' : 'Bug');
+  const title = head.length > 120 ? `${head.slice(0, 119)}…` : head;
+  const out: string[] = [];
+  const section = (name: string, lines: (string | undefined | null | false)[], code = false) => {
+    const l = lines.filter((x): x is string => !!x);
+    if (!l.length) return;
+    out.push(`### ${name}`, code ? '```\n' + l.join('\n') + '\n```' : l.join('\n'), '');
+  };
+  section(idea ? 'The idea' : 'What happened', [r.text?.trim()]);
+  section('Error', [r.summary], true);
+  const a = r.app ?? {}, s = r.system ?? {}, c = r.client ?? {};
+  section('Versions', [
+    a.version && `- Taskdesk ${a.version}${a.commit ? ` (${a.commit})` : ''}${a.mode ? `, ${a.mode}` : ''}`,
+    s.os && `- ${[s.os, s.release, s.arch].filter(Boolean).join(' ')}${s.node ? `, Node ${s.node}` : ''}${s.claude_code ? `, Claude Code ${s.claude_code}` : ''}`,
+    c.platform && `- Client: ${[c.platform, c.version].filter(Boolean).join(' ')}`,
+  ]);
+  if (r.task) section('Steps', [...(r.task.steps ?? []).slice(-30), r.task.error && `Last error: ${r.task.error}`], true);
+  const lines = [...(r.errors?.service ?? []), ...(r.errors?.client ?? [])].slice(-10);
+  section('Error lines', lines, true);
+  return { title, body: out.join('\n').trim() };
+}
+
+/** GitHub's "new issue" page with the title and body filled in. The address stays under GitHub's limit: the body is
+ *  cut (with a note) when the address would get too long. */
+export function prefilledIssueUrl(repo: string, issue: { title: string; body: string }, max = 7000): string {
+  const base = `https://github.com/${repo}/issues/new?title=${encodeURIComponent(issue.title)}&body=`;
+  let body = issue.body;
+  const note = '\n\n_(cut: the rest did not fit into the address)_';
+  while (body && base.length + encodeURIComponent(body).length > max) body = body.slice(0, Math.floor(body.length * 0.8));
+  return base + encodeURIComponent(body === issue.body ? body : body + note);
 }

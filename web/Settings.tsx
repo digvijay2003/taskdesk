@@ -155,6 +155,7 @@ export function Settings({
   sections,
   section,
   onSection,
+  onPreload,
   onClose,
   ctx,
   jump,
@@ -165,6 +166,8 @@ export function Settings({
   sections: SettingsSection[];
   section: SettingsId;
   onSection: (id: SettingsId) => void;
+  /** Prefetch a lazy Settings section chunk on hover/focus so opening it feels instant. */
+  onPreload?: (id: SettingsId) => void;
   onClose: () => void;
   /** What this app is, for which rows the search may show. */
   ctx: SearchCtx;
@@ -455,7 +458,10 @@ export function Settings({
                   role="option"
                   aria-selected={i === active}
                   className={`settings-hit ${i === active ? "on" : ""} ${h.section === current.id && (h.isSection || i === active) ? "here" : ""}`}
-                  onMouseMove={() => setActive(i)}
+                  onMouseMove={() => {
+                    setActive(i);
+                    onPreload?.(h.section);
+                  }}
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => open(i)}
                 >
@@ -481,6 +487,8 @@ export function Settings({
                   className={`settings-item ${s.id === marked ? "sel" : ""}`}
                   aria-current={s.id === marked ? "page" : undefined}
                   aria-keyshortcuts={ariaKeys(s.keys)}
+                  onMouseEnter={() => onPreload?.(s.id)}
+                  onFocus={() => onPreload?.(s.id)}
                   onClick={() => pick(s.id)}
                   tip={s.keys ? `${tr(s.label)} · ${s.keys}` : undefined}
                 >
@@ -703,8 +711,9 @@ export function LinkWhere() {
   };
   const opts: [LinkHow | null, string][] = [
     [null, "Ask each time"],
+    ["app", "Preview"],
     ["server", "Server browser"],
-    ["here", "This device"],
+    ["here", "Standard Browser on Device"],
   ];
   return (
     <Segmented label={tr("Open links")} value={how ?? "ask"} options={opts.map(([h, label]) => ({ value: h ?? "ask", label: tr(label) }))} onChange={(v) => pick(v === "ask" ? null : (v as LinkHow))} />

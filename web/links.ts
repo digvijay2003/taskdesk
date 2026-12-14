@@ -1,12 +1,43 @@
 // Server mode: a link the person clicks for a task that runs on the server opens where they choose: the server
-// browser (the live view: the server's sign-ins, the page the agent sees) or the browser on this device. Without a
-// remembered choice (`linkChoice`, Settings › App › Open links in) a click asks; ⌥-click always asks; ⌘, Ctrl,
-// ⇧ or the middle button open it on this device. Tasks on the person's Mac keep opening links here.
+// browser (the live view: the server's sign-ins, the page the agent sees), the browser on this device or (desktop
+// app) the preview next to the chat. Without a remembered choice (`linkChoice`, Settings › App › Open links in) a
+// click asks; ⌥-click always asks; ⌘, Ctrl, ⇧ or the middle button open it on this device. Tasks on the person's
+// computer keep opening links here.
 import type { Task } from './api.ts';
 
 /** A page of Taskdesk itself (`#/settings/voice`, `#/todos`, …): opens here in the app, never in a new window (where the
  *  desktop app hands it to the system browser on 127.0.0.1 and nothing opens). Link chips and Markdown links alike. */
 export const appPage = (href: string | null | undefined): boolean => !!href && href.startsWith('#/');
+
+/** Schemes an agent-supplied link may use. Rejects `javascript:`, `vbscript:`, `data:`, `blob:`, `file:`, etc. */
+const SAFE_SCHEMES = new Set(['https:', 'http:', 'mailto:', 'taskdesk:']);
+const CTRL_RE = /[\u0000-\u001f\u007f]/;
+
+/**
+ * Validates an agent-supplied URL before it is stored, rendered as `<a href>`, or passed to `window.open`.
+ * Allows `https:`, `http:`, `mailto:`, `taskdesk:`, internal `#/...` app routes, and Taskdesk's own `/preview/...` and
+ * `/s/...` paths; returns null for everything else (including `javascript:`, `vbscript:`, `data:`, control characters).
+ */
+export function safeHref(raw: string | null | undefined): string | null {
+  if (typeof raw !== 'string') return null;
+  const s = raw.trim();
+  if (!s || CTRL_RE.test(s)) return null;
+  if (s.startsWith('#/') || s.startsWith('/preview/') || s.startsWith('/s/')) return s;
+  let u: URL;
+  try {
+    u = new URL(s);
+  } catch {
+    return null;
+  }
+  return SAFE_SCHEMES.has(u.protocol) ? s : null;
+}
+
+/** Opens an external URL in a new tab only when it passes `safeHref` (and is not an internal `#/` route). */
+export function openExternal(url: string | null | undefined, features = 'noopener,noreferrer'): Window | null {
+  const safe = safeHref(url);
+  if (!safe || appPage(safe)) return null;
+  return window.open(safe, '_blank', features);
+}
 
 /** The place id of the person's Mac in server mode (server/macplace.ts). */
 const MAC_PLACE = 'my-mac';
@@ -65,14 +96,23 @@ export function previewLink(l: { label: string; url: string }): boolean {
 /** Opens a link the way a click would (the number keys, the link picker): App routes it. */
 export const LINK_EVENT = 'taskdesk:link';
 export function openLink(url: string) {
-  window.dispatchEvent(new CustomEvent(LINK_EVENT, { detail: url }));
+  const safe = safeHref(url);
+  if (safe) window.dispatchEvent(new CustomEvent(LINK_EVENT, { detail: safe }));
 }
 
-/** Server mode: where a link chip opens. The person picks it in a small popup, once, for the session or for good. */
-export type LinkHow = 'server' | 'here';
+/** Server mode: where a link chip opens. The person picks it in a small popup, once, for the session or for good:
+ *  the server browser, a new tab on this device, or (desktop app) the preview next to the chat of the open task. */
+export type LinkHow = 'server' | 'here' | 'app';
 export type LinkRemember = 'once' | 'session' | 'forever';
 const CHOICE_KEY = 'taskdesk:link-choice';
-const isHow = (v: string | null): v is LinkHow => v === 'server' || v === 'here';
+export const isHow = (v: string | null): v is LinkHow => v === 'server' || v === 'here' || v === 'app';
+
+/** Asks App to open a link in the preview of the open task (the "Preview" choice); false when App did not take it
+ *  (no open task). */
+export const APP_LINK = 'taskdesk:app-link';
+function appLink(url: string): boolean {
+  return !window.dispatchEvent(new CustomEvent(APP_LINK, { detail: url, cancelable: true }));
+}
 
 /** The remembered choice: this session first, then the one kept for good. */
 export function linkChoice(): LinkHow | null {
@@ -107,10 +147,13 @@ export function forgetLinkChoice() {
   }
 }
 
-/** Opens a link where the person chose: the server browser (live view) or a new tab on this device. */
+/** Opens a link where the person chose: the server browser (live view), the preview next to the chat (an open task) or a new tab on this device (also when the preview cannot take it). */
 export function openLinkAs(url: string, how: LinkHow) {
-  if (how === 'server') window.dispatchEvent(new CustomEvent('taskdesk:browser', { detail: url }));
-  else window.open(url, '_blank', 'noreferrer');
+  const safe = safeHref(url);
+  if (!safe) return;
+  if (how === 'server') window.dispatchEvent(new CustomEvent('taskdesk:browser', { detail: safe }));
+  else if (how === 'app' && appLink(safe)) return;
+  else openExternal(safe, 'noreferrer');
 }
 
 /** ⌘← back, ⌘→ forward, ⌘↑ the page the agent opened (outside text fields; ⌘[ / ⌘] are Back and Forward between tasks;

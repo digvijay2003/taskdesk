@@ -19,3 +19,5 @@ The nightly curator reads up to 400 of the person's newest messages across all e
 On the Taskdesk network the sync host is the server's network name and ssh goes through the desktop app's loopback forward (`kit/lib/meshlive.mjs`, read at every run and only while the app that wrote it runs, server host keys pinned, the person's own ssh config for that name wins; skipped quietly while the app is closed).
 
 See also (notes that name the same files; read them before you change shared rules): `nightly-care-retro`, `taskdesk-network-mesh`.
+
+The Settings › Memory list shows a note's `updated` day (YYYY-MM-DD) as that calendar day in the person's own time zone (`parseDay` in `web/calendar.ts`), never as midnight UTC, which showed the day before west of UTC (tested in `web/calendar.test.ts`).

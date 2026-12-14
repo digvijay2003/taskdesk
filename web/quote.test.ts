@@ -12,6 +12,11 @@ for (const c of cases.split)
     assert.equal(r.body, c.body);
   });
 
+for (const c of cases.source)
+  test(`sourceOf: ${c.name}`, () => {
+    assert.equal(sourceOf(c.events, { who: "the agent's message", excerpt: c.excerpt }, c.reply)?.id ?? null, c.source);
+  });
+
 for (const c of cases.excerpt)
   test(`excerptOf: ${c.name}`, () => {
     const e = excerptOf(c.text);

@@ -263,7 +263,6 @@ export function ProviderWizard({ initialKind, existing, onClose, onAdded }: { in
                   <span className="wiz-card-name">{tr(e.label)}</span>
                   {i < 9 && <Kbd hint>{i + 1}</Kbd>}
                 </span>
-                <span className="wiz-card-hint">{serverText(e.hint)}</span>
                 {(added(e) || e.installed === false) && (
                   <span className="wiz-card-badges">
                     {added(e) && <Badge tone="ok">{tr('Added')}</Badge>}
@@ -550,7 +549,7 @@ function SignInStep({
           <Logo kind={logoKey({ kind: entry.kind, agent: entry.agent })} size={20} />
           <span className="wiz-entry-name">{status?.name ?? tr(entry.label)}</span>
           {verifying ? (
-            <Badge>{tr('Checking…')}</Badge>
+            <Badge><Shimmer>{tr('Checking…')}</Shimmer></Badge>
           ) : status ? (
             <Badge tone={ready ? 'ok' : 'warn'}>{ready ? tr('Ready') : tr('Not ready')}</Badge>
           ) : null}

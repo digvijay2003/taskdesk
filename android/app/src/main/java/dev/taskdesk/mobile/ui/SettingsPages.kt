@@ -162,19 +162,19 @@ internal fun BehaviorPage(me: Me?, autoNext: Boolean, offline: Boolean, actions:
             item { NoteRow(personal.note) }
             item { Head(tr(b.TASK_LIST)) }
             if (me != null) item { SwitchRow(tr(b.WORKING_SEPARATELY), tr("On: the chips Needs you and Working. Off: one chip, Active. On all your devices."), me.workingChip, !offline, actions.workingChip) }
-            item { PersonalSwitch(personal, "bots", true, tr(b.SHOW_BOTS), tr("Bots: tasks with a job that wake up on their own; off hides them for you, your Bots keep waking up"), offline) }
+            item { PersonalSwitch(personal, "bots", true, tr(b.SHOW_BOTS), tr("Bots: sessions with a scheduled job that wake up on their own; off hides them for you, your Bots keep waking up"), offline) }
             // A shared server only (the web's): hides the Mine / Everyone switch.
             if (me?.multiplayer == true) item { PersonalSwitch(personal, "onlyMine", false, tr(b.ONLY_MINE), tr("Hides the Mine / Everyone switch; your own setting"), offline) }
 
             item { Head(tr(b.NEEDS_YOU)) }
-            item { PersonalSwitch(personal, "smartOrder", false, tr(b.SORT_URGENCY), tr("Quietly puts the most important tasks in Needs you at the top"), offline) }
+            item { PersonalSwitch(personal, "smartOrder", false, tr(b.SORT_URGENCY), tr("Quietly puts the most important sessions in Needs you at the top"), offline, undo = b.SORT_URGENCY) }
             item { SwitchRow(tr(b.NEXT_TASK), tr("Off: the chat stays open and its note has a Next button. This device only."), autoNext, true, actions.autoNext) }
             item { PersonalSwitch(personal, "quietFyi", true, tr(b.QUIET_FYI), tr("On (default): a workflow run or a Bot's wake-up with only a low-impact report (an FYI, routine work) goes back to Scheduled or Bots; the report stays in its chat"), offline) }
 
             item { Head(tr(b.NEW_TASKS)) }
             item { DefaultFolderRow(personal, actions.folders, offline) }
-            item { SetFoot(tr("New tasks with the Automatic folder start here when your message names no project; a project you name still wins. None: your Source folder")) }
-            item { PersonalSwitch(personal, "sameTask", false, tr(b.SAME_TASK), tr("Agents start no new task for a follow-up and propose no splits"), offline) }
+            item { SetFoot(tr("New sessions with the Automatic folder start here when your message names no project; a project you name still wins. None: your Source folder")) }
+            item { PersonalSwitch(personal, "sameTask", false, tr(b.SAME_TASK), tr("Agents keep follow-ups in the current session and skip split proposals"), offline) }
             // An older server does not say it and has no phone route for it: no switch.
             me?.namesInAppLanguage?.let { on ->
                 item { SwitchRow(tr(b.NAMES_IN_APP_LANGUAGE), tr("On all your devices."), on, !offline, actions.namesInAppLanguage) }
@@ -215,7 +215,8 @@ internal fun VoicePage(me: Me?, isServer: Boolean, offline: Boolean, actions: Se
 @Composable
 internal fun AppPage(offline: Boolean, demo: Boolean, actions: SettingsActions, onBack: () -> Unit) {
     val ctx = LocalContext.current
-    val inApp by LinkOpening.inApp.collectAsState()
+    val linksWhere by LinkOpening.where.collectAsState()
+    val serverBrowser by LinkOpening.serverBrowser.collectAsState()
     val quick by LinkOpening.quickLink.collectAsState()
     val haptics by dev.taskdesk.mobile.Haptics.on.collectAsState()
     val full by dev.taskdesk.mobile.Wide.fullWidth(ctx).collectAsState()
@@ -233,9 +234,12 @@ internal fun AppPage(offline: Boolean, demo: Boolean, actions: SettingsActions, 
 
             item { Head(tr(a.LINKS)) }
             item { Text(tr(a.OPEN_LINKS), color = LocalPalette.current.ink, modifier = Modifier.padding(start = 16.dp, top = 12.dp)) }
-            item { RadioRow(tr("In your browser"), !inApp) { LinkOpening.setInApp(ctx, false) } }
-            item { RadioRow(tr("In the app"), inApp) { LinkOpening.setInApp(ctx, true) } }
-            item { SetFoot(tr("Links on cards and in messages. Hold a link on a card to open it the other way once. This device only.")) }
+            // The web's choices (Ask each time, Server browser) plus the phone's two; the server browser only where there is one.
+            item { RadioRow(tr("Ask each time"), linksWhere == LinkOpening.ASK) { LinkOpening.setWhere(ctx, LinkOpening.ASK) } }
+            if (serverBrowser || linksWhere == LinkOpening.SERVER) item { RadioRow(tr("Server browser"), linksWhere == LinkOpening.SERVER) { LinkOpening.setWhere(ctx, LinkOpening.SERVER) } }
+            item { RadioRow(tr("In the app"), linksWhere == LinkOpening.APP) { LinkOpening.setWhere(ctx, LinkOpening.APP) } }
+            item { RadioRow(tr("In your browser"), linksWhere == LinkOpening.BROWSER) { LinkOpening.setWhere(ctx, LinkOpening.BROWSER) } }
+            item { SetFoot(tr("Links on cards and in messages. Hold a link on a card to open it another way once. This device only.")) }
 
             item { Head(tr(a.THIS_DEVICE)) }
             // Wide screen (WideFrame.kt): kept by Wide.kt like the iPhone's chatFullscreen.
@@ -409,7 +413,15 @@ private fun AiModelsTop(actions: SettingsActions, accounts: List<AccountUsage>, 
             val modes = listOf("economy" to "Economy", "balanced" to "Balanced", "quality" to "Quality") // i18n-ignore: translated below
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 modes.forEachIndexed { i, (id, label) ->
-                    SegmentedButton(mode == id, { if (mode != id) { mode = id; save { actions.savePersonal?.invoke("routeMode", id) } } }, SegmentedButtonDefaults.itemShape(i, modes.size), enabled = !offline) { Text(tr(label), maxLines = 1) }
+                    SegmentedButton(mode == id, { if (mode != id) {
+                        val back = mode
+                        mode = id
+                        save {
+                            actions.savePersonal?.invoke("routeMode", id)
+                            // Undo in the toast, as the web's (ModelsPage.tsx); the Undo itself is not recorded.
+                            dev.taskdesk.mobile.SettingsUndo.record(tr("Automatic: {mode}", "mode" to tr(label))) { actions.savePersonal?.invoke("routeMode", back); mode = back }
+                        }
+                    } }, SegmentedButtonDefaults.itemShape(i, modes.size), enabled = !offline) { Text(tr(label), maxLines = 1) }
                 }
             }
             Text(tr("How often Automatic takes the strong model. Economy saves usage, Quality runs every task on the strong model."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)

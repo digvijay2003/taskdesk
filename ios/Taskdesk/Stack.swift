@@ -176,6 +176,10 @@ struct StackDockCard: View {
     @State private var noteOpen = false
     @State private var leftOut: [Int] = []
     @State private var error: String?
+    /// The last waiting card was picked: the card says the answers go out (then went out) instead of staying as it was
+    /// until the server's update takes the stack away, so a tap on the last card never looks lost (web/Stack.tsx).
+    @State private var finishing: Finishing?
+    enum Finishing { case sending, sent }
 
     private var cards: [StackCard] { event.cards ?? [] }
     private var pinned: String? { pin.flatMap { p in (cards.contains { $0.id == p && Stacks.waiting($0) }) ? p : nil } }
@@ -187,6 +191,13 @@ struct StackDockCard: View {
             dots
             if overview {
                 StackOverview(cards: cards) { id in go(id); overview = false }
+            } else if let f = finishing {
+                HStack(spacing: 8) {
+                    if f == .sending { ProgressView().controlSize(.small) } else { Image(systemName: "checkmark").foregroundStyle(Palette.live) }
+                    Text(f == .sending ? tr("All decided. Sending your answers to the agent…") : tr("All decided. Your answers go to the agent."))
+                        .font(.callout)
+                }
+                .padding(.vertical, 6)
             } else if let c = card {
                 cardBody(c)
             } else {
@@ -201,6 +212,8 @@ struct StackDockCard: View {
             if v.translation.width < -60 { skip() } else if v.translation.width > 60 { back() }
         })
         .onChange(of: card?.id) { _, _ in note = ""; noteOpen = false; leftOut = []; plain = false; askOn = nil; pinShown() }
+        // A card that waits again after the answers went out (the agent brought one back, a pick was undone) shows.
+        .onChange(of: cards.filter(Stacks.waiting).map(\.id)) { _, ids in if finishing == .sent && !ids.isEmpty { finishing = nil } }
         .onAppear { pinShown() }
     }
 
@@ -368,15 +381,24 @@ struct StackDockCard: View {
     private func back() { withAnimation(Motion.tap) { go(Stacks.previous(cards, from: card?.id) ?? card?.id) } }
 
     private func choose(_ c: StackCard, _ k: Int) {
+        guard finishing == nil else { return }
         let n = note.trimmingCharacters(in: .whitespacesAndNewlines)
         let out = leftOut
         let next = Stacks.next(cards, skipped: skipped, from: c.id)
+        let last = next == nil || next == c.id
         skipped.removeAll { $0 == c.id }
         Haptics.decide()
-        withAnimation(Motion.tap) { go(next != c.id ? next : nil) }
+        withAnimation(Motion.tap) {
+            if last { finishing = .sending }
+            go(last ? nil : next)
+        }
         Task {
-            do { try await pick(c, k, n.isEmpty ? nil : n, out) } catch {
+            do {
+                try await pick(c, k, n.isEmpty ? nil : n, out)
+                if last { withAnimation(Motion.tap) { finishing = .sent } }
+            } catch {
                 Haptics.error()
+                if last { finishing = nil }
                 at = c.id
                 self.error = error.localizedDescription
             }

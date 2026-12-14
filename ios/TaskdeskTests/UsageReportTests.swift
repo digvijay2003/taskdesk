@@ -73,6 +73,20 @@ final class UsageReportTests: XCTestCase {
         XCTAssertEqual(UsageReport.dayText(s.perDay![0], s), "12-01: $25 · Claude $20 · OpenRouter $5")
     }
 
+    /// Pick plan: only the Claude accounts whose plan Anthropic does not say, and only for those who may set plans.
+    func testPickPlanOnlyWhereEditable() {
+        let s = summary()
+        XCTAssertEqual(UsageReport.editable(s).map(\.id), ["a1"])
+        var other = s
+        other.feesEditable = false
+        XCTAssertTrue(UsageReport.editable(other).isEmpty)
+    }
+
+    func testATaskRowOpensOnlyARealTask() {
+        XCTAssertTrue(UsageReport.opens(.init(id: "t1", label: "Build", cost: 1, share: 0.1)))
+        XCTAssertFalse(UsageReport.opens(.init(id: "demo:1", label: "Build", cost: 1, share: 0.1)))
+    }
+
     func testMonthSteps() {
         XCTAssertEqual(UsageReport.shiftMonth("2026-01", -1), "2025-12")
         XCTAssertEqual(UsageReport.shiftMonth("2026-12", 1), "2027-01")
@@ -84,7 +98,7 @@ final class UsageReportTests: XCTestCase {
         XCTAssertTrue(UsageReport.planUnknown(s, kind: "claude"))
         XCTAssertFalse(UsageReport.planUnknown(s, kind: "codex"))
         let notes = UsageReport.planNotes(s).joined(separator: " ")
-        XCTAssertTrue(notes.contains("Pick it in Settings › AI cost on the web"))
+        XCTAssertTrue(notes.contains("Pick it for each, so the page knows what you pay"))
         XCTAssertFalse(notes.contains("one.google.com"), "a vendor no row uses is not named")
         var known = s
         known.fees = known.fees?.map { var f = $0; f.plan = f.plan ?? "max_5x"; return f }

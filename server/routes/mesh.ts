@@ -1,6 +1,7 @@
 // The Taskdesk network (mesh.ts, meshshare.ts, docs/mesh.md): the person's devices and network-only share links.
-//   GET    /api/mesh                 → { on, control, devices }; a device that is the person's computer running tasks has
-//                                       `place` (its place id, "my-mac"): the apps show it once, as that place
+//   GET    /api/mesh[?self=<ip>]     → { on, control, devices }; a device that is the person's computer running tasks has
+//                                       `place` (its place id, "my-mac"): the apps show it once, as that place; each has
+//                                       `kind` (phone, computer, server) and the one that asks has `self: true`
 //   POST   /api/mesh/join {kind}     → { code, control, target, expires }: a one-time code for a new device (the person
 //                                       only, never an agent)
 //   DELETE /api/mesh/devices/:id     → the person's own device leaves the network
@@ -8,9 +9,12 @@
 //   GET    /api/mesh/shares          → { shares }: network-only share links visible to the caller (#1240)
 //   POST   /api/mesh/shares          → { share, path, link }: publish a local port on the server's network
 //   DELETE /api/mesh/shares/:id      → stop sharing a port (owner or admin)
+import type { IncomingMessage } from 'node:http';
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
-import { joinCode, meshConfig, meshDevices, removeDevice, sshHostKeys } from '../mesh.ts';
+import { joinCode, meshConfig, meshDevices, removeDevice, selfDeviceId, sshHostKeys } from '../mesh.ts';
+import { viaUnixSocket } from '../identity.ts';
+import { forwardedFor } from '../macchannel.ts';
 import { createShare, deleteShare, listShares, shareDeepLink, sharePath } from '../meshshare.ts';
 import { isAdmin } from '../authz.ts';
 import { isMultiplayer } from '../people.ts';
@@ -19,6 +23,16 @@ import { placeOfDevice } from '../macplace.ts';
 
 const blockedPorts = () => [Number(process.env.TASKDESK_PORT || 5270), Number(process.env.TASKDESK_MOBILE_PORT || 5272)].filter((n) => Number.isInteger(n) && n > 0);
 
+/** The caller's address on the network: serve's X-Forwarded-For over its socket, else the phone's own `?self=`. */
+function callerAddress(req: IncomingMessage, url: URL): string | null {
+  if (viaUnixSocket(req)) {
+    const f = forwardedFor(req);
+    if (f) return f;
+  }
+  const hint = url.searchParams.get('self');
+  return hint && /^[0-9a-f.:]{2,45}$/i.test(hint) ? hint : null;
+}
+
 export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
     const { parts, method } = route(req, url);
@@ -26,7 +40,9 @@ export function register(router: Router) {
     const cfg = meshConfig();
     try {
       if (method === 'GET' && parts.length === 2) {
-        return json(res, 200, { on: !!cfg, control: cfg?.control ?? null, devices: cfg ? (await meshDevices(ctx)).map((d) => ({ ...d, place: placeOfDevice(ctx.person, d.name) })) : [] });
+        const devices = cfg ? await meshDevices(ctx) : [];
+        const self = selfDeviceId(devices, callerAddress(req, url));
+        return json(res, 200, { on: !!cfg, control: cfg?.control ?? null, devices: devices.map((d) => ({ ...d, place: placeOfDevice(ctx.person, d.name), ...(d.id === self ? { self: true } : {}) })) });
       }
       if (method === 'POST' && parts[2] === 'join' && parts.length === 3) {
         const body = (await readBody(req)) as { kind?: unknown };

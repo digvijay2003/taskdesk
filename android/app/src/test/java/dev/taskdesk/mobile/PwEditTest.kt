@@ -50,4 +50,53 @@ class PwEditTest {
         assertEquals("github.com", PwEdit.title("", "https://www.github.com/login", "a"))
         assertEquals("alice", PwEdit.title("", "", "alice"))
     }
+
+    @Test fun cardLikeTheServer() {
+        val c = PwEdit.cardOf("4242 4242 4242 4242", " Alice ", "3/30", "12a3", "10115")!!
+        assertEquals(dev.taskdesk.mobile.vault.PwCard(name = "Alice", number = "4242424242424242", expMonth = "03", expYear = "2030", cvc = "123", zip = "10115"), c)
+        assertEquals("""{"number":"4242424242424242","name":"Alice","expMonth":"03","expYear":"2030","cvc":"123","zip":"10115"}""", PwEdit.cardJson(c))
+        assertEquals("03/2030", PwEdit.expOf(c))
+        assertEquals("03/30", PwEdit.expText(c))
+        assertEquals(null, PwEdit.cardOf("", "x", "", "", ""))
+        assertTrue(runCatching { PwEdit.cardOf("4242", "", "", "", "") }.isFailure)
+        val noExp = PwEdit.cardOf("4242424242424242", "", "13/30", "", "")!!
+        assertEquals(null, noExp.expMonth)
+        assertEquals("""{"number":"4242424242424242","expYear":"2030"}""", PwEdit.cardJson(noExp))
+    }
+
+    @Test fun newCardAndNoteWithFolder() {
+        val c = PwEdit.cardOf("4242424242424242", "", "12/31", "", "")
+        val b = PwEdit.body("v1", "id1", null, "Visa", "", emptyMap(), emptyMap(), seal, kind = "card", folder = " Work ", card = c)
+        assertEquals("card", b["kind"])
+        assertEquals("Work", b["folder"])
+        assertEquals("4242", b["last4"])
+        assertEquals("12/2031", b["exp"])
+        assertFalse(b.containsKey("urls"))
+        assertEquals(setOf("card"), (b["fields"] as Map<*, *>).keys)
+        // The same card again: nothing sealed, no list fields.
+        val same = PwEdit.body("v1", "id1", PwItem(id = "id1", kind = "card", title = "Visa", folder = "Work"), "Visa", "", emptyMap(), emptyMap(), seal, folder = "Work", card = c, wasCard = c)
+        assertEquals(emptyMap<String, Any?>(), same["fields"])
+        assertFalse(same.containsKey("folder") || same.containsKey("last4"))
+        val note = PwEdit.body("v1", "id2", null, PwEdit.titleFor("note", "", "", "", null, "Door code\n1234"), "", emptyMap(), mapOf("notes" to "Door code\n1234"), seal, kind = "note")
+        assertEquals("Door code", note["title"])
+        assertEquals("note", note["kind"])
+        // Taking a folder away sends it empty.
+        assertEquals("", PwEdit.body("v1", "id1", PwItem(id = "id1", folder = "Old"), "x", "", emptyMap(), emptyMap(), seal, folder = "")["folder"])
+    }
+
+    @Test fun passkeyKeepsItsSiteAndKey() {
+        val pk = PwItem(id = "p1", kind = "passkey", title = "GitHub", urls = listOf("https://github.com"))
+        val b = PwEdit.body("v1", "p1", pk, "GitHub (work)", "", mapOf("notes" to ""), mapOf("notes" to "2nd key"), seal, folder = "Work")
+        assertFalse("a passkey's site never changes here", b.containsKey("urls"))
+        assertFalse(b.containsKey("kind"))
+        assertEquals(setOf("notes"), (b["fields"] as Map<*, *>).keys)
+    }
+
+    @Test fun moveSealsEveryFieldForTheTarget() {
+        val it = PwItem(id = "old", kind = "card", title = "Visa", urls = emptyList(), folder = "Bank", last4 = "4242", exp = "12/2031")
+        val b = PwEdit.moveBody("protected", "new", it, mapOf("card" to "{}", "notes" to "n", "otp" to "")) { f, v -> mapOf("sealed" to "$f=$v") }
+        assertEquals("protected", b["vault"]); assertEquals("new", b["id"]); assertEquals("card", b["kind"])
+        assertEquals("Bank", b["folder"]); assertEquals("4242", b["last4"]); assertEquals("12/2031", b["exp"])
+        assertEquals(mapOf("card" to mapOf("sealed" to "card={}"), "notes" to mapOf("sealed" to "notes=n")), b["fields"])
+    }
 }

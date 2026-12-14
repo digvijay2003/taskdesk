@@ -3,7 +3,8 @@
 // App it goes through: Taskdesk Agents by default, or the person's own app for self-hosting (slug + client ID, device
 // flow on, no secret; `GET`/`POST /api/github/app`, kit/lib/github.mjs; docs/github-app.md). The slug and client ID are
 // checked with the kit's own rule (kit/lib/githubapp.mjs) before they go out. Another app signs the person out of
-// GitHub, so the page says so and offers the sign-in again.
+// GitHub, so the page says so and offers the sign-in again. Sign out (`POST /api/github/logout`, the person's own click,
+// a second click confirms in place) signs gh out and drops the app's token; the app setting and the repositories stay.
 import { useCallback, useEffect, useState } from "react";
 import { api, type GithubAppState } from "./api.ts";
 import { appProblem } from "../kit/lib/githubapp.mjs";
@@ -43,6 +44,9 @@ export function GithubSettings({ onSignIn, flash }: { onSignIn: () => void; flas
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [signedOut, setSignedOut] = useState(false);
+  // Sign out: the first click arms the button, the second signs out (no dialog).
+  const [armed, setArmed] = useState(false);
+  const [leaving, setLeaving] = useState(false);
 
   const load = useCallback(() => {
     api.githubApp().then((a) => {
@@ -85,6 +89,23 @@ export function GithubSettings({ onSignIn, flash }: { onSignIn: () => void; flas
     }
   };
 
+  const signOut = async () => {
+    if (!armed) return setArmed(true);
+    setArmed(false);
+    setLeaving(true);
+    try {
+      await api.githubLogout();
+      setLogin(null);
+      setSignedOut(false);
+      flash(tr("Signed out of GitHub"));
+      load();
+    } catch (e) {
+      flash((e as Error).message);
+    } finally {
+      setLeaving(false);
+    }
+  };
+
   const typed = { slug: slug.trim(), clientId: clientId.trim() };
   const unchanged = !!app && app.own && typed.slug === app.slug && typed.clientId === app.clientId;
 
@@ -101,7 +122,21 @@ export function GithubSettings({ onSignIn, flash }: { onSignIn: () => void; flas
           {login === undefined ? (
             <Skeleton className="set-skel-val" />
           ) : login ? (
-            <span className="muted">{tr("Signed in as {login}", { login })}</span>
+            <>
+              <span className="muted">{tr("Signed in as {login}", { login })}</span>
+              <Button
+                size="sm"
+                variant={armed ? "danger" : "ghost"}
+                busy={leaving}
+                disabled={leaving}
+                onClick={() => void signOut()}
+                onBlur={() => setArmed(false)}
+                tip={tr("Your agents lose GitHub until you sign in again")}
+                data-testid="gh-sign-out"
+              >
+                {armed ? tr("Click again: agents lose GitHub") : tr("Sign out")}
+              </Button>
+            </>
           ) : (
             <Button size="sm" icon={<I.github />} onClick={onSignIn}>
               {tr("Sign in to GitHub")}

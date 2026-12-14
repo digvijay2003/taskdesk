@@ -36,7 +36,9 @@ test('offer with text: a card with the exact, masked text and Send; it replaces 
   assert.match(card.context ?? '', /\*\*Sort To-dos by due date\*\*/);
   assert.match(card.context ?? '', /Problem: long lists\./);
   assert.doesNotMatch(card.context ?? '', /alice@example\.com/, 'masked as it will be posted');
-  assert.deepEqual(card.options.map((o) => o.reply), ['report-send', 'report-no']);
+  assert.deepEqual(card.options.map((o) => o.reply), ['report-send', 'report-email', 'report-no']);
+  assert.deepEqual(card.options.map((o) => o.label), ['Report it (via GitHub)', 'Report it (via Email)', 'Not now']);
+  assert.match(card.context ?? '', /support@taskdesk\.dev/);
   const older = store.getEvents(t.id).find((e): e is Ask => e.kind === 'ask' && e.question === 'Older question?')!;
   assert.ok(older.closed, 'one open card at a time');
   assert.equal(store.getTask(t.id)?.pending, 'ask');
@@ -73,6 +75,50 @@ test('Not now: nothing is posted, the agent is told', async () => {
   assert.ok(answered.answered, 'the card is answered like any card');
 });
 
+test('Report it (via Email): exactly the approved text goes to the team\'s receiver, nothing to GitHub', async () => {
+  const http = await import('node:http');
+  const got: { text?: string; kind?: string }[] = [];
+  const srv = http.createServer((req, res) => {
+    let b = '';
+    req.on('data', (c) => (b += c));
+    req.on('end', () => { got.push(JSON.parse(b)); res.writeHead(201, { 'content-type': 'application/json' }); res.end('{"ok":true}'); });
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  process.env.TASKDESK_REPORT_URL = `http://127.0.0.1:${(srv.address() as { port: number }).port}/api/taskdesk-reports`;
+  try {
+    const t = store.createTask({ prompt: 'mail', cwd: dir, model: 'opus' });
+    await callApi(agentOf(t.id), 'POST', '/api/bug-reports/offer', { task: 'self', kind: 'idea', title: 'Dark mode on the phone', text: 'Problem: bright at night.' });
+    const card = draftCard(t.id)!;
+    const self = await callApi(agentOf(t.id), 'POST', `/api/tasks/${t.id}/reply`, { text: 'report-email', askId: card.id });
+    assert.equal(self.status, 403, 'an agent cannot send it either');
+    const r = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/reply`, { text: 'report-email', askId: card.id });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(got.length, 1, 'one report to the receiver');
+    assert.equal(got[0].kind, 'idea');
+    assert.match(got[0].text ?? '', /^Dark mode on the phone\n\nProblem: bright at night\./);
+    assert.equal(br.getStored(card.report!)?.status, 'sent');
+    assert.equal(store.listTasks().filter((x) => x.parentTaskId === t.id).length, 0, 'no GitHub task');
+    const again = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/reply`, { text: 'report-email', askId: card.id });
+    assert.equal(again.status, 409, 'a second click sends nothing');
+  } finally {
+    delete process.env.TASKDESK_REPORT_URL;
+    srv.close();
+  }
+});
+
+test('sending off (TASKDESK_REPORT_URL=off): the cards offer GitHub only', async () => {
+  process.env.TASKDESK_REPORT_URL = 'off';
+  try {
+    const t = store.createTask({ prompt: 'off', cwd: dir, model: 'opus' });
+    await callApi(agentOf(t.id), 'POST', '/api/bug-reports/offer', { task: 'self', kind: 'bug', title: 'T', text: 'B' });
+    const card = draftCard(t.id)!;
+    assert.deepEqual(card.options.map((o) => o.reply), ['report-send', 'report-no']);
+    assert.doesNotMatch(card.context ?? '', /support@/);
+  } finally {
+    delete process.env.TASKDESK_REPORT_URL;
+  }
+});
+
 test('the posting task gets exactly the approved text, and no second card', () => {
   const p = githubReportPrompt({ n: 'Alice', repo: 'taskdeskdev/taskdesk', kind: 'idea', note: 'Also on the phone', report: '{}', approved: { title: 'Sort by due date', body: 'Problem: long lists.' } });
   assert.match(p, /exactly this title and text/);
@@ -81,7 +127,7 @@ test('the posting task gets exactly the approved text, and no second card', () =
   assert.match(p, /> Also on the phone/);
   assert.match(p, /do not show it on another card/);
   assert.doesNotMatch(p, /before you post/);
-  assert.match(p, /Do not merge/);
+  assert.match(p, /Do not fork, edit code, or open a pull request/);
   assert.match(githubReportPrompt({ n: 'A', repo: 'r/r', kind: 'bug', note: '', report: '{}' }), /before you post/, 'the old flow is unchanged');
 });
 

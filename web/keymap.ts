@@ -85,7 +85,9 @@ export function stepOf(e: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'meta
   if (!e.key || MOD_KEYS.has(e.key)) return null;
   let key: string;
   const mods = { cmd: mac ? e.metaKey : e.ctrlKey || e.metaKey, ctrl: mac ? e.ctrlKey : false, alt: e.altKey };
-  if (/^Key[A-Z]$/.test(e.code)) key = e.code.slice(3);
+  // The printed letter, as the handlers read it (QWERTZ, AZERTY); ⌥ on the Mac and non-Latin layouts go by the key.
+  if (/^[a-z]$/i.test(e.key)) key = e.key.toUpperCase();
+  else if (/^Key[A-Z]$/.test(e.code)) key = e.code.slice(3);
   else if (commandMods(mods) && CODE_SYMBOL[e.code]) key = CODE_SYMBOL[e.code];
   else if (/^Digit[0-9]$/.test(e.code) && !e.shiftKey) key = e.code.slice(5);
   else if (NAMED[e.key]) key = NAMED[e.key];

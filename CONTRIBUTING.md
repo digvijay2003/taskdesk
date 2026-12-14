@@ -14,10 +14,11 @@ You do not need to write code to help: **an issue is enough.** The Taskdesk team
 Taskdesk is built with coding agents, and the easiest way to report a bug or an idea is to let one do it. In Taskdesk, Report a bug (⇧Q) › Take it to GitHub, or Report it on an error card, starts a task that does the steps below with your GitHub login. Any other agent can follow them too:
 
 1. Search open and closed issues and pull requests first. Already there: add what is new as a comment instead of a new issue.
-2. Open the issue with the matching template (bug report or feature request), with the error, the stack trace and the versions.
+2. Open the issue with the matching template (bug report or feature request), with steps to reproduce, expected and actual behavior, versions and relevant error details.
 3. Post nothing private: issues are public. No names, emails, hosts, IP addresses, home paths, tokens, chat text or customer data.
-4. Optional, when you can fix it: a branch with the change and a test, `pnpm typecheck` and `pnpm test`, and a pull request that says `Fixes #<issue>`. Ideas bigger than a small change: the issue first.
-5. Leave the merge to the maintainers.
+4. Review the text and post the report.
+
+If you decide to contribute a fix separately, see [Pull requests](#pull-requests).
 
 Taskdesk can also send a report privately to the team (Send privately); use that for anything you do not want in public.
 

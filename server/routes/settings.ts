@@ -20,6 +20,7 @@ import { applyMode } from '../memory.ts';
 import { replanJobs, zoneOrNull } from '../cronzone.ts';
 import { readInbox } from '../inbox.ts';
 import { STAR_REPO, isStarred, starRepo } from '../githubstar.ts';
+import { AGENT_KEY_ACTIONS } from '../../web/stayput.ts';
 
 /** The default folder of new tasks (folderpick.ts): a folder path in the person's home, or null/'' for none. Kept as `~/…`. */
 function saveDefaultFolder(ctx: Parameters<typeof ctxPerson>[0], raw: unknown): { status: number; body: unknown } {
@@ -37,7 +38,7 @@ function saveDefaultFolder(ctx: Parameters<typeof ctxPerson>[0], raw: unknown): 
  *  computer and how many at once (placement.ts), and retrying failed server-browser steps there first (prompts.ts).
  *  Each person's own. One key per body; null: not one of these. */
 const PLACEMENT_KEYS = ['routeMode', 'fallback', 'useMac', 'macTasks', 'captchaOnComputer'] as const;
-function savePlacement(body: Record<string, unknown>): { status: number; body: unknown } | null {
+function savePlacement(body: Record<string, unknown>, ctx: Parameters<typeof ctxPerson>[0]): { status: number; body: unknown } | null {
   if (typeof body.routeMode === 'string') {
     if (!ROUTE_MODES.includes(body.routeMode as RouteMode)) return { status: 400, body: { error: 'routeMode must be economy, balanced or quality' } };
     return { status: 200, body: saveSettings({ routeMode: body.routeMode as RouteMode }) };
@@ -48,6 +49,9 @@ function savePlacement(body: Record<string, unknown>): { status: number; body: u
     return { status: 200, body: saveSettings({ fallback: fallbackOf({ ...getSettings().fallback, ...(body.fallback as object) }) }) };
   }
   if (typeof body.useMac === 'string') {
+    // The person's own click: an agent may move work to the computer only while "without asking" is on, so it may not
+    // turn this on for later turns either.
+    if (ctx.actor.kind === 'agent' || ctx.via) return { status: 403, body: { error: 'Only the person decides when their computer is used for tasks.' } };
     if (!['off', 'busy', 'prefer'].includes(body.useMac)) return { status: 400, body: { error: 'useMac must be off, busy or prefer' } };
     return { status: 200, body: saveSettings({ useMac: useMacOf(body.useMac) }) };
   }
@@ -158,7 +162,8 @@ export function register(router: Router) {
       return json(res, 200, { favorites: saveSettings({ favorites: favoritesOf(body.favorites) }).favorites });
     }
     // The person's own keys (Settings › Keybindings, web/keymap.ts): each person's own; their agents may change them
-    // (an agent asked "put the palette on ⌘J" does it here). GET: every action with its default and its keys now.
+    // (an agent asked "put the palette on ⌘J" does it here), but only for view and navigation actions (AGENT_KEY_ACTIONS):
+    // a key on a person-only action would let the person's own keypress run it for the agent. GET: every action with its default and its keys now.
     // POST {id, keys}: keys a key text ("⇧⌘J", "G X"), "" for no key, null for the default again; {reset: true}: all defaults.
     if (parts[1] === 'keybindings' && parts.length === 2 && (method === 'GET' || method === 'POST')) {
       if (method === 'POST') {
@@ -168,6 +173,7 @@ export function register(router: Router) {
         else {
           const a = typeof body.id === 'string' ? actionById(body.id) : undefined;
           if (!a) return json(res, 400, { error: 'id: one of the ids GET /api/keybindings lists' });
+          if ((ctx.actor.kind === 'agent' || ctx.via) && !AGENT_KEY_ACTIONS.has(a.id)) return json(res, 403, { error: `Only the person binds keys for ${a.id}, in Settings › Keybindings` });
           if (!changeable(a)) return json(res, 400, { error: `${a.id} cannot get other keys (${a.fixed ?? 'no key'})` });
           if (body.keys !== null && typeof body.keys !== 'string') return json(res, 400, { error: 'keys: a key text like "⇧⌘J" or "G X", "" for no key, or null for the default' });
           if (typeof body.keys === 'string' && body.keys !== '' && !normKeys(body.keys)) return json(res, 400, { error: `keys: "${body.keys}" is no key. Write it the Mac's way: ⌃ ⌥ ⇧ ⌘ then one key (A–Z, 0–9, a symbol, ↵ esc Tab ⌫ ↑ ↓ ← → Space); two steps with a space ("G X")` });
@@ -220,7 +226,7 @@ export function register(router: Router) {
           return json(res, r.status, r.status === 200 ? personalView(ctx.person) : r.body);
         }
         if ((PLACEMENT_KEYS as readonly string[]).includes(key)) {
-          const r = savePlacement(body);
+          const r = savePlacement(body, ctx);
           if (!r) return json(res, 400, { error: `${key} has the wrong type` });
           return json(res, r.status, r.status === 200 ? personalView(ctx.person) : r.body);
         }
@@ -284,7 +290,7 @@ export function register(router: Router) {
         // How Automatic picks, the order of the subscriptions, when tasks go to the person's computer, how many at once
         // and the browser retry there: each person's own (savePlacement, the phone saves them through /personal too).
         if (Object.keys(body).length === 1) {
-          const r = savePlacement(body);
+          const r = savePlacement(body, ctx);
           if (r) return json(res, r.status, r.body);
         }
         // Which memory the agents use (memory.ts) is each person's own too; their agents may change it.

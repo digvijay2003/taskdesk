@@ -87,10 +87,14 @@ enum MemoryWords {
         }
     }
     static func kb(_ b: Int) -> String { b < 1024 ? "\(b) B" : String(format: b < 10240 ? "%.1f KB" : "%.0f KB", Double(b) / 1024) }
-    /// The notes that match every search word (in name, description or type), newest first (web filterNotes).
-    static func filter(_ notes: [MemoryNoteMeta], _ q: String) -> [MemoryNoteMeta] {
+    /// The type filter shows from this many notes on, as on the web (web/Memory.tsx NOTES_PAGE).
+    static let filterFrom = 12
+    /// The notes that match every search word (in name, description or type) and the type filter ("all" or a type),
+    /// newest first (web filterNotes).
+    static func filter(_ notes: [MemoryNoteMeta], _ q: String, type: String = "all") -> [MemoryNoteMeta] {
         let words = q.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
         return notes.filter { n in
+            guard type == "all" || n.type == type else { return false }
             let hay = "\(n.name) \(n.description) \(n.type ?? "")".lowercased()
             return words.allSatisfy { hay.contains($0) }
         }.sorted { $0.mtimeMs > $1.mtimeMs }
@@ -102,6 +106,7 @@ struct MemoryView: View {
     @State private var state: MemoryState?
     @State private var error: String?
     @State private var q = ""
+    @State private var type = "all"
     @State private var adding = false
     @State private var busy = false
     @State private var gone: String?
@@ -110,7 +115,7 @@ struct MemoryView: View {
     var body: some View {
         Form {
             if let state {
-                let shown = MemoryWords.filter(state.notes, q)
+                let shown = MemoryWords.filter(state.notes, q, type: type)
                 Section {
                     Picker(tr(M.how), selection: Binding(get: { state.setting }, set: { m in Task { await setMode(m) } })) {
                         ForEach(MemoryWords.modes, id: \.id) { m in Text(tr(m.label)).tag(m.id) }
@@ -138,6 +143,15 @@ struct MemoryView: View {
                 }
                 Section {
                     TextField(tr("Search notes"), text: $q).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    // The type filter (web mem-filter): All and each type that has notes, with its count.
+                    if state.notes.count > MemoryWords.filterFrom {
+                        Picker(tr("Type"), selection: $type) {
+                            Text("\(tr("All")) (\(state.notes.count))").tag("all")
+                            ForEach(MemoryWords.types.filter { t in state.notes.contains { $0.type == t } }, id: \.self) { t in
+                                Text("\(tr(t).capitalized) (\(state.notes.filter { $0.type == t }.count))").tag(t) // i18n-ignore: tr() inside
+                            }
+                        }
+                    }
                     if let gone {
                         HStack {
                             Text(tr("Forgot “{name}”.", ["name": gone]))
@@ -166,7 +180,7 @@ struct MemoryView: View {
                         }
                     }
                 } header: {
-                    Text(q.isEmpty ? tr(M.notes) : tr("Notes · {n} of {total}", ["n": shown.count, "total": state.notes.count]))
+                    Text(q.isEmpty && type == "all" ? tr(M.notes) : tr("Notes · {n} of {total}", ["n": shown.count, "total": state.notes.count]))
                 } footer: {
                     Text("\(state.lint.notes) · \(MemoryWords.kb(state.lint.bytes)) · " + tr("index {size}", ["size": MemoryWords.kb(state.lint.indexBytes)]) + " · \(state.dir)")
                 }

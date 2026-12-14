@@ -233,6 +233,7 @@ function createFlow(deps) {
     set({ step: 'creating', busy: 'Starting', progress: [], error: '' });
     const fresh = async () => ({ claim: await deps.makeToken(), at: now() });
     let server = null;
+    let sentNow = false;
     try {
       const retry = !!(rec && rec.sent);
       if (!rec) {
@@ -263,7 +264,10 @@ function createFlow(deps) {
           store.write((rec = { ...rec, ...(await fresh()), sent: false }));
           return await deps.userData(rec.claim, kind);
         },
-        onSent: () => store.write((rec = { ...rec, sent: true, sentAt: now() })),
+        onSent: () => {
+          sentNow = true;
+          store.write((rec = { ...rec, sent: true, sentAt: now() }));
+        },
         onMade: (made) => {
           store.write((rec = { ...rec, sent: true, server: { id: String(made.id), name: made.name || '' } }));
           // Listed until this computer joins it or the person deleted it (createdlist.cjs).
@@ -276,9 +280,9 @@ function createFlow(deps) {
     } catch (err) {
       running = false;
       if (err && err.kind === 'gone' && rec) store.write((rec = { ...rec, blocked: 'gone' }));
-      // Surely nothing made (the provider refused, or the call never went out): the next Create starts fresh.
-      // A server id the provider gave (an error while waiting for its IP) always stays.
-      else if (rec && !rec.server && (!rec.sent || (!err.maybeMade && !cc.mayHaveMade(err)))) store.clear();
+      // Surely nothing made (the provider refused this create call, or no create call went out): the next Create starts fresh.
+      // A server id the provider gave (an error while waiting for its IP) or an earlier create whose retry lookup failed stays.
+      else if (rec && !rec.server && (!rec.sent || (sentNow && !err.maybeMade && !cc.mayHaveMade(err)))) store.clear();
       // The note goes around the error as one key ({error} the provider's English, already filled), so it reads as a sentence.
       const said = errorOf(err);
       if (err && err.maybeMade) return set({ step: 'plan', busy: '', error: '{error} It may have made the server anyway. Taskdesk checks for it again before it makes anything; wait a few minutes, then press Create.', errorVars: { error: cc.fill(said.error, said.errorVars) } });

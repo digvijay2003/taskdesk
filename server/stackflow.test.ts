@@ -11,9 +11,11 @@ const store = await import('./store.ts');
 const flow = await import('./stackflow.ts');
 const { viewOf, message } = await import('./push.ts');
 const { until } = await import('./testuntil.ts');
+const { GRACE_MS } = await import('./stack.ts');
 
 const sent: { taskId: string; text: string }[] = [];
-flow.setStackSender((taskId, text) => void sent.push({ taskId, text }));
+const toSent = (taskId: string, text: string) => void sent.push({ taskId, text });
+flow.setStackSender(toSent);
 flow.setStackNames((p) => (p === 'tim' ? 'Tim' : 'Janik'));
 
 const cards = [
@@ -81,6 +83,34 @@ test('picks by two people in one bundle name each person with their own pick and
   assert.doesNotMatch(tim, /pr-2|later/);
   assert.match(janik, /\[pr-2\][\s\S]*Janik's note: later/);
   assert.doesNotMatch(janik, /pr-1|ship it/);
+});
+
+test('a pick made while the agent works on the last bundle goes out after the grace time, not a turn later (#2817)', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  t.after(() => flow.setStackSender(toSent));
+  sent.length = 0;
+  let endTurn = () => {};
+  // The first bundle starts the agent's turn: runner.ts `send` returns when that turn ends.
+  flow.setStackSender((taskId, text) => {
+    toSent(taskId, text);
+    if (sent.length === 1) return new Promise<void>((done) => (endTurn = done));
+  });
+  const t1 = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm' });
+  flow.changeStack(t1.id, { title: 'Round', add: cards });
+  const ev = flow.currentStack(t1.id)!;
+  flow.pickCard(t1.id, ev.id, { card: 'pr-1', option: 0, rev: 1 }, Date.now() - 10_000);
+  const turn = flow.flushStacks(t1.id);
+  assert.equal(sent.length, 1);
+  t.mock.timers.tick(60_000); // the agent works on pr-1 for a minute
+  assert.ok(flow.pickCard(t1.id, ev.id, { card: 'pr-2', option: 0, rev: 1 }).ok);
+  t.mock.timers.tick(1_000);
+  endTurn();
+  await turn;
+  t.mock.timers.tick(GRACE_MS - 1_000);
+  assert.equal(sent.length, 2, 'pr-2 went out 5 s after its pick');
+  assert.match(sent[1].text, /^Decisions: pr-2 Merge/);
+  assert.equal(store.getTask(t1.id)!.stackDue, undefined);
+  t.mock.timers.runAll(); // the store's save timer runs here, not frozen by the mock for the tests after this one
 });
 
 test('a second person gets a 409 with who decided first; a stale card a 409 too', () => {

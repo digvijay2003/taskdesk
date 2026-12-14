@@ -27,7 +27,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const AT = String.raw`(?:^|[;&|(\n]|\b(?:then|do|else)\s)\s*(?:(?:sudo|command|exec|nohup|env|timeout\s+\S+|\w+=\S*)\s+)*`
+const AT = String.raw`(?:^|[;&|(\n]|\b(?:then|do|else|xargs(?:\s+-\S+)*)\s|\b(?:ba|z|da)?sh\s+-\w*c\s+['"])\s*(?:(?:sudo|command|exec|nohup|env|timeout\s+\S+|\w+=\S*)\s+)*`
 const MERGE = new RegExp(AT + String.raw`gh\s+pr\s+merge\b([^;&|\n]*)`)
 
 /** The PR a tool call merges: { target, repo } (target '' = the current branch's PR), or null. */
@@ -46,8 +46,8 @@ export function mergeTarget(call) {
   let repo = null
   for (let i = 0; i < words.length; i++) {
     const w = words[i]
-    if (w === '-R' || w === '--repo') { repo = words[++i] ?? null; continue }
-    if (w.startsWith('--repo=')) { repo = w.slice(7); continue }
+    if (w === '-R' || w === '--repo') { repo = words[++i]?.replace(/^['"]|['"]$/g, '') ?? null; continue }
+    if (w.startsWith('--repo=')) { repo = w.slice(7).replace(/^['"]|['"]$/g, ''); continue }
     if (/^-(t|b|F|A|-subject|-body|-body-file|-author-email|-match-head-commit)$/.test(w)) { i++; continue }
     if (w.startsWith('-')) continue
     if (!target) target = w.replace(/^['"]|['"]$/g, '')

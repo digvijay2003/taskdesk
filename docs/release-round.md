@@ -1,9 +1,25 @@
 # A release round (how 0.4.0 went out, and how the next ones go)
 
 [RELEASING.md](RELEASING.md) says what a release is: the channels, the version names, `promote.yml`. This page is the
-way a minor release (0.4.0, 0.5.0, …) is driven from the cut-off to stable, written down after 0.4.0 (December 2026).
-The release agent (the Taskdesk OSS Manager) owns this process. Betas and stables are cut only by hand, after the
-maintainer's go for each one: nothing promotes on a schedule.
+way a release is driven from the cut-off to stable, written down after 0.4.0 (December 2026) and changed to the rules
+of 14.12.2026. The release agent (the Taskdesk OSS Manager) owns this process.
+
+## The rules
+
+- **Stable twice a week:** Monday and Thursday, 09:30 (Europe/Berlin). Never on a Friday or a weekend.
+- **Betas on workdays** when `master` has user-visible changes and green checks. A beta needs no test round.
+- **Before every stable an intensive test round on the candidate beta:** the test coordinator and one test run per
+  device: a fresh server install, an upgrade from the last stable, Linux, Windows, Mac, and Android as the client
+  (phases 3 and 4 below).
+- **Stable only when** the round is through, no `regression` issue is open, and the beta ran at least 24 hours without
+  a new error group.
+- **Standing OK:** the release agent cuts betas and stables whose gates hold without asking and reports afterwards.
+  It asks on a card only for a hotfix's go, a new minor version, a gate that fails but should still ship, and a phone
+  store release.
+- **Hotfix lane** (a security fix or a regression on stable): one approval per hotfix; then a beta at once, a focused
+  test round on the fix and the main paths, and the stable when that round is through
+  ([RELEASING.md](RELEASING.md), "Hotfix lane").
+- **Every stable is a patch** (`0.5.0` → `0.5.1`); a new minor is set by hand, with the maintainer's go.
 
 ## Roles
 
@@ -23,7 +39,8 @@ has room for one VM at a time next to one emulator.
    what breaks a release round: merging to `master` (moves the beta commit), running `promote.yml`, a manual Play
    release (restarts the store review), changing the release holds. Set the holds
    `STABLE_PROMOTE=off` / `PLAY_PROMOTE=off` while nothing should go out.
-2. **Beta.1.** All fix PRs merged and the maintainer's go, then `promote.yml -f to=beta -f commit=<sha>`. A beta needs the commit's own complete
+2. **The candidate beta.** Merge all fix PRs, then run the [release notes review](RELEASING.md#review-the-github-release-notes-before-publishing)
+   and `promote.yml` (standing OK, no card unless it selects a phone). A beta needs the commit's own complete
    desktop build; when only server code changed after the last desktop build, `-f older_desktop=true`.
 3. **Test runs in parallel.** Each finding becomes a GitHub issue at once (steps, expected, seen, platform, version,
    screenshot; label `regression`, milestone of the release). Not saved up for the end: the release agent fixes while
@@ -32,7 +49,7 @@ has room for one VM at a time next to one emulator.
    removed). Only open `regression` issues block stable (`promote.yml` refuses). Each fix gets its re-check step in a
    re-test file, and a fix in a risky path gets a new test case in the plan (0.4.0: C9, the first Mac start after an
    app update) plus a `test-gap` issue for the automatic test.
-5. **Beta.N** on the final commit, the re-checks on it.
+5. **Beta.N** on the final commit, with its own notes review, then the re-checks on it.
 6. **Chrome extension.** When the extension changed, its `manifest.json` version is raised before the beta, and the
    beta submits it to the Chrome Web Store's review as staged. Before the stable, check that the dashboard shows it
    "Staged" (approved); the stable then makes it live (RELEASING.md, "The Chrome extension"). A server feature that
@@ -41,8 +58,10 @@ has room for one VM at a time next to one emulator.
    nothing to the store: fix the sign-in first, or the gated features stay off.
 7. **Mobile first when it helps.** Store reviews take a day or more. When the phone builds are tested and only the
    server or desktop still waits, submit the phones already (below).
-8. **Stable dry run, then the owner's OK, then stable**: `promote.yml -f to=stable -f commit=<beta commit>`. A stable
-   needs a commit that was a beta; the 3-day age rule is the owner's call.
+8. **Stable dry run, notes review, then the stable promotion** on the next train day (Monday or Thursday, 09:30),
+   once the gates hold: the round is through, no open `regression`, the beta at least 24 hours out without a new error
+   group. A stable needs a commit that was a beta; name the tested one with `commit=<sha>`. The release agent reports
+   afterwards; a gate that fails while it would still ship goes on a card first.
 9. **Right after stable**: open the `changelog-vX.Y.Z` branch as a pull request with `queue:hotfix` and get it merged
    (no beta until then, and Apple refuses uploads of X.Y.Z once it approved X.Y.Z); set the holds back to `off`;
    tell the team; check downloads (the stable release `vX.Y.Z` carries the desktop files and the Chrome extension, `desktop` has the same files, they answer), the apt/dnf job, a stable
@@ -86,7 +105,7 @@ has room for one VM at a time next to one emulator.
 
 ## Select the release platforms
 
-Promotions ship server and desktop by default. After Janik approves a phone release, run a manual
+Promotions ship server and desktop by default. After the maintainer approves a phone release, run a manual
 beta with `platforms=ios`, `platforms=android`, or `platforms=all`. Before promoting that beta to stable, check
 the selected builds are live on their public test tracks and that a new submission will not interrupt a store
 review. Promote the approved beta by commit when needed. See [Channels and promotion](RELEASING.md#channels-and-promotion).

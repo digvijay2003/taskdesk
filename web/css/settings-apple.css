@@ -12,14 +12,13 @@
 .settings .settings-item.sel .settings-item-state.warn { color: var(--on-action); font-weight: 600; }
 .settings .settings-item.sel:hover { background: var(--action); }
 
-/* Icon tiles: a white glyph on its group's colour, as in the system settings (one colour per group: You blue, AI purple,
-   Access green, Devices orange, Taskdesk gray). A tile without a group (the welcome tour) takes the primary colour. */
+/* Icon tiles use a white glyph on their group's colour. Ungrouped tiles use the primary action colour. */
 .set-tile { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: var(--radius-xs); color: var(--on-action); background: var(--action); }
 .set-tile svg { width: 13px; height: 13px; stroke-width: 2.2; }
 .set-tile[data-group] { color: var(--on-tile); }
 .set-tile[data-group="preferences"] { background: var(--tile-blue); }
 .set-tile[data-group="ai agents"] { background: var(--tile-purple); }
-.set-tile[data-group="connections"] { background: var(--tile-green); }
+.set-tile[data-group="connections"] { background: #000; } /* design-lint: allow a black Connections icon background in both themes */
 .set-tile[data-group="taskdesk"] { background: var(--tile-orange); }
 
 /* The account card */

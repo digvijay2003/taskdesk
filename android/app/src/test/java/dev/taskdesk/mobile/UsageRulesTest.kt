@@ -68,6 +68,12 @@ class UsageRulesTest {
 
     @Test fun dayTextNamesTheSplit() = assertEquals("12-01: $25 · Claude $20 · OpenRouter $5", UsageRules.dayText(s.perDay[0], s))
 
+    /** Pick plan: only the Claude accounts whose plan Anthropic does not say, and only for those who may set plans. */
+    @Test fun pickPlanOnlyWhereEditable() {
+        assertEquals(listOf("a1"), UsageRules.editable(s).map { it.id })
+        assertTrue(UsageRules.editable(s.copy(feesEditable = false)).isEmpty())
+    }
+
     @Test fun monthSteps() {
         assertEquals("2025-12", UsageRules.shiftMonth("2026-01", -1))
         assertEquals("2027-01", UsageRules.shiftMonth("2026-12", 1))
@@ -77,7 +83,7 @@ class UsageRulesTest {
         assertTrue(UsageRules.planUnknown(s, "claude"))
         assertFalse(UsageRules.planUnknown(s, "codex"))
         val notes = UsageRules.planNotes(s).joinToString(" ")
-        assertTrue(notes.contains("Pick it in Settings › AI cost on the web"))
+        assertTrue(notes.contains("Pick it for each, so the page knows what you pay"))
         assertFalse("a vendor no row uses is not named", notes.contains("one.google.com"))
         val known = s.copy(fees = s.fees.map { it.copy(plan = it.plan ?: "max_5x") })
         assertTrue("all well: no note at all", UsageRules.planNotes(known).isEmpty())

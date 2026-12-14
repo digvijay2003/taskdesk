@@ -456,7 +456,15 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
         val person = page.value?.logins?.person.orEmpty()
         scope.launch {
             runCatching { a.call("/api/vault/logins/remove", "POST", mapOf("vault" to v.slug)) }
-                .onSuccess { KnownLists.drop(app, person, v.slug); note.value = Note(true, tr("{name} is removed.", "name" to v.name)) }
+                .onSuccess {
+                    KnownLists.drop(app, person, v.slug)
+                    // What is left to do in the password manager itself, as the web says it.
+                    note.value = Note(true, when (v.manager ?: "onepassword") {
+                        "onepassword" -> tr("{name} removed. Delete its service account in 1Password too.", "name" to v.name)
+                        "bitwarden" -> tr("{name} removed. Rotate the API key in Bitwarden too.", "name" to v.name)
+                        else -> tr("{name} removed.", "name" to v.name)
+                    })
+                }
                 .onFailure { note.value = Note(false, it.message ?: tr("Failed.")) }
             load()
         }
@@ -468,6 +476,17 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
         if (vs.size != 1) throw IllegalStateException(if (vs.isEmpty()) tr("This token reads no vault.") else tr("This token reads {n} vaults. Make a service account for one vault only.", "n" to vs.size))
         if (page.value?.logins?.vaults.orEmpty().any { it.slug == Slug.of(vs[0]) }) throw IllegalStateException(tr("{name} is set up already.", "name" to vs[0]))
         return vs[0]
+    }
+
+    /** Connect a Bitwarden (or Vaultwarden) or KeePassXC vault that fills at once (the web's siteLoginsAddFreeOther):
+     *  `fields` go straight to the server, which makes the manager's token of them, checks that it reads the vault and
+     *  keeps it there; nothing of them is stored or logged on the phone. */
+    suspend fun siteLoginsAddFreeOther(manager: String, name: String, account: String, fields: Map<String, String>): Note {
+        val a = api ?: throw IllegalStateException(tr("Not paired."))
+        val r = kotlinx.serialization.json.Json.parseToJsonElement(a.call("/api/site-logins/vault", "POST", mapOf("name" to name, "account" to account, "tier" to "free", "manager" to manager, "fields" to fields), long = true)).jsonObject["vault"]?.jsonObject
+        val shown = r?.get("name")?.jsonPrimitive?.contentOrNull ?: name
+        load()
+        return Note(true, tr("{name} added: {n} logins agents can use.", "name" to shown, "n" to (r?.get("items")?.jsonPrimitive?.intOrNull ?: 0)))
     }
 
     /** Adds a vault on this phone (no computer paired): the token sealed to this phone's key; for a free vault also a
@@ -522,25 +541,84 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
     }
 
     /**
-     * Saves a new login or a change (the vault is open: its key reads the old values, so only changed fields go,
-     * each sealed here). `done(true)` when it is saved.
+     * Saves a new item (login, card or note) or a change (also a passkey's title, notes and folder: never its key).
+     * Secret fields are sealed here, and only changed ones go; a change of secrets needs the vault open (its key reads
+     * the old values). `card`: the card fields as typed (number, name, expiry, code, ZIP). `done(true)` when it is saved.
      */
-    fun savePassword(v: PwVault, item: PwItem?, title: String, url: String, values: Map<String, String>, done: (Boolean) -> Unit) {
+    fun savePassword(v: PwVault, item: PwItem?, kind: String, title: String, url: String, folder: String, values: Map<String, String>, card: List<String>?, done: (Boolean) -> Unit) {
         val a = api ?: return
         if (busy.value != null) return
         busy.value = "pwsave:" + v.slug
         scope.launch {
             try {
                 val person = Passwords.list.value?.person ?: throw IllegalStateException(tr("The vaults are not loaded yet."))
-                val key = Passwords.key(v.slug) ?: throw IllegalStateException(tr("Open the vault first."))
+                val key = Passwords.key(v.slug)
+                if (key == null && (values.any { it.value.isNotEmpty() } || card != null)) throw IllegalStateException(tr("Open the vault first."))
                 val id = item?.id ?: PwSave.newId()
-                val was = if (item != null) PwEdit.values(PwKeys.secrets(key, v.publicKey, item)) else emptyMap()
-                val body = PwEdit.body(v.slug, id, item, PwEdit.title(title, url, values["username"].orEmpty()), url, was, values) { f, plain ->
-                    PwKeys.sealField(v.publicKey, person, v.slug, id, f, plain).toMap()
-                }
+                val old = if (item != null && key != null) PwKeys.secrets(key, v.publicKey, item) else null
+                val was = old?.let { PwEdit.values(it) } ?: emptyMap()
+                val c = card?.let { PwEdit.cardOf(it[0], it[1], it[2], it[3], it[4]) }
+                val k = item?.kind ?: kind
+                val body = PwEdit.body(
+                    v.slug, id, item, PwEdit.titleFor(k, title, url, values["username"].orEmpty(), c, values["notes"].orEmpty()), url, was, values,
+                    { f, plain -> PwKeys.sealField(v.publicKey, person, v.slug, id, f, plain).toMap() },
+                    kind = kind, folder = folder, card = c, wasCard = old?.card,
+                )
                 a.call("/api/vault/passwords/item", "POST", body)
                 runCatching { Passwords.refresh(app, a) }
-                note.value = Note(true, if (item == null) tr("Login saved.") else tr("Saved."))
+                note.value = Note(true, if (item == null) tr("{name} saved.", "name" to (body["title"] as? String).orEmpty().ifEmpty { tr("The item") }) else tr("Saved."))
+                done(true)
+            } catch (e: Exception) { note.value = Note(false, e.message ?: tr("Failed.")); done(false) }
+            finally { busy.value = null }
+        }
+    }
+
+    /**
+     * Move to another vault, on this phone (the source vault is open): every field sealed again to the target, then
+     * the item goes to its old vault's archive (as the web's move). A move into a protected vault, or out of one, asks
+     * for the fingerprint, face or screen lock first.
+     */
+    fun movePassword(v: PwVault, item: PwItem, to: PwVault) {
+        val a = api ?: return
+        if (busy.value != null) return
+        busy.value = "pwmove:" + v.slug
+        scope.launch {
+            try {
+                val person = Passwords.list.value?.person ?: throw IllegalStateException(tr("The vaults are not loaded yet."))
+                val key = Passwords.key(v.slug) ?: throw IllegalStateException(tr("Open the vault first."))
+                if (to.level != "free" || v.level != "free") Auth.confirm(tr("Move {name} to {vault}", "name" to item.title, "vault" to to.name), tr("Taskdesk passwords on this phone"))
+                val plain = item.fields.mapValues { (f, sealed) -> PwKeys.openField(key, v.publicKey, item.id, f, sealed) }
+                val id = PwSave.newId()
+                a.call("/api/vault/passwords/item", "POST", PwEdit.moveBody(to.slug, id, item, plain) { f, p -> PwKeys.sealField(to.publicKey, person, to.slug, id, f, p).toMap() })
+                a.call("/api/vault/passwords/delete", "POST", mapOf("vault" to v.slug, "id" to item.id))
+                runCatching { Passwords.refresh(app, a) }
+                note.value = Note(true, tr("{name} moved.", "name" to item.title.ifEmpty { tr("The item") }))
+            } catch (_: Cancelled) {
+            } catch (e: Exception) { note.value = Note(false, e.message ?: tr("Failed.")) }
+            finally { busy.value = null }
+        }
+    }
+
+    /** A free vault's items that look like banking, shopping or cards (GET /api/passwords/<slug>/suggestions). */
+    suspend fun splitSuggestions(slug: String): List<PwSplit> = runCatching {
+        json.decodeFromString(PwSplits.serializer(), raw("/api/passwords/" + java.net.URLEncoder.encode(slug, "UTF-8") + "/suggestions")).suggestions
+    }.getOrDefault(emptyList())
+
+    /**
+     * Move to a protected vault… (the web's guided split, POST /api/passwords/move-many): the picked items of a free
+     * vault into a protected vault (`to`), or into a new one (`newName` + `newLevel`). `done(true)` once moved.
+     */
+    fun moveMany(from: String, ids: List<String>, to: String?, newName: String, newLevel: String, done: (Boolean) -> Unit) {
+        val a = api ?: return
+        if (busy.value != null) return
+        busy.value = "pwmovemany:" + from
+        scope.launch {
+            try {
+                val body = if (to != null) mapOf("slug" to from, "ids" to ids, "to" to to) else mapOf("slug" to from, "ids" to ids, "newVault" to mapOf("name" to newName.trim(), "level" to newLevel))
+                val r = json.decodeFromString(PwMoved.serializer(), a.call("/api/passwords/move-many", "POST", body, long = true))
+                runCatching { Passwords.refresh(app, a) }
+                val name = r.vault?.name ?: Passwords.list.value?.vaults?.firstOrNull { it.slug == r.to }?.name ?: r.to
+                note.value = Note(true, tr("Moved {n} items to {name}.", "n" to r.moved, "name" to name))
                 done(true)
             } catch (e: Exception) { note.value = Note(false, e.message ?: tr("Failed.")); done(false) }
             finally { busy.value = null }
@@ -557,6 +635,76 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
                 a.call("/api/vault/passwords/delete", "POST", mapOf("vault" to v.slug, "id" to item.id))
                 runCatching { Passwords.refresh(app, a) }
                 note.value = Note(true, tr("{name} deleted.", "name" to item.title.ifEmpty { tr("The item") }))
+            } catch (e: Exception) { note.value = Note(false, e.message ?: tr("Failed.")) }
+            finally { busy.value = null }
+        }
+    }
+
+    /** A vault's new name (POST /api/passwords/rename, as the web's Rename): its slug stays, so agents and autofill keep using it. */
+    fun renamePasswordVault(v: PwVault, name: String) {
+        val a = api ?: return
+        val n = name.trim()
+        if (busy.value != null || n.isEmpty() || n == v.name) return
+        busy.value = "pwrename:" + v.slug
+        scope.launch {
+            try {
+                a.call("/api/passwords/rename", "POST", mapOf("slug" to v.slug, "name" to n))
+                runCatching { Passwords.refresh(app, a) }
+                note.value = Note(true, tr("{old} is now {name}.", "old" to v.name, "name" to n))
+            } catch (e: Exception) { note.value = Note(false, e.message ?: tr("Failed.")) }
+            finally { busy.value = null }
+        }
+    }
+
+    /**
+     * Deletes a vault with every item in it (POST /api/passwords/delete-vault), after the person's fingerprint, face or
+     * screen lock: it cannot be undone. `done()` once it is gone (the page goes back to the list).
+     */
+    fun deletePasswordVault(v: PwVault, done: () -> Unit) {
+        val a = api ?: return
+        if (busy.value != null) return
+        busy.value = "pwdropvault:" + v.slug
+        scope.launch {
+            try {
+                Auth.confirm(tr("Delete {name} and every item in it", "name" to v.name), tr("Taskdesk passwords on this phone"))
+                a.call("/api/passwords/delete-vault", "POST", mapOf("slug" to v.slug))
+                Passwords.lock()
+                runCatching { Passwords.refresh(app, a) }
+                note.value = Note(true, tr("{name} deleted.", "name" to v.name))
+                done()
+            } catch (_: Cancelled) {
+            } catch (e: Exception) { note.value = Note(false, e.message ?: tr("Failed.")) }
+            finally { busy.value = null }
+        }
+    }
+
+    /** Archive: brings an item back into its vault. */
+    fun restorePassword(v: PwVault, item: PwItem) {
+        val a = api ?: return
+        if (busy.value != null) return
+        busy.value = "pwrestore:" + v.slug
+        scope.launch {
+            try {
+                a.call("/api/vault/passwords/restore", "POST", mapOf("vault" to v.slug, "id" to item.id))
+                runCatching { Passwords.refresh(app, a) }
+                note.value = Note(true, tr("{name} is back.", "name" to item.title.ifEmpty { tr("The item") }))
+            } catch (e: Exception) { note.value = Note(false, e.message ?: tr("Failed.")) }
+            finally { busy.value = null }
+        }
+    }
+
+    /** Archive: deletes an item for good (`archive: false`), after the person's fingerprint, face or screen lock. */
+    fun deletePasswordForGood(v: PwVault, item: PwItem) {
+        val a = api ?: return
+        if (busy.value != null) return
+        busy.value = "pwdrop:" + v.slug
+        scope.launch {
+            try {
+                Auth.confirm(tr("Delete {name} for good", "name" to item.title.ifEmpty { tr("this item") }), tr("Taskdesk passwords on this phone"))
+                a.call("/api/vault/passwords/delete", "POST", mapOf("vault" to v.slug, "id" to item.id, "archive" to false))
+                runCatching { Passwords.refresh(app, a) }
+                note.value = Note(true, tr("{name} deleted.", "name" to item.title.ifEmpty { tr("The item") }))
+            } catch (_: Cancelled) {
             } catch (e: Exception) { note.value = Note(false, e.message ?: tr("Failed.")) }
             finally { busy.value = null }
         }

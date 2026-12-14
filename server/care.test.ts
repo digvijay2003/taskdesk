@@ -29,7 +29,7 @@ test('defaults: repairs on, upstream reports as an issue', () => {
   const s = getSettings(null);
   assert.equal(s.careRepair, true);
   assert.equal(s.careReports, 'issue');
-  assert.equal(care.careReportsOf('issue+pr'), 'issue+pr');
+  assert.equal(care.careReportsOf('issue+pr'), 'issue');
   assert.equal(care.careReportsOf('off'), 'off');
   assert.equal(care.careReportsOf('nonsense'), 'issue');
 });
@@ -127,7 +127,7 @@ test('the prompts: the repair says what failed and how to tell Taskdesk; the nig
   assert.match(on, /server-update/);
   assert.match(on, /No card before posting/);
   assert.doesNotMatch(on, /Fixes #/);
-  assert.match(careNightlyNote({ n: 'Alice', reports: 'issue+pr', server: true, repo: 'r/r', kit: '/opt/taskdesk/kit' }), /Fixes #<issue>.*Never merge/);
+  assert.match(careNightlyNote({ n: 'Alice', reports: 'issue', server: true, repo: 'r/r', kit: '/opt/taskdesk/kit' }), /Do not fork, edit code, or open a pull request/);
   assert.match(careNightlyNote({ n: 'Alice', reports: 'off', server: true, repo: 'r/r', kit: '/opt/taskdesk/kit' }), /report nothing upstream/);
   const mac = careNightlyNote({ n: 'Alice', reports: 'issue', server: false, repo: 'r/r', kit: '/Users/x/.taskdesk/app/kit' });
   assert.match(mac, /update-mac\.sh --now/);
@@ -151,7 +151,7 @@ test('the API: status with the defaults, settings by person or own agent, failur
   assert.equal(byAgent.body.settings.reports, 'off');
   assert.equal(byAgent.body.nightly.on, true);
   const set = (await call(person, 'POST', '/api/care/settings', { reports: 'issue+pr', repair: false })) as { status: number; body: { settings: { repair: boolean; reports: string } } };
-  assert.deepEqual(set.body.settings, { repair: false, reports: 'issue+pr' });
+  assert.deepEqual(set.body.settings, { repair: false, reports: 'issue' });
   const bad = (await call(person, 'POST', '/api/care/settings', { reports: 'all' })) as { status: number };
   assert.equal(bad.status, 400);
   const patched = (await call(agent, 'POST', `/api/care/failures/${id}`, { cause: 'own', fixed: true, note: 'the script had a typo' })) as { status: number; body: { cause: string; fixedAt: number } };

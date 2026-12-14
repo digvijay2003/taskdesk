@@ -52,8 +52,7 @@ export type Spend = { at: number; usd: number; what: string };
 const FACES = ['g:ghost:blue', 'g:bolt:orange', 'g:flask:purple', 'g:planet:teal', 'g:bulb:yellow', 'g:owl:green', 'g:atom:pink', 'g:star:red', 'g:cloud:blue', 'g:brush:teal'];
 export { slugOf };
 
-/** Whether an agent's change would raise a Bot's budget. Agents may change every other field of a Bot (also their
- *  own), also its level; a new Bot starts with no budget. */
+/** Whether an agent's change would raise a Bot's budget. A new Bot starts with no budget. */
 export function raisesBudget(prev: Pick<Bot, 'budget'> | null | undefined, next: Pick<Bot, 'budget'>): boolean {
   return next.budget > (prev?.budget ?? 0);
 }

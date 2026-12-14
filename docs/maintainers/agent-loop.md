@@ -26,7 +26,8 @@ and its caps, so the UI hides what the engine cannot do.
 
 | cap | loop | why |
 | --- | --- | --- |
-| rewind, forkSession | no | no file checkpoints; a fork starts a new session with a handover |
+| rewind | yes | conversation only (no file checkpoints): the next turn starts a new session with a handover of the chat before that message |
+| forkSession | yes | the fork copies the session file, cut before the chosen message (`forkAt` in `runner.ts`) |
 | compact | yes | `/compact` and ⇧C summarize the session |
 | liveMessages | no | messages that come while it works start the next turn |
 | incognito | no | |
@@ -67,7 +68,8 @@ Claude Code runs the PreToolUse hooks of the settings before each tool call; the
 levels (merge-needs-green), no AI attribution, pinned installs and the private-data scan there. The loop does the same
 before each of its tool calls (`guard` in `LoopOptions`, `loopGuard`):
 
-- The command hooks of `~/.claude/settings.json` and the project's `.claude/settings.json` / `settings.local.json` (from
+- The command hooks of `~/.taskdesk/settings.json` and `~/.claude/settings.json`, then the project's
+  `.taskdesk/settings.json` / `settings.local.json` and `.claude/settings.json` / `settings.local.json` (from
   the repository root up to the task folder), in order, matched like Claude Code (`^(?:matcher)$` on the name Claude
   Code would see: `Bash`, `Edit`, `mcp__server__tool`). Each gets the call as JSON on stdin (`tool_name`,
   `tool_input`, `cwd`, `session_id`, `hook_event_name`). Exit 2, or a JSON answer with `permissionDecision: deny` or
@@ -123,7 +125,7 @@ OpenRouter counts as paid per use. OpenRouter's own cost (`usage.include`) also 
 
 - Shared servers: tools would need to run as the task's owner (the run-as wrapper has no plain shell mode for this; a
   `bash` mode plus file tools through it is the next step). Until then `ownLoop` is off in multiplayer.
-- Live messages during a turn, rewind, fork of a session, images in tool results (they become `[image]`), web search,
+- Live messages during a turn, code rewind (file checkpoints), images in tool results (they become `[image]`), web search,
   subagents, skills, a step list (TaskCreate).
 - Hooks: only PreToolUse command hooks (no PostToolUse, UserPromptSubmit, SessionStart, prompt hooks).
 - A turn does not survive a restart of the service in the middle: the next turn resumes the saved session.

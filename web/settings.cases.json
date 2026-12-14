@@ -32,20 +32,20 @@
       ] }
     ],
     "behavior": [
-      { "title": "Task list", "rows": [
-        { "label": "Working tasks in their own tab", "on": ["web", "ios", "android"] },
+      { "title": "Session list", "rows": [
+        { "label": "Working sessions in their own tab", "on": ["web", "ios", "android"] },
         { "label": "Show Bots" },
-        { "label": "Only my tasks" }
+        { "label": "Only my sessions" }
       ] },
       { "title": "Needs you", "rows": [
         { "label": "Sort by urgency" },
-        { "label": "Open the next task after a decision", "on": ["web", "ios", "android"] },
+        { "label": "Open the next session after a decision", "on": ["web", "ios", "android"] },
         { "label": "Scheduled runs decide what needs you" }
       ] },
-      { "title": "New tasks", "rows": [
+      { "title": "New sessions", "rows": [
         { "label": "Default folder" },
-        { "label": "Follow-ups in the same task" },
-        { "label": "Task names in the app's language", "on": ["web", "ios", "android"] }
+        { "label": "Follow-ups in the same session" },
+        { "label": "Session names in the app's language", "on": ["web", "ios", "android"] }
       ] },
       { "title": "Inbox", "on": ["web"], "why": "the Inbox is on the computer only", "rows": [
         { "label": "Inbox" },
@@ -78,7 +78,8 @@
     "app": [
       { "title": "", "rows": [
         { "label": "Language", "on": ["web", "ios", "android"] },
-        { "label": "Developer tools" }
+        { "label": "Developer tools" },
+        { "label": "Agents may use the clipboard", "on": ["web"], "why": "later" }
       ] },
       { "title": "Sidebar", "on": ["web"], "why": "the desktop sidebar and its device-local visibility settings only exist in the web and desktop apps", "rows": [
         { "label": "Later", "on": ["web"] },
@@ -229,24 +230,21 @@
     ],
     "places": [
       { "title": "", "on": ["web", "ios", "android"], "rows": [
-        { "label": "Add environment", "on": ["web", "ios", "android"] }
+        { "label": "Add phone", "on": ["web", "ios", "android"] },
+        { "label": "Add computer", "on": ["web", "ios", "android"] },
+        { "label": "Add server", "on": ["web", "ios", "android"] },
+        { "label": "Add SSH environment", "on": ["web", "ios", "android"] }
       ] },
-      { "title": "Server", "on": ["web", "ios", "android"], "rows": [] },
-      { "title": "My devices", "on": ["web", "ios", "android"], "rows": [] },
+      { "title": "Servers", "on": ["web", "ios", "android"], "rows": [] },
+      { "title": "Computers", "on": ["web", "ios", "android"], "rows": [] },
+      { "title": "Phones", "on": ["web", "ios", "android"], "rows": [] },
+      { "title": "SSH environments", "on": ["web", "ios", "android"], "rows": [] },
       { "title": "Where new tasks run", "rows": [
         { "label": "Use my computer for tasks" },
         { "label": "Tasks on my computer at once" }
       ] },
-      { "title": "Taskdesk network", "on": ["web", "ios", "android"], "rows": [
-        { "label": "Add a phone", "on": ["web", "ios", "android"] },
-        { "label": "Add a computer", "on": ["web", "ios", "android"] }
-      ] },
-      { "title": "Connection", "rows": [
-        { "label": "Address", "on": ["web", "ios", "android"] },
-        { "label": "Your servers", "on": ["web", "ios", "android"] }
-      ] },
-      { "title": "SSH over the Taskdesk network", "on": ["web"], "why": "the desktop app reaches SSH through its own network helper", "rows": [] },
-      { "title": "Shared links", "rows": [] }
+      { "title": "Shared links", "rows": [] },
+      { "title": "SSH over the Taskdesk network", "on": ["web"], "why": "the desktop app reaches SSH through its own network helper", "rows": [] }
     ],
     "care": [
       { "title": "", "rows": [
@@ -278,12 +276,7 @@
       { "title": "Per task", "on": ["web", "ios", "android"], "rows": [] }
     ],
     "people": [
-      { "title": "People on this server", "rows": [] },
-      { "title": "Add a person", "rows": [
-        { "label": "Name" },
-        { "label": "Tailscale login" },
-        { "label": "Admin" }
-      ] }
+      { "title": "People on this server", "rows": [] }
     ]
   }
 }

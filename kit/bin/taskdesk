@@ -117,6 +117,7 @@ GitHub (Taskdesk's GitHub App: only the repositories you pick, lib/github.mjs)
   github refresh [--quiet] [--only-app]  renew the 8-hour token when it ends within the hour (--force: now);
                              --only-app (a server, every 30 minutes): signs out any gh login not made through the app
   github status              who is signed in, until when, and the repositories Taskdesk can use
+  github logout [--json]     sign out: gh forgets its github.com logins and the app's token goes (git then has none)
   github app [--json]        which GitHub App the sign-in uses (Taskdesk Agents, or your own)
   github app set --slug <slug> --client-id <Iv23…>   use your own GitHub App (device flow on, no secret);
                              another app signs you out: sign in again

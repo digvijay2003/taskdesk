@@ -322,6 +322,28 @@ test('a send that fails keeps the draft written while it waited', async () => {
   assert.equal(t.state, 'needs');
 });
 
+test('after a restart, two due replies to one thread go out in order on successive ticks', async () => {
+  const id = await thread('catchup');
+  const other = await thread('unrelated');
+  const schedule = (thread: string, key: string, minutes: number) =>
+    out.createSend(null, { key, kind: 'reply', thread, sendAt: now + minutes * 60_000, body: { text: key } });
+  await schedule(id, 'later-reply', 10);
+  await schedule(id, 'first-reply', 5);
+  await schedule(other, 'other-reply', 10);
+  out.resetOutboxCache();
+  inbox.resetInboxCache();
+  const before = sent.length;
+  now += 11 * 60_000;
+  await out.tickOut(null, now);
+  const state = (key: string) => out.readOut(null).items.find((i) => i.id === key)?.state;
+  assert.equal(state('first-reply'), 'sent');
+  assert.equal(state('later-reply'), 'waiting');
+  assert.equal(state('other-reply'), 'sent');
+  await out.tickOut(null, now);
+  assert.equal(state('later-reply'), 'sent');
+  assert.equal(sent.length, before + 3);
+});
+
 test('a send that hangs: unsure after the timeout, never sent again, and the other sends go out meanwhile', async () => {
   out.startOutbox({ send: sendHeld, mirror: (p, b, a) => mirror(p, b, a), now: () => now }, { timer: false, sendTimeout: 200 });
   const slow = await thread('thang');
@@ -389,5 +411,21 @@ test('a failed restore leaves a cancelled send cancelled', async () => {
   now += 60_000;
   await out.tickOut(null);
   assert.equal(sent.length, before);
+  assert.equal(out.readOut(null).items.find((i) => i.id === key)?.state, 'cancelled');
+});
+
+test('a failed cancel leaves the send waiting, so the retry saves the cancellation (#2446)', async () => {
+  const key = 'cancel-retry-failure';
+  const id = await thread('cancel-retry');
+  await out.createSend(null, { key, kind: 'reply', thread: id, body: { text: 'Cancel me on retry.' }, sendAt: now + 60_000 });
+  const tmp = path.join(dir, 'data', `inbox-out.json.${process.pid}.tmp`);
+  fs.mkdirSync(tmp); // the save cannot write
+  try {
+    assert.equal((await api('POST', `/api/inbox/outbox/${key}/cancel`)).status, 400);
+  } finally {
+    fs.rmdirSync(tmp);
+  }
+  assert.equal((await api('POST', `/api/inbox/outbox/${key}/cancel`)).status, 200);
+  out.resetOutboxCache();
   assert.equal(out.readOut(null).items.find((i) => i.id === key)?.state, 'cancelled');
 });

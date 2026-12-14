@@ -35,8 +35,9 @@ export function parseAddrs(v: string | undefined): Addr[] {
   for (const entry of splitAddressList(String(v ?? ""))) {
     const s = entry.trim();
     if (!s) continue;
-    const m = s.match(/^\s*"?([^"<]*?)"?\s*<([^>]+)>\s*$/);
-    if (m) out.push({ name: m[1].trim(), email: m[2].trim() });
+    // A quoted name may hold escaped quotes ("Robert \"Bob\" Smith" <bob@x>); anything else reads as before.
+    const m = s.match(/^\s*(?:"((?:[^"\\]|\\.)*)"|"?([^"<]*?)"?)\s*<([^>]+)>\s*$/);
+    if (m) out.push({ name: (m[1]?.replace(/\\(.)/g, "$1") ?? m[2]).trim(), email: m[3].trim() });
     else out.push({ name: "", email: s.replace(/^"|"$/g, "") });
   }
   return out.filter((a) => a.email || a.name);

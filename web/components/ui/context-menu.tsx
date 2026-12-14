@@ -11,10 +11,10 @@ export const ContextMenuTrigger = (props: ComponentProps<typeof MenuPrimitive.Tr
 export const ContextMenuGroup = (props: ComponentProps<typeof MenuPrimitive.Group>) => <MenuPrimitive.Group data-slot="context-menu-group" {...props} />;
 export const ContextMenuSub = (props: ComponentProps<typeof MenuPrimitive.Sub>) => <MenuPrimitive.Sub data-slot="context-menu-sub" {...props} />;
 
-export function ContextMenuContent({ className, ...props }: ComponentProps<typeof MenuPrimitive.Content>) {
+export function ContextMenuContent({ className, collisionPadding = 8, ...props }: ComponentProps<typeof MenuPrimitive.Content>) {
   return (
     <MenuPrimitive.Portal>
-      <MenuPrimitive.Content data-slot="context-menu-content" className={cn(menuContent, "max-h-(--radix-context-menu-content-available-height)", className)} {...props} />
+      <MenuPrimitive.Content data-slot="context-menu-content" collisionPadding={collisionPadding} className={cn(menuContent, "max-h-(--radix-context-menu-content-available-height)", className)} {...props} />
     </MenuPrimitive.Portal>
   );
 }
@@ -33,10 +33,10 @@ export function ContextMenuSubTrigger({ className, children, ...props }: Compone
     </MenuPrimitive.SubTrigger>
   );
 }
-export function ContextMenuSubContent({ className, ...props }: ComponentProps<typeof MenuPrimitive.SubContent>) {
+export function ContextMenuSubContent({ className, collisionPadding = 8, ...props }: ComponentProps<typeof MenuPrimitive.SubContent>) {
   return (
     <MenuPrimitive.Portal>
-      <MenuPrimitive.SubContent data-slot="context-menu-sub-content" className={cn(menuContent, "min-w-[160px]", className)} {...props} />
+      <MenuPrimitive.SubContent data-slot="context-menu-sub-content" collisionPadding={collisionPadding} className={cn(menuContent, "min-w-[160px]", className)} {...props} />
     </MenuPrimitive.Portal>
   );
 }

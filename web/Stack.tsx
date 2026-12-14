@@ -1,21 +1,25 @@
 // The decision stack on the web (docs/cards.md "Decision stack"): the card that waits now, with its prepared plain
 // words and risks, its media (before and after), the person's questions and the agent's answers (CardQA.tsx), the keys
-// (1–9 pick, ⌥1–9 or "?" a question on an option, Q a question on the card, W plain words, S or → skip, ← back,
+// (1–9 pick, ⌥1–9 or "?" a question on an option, ⌘I custom instructions, W explain, → skip, ← back,
 // B overview, Z undo), and the overview of
 // every card with its state. The rules (which card, which order) are web/stack.ts; the server checks every pick.
 import { Fragment, useEffect, useRef, useState } from "react";
 import { api, type StackCard, type Task } from "./api.ts";
-import { Badge, Button, Kbd } from "./ui.tsx";
+import { Badge, Button, Kbd, Shimmer } from "./ui.tsx";
 import { Md } from "./md.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
 import { ExplainBtn, LinkChips, MediaList, useExplainKey } from "./Chat.tsx";
 import { AskField, QuestionThread } from "./CardQA.tsx";
 import { useT } from "./i18n.ts";
-import { record } from "./undo.ts";
+import { safeHref } from "./links.ts";
+import { history as undoHistory, record } from "./undo.ts";
 import { isTyping } from "./typing.ts";
-import { ariaKeys } from "./keys.ts";
-import { askingCard, countsOf, currentOf, nextAfter, positionOf, previousOf, shownCards, stackLine, STATE_WORD, undoKind, waitingCard, waitsFor, type StackEv } from "./stack.ts";
+import { flashNote } from "./shot.ts";
+import { ariaKeys, modKey } from "./keys.ts";
+import { stepOf, stepText } from "./keymap.ts";
+import { STACK_INSTRUCTIONS_KEY } from "./keymap.data.ts";
+import { askingCard, countsOf, currentOf, nextAfter, positionOf, shownCards, stackLine, STATE_WORD, undoKind, waitingCard, waitsFor, type StackEv } from "./stack.ts";
 
 /** A number key (1–9) for the open card (App.tsx sends it; Dock.tsx exports the same name). */
 const DOCK_KEY = "taskdesk:dock-key";
@@ -40,21 +44,34 @@ export function StateBadge({ c }: { c: StackCard }) {
 }
 
 /** The stack's card that waits now, the last thing in the chat's stream (Dock.tsx OpenCards). */
-export function StackDock({ task, stack }: { task: Task; stack: StackEv }) {
+export function StackDock({ task, stack, onUndo }: { task: Task; stack: StackEv; onUndo: () => void }) {
   const tr = useT();
+  const root = useRef<HTMLDivElement>(null);
   const [skipped, setSkipped] = useState<string[]>([]);
   const [at, setAt] = useState<string | null>(null);
   const [plain, setPlain] = useState(false);
   const [overview, setOverview] = useState(false);
-  const [note, setNote] = useState("");
-  const [noteOpen, setNoteOpen] = useState(false);
+  const [comment, setComment] = useState("");
+  const [commentOpen, setCommentOpen] = useState(false);
+  const [sendingComment, setSendingComment] = useState(false);
+  const commentButton = useRef<HTMLButtonElement>(null);
   const [leftOut, setLeftOut] = useState<number[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [sending, setSending] = useState<string | null>(null);
+  // The cards whose pick is on its way: only the same card waits for its answer, the next one can be picked at once.
+  const sending = useRef(new Set<string>());
+  // The last waiting card was picked: the card shows that its answers go out (and then went out) instead of staying
+  // as it was until the server's update takes the stack away, so a click on the last card never looks lost.
+  const [finishing, setFinishing] = useState<"sending" | "sent" | null>(null);
+  // The stack as it was when the last answer went out: a newer stack that still has a waiting card (the agent brought
+  // one back, or the pick was undone) shows the cards again.
+  const sentStack = useRef<StackEv | null>(null);
+  useEffect(() => {
+    if (finishing === "sent" && sentStack.current && stack !== sentStack.current && stack.cards.some(waitingCard)) setFinishing(null);
+  }, [stack, finishing]);
   // The card on screen stays there while the stack changes under it (an answer brings another card back to its place).
   const [pin, setPin] = useState<string | null>(null);
-  // The question field: an option's index, "card" for the whole card, null closed.
-  const [asking, setAsking] = useState<number | "card" | null>(null);
+  // An option's question field, by index.
+  const [asking, setAsking] = useState<number | null>(null);
   const [info, setInfo] = useState<{ card: string; text: string } | null>(null);
   // Who may decide is the server's rule (stack-pick checks it, like a card's options); a refusal shows as the error.
   const can = true;
@@ -67,13 +84,13 @@ export function StackDock({ task, stack }: { task: Task; stack: StackEv }) {
   const pos = card ? positionOf(stack, card.id) : null;
   const blocked = card ? waitsFor(stack, card) : [];
   const decidedView = !!card && !waitingCard(card);
-  // A new card on screen starts clean: no note, every item ticked, the plain words folded.
+  // A new card on screen starts clean: no comment, every item ticked, the plain words folded.
   const shownId = card?.id ?? null;
   const lastShown = useRef<string | null>(null);
   if (lastShown.current !== shownId) {
     lastShown.current = shownId;
-    if (note) setNote("");
-    if (noteOpen) setNoteOpen(false);
+    if (comment) setComment("");
+    if (commentOpen) setCommentOpen(false);
     if (leftOut.length) setLeftOut([]);
     if (plain) setPlain(false);
     if (asking !== null) setAsking(null);
@@ -87,44 +104,80 @@ export function StackDock({ task, stack }: { task: Task; stack: StackEv }) {
   /** A question on the card or one of its options: it goes to the agent, and the person goes on with the next card;
    *  this one comes back with the answer (web/stack.ts queueOf). */
   const ask = async (text: string, index?: number) => {
-    if (!card) return;
+    if (!card) return false;
     setError(null);
     try {
       await api.stackAsk(task.id, stack.id, card.id, text, index);
+      if (lastShown.current !== card.id) return true;
       const next = waitingCard(card) ? nextAfter(stack, skipped, card.id) : null;
       if (next && next !== card.id) {
-        setInfo({ card: card.id, text: tr("Asked about {card}. It comes back with the answer.", { card: card.id }) });
+        setInfo({ card: card.id, text: tr("The agent’s reply will appear on the card.") });
         go(next);
       } else setInfo(null);
+      return true;
     } catch (e) {
-      setError((e as Error).message);
+      if (lastShown.current === card.id) setError((e as Error).message);
+      return false;
     }
   };
-  const skip = () => {
-    if (!card) return;
-    const next = nextAfter(stack, [...skipped.filter((x) => x !== card.id), card.id], card.id);
-    if (waitingCard(card)) setSkipped((s) => [...s.filter((x) => x !== card.id), card.id]);
-    go(next);
+  const sendComment = async () => {
+    if (!card || !comment.trim() || sending.current.has(card.id) || sendingComment) return;
+    setSendingComment(true);
+    try {
+      if (await ask(comment.trim()) && lastShown.current === card.id) {
+        setComment("");
+        setCommentOpen(false);
+        commentButton.current?.focus();
+      }
+    } finally {
+      setSendingComment(false);
+    }
   };
-  const back = () => go(previousOf(stack, card?.id ?? null) ?? card?.id ?? null);
+  const navigate = (direction: 1 | -1) => {
+    if (!card) return;
+    // Both arrows follow the progress indicators. Skipping still defers the card in the queue used after a pick.
+    const cards = shownCards(stack);
+    if (cards.length < 2) return;
+    const index = cards.findIndex((entry) => entry.id === card.id);
+    const next = cards[(index + direction + cards.length) % cards.length];
+    if (direction === 1 && waitingCard(card)) setSkipped((s) => [...s.filter((x) => x !== card.id), card.id]);
+    go(next.id);
+  };
 
   const pick = async (k: number) => {
-    if (!card || !waitingCard(card) || !can || sending) return;
+    if (!card || !waitingCard(card) || !can || sending.current.has(card.id) || finishing || sendingComment) return;
     const o = card.options[k];
     if (!o) return;
-    setSending(card.id);
-    // The next card shows at once; a refused pick brings this one back with the reason.
+    sending.current.add(card.id);
+    // The next card shows at once; a refused pick brings this one back with the reason. After the last one the card
+    // says the answers go to the agent.
     const next = nextAfter(stack, skipped, card.id);
-    go(next && next !== card.id ? next : null);
+    const last = !next || next === card.id;
+    if (last) setFinishing("sending");
+    go(last ? null : next);
     setSkipped((s) => s.filter((x) => x !== card.id));
     try {
-      await api.stackPick(task.id, stack.id, card.id, k, card.rev, { ...(note.trim() ? { note: note.trim() } : {}), ...(leftOut.length ? { skip: leftOut } : {}) });
-      record(tr("Decided {card}: {label}", { card: card.id, label: o.label }), () => api.stackUndo(task.id, stack.id, card.id));
+      const note = commentOpen ? comment.trim() : "";
+      const undoneId = card.id;
+      await api.stackPick(task.id, stack.id, undoneId, k, card.rev, { ...(note ? { note } : {}), ...(leftOut.length ? { skip: leftOut } : {}) });
+      record(tr("Decided {card}: {label}", { card: undoneId, label: o.label }), async () => {
+        await api.stackUndo(task.id, stack.id, undoneId);
+        setFinishing(null);
+        setOverview(false);
+        go(undoneId);
+      });
+      if (last) {
+        sentStack.current = stack;
+        setFinishing("sent");
+        // The stack leaves the chat with the server's update; the toast says where the answers went.
+        flashNote(tr("All decided. Your answers go to the agent."));
+      }
     } catch (e) {
+      if (last) setFinishing(null);
       setAt(card.id);
       setError((e as Error).message);
     } finally {
-      setSending(null);
+      sending.current.delete(card.id);
     }
   };
   const undo = async () => {
@@ -136,23 +189,51 @@ export function StackDock({ task, stack }: { task: Task; stack: StackEv }) {
     }
   };
 
-  // The number keys come from App.tsx; the stack's own letters are caught here first (capture), while nothing is typed.
-  const askCard = () => setAsking((a) => (a === "card" ? null : "card"));
-  const keys = useRef({ pick, skip, back, askCard, plain: () => setPlain((v) => !v), overview: () => setOverview((v) => !v) });
-  keys.current = { pick, skip, back, askCard, plain: () => setPlain((v) => !v), overview: () => setOverview((v) => !v) };
+  // App.tsx resolves the number keys and B. The remaining shortcuts belong to the visible card.
+  const toggleComment = () => {
+    if (card && !overview) setCommentOpen((open) => !open);
+  };
+  const closeComment = () => {
+    setCommentOpen(false);
+    commentButton.current?.focus();
+  };
+  const handleUndo = () => {
+    if (undoHistory.size() === 0 && card && undoKind(card)) void undo();
+    else onUndo();
+  };
+  const keys = useRef({ pick, navigate, toggleComment, closeComment, commentOpen, plain: () => setPlain((v) => !v) });
+  keys.current = { pick, navigate, toggleComment, closeComment, commentOpen, plain: () => setPlain((v) => !v) };
   useExplainKey(!overview && !!card, (k) => card && k < card.options.length && setAsking(k));
   useEffect(() => {
     const num = (e: Event) => {
       if (!overview) void keys.current.pick((e as CustomEvent<number>).detail - 1);
     };
     const letters = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || isTyping(e) || document.querySelector("[role=dialog]")) return;
-      const k = e.key.toLowerCase();
-      const f = k === "w" ? keys.current.plain : k === "q" ? keys.current.askCard : k === "s" || e.key === "ArrowRight" ? keys.current.skip : e.key === "ArrowLeft" ? keys.current.back : k === "b" ? keys.current.overview : null;
-      if (!f) return;
+      if (overview || finishing || !root.current?.getClientRects().length || e.defaultPrevented || e.isComposing || isTyping(e) || document.querySelector("[role=dialog]")) return;
+      if (modKey(e) && !(e.metaKey && e.ctrlKey)) {
+        const step = stepOf(e);
+        if (step && stepText(step) === STACK_INSTRUCTIONS_KEY) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          if (!e.repeat) keys.current.toggleComment();
+          return;
+        }
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      if (e.key === "Escape" && keys.current.commentOpen) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        keys.current.closeComment();
+        return;
+      }
+      const arrow = e.key === "ArrowRight" || e.key === "ArrowLeft";
+      if (arrow && document.activeElement?.closest(".rp-tabs")) return;
+      const explain = e.key.toLowerCase() === "w";
+      if (!explain && !arrow) return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      f();
+      if (explain) keys.current.plain();
+      else keys.current.navigate(e.key === "ArrowRight" ? 1 : -1);
     };
     window.addEventListener(DOCK_KEY, num);
     window.addEventListener("keydown", letters, true);
@@ -160,23 +241,30 @@ export function StackDock({ task, stack }: { task: Task; stack: StackEv }) {
       window.removeEventListener(DOCK_KEY, num);
       window.removeEventListener("keydown", letters, true);
     };
-  }, [overview]);
+  }, [overview, finishing]);
 
   return (
-    <div className="dock-card stack-card" aria-label={tr("Decision stack")}>
+    <div ref={root} className="dock-card stack-card" aria-label={tr("Decision stack")}>
       <div className="stack-head">
         <span className="stack-title">{stack.title}</span>
         <span className="stack-meta">
           {pos ? tr("{n} of {of}", { n: pos.n, of: pos.of }) : ""} · {tr("{n} wait", { n: counts.waiting })}
           {counts.running ? ` · ${tr("{n} running", { n: counts.running })}` : ""}
         </span>
-        <Button size="sm" variant="ghost" onClick={() => setOverview((v) => !v)} kbd="B" tip={tr("Every card with its state")}>
-          {overview ? tr("Back to the card") : tr("Overview")}
-        </Button>
       </div>
-      <Dots stack={stack} current={card?.id ?? null} onGo={(id) => (setOverview(false), go(id))} />
       {overview ? (
         <Overview stack={stack} onGo={(id) => (setOverview(false), go(id))} />
+      ) : finishing ? (
+        <div className="stack-empty stack-finishing" role="status" aria-live="polite">
+          {finishing === "sending" ? (
+            <Shimmer>{tr("All decided. Sending your answers to the agent…")}</Shimmer>
+          ) : (
+            <>
+              <span className="stack-finished-mark" aria-hidden="true">✓</span>
+              {tr("All decided. Your answers go to the agent.")}
+            </>
+          )}
+        </div>
       ) : !card ? (
         <div className="stack-empty">{tr("Every card is decided. The agent works on them; their state shows in the overview.")}</div>
       ) : (
@@ -188,7 +276,7 @@ export function StackDock({ task, stack }: { task: Task; stack: StackEv }) {
           {card.state === "back" && card.note && <div className="stack-banner back">↩ {tr("Came back")}: {card.note}</div>}
           {card.changed && waitingCard(card) && <div className="stack-banner changed">↻ {tr("Changed by the agent")}{card.changed.why ? `: ${card.changed.why}` : ""}</div>}
           {blocked.length > 0 && <div className="stack-banner wait">⏸ {tr("Waits for {ids}. You can still decide it now.", { ids: blocked.join(", ") })}</div>}
-          {askingCard(card) && <div className="stack-banner asking">? {tr("Your question is with the agent. The answer shows here; decide the other cards meanwhile.")}</div>}
+          {askingCard(card) && <div className="stack-banner asking" role="status">{tr("Waiting for the agent’s reply. You can decide the other cards now.")}</div>}
           {info && card.id !== info.card && <div className="stack-banner info">{info.text}</div>}
           {error && <div className="stack-banner error">{error}</div>}
           <Md text={card.question} className="dock-q" card />
@@ -200,21 +288,23 @@ export function StackDock({ task, stack }: { task: Task; stack: StackEv }) {
           {!!card.media?.length && <MediaList paths={card.media} captions={card.captions} />}
           <LinkChips links={card.links} />
           <QuestionThread qa={card.qa} option={null} />
-          {asking === "card" && <AskField emptyOk={false} placeholder={tr("Your question on this card. ↵ sends")} onSend={(text) => void ask(text)} onClose={() => setAsking(null)} />}
           {!!card.items?.length && (
             <div className="stack-items">
-              {card.items.map((it, i) => (
+              {card.items.map((it, i) => {
+                const href = safeHref(it.url);
+                return (
                 <label key={it.label + i} className="stack-item">
                   <Checkbox checked={!leftOut.includes(i)} disabled={!waitingCard(card)} onCheckedChange={(on) => setLeftOut((l) => (on === true ? l.filter((x) => x !== i) : [...l, i]))} />
-                  {it.url ? (
-                    <a href={it.url} target="_blank" rel="noreferrer">
+                  {href ? (
+                    <a href={href} target="_blank" rel="noreferrer">
                       {it.label}
                     </a>
                   ) : (
                     it.label
                   )}
                 </label>
-              ))}
+                );
+              })}
             </div>
           )}
           {plain && (
@@ -262,13 +352,13 @@ export function StackDock({ task, stack }: { task: Task; stack: StackEv }) {
                   <button
                     type="button"
                     className={`dock-opt${k === 0 ? " first" : ""}`}
-                    disabled={!can}
+                    disabled={!can || sendingComment}
                     onClick={() => void pick(k)}
                     aria-keyshortcuts={ariaKeys(k < 9 && k + 1)}
                   >
                     {k < 9 && <Kbd hint>{k + 1}</Kbd>}
                     <span className="opt-text">
-                      <span className="opt-label">{note.trim() ? tr("{label} + note", { label: o.label }) : o.label}</span>
+                      <span className="opt-label">{commentOpen && comment.trim() ? tr("{label} + instructions", { label: o.label }) : o.label}</span>
                       {o.description && <span className="opt-desc">{o.description}</span>}
                     </span>
                     {k === 0 && !/recommend/i.test(o.label) && <span className="dock-rec">{tr("Recommended")}</span>}
@@ -281,33 +371,62 @@ export function StackDock({ task, stack }: { task: Task; stack: StackEv }) {
               ))}
             </div>
           )}
-          {!decidedView && noteOpen && (
-            <Textarea className="stack-note-field" rows={2} value={note} autoFocus placeholder={tr("A note with your pick (optional)")} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => e.key === "Escape" && (e.currentTarget.blur(), e.stopPropagation())} />
+          {commentOpen && (
+            <form className="stack-comment" onSubmit={(e) => { e.preventDefault(); void sendComment(); }}>
+              <Textarea
+                rows={2}
+                value={comment}
+                readOnly={sendingComment}
+                autoFocus
+                aria-label={tr("Custom Instructions")}
+                placeholder={decidedView ? tr("Write instructions") : tr("Send instructions or pick an option to attach them")}
+                onChange={(e) => setComment(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing) return;
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    void sendComment();
+                  } else if (e.key === "Escape") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (comment.trim()) e.currentTarget.blur();
+                    else closeComment();
+                  }
+                }}
+              />
+              <Button type="submit" size="sm" kbd="↵" disabled={!comment.trim() || sendingComment}>
+                {tr("Send instructions")}
+              </Button>
+            </form>
           )}
         </div>
       )}
-      {!overview && card && (
-        <div className="stack-foot">
-          <Button size="sm" variant="ghost" onClick={() => setPlain((v) => !v)} kbd="W" tip={tr("What it means, in plain words, and the risks")}>
-            {plain ? tr("Hide plain words") : tr("Plain words")}
-          </Button>
-          <Button size="sm" variant="ghost" onClick={askCard} kbd="Q" tip={tr("Ask the agent about this card; the answer shows in it, and you go on with the next card")}>
-            {tr("Ask")}
-          </Button>
-          <Button size="sm" variant="ghost" onClick={skip} kbd="S" tip={tr("Decide it later; it comes again at the end")}>
-            {tr("Skip")}
-          </Button>
-          <Button size="sm" variant="ghost" onClick={back} kbd="←" tip={tr("The card before (also decided ones, to change them)")}>
-            {tr("Back")}
-          </Button>
-          {!decidedView && !noteOpen && (
-            <Button size="sm" variant="ghost" onClick={() => setNoteOpen(true)} tip={tr("Add a note to your pick")}>
-              {tr("Note")}
+      <div className="stack-foot">
+        {!overview && card && !finishing && (
+          <>
+            <Button size="sm" variant="ghost" onClick={() => setPlain((v) => !v)} kbd="W" aria-expanded={plain} tip={tr("What it means, in plain words, and the risks")}>
+              {tr("Explain")}
             </Button>
-          )}
-          <span className="stack-foot-hint">{tr("Z undoes your last pick")}</span>
-        </div>
-      )}
+            <Button ref={commentButton} size="sm" variant="ghost" onClick={toggleComment} kbd={STACK_INSTRUCTIONS_KEY} aria-expanded={commentOpen} tip={tr("Add instructions for this decision")}>
+              {tr("Custom Instructions")}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={handleUndo} kbd="Z" tip={tr("Undo the last action")}>
+              {tr("Undo")}
+            </Button>
+          </>
+        )}
+        <Button size="sm" variant="ghost" className="stack-overview-toggle" onClick={() => setOverview((v) => !v)} kbd="B" aria-expanded={overview} tip={tr("Every card with its state")}>
+          {overview ? tr("Back to the card") : tr("Overview")}
+        </Button>
+        {!overview && card && !finishing && (
+          <div className="stack-nav">
+            <Button size="sm" variant="ghost" onClick={() => navigate(-1)} kbd="←" aria-label={tr("Back")} tip={tr("Back")} />
+            <Button size="sm" variant="ghost" onClick={() => navigate(1)} kbd="→" aria-label={tr("Skip")} tip={tr("Skip")} />
+          </div>
+        )}
+      </div>
+      <Dots stack={stack} current={card?.id ?? null} onGo={(id) => (setOverview(false), go(id))} />
     </div>
   );
 }
@@ -316,10 +435,10 @@ export function StackDock({ task, stack }: { task: Task; stack: StackEv }) {
 function Dots({ stack, current, onGo }: { stack: StackEv; current: string | null; onGo: (id: string) => void }) {
   const tr = useT();
   return (
-    <div className="stack-dots" role="list" aria-label={tr("Cards")}>
+    <div className="stack-dots" role="group" aria-label={tr("Cards")}>
       {shownCards(stack).map((c) => (
         // design-lint: allow a tiny square per card, a whole-row button would not fit 50 of them
-        <button key={c.id} type="button" role="listitem" className={`stack-dot ${c.state}${askingCard(c) ? " asking" : ""}${c.id === current ? " cur" : ""}`} onClick={() => onGo(c.id)} data-tip={`${c.id} · ${tr(STATE_WORD[c.state])}`} aria-label={`${c.id}: ${tr(STATE_WORD[c.state])}`} />
+        <button key={c.id} type="button" className={`stack-dot ${c.state}${askingCard(c) ? " asking" : ""}${c.id === current ? " cur" : ""}`} onClick={() => onGo(c.id)} data-tip={`${c.id} · ${tr(STATE_WORD[c.state])}`} aria-label={`${c.id}: ${tr(STATE_WORD[c.state])}`} aria-current={c.id === current || undefined} />
       ))}
     </div>
   );

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { atZero, current, keysFor, left, press, remindRows, sayFor, start, typed, undo } from './practice.ts';
+import { setLang, t } from './i18n.ts';
 
 const k = (key: string, more: Partial<{ meta: boolean; ctrl: boolean; shift: boolean }> = {}) => ({ key, ...more });
 
@@ -71,6 +72,32 @@ test('remind rows filter by word starts', () => {
 test('the remind hint names only times the practice accepts', () => {
   const { why } = sayFor(press(press(press(start(), k('e')), k('1')), k('h')));
   for (const ex of why.match(/“[^”]+”/g) ?? []) assert.ok(remindRows(ex.slice(1, -1)).length > 0, ex);
+});
+
+test('in German the remind rows are found by the words shown, and English still works', () => {
+  setLang('de');
+  try {
+    assert.deepEqual(remindRows('morgen'), ['Tomorrow morning']);
+    assert.deepEqual(remindRows('morgen früh'), ['Tomorrow morning']);
+    assert.deepEqual(remindRows('heute abend'), ['This evening']);
+    assert.deepEqual(remindRows('montag'), ['Monday morning']);
+    assert.deepEqual(remindRows('woche'), ['In one week']);
+    assert.deepEqual(remindRows('tom'), ['Tomorrow morning']);
+    // The step itself: H, "morgen", ↵ puts the task away until tomorrow morning.
+    const p = press(typed(press(press(press(start(), k('e')), k('1')), k('h')), 'morgen'), k('Enter'));
+    assert.equal(p.mode, 'list');
+    assert.equal(p.tasks.find((x) => x.id === 'offsite')?.where, 'later');
+    assert.equal(p.said, 'Later: tomorrow morning.');
+    // Every example the German hints name is a time the practice accepts.
+    const { why } = sayFor(press(press(press(start(), k('e')), k('1')), k('h')));
+    for (const hint of [t(why), t('No time like that. Try “tom”.'), t('type “tom”, then')])
+      for (const ex of hint.match(/„[^“]+“/g) ?? []) assert.ok(remindRows(ex.slice(1, -1)).length > 0, `${hint}: ${ex}`);
+    // The field's placeholder too: "Tippe eine Zeit: morgen, abend, woche".
+    for (const ex of t('Type a time: tom, eve, week').split(': ')[1].split(', ')) assert.ok(remindRows(ex).length > 0, ex);
+  } finally {
+    setLang('en');
+  }
+  assert.deepEqual(remindRows('morgen'), []);
 });
 
 test('at zero Z brings the last task back', () => {

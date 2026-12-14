@@ -67,7 +67,8 @@ export function parseFileLine(line: string): { path: string; n?: number } {
   return m ? { path: m[1], n: Number(m[2]) } : { path: l };
 }
 
-const ATTACHED = 'Attached files (open them with the Read tool):';
+/** The head of the file list the composer appends to a message (server/voice.ts puts a transcript before it). */
+export const ATTACHED = 'Attached files (open them with the Read tool):';
 
 /** Splits the file list the composer appends ("Attached files ...") off a message; `refs`: image number → its file. */
 export function splitAttachments(text: string): { body: string; files: string[]; refs: Map<number, string> } {

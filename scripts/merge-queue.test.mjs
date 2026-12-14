@@ -2,7 +2,7 @@
 // judged, and the queue's order. Nothing here calls GitHub.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { checkState, runVerdict, trunkHealthOf, jobsReader, order, forkWait, reviewedHead, canUpdate, CORE_CHECKS, TRUNK_JOBS } from './merge-queue/merge-queue.mjs'
+import { checkState, runVerdict, trunkHealthOf, jobsReader, order, forkWait, reviewedHead, canUpdate, headSources, CORE_CHECKS, TRUNK_JOBS } from './merge-queue/merge-queue.mjs'
 
 const run = (name, status = 'COMPLETED', conclusion = 'SUCCESS', startedAt = '2026-12-10T10:00:00Z') =>
   ({ __typename: 'CheckRun', name, status, conclusion, startedAt })
@@ -116,4 +116,12 @@ test('the queue pushes to a fork only when the author allows edits by maintainer
   assert.equal(canUpdate(forkPr()), true)
   assert.equal(canUpdate(forkPr({ canModify: false })), false)
   assert.equal(canUpdate({ fork: false, canModify: false }), true)
+})
+
+test('the PR head comes from the pull ref, else from its branch in the repository it lives in', () => {
+  assert.deepEqual(headSources({ number: 7, head: 'fix-x', headRepo: 'someone/fork' }, 'org/repo'), [
+    { remote: 'origin', ref: 'refs/pull/7/head' },
+    { remote: 'https://github.com/someone/fork.git', ref: 'refs/heads/fix-x' },
+  ])
+  assert.equal(headSources({ number: 7, head: 'fix-x' }, 'org/repo')[1].remote, 'https://github.com/org/repo.git')
 })

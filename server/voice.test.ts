@@ -81,6 +81,25 @@ test('a failed transcription is tried again, then the agent gets the audio path'
   assert.equal(voice.voiceForAgent('', { state: 'empty', text: '' }, v.id), '');
 });
 
+test('the transcript goes before the file list and the picked elements, so clients read it as text', async () => {
+  const { splitAttachments } = await import('../web/imagerefs.ts');
+  const { splitPicks, PICKED_HEAD } = await import('../web/picker.ts');
+  const files = 'Attached files (open them with the Read tool):\n- /tmp/a.png (image #1)';
+  // Only a file, nothing typed: the spoken words are the message, the file stays a file.
+  const onlyFile = voice.joinVoice(files, 'Look at this.\nAnd fix it.');
+  assert.deepEqual(splitAttachments(onlyFile), { body: 'Look at this.\nAnd fix it.', files: ['/tmp/a.png'], refs: new Map([[1, '/tmp/a.png']]) });
+  // Typed text, then the transcript, then the file list.
+  assert.equal(voice.joinVoice(`See [image #1]\n\n${files}`, 'Make it blue.'), `See [image #1]\n\nMake it blue.\n\n${files}`);
+  // With picked elements the transcript goes before their block too.
+  const picked = `Fix it\n\n${PICKED_HEAD}\n1. button#save\n\n${files}`;
+  const joined = voice.joinVoice(picked, 'Make it blue.');
+  assert.ok(joined.startsWith('Fix it\n\nMake it blue.\n\n'));
+  assert.equal(splitPicks(splitAttachments(joined).body).body.trim(), 'Fix it\n\nMake it blue.');
+  // No file list: as before.
+  assert.equal(voice.joinVoice('Hi', 'there'), 'Hi\n\nthere');
+  assert.equal(voice.joinVoice('', 'there'), 'there');
+});
+
 test('a message after a voice message waits for its transcript', async () => {
   let release!: () => void;
   const slow = new Promise<void>((r) => (release = r));

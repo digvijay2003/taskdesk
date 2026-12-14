@@ -76,18 +76,18 @@ enum SettingsTree {
     /// Settings › Sessions (`BehaviorView`): how the task list, Needs you and new tasks act. The Inbox and Bring in
     /// sessions blocks are the computer's (web only).
     enum Behavior {
-        static let taskList = "Task list" // i18n-ignore
-        static let workingSeparately = "Working tasks in their own tab" // i18n-ignore
+        static let taskList = "Session list" // i18n-ignore
+        static let workingSeparately = "Working sessions in their own tab" // i18n-ignore
         static let showBots = "Show Bots" // i18n-ignore
-        static let onlyMine = "Only my tasks" // i18n-ignore
+        static let onlyMine = "Only my sessions" // i18n-ignore
         static let needsYou = "Needs you" // i18n-ignore
         static let sortByUrgency = "Sort by urgency" // i18n-ignore
-        static let nextTask = "Open the next task after a decision" // i18n-ignore
+        static let nextTask = "Open the next session after a decision" // i18n-ignore
         static let quietFyi = "Scheduled runs decide what needs you" // i18n-ignore
-        static let newTasks = "New tasks" // i18n-ignore
+        static let newTasks = "New sessions" // i18n-ignore
         static let defaultFolder = "Default folder" // i18n-ignore
-        static let sameTask = "Follow-ups in the same task" // i18n-ignore
-        static let namesInAppLanguage = "Task names in the app's language" // i18n-ignore
+        static let sameTask = "Follow-ups in the same session" // i18n-ignore
+        static let namesInAppLanguage = "Session names in the app's language" // i18n-ignore
         static let groups = [
             Group(title: taskList, rows: [workingSeparately, showBots, onlyMine]),
             Group(title: needsYou, rows: [sortByUrgency, nextTask, quietFyi]),
@@ -266,31 +266,27 @@ enum SettingsTree {
         ]
     }
 
-    /// Settings › Environments (`DevicesView`): the map or list of the machines, then where new tasks run, then the network
-    /// blocks (`NetworkSections`, NetworkView.swift): adding a device to the Taskdesk network, the Connection (the server
-    /// this phone is paired with and the saved servers) and the shared links. SSH over the Taskdesk network is the desktop
-    /// app's (web only). The old page ids `network`, `general` and `phone` open this page (`moved`).
+    /// Settings › Environments (`DevicesView`): Add, the network map and grouped list, placement, and shared links.
     enum Places {
-        static let addEnvironment = "Add environment" // i18n-ignore
-        static let server = "Server" // i18n-ignore
-        static let myDevices = "My devices" // i18n-ignore
+        static let addPhone = "Add phone" // i18n-ignore
+        static let addComputer = "Add computer" // i18n-ignore
+        static let addServer = "Add server" // i18n-ignore
+        static let addSSH = "Add SSH environment" // i18n-ignore
+        static let servers = "Servers" // i18n-ignore
+        static let computers = "Computers" // i18n-ignore
+        static let phones = "Phones" // i18n-ignore
+        static let sshEnvironments = "SSH environments" // i18n-ignore
         static let whereNewTasks = "Where new tasks run" // i18n-ignore
         static let useComputer = "Use my computer for tasks" // i18n-ignore
         static let tasksAtOnce = "Tasks on my computer at once" // i18n-ignore
-        static let network = "Taskdesk network" // i18n-ignore
-        static let addPhone = "Add a phone" // i18n-ignore
-        static let addComputer = "Add a computer" // i18n-ignore
-        static let connection = "Connection" // i18n-ignore
-        static let address = "Address" // i18n-ignore
-        static let yourServers = "Your servers" // i18n-ignore
         static let sharedLinks = "Shared links" // i18n-ignore
         static let groups = [
-            Group(title: "", rows: [addEnvironment]),
-            Group(title: server, rows: []),
-            Group(title: myDevices, rows: []),
+            Group(title: "", rows: [addPhone, addComputer, addServer, addSSH]),
+            Group(title: servers, rows: []),
+            Group(title: computers, rows: []),
+            Group(title: phones, rows: []),
+            Group(title: sshEnvironments, rows: []),
             Group(title: whereNewTasks, rows: [useComputer, tasksAtOnce]),
-            Group(title: network, rows: [addPhone, addComputer]),
-            Group(title: connection, rows: [address, yourServers]),
             Group(title: sharedLinks, rows: []),
         ]
     }
@@ -386,15 +382,11 @@ enum SettingsTree {
     }
 
     /// Settings › Team (`PeopleView`), admins of a shared server only.
+    /// Add person is the button at the top right: its row opens at the top of this list.
     enum People {
         static let onServer = "People on this server" // i18n-ignore
-        static let add = "Add a person" // i18n-ignore
-        static let name = "Name" // i18n-ignore
-        static let login = "Tailscale login" // i18n-ignore
-        static let admin = "Admin" // i18n-ignore
         static let groups = [
             Group(title: onServer, rows: []),
-            Group(title: add, rows: [name, login, admin]),
         ]
     }
 

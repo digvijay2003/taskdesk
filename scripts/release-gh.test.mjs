@@ -1,6 +1,8 @@
 // The glue of the promotion plans (scripts/release-gh.mjs planBeta, planStable) against a fake `gh`: answers come from a
 // fixture of API paths (already in the shape the --jq filters give), so the plans run end to end without GitHub.
 import { test } from 'node:test'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -10,7 +12,13 @@ const dir = mkdtempSync(join(tmpdir(), 'fake-gh-'))
 const fixture = join(dir, 'fixture.json')
 // The fake gh: the last argument is the API path; an array answers as JSON lines (what --jq gives), else one JSON value.
 writeFileSync(join(dir, 'gh'), `#!/usr/bin/env node
-const f = JSON.parse(require('fs').readFileSync(process.env.FAKE_GH_FIXTURE, 'utf8'))
+const fs = require('fs')
+const args = process.argv.slice(2)
+if (args[0] === 'release' && args[1] === 'create' && process.env.FAKE_GH_PUBLISHED_NOTES) {
+  fs.copyFileSync(args[args.indexOf('--notes-file') + 1], process.env.FAKE_GH_PUBLISHED_NOTES)
+  process.exit(0)
+}
+const f = JSON.parse(fs.readFileSync(process.env.FAKE_GH_FIXTURE, 'utf8'))
 const path = process.argv[process.argv.length - 1]
 if (!(path in f)) { process.stderr.write('gh: Not Found (HTTP 404) ' + path); process.exit(1) }
 const v = f[path]
@@ -83,6 +91,37 @@ test('a stable plan: the beta\'s commit and its iPhone build carry the release\'
   const p = await planStable({ commit: sha('b') })
   assert.equal(p.tag, 'v0.3.3')
   assert.deepEqual(p.ios, { build: 2120, version: '0.3.3', tag: 'ios-b2120', sha: sha('b') })
+})
+
+test('promotion publishes the approved Markdown with its generated metadata', () => {
+  betaToStable()
+  const script = fileURLToPath(new URL('./promote.mjs', import.meta.url))
+  const plan = join(dir, 'plan.json')
+  const published = join(dir, 'published.md')
+  const reviewed = '## Changes\n\n- A concrete improvement.'
+  const env = { ...process.env, RUNNER_TEMP: dir, REVIEWED_NOTES: reviewed, FAKE_GH_PUBLISHED_NOTES: published }
+  const promote = (...args) => spawnSync(process.execPath, [script, ...args], { env, encoding: 'utf8' })
+  const planArgs = ['plan', '--to', 'stable', '--commit', sha('b'), '--out', plan]
+  const dryRun = promote(...planArgs, '--dry-run')
+  assert.equal(dryRun.status, 0, dryRun.stderr)
+  assert.match(dryRun.stdout, /Source notes/)
+  const rejected = promote('release', '--plan', plan)
+  assert.equal(rejected.status, 1)
+  assert.match(rejected.stderr + rejected.stdout, /Provide the reviewed release notes/)
+  assert.throws(() => readFileSync(published), { code: 'ENOENT' })
+
+  const stale = promote(...planArgs, '--reviewed-tag', 'v0.3.4')
+  assert.equal(stale.status, 1)
+  assert.match(stale.stderr + stale.stdout, /reviewed release must match v0.3.3/)
+  const ready = promote(...planArgs, '--reviewed-tag', 'v0.3.3')
+  assert.equal(ready.status, 0, ready.stderr)
+  const release = promote('release', '--plan', plan)
+  assert.equal(release.status, 0, release.stderr)
+  const notes = readFileSync(published, 'utf8')
+  assert.ok(notes.startsWith(reviewed))
+  assert.ok(notes.includes('https://github.com/acme/app/compare/v0.3.2...v0.3.3'))
+  assert.ok(notes.includes('Stable from v0.3.3-beta.1. iPhone build: 2120. Android: 0.3.2 (180).'))
+  assert.ok(notes.includes('Platforms: server,desktop,ios'))
 })
 
 test('a stable plan whose iPhone build is another version fails before any tag (not in the App Store job)', async () => {
@@ -175,7 +214,26 @@ test('hotfix from release/X.Y: beta ignores newer-minor master betas and pre-sta
   assert.equal(allBeta.ios.build, 2201)
   assert.equal(allBeta.android.versionCode, 301)
 
-  // Now v0.4.1-beta.1 (platforms: all) has been on beta for 3 hours (>= 2 h hotfix rule, < 72 h regular rule).
+  const script = fileURLToPath(new URL('./promote.mjs', import.meta.url))
+  const plan = join(dir, 'hotfix-plan.json')
+  const published = join(dir, 'hotfix-published.md')
+  const reviewed = 'Fixes a crash after updating.'
+  const env = { ...process.env, RUNNER_TEMP: dir, REVIEWED_NOTES: reviewed, FAKE_GH_PUBLISHED_NOTES: published }
+  const ready = spawnSync(process.execPath, [
+    script, 'plan', '--to', 'beta', '--branch', 'release/0.4', '--commit', sha('h'),
+    '--platforms', 'all', '--reviewed-tag', allBeta.tag, '--out', plan,
+  ], { env, encoding: 'utf8' })
+  assert.equal(ready.status, 0, ready.stderr + ready.stdout)
+  const release = spawnSync(process.execPath, [script, 'release', '--plan', plan], { env, encoding: 'utf8' })
+  assert.equal(release.status, 0, release.stderr)
+  const notes = readFileSync(published, 'utf8')
+  assert.ok(notes.startsWith(reviewed))
+  assert.ok(notes.includes('https://github.com/acme/app/compare/v0.4.0...v0.4.1-beta.1'))
+  assert.ok(notes.includes('Beta of 0.4.1. iPhone build: 2201. Android: 0.4.1 (301). Desktop app: desktop-v0.4.211.'))
+  assert.ok(notes.includes('Platforms: server,desktop,ios,android'))
+  assert.ok(notes.includes('https://taskdesk.dev/download.html?channel=beta'))
+
+  // Now v0.4.1-beta.1 (platforms: all) has been on beta for 3 hours (>= 2 h hotfix rule, < 24 h regular rule).
   writeFileSync(fixture, JSON.stringify({
     ...baseFixture,
     [`${R}/git/matching-refs/tags/?per_page=100`]: [

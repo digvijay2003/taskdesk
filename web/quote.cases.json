@@ -117,5 +117,40 @@
       "text": "Make this green\n\nElements picked in the preview (each one's screenshot is the image named):\n- [image #1]: <button> \"Close\"\n  selector: button",
       "excerpt": "Make this green"
     }
+  ],
+  "source": [
+    {
+      "name": "a later message with the same words is not the source",
+      "events": [
+        { "id": "1", "text": "Ready." },
+        { "id": "2", "text": "[Replying to the agent's message]\n> Ready.\n\nGo on" },
+        { "id": "3", "text": "Ready." }
+      ],
+      "excerpt": "Ready.",
+      "reply": "2",
+      "source": "1"
+    },
+    {
+      "name": "the reply itself is not its source",
+      "events": [
+        { "id": "1", "text": "Other" },
+        { "id": "2", "text": "[Replying to the agent's message]\n> Ready.\n\nReady." }
+      ],
+      "excerpt": "Ready.",
+      "reply": "2",
+      "source": null
+    },
+    {
+      "name": "the newest earlier message wins",
+      "events": [
+        { "id": "1", "text": "Ready." },
+        { "id": "2", "text": "Ready." },
+        { "id": "3", "text": "[Replying to the agent's message]\n> Ready.\n\nGo on" },
+        { "id": "4", "text": "Ready." }
+      ],
+      "excerpt": "Ready.",
+      "reply": "3",
+      "source": "2"
+    }
   ]
 }

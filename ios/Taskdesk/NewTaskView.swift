@@ -380,6 +380,24 @@ struct NewTaskView: View {
     }
 }
 
+/// The toast over Settings when it is a sheet (the list's own bar is under it): a settings change with its Undo.
+struct SettingsFlash: View {
+    @EnvironmentObject var store: Store
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            if let f = store.flash {
+                FlashBar(flash: f, undo: {
+                    store.flash = nil
+                    f.undo?()
+                }, next: { store.flash = nil })
+                .padding(.bottom, 16).padding(.horizontal, 16)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy, value: store.flash)
+    }
+}
+
 struct SettingsView: View {
     @EnvironmentObject var store: Store
     @AppStorage(Store.autoNextKey) private var autoNext = false
@@ -405,7 +423,8 @@ struct SettingsView: View {
     var inTab = false
 
     var body: some View {
-        if inTab { content } else { NavigationStack { content } }
+        // As a sheet it covers the list, whose bar shows the toast: Settings shows it itself (a change with Undo).
+        if inTab { content } else { NavigationStack { content }.overlay(alignment: .bottom) { SettingsFlash() } }
     }
 
     private var isDemo: Bool { store.pairing?.isDemo == true }
@@ -450,8 +469,8 @@ struct SettingsView: View {
         case "passwords": return store.showProtected || (store.pairing != nil && !isDemo)
         // The pages below talk to the server; the demo has none of their calls.
         case "memory", "webhooks", "chats": return store.pairing != nil && !isDemo
-        // The server browser; a single computer's agents use that computer's own Chrome, set up there.
-        case "browser": return Host.isServer && !isDemo
+        // The server browser; on a single computer only its Taskdesk Chrome (its agents use that computer's own Chrome).
+        case "browser": return store.pairing != nil && !isDemo
         // Admins of a shared server only (GET/POST /api/people-admin refuse everyone else).
         case "people": return store.multiplayer && store.me?.admin == true && !isDemo
         default: return true
@@ -700,7 +719,7 @@ struct AppView: View {
     @EnvironmentObject var store: Store
     @ObservedObject private var l10n = L10n.shared
     @AppStorage(Store.chatFullscreenKey) private var chatFullscreen = false
-    @AppStorage(LinkOpening.key) private var linksInApp = false
+    @AppStorage(LinkOpening.whereKey) private var linksWhere = ""
     @AppStorage(QuickLink.key) private var quickLink = QuickLink.fallback
     @AppStorage(Haptics.key) private var haptics = true
     @State private var showTour = false
@@ -719,12 +738,16 @@ struct AppView: View {
                 Text(error ?? tr("Language: on all your devices."))
             }
             Section {
-                Picker(tr(A.openLinks), selection: $linksInApp) {
-                    Text(tr("In your browser")).tag(false)
-                    Text(tr("In the app")).tag(true)
+                // The web's choices (Ask each time, Server browser) plus the phone's two; the server browser only where
+                // there is one (LinkOpening.hasServerBrowser).
+                Picker(tr(A.openLinks), selection: Binding<LinkOpening.Where>(get: { LinkOpening.Where(rawValue: linksWhere) ?? LinkOpening.stored() }, set: { LinkOpening.set($0); linksWhere = $0.rawValue })) {
+                    Text(tr("Ask each time")).tag(LinkOpening.Where.ask)
+                    if store.hasBrowser || LinkOpening.stored() == .server { Text(tr("Server browser")).tag(LinkOpening.Where.server) }
+                    Text(tr("In the app")).tag(LinkOpening.Where.app)
+                    Text(tr("In your browser")).tag(LinkOpening.Where.browser)
                 }
             } header: { Text(tr(A.links)) } footer: {
-                Text(tr("Links open in your browser or above the chat; hold a link to open it the other way once. This device only."))
+                Text(tr("Where a link on a card or in a message opens; hold a link to open it another way once. This device only."))
             }
             Section {
                 Toggle(tr(A.fullWidth), isOn: $chatFullscreen)
@@ -798,7 +821,7 @@ struct BehaviorView: View {
                     }
                 }
             } header: { Text(tr(B.taskList)) } footer: {
-                Text(chipError ?? tr("Working: its own chip next to Needs you. Bots: off hides them for you, your Bots keep waking up. Only my tasks: no Mine / Everyone switch. On all your devices."))
+                Text(chipError ?? tr("Working: its own chip next to Needs you. Bots: off hides them for you, your Bots keep waking up. Only my sessions: no Mine / Everyone switch. On all your devices."))
             }
             Section {
                 if personal != nil {
@@ -843,7 +866,11 @@ struct BehaviorView: View {
         Binding(get: { personal?[keyPath: path] ?? false }, set: { on in Task { await setPersonal(key, on, path: path) } })
     }
 
-    private func setPersonal(_ key: String, _ value: Any, path: WritableKeyPath<PersonalSettings, Bool>? = nil) async {
+    /// The switches whose change the toast offers to undo, as on the web (App.tsx `record`): key → the switch's name.
+    private static let undoable = ["smartOrder": "Sort by urgency"] // i18n-ignore: tr() where shown
+
+    /// `record`: offer Undo in the toast (not for the Undo itself).
+    private func setPersonal(_ key: String, _ value: Any, path: WritableKeyPath<PersonalSettings, Bool>? = nil, record: Bool = true) async {
         guard let api = store.api, let before = personal else { return }
         if let path, let on = value as? Bool { personal?[keyPath: path] = on }
         personalError = nil
@@ -852,6 +879,9 @@ struct BehaviorView: View {
             personal = p
             // The list applies them at once (urgency order, Only my tasks, Developer: ListSettings).
             store.personal = p
+            if record, let path, let on = value as? Bool, let name = Self.undoable[key] {
+                store.show(tr(on ? "{name} on" : "{name} off", ["name": tr(name)]), undo: { Task { await setPersonal(key, !on, path: path, record: false) } }, reopen: nil)
+            }
             // The Bots section comes and goes with caps.bots: read what the server answers for this phone again.
             if key == "bots" || key == "onlyMine" { await store.loadMe() }
         } catch {

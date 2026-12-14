@@ -1,14 +1,7 @@
-// Settings › AI cost (⇧Y, section id `usage`): what the AI work costs in money, from the service's usage ledger
-// (GET /api/usage). Top to bottom: what you pay (plans + pay per use), by provider (one row per provider used or paid
-// for, with its plan picker where the plan is unknown), per day (stacked by provider), per person (admins on a shared
-// server) and per task. The split itself comes from the server (server/usagelog.ts `costSplit`), so the web and the
-// phone apps show the same numbers. What you pay: each plan's list price spread over the days shown (server/fees.ts)
-// plus pay per use (OpenRouter, an API key, a custom endpoint); local models are free. Per day, person and task show
-// the work in one measure instead: plan calls at their API price, pay per use as paid (a plan's fee is the same every
-// day and would say nothing about the day).
+// Settings › AI cost. Both cost measures come from the server ledger and share one set of report controls.
 import { keyAway } from "./surface.tsx";
 import { useEffect, useState, type ReactNode } from "react";
-import { api, type UsagePlanList, type UsageProvider, type UsageSummary, type UsageVendor } from "./api.ts";
+import { api, type UsageBreakdown, type UsagePlanList, type UsageProvider, type UsageSummary, type UsageVendor } from "./api.ts";
 import { SetGroup, SetTitle } from "./Settings.tsx";
 import { Progress, Select, Segmented, Badge, Button, IconButton, InfoTip, SkeletonRows } from "./ui.tsx";
 import { Logo } from "./Logo.tsx";
@@ -88,16 +81,16 @@ function PlanPick({ id, label, plan, plans, setAt, onSaved }: { id: string; labe
 
 /** One provider: its mark, name, how it is paid and what it cost; a thin bar of its share under the name. Claude
  *  accounts whose plan Anthropic doesn't say get the plan picker in the row (one account), or behind "Pick plan". */
-function ProviderRow({ p, s, onChange }: { p: UsageProvider; s: UsageSummary; onChange: () => void }) {
+function ProviderRow({ p, s, actual, onChange }: { p: UsageProvider; s: UsageSummary; actual: boolean; onChange: () => void }) {
   const tr = useT();
   const [open, setOpen] = useState(false);
   const vendor = VENDOR_OF[p.kind];
   const fees = vendor ? s.fees.filter((f) => (f.vendor ?? "claude") === vendor) : [];
-  const editable = p.kind === "claude" && s.feesEditable && !s.plans.claude?.error ? fees.filter((f) => f.source !== "api") : [];
+  const editable = actual && !s.plansPending && p.kind === "claude" && s.feesEditable && !s.plans.claude?.error ? fees.filter((f) => f.source !== "api") : [];
   const unknown = editable.some((f) => !f.plan);
   const as = PAID_AS[p.paidAs];
   const plansTip = fees.map((f) => `${f.label}: ${f.planName ?? f.plan ?? tr("unknown")}${f.monthly === null ? "" : ` (${tr("{cost} a month", { cost: money(f.monthly) })})`}`).join(" · ");
-  const tip = [tr("{share} of what you pay", { share: pct(p.share) }), p.calls ? tr("{n} calls · {cost} at API prices", { n: p.calls.toLocaleString(loc()), cost: money(p.value) }) : "", plansTip].filter(Boolean).join(" · ");
+  const tip = [tr("{share} of the total", { share: pct(p.share) }), p.calls ? tr("{n} calls · {cost} at API prices", { n: p.calls.toLocaleString(loc()), cost: money(p.value) }) : "", plansTip].filter(Boolean).join(" · ");
   return (
     <div className="mrow aic-prov">
       <span className="aic-mark" aria-hidden>
@@ -121,7 +114,7 @@ function ProviderRow({ p, s, onChange }: { p: UsageProvider; s: UsageSummary; on
           ) : null}
           <b className="aic-cost">{p.paidAs === "local" ? tr("Free") : money(p.cost)}</b>
         </span>
-        {p.paidAs !== "local" && <Progress className="aic-bar" size="xs" value={p.share * 100} color={pvColor(p.kind)} label={tr("{share} of what you pay", { share: pct(p.share) })} tip={tip} />}
+        {p.paidAs !== "local" && <Progress className="aic-bar" size="xs" value={p.share * 100} color={pvColor(p.kind)} label={tr("{share} of the total", { share: pct(p.share) })} tip={tip} />}
         {open && editable.length > 1 && (
           <span className="aic-plans">
             {editable.map((f) => (
@@ -140,15 +133,14 @@ function ProviderRow({ p, s, onChange }: { p: UsageProvider; s: UsageSummary; on
 /** One bar per day: the work of the day, stacked by provider in the providers' order (biggest at the bottom); the
  *  day's split on hover. The bars stand in a plot area of their own above the day numbers, with 10 % headroom, so the
  *  tallest day never touches the top and no bar reaches below the baseline. */
-function PerDay({ s }: { s: UsageSummary }) {
+function PerDay({ rows, providers }: { rows: UsageBreakdown["perDay"]; providers: UsageProvider[] }) {
   const tr = useT();
-  const rows = s.perDay;
-  const order = s.providers.map((p) => p.kind);
-  const label = (k: string) => s.providers.find((p) => p.kind === k)?.label ?? k;
+  const order = providers.map((p) => p.kind);
+  const label = (k: string) => providers.find((p) => p.kind === k)?.label ?? k;
   const max = (Math.max(...rows.map((d) => d.cost), 0) || 1) * 1.1;
   const dense = rows.length > 14;
   return (
-    <div className={`aic-days ${dense ? "dense" : ""}`} role="img" aria-label={tr("The work per day, by provider")}>
+    <div className={`aic-days ${dense ? "dense" : ""}`} role="img" aria-label={tr("Cost per day, by provider")}>
       {rows.map((d, i) => {
         const parts = order.filter((k) => (d.byProvider[k] ?? 0) > 0);
         const tip = [`${dayName(d.day)}: ${money(d.cost)}`, ...parts.map((k) => `${label(k)} ${money(d.byProvider[k])}`)].join(" · ");
@@ -178,7 +170,7 @@ function ShareRow({ name, lead, share, cost, color, onOpen }: { name: string; le
     <>
       {lead}
       <span className="aic-row-name">{name}</span>
-      <Progress className="aic-row-bar" size="xs" value={share * 100} color={color} label={tr("{share} of the work", { share: pct(share) })} tip={tr("{share} of the work", { share: pct(share) })} />
+      <Progress className="aic-row-bar" size="xs" value={share * 100} color={color} label={tr("{share} of the total", { share: pct(share) })} tip={tr("{share} of the total", { share: pct(share) })} />
       <b className="aic-cost">{money(cost)}</b>
     </>
   );
@@ -203,21 +195,35 @@ export function UsagePage({ onOpenTask, onLimits }: { onOpenTask?: (id: string) 
   const [s, setS] = useState<UsageSummary | null>(null);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
-  const [valueOpen, setValueOpen] = useState(false);
+  const [actual, setActual] = useState(true);
+  const [loading, setLoading] = useState(true);
   const [allTasks, setAllTasks] = useState(false);
   useEffect(() => {
     let live = true;
-    api
-      .usage(month ?? days)
-      .then((r) => {
+    setLoading(true);
+    setS(null);
+    setError("");
+    void (async () => {
+      let awaitingPlans = false;
+      try {
+        const first = await api.usage(month ?? days);
         if (!live) return;
-        setS(r);
-        setError("");
-      })
-      .catch((e: Error) => live && setError(e.message));
-    return () => {
-      live = false;
-    };
+        setS(first);
+        setLoading(false);
+        if (first.plansPending) {
+          awaitingPlans = true;
+          const complete = await api.usage(month ?? days, true);
+          if (!live) return;
+          setS(complete);
+          if (complete.plansPending) setError(t("Subscription costs are still unavailable."));
+        }
+      } catch {
+        if (live) setError(awaitingPlans ? t("Subscription costs are still unavailable.") : t("Could not load the usage."));
+      } finally {
+        if (live) setLoading(false);
+      }
+    })();
+    return () => { live = false; };
   }, [days, month, reload]);
   // Keys on this page: D steps through 7 / 30 days, M the month view, ← / → the month before / after, T this month.
   useEffect(() => {
@@ -239,12 +245,16 @@ export function UsagePage({ onOpenTask, onLimits }: { onOpenTask?: (id: string) 
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
   }, [month, thisMonth]);
-  const notes = s ? planNotes(s) : [];
-  const tasks = s?.perTask.filter((x) => x.cost > 0) ?? [];
-  const people = s && s.scope === "all" && s.perPerson.length > 1 ? s.perPerson : [];
-  const work = s?.perDay.reduce((a, d) => a + d.cost, 0) ?? 0;
-  // One measure for Per day, Per person and Per task; this tip says which.
-  const workTip = tr("Plans count at API prices here, so each day shows how much was done; pay per use counts as paid.");
+  const notes = s && !s.plansPending ? planNotes(s) : [];
+  const split = actual ? s?.actual ?? s : s;
+  const tasks = split?.perTask.filter((x) => x.cost > 0) ?? [];
+  const people = s?.scope === "all" && (split?.perPerson.length ?? 0) > 1 ? split!.perPerson : [];
+  const providers = !s || actual ? s?.providers ?? [] : s.providers.map((p) => ({
+    ...p, cost: p.value, share: s.work ? p.value / s.work : 0,
+  })).sort((a, b) => Number(a.paidAs === "local") - Number(b.paidAs === "local") || b.cost - a.cost);
+  const workTip = !s?.actual || !actual
+    ? tr("Plans count at API prices here, so each day shows how much was done; pay per use counts as paid.")
+    : tr("Subscription fees are allocated by recorded usage. Fees without matching usage appear as unassigned.");
   const read = s ? [...new Set(s.fees.map((f) => f.vendor ?? "claude"))].map((v) => (s.plans[v]?.fetched ? tr("{source} (read {ago})", { source: s.plans[v].source, ago: ago(s.plans[v].fetched!) }) : s.plans[v]?.source ?? "")).filter(Boolean).join(", ") : "";
   return (
     <div className="aic">
@@ -273,41 +283,52 @@ export function UsagePage({ onOpenTask, onLimits }: { onOpenTask?: (id: string) 
           )}
         </div>
       )}
-      {error && <p className="muted">{error}</p>}
-      {!s && !error && <SkeletonRows rows={4} label={tr("Loading…")} />}
-      {s && (
+      {s?.actual && (
+        <Segmented
+          as="span"
+          label={tr("Cost basis")}
+          value={actual ? "actual" : "list"}
+          onChange={(v) => setActual(v === "actual")}
+          options={[
+            { value: "actual", label: tr("Actual cost") },
+            { value: "list", label: tr("List price") },
+          ]}
+        />
+      )}
+      {error && (
+        <p className="muted" role="status">{error} <Button size="sm" variant="ghost" onClick={() => setReload((n) => n + 1)}>{tr("Retry")}</Button></p>
+      )}
+      {loading && <SkeletonRows rows={4} label={tr("Loading…")} />}
+      {!loading && s && split && (
         <>
           <SetGroup
-            title={tr("What you pay")}
-            tip={tr("Plans at their list price (from {read}), spread over the {n} days shown, plus the calls paid per use. Discounts, vouchers and credits are not included.", { read, n: s.days })}
+            title={actual ? tr("What you pay") : tr("Value at API prices")}
+            tip={actual ? tr("Plans at their list price (from {read}), spread over the {n} days shown, plus the calls paid per use. Discounts, vouchers and credits are not included.", { read, n: s.days }) : undefined}
           >
             <div className="aic-total">
-              <b>{money(s.total.paid)}</b>
-              <span className="aic-split">
+              <b>{money(actual ? s.total.paid : s.work)}</b>
+              {actual && <span className="aic-split">
                 {tr("Plans {plans} + pay per use {perUse}", { plans: money(s.total.subscriptions), perUse: money(s.total.perUse) })}
                 {notes.length > 0 && (
                   <InfoTip warn label={tr("Plan prices")}>
                     {notes.join(" ")}
                   </InfoTip>
                 )}
-              </span>
-              <Button variant="ghost" size="sm" className="aic-value-btn" aria-expanded={valueOpen} onClick={() => setValueOpen((o) => !o)}>
-                {tr("Value at API prices")}
-                <I.chevronDown />
-              </Button>
-              {valueOpen && <p className="aic-value">{tr("At pay-per-token API prices this work would cost {cost}.", { cost: money(s.total.cost) })}</p>}
+              </span>}
+              {actual && s.plansPending && !error && <span className="muted" role="status">{tr("Updating subscription costs…")}</span>}
+              {!s.actual && <span className="aic-split">{tr("At pay-per-token API prices this work would cost {cost}.", { cost: money(s.total.cost) })}</span>}
             </div>
           </SetGroup>
-          {s.providers.length > 0 && (
+          {providers.length > 0 && (
             <SetGroup title={tr("By provider")}>
-              {s.providers.map((p) => (
-                <ProviderRow key={p.kind} p={p} s={s} onChange={() => setReload((n) => n + 1)} />
+              {providers.map((p) => (
+                <ProviderRow key={p.kind} p={p} s={s} actual={actual} onChange={() => setReload((n) => n + 1)} />
               ))}
             </SetGroup>
           )}
-          {work > 0 && (
+          {split.perDay.some((d) => d.cost > 0) && (
             <SetGroup title={tr("Per day")} tip={workTip}>
-              <PerDay s={s} />
+              <PerDay rows={split.perDay} providers={providers} />
             </SetGroup>
           )}
           {people.length > 0 && (
@@ -320,7 +341,7 @@ export function UsagePage({ onOpenTask, onLimits }: { onOpenTask?: (id: string) 
           {tasks.length > 0 && (
             <SetGroup title={tr("Per task")} tip={workTip}>
               {(allTasks ? tasks : tasks.slice(0, TASKS_FIRST)).map((x) => (
-                <ShareRow key={x.id} name={x.label} share={x.share} cost={x.cost} color="var(--ink-muted)" lead={s.scope === "all" && people.length > 0 && x.person ? <Avatar person={x.person} size={16} title={personName(x.person)} /> : undefined} onOpen={onOpenTask && !x.id.includes(":") ? () => onOpenTask(x.id) : undefined} />
+                <ShareRow key={x.id} name={x.id === "k:unassigned-plan" ? tr("Unassigned subscriptions") : x.label} share={x.share} cost={x.cost} color="var(--ink-muted)" lead={s.scope === "all" && people.length > 0 && x.person ? <Avatar person={x.person} size={16} title={personName(x.person)} /> : undefined} onOpen={onOpenTask && !x.id.includes(":") ? () => onOpenTask(x.id) : undefined} />
               ))}
               {tasks.length > TASKS_FIRST && (
                 <Button variant="ghost" size="sm" className="aic-more" onClick={() => setAllTasks((a) => !a)}>

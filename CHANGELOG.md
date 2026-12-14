@@ -4,6 +4,12 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 
 ## Unreleased
 
+- A reply sent while the service restarts reaches the agent by itself once the service is back, instead of asking you to send it again.
+- A question asked in Ask mode on a finished task shows its answer once: a second text that only points back at the answer ("The answer is above: …") is left out.
+- Security: an agent can no longer bind a key to an action only the person may run (settings, approvals, the Mac guard, updates).
+- Reporting a bug or an idea offers two ways everywhere: Report it (via GitHub), an issue only, and Report it (via Email), which goes to support@taskdesk.dev without a mail account of your own. The error card adds Show me how the report will look first and Not now. The report sheet also has Copy report and Open a prefilled GitHub issue in my browser, for when neither way can go.
+- Bug reports and ideas sent to GitHub, and Care's upstream reports, now open a precise issue (or a comment on an existing one) and never start a fork or a fix pull request; the old "Issue and fix" Care setting counts as "Issue". Star Taskdesk uses your own stored GitHub sign-in, and when it fails it offers a link to star on GitHub.
+- Mail from a no-reply address (no-reply@, donotreply@ …) is no longer greeted as "No" in drafts and snippets.
 - Changed files show for a repository whose git config sets diff.noprefix or diff.mnemonicPrefix.
 - Security: every Taskdesk server requires a task's own token when an engine opens its MCP tools, including on a server with one person. Reported by Iyinoluwa Akinpelumi.
 - Security: on a server with several people, only the person adds or removes connectors, changes their keys, starts their sign-ins and edits their folder rules in Settings › Connectors; a task's agent can no longer do it through the API. Finishing a sign-in by pasting its address is the person's only too, and opens only an address a sign-in came back to (with its code). Reported by Iyinoluwa Akinpelumi.

@@ -5,11 +5,12 @@ import { linkedServer, meshHeaders } from '../private.ts';
 import { caps, isServer, publicHosts } from '../mode.ts';
 import { browserRoutes, browserStatus, hasProfile, importInto, issueTicket, ownedProfile, sensitiveStatus, setBrowserRoute, setSensitive } from '../browser.ts';
 import { getConf as macBrowserConf, listSites, macBrowserStatus, openChrome, preview as previewLogin, saveConf as saveMacBrowser, sendTarget, sendToServer, startShare, stopShare } from '../macbrowser.ts';
-import { NO_RELAY_TEXT, RELAY_HEADER, bridgeUrlFor, chromeBridgeOnline, chromeStoreId, chromeStoreUrl, isRelayUrl, pairOffer, chromeBridgeStatus, extensionExtra, extensionFiles, extensionZip, getOrCreateBridgeToken, listChromeTabs, reloadBridgeExtension, rotateBridgeToken, shareChromeTab, unshareChromeTab } from '../chromebridge.ts';
+import { NO_RELAY_TEXT, PHONE_NO_RELAY_TEXT, RELAY_HEADER, bridgeUrlFor, phoneBridgeUrl, chromeBridgeOnline, chromeStoreId, chromeStoreUrl, isRelayUrl, pairOffer, chromeBridgeStatus, extensionExtra, extensionFiles, extensionZip, getOrCreateBridgeToken, listChromeTabs, reloadBridgeExtension, rotateBridgeToken, shareChromeTab, unshareChromeTab } from '../chromebridge.ts';
 import { extFeatureOn, notInStoreText, refreshStoreVersion, storeVersion } from '../chromestore.ts';
 import { getTask } from '../store.ts';
 import { can } from '../authz.ts';
-import { installChromeOnMac, macStatus } from '../macchannel.ts';
+import { type MacBrowserOp, computerChromePort, installChromeOnMac, macBrowserOnMac, macStatus } from '../macchannel.ts';
+import { viaPhoneListener } from './webhooks.ts';
 
 export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
@@ -63,14 +64,18 @@ export function register(router: Router) {
       const agent = ctx.actor.kind === 'agent' || !!ctx.via;
       // A request without a Host (an agent's in-process call) still gets the server's public name, not wss:///.
       const host = requestHost(req) || publicHosts()[0] || '';
-      const wssUrl = bridgeUrlFor(host, req.headers[RELAY_HEADER], meshName());
+      // From the phone app (Connect, Developer install, Update & reload there): the address the computer's Chrome
+      // reaches, never the phone listener's own (chromebridge.ts phoneBridgeUrl).
+      const phone = viaPhoneListener(req);
+      const wssUrl = phone ? phoneBridgeUrl(publicHosts(), meshName(), computerChromePort(ctx.person)) : bridgeUrlFor(host, req.headers[RELAY_HEADER], meshName());
+      const noRelay = phone ? PHONE_NO_RELAY_TEXT : NO_RELAY_TEXT;
       if (method === 'GET' && parts.length === 2) {
         void refreshStoreVersion(chromeStoreId()); // the status shows the last answer; never waits for the store
         return json(res, 200, { ...chromeBridgeStatus(ctx.person), macOnline: macStatus(ctx.person).online, dir: '~/.taskdesk/chrome-extension', serverUrl: wssUrl, storeUrl: chromeStoreUrl(), storeVersion: storeVersion() });
       }
       if (method === 'GET' && parts[2] === 'download' && parts.length === 3) {
         if (agent) return json(res, 403, { error: 'Only the person can download the Chrome extension bundle.' });
-        if (!wssUrl) return json(res, 409, { error: NO_RELAY_TEXT });
+        if (!wssUrl) return json(res, 409, { error: noRelay });
         const token = getOrCreateBridgeToken(ctx.person);
         const zip = extensionZip(wssUrl, token);
         res.writeHead(200, {
@@ -84,7 +89,7 @@ export function register(router: Router) {
       }
       if (method === 'POST' && parts[2] === 'install' && parts.length === 3) {
         if (agent) return json(res, 403, { error: 'Only the person can install the Chrome extension, in Settings › Your computer.' });
-        if (!wssUrl) return json(res, 409, { error: NO_RELAY_TEXT });
+        if (!wssUrl) return json(res, 409, { error: noRelay });
         const body = await readBody(req);
         const token = getOrCreateBridgeToken(ctx.person);
         const files = extensionFiles(wssUrl, token);
@@ -109,7 +114,7 @@ export function register(router: Router) {
       }
       if (method === 'POST' && parts[2] === 'code' && parts.length === 3) {
         if (agent) return json(res, 403, { error: 'Only the person can connect Chrome, in Settings › Your computer.' });
-        if (!wssUrl) return json(res, 409, { error: NO_RELAY_TEXT });
+        if (!wssUrl) return json(res, 409, { error: noRelay });
         // Connect pairs the store extension: never hand it an address its live store version refuses (a developer
         // install, or a newer extension already connected, is fine). chromestore.ts, "the rule".
         if (isRelayUrl(wssUrl)) {
@@ -147,6 +152,31 @@ export function register(router: Router) {
         rotateBridgeToken(ctx.person);
         return json(res, 200, { ok: true, status: chromeBridgeStatus(ctx.person) });
       }
+    }
+    // The same Taskdesk Chrome from the phone app on a server: each call runs on the person's own paired Mac over the
+    // computer channel (macchannel.ts macBrowserOnMac, macagent.ts macBrowserOp). The person only, never an agent.
+    // Changing the server or SSH address stays on the computer itself.
+    if (parts[1] === 'macbrowser' && isServer()) {
+      if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person can use the Taskdesk Chrome, in Settings › Agent browser.' });
+      const call = async (op: MacBrowserOp, args: { site?: string; on?: boolean } = {}) => {
+        const r = await macBrowserOnMac(ctx.person, op, args);
+        if (r.exitCode !== 0) return json(res, r.offline ? 409 : 400, { error: r.error || 'The computer could not do it.' });
+        try {
+          return json(res, 200, JSON.parse(r.output));
+        } catch {
+          return json(res, 502, { error: 'The computer answered something else. Update Taskdesk on your computer.' });
+        }
+      };
+      if (method === 'GET' && parts.length === 2) return call('status');
+      if (method === 'GET' && parts[2] === 'sites' && parts.length === 3) return call('sites');
+      if (method === 'GET' && parts[2] === 'preview' && parts.length === 3) return call('preview', { site: url.searchParams.get('site') ?? '' });
+      if (method === 'POST' && parts.length === 3 && (parts[2] === 'open' || parts[2] === 'send' || parts[2] === 'share')) {
+        const body = await readBody(req);
+        if (parts[2] === 'open') return call('open');
+        if (parts[2] === 'send') return call('send', { site: String(body.site ?? '') });
+        return call('share', { on: body.on === true });
+      }
+      if (method === 'POST' && parts[2] === 'settings' && parts.length === 3) return json(res, 400, { error: 'Change the server and the SSH address in Taskdesk on your computer: Settings › Agent browser.' });
     }
     // The Taskdesk Chrome profile (Mac mode): send one site's login to the server, share it over a tunnel.
     if (parts[1] === 'macbrowser' && caps.chromeLocal) {

@@ -27,11 +27,11 @@ Install nvm as [its README](https://github.com/nvm-sh/nvm#installing-and-updatin
 
 ## 3. Get the code
 
-Fork the repository on GitHub, then:
+Clone the repository itself; no fork needed to run or try Taskdesk. Only to send a pull request, fork it later and add
+your fork as a second remote (CONTRIBUTING.md).
 
 ```bash
-git clone https://github.com/<your-name>/taskdesk && cd taskdesk
-git remote add upstream https://github.com/taskdeskdev/taskdesk
+git clone https://github.com/taskdeskdev/taskdesk && cd taskdesk
 nvm install        # the Node version in .nvmrc
 node -v            # must be 22.18 or newer
 corepack enable    # pnpm, in the version package.json names

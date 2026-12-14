@@ -13,4 +13,10 @@ paths:
 
 The chip lists at most 20 downloads. Every active download keeps its frame awake until completion or cancellation, even after leaving the list. Its final event puts it back in view (`server/browserdownloads.test.ts`).
 
+Copies sent to an agent use `uploadCopyName` with a stable fingerprint of the full source path, before
+the shell-safe day/profile and filename suffix. Different files stay distinct even when cleanup or
+truncation makes their readable names equal. Repeated copies of one source reuse its name; names stay
+within 200 ASCII bytes. The same helper serves shared-server and paired-computer copies.
+Tests: `server/uploadpaths.test.ts`.
+
 See also (notes that name the same files; read them before you change shared rules): `cua-background`.

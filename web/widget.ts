@@ -61,9 +61,10 @@ export function widgetDoc(html: string, id: string, t: WidgetTheme): string {
   const csp = `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${WIDGET_CSP}">`;
   if (isPage(html)) {
     const head = `${csp}<style>:root{${vars};color-scheme:${t.dark ? 'dark' : 'light'}}</style>${bridge(id)}`;
-    // Right after <head> (else after <html>), so the CSP is in force before anything of the page loads.
-    if (/<head[^>]*>/i.test(html)) return html.replace(/<head[^>]*>/i, (m) => m + head);
-    return html.replace(/<html[^>]*>/i, (m) => `${m}<head>${head}</head>`);
+    // Right after <head> (else after <html> or <!doctype html>), so the CSP is in force before anything of the page loads.
+    if (/<head(?:\s[^>]*)?>/i.test(html)) return html.replace(/<head(?:\s[^>]*)?>/i, (m) => m + head);
+    if (/<html(?:\s[^>]*)?>/i.test(html)) return html.replace(/<html(?:\s[^>]*)?>/i, (m) => `${m}<head>${head}</head>`);
+    return html.replace(/<!doctype\s+html[^>]*>/i, (m) => `${m}<head>${head}</head>`);
   }
   return `<!doctype html><html><head>${csp}
 <style>:root{${vars};color-scheme:${t.dark ? 'dark' : 'light'}}html,body{margin:0;background:transparent}body{padding:16px;color:var(--ink);font:14px/1.5 ${t.font};}

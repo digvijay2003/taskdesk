@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -53,6 +54,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -138,33 +140,237 @@ internal fun RetryOnComputerRow(call: SettingsCall, offline: Boolean) {
     }
 }
 
-/** Your Chrome (server/chromebridge.ts): whether the Taskdesk extension is connected, Reload and Disconnect. Connecting
- *  and installing it happen on the computer. */
+/** Your Chrome (server/chromebridge.ts, the web's ChromeBridgeRow): its state and the tabs agents hold (In use); while it
+ *  is not connected Connect (a one-time code to paste into the extension on the computer) and Developer install on the
+ *  paired computer; while it is connected Update & reload extension (on the computer), Reload extension and Disconnect
+ *  Chrome, which asks first. Add to Chrome and the .zip download stay on the computer's app: both are for the browser
+ *  there. */
 @Composable
 internal fun ChromeRow(call: SettingsCall, onNote: (Note) -> Unit) {
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
     var st by remember { mutableStateOf<JsonObject?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var confirmDisconnect by remember { mutableStateOf(false) }
+    // The connect code made last, and after a Developer install the folder on the computer and whether Chrome opened.
+    var pasteCode by remember { mutableStateOf<String?>(null) }
+    var steps by remember { mutableStateOf<JsonObject?>(null) }
+    var copied by remember { mutableStateOf(false) }
     suspend fun load() { st = runCatching { json.parseToJsonElement(call("/api/chromebridge", "GET", null)).jsonObject }.getOrNull() }
     LaunchedEffect(Unit) { load() }
     val o = st ?: return
     val connected = o["connected"]?.jsonPrimitive?.booleanOrNull == true
+    val online = o["macOnline"]?.jsonPrimitive?.booleanOrNull == true
     val tabs = o["tabCount"]?.jsonPrimitive?.intOrNull
-    fun act(path: String) = scope.launch {
+    val claims = runCatching { o["claims"]?.jsonArray?.map { it.jsonObject } }.getOrNull().orEmpty()
+    val storeUrl = o["storeUrl"]?.jsonPrimitive?.contentOrNull.orEmpty()
+    fun act(work: suspend () -> Unit) = scope.launch {
         busy = true
-        runCatching { call(path, "POST", emptyMap()) }.onFailure { onNote(Note(false, it.message ?: tr("Failed."))) }
+        runCatching { work() }.onFailure { onNote(Note(false, it.message ?: tr("Failed."))) }
         load(); busy = false
+    }
+    fun reload() = act {
+        val ok = json.parseToJsonElement(call("/api/chromebridge/reload", "POST", emptyMap())).jsonObject["ok"]?.jsonPrimitive?.booleanOrNull == true
+        onNote(Note(ok, tr(if (ok) "Reload sent to Chrome." else "Chrome extension is not connected.")))
+    }
+    fun disconnect() = act {
+        call("/api/chromebridge/rotate", "POST", emptyMap())
+        pasteCode = null; steps = null
+        onNote(Note(true, tr("Disconnected and rotated the token. Click Connect to link again.")))
+    }
+    fun connectCode() = act {
+        pasteCode = json.parseToJsonElement(call("/api/chromebridge/code", "POST", emptyMap())).jsonObject["pasteCode"]?.jsonPrimitive?.contentOrNull
+        steps = null
+    }
+    fun install() = act {
+        val r = json.parseToJsonElement(call("/api/chromebridge/install", "POST", emptyMap())).jsonObject
+        if (r["reloaded"]?.jsonPrimitive?.booleanOrNull == true) onNote(Note(true, tr("Extension updated and reloaded in Chrome.")))
+        else { steps = r; pasteCode = null }
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(tr(SettingsTree.Browser.YOUR_CHROME), color = p.ink, modifier = Modifier.weight(1f))
-            val state = if (connected) listOfNotNull(tr("Connected"), tabs?.let { if (it == 1) tr("{n} tab", "n" to it) else tr("{n} tabs", "n" to it) }).joinToString(" · ") else tr("Not connected")
+            val state = if (connected) listOfNotNull(
+                tr("Connected"),
+                tabs?.let { if (it == 1) tr("{n} tab", "n" to it) else tr("{n} tabs", "n" to it) },
+                claims.size.takeIf { it > 0 }?.let { tr("{n} in use", "n" to it) },
+            ).joinToString(" · ") else tr("Not connected")
             Text(state, style = MaterialTheme.typography.bodySmall, color = if (connected) p.live else p.inkMuted)
         }
-        if (connected) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = { act("/api/chromebridge/reload") }, enabled = !busy) { Text(tr("Reload extension")) }
-            TextButton(onClick = { act("/api/chromebridge/rotate") }, enabled = !busy) { Text(tr("Disconnect Chrome"), color = p.danger) }
+        if (connected && claims.isNotEmpty()) {
+            val list = claims.joinToString(" · ") { c ->
+                val label = c["label"]?.jsonPrimitive?.contentOrNull ?: tr("agent #{id}", "id" to (c["cid"]?.jsonPrimitive?.contentOrNull ?: ""))
+                val title = c["title"]?.jsonPrimitive?.contentOrNull
+                if (title.isNullOrEmpty()) label else "$label ($title)"
+            }
+            Text(tr("In use: {list}", "list" to list), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+        }
+        if (connected) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (online) TextButton(onClick = { install() }, enabled = !busy) { Text(tr("Update & reload extension")) }
+                TextButton(onClick = { reload() }, enabled = !busy) { Text(tr("Reload extension")) }
+            }
+            TextButton(onClick = { confirmDisconnect = true }, enabled = !busy) { Text(tr("Disconnect Chrome"), color = p.danger) }
+        } else {
+            Text(tr("Lets agents see and drive your real Chrome tabs in the background through browser_mac (several agents at once, per-tab claims, never steals focus)."), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { connectCode() }, enabled = !busy) { Text(tr("Connect")) }
+                if (online) TextButton(onClick = { install() }, enabled = !busy) { Text(tr("Developer install on your computer")) }
+            }
+            pasteCode?.let { code ->
+                Text(
+                    tr(if (storeUrl.isEmpty()) "Install the Taskdesk extension, click its button in Chrome's toolbar and paste this code (valid 10 minutes, once):" else "Click the Taskdesk button in Chrome's toolbar and paste this code (valid 10 minutes, once):"),
+                    style = MaterialTheme.typography.bodySmall, color = p.ink,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(code, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = p.ink, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    TextButton(onClick = {
+                        clipboard.setText(AnnotatedString(code))
+                        copied = true
+                        scope.launch { kotlinx.coroutines.delay(1800); copied = false }
+                    }) { Text(tr(if (copied) "Copied" else "Copy connect code")) }
+                }
+            }
+            steps?.let { s ->
+                val opened = s["openedChrome"]?.jsonPrimitive?.booleanOrNull == true
+                Text(
+                    tr(if (opened) "Extension ready. In the Chrome window that opened: 1) switch on Developer mode (top right), 2) drag the chrome-extension folder from Finder onto the page (or click Load unpacked)." else "Extension files written. Open chrome://extensions in Chrome, switch on Developer mode (top right), and click Load unpacked on:"),
+                    style = MaterialTheme.typography.bodySmall, color = p.ink,
+                )
+                val dir = s["dir"]?.jsonPrimitive?.contentOrNull
+                if (!opened && dir != null) Text(dir, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = p.inkMuted)
+            }
+        }
+    }
+    if (confirmDisconnect) {
+        AlertDialog(
+            onDismissRequest = { confirmDisconnect = false },
+            title = { Text(tr("Disconnect Chrome")) },
+            text = { Text(tr("Agents can no longer use your Chrome. Connect it again with Connect.")) },
+            confirmButton = { TextButton(onClick = { confirmDisconnect = false; disconnect() }) { Text(tr("Disconnect Chrome"), color = p.danger) } },
+            dismissButton = { TextButton(onClick = { confirmDisconnect = false }) { Text(tr("Cancel")) } },
+        )
+    }
+}
+
+/** GET /api/macbrowser (server/macbrowser.ts macBrowserStatus): the Taskdesk Chrome on the person's computer. */
+@Serializable private data class MacBrowserInfo(val running: Boolean = false, val server: String? = null, val ssh: String? = null, val appServer: Boolean? = null, val share: Share = Share()) {
+    @Serializable data class Share(val on: Boolean = false, val until: Double? = null, val error: String? = null)
+}
+@Serializable private data class MacBrowserSites(val sites: List<Site> = emptyList()) {
+    @Serializable data class Site(val site: String = "", val cookies: Int = 0, val blocked: String? = null)
+}
+@Serializable private data class MacBrowserPreview(val blocked: String? = null, val cookies: List<Cookie> = emptyList()) {
+    @Serializable data class Cookie(val name: String = "")
+}
+@Serializable private data class MacBrowserSent(val site: String = "", val cookies: Int = 0, val check: Check? = null) {
+    @Serializable data class Check(val signedOut: Boolean = false)
+}
+
+/** Taskdesk Chrome (the web's MacBrowserDialog): a Chrome profile of its own on the person's computer. Open it there,
+ *  send one site's login to the server, share it with the server's agents. Every call runs on that computer (on a
+ *  server over the computer channel, macchannel.ts macBrowserOnMac); signing in happens in that Chrome on the computer,
+ *  and its server and SSH addresses are set there too, so this page says so instead of offering them. */
+@Composable
+internal fun TaskdeskChromeRows(call: SettingsCall, offline: Boolean) {
+    val p = LocalPalette.current
+    val scope = rememberCoroutineScope()
+    var st by remember { mutableStateOf<MacBrowserInfo?>(null) }
+    var sites by remember { mutableStateOf<List<MacBrowserSites.Site>>(emptyList()) }
+    var site by remember { mutableStateOf("") }
+    var names by remember { mutableStateOf<List<String>?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var opened by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf<Note?>(null) }
+    suspend fun loadSites() { sites = runCatching { json.decodeFromString<MacBrowserSites>(call("/api/macbrowser/sites", "GET", null)).sites }.getOrDefault(emptyList()) }
+    suspend fun load() {
+        runCatching { json.decodeFromString<MacBrowserInfo>(call("/api/macbrowser", "GET", null)) }
+            .onSuccess { st = it; if (it.running) loadSites() }
+            .onFailure { note = Note(false, it.message ?: tr("Failed.")) }
+    }
+    LaunchedEffect(Unit) { load() }
+    LaunchedEffect(site) {
+        names = null
+        val s = site.trim()
+        if (s.isEmpty()) return@LaunchedEffect
+        kotlinx.coroutines.delay(300)
+        names = runCatching { json.decodeFromString<MacBrowserPreview>(call("/api/macbrowser/preview?site=" + java.net.URLEncoder.encode(s, "UTF-8"), "GET", null)).cookies.map { it.name } }.getOrNull()
+    }
+    fun act(work: suspend () -> Unit) = scope.launch {
+        busy = true
+        runCatching { work() }.onFailure { note = Note(false, it.message ?: tr("Failed.")) }
+        busy = false
+    }
+    val s = st
+    val blocked = sites.firstOrNull { it.site == site.trim() }?.blocked
+    Head(tr("Taskdesk Chrome"))
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(tr("A Chrome profile of its own, never your personal one. Sign in there to sites the server browser cannot sign in to (passkeys, fingerprint), then send that one site’s login to the server."), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("Server"), color = p.ink, modifier = Modifier.weight(1f))
+            Text(s?.let { if (!it.server.isNullOrEmpty()) it.server else tr("The server the desktop app shows") } ?: "–", style = MaterialTheme.typography.bodySmall, color = p.inkMuted) // i18n-ignore: a dash
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = {
+                act {
+                    st = json.decodeFromString<MacBrowserInfo>(call("/api/macbrowser/open", "POST", emptyMap()))
+                    opened = true; note = null
+                    if (st?.running == true) loadSites()
+                }
+            }, enabled = !busy && !offline && s != null) { Text(tr(if (s?.running == true) "Show the Taskdesk Chrome" else "Open the Taskdesk Chrome")) }
+            Text(if (s == null) "" else tr(if (s.running) "Running" else "Not running"), style = MaterialTheme.typography.bodySmall, color = p.inkMuted, modifier = Modifier.weight(1f).padding(start = 12.dp))
+        }
+        if (opened) Text(tr("It opened on your computer. Sign in to the site there, then send its login from here."), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+        if (s?.running == true) {
+            OutlinedTextField(site, { site = it }, label = { Text(tr("Site to send")) }, placeholder = { Text("example.com") }, singleLine = true, modifier = Modifier.fillMaxWidth()) // i18n-ignore: an example address
+            if (site.isEmpty()) sites.take(8).forEach { x ->
+                Row(Modifier.fillMaxWidth().clickable { site = x.site }.padding(vertical = 6.dp)) {
+                    Text(x.site, color = p.ink, modifier = Modifier.weight(1f))
+                    Text(tr("{n} cookies", "n" to x.cookies), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+                }
+            }
+            if (blocked != null) Text(blocked, style = MaterialTheme.typography.bodySmall, color = p.danger)
+            val n = names
+            if (n != null && blocked == null && site.isNotBlank()) {
+                val head = if (n.isEmpty()) tr("No cookies for this site in the Taskdesk Chrome.") else tr("{n} cookies", "n" to n.size) + ": " + n.take(12).joinToString(", ") + (if (n.size > 12) ", …" else "") // i18n-ignore: parts go through tr()
+                Text(head + " " + tr("Values are never shown or logged."), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+            }
+            OutlinedButton(onClick = {
+                act {
+                    val r = json.decodeFromString<MacBrowserSent>(call("/api/macbrowser/send", "POST", mapOf("site" to site.trim())))
+                    note = Note(true, tr(if (r.check?.signedOut == true) "Sent {n} cookies for {site} to the server, but the site still shows a sign-in page there." else "Sent {n} cookies for {site} to the server.", "n" to r.cookies, "site" to r.site))
+                }
+            }, enabled = !busy && !offline && site.isNotBlank() && blocked == null) { Text(tr("Send login to server")) }
+        }
+        NoteRow(note)
+    }
+    Head(tr("Share with the server’s agents"))
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(tr("Off by default. While on, agents on the server can use this Taskdesk Chrome on your computer (the computer must stay awake). It ends by itself after 2 hours."), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+        val ssh = s?.ssh.orEmpty()
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("SSH to the server as"), color = p.ink, modifier = Modifier.weight(1f))
+            Text(ssh.ifEmpty { tr("Not set") }, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = p.inkMuted)
+        }
+        if (s != null && ssh.isEmpty()) Text(tr("Set the SSH address in Taskdesk on your computer first: Settings › Agent browser."), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+        val on = s?.share?.on == true
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = {
+                act {
+                    runCatching { json.decodeFromString<MacBrowserInfo>(call("/api/macbrowser/share", "POST", mapOf("on" to !on))) }
+                        .onSuccess { st = it; note = null }
+                        .onFailure { note = Note(false, it.message ?: tr("Failed.")); load() }
+                }
+            }, enabled = !busy && !offline && s != null && (on || ssh.isNotEmpty())) { Text(tr(if (on) "Stop sharing" else "Share with the server")) }
+            val share = s?.share
+            val until = share?.until
+            val text = when {
+                share == null -> ""
+                share.on && until != null -> tr("On until {time}", "time" to java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(until.toLong())))
+                else -> share.error ?: tr("Off")
+            }
+            Text(text, style = MaterialTheme.typography.bodySmall, color = if (share?.error != null && !on) p.danger else p.inkMuted, modifier = Modifier.weight(1f).padding(start = 12.dp))
         }
     }
 }
@@ -263,11 +469,15 @@ internal fun ImportComputerPage(vm: VaultModel, onBack: () -> Unit) {
     val vaults: List<Vault> = emptyList(),
     val phone: Boolean = false,
     val computers: List<Computer> = emptyList(),
+    val toSetUp: List<ToSetUp> = emptyList(),
     val connected: List<Connected> = emptyList(),
 ) {
     @Serializable data class Vault(val slug: String = "", val name: String = "", val level: String = "", val from: From? = null)
     @Serializable data class From(val vault: String = "", val sync: Boolean = false, val at: Double? = null, val error: String? = null)
-    @Serializable data class Computer(val publicKey: String = "", val host: String = "", val online: Boolean = false, val linked: Boolean = false)
+    /** A connected computer not set up for the vaults yet (`mac`: its channel id). */
+    @Serializable data class ToSetUp(val mac: String = "", val name: String = "", val platform: String? = null)
+    /** `mac`: its channel id (which computer Give phone {n} vaults goes to); `toShare`: vaults only it holds. */
+    @Serializable data class Computer(val publicKey: String = "", val host: String = "", val mac: String? = null, val online: Boolean = false, val linked: Boolean = false, val toShare: Int = 0)
     @Serializable data class Connected(val slug: String = "", val name: String = "", val manager: String = "", val tier: String = "")
 }
 
@@ -276,8 +486,9 @@ internal suspend fun loadPwWeb(vm: VaultModel): PwWeb? = runCatching { json.deco
 /** The vault levels as the web names them (web/PasswordVaults.tsx LEVEL), English keys. */
 private val LEVELS = listOf("free" to "Fills at once", "approval" to "Asks you", "never" to "Never for agents") // i18n-ignore: translated where shown
 
-/** Your vaults' two rows: New vault (a name and a level, POST /api/passwords/vault) and Import (an export file of another
- *  password manager: a preview, the vault, then POST /api/passwords/import). `reload`: the lists again after a change. */
+/** Your vaults' two rows: New vault (a name and a level, POST /api/passwords/vault) and Import, like the web's: pick the
+ *  password manager (PwAppChooser), its export steps (PwAppSteps), the file from the phone's files, a preview, the vault,
+ *  then POST /api/passwords/import. `reload`: the lists again after a change. */
 @Composable
 internal fun VaultActions(vm: VaultModel, web: PwWeb?, reload: () -> Unit) {
     val p = LocalPalette.current
@@ -287,7 +498,11 @@ internal fun VaultActions(vm: VaultModel, web: PwWeb?, reload: () -> Unit) {
     var file by remember { mutableStateOf<Pair<String, String>?>(null) }
     var preview by remember { mutableStateOf<JsonObject?>(null) }
     var busy by remember { mutableStateOf(false) }
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+    // Right after an import into a vault that fills at once: Move to a protected vault… (its suggested items).
+    var split by remember { mutableStateOf<Triple<String, String, List<dev.taskdesk.mobile.vault.PwSplit>>?>(null) }
+    var choosing by remember { mutableStateOf(false) }
+    var app by remember { mutableStateOf<PwApp?>(null) }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         val name = runCatching { ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null } }.getOrNull() ?: "export.csv" // i18n-ignore: a file name
         val data = runCatching { ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
@@ -303,8 +518,10 @@ internal fun VaultActions(vm: VaultModel, web: PwWeb?, reload: () -> Unit) {
     }
     Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         TextButton(onClick = { creating = true }, enabled = web?.available == true) { Text(tr(SettingsTree.Passwords.NEW_VAULT)) }
-        TextButton(onClick = { pick.launch("*/*") }, enabled = web?.available == true && web.vaults.isNotEmpty() && !busy) { Text(if (busy) tr("Reading…") else tr(SettingsTree.Passwords.IMPORT)) }
+        TextButton(onClick = { choosing = true }, enabled = web?.available == true && web.vaults.isNotEmpty() && !busy) { Text(if (busy) tr("Reading…") else tr(SettingsTree.Passwords.IMPORT)) }
     }
+    if (choosing) PwAppChooser(onPick = { choosing = false; app = it }, onDismiss = { choosing = false })
+    app?.takeIf { preview == null }?.let { a -> PwAppSteps(a, busy, onPickFile = { pick.launch(arrayOf("*/*")) }, onChange = { app = null; choosing = true }, onDismiss = { app = null }) }
     if (creating) {
         var name by remember { mutableStateOf("") }
         var level by remember { mutableStateOf("approval") }
@@ -340,7 +557,7 @@ internal fun VaultActions(vm: VaultModel, web: PwWeb?, reload: () -> Unit) {
     val f = file
     if (pv != null && f != null) {
         var into by remember { mutableStateOf(web?.vaults?.firstOrNull()?.slug ?: "") }
-        val close = { preview = null; file = null }
+        val close = { preview = null; file = null; app = null }
         AlertDialog(
             onDismissRequest = close,
             title = { Text(tr("Import")) },
@@ -348,6 +565,12 @@ internal fun VaultActions(vm: VaultModel, web: PwWeb?, reload: () -> Unit) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(tr("Export file"), style = MaterialTheme.typography.labelMedium, color = p.inkFaint)
                     val n = { k: String -> pv[k]?.jsonPrimitive?.intOrNull ?: 0 }
+                    // A file of another app's export: read as what it is, and said so (as on the web).
+                    val format = pv["format"]?.jsonPrimitive?.contentOrNull
+                    val a = app
+                    if (a != null && format != null && a.id != "other" && format !in a.formats) {
+                        Text(tr("This file is a {format} export, not {app}. Taskdesk reads it as what it is.", "format" to (pv["label"]?.jsonPrimitive?.contentOrNull ?: format).replace(Regex(" \\(.*\\)$"), ""), "app" to tr(a.name)), style = MaterialTheme.typography.bodySmall, color = p.warn)
+                    }
                     Text("${pv["label"]?.jsonPrimitive?.contentOrNull ?: f.first} · ${tr("{n} logins", "n" to n("logins"))}" + (if (n("cards") > 0) " · " + tr("{n} cards", "n" to n("cards")) else "") + (if (n("notes") > 0) " · " + tr("{n} notes", "n" to n("notes")) else "")) // i18n-ignore: its parts go through tr()
                     Text(tr("Into vault"), style = MaterialTheme.typography.labelMedium, color = p.inkFaint)
                     web?.vaults.orEmpty().forEach { v ->
@@ -367,21 +590,26 @@ internal fun VaultActions(vm: VaultModel, web: PwWeb?, reload: () -> Unit) {
                                 val k = { x: String -> r[x]?.jsonPrimitive?.intOrNull ?: 0 }
                                 vm.note.value = Note(true, if (k("skipped") > 0) tr("Imported: {added} new, {updated} updated, {skipped} skipped (nothing to keep). Delete the export file now: it holds every password in the clear.", "added" to k("added"), "updated" to k("updated"), "skipped" to k("skipped"))
                                     else tr("Imported: {added} new, {updated} updated. Delete the export file now: it holds every password in the clear.", "added" to k("added"), "updated" to k("updated")))
+                                val dest = web?.vaults?.firstOrNull { it.slug == into }
+                                val sg = runCatching { json.decodeFromJsonElement(dev.taskdesk.mobile.vault.PwSplits.serializer(), r).suggestions }.getOrDefault(emptyList())
+                                if (dest?.level == "free" && sg.isNotEmpty()) split = Triple(dest.slug, dest.name, sg)
                             }
                             .onFailure { vm.note.value = Note(false, it.message ?: tr("Failed.")) }
                         reload()
                     }
-                }) { Text(tr("Import")) }
+                }) { Text(tr("Import {n}", "n" to listOf("logins", "cards", "notes").sumOf { pv[it]?.jsonPrimitive?.intOrNull ?: 0 })) }
             },
             dismissButton = { TextButton(onClick = close) { Text(tr("Cancel")) } },
         )
     }
+    split?.let { (slug, name, sg) -> SplitDialog(vm, slug, name, sg) { moved -> split = null; if (moved) reload() } }
 }
 
-/** Your devices: this phone and each computer that keeps its own key of the vaults that ask you (read only here; setting
- *  a computer up happens on it), then Website logins on your computer (`website`, where a computer is linked). `web`
- *  null: the server has no vaults of its own; only Website logins shows. */
-internal fun LazyListScope.devicesBlock(web: PwWeb?, website: (@Composable () -> Unit)?) {
+/** Your devices: this phone and each computer that keeps its own key of the vaults that ask you, each with the web's
+ *  Give phone {n} vaults and Remove (ComputerActions; setting a computer up happens on it), then Website logins on your
+ *  computer (`website`, where a computer is linked). `web` null: the server has no vaults of its own; only Website logins
+ *  shows. */
+internal fun LazyListScope.devicesBlock(web: PwWeb?, vm: VaultModel, reload: () -> Unit, website: (@Composable () -> Unit)?) {
     if (web == null && website == null) return
     val P = SettingsTree.Passwords
     item { Head(tr(P.DEVICES)) }
@@ -395,13 +623,15 @@ internal fun LazyListScope.devicesBlock(web: PwWeb?, website: (@Composable () ->
                 }
                 HorizontalDivider(color = p.line)
                 Text(tr(P.COMPUTERS), color = p.ink)
-                if (web.computers.isEmpty()) Text(tr("None yet"), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                if (web.computers.isEmpty() && web.toSetUp.isEmpty()) Text(tr("None yet"), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                 web.computers.forEach { c ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(c.host, color = p.ink, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(if (c.online) tr("Online") else tr("Offline"), style = MaterialTheme.typography.bodySmall, color = if (c.online) p.live else p.inkFaint)
                     }
+                    ComputerActions(vm, c, reload)
                 }
+                web.toSetUp.forEach { t -> SetUpComputer(vm, t, reload) }
             }
         }
         item { Foot(tr("Each device keeps its own key for the vaults that ask you, and works on its own. Set up as many computers as you like; link your phone with each and they show the same vaults. A request goes to all of them, and any one decides.")) }
@@ -487,6 +717,7 @@ internal fun LazyListScope.sharedLinksBlock(api: Api) {
         val p = LocalPalette.current
         val scope = rememberCoroutineScope()
         val clipboard = LocalClipboardManager.current
+        val uri = androidx.compose.ui.platform.LocalUriHandler.current
         var shares by remember { mutableStateOf<List<SharesPage.Share>?>(null) }
         suspend fun load() { shares = runCatching { json.decodeFromString(SharesPage.serializer(), api.call("/api/mesh/shares")).shares }.getOrNull() ?: shares ?: emptyList() }
         LaunchedEffect(Unit) { load() }
@@ -501,6 +732,8 @@ internal fun LazyListScope.sharedLinksBlock(api: Api) {
                         Text(s.label, color = p.ink)
                         Text(if (s.people.isNotEmpty()) tr("Port {port} · {people}", "port" to s.port, "people" to s.people.joinToString(", ")) else tr("Port {port} · Only you", "port" to s.port), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            // Open, Copy link and Stop, as on the web (web/Network.tsx) and the iPhone.
+                            TextButton(onClick = { runCatching { uri.openUri(s.link) } }) { Text(tr("Open")) }
                             TextButton(onClick = { clipboard.setText(AnnotatedString(s.link)) }) { Text(tr("Copy link")) }
                             TextButton(onClick = { scope.launch { runCatching { api.call("/api/mesh/shares/${java.net.URLEncoder.encode(s.id, "UTF-8")}", "DELETE") }; load() } }) { Text(tr("Stop"), color = p.danger) }
                         }
@@ -510,4 +743,99 @@ internal fun LazyListScope.sharedLinksBlock(api: Api) {
         }
     }
     item { Foot(tr("Local ports shared only on this server's network. They do not work outside the network.")) }
+}
+
+/** A computer's actions in Your devices, as on the web: Give phone {n} vaults (the computer seals the vaults only it holds
+ *  to this phone's key; it asks there first, so the answer can take minutes: POST /api/site-logins/computer/share) and
+ *  Remove (its copies of the vaults go, the other devices keep theirs: asked here, then the phone's own approval;
+ *  POST /api/site-logins/mac/remove). */
+@Composable
+private fun ComputerActions(vm: VaultModel, c: PwWeb.Computer, reload: () -> Unit) {
+    val p = LocalPalette.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf<String?>(null) }
+    var removing by remember { mutableStateOf(false) }
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (c.linked && c.toShare > 0) {
+            TextButton(enabled = busy == null && c.online, onClick = {
+                busy = "share"
+                scope.launch {
+                    runCatching { json.parseToJsonElement(vm.raw("/api/site-logins/computer/share", "POST", c.mac?.let { mapOf("mac" to it) } ?: emptyMap(), long = true)).jsonObject }
+                        .onSuccess { r ->
+                            val error = r["error"]?.jsonPrimitive?.contentOrNull
+                            val shared = r["shared"]?.jsonPrimitive?.intOrNull ?: 0
+                            vm.note.value = when {
+                                error != null -> Note(false, error)
+                                shared > 0 -> Note(true, tr("Your phone has the vaults of {host} now.", "host" to c.host))
+                                else -> Note(false, tr("{host} did not give any vault. Approve it there, then try again.", "host" to c.host))
+                            }
+                        }
+                        .onFailure { vm.note.value = Note(false, it.message ?: tr("Failed.")) }
+                    busy = null
+                    reload()
+                }
+            }) {
+                if (busy == "share") {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Text("  " + tr("Waiting for {host}…", "host" to c.host)) // i18n-ignore: spacing; the text goes through tr()
+                } else Text(tr("Give phone {n} vaults", "n" to c.toShare))
+            }
+        }
+        TextButton(enabled = busy == null, onClick = { removing = true }) { Text(tr("Remove"), color = p.danger) }
+    }
+    if (c.linked && c.toShare > 0 && !c.online) Text(tr("{host} is offline: open Taskdesk there to give your phone its vaults.", "host" to c.host), style = MaterialTheme.typography.bodySmall, color = p.warn)
+    if (removing) AlertDialog(
+        onDismissRequest = { removing = false },
+        title = { Text(tr("Remove {host}?", "host" to c.host)) },
+        text = { Text(tr("Remove this computer: its copies of your vaults go, your other devices keep theirs")) },
+        confirmButton = {
+            TextButton(onClick = {
+                removing = false
+                scope.launch {
+                    // A destructive change of the vaults' keys: the phone's owner confirms it (fingerprint, face or screen lock).
+                    val ok = runCatching { dev.taskdesk.mobile.secure.Auth.confirm(tr("Remove {host} from your vaults", "host" to c.host), c.host) }
+                    if (ok.isFailure) { ok.exceptionOrNull()?.takeIf { it !is dev.taskdesk.mobile.secure.Cancelled }?.let { vm.note.value = Note(false, it.message ?: tr("Failed.")) }; return@launch }
+                    busy = "remove"
+                    runCatching { vm.raw("/api/site-logins/mac/remove", "POST", mapOf("publicKey" to c.publicKey)) }
+                        .onSuccess { vm.note.value = Note(true, tr("{host} removed: its copies are gone, your other devices keep approving.", "host" to c.host)) }
+                        .onFailure { vm.note.value = Note(false, it.message ?: tr("Failed.")) }
+                    busy = null
+                    reload()
+                }
+            }) { Text(tr("Remove"), color = p.danger) }
+        },
+        dismissButton = { TextButton(onClick = { removing = false }) { Text(tr("Cancel")) } },
+    )
+}
+
+/** A connected computer not set up for the vaults yet: Set up starts it there (the computer makes its own key; POST
+ *  /api/site-logins/computer, the web's "Set up" in Your devices), with its progress and the result. */
+@Composable
+private fun SetUpComputer(vm: VaultModel, t: PwWeb.ToSetUp, reload: () -> Unit) {
+    val p = LocalPalette.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(t.name, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(when (t.platform) {
+                "windows" -> tr("Keeps the key with Windows' data protection; approves with Windows Hello, or a confirmation where Hello is not set up")
+                "linux" -> tr("Keeps the key in your keyring (or a file only you can read); approves with a confirmation, as Linux has no Touch ID")
+                else -> tr("Keeps the key in its Secure Enclave; approves with Touch ID")
+            }, style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+        }
+        TextButton(enabled = !busy, onClick = {
+            busy = true
+            scope.launch {
+                runCatching { json.parseToJsonElement(vm.raw("/api/site-logins/computer", "POST", mapOf("replace" to false, "mac" to t.mac), long = true)).jsonObject }
+                    .onSuccess { r -> vm.note.value = Note(true, tr("{host} is set up for your vaults.", "host" to (r["host"]?.jsonPrimitive?.contentOrNull?.ifEmpty { null } ?: t.name))) }
+                    .onFailure { vm.note.value = Note(false, it.message ?: tr("Failed.")) }
+                busy = false
+                reload()
+            }
+        }) {
+            if (busy) { CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Text("  " + tr("Setting up…")) } // i18n-ignore: spacing; the text goes through tr()
+            else Text(tr("Set up"))
+        }
+    }
 }

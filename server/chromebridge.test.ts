@@ -362,6 +362,18 @@ test('over the Taskdesk network the extension connects through the desktop app\'
   assert.equal(cb.bridgeUrlFor('127.0.0.1:5270', undefined, null), 'ws://127.0.0.1:5270/chromebridge');
 });
 
+test('from the phone app the extension gets the address the computer reaches, never the phone listener\'s', () => {
+  const mesh = 'taskdesk.mesh.internal';
+  assert.equal(cb.phoneBridgeUrl(['myserver.tailxxxx.ts.net', mesh], mesh, 41000), 'wss://myserver.tailxxxx.ts.net/chromebridge', 'Tailscale name first');
+  assert.equal(cb.phoneBridgeUrl([mesh, 'td.example.com'], mesh, null), 'wss://td.example.com/chromebridge', 'any name but the network one');
+  assert.equal(cb.phoneBridgeUrl(['td.example.com'], null, null), 'wss://td.example.com/chromebridge');
+  assert.equal(cb.phoneBridgeUrl([mesh], mesh, 41000), 'ws://127.0.0.1:41000/chromebridge/v2', 'network only: the computer\'s relay');
+  assert.ok(cb.isRelayUrl(cb.phoneBridgeUrl([mesh], mesh, 41000)));
+  assert.equal(cb.phoneBridgeUrl([mesh], mesh, null), '', 'the computer said no relay (offline, an older app)');
+  assert.equal(cb.phoneBridgeUrl([mesh], mesh, 80), '', 'a low port is no relay');
+  assert.equal(cb.phoneBridgeUrl([], null, 41000), '', 'no name and no network: nothing');
+});
+
 test('v2 proof: the extension and the server compute the same, bound to token, nonce and relay port', async () => {
   const ext = await import(new URL('../chrome-extension/extension/shared.js', import.meta.url).href);
   const n = 'ab'.repeat(32);

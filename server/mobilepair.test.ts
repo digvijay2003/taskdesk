@@ -1,6 +1,6 @@
 // Pairing the iPhone from the web UI (GET /api/mobile/pair, routes/mobile.ts): the link carries the requesting
 // person's own token, never someone else's; no person (or an agent) gets nothing; the token is never logged; the
-// iPhone listener does not offer the route.
+// phone listener offers it only as GET, with the token of the phone's own person.
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -173,28 +173,57 @@ describe('pairing link', () => {
     }
   });
 
-  test('the iPhone listener does not offer it', async () => {
+  test('the phone listener: GET only, with the token of the person whose phone asks', async () => {
+    process.env.TASKDESK_MOBILE_HOST = HOST;
     setPeople(true);
+    const router = new Router();
+    pairRoute.register(router);
     let called = 0;
     const s = http.createServer(
       mobileHandler(
-        (_ctx, _req, res) => {
+        (ctx, req, res, url) => {
           called++;
-          res.end('{}');
+          void Promise.resolve(router.handle(ctx, req, res, url)).then(() => {
+            if (!res.headersSent) res.writeHead(404).end('{}');
+          });
         },
         (_req, res) => res.end(),
         async () => undefined,
       ),
     );
     await new Promise<void>((r) => s.listen(0, '127.0.0.1', r));
+    const base = `http://127.0.0.1:${(s.address() as net.AddressInfo).port}`;
     try {
-      const r = await fetch(`http://127.0.0.1:${(s.address() as net.AddressInfo).port}/api/mobile/pair`, { headers: { authorization: `Bearer ${mobileTokenFor('bob')}` } });
-      assert.equal(r.status, 404);
-      assert.equal(called, 0);
+      let bob: Response | undefined;
+      let body: Record<string, unknown> = {};
+      const log = await captured(async () => {
+        bob = await fetch(`${base}/api/mobile/pair`, { headers: { authorization: `Bearer ${mobileTokenFor('bob')}` } });
+        body = (await bob.json()) as Record<string, unknown>;
+      });
+      assert.equal(bob?.status, 200);
+      assert.equal(bob?.headers.get('cache-control'), 'no-store');
+      assert.equal(body.url, `taskdesk://pair?host=${HOST}&port=${MOBILE_PORT}&token=${mobileTokenFor('bob')}`);
+      // Nobody else's token, nor the single-user one.
+      assert.ok(!String(body.url).includes(mobileTokenFor('ann')) && !String(body.url).includes(mobileToken()));
+      for (const t of [mobileTokenFor('ann'), mobileTokenFor('bob'), mobileToken()]) assert.ok(!log.includes(t), 'a token in the log');
+      // No bearer token, a wrong one, another method or the token route: refused before the API.
+      const before = called;
+      assert.equal((await fetch(`${base}/api/mobile/pair`)).status, 401);
+      assert.equal((await fetch(`${base}/api/mobile/pair`, { headers: { authorization: 'Bearer nope' } })).status, 401);
+      assert.equal((await fetch(`${base}/api/mobile/pair`, { method: 'POST', headers: { authorization: `Bearer ${mobileTokenFor('bob')}` } })).status, 404);
+      assert.equal((await fetch(`${base}/api/mobile/token`, { method: 'POST', headers: { authorization: `Bearer ${mobileTokenFor('bob')}` } })).status, 404);
+      assert.equal(called, before);
     } finally {
       s.close();
+      delete process.env.TASKDESK_MOBILE_HOST;
       setPeople(false);
     }
+  });
+
+  test('an agent never gets a link, also in single-user mode', () => {
+    setPeople(false);
+    const r = pairLink({ person: null, actor: { kind: 'system' }, via: 't1' }, HOST);
+    assert.deepEqual(r, { ok: false, status: 403, error: 'Forbidden' });
   });
 });
 
@@ -244,7 +273,7 @@ describe('the phone listener allows the setup (TAS-291)', async () => {
     for (const [m, p] of [['GET', 'onboarding'], ['POST', 'onboarding'], ['GET', 'setup-items'], ['POST', 'setup-items/agent'], ['POST', 'setup-items/github'], ['POST', 'github/login'], ['GET', 'github/login/ab12cd34'], ['GET', 'github/app']] as const) {
       assert.equal(allowed(m, ['api', ...p.split('/')]), true, `${m} ${p}`);
     }
-    for (const [m, p] of [['POST', 'github/app'], ['POST', 'install'], ['GET', 'install'], ['POST', 'terminals'], ['DELETE', 'setup-items'], ['POST', 'setup/create-server']] as const) {
+    for (const [m, p] of [['POST', 'github/app'], ['POST', 'github/logout'], ['POST', 'install'], ['GET', 'install'], ['POST', 'terminals'], ['DELETE', 'setup-items'], ['POST', 'setup/create-server']] as const) {
       assert.equal(allowed(m, ['api', ...p.split('/')]), false, `${m} ${p}`);
     }
   });

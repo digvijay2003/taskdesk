@@ -27,9 +27,18 @@ const msg = (id, from, text, labels = ['INBOX'], extra = {}) => ({
 test('parseAddress and stripQuoted', () => {
   assert.deepEqual(s.parseAddress('"Jane Weber" <Jane@Example.com>'), { name: 'Jane Weber', email: 'jane@example.com' })
   assert.deepEqual(s.parseAddress('bob@example.com'), { name: 'bob@example.com', email: 'bob@example.com' })
+  assert.deepEqual(s.parseAddress(String.raw`"Robert \"Bob\" Smith" <Bob@Example.com>`), { name: 'Robert "Bob" Smith', email: 'bob@example.com' })
   assert.equal(s.stripQuoted('Sounds good.\n\nOn Mon, 1 Dec 2026 at 10:00, Jane <j@example.com> wrote:\n> old'), 'Sounds good.')
   assert.equal(s.stripQuoted('Passt.\nAm 01.12.2026 um 10:00 schrieb Jane <j@example.com>:\nalt'), 'Passt.')
   assert.equal(s.stripQuoted('a\n> quoted\nb'), 'a\nb')
+})
+
+test('stripQuoted: a quote line that Gmail wrapped onto two lines goes with the quote', () => {
+  assert.equal(s.stripQuoted('Thanks, that works for me.\n\nOn Tue, Nov 18, 2026 at 10:15 AM Jane Weber <jane.weber@example.com>\nwrote:\n\n> Does Thursday work?'), 'Thanks, that works for me.')
+  assert.equal(s.stripQuoted('Passt.\n\nAm Di., 18. Nov. 2026 um 10:15 Uhr schrieb Jane Weber <\njane.weber@example.com>:\n\n> Geht Donnerstag?'), 'Passt.')
+  assert.equal(s.stripQuoted('On second thought, the draft\nI wrote: needs a day more.'), 'On second thought, the draft\nI wrote: needs a day more.')
+  // The next line is a quoted one, so it is not the end of a wrapped attribution
+  assert.equal(s.stripQuoted('On Monday I emailed jane@example.com\n> wrote:\nPlease keep this.'), 'On Monday I emailed jane@example.com\nPlease keep this.')
 })
 
 test('isAutoAddress: the no_reply underscore form is automatic (#2307)', () => {
@@ -39,6 +48,27 @@ test('isAutoAddress: the no_reply underscore form is automatic (#2307)', () => {
 test('bodyOf: text/plain first, html as text', () => {
   assert.equal(s.bodyOf({ mimeType: 'multipart/alternative', parts: [{ mimeType: 'text/html', body: { data: enc('<p>Hi</p>') } }, { mimeType: 'text/plain', body: { data: enc('Hi plain') } }] }), 'Hi plain')
   assert.equal(s.bodyOf({ mimeType: 'text/html', body: { data: enc('<p>Hi &amp; bye</p><br>x') } }).trim(), 'Hi & bye\n\nx')
+  // A .txt attachment is not the message: the html body wins over it.
+  const mixed = { mimeType: 'multipart/mixed', parts: [{ mimeType: 'text/html', body: { data: enc('<p>Real</p>') } }, { mimeType: 'text/plain', filename: 'notes.txt', body: { data: enc('attached') } }] }
+  assert.equal(s.bodyOf(mixed).trim(), 'Real')
+})
+
+test('bodyOf and mailParts: an iPhone mail with photos between its paragraphs reads whole', () => {
+  // iPhone Mail sends text, photo, text, photo, text: the question after the photos is the point of the mail.
+  const text = (t) => ({ mimeType: 'text/plain', body: { data: enc(t) } })
+  const photo = (n) => ({ mimeType: 'image/jpeg', filename: n, headers: [{ name: 'Content-Disposition', value: `inline; filename=${n}` }], body: { attachmentId: n, size: 200000 } })
+  const iphone = { mimeType: 'multipart/mixed', parts: [text('Here are the two tiles:\n\n'), photo('IMG_1.jpeg'), text('\n\n'), photo('IMG_2.jpeg'), text('\n\nWhich one do you prefer?\n\nSent from my iPhone')] }
+  assert.equal(s.bodyOf(iphone), 'Here are the two tiles:\n\nWhich one do you prefer?\n\nSent from my iPhone')
+  assert.match(s.mailParts(iphone).text, /tiles:[\s\S]*Which one do you prefer\?/)
+  assert.equal(s.mailParts(iphone).files.length, 2)
+  // Apple Mail on the Mac: the HTML around a PDF is two HTML parts; the second one's body joins the first one's.
+  const html = (t) => ({ mimeType: 'text/html', body: { data: enc(`<html><head></head><body>${t}</body></html>`) } })
+  const pdf = { mimeType: 'application/pdf', filename: 'Offer.pdf', body: { attachmentId: 'P', size: 52000 } }
+  const apple = { mimeType: 'multipart/alternative', parts: [text('Hi Tom, the offer: Can you sign page 3?'), { mimeType: 'multipart/mixed', parts: [html('<div>Hi Tom, the offer:</div>'), pdf, html('<div>Can you sign page 3?</div>')] }] }
+  assert.equal(s.mailParts(apple).html, '<html><head></head><body><div>Hi Tom, the offer:</div><div>Can you sign page 3?</div></body></html>')
+  // A forwarded mail attached after the text is not part of the text.
+  const fwd = { mimeType: 'multipart/mixed', parts: [text('See below.'), { mimeType: 'message/rfc822', parts: [text('Old mail')] }] }
+  assert.equal(s.bodyOf(fwd), 'See below.')
 })
 
 test('bodyOf: a text part reads in the charset its Content-Type names', () => {
@@ -55,9 +85,11 @@ test('decodeWords: RFC 2047 encoded-words in header values read as text', () => 
   assert.equal(s.decodeWords('=?ISO-8859-1?Q?Gr=FC=DFe_aus_K=F6ln?='), 'Grüße aus Köln')
   // Whitespace between two encoded-words belongs to the encoding, not the text.
   assert.equal(s.decodeWords('=?UTF-8?Q?J=C3=BCrgen?= =?UTF-8?Q?_M=C3=BCller?='), 'Jürgen Müller')
+  assert.equal(s.decodeWords('=?windows-1252?Q?Andr=E9?='), 'André')
+  assert.equal(s.decodeWords('=?Shift_JIS?B?k/qWew==?='), '日本')
   // Plain text, a charset we do not read and a malformed word stay as they came.
   assert.equal(s.decodeWords('Jane <j@example.com>'), 'Jane <j@example.com>')
-  assert.equal(s.decodeWords('=?windows-1252?Q?x?='), '=?windows-1252?Q?x?=')
+  assert.equal(s.decodeWords('=?x-unknown?Q?x?='), '=?x-unknown?Q?x?=')
   assert.equal(s.decodeWords('=?UTF-8?X?not-a-word?='), '=?UTF-8?X?not-a-word?=')
 })
 
@@ -121,6 +153,7 @@ test('gmailThread: the whole thread, own mail marked, the whole Gmail inbox mirr
 test('slackText, slackHits, slackConversations', () => {
   assert.equal(s.slackPlain('Plan *Friday* _x_ snake_case ~old~ 2*3*4'), 'Plan Friday x snake_case old 2*3*4')
   assert.equal(s.slackText('hi <@U2> see <https://example.com|this> in <#C1|general> &amp; more', { U2: 'Tim' }), 'hi @Tim see this (https://example.com) in #general & more')
+  { const t = Date.now(); s.slackText('<@A|'.repeat(30_000) + '<https:x'.repeat(30_000)); assert.ok(Date.now() - t < 500, 'slackText stays linear without a closing >') }
   const im = { id: 'D1', is_im: true }
   const ch = { id: 'C1', name: 'eng' }
   const matches = [
@@ -1014,4 +1047,31 @@ test('parseUtcExpiry and googleToken: naive UTC expiry from google-auth refreshe
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true })
   }
+})
+
+test('readMail: an image named many times stays a cid: address (no copy per mention); a normal newsletter still inlines', async () => {
+  fs.writeFileSync(path.join(dir, 'connectors.json'), JSON.stringify({ connectors: { 'google-work': { recipe: 'google', type: 'stdio', email: 'me@example.com', env: { USER_GOOGLE_EMAIL: 'me@example.com', WORKSPACE_MCP_CREDENTIALS_DIR: '${TASKDESK_KIT_HOME}/google' } } } }))
+  fs.mkdirSync(path.join(dir, 'google'), { recursive: true })
+  fs.writeFileSync(path.join(dir, 'google', 'me@example.com.json'), JSON.stringify({ token: 'ya29.ok', expiry: '2999-01-01T00:00:00Z', refresh_token: 'r', client_id: 'c', token_uri: 'https://oauth2.googleapis.com/token' }))
+  const b64 = s => Buffer.from(s).toString('base64url')
+  const img = (n, size) => ({ filename: `i${n}.png`, mimeType: 'image/png', headers: [{ name: 'Content-ID', value: `<c${n}>` }], body: { size, attachmentId: `a${n}` } })
+  const data = 'A'.repeat(Math.ceil((399_000 * 4) / 3))
+  const mail = (id, html, n) => ({ id, payload: { mimeType: 'multipart/related', parts: [{ mimeType: 'text/html', body: { data: b64(html) } }, ...Array.from({ length: n }, (_, k) => img(k, 399_000))] } })
+  const thread = { messages: [
+    mail('evil', '<img src="cid:c0">'.repeat(1000), 1),
+    mail('news', Array.from({ length: 7 }, (_, k) => `<img src="cid:c${k}">`).join(''), 7),
+  ] }
+  const fetched = []
+  const fetcher = async url => {
+    const u = new URL(url)
+    if (u.pathname.includes('/attachments/')) return fetched.push(u.pathname), new Response(JSON.stringify({ data }), { status: 200 })
+    return new Response(JSON.stringify(thread), { status: 200 })
+  }
+  const r = await s.readMail({ channel: 'email', connector: 'google-work', account: 'me@example.com', ext: 't1' }, { fetcher, dir })
+  assert.equal(r.ok, true)
+  const [evil, news] = r.messages
+  assert.ok(evil.html.length < 100_000, `crafted mail grew to ${evil.html.length}`)
+  assert.ok(evil.html.includes('cid:c0'))
+  assert.ok(!fetched.some(p => p.includes('/evil/')), 'the image that does not fit is not fetched')
+  assert.ok(!news.html.includes('cid:') && news.html.split('data:image/png;base64,').length === 8)
 })

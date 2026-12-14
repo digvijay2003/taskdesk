@@ -72,7 +72,7 @@ test('private sessions get the connectors that drive this Mac', () => {
 });
 
 test('a server on the Taskdesk network: the Mac app\'s proxy is the server, its secret goes on the channel', async () => {
-  const { channelServer, meshHeaders, serverHost } = await import('./private.ts');
+  const { channelServer, meshChromePort, meshHeaders, serverHost } = await import('./private.ts');
   const h = fs.mkdtempSync(path.join(os.tmpdir(), 'td-private-mesh-'));
   const dir = path.join(h, 'Library/Application Support/Taskdesk');
   fs.mkdirSync(dir, { recursive: true });
@@ -88,6 +88,13 @@ test('a server on the Taskdesk network: the Mac app\'s proxy is the server, its 
     fs.writeFileSync(path.join(dir, 'mesh-live.json'), JSON.stringify({ url: 'http://127.0.0.1:31234', secret }));
     assert.deepEqual(meshHeaders('http://127.0.0.1:31234', h), { 'X-Taskdesk-Net': secret });
     assert.deepEqual(meshHeaders('https://myserver.tailxxxx.ts.net', h), {}, 'only for the proxy');
+    // The Chrome relay's port goes on the channel too (the phone app's connect code for this Chrome).
+    assert.equal(meshChromePort('http://127.0.0.1:31234', h), 0, 'no relay yet');
+    fs.writeFileSync(path.join(dir, 'mesh-live.json'), JSON.stringify({ url: 'http://127.0.0.1:31234', secret, chromePort: 41000 }));
+    assert.equal(meshChromePort('http://127.0.0.1:31234', h), 41000);
+    assert.equal(meshChromePort('https://myserver.tailxxxx.ts.net', h), 0, 'only for the proxy');
+    fs.writeFileSync(path.join(dir, 'mesh-live.json'), JSON.stringify({ url: 'http://127.0.0.1:31234', secret, chromePort: 80 }));
+    assert.equal(meshChromePort('http://127.0.0.1:31234', h), 0, 'a low port is no relay');
   } finally {
     fs.rmSync(h, { recursive: true, force: true });
   }

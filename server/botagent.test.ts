@@ -29,7 +29,11 @@ test('an agent renames its own Bot and changes its job; a higher budget waits fo
   assert.equal(store.getTask(t.id)!.bot!.name, 'Linedesk OSS Manager');
   assert.equal(store.getTask(t.id)!.title, '🤖 Linedesk OSS Manager');
   assert.equal((await callApi(agent, 'POST', `/api/tasks/${t.id}/bot`, { level: 0, budget: 5 })).status, 200);
-  assert.equal((await callApi(agent, 'POST', `/api/tasks/${t.id}/bot`, { level: 3 })).status, 200);
+  // An agent may lower or keep its level, but cannot raise it; the person can.
+  const raise = await callApi(agent, 'POST', `/api/tasks/${t.id}/bot`, { level: 3 });
+  assert.equal(raise.status, 403);
+  assert.equal(store.getTask(t.id)!.bot!.level, 0);
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/bot`, { level: 3 })).status, 200);
   assert.equal(store.getTask(t.id)!.bot!.level, 3);
   const up = await callApi(agent, 'POST', `/api/tasks/${t.id}/bot`, { budget: 50, why: 'Two mailboxes' });
   assert.equal(up.status, 200);
@@ -67,16 +71,25 @@ test('a session can turn itself into a Bot through the api tool using /api/tasks
   const t = store.createTask({ prompt: 'make yourself a bot', cwd: dir, model: 'opus' });
   const tools = taskdeskTools(t.id, () => ({ ask: null, done: null }));
   const apiTool = tools.find((x) => x.name === 'api')!;
-  const res = await apiTool.handler({
+  // An agent creating a new Bot cannot self-grant level 2 or 3.
+  const high = await apiTool.handler({
     method: 'POST',
     path: '/api/tasks/self/bot',
     body: { name: 'Growth Bot', face: '🚀', job: 'Own organic growth.', level: 3, company: 'Acme' },
+  });
+  assert.equal(high.isError, true);
+  assert.equal(store.getTask(t.id)!.bot, undefined);
+
+  const res = await apiTool.handler({
+    method: 'POST',
+    path: '/api/tasks/self/bot',
+    body: { name: 'Growth Bot', face: '🚀', job: 'Own organic growth.', level: 1, company: 'Acme' },
   });
   assert.equal(res.isError, undefined, res.content[0]?.text);
   const updated = store.getTask(t.id)!;
   assert.equal(updated.bot?.name, 'Growth Bot');
   assert.equal(updated.bot?.face, '🚀');
-  assert.equal(updated.bot?.level, 3);
+  assert.equal(updated.bot?.level, 1);
   assert.equal(updated.bot?.company, 'Acme');
   assert.equal(updated.title, '🚀 Growth Bot');
 });

@@ -41,7 +41,7 @@ import { type ClaudeThere, claudeThereOf } from './claudethere.ts';
 import { getSettings, saveSettings, userName } from './settings.ts';
 import { computerUseOn } from '../web/features.ts';
 import { accountsForMac, loginForMac, macAccountReport } from './accounts.ts';
-import { noteDevice } from './devices.ts';
+import { noteDevice, seenDevices } from './devices.ts';
 
 const FILE = path.join(DATA_DIR, 'mac.json');
 const LOG = path.join(DATA_DIR, 'mac-log.jsonl');
@@ -373,8 +373,10 @@ export function setAwayMs(ms: number) {
 const BEAT_MS = 25_000;
 const SILENT_MS = 75_000;
 /** What the Mac told about itself (hello, then every minute): what it can do, its home folder, memory and load. */
-export type MacInfo = { caps: string[]; home: string | null; /** Its service's port and Node (an agent's tool bridges there, cap mcp-relay). */ port?: number; node?: string; guard?: { on: boolean; paired: boolean; phone?: string; mac: string; grants?: string[] }; memTotalMb?: number; memAvailableMb?: number; cpus?: number; load?: number; cpuPct?: number; diskFree?: number; diskTotal?: number; /** Claude Code there (claudefromcomputer.ts `claudeOfConfig`): installed, signed in
- *  with a Claude account (its config names one; no secret is read), and that account's email. Sent with hello and stats. */ claude?: ClaudeThere };
+export type MacInfo = { caps: string[]; home: string | null; /** Its own install's update channel (hello, stats): a Mac's service, or the Windows and Linux desktop app. */ channel?: 'stable' | 'beta' | 'edge'; /** Its service's port and Node (an agent's tool bridges there, cap mcp-relay). */ port?: number; node?: string; guard?: { on: boolean; paired: boolean; phone?: string; mac: string; grants?: string[] }; memTotalMb?: number; memAvailableMb?: number; cpus?: number; load?: number; cpuPct?: number; diskFree?: number; diskTotal?: number; /** Claude Code there (claudefromcomputer.ts `claudeOfConfig`): installed, signed in
+ *  with a Claude account (its config names one; no secret is read), and that account's email. Sent with hello and stats. */ claude?: ClaudeThere; /** The loopback port of the desktop app's
+ *  Chrome relay there on the Taskdesk network (electron/chromerelay.cjs), so the phone app can make a connect code
+ *  for that computer's Chrome (chromebridge.ts phoneBridgeUrl). Sent with hello and stats. */ chromePort?: number };
 type Conn = { ws: WebSocket; person: string | null; node: MacNode; host: string; version: string; agent: string | null; ready: boolean; procs: Map<string, MacProc>; since: number; info: MacInfo };
 /** Live connections per person (person key → mac node id → Conn). */
 const conns = new Map<string, Map<string, Conn>>();
@@ -491,7 +493,7 @@ function rememberGuard(key: string, conn: Conn) {
   d.lastGuard = { ...d.lastGuard, [gk]: next, ...(isPrimary ? { [key]: next } : {}) };
   save(d);
 }
-type GuardAnswer = { ok: boolean; error?: string; code?: string; publicKey?: string; host?: string; bound?: boolean; store?: string; presence?: string; loginsKey?: string | null; macNonce?: string; boxes?: Record<string, unknown> };
+type GuardAnswer = { ok: boolean; error?: string; channel?: string; code?: string; publicKey?: string; host?: string; bound?: boolean; store?: string; presence?: string; loginsKey?: string | null; macNonce?: string; boxes?: Record<string, unknown> };
 const guardWaits = new Map<string, (r: GuardAnswer) => void>();
 /** Sends a guard message (pair, grant, revoke) to the Mac and waits for its answer. */
 export function guardCall(person: string | null, msg: Record<string, unknown>, timeoutMs = 30_000, cap = 'guard', macId?: string | null): Promise<GuardAnswer> {
@@ -553,6 +555,27 @@ export function itemsCall(person: string | null, msg: Record<string, unknown>, t
 }
 /** Whether the person's Mac is connected and does item vaults. */
 export const macDoesItems = (person: string | null, macId?: string | null) => !!connFor(person, macId)?.ready;
+
+/**
+ * Settings › Maintenance › Update settings (the web, the phone apps): the update channel of a paired computer's own
+ * install, set by the person. The computer writes it itself (a Mac's service: its ~/.taskdesk/update-channel, which
+ * update-mac.sh follows; the Windows and Linux desktop app: the same file, its updater's channel) and answers with the
+ * channel it now follows. Not a job: nothing runs there, so no grant of the computer guard is asked.
+ */
+export async function setChannelOn(person: string | null, macId: string | null | undefined, channel: 'stable' | 'beta' | 'edge'): Promise<{ ok: true; channel: string } | { ok: false; error: string; status: number }> {
+  const conn = connFor(person, macId);
+  if (!conn?.ready) return { ok: false, error: 'The computer is not connected: open Taskdesk there and try again.', status: 409 };
+  if (!conn.info.caps.includes('update-channel')) return { ok: false, error: 'Taskdesk on that computer is too old to switch its channel from here: update it there first.', status: 409 };
+  const r = await guardCall(person, { t: 'update-channel', channel }, 15_000, 'update-channel', conn.node.id);
+  if (!r.ok) return { ok: false, error: r.error ?? 'The computer did not switch its channel.', status: 400 };
+  const now = r.channel === 'stable' || r.channel === 'beta' || r.channel === 'edge' ? r.channel : channel;
+  conn.info = { ...conn.info, channel: now };
+  if ((conn.node.platform ?? 'mac') === 'mac') {
+    const was = seenDevices(person).find((d) => d.kind === 'computer' && d.id === conn.node.id);
+    noteDevice(person, { ...was, kind: 'computer', id: conn.node.id, name: conn.host || conn.node.name, version: conn.version || was?.version, channel: now });
+  }
+  return { ok: true, channel: now };
+}
 
 /** Whether the person's connected Mac knows this (e.g. "guard-pair2": the one pairing that also binds its logins key). */
 export const macHasCap = (person: string | null, cap: string, macId?: string | null) => {
@@ -688,6 +711,7 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
     } catch {
       return;
     }
+    if (!m) return; // the JSON `null`: reading a field of it here would end the service
     if (m.t === 'hello' || m.t === 'stats') {
       conn.info = { ...conn.info, ...macInfo(m) };
       if (m.t === 'stats') rememberGuard(key, conn);
@@ -1272,10 +1296,13 @@ export function macAutoRuns(person: string | null, _cmd?: { command: string; act
  * The person switches "Run on my Mac without asking". Switched on, the Mac commands that wait on their open cards run
  * at once (or queue while the Mac is away).
  */
-export function setMacAuto(person: string | null, on: boolean): { on: boolean } {
+/** `waiting`: also run the person's run_on_mac cards that wait now. Only the person's own click on a card's "Always
+ *  run on my computer" does that; the switch in Settings only covers the next commands, so a switch flipped any other
+ *  way never runs a command the person has not seen. */
+export function setMacAuto(person: string | null, on: boolean, waiting = false): { on: boolean } {
   saveSettings({ macAuto: on }, person);
   changed(person);
-  if (on) {
+  if (on && waiting) {
     for (const t of listTasks()) {
       if ((t.owner ?? null) !== person || t.status === 'archived') continue;
       for (const e of getEvents(t.id)) {
@@ -1472,6 +1499,75 @@ export async function installChromeOnMac(
   return r;
 }
 
+/** The calls of the Taskdesk Chrome the phone app makes on the person's Mac (macagent.ts macBrowserOp). */
+export const MAC_BROWSER_OPS = ['status', 'sites', 'preview', 'open', 'send', 'share'] as const;
+export type MacBrowserOp = (typeof MAC_BROWSER_OPS)[number];
+const MAC_BROWSER_WORDS: Record<MacBrowserOp, string> = { status: 'read', sites: 'list the sites of', preview: 'read the cookie names of a site in', open: 'open', send: 'send a login from', share: 'share' };
+
+/**
+ * One call of the Taskdesk Chrome (a Chrome profile of its own on the person's Mac, server/macbrowser.ts) from the phone
+ * app, run on the person's own paired Mac over this channel: its state, its sites, open it, Send login to server, Share
+ * with the server's agents. Only a computer whose own Taskdesk service says it can (cap `macbrowser`). Sending a login and starting to share
+ * need the Computer guard's approval when it is on (scopeOf), as a command does; the rest runs at once. The person's
+ * click only: routes/browser.ts refuses agents. Resolves the Mac's answer (JSON) or an error.
+ */
+export async function macBrowserOnMac(person: string | null, op: MacBrowserOp, args: { site?: string; on?: boolean } = {}, macId?: string | null, timeoutMs = 60_000): Promise<MacResult> {
+  const conn = connFor(person, macId);
+  const started = Date.now();
+  let r: MacResult;
+  const site = typeof args.site === 'string' ? args.site.slice(0, 300) : undefined;
+  const label = `${op === 'share' && args.on === false ? 'stop sharing' : MAC_BROWSER_WORDS[op]} the Taskdesk Chrome${site && (op === 'send' || op === 'preview') ? ` (${site})` : ''}`;
+  if (!conn?.ready) r = { exitCode: null, output: '', ms: 0, error: 'Your computer is not connected.', offline: true };
+  // Cap `macbrowser`: the computer's own Taskdesk service says it can (macagent.ts); the desktop app on Windows and
+  // Linux has no Taskdesk Chrome, and an older service cannot do it yet.
+  else if (!conn.info.caps?.includes('macbrowser')) r = { exitCode: null, output: '', ms: 0, mac: conn.host, error: (conn.node.platform ?? 'mac') === 'mac' ? 'Update Taskdesk on your Mac, then try again: this version cannot do it from the phone yet.' : 'The Taskdesk Chrome is on a Mac only.' };
+  else {
+    const id = randomUUID();
+    const key = keyOf(person);
+    const cid = conn.node.id;
+    const msg = { t: 'macbrowser', id, op, ...(site !== undefined ? { site } : {}), ...(op === 'share' ? { on: args.on === true } : {}) };
+    const scope = macGuardOf(person, cid)?.on ? scopeOf(msg) : null;
+    let grant: string | null = null;
+    let refused: string | null = null;
+    if (scope) {
+      try {
+        grant = await grantProvider(person, 'browser', scope, `Settings: ${label}`, cid);
+      } catch (e) {
+        refused = (e as Error).message;
+      }
+    }
+    if (refused) r = { exitCode: null, output: '', ms: Date.now() - started, mac: conn.host, error: refused };
+    else if (!conn.ready || conn.ws.readyState !== conn.ws.OPEN) r = { exitCode: null, output: '', ms: Date.now() - started, mac: conn.host, error: 'Your computer went offline.', offline: true };
+    else {
+      const sent = { ...msg, ...(grant ? { grant } : {}) };
+      r = await new Promise<MacResult>((resolve) => {
+        const timer = setTimeout(() => {
+          jobsOf(key, cid).delete(id);
+          resolve({ exitCode: null, output: '', ms: Date.now() - started, mac: conn.host, error: `No answer from the computer after ${Math.round(timeoutMs / 1000)} s.` });
+        }, timeoutMs);
+        const job: Job = { resolve, timer, away: null, msg: sent, started, timeoutMs, sentTo: conn.agent };
+        jobsOf(key, cid).set(id, job);
+        conn.ws.send(JSON.stringify({ ...sent, timeoutMs }));
+      });
+    }
+  }
+  // Reads are not logged (the page asks for the state each time it opens); what changes something is.
+  if (op === 'open' || op === 'send' || op === 'share') {
+    log({
+      at: started,
+      person: keyOf(person),
+      taskId: 'browser',
+      command: label,
+      ...(conn?.host ? { mac: conn.host } : {}),
+      approvedBy: 'the person, in the phone app',
+      exitCode: r.exitCode,
+      ms: r.ms || Date.now() - started,
+      ...(r.error ? { error: r.error } : {}),
+    });
+  }
+  return r;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Cards: a command with where "mac" on a question card
 
@@ -1623,13 +1719,23 @@ function macInfo(m: Partial<Record<keyof MacInfo, unknown>>): Partial<MacInfo> {
     if (typeof g.phone === 'string' && /^[A-Za-z0-9+/=]{80,100}$/.test(g.phone)) out.guard.phone = g.phone;
     if (Array.isArray(g.grants)) out.guard.grants = g.grants.filter((x): x is string => typeof x === 'string').slice(0, 200);
   }
+  const ch = m.channel === 'trunk' ? 'edge' : m.channel;
+  if (ch === 'stable' || ch === 'beta' || ch === 'edge') out.channel = ch;
   if (Number.isInteger(m.port) && (m.port as number) > 0 && (m.port as number) < 65536) out.port = m.port as number;
   if (typeof m.node === 'string' && /^(\/|[A-Za-z]:\\)/.test(m.node) && m.node.length < 300 && !/[\n\r]/.test(m.node)) out.node = m.node;
   for (const k of ['memTotalMb', 'memAvailableMb', 'cpus', 'load', 'cpuPct', 'diskFree', 'diskTotal'] as const) if (num(m[k]) !== undefined) out[k] = num(m[k]);
   const cl = claudeThereOf(m.claude);
   if (cl) out.claude = cl;
+  if (Number.isInteger(m.chromePort) && (m.chromePort as number) >= 1024 && (m.chromePort as number) <= 65535) out.chromePort = m.chromePort as number;
   return out;
 }
+
+/** The Chrome relay port the person's computer (`macId`, else the default one) said, or null: offline, no relay
+ *  (not on the Taskdesk network) or an app too old to say. */
+export const computerChromePort = (person: string | null, macId?: string | null): number | null => {
+  const c = connFor(person, macId ?? undefined);
+  return c?.ready ? (c.info.chromePort ?? null) : null;
+};
 
 /** What Claude Code is on a connected computer (its hello and stats), or null: offline, or an app too old to say. */
 export const computerClaude = (person: string | null, macId: string): ClaudeThere | null => {

@@ -170,7 +170,7 @@ export function TourSignIn({ provider, spec, tab, terminal, openAutomatically = 
   return (
     <>
       {exit === 0 ? (
-        <p className="tm-note" role="status">{tr('Sign-in complete. Checking your connection…')}</p>
+        <Shimmer className="tm-note">{tr('Sign-in complete. Checking your connection…')}</Shimmer>
       ) : exit !== null || disconnected ? (
         <div className="tm-actions">
           <p className="tm-note" role="alert">{tr('Sign-in didn’t finish. You can try again.')}</p>

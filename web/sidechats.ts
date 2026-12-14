@@ -19,12 +19,16 @@ export function sideChatsOf<T extends SideTask>(main: T, all: readonly T[]): T[]
   return all.filter((x) => x.sideOf === main.id && (x.status !== 'archived' || main.status === 'archived')).sort((a, b) => a.createdAt - b.createdAt);
 }
 
-/** The main task's row: it needs the person when one of its open side chats does, and works while one works. */
+/** The main task's row: it needs the person when one of its open side chats does, and works while one works. While
+ *  the main chat works, a side chat that only finished (a reply to read) leaves the row in Working; an open card, a
+ *  stop, an error or a limit still brings it to Needs you. */
 export function rollUp<T extends SideTask>(main: T, sides: readonly T[]): T {
   if (main.status === 'archived' || !sides.length) return main;
-  if (!main.asking && sides.some(needsYou)) return { ...main, asking: true };
   // At work also between a side chat's own turns (status working: before its first turn, the orchestrator deciding).
   const works = (s: T) => s.busy || (s.status === 'working' && !needsYou(s));
+  const onlyDone = (s: T) => !s.asking && s.pending === 'done';
+  const calls = (s: T) => needsYou(s) && !(works(main) && onlyDone(s));
+  if (!main.asking && sides.some(calls)) return { ...main, asking: true };
   if (!needsYou(main) && !works(main) && sides.some(works)) return { ...main, busy: true };
   return main;
 }

@@ -54,12 +54,12 @@ function runKit(person: KitPerson, args: string[], opts: RunOpts = {}): Promise<
       clearTimeout(timer);
       opts.signal?.removeEventListener('abort', stop);
     };
-    child.stdout!.on('data', (d: Buffer) => {
-      if (stdout.length < MAX_OUT) stdout += d.toString();
-      opts.onStdout?.(d.toString());
+    child.stdout!.setEncoding('utf8').on('data', (d: string) => {
+      if (stdout.length < MAX_OUT) stdout += d;
+      opts.onStdout?.(d);
     });
-    child.stderr!.on('data', (d: Buffer) => {
-      if (stderr.length < 64 * 1024) stderr += d.toString();
+    child.stderr!.setEncoding('utf8').on('data', (d: string) => {
+      if (stderr.length < 64 * 1024) stderr += d;
     });
     child.on('error', (e) => {
       cleanup();
@@ -210,6 +210,8 @@ export async function gatewayStatus(person: KitPerson): Promise<GatewayStatus> {
       ...(c.loginable === true ? { loginable: true } : {}),
       ...(str(c.signedInAt) ? { signedInAt: str(c.signedInAt) } : {}),
       ...(typeof c.maxAgeDays === 'number' && c.maxAgeDays > 0 ? { maxAgeDays: c.maxAgeDays } : {}),
+      ...(c.sealed === true ? { sealed: true } : {}),
+      ...(c.clear === true ? { clear: true } : {}),
     })),
   };
 }

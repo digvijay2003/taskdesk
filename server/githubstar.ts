@@ -28,7 +28,7 @@ function gh(person: Person | undefined, args: string[]): Promise<boolean> {
       let child: ReturnType<typeof runAs>;
       try {
         // bash -l: the person's PATH, so their own gh and its login.
-        child = runAs(person, 'pty', ['-c', 'exec gh api "$@" >/dev/null 2>&1', 'taskdesk-star', ...args], { cwd: path.join(process.env.TASKDESK_PEOPLE_HOME ?? '/home', person.linuxUser), unit: `td-star-${randomUUID().replace(/-/g, '').slice(0, 12)}` });
+        child = runAs(person, 'pty', ['-c', 'exec env -u GH_TOKEN -u GITHUB_TOKEN gh api --hostname github.com "$@" >/dev/null 2>&1', 'taskdesk-star', ...args], { cwd: path.join(process.env.TASKDESK_PEOPLE_HOME ?? '/home', person.linuxUser), unit: `td-star-${randomUUID().replace(/-/g, '').slice(0, 12)}` });
       } catch {
         return done(false);
       }
@@ -39,7 +39,11 @@ function gh(person: Person | undefined, args: string[]): Promise<boolean> {
       child.once('exit', (code) => { clearTimeout(timer); done(code === 0); });
       return;
     }
-    execFile('gh', ['api', ...args], { env: cleanEnv(), timeout: 15_000 }, (err) => done(!err));
+    // An environment token can belong to a task or the service. Use the person's stored GitHub sign-in.
+    const env = cleanEnv();
+    delete env.GH_TOKEN;
+    delete env.GITHUB_TOKEN;
+    execFile('gh', ['api', '--hostname', 'github.com', ...args], { env, timeout: 15_000 }, (err) => done(!err));
   });
 }
 

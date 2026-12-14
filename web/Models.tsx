@@ -185,11 +185,11 @@ export function ModelLabel({ task, button }: { task: Task; button?: boolean }) {
   const text = taskLabel(task);
   // The provider's small logo in front of the name, so Claude, Codex, Gemini … tell apart at a glance.
   const logo = <Logo kind={providerKind(task.provider) ?? (task.provider || 'claude')} size={12} />;
-  if (!button) return <span className="model-label">{logo}{text}</span>;
+  if (!button) return <span className="model-label">{logo}<span className="model-text">{text}</span></span>;
   return (
-    <Button variant="ghost" size="sm" className="link-btn model-btn" data-tip={tr('Change the model of this task · ⌘K → Model')} onClick={() => window.dispatchEvent(new CustomEvent('taskdesk:cmd', { detail: 'model' }))}>
+    <Button variant="ghost" size="sm" className="link-btn model-btn" data-tip={`${text} · ${tr('Change the model of this task · ⌘K → Model')}`} onClick={() => window.dispatchEvent(new CustomEvent('taskdesk:cmd', { detail: 'model' }))}>
       {logo}
-      {text}
+      <span className="model-text">{text}</span>
     </Button>
   );
 }

@@ -28,6 +28,14 @@ export function newSince(events: readonly Ev[], seen: number | null): number {
   return n;
 }
 
+/** `seen` for `newSince`: right after `last`, the newest event when the person left the bottom. Found by id, not kept
+ *  as a count: a chat opened with only its end (chattail.ts) gets its older events in above afterwards. */
+export function seenUpTo(events: readonly { id: string }[], last: string | null): number | null {
+  if (last == null) return null;
+  const i = events.findIndex((e) => e.id === last);
+  return i < 0 ? events.length : i + 1;
+}
+
 export function pillText(n: number): string {
   return n === 1 ? "1 new message" : `${n} new messages`;
 }

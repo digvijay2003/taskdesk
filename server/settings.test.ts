@@ -122,3 +122,17 @@ test("keybindingsOf keeps only well-formed keys of the person (Settings › Keyb
   assert.deepEqual(keybindingsOf(null), {});
   assert.deepEqual(keybindingsOf(["task.archive"]), {});
 });
+
+test("botsShown reads the person's own Show Bots, not the one of the scope it runs in", () => {
+  delete process.env.TASKDESK_BOTS;
+  settings.saveSettings({ bots: false }, 'ana');
+  settings.saveSettings({ bots: true }, null);
+  // Outside Ana's scope (a check for her from server code): her switch, not the server's.
+  assert.equal(settings.botsShown('ana'), false);
+  assert.equal(settings.botsShown(null), true);
+  // Inside her scope: the server's own flag stays the server's.
+  assert.equal(settings.asPerson('ana', () => settings.botsShown(null)), true);
+  assert.equal(settings.asPerson('ana', () => settings.botsShown('ana')), false);
+  settings.saveSettings({ bots: true }, 'ana');
+  assert.equal(settings.botsShown('ana'), true);
+});

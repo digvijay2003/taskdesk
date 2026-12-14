@@ -1,6 +1,7 @@
 // Bug reports to the Taskdesk team (bugreport.ts, docs/bug-reports.md). Every client uses the same calls:
 //   GET  /api/bug-reports              the person's sent reports, whether offers are on, whether sending is on
-//   POST /api/bug-reports/preview      the report exactly as it would leave (masked; the screenshot as its size)
+//   POST /api/bug-reports/preview      the report exactly as it would leave (masked; the screenshot as its size), and
+//                                      `issue` {title, body, url}: it as a GitHub issue for the dialogs' fallback
 //   POST /api/bug-reports              send it (the person's own click only, never an agent)
 //   GET  /api/bug-reports/<id>         an offered report (from an offer card's "See it first"), as a preview
 //   POST /api/bug-reports/github       take it to GitHub instead (the preferred way): a new task opens the issue and the fix
@@ -19,7 +20,7 @@ import { getSettings, saveSettings, userName } from '../settings.ts';
 import { githubReportOf, startGithubReport } from './tasks.ts';
 import { githubLogin } from '../github.ts';
 import { getPerson } from '../people.ts';
-import { buildReport, getStored, offerDraft, offerReport, overLimit, previewOf, reportRepo, reportUrl, reportsOf, sendReport, SCREENSHOT_MAX_BYTES, type BuildInput, type ClientInfo, type Parts } from '../bugreport.ts';
+import { buildReport, getStored, issueOf, offerDraft, offerReport, overLimit, prefilledIssueUrl, previewOf, reportRepo, reportUrl, reportsOf, sendReport, SCREENSHOT_MAX_BYTES, type BuildInput, type ClientInfo, type Parts } from '../bugreport.ts';
 
 const BODY = Math.ceil(SCREENSHOT_MAX_BYTES * 1.4) + 64 * 1024;
 
@@ -73,7 +74,7 @@ export function register(router: Router) {
         // One open card at a time: it replaces the agent's earlier open card (not one whose command waits for a computer).
         for (const a of openAsks(task.id)) if (a.id !== r.card && !waitsForComputer(a)) closeAsk(task.id, a.id, 'Replaced by a newer card.');
         updateTask(task.id, { status: 'input', pending: 'ask' });
-        return json(res, 200, { ok: true, report: r.id, text: `Shown to ${userName(task.owner ?? null) || 'the person'} on a card with the exact text and a Send button. End your turn now. Send is the approval: Taskdesk then starts a task that posts it and tells you; a message from them means they want a change (put the new text up the same way).` });
+        return json(res, 200, { ok: true, report: r.id, text: `Shown to ${userName(task.owner ?? null) || 'the person'} on a card with the exact text and the buttons Report it (via GitHub) and Report it (via Email). End your turn now. Their click is the approval: via GitHub Taskdesk starts a task that posts it, via Email it goes to support@taskdesk.dev; either way you are told. A message from them means they want a change (put the new text up the same way).` });
       }
       const summary = String(body.summary ?? '').trim().slice(0, 500);
       if (!summary) return json(res, 400, { error: 'summary: one sentence about what went wrong' });
@@ -107,7 +108,10 @@ export function register(router: Router) {
       // An offered report previews as it will be sent: its source and error summary.
       const offered = typeof body.offer === 'string' ? getStored(body.offer) : null;
       const mine = offered && (offered.person ?? null) === (ctx.person ?? null) ? offered : null;
-      return json(res, 200, { report: previewOf(buildReport({ ...input, ...(mine ? { source: mine.report.source, summary: mine.report.summary, id: mine.id } : {}) })), sending: reportUrl() !== null });
+      const report = buildReport({ ...input, ...(mine ? { source: mine.report.source, summary: mine.report.summary, id: mine.id } : {}) });
+      // `issue`: the report as a GitHub issue for the dialog's fallback (Copy report, Open a prefilled GitHub issue).
+      const issue = issueOf(report);
+      return json(res, 200, { report: previewOf(report), sending: reportUrl() !== null, issue: { ...issue, url: prefilledIssueUrl(reportRepo(), issue) } });
     }
     if (parts.length === 3 && method === 'GET') {
       const s = getStored(parts[2]);

@@ -205,3 +205,45 @@ test('recover: an ACP agent whose relay is gone resumes its session instead', as
   assert.ok(prompts.some((p) => p.sessionId === 'kiro-1' && /restarted while you were working/.test(p.text)), JSON.stringify(prompts));
   assert.deepEqual(store.getEvents(t.id).filter((e) => e.kind === 'error'), []);
 });
+
+// A message sent while the agent works waits for the next turn (this agent reads messages only between turns). A
+// restart in between must not leave it "Queued" for good once the agent has read it.
+test('recover: a message queued before the restart is no longer Queued once the agent reads it', async () => {
+  fs.rmSync(path.join(log, 'gone'), { force: true });
+  fs.rmSync(path.join(log, 'prompts'), { force: true });
+  const t = newTask();
+  store.flushTasks();
+  const held = path.join(log, 'held');
+  const out = path.join(log, 'message.json');
+  // Each life of the service is a process of its own.
+  const service = (script: string) => execFileSync(process.execPath, ['--input-type=module', '-e', `
+    import fs from 'node:fs';
+    import { send, drain, recover } from './runner.ts';
+    import * as store from './store.ts';
+    import { until } from './testuntil.ts';
+    const id = ${JSON.stringify(t.id)};
+    const prompts = ${JSON.stringify(path.join(log, 'prompts'))};
+    const message = () => store.getEvents(id).find((e) => e.kind === 'user' && e.text === 'and also this');
+    ${script}
+    store.flushTasks();
+    process.exit(0);
+  `], { cwd: import.meta.dirname, timeout: 30_000 });
+  service(`
+    void send(id, 'hold until restart', 'continue', 'person', undefined, { person: 'sam' });
+    await until('the first prompt', () => fs.existsSync(${JSON.stringify(held)}), 20_000);
+    await send(id, 'and also this', 'continue', 'person', undefined, { person: 'sam' });
+    if (!message().queued) throw new Error('the message is not queued');
+    if ((await drain(5000)).detached !== 1) throw new Error('did not detach');
+  `);
+  try {
+    service(`
+      recover();
+      await until('the agent reads it', () => fs.existsSync(prompts) && fs.readFileSync(prompts, 'utf8').includes('and also this'), 20_000);
+      await until('the turns end', () => !store.getTask(id).busy, 20_000);
+      fs.writeFileSync(${JSON.stringify(out)}, JSON.stringify(message()));
+    `);
+    assert.ok(!JSON.parse(fs.readFileSync(out, 'utf8')).queued, 'it no longer shows Queued');
+  } finally {
+    fs.rmSync(held, { force: true });
+  }
+});

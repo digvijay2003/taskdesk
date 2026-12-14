@@ -56,13 +56,13 @@ export function runGate(cmd: string, cwd: string, owner: RunAsPerson | null, tas
     let out = '';
     let err = '';
     let timedOut = false;
-    child.stdout?.on('data', (d: Buffer) => {
-      out += d.toString();
+    child.stdout?.setEncoding('utf8').on('data', (d: string) => {
+      out += d;
       if (out.length <= 64_000) return;
       // A skip line the trim cuts off still counts: it stays in front of the kept end.
       out = (SKIP_LINE.test(out) ? `${SKIP_MARKER}\n` : '') + out.slice(-64_000);
     });
-    child.stderr?.on('data', (d: Buffer) => (err = (err + d.toString()).slice(-8_000)));
+    child.stderr?.setEncoding('utf8').on('data', (d: string) => (err = (err + d).slice(-8_000)));
     let settled = false;
     let late: NodeJS.Timeout | undefined;
     const finish = (code: number | null) => {

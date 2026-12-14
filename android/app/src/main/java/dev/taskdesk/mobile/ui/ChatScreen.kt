@@ -30,7 +30,7 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -227,7 +227,8 @@ fun ChatScreen(
     val rows = shownEvents(events).filter { it.id != dock.card?.id && it.id !in picks && it.hidden == null && it.id !in cancelled && (it.kind != "ask" || Cards.proposalShown(it.proposal, me)) }
     val archiveUnder = if (task == null) null else Cards.replyArchive(events, dock, task.busy, task.status)
     val steps = remember(events) { PlanRules.ofChat(events) }
-    val list = rememberLazyListState()
+    // One scroll state per chat, never kept from another task or an earlier visit: a chat always opens at its bottom.
+    val list = remember(task?.id) { LazyListState() }
     // The draft and its quote are kept per task on this phone (Drafts.kt): leaving the task or the app keeps them.
     var draft by remember(task?.id) { mutableStateOf(task?.let { Drafts.get(ctx, it.id) }.orEmpty()) }
     LaunchedEffect(task?.id, draft) { task?.let { Drafts.set(ctx, it.id, draft) } }
@@ -268,10 +269,11 @@ fun ChatScreen(
     var focusAsk by remember { mutableStateOf(0) }
     LaunchedEffect(focusAsk) { if (focusAsk > 0) runCatching { boxFocus.requestFocus() } }
     LaunchedEffect(replyFocus) { if (replyFocus > 0) focusAsk++ }
-    // A tap on a quote: the chat scrolls to the message it quotes (by id, else the newest with that excerpt).
-    fun showQuoted(q: Quote, id: String = "") {
+    // A tap on a quote: the chat scrolls to the message it quotes (by id, else the newest with that excerpt before the
+    // reply `reply` that carries it).
+    fun showQuoted(q: Quote, id: String = "", reply: String? = null) {
         val at = rows.indexOfFirst { it.id == id }.takeIf { it >= 0 }
-            ?: Quotes.sourceOf(rows.filter { it.kind == "user" || it.kind == "assistant" }, q)?.let { src -> rows.indexOfFirst { it.id == src.id } }
+            ?: Quotes.sourceOf(rows.filter { it.kind == "user" || it.kind == "assistant" }, q, reply)?.let { src -> rows.indexOfFirst { it.id == src.id } }
             ?: -1
         if (at >= 0) scope.launch { list.animateScrollToItem(at) }
     }
@@ -341,16 +343,17 @@ fun ChatScreen(
     }
     // The person's own message always shows: it follows again.
     val lastMine = rows.lastOrNull()?.let { it.kind == "user" && it.id.startsWith("local-") } == true
-    // New rows scroll to the end while it follows; a new card that is taller than the chat shows from its top. A fold,
-    // an unfold or a turn of the screen (the same rows) keeps where the chat was.
-    var scrolledFor by rememberSaveable(task?.id) { mutableStateOf("") }
-    var cardFor by rememberSaveable(task?.id) { mutableStateOf<String?>(null) }
+    // New rows scroll to the end while it follows; a new card that is taller than the chat shows from its top. A fold
+    // or an unfold (the same rows) keeps where the chat was. Opening the chat goes to the very end, also under a tall
+    // card: opened higher up, it counted as scrolled up and every new message showed the pill.
+    var scrolledFor by remember(task?.id) { mutableStateOf("") }
+    var cardFor by remember(task?.id) { mutableStateOf<String?>(null) }
     LaunchedEffect(total, dock.card?.id, folded, lastMine) {
         val at = "$total/${dock.card?.id}/$folded"
         val first = scrolledFor.isEmpty()
         if (lastMine) { follow = true; leftAt = null }
         if (total > 0 && at != scrolledFor && (follow || first)) {
-            val newCard = dock.card?.id?.let { it != cardFor } == true
+            val newCard = !first && dock.card?.id?.let { it != cardFor } == true
             // The card's top (clamped to the end when it fits); else the very end.
             if (newCard) list.animateScrollToItem(total - 1) else list.scrollToItem(total - 1, Int.MAX_VALUE / 4)
         }
@@ -533,7 +536,7 @@ fun ChatScreen(
                         e,
                         // Shared server: the name above a message someone else typed.
                         author = if (e.kind == "user" && e.by == "person" && e.person != null && me != null && e.person != me) nameOf(e.person) else null,
-                        onQuote = { q -> showQuoted(q) },
+                        onQuote = { q -> showQuoted(q, reply = e.id) },
                         onReply = if (task != null && !archived && !offline && Quotes.quotable(e, picks)) ({
                             setQuote(Quote(Quotes.whoOf(e.kind, e.by, e.person, me, nameOf), Quotes.excerptOf(e.text.orEmpty())), e.id)
                             focusAsk++

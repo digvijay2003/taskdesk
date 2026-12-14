@@ -370,6 +370,15 @@ describe('HTTP trigger & management routes', () => {
         assert.equal((await again.json()).taskId, 'task-1');
         assert.deepEqual(started, ['GitHub issues opened: Login fails on Safari']);
 
+        // A form-encoded pull_request delivery is often over the 64 KiB a plain call may send.
+        const large = await fetch(`${baseUrl}/webhook/${token}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-github-event': 'pull_request', 'x-github-delivery': 'd0000000-0000-0000-0000-000000000009' },
+          body: new URLSearchParams({ payload: JSON.stringify({ action: 'opened', pull_request: { title: 'Bump', body: 'x'.repeat(100_000) } }) }).toString(),
+        });
+        assert.equal(large.status, 201);
+        started.pop();
+
         const next = await send('issues', 'd0000000-0000-0000-0000-000000000003', issue);
         assert.equal((await next.json()).taskId, 'task-2');
         assert.equal(started.length, 2);

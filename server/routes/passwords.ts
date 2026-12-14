@@ -1,6 +1,7 @@
 // Taskdesk's own password manager (server/pwstore.ts, docs/passwords.md): Settings › Passwords and keys.
 //   GET  /api/passwords                     { available, vaults, formats, phone, connected }
 //   GET  /api/passwords/<slug>/items        the items of a vault, no secrets (a free vault's usernames)
+//   GET  /api/passwords/<slug>/suggestions  a free vault's items that look like banking, shopping or cards (Move to a protected vault…)
 //   POST /api/passwords/vault               { name, level }: a new vault
 //   POST /api/passwords/level               { slug, level }: more protection (less: only the phone app)
 //   POST /api/passwords/rename              { slug, name }: a new name; the slug stays (login_fill, login_change, phones)
@@ -189,6 +190,9 @@ export function register(router: Router) {
             .map((v) => ({ slug: v.slug, name: v.name, manager: v.manager ?? 'onepassword', tier: v.tier, items: v.index?.length ?? null })),
         });
       }
+      // Only the guided split's suggestions (titles, hosts, categories of a free vault's items), for the phone apps'
+      // "Move to a protected vault…" (the phone listener allows this, not the item list).
+      if (method === 'GET' && parts.length === 4 && parts[3] === 'suggestions') return json(res, 200, { suggestions: splitSuggestionsOf(p, parts[2]) });
       if (method === 'GET' && parts.length === 4 && parts[3] === 'items') {
         const suggestions = splitSuggestionsOf(p, parts[2]);
         return json(res, 200, { items: itemsOf(p, parts[2]), ...(suggestions.length ? { suggestions } : {}) });

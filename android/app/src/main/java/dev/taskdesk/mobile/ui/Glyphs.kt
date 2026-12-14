@@ -11,6 +11,12 @@ object Glyphs {
     private fun icon(name: String, d: String) = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
         .addPath(addPathNodes(d), fill = SolidColor(Color.Black)).build()
 
+    val Minus = icon("Minus", "M19,13H5v-2h14v2z")
+    val Shield = icon("Shield", "M12,1l9,4v6c0,5.5 -3.8,10.5 -9,12 -5.2,-1.5 -9,-6.5 -9,-12V5l9,-4z")
+    val Server = icon("Server", "M3,5h18v6H3V5zm2,2v2h2V7H5zm-2,6h18v6H3v-6zm2,2v2h2v-2H5z")
+    val Phone = icon("Phone", "M17,1H7C5.9,1 5,1.9 5,3v18c0,1.1 .9,2 2,2h10c1.1,0 2,-.9 2,-2V3c0,-1.1 -.9,-2 -2,-2zm0,18H7V5h10v14z")
+    val Laptop = icon("Laptop", "M20,18c1.1,0 2,-.9 2,-2V5c0,-1.1 -.9,-2 -2,-2H4C2.9,3 2,3.9 2,5v11c0,1.1 .9,2 2,2H0v2h24v-2h-4zM4,5h16v11H4V5z")
+    val Terminal = icon("Terminal", "M4,5h16c1.1,0 2,.9 2,2v10c0,1.1 -.9,2 -2,2H4c-1.1,0 -2,-.9 -2,-2V7c0,-1.1 .9,-2 2,-2zm2,3v2l2,2 -2,2v2l4,-4 -4,-4zm5,6v2h6v-2h-6z")
     val Mic = icon("Mic", "M12,14c1.66,0 2.99,-1.34 2.99,-3L15,5c0,-1.66 -1.34,-3 -3,-3S9,3.34 9,5v6c0,1.66 1.34,3 3,3zM17.3,11c0,3 -2.54,5.1 -5.3,5.1S6.7,14 6.7,11L5,11c0,3.41 2.72,6.23 6,6.72L11,21h2v-3.28c3.28,-0.48 6,-3.3 6,-6.72h-1.7z")
     val Pause = icon("Pause", "M6,19h4V5H6v14zM14,5v14h4V5h-4z")
     /** Outlined "?" in a circle (help_outline): the quiet Explain button of an option or step. */

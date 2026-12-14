@@ -34,3 +34,9 @@ test('matchFolders: every word, name starts first, then shallow', () => {
   assert.deepEqual(matchFolders(all, 'web/comp'), ['web/components', 'web/components/routes-old']);
   assert.deepEqual(matchFolders(all, 'zzz'), []);
 });
+
+test('matchFolders: a name typed in plain letters finds a folder with accents or a Turkish i (#2898)', () => {
+  const all = ['Çalışma', 'Documents/Café', 'Belgeler'];
+  assert.deepEqual(matchFolders(all, 'calisma'), ['Çalışma']);
+  assert.deepEqual(matchFolders(all, 'cafe'), ['Documents/Café']);
+});

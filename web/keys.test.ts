@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ariaKeys, isMacLike, keyText, modKey } from "./keys.ts";
+import { altGrText, ariaKeys, isMacLike, isPanelKey, keyText, modKey } from "./keys.ts";
 
 test("keyText: Mac symbols read the Windows way, the Mac keeps them", () => {
   const win = (s: string) => keyText(s, false);
@@ -77,4 +77,21 @@ test("ariaKeys: a key hint as aria-keyshortcuts, ⌘ is Meta on the Mac and Cont
 
 test("ariaKeys: no attribute for no hint, a modifier alone or text that is no single key", () => {
   for (const h of [undefined, null, false, "", "  ", "⇧", "⌘", "1–9", "Open", "J K", "G T", "⇧ D, I"] as Parameters<typeof ariaKeys>[0][]) assert.equal(ariaKeys(h, true), undefined, String(h));
+});
+
+test("AltGr characters are typing, not Ctrl shortcuts (Windows reports AltGr as Ctrl+Alt)", () => {
+  const k = (key: string, m: { ctrlKey?: boolean; altKey?: boolean; metaKey?: boolean } = {}) => ({ key, ctrlKey: false, altKey: false, metaKey: false, ...m });
+  const altGr = { ctrlKey: true, altKey: true };
+  // German "\\", "@", "€" and Polish "ą"
+  for (const key of ["\\", "@", "€", "ą"]) assert.equal(altGrText(k(key, altGr), false), true, key);
+  assert.equal(altGrText({ ...k("2", altGr), getModifierState: (s) => s === "AltGraph" }, false), true);
+  assert.equal(altGrText(k("d", altGr), false), false, "Ctrl+Alt+D stays a shortcut");
+  assert.equal(altGrText(k("2", altGr), false), false, "Ctrl+Alt+2 stays a shortcut");
+  assert.equal(altGrText(k("a", { ctrlKey: true }), false), false);
+  assert.equal(altGrText(k("Enter", altGr), false), false);
+  assert.equal(altGrText(k("@", altGr), true), false, "the Mac has no AltGr");
+
+  assert.equal(isPanelKey(k("\\", { ctrlKey: true }), false), true);
+  assert.equal(isPanelKey(k("\\", { metaKey: true }), true), true);
+  assert.equal(isPanelKey(k("\\", altGr), false), false, "AltGr+ß types a backslash");
 });

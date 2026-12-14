@@ -33,6 +33,8 @@ Let an AI agent install the desktop app from one prompt: [AGENTS-SETUP.md](AGENT
 - [iphone.md](iphone.md): build the iPhone and iPad app with your own Apple ID, pair it, push (optional)
 - [android.md](android.md): the Android app (Google Play coming soon, internal test until then): build it, pair it, push
 - [logins.md](logins.md): website logins, payment cards and SMS codes for agents
+- [secrets.md](secrets.md): the Keys page: API keys, tokens and provider keys for programs and agents
+- [phone-setup.md](phone-setup.md): set Taskdesk up from the phone app alone, without the desktop app
 - [bots.md](bots.md), [whatsapp.md](whatsapp.md), [todos.md](todos.md)
 - [webhooks.md](webhooks.md): incoming webhooks: per-person secret URLs that start a task (or optionally reply to one) from CI, alerts, or forms
 - [channels.md](channels.md): the assistant's own bot or mailbox in Telegram, Slack, Discord or email, next to WhatsApp: how to connect each one, who may write to it, privacy
@@ -50,6 +52,9 @@ Let an AI agent install the desktop app from one prompt: [AGENTS-SETUP.md](AGENT
 - [design-system.md](design-system.md): the design system: tokens, shared parts, the gallery `#/design` and the checks (lint, audit, screenshots)
 - [ui.md](ui.md): the UI rules for the web, desktop and phone apps: buttons, form controls, colors, type sizes, screenshots in PRs
 - [session-reattach.md](session-reattach.md): the design that keeps agent sessions on a shared server running through a deploy, and its trade-offs
+- [local-callers.md](local-callers.md): how the API tells the person from an agent on a single-user install
+- [setup-flow.md](setup-flow.md): the setup flow, generated from `web/setupflow.ts` (do not edit by hand)
+- [release-round.md](release-round.md): how a release round goes, step by step
 - [onboarding-research.md](onboarding-research.md): what the setup checklist takes from other tools' onboarding
 - [RELEASING.md](RELEASING.md): versions, update channels, releases
 - [maintainers/](maintainers/): for the people who build and release Taskdesk: the Android app's plan and Play release ([android.md](maintainers/android.md)), TestFlight and the App Store ([iphone.md](maintainers/iphone.md)), the voice model tests ([voice-transcription.md](maintainers/voice-transcription.md)), why agents use Chrome DevTools ([chrome.md](maintainers/chrome.md))

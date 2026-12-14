@@ -33,6 +33,10 @@ test('parseTokens and the auto-compact window, in Claude Code\'s order', () => {
   assert.equal(compactWindow({ model: 'claude-opus-5-5', env: {} }), 1000000, 'native 1M model')
   assert.equal(compactWindow({ model: 'claude-opus-4-6', env: {} }), 200000)
   assert.equal(compactWindow({ model: 'claude-opus-4-6[1m]', env: {} }), 1000000)
+  for (const model of ['claude-3-5-haiku-20241022', 'claude-3-haiku-20240307', 'claude-3-7-sonnet-20250219', 'claude-3-opus-20240229'])
+    assert.equal(compactWindow({ model, env: {} }), 200000, `${model}: its date is no version`)
+  for (const model of ['claude-opus-4-7', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'])
+    assert.equal(compactWindow({ model, env: {} }), 1000000, `${model}: still 1M`)
   const settings = { modelSettings: { 'claude-opus-5-5': { autoCompactWindow: 400000 } }, autoCompactWindow: 300000 }
   assert.equal(compactWindow({ model: 'claude-opus-5-5', settings, env: {} }), 400000, 'per-model window first')
   assert.equal(compactWindow({ model: 'claude-sonnet-5-5', settings, env: {} }), 300000, 'then the top-level key')

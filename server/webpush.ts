@@ -13,6 +13,7 @@
 import { createCipheriv, createECDH, createPrivateKey, hkdfSync, randomBytes, sign, type KeyObject } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { clip } from './channels.ts';
 import { DATA_DIR } from './store.ts';
 import { setAside } from './setaside.ts';
 
@@ -176,7 +177,7 @@ export function encrypt(plain: Buffer, sub: Pick<WebSub, 'p256dh' | 'auth'>, opt
 
 /** The text of a notification, cut to what fits one record. */
 export function noteBody(n: WebNote): Buffer {
-  const cut = (s: string | undefined, max: number) => (s && s.length > max ? `${s.slice(0, max - 1)}…` : s);
+  const cut = (s: string | undefined, max: number) => (s && s.length > max ? `${clip(s, max - 1)}…` : s);
   return Buffer.from(JSON.stringify({ ...n, title: cut(n.title, 120), body: cut(n.body, 400) }));
 }
 
@@ -217,10 +218,10 @@ export async function sendWebPush(sub: WebSub, n: WebNote, f: typeof fetch = fet
   return { ok: false, status };
 }
 
-/** To every browser that matches; the number that took it. */
-export async function notifyBrowsers(match: (s: WebSub) => boolean, n: WebNote): Promise<number> {
+/** To every browser that matches, one note or one built for each browser (its person's language); the number that took it. */
+export async function notifyBrowsers(match: (s: WebSub) => boolean, n: WebNote | ((s: WebSub) => WebNote)): Promise<number> {
   const subs = webSubscriptions().filter(match);
   if (!subs.length) return 0;
-  const done = await Promise.all(subs.map((s) => sendWebPush(s, n)));
+  const done = await Promise.all(subs.map((s) => sendWebPush(s, typeof n === 'function' ? n(s) : n)));
   return done.filter((r) => r.ok).length;
 }

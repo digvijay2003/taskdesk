@@ -5,7 +5,8 @@ import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { devScript, devUnit, devUrl, parseLaunch, readLaunch, safeRel, shq } from './devservers.ts';
+import net from 'node:net';
+import { devScript, devUnit, devUrl, parseLaunch, portAnswers, readLaunch, safeRel, shq } from './devservers.ts';
 
 test('parseLaunch reads the configurations', () => {
   const r = parseLaunch(JSON.stringify({
@@ -54,6 +55,10 @@ test('devScript quotes every word and sets PORT', () => {
   assert.match(s, /^export PORT=5774$/m);
   assert.match(s, /\( sudo expose-port 5774 \) >\/dev\/null 2>&1 <\/dev\/null \|\| true/);
   assert.match(s, /^exec 'npm' 'run' 'it'\\''s; rm -rf \/'$/m);
+  assert.doesNotMatch(s, /^cd -- '\//m, 'no root: no cd to it');
+  const rooted = devScript(c, 5774, { expose: 'sudo expose-port <port>', root: "/srv/it's app" }).split('\n');
+  assert.equal(rooted[0], `cd -- '/srv/it'\\''s app' || exit 1`, 'into the project before anything else (a login profile may have moved the shell)');
+  assert.equal(rooted[2], `cd -- 'web dir' || exit 1`);
   // bash reads it back as the same words
   const out = execFileSync('/bin/bash', ['-c', `${shq('printf')} '%s\\n' ${["it's; rm -rf /", '$(x)'].map(shq).join(' ')}`]).toString();
   assert.equal(out, "it's; rm -rf /\n$(x)\n");
@@ -103,11 +108,16 @@ test('a detached dev-server spawn failure is reported without crashing the calle
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-devservers-data-'));
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'td-devservers-project-'));
   const ready = path.join(root, '.ready');
+  // A login profile that changes folder, like a GitHub Codespace's (/etc/profile.d/codespaces.sh): the server must
+  // still start in its project, and the trap removes the project by its path, never "$PWD".
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'td-devservers-home-'));
+  const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), 'td-devservers-elsewhere-'));
+  fs.writeFileSync(path.join(home, '.bash_profile'), `cd -- ${shq(elsewhere)}\n`);
   const launch = {
     configurations: [{
       name: 'web',
       runtimeExecutable: '/bin/bash',
-      runtimeArgs: ['-c', `trap 'rm -rf -- "$PWD"; exit 0' TERM; : > .ready; while :; do sleep 0.05; done`],
+      runtimeArgs: ['-c', `trap ${shq(`rm -rf -- ${shq(root)}; exit 0`)} TERM; : > .ready; while :; do sleep 0.05; done`],
     }],
   };
   fs.mkdirSync(path.join(root, '.claude'));
@@ -130,7 +140,7 @@ test('a detached dev-server spawn failure is reported without crashing the calle
     }
   `;
   const child = spawnChild(process.execPath, ['--input-type=module', '-e', script], {
-    env: { PATH: process.env.PATH, HOME: process.env.HOME, TASKDESK_DATA: data },
+    env: { PATH: process.env.PATH, HOME: home, TASKDESK_DATA: data },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let stdout = '';
@@ -146,9 +156,9 @@ test('a detached dev-server spawn failure is reported without crashing the calle
     assert.equal(result.restarted.ok, false);
     assert.equal(result.restarted.error, 'The server could not be started.');
     assert.match(result.restarted.log, /ENOENT/);
+    assert.deepEqual(fs.readdirSync(elsewhere), [], 'the folder the profile went to stays untouched');
   } finally {
-    fs.rmSync(root, { recursive: true, force: true });
-    fs.rmSync(data, { recursive: true, force: true });
+    for (const d of [root, data, home, elsewhere]) fs.rmSync(d, { recursive: true, force: true });
   }
 });
 
@@ -177,4 +187,15 @@ test('agent texts: the Taskdesk network gets share links, a tailnet server the t
   assert.match(pagesByUrl('Alex', mesh), /taskdesk:\/\/netshare/);
   assert.match(serverPagesNote({}), /tailscale serve/);
   assert.match(pagesByUrl('Alex', {}), /ts\.net/);
+});
+
+test('portAnswers finds a server that listens on ::1 only', async () => {
+  const server = net.createServer().listen(0, '::1');
+  await once(server, 'listening').catch(() => {});
+  if (!server.listening) return; // this machine has no IPv6 loopback
+  try {
+    assert.equal(await portAnswers((server.address() as net.AddressInfo).port), true);
+  } finally {
+    server.close();
+  }
 });

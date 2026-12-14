@@ -30,13 +30,16 @@ Android (`android/…/Theme.kt`) apps use the same tokens and button kinds. Wher
    `--fs-md`, meta `--fs-sm`.
 
 7. **Loading and motion.** One system (`web/css/motion.css`, tokens `--dur-fast`, `--dur`, `--dur-slow`, `--ease`):
-   - Waiting is a shimmer, never a spinner or bouncing dots: `Skeleton` / `SkeletonRows` while content loads (the
-     shape of what comes), `Shimmer` for a line that waits ("Checking the code…"), `<Button busy>` while a click is
+   - **Every loading state must be animated with a shimmer** — never a blank area, an empty `Suspense` fallback
+     (`fallback={null}` or an empty `<div />`), plain static "Loading…" / "Checking…" / "Connecting…" / "Searching…" /
+     "Starting…" text, a spinner, or bouncing dots.
+   - Use `Skeleton` / `SkeletonRows` / `PageSkeleton` while content or a lazy-loaded page loads (the shape of what
+     comes), `Shimmer` for a line or badge that waits ("Checking the code…"), and `<Button busy>` while a click is
      answered (its label shimmers, its size stays). A running step's label shimmers (tool rows, the working line).
    - Coming in: `td-enter` (fade and a 4 px rise) for what appears (toasts, banners, cards, new rows); `td-pop` (fade
      and scale from 95 %) for what opens over the page, the same as the shadcn overlays. Going: a short fade.
    - Hover and press change colour only. `prefers-reduced-motion` stops all of it. Determinate progress stays a
-     `Progress` bar. Lint: `spinner`.
+     `Progress` bar. Lint: `spinner`, `loading-static`.
 8. **Keycaps.** `<Kbd>`: on the Mac the modifiers are drawn glyphs (⇧ ⌘ ⌥ ⌃ ↵ ⌫ ⇥ and the arrows,
    `web/ui/keycap.ts`), elsewhere the words ("Ctrl+Shift+K"). Never a raw `<kbd>`.
    Use `<Button kbd="E">` to keep the shortcut out of the accessible name. For other controls, use `<Kbd hint>`

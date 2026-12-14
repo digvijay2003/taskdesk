@@ -128,6 +128,14 @@ test('target: edge (and trunk), the newest release, beta, never back, releases o
   const off = target('stable', ids.a)
   assert.equal(off.code, 5)
   assert.match(off.err, /v9\.0\.0 is not on the trunk/)
+
+  // An install (bootstrap.sh) takes the trunk only when there is no release at all; a refused release stops it (#2955).
+  const install = (ch, d = dir) => sh(`g() { git -C "${d}" "$@"; }; td_install_target g ${ch} "${ids.a}" ${ids.c}`)
+  const stuck = install('stable')
+  assert.equal(stuck.code, 5, 'a refused release stops the install')
+  assert.doesNotMatch(stuck.out, new RegExp(ids.c), 'never the trunk')
+  const fresh = repo()
+  assert.equal(sh(`g() { git -C "${fresh.dir}" "$@"; }; td_install_target g stable "" ${fresh.ids.c}`).out, `${fresh.ids.c} trunk (no release yet)`)
 })
 
 /** Runs update-mac.sh against an origin repository, with stubs for the Mac-only commands. */

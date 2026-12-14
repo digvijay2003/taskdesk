@@ -11,6 +11,12 @@ test('a pasted invite link: the code itself, also inside other text', () => {
   assert.equal(pastedJoin('hello', 'server'), null);
   assert.equal(pastedJoin(undefined, 'server'), null);
   assert.equal(pastedJoin(code, 'watch'), null, 'not while the install is watched');
+  // Sentence punctuation around a copied link is not part of the link.
+  assert.equal(pastedJoin(`Join here: ${code}.`, 'pick'), code);
+  assert.equal(pastedJoin(`(${code})`, 'pick'), code);
+  assert.equal(pastedJoin(`"${code}"`, 'pick'), code);
+  assert.equal(pastedJoin(`链接是 ${code}。`, 'pick'), code);
+  assert.equal(pastedJoin(`（${code}）`, 'pick'), code);
 });
 
 test('the tour takes a join paste over everywhere, also in the join field (no doubled code)', () => {

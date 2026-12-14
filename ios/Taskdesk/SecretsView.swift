@@ -1,10 +1,11 @@
+import LocalAuthentication
 import SwiftUI
 
 /// Settings › Passwords and keys › Keys, as the web's (web/Secrets.tsx, web/secretlist.ts): the keys and tokens agents, connectors and models
 /// use, in three parts (needs you, in use, agents and scripts), each with its level, what uses it, its check, its last
-/// use, and Replace and Delete. The same calls as the web (server/routes/secrets.ts). A key's value never comes to the
-/// phone: the phone listener has no reveal (server/mobile.ts), so there is no Show here; a new value goes in, nothing
-/// comes back but "stored".
+/// use, Show and Copy, Replace and Delete. The same calls as the web (server/routes/secrets.ts). Show asks for Face ID,
+/// Touch ID or the passcode right before it reads a value (only keys that fill at once; the route refuses the rest),
+/// shows it until Hide or the page goes, and Copy puts it on this phone's clipboard only, for 60 s.
 
 struct SecretRowItem: Decodable, Equatable, Identifiable {
     struct Use: Decodable, Equatable { var kind: String; var label: String; var id: String? }
@@ -46,6 +47,7 @@ struct SecretsPage: Decodable, Equatable {
 }
 private struct SecretVault: Decodable { var vault: String }
 private struct SecretCheckResult: Decodable { var ok: Bool?; var detail: String? }
+private struct SecretValue: Decodable { var value: String }
 private struct SecretsNeeds: Decodable { var secrets: Int }
 
 extension API {
@@ -68,6 +70,12 @@ extension API {
         var b: [String: Any] = ["name": name, "level": level]
         if let service { b["service"] = service }
         return try JSONDecoder().decode(SecretVault.self, from: await send("/api/secrets/level", method: "POST", body: b, timeout: 30)).vault
+    }
+    /// A key's value (only one that fills at once; the route refuses the rest). The caller asks for Face ID first.
+    func secretReveal(_ name: String, service: String?) async throws -> String {
+        var b: [String: Any] = ["name": name]
+        if let service { b["service"] = service }
+        return try JSONDecoder().decode(SecretValue.self, from: await send("/api/secrets/reveal", method: "POST", body: b, timeout: 20)).value
     }
     func secretCheck(_ name: String, service: String?) async throws -> (ok: Bool?, detail: String?) {
         var b: [String: Any] = ["name": name]
@@ -260,8 +268,8 @@ private struct NewSecretForm: View {
     }
 }
 
-/// One key: level, what uses it, check, last use, the name for scripts, Replace and Delete (web SecretDetail, without
-/// Show: the value stays on the server).
+/// One key: its value (Show, Hide, Copy), level, what uses it, check, last use, the name for scripts, Replace and Delete
+/// (web SecretDetail).
 private struct SecretDetailView: View {
     let row: SecretRowItem
     let devices: Bool
@@ -273,10 +281,28 @@ private struct SecretDetailView: View {
     @State private var busy: String?
     @State private var err: String?
     @State private var confirmDelete = false
+    /// The value while it is shown (Show, after Face ID); gone with Hide, when the page goes or the app goes to the background.
+    @State private var shown: String?
+    @Environment(\.scenePhase) private var phase
 
     var body: some View {
         let r = self.r ?? row
         Form {
+            if r.missing != true {
+                Section {
+                    if r.level == "free" { // i18n-ignore: id
+                        LabeledContent(tr("Value")) {
+                            Text(shown ?? String(repeating: "•", count: 12)).font(.callout.monospaced()).lineLimit(3).multilineTextAlignment(.trailing).privacySensitive()
+                        }
+                        Button(shown != nil ? tr("Hide") : tr("Show")) { Task { await reveal() } }.disabled(busy != nil)
+                        if let shown {
+                            Button(tr("Copy")) { copy(shown, r.name) }
+                        }
+                    } else {
+                        LabeledContent(tr("Value")) { Text(tr("Opens only on your phone or computer")).foregroundStyle(.secondary).multilineTextAlignment(.trailing) }
+                    }
+                }
+            }
             Section {
                 LabeledContent(tr("Environment variable name")) { Text(r.name).font(.callout.monospaced()).textSelection(.enabled) }
                 Button(tr("Copy command")) {
@@ -347,6 +373,31 @@ private struct SecretDetailView: View {
         .confirmationDialog(tr("Delete"), isPresented: $confirmDelete) {
             Button(tr("Delete"), role: .destructive) { Task { await remove() } }
         }
+        .onDisappear { shown = nil }
+        .onChange(of: phase) { _, p in if p == .background { shown = nil } }
+    }
+
+    /// Show (after Face ID, Touch ID or the passcode, right before the call) or Hide.
+    private func reveal() async {
+        if shown != nil { shown = nil; return }
+        let cur = r ?? row
+        let ctx = LAContext()
+        do {
+            try await ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: tr("Show the value of {name}", ["name": cur.name]))
+        } catch {
+            // The person's own No stays silent; anything else (no passcode, biometry locked) says why.
+            let code = (error as? LAError)?.code
+            if code != .userCancel && code != .systemCancel && code != .appCancel { err = error.localizedDescription }
+            return
+        }
+        await run("reveal") { api in shown = try await api.secretReveal(cur.name, service: cur.svc) }
+    }
+
+    /// This phone only, gone after 60 s (like a password's Copy), with a tap the person feels.
+    private func copy(_ text: String, _ name: String) {
+        UIPasteboard.general.setItems([[UIPasteboard.typeAutomatic: text]], options: [.expirationDate: Date().addingTimeInterval(60), .localOnly: true])
+        Haptics.success()
+        store.show(tr("{what} copied.", ["what": name]), undo: nil, reopen: nil)
     }
 
     /// A key at "Fills at once" may go up when a phone or computer is set up; back down only there (web `from`).

@@ -94,6 +94,12 @@ data class PwItem(
 @Serializable data class PwItems(val vault: PwVaultHead, val items: List<PwItem> = emptyList())
 @Serializable data class PwCard(val name: String? = null, val number: String = "", val expMonth: String? = null, val expYear: String? = null, val cvc: String? = null, val zip: String? = null)
 
+/** A free vault's item that looks like banking, shopping or cards (pwsplit.ts SplitSuggestion). */
+@Serializable data class PwSplit(val id: String, val title: String = "", val host: String? = null, val category: String = "")
+@Serializable data class PwSplits(val suggestions: List<PwSplit> = emptyList())
+/** POST /api/passwords/move-many's answer. */
+@Serializable data class PwMoved(val moved: Int = 0, val missing: Int = 0, val to: String = "", val vault: PwVaultHead? = null)
+
 /** An item's opened fields (only in memory). */
 data class PwSecrets(val username: String? = null, val password: String? = null, val otp: String? = null, val notes: String? = null, val card: PwCard? = null)
 
@@ -263,12 +269,17 @@ object Passwords {
 
     val list = MutableStateFlow<PwList?>(null)
     val items = MutableStateFlow<Map<String, PwItems>>(emptyMap())
+    /** Each vault's archive (slug → its archived items), for the vault page's Archive: from the last refresh, in memory
+     *  only (autofill and the cache never see archived items). */
+    val archive = MutableStateFlow<Map<String, List<PwItem>>>(emptyMap())
     val error = MutableStateFlow<String?>(null)
     /** The vaults open now (their keys in memory), for the page to show. */
     val open = MutableStateFlow<Set<String>>(emptySet())
     private val keys = mutableMapOf<String, Pair<PwKeys.VaultKey, Long>>()
     private val lock = Mutex()
     private var loaded = false
+    /** Counts server switches ([reset]): a refresh that started for the server before drops its answer. */
+    @Volatile private var switches = 0
     private var users: Map<String, String> = emptyMap()
     private var appCtx: Context? = null
 
@@ -343,17 +354,26 @@ object Passwords {
         return PwList(available = true, person = page.person, vaults = vaults) to items
     }
 
+    /** The archived items of each vault (the web's Archive (n)), sorted like the items. */
+    fun archivedOf(page: PwPage): Map<String, List<PwItem>> = page.vaults.associate { v ->
+        v.slug to v.items.filter { it.archived }.map { it.copy(has = it.fields.keys.sorted()) }.sortedBy { it.title.lowercase() }
+    }
+
     private fun mine(): String? = if (LoginsKey.supported) LoginsKey.existing()?.let { LoginsKey.code(it) } else null
 
     /** The vaults and all their items from the server; the cache follows. Vaults the server no longer has go. */
     suspend fun refresh(ctx: Context, api: Api) = lock.withLock {
+        val started = switches
         load(ctx)
         // Logins saved from other apps while the server was out of reach go first (sealed, see PwSave).
         runCatching { flushPending(ctx, api) }
         try {
-            val (l, got) = parse(json.decodeFromString(PwPage.serializer(), api.call("/api/vault/passwords")), mine())
+            val page = json.decodeFromString(PwPage.serializer(), api.call("/api/vault/passwords"))
+            if (started != switches) return@withLock // another server is current now: its list and cache stay
+            val (l, got) = parse(page, mine())
             list.value = l
             items.value = withUsers(got)
+            archive.value = archivedOf(page)
             error.value = null
             withContext(Dispatchers.IO) { save(ctx) }
         } catch (e: Exception) {
@@ -500,9 +520,11 @@ object Passwords {
 
     /** Another server is current: the copy in memory goes (its file moved with the server, ServerFiles) and loads again. */
     fun reset() {
+        switches++
         lock()
         list.value = null
         items.value = emptyMap()
+        archive.value = emptyMap()
         users = emptyMap()
         loaded = false
     }
@@ -512,6 +534,7 @@ object Passwords {
         lock()
         list.value = null
         items.value = emptyMap()
+        archive.value = emptyMap()
         runCatching { File(ctx.noBackupFilesDir, "passwords").deleteRecursively() }
     }
 
@@ -554,18 +577,92 @@ object PwEdit {
      * POST /api/vault/passwords/item's body. `was`: the item's values before (empty for a new one); `values`: the
      * editor's; `seal(field, plain)` seals one field for item `id`.
      */
-    fun body(vault: String, id: String, item: PwItem?, title: String, url: String, was: Map<String, String>, values: Map<String, String>, seal: (field: String, plain: String) -> Map<String, Any?>): Map<String, Any?> {
+    fun body(
+        vault: String, id: String, item: PwItem?, title: String, url: String, was: Map<String, String>, values: Map<String, String>,
+        seal: (field: String, plain: String) -> Map<String, Any?>,
+        /** A new item's kind (login, card, note); a change keeps the item's own. */
+        kind: String = "login",
+        /** The folder as typed; null leaves it as it is, empty takes it away. */
+        folder: String? = null,
+        /** A card's values (cardOf); sealed as the `card` field when they differ from `wasCard`. */
+        card: PwCard? = null,
+        wasCard: PwCard? = null,
+    ): Map<String, Any?> {
         val fields = LinkedHashMap<String, Any?>()
         for ((f, v) in values) {
             if (v == (was[f] ?: "")) continue
             fields[f] = if (v.isEmpty()) null else seal(f, v)
         }
+        if (card != null && card != wasCard) fields["card"] = seal("card", cardJson(card))
         return buildMap {
             put("vault", vault); put("id", id); put("title", title.trim()); put("fields", fields)
             val u = url.trim()
-            if ((item?.urls?.firstOrNull() ?: "") != u) put("urls", if (u.isEmpty()) emptyList<String>() else listOf(u))
-            if (item == null) put("kind", "login")
+            // A passkey keeps its site (the relying party): only its title, notes and folder change here.
+            if ((item?.kind ?: kind) != "passkey" && (item?.urls?.firstOrNull() ?: "") != u) put("urls", if (u.isEmpty()) emptyList<String>() else listOf(u))
+            if (item == null) put("kind", kind)
+            folder?.trim()?.let { f -> if (f != (item?.folder ?: "")) put("folder", f) }
+            // The list shows a card by its last four digits and expiry without opening it (pwstore.ts putSealedItem).
+            if (card != null && card != wasCard) {
+                put("last4", card.number.takeLast(4))
+                expOf(card)?.let { put("exp", it) }
+            }
         }
+    }
+
+    /**
+     * A card from the editor's fields, as the server keeps one (pwstore.ts cleanCard): the number's digits (12 to 19),
+     * month MM, year YYYY, the code's digits (up to 4). Null when no number was typed; throws on a number of the
+     * wrong length.
+     */
+    fun cardOf(number: String, name: String, exp: String, cvc: String, zip: String): PwCard? {
+        val n = number.filter { it.isDigit() }
+        if (n.isEmpty()) return null
+        require(n.length in 12..19) { tr("A card number has 12 to 19 digits.") }
+        val parts = exp.split('/', '-', ' ').map { p -> p.filter { it.isDigit() } }.filter { it.isNotEmpty() }
+        val m = parts.getOrNull(0)?.padStart(2, '0')?.takeIf { it.length == 2 && it.toInt() in 1..12 }
+        val y = parts.getOrNull(1)?.let { if (it.length == 2) "20$it" else it }?.takeIf { it.length == 4 }
+        return PwCard(
+            name = name.trim().take(100).ifEmpty { null }, number = n, expMonth = m, expYear = y,
+            cvc = cvc.filter { it.isDigit() }.take(4).ifEmpty { null }, zip = zip.trim().take(20).ifEmpty { null },
+        )
+    }
+
+    /** The card field's JSON in the server's own key order, without empty keys. */
+    fun cardJson(c: PwCard): String = kotlinx.serialization.json.buildJsonObject {
+        put("number", kotlinx.serialization.json.JsonPrimitive(c.number))
+        c.name?.let { put("name", kotlinx.serialization.json.JsonPrimitive(it)) }
+        c.expMonth?.let { put("expMonth", kotlinx.serialization.json.JsonPrimitive(it)) }
+        c.expYear?.let { put("expYear", kotlinx.serialization.json.JsonPrimitive(it)) }
+        c.cvc?.let { put("cvc", kotlinx.serialization.json.JsonPrimitive(it)) }
+        c.zip?.let { put("zip", kotlinx.serialization.json.JsonPrimitive(it)) }
+    }.toString()
+
+    /** "MM/YYYY" (the list's expiry), null without both. */
+    fun expOf(c: PwCard): String? = if (c.expMonth != null && c.expYear != null) "${c.expMonth}/${c.expYear}" else null
+
+    /** The editor's expiry field: "MM/YY". */
+    fun expText(c: PwCard?): String = if (c?.expMonth != null && c.expYear != null) "${c.expMonth}/${c.expYear.takeLast(2)}" else ""
+
+    /**
+     * Move to another vault, done on this phone (the vault's key opened it): every field the item has, sealed again
+     * to the target vault for a new item id (the id and the vault are in each field's AAD). POST /api/vault/passwords/item's
+     * body for the target; the source item then goes to its vault's archive, as the web's move does (pwstore.ts moveItem).
+     * `plain`: the item's opened fields.
+     */
+    fun moveBody(to: String, newId: String, item: PwItem, plain: Map<String, String>, seal: (field: String, plain: String) -> Map<String, Any?>): Map<String, Any?> = buildMap {
+        put("vault", to); put("id", newId); put("kind", item.kind); put("title", item.title)
+        put("urls", item.urls)
+        item.folder?.let { put("folder", it) }
+        item.last4?.let { put("last4", it) }
+        item.exp?.let { put("exp", it) }
+        put("fields", plain.filterValues { it.isNotEmpty() }.mapValues { (f, v) -> seal(f, v) })
+    }
+
+    /** A title when the person left it empty: a card's last four digits, a note's first line, a login's site or username. */
+    fun titleFor(kind: String, title: String, url: String, username: String, card: PwCard?, notes: String): String = when (kind) {
+        "card" -> title.trim().ifEmpty { card?.let { "•••• " + it.number.takeLast(4) } ?: "" }
+        "note" -> title.trim().ifEmpty { notes.trim().lineSequence().firstOrNull().orEmpty().take(60) }
+        else -> title(title, url, username)
     }
 
     /** A title when the person left it empty: the website's host, else the username. */

@@ -18,6 +18,7 @@ const ch = await import('./channels.ts');
 
 // A messenger with buttons that records what it sends.
 const sent: { parts: string[]; choices?: { label: string }[]; card?: string }[] = [];
+let refuse = ''; // the messenger's error for the next send (a blocked bot, a closed socket)
 ch.registerChannel({
   id: 'email',
   label: 'Fake',
@@ -28,6 +29,7 @@ ch.registerChannel({
   maxLen: 4000,
   buttons: true,
   async send(_p, msg) {
+    if (refuse) throw new Error(refuse);
     sent.push(msg);
   },
 });
@@ -205,4 +207,21 @@ test('Taskdesk’s own replies in the chat follow the person’s language: a com
       '🔑 files: Nicht angemeldet. Melde dich unter Einstellungen › Konnektoren erneut an.',
     ],
   );
+});
+
+test('a command sent as a reply to a message still works', async () => {
+  sent.length = 0;
+  await ch.inbound(null, 'email', { text: '/help', quoted: 'Done. What next?' });
+  await settle();
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].parts.join('\n'), /\/new/);
+});
+
+test('POST /api/chat/send: a message the messenger refused is an error, not { ok: true }', async () => {
+  refuse = 'Forbidden: bot was blocked by the user';
+  await assert.rejects(ch.sendText(null, 'The 9:00 check: the deploy failed'), /blocked by the user/);
+  refuse = '';
+  const n = sent.length;
+  assert.deepEqual(await ch.sendText(null, 'The 9:00 check: the deploy failed'), { ok: true });
+  assert.equal(sent.length, n + 1);
 });

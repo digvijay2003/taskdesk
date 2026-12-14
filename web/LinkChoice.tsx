@@ -1,4 +1,5 @@
-// Server mode: where a link opens (the server browser or the browser on this device) and how long to remember it.
+// Server mode: where a link opens (the preview next to the chat, the server browser or the browser on this device) and
+// how long to remember it.
 // Used by the link chips on cards (Chat.tsx) and the link picker (L).
 import { ariaKeys } from "./keys.ts";
 import { useEffect, useRef, useState } from "react";
@@ -17,7 +18,7 @@ const hostOf = (u: string) => {
   }
 };
 
-/** Where to open a link: two choices (1 / 2) and how long to remember it. */
+/** Where to open a link: three one-line choices (1 / 2 / 3) and how long to remember it. */
 /** onClose: the popup goes away (Esc, a click outside); onDone: also after the link opened (the link picker closes too). */
 export function LinkChoicePopup({ link, rect, onClose, onDone }: { link: Link; rect: DOMRect; onClose: () => void; onDone?: () => void }) {
   const tr = useT();
@@ -34,8 +35,9 @@ export function LinkChoicePopup({ link, rect, onClose, onDone }: { link: Link; r
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "Escape") onClose();
-      else if (e.key === "1" || e.key === "b") goRef.current("server");
-      else if (e.key === "2" || e.key === "c") goRef.current("here");
+      else if (e.key === "1" || e.key === "p") goRef.current("app");
+      else if (e.key === "2" || e.key === "b") goRef.current("server");
+      else if (e.key === "3" || e.key === "c") goRef.current("here");
       else if (e.key === "r") setRemember((r) => (r === "once" ? "session" : r === "session" ? "forever" : "once"));
       else return;
       e.preventDefault();
@@ -57,24 +59,22 @@ export function LinkChoicePopup({ link, rect, onClose, onDone }: { link: Link; r
       <PopoverAnchor virtualRef={anchor} />
       <PopoverContent className="link-choice" side="bottom" align="start" sideOffset={6} aria-label={tr("Open link")} onEscapeKeyDown={(e) => e.preventDefault()}>
       <div className="lch-head">
-        <span className="lch-title">{link.label}</span>
-        <span className="lch-host">{hostOf(link.url)}</span>
+        <span className="lch-title">{hostOf(link.url)}</span>
       </div>
-      <button type="button" className="lch-opt" onClick={() => go("server")} autoFocus aria-keyshortcuts={ariaKeys("1")}>
-        <I.server />
-        <span className="lch-text">
-          <b>{tr("Server browser")}</b>
-          <small>{tr("The server’s sign-ins, what the agent sees")}</small>
-        </span>
+      <button type="button" className="lch-opt" onClick={() => go("app")} autoFocus aria-keyshortcuts={ariaKeys("1")}>
+        <I.panel />
+        <span className="lch-text">{tr("Preview")}</span>
         <Kbd hint>1</Kbd>
       </button>
-      <button type="button" className="lch-opt" onClick={() => go("here")} aria-keyshortcuts={ariaKeys("2")}>
-        <I.laptop />
-        <span className="lch-text">
-          <b>{tr("Your browser on this device")}</b>
-          <small>{tr("A new tab with your own sign-ins")}</small>
-        </span>
+      <button type="button" className="lch-opt" onClick={() => go("server")} aria-keyshortcuts={ariaKeys("2")}>
+        <I.server />
+        <span className="lch-text">{tr("Server browser")}</span>
         <Kbd hint>2</Kbd>
+      </button>
+      <button type="button" className="lch-opt" onClick={() => go("here")} aria-keyshortcuts={ariaKeys("3")}> {/* design-lint: allow a third option row like the two above */}
+        <I.laptop />
+        <span className="lch-text">{tr("Standard Browser on Device")}</span>
+        <Kbd hint>3</Kbd>
       </button>
       <div className="lch-remember" data-tip={tr("R switches")}>
         <span aria-hidden="true">{tr("Remember")}</span>

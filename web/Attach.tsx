@@ -142,6 +142,7 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
     );
   };
   const clear = () => {
+    if (keep) writeKept(keep, []); // Starting a task can unmount the composer before its effect runs.
     setOpen(null);
     imageCount.current = 0;
     items.forEach((it) => revoke(it.preview));

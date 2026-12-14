@@ -5,8 +5,9 @@
 //   POST /api/mobile/token → { token, target }: a phone that joined the Taskdesk network with a computer's invite link
 //                            (a new server's setup code) asks for its own phone-listener token; target = the phone
 //                            listener on the network (phoneTokenReply in mobile.ts). The person only, never an agent.
-// Only on the web UI's listeners with their identity checks (identity.ts); the iPhone listener (mobile.ts) does not
-// allow it. Multiplayer: only a person, only their own token. Never logged, never cached.
+// The web UI's listeners with their identity checks (identity.ts). The phone listener (mobile.ts `allowed`) allows only
+// GET /api/mobile/pair, with the bearer token's person: a phone shows the QR code to pair another phone of the same
+// person. Multiplayer: only a person, only their own token; never an agent. Never logged, never cached.
 import type { Router } from './router.ts';
 import { route } from './router.ts';
 import { pairLink, pairReply, phoneTokenReply } from '../mobile.ts';

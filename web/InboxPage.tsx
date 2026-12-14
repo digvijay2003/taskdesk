@@ -961,7 +961,7 @@ export function InboxList(props: {
         )}
         {(busy || fresh) && <div className="ib-group">{tr("In your mailbox")}</div>}
         {found.far.map(farRow)}
-        {busy && <p className="ib-search-row muted">{tr("Searching your mailbox…")}</p>}
+        {busy && <p className="ib-search-row muted"><Shimmer>{tr("Searching your mailbox…")}</Shimmer></p>}
         {!busy && fresh && !found.far.length && !fresh.errors.length && <p className="ib-search-row muted">{tr("Nothing more in your mailbox.")}</p>}
         {fresh?.errors.map((x) => (
           <p key={x.source} className="ib-search-row ib-sync-err">
@@ -1128,7 +1128,7 @@ function Offers({ offers, reload, flash }: { offers: Offer[] | null; reload: () 
       {offers.length > 0 && (
         <div className="ib-offers">
           {offers.map((o) => (
-            <Button key={`${o.connector}|${o.account}`} disabled={busy === o.connector} onClick={() => add(o)}>
+            <Button key={`${o.connector}|${o.account}`} busy={busy === o.connector} disabled={!!busy} onClick={() => add(o)}>
               <Badge channel={o.channel} connector={o.connector} account={o.account} small /> {o.label}
               {o.account !== o.label && <span className="muted">{o.account}</span>}
             </Button>
@@ -1280,6 +1280,8 @@ function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; aut
   const [editing, setEditing] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [removing, setRemoving] = useState<string | null>(null);
+  // The button whose call runs (add, "remove:<id>", "study:<id>"): it shimmers until the answer comes.
+  const [working, setWorking] = useState<string | null>(null);
   const [offers, reload] = useOffers();
   const [syncing, setSyncing] = useState(false);
   const syncNow = () => {
@@ -1292,13 +1294,15 @@ function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; aut
   const add = () => {
     if (!adding.account.trim()) return flash(tr("Name the account: the address, workspace or number."));
     const account = adding.account.trim();
+    if (working) return;
+    setWorking("add");
     addSource(tr("Added the channel {name}", { name: quote(account) }), { channel: adding.channel, account, connector: adding.connector.trim() || undefined }).then(
       (r) => {
         setAdding({ ...adding, account: "", connector: "" });
         flash(r.created ? (r.studying ? tr("Added. The agent studies your writing style there now.") : tr("Added.")) : tr("That channel is there already."), { undo: r.created });
       },
       (e: Error) => flash(e.message),
-    );
+    ).finally(() => setWorking(null));
   };
   return (
     <div className="ib-channels">
@@ -1344,18 +1348,20 @@ function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; aut
             />
             <Button
               size="sm"
-              variant={removing === s.id ? "danger" : "ghost"}
+              variant={removing === s.id || working === `remove:${s.id}` ? "danger" : "ghost"}
+              busy={working === `remove:${s.id}`}
               onClick={() => {
                 if (removing !== s.id) return setRemoving(s.id);
                 setRemoving(null);
+                setWorking(`remove:${s.id}`);
                 api.inboxRemoveSource(s.id).then(
                   () => flash(tr("Channel removed with its threads")),
                   (e: Error) => flash(e.message),
-                );
+                ).finally(() => setWorking(null));
               }}
               onBlur={() => setRemoving(null)}
             >
-              {removing === s.id ? tr("Click again to remove") : tr("Remove")}
+              {working === `remove:${s.id}` ? tr("Removing…") : removing === s.id ? tr("Click again to remove") : tr("Remove")}
             </Button>
           </div>
           <div className="ib-style">
@@ -1378,12 +1384,14 @@ function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; aut
               <Button
                 size="sm"
                 disabled={s.styleState === "studying"}
-                onClick={() =>
+                busy={working === `study:${s.id}`}
+                onClick={() => {
+                  setWorking(`study:${s.id}`);
                   api.inboxStudyStyle(s.id).then(
                     () => flash(tr("The agent studies your writing style now.")),
                     (e: Error) => flash(e.message),
-                  )
-                }
+                  ).finally(() => setWorking(null));
+                }}
               >
                 <I.refresh /> {s.style ? tr("Study again") : tr("Study my style")}
               </Button>
@@ -1428,7 +1436,7 @@ function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; aut
           <Select value={adding.channel} onChange={(v) => setAdding({ ...adding, channel: v })} ariaLabel={tr("Channel")} options={ADD_CHANNELS.map((c) => ({ value: c, label: channelName(c) }))} />
           <Input placeholder={tr("Account (address, workspace, number)")} aria-label={tr("Account (address, workspace, number)")} value={adding.account} onChange={(e) => setAdding({ ...adding, account: e.target.value })} onKeyDown={(e) => e.key === "Enter" && add()} />
           <Input placeholder={tr("Connector (optional)")} aria-label={tr("Connector (optional)")} value={adding.connector} onChange={(e) => setAdding({ ...adding, connector: e.target.value })} onKeyDown={(e) => e.key === "Enter" && add()} />
-          <Button variant="primary" size="sm" onClick={add}>
+          <Button variant="primary" size="sm" onClick={add} busy={working === "add"}>
             {tr("Add")}
           </Button>
         </div>
@@ -1741,6 +1749,8 @@ export function InboxThreadPane(props: {
     putAway(t, tr("Archived"), { state: "done", unread: false }, () => (unhideThread(t.id), reopen(t.id)())).catch((e: Error) => (unhideThread(t.id), flash(e.message)));
     goNext();
   }, [t, flash, goNext, reopen, tr]);
+  // Which of the draft's buttons waits for its call (Shorter, More formal, Draft it for me): it shimmers until then.
+  const [acting, setActing] = useState<string | null>(null);
   // A: put the cursor into this conversation's own session (on the right), made when it has none yet.
   const ask = useCallback(
     (what = "") => {
@@ -1752,12 +1762,14 @@ export function InboxThreadPane(props: {
   // Shorter, More formal: straight to the session, which rewrites the draft.
   const tell = useCallback(
     (what: string) => {
-      if (!t) return;
+      if (!t || acting) return;
+      setActing(what);
       sessionOf(t)
         .then((task) => api.reply(task, what, "continue"))
-        .then(() => (cant(tr("Asked for a new draft of {name}", { name: quote(t.subject || who(t)) }), tr("The agent already has the message.")), flash(tr("The agent rewrites the draft"))), (e: Error) => flash(e.message));
+        .then(() => (cant(tr("Asked for a new draft of {name}", { name: quote(t.subject || who(t)) }), tr("The agent already has the message.")), flash(tr("The agent rewrites the draft"))), (e: Error) => flash(e.message))
+        .finally(() => setActing(null));
     },
-    [t, flash, tr],
+    [t, flash, tr, acting],
   );
   // Reply (R), Reply all (↵), Forward (F), from the thread or one message's own buttons.
   const startCompose = useCallback((mode: Compose["mode"], msg?: string) => {
@@ -1817,12 +1829,15 @@ export function InboxThreadPane(props: {
     props.onBack();
   }, [t, flash, reopen, props, tr]);
   const researchNow = useCallback(() => {
-    if (!t) return;
-    api.inboxResearch(t.id).then(
-      () => flash(tr("The agent researches it and writes a draft")),
-      (e: Error) => flash(e.message),
-    );
-  }, [t, flash, tr]);
+    if (!t || acting) return;
+    setActing("research");
+    api.inboxResearch(t.id)
+      .then(
+        () => flash(tr("The agent researches it and writes a draft")),
+        (e: Error) => flash(e.message),
+      )
+      .finally(() => setActing(null));
+  }, [t, flash, tr, acting]);
 
   // ⌘K's commands (inboxcommands.ts) for this conversation, the same as its keys.
   const runAct = useCallback(
@@ -2354,17 +2369,17 @@ export function InboxThreadPane(props: {
               </Button>
             ) : t.draft ? (
               <>
-                <Button variant="ghost" size="sm" onClick={() => tell("Make the draft shorter, same style.")}>
+                <Button variant="ghost" size="sm" busy={acting === "Make the draft shorter, same style."} disabled={!!acting} onClick={() => tell("Make the draft shorter, same style.")}>
                   {tr("Shorter")}
                 </Button>
-                <Button variant="ghost" size="sm" onClick={() => tell("Make the draft a bit more formal, same style otherwise.")}>
+                <Button variant="ghost" size="sm" busy={acting === "Make the draft a bit more formal, same style otherwise."} disabled={!!acting} onClick={() => tell("Make the draft a bit more formal, same style otherwise.")}>
                   {tr("More formal")}
                 </Button>
                 <Button variant="ghost" size="sm" onClick={() => ask(tr("Rewrite the draft: "))} tip={tr("Ask for other changes · A")} kbd="A">
                   {tr("Other changes")}</Button>
               </>
             ) : (
-              <Button variant="ghost" size="sm" onClick={researchNow} disabled={!!t.researching}>
+              <Button variant="ghost" size="sm" onClick={researchNow} busy={acting === "research"} disabled={!!t.researching || !!acting}>
                 {t.waits ? tr("Draft anyway") : tr("Draft it for me")}
               </Button>
             )}
@@ -2384,10 +2399,9 @@ export function InboxThreadPane(props: {
                 onClick={() => {
                   setDirty(false);
                   const old = t.draft?.text ?? null;
-                  undoable(tr("Discarded the draft of {name}", { name: quote(t.subject || who(t)) }), () => api.inboxEditThread(t.id, { draft: null }), () => api.inboxEditThread(t.id, { draft: old })).then(
-                    () => flash(tr("Draft discarded"), { undo: true }),
-                    (e: Error) => flash(e.message),
-                  );
+                  // Said at once; the draft leaves with the server's update, and a refusal shows instead.
+                  flash(tr("Draft discarded"), { undo: true });
+                  undoable(tr("Discarded the draft of {name}", { name: quote(t.subject || who(t)) }), () => api.inboxEditThread(t.id, { draft: null }), () => api.inboxEditThread(t.id, { draft: old })).catch((e: Error) => flash(e.message));
                 }}
               >
                 <I.trash />

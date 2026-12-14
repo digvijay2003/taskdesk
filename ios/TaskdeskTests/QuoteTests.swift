@@ -7,8 +7,13 @@ final class QuoteTests: XCTestCase {
     struct Cases: Decodable {
         var split: [Split]
         var excerpt: [Excerpt]
+        var source: [Source]
         struct Split: Decodable { var name: String; var text: String; var quote: Quote?; var body: String }
         struct Excerpt: Decodable { var name: String; var text: String; var excerpt: String }
+        struct Source: Decodable {
+            var name: String; var events: [Ev]; var excerpt: String; var reply: String?; var source: String?
+            struct Ev: Decodable { var id: String; var text: String }
+        }
     }
 
     private func cases() throws -> Cases {
@@ -33,6 +38,15 @@ final class QuoteTests: XCTestCase {
             let e = Quotes.excerpt(c.text)
             XCTAssertEqual(e, c.excerpt, c.name)
             XCTAssertLessThanOrEqual((e as NSString).length, Quotes.chars + 2, c.name)
+        }
+    }
+
+    func testSourceCases() throws {
+        let list = try cases().source
+        XCTAssertGreaterThanOrEqual(list.count, 3)
+        for c in list {
+            let events = c.events.enumerated().map { i, e in ChatEvent(id: e.id, at: Double(i), kind: "assistant", text: e.text) }
+            XCTAssertEqual(Quotes.source(events, Quote(who: "the agent's message", excerpt: c.excerpt), reply: c.reply)?.id, c.source, c.name)
         }
     }
 

@@ -133,3 +133,36 @@ test('refresh ends a limit at once when Claude has room again (the plan was upgr
     globalThis.fetch = old;
   }
 });
+
+test('removing an account during refresh does not apply its check result to the next account', async () => {
+  const old = globalThis.fetch;
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  let orgStarted!: () => void;
+  const waited = new Promise<void>((r) => (orgStarted = r));
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    const token = String((init?.headers as Record<string, string>)?.Authorization ?? '');
+    if (token.endsWith('tok-org') && url.endsWith('/v1/messages')) {
+      orgStarted();
+      await gate;
+      return new Response('{"type":"error","error":{"type":"authentication_error","message":"OAuth token has been revoked."}}', { status: 401 });
+    }
+    return old(input, init);
+  }) as typeof fetch;
+  try {
+    const pending = accounts.listAccountsFor(ctx, { refresh: true });
+    await waited;
+    // Removing `org` while the checks are in flight shifts `ultra` into `org`'s old index.
+    accounts.removeAccountMp(ctx, 'org');
+    release();
+    const list = await pending;
+    assert.equal(list.some((a) => a.id === 'org'), false);
+    const ultra = list.find((a) => a.id === 'ultra')!;
+    assert.equal(ultra.state, 'ok');
+    assert.equal(ultra.expired, false);
+    assert.equal(ultra.problem, null);
+  } finally {
+    globalThis.fetch = old;
+  }
+});

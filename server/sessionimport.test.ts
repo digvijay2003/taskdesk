@@ -26,7 +26,7 @@ fs.writeFileSync(path.join(proj, 'aaaaaaaa-1111.jsonl'), [
 fs.writeFileSync(path.join(proj, 'bbbbbbbb-2222.jsonl'), line({ type: 'user', entrypoint: 'cli', cwd: app, timestamp: at, message: { role: 'user', content: 'Second one' } }));
 
 const store = await import('./store.ts');
-const { importable, importSessions, localFolder, readPicks, HERE } = await import('./sessionimport.ts');
+const { importable, importSessions, localFolder, readPicks, HERE, MAX_PICKS } = await import('./sessionimport.ts');
 const { getEvents, getTask } = store;
 
 test('lists this machine\'s sessions, leaves out ids Taskdesk already had', async () => {
@@ -61,6 +61,17 @@ test('a computer\'s folder maps below this home, else the home', () => {
   assert.equal(localFolder('/Users/a/Source/app', '/Users/a', '/home/b', has), '/home/b/Source/app');
   assert.equal(localFolder('/Users/a/Other', '/Users/a', '/home/b', has), '/home/b');
   assert.equal(localFolder(null, '/Users/a', '/home/b', has), '/home/b');
+});
+
+test('picks past one request\'s limit are answered as failed, none is dropped without an answer', async () => {
+  const picks = Array.from({ length: MAX_PICKS + 2 }, (_, i) => ({ from: HERE, engine: 'claude' as const, id: `nnnnnnnn-${i}` }));
+  const r = await importSessions(null, picks);
+  assert.equal(r.imported.length + r.failed.length, picks.length);
+  assert.deepEqual(r.failed.slice(MAX_PICKS).map((f) => [f.id, f.error]), [
+    [`nnnnnnnn-${MAX_PICKS}`, `not brought in: at most ${MAX_PICKS} per request`],
+    [`nnnnnnnn-${MAX_PICKS + 1}`, `not brought in: at most ${MAX_PICKS} per request`],
+  ]);
+  assert.ok(r.failed.slice(0, MAX_PICKS).every((f) => f.error === 'not found'), 'the first ones were looked up');
 });
 
 test('picks are checked', () => {

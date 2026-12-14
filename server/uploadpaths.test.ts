@@ -1,7 +1,7 @@
 // The upload paths a message names, also with spaces in the file name (a macOS screenshot).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { downloadProfile, uploadPaths } from './uploadpaths.ts';
+import { downloadProfile, uploadCopyName, uploadPaths } from './uploadpaths.ts';
 
 const root = '/srv/taskdesk/data/uploads/';
 const files = new Set([
@@ -45,6 +45,19 @@ test('a long sentence after the path is no error (ENAMETOOLONG, ENOTDIR from sta
   // A path through a file (ENOTDIR) is no upload, and no error either.
   assert.deepEqual(uploadPaths(`Look at ${file}/more`, dir, realIsFile), []);
   fs.rmSync(dir, { recursive: true });
+});
+
+test('copy names are stable, shell-safe and distinct after cleanup and truncation', () => {
+  const tail = `${'a'.repeat(220)}.txt`;
+  const sources = ['合同.txt', '预算.txt', 'a b.txt', 'a_b.txt', `first-${tail}`, `second-${tail}`].map((name) => `/downloads/sam/${name}`);
+  sources.push('/elsewhere/sam/a_b.txt');
+  const names = sources.map(uploadCopyName);
+  assert.equal(new Set(names).size, sources.length);
+  for (const [i, name] of names.entries()) {
+    assert.equal(uploadCopyName(sources[i]), name, 'copying the same source reuses its name');
+    assert.match(name, /^[A-Za-z0-9][A-Za-z0-9._-]*\.txt$/);
+    assert.ok(Buffer.byteLength(name) <= 200);
+  }
 });
 
 test('a server-browser download names its profile', () => {

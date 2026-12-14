@@ -617,7 +617,7 @@ textarea.polishing, input.polishing { color: var(--ink-faint); transition: color
 .artifact-main:hover .artifact-title { text-decoration: underline; text-underline-offset: 2px; }
 .artifact-sub { font-size: var(--fs-xs); color: var(--ink-faint); font-family: var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .app.with-preview { grid-template-columns: min(var(--side-w, 304px), 40vw) minmax(320px, 1fr) minmax(0, var(--pane-w, 1.3fr)); }
-.preview { border-left: 1px solid var(--line); background: var(--surface); display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.preview { position: relative; border-left: 1px solid var(--line); background: var(--surface); display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .preview[hidden] { display: none; }
 .preview-head button, .preview-head a { -webkit-app-region: no-drag; }
 .preview-title { flex: 1; min-width: 0; margin-left: 6px; font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1707,7 +1707,7 @@ label.set-row { cursor: pointer; }
 @media (max-width: 700px) {
   .phone .md, .phone .msg-user { font-size: var(--fs-base); }
   .phone .md { line-height: 24px; }
-  .btn kbd { display: none; }
+  .btn:not(.kb-key) kbd { display: none; }
 }
 
 /* Setup checklist marks and steps (web/SetupChecklist.tsx) */

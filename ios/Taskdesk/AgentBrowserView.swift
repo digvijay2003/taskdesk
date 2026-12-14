@@ -72,6 +72,18 @@ struct AgentBrowserView: View {
 
     var body: some View {
         Form {
+            // A single computer has no server browser: only its Taskdesk Chrome shows (the web's Mac-mode page).
+            if Host.isServer { serverSections }
+            TaskdeskChromeSection()
+        }
+        .navigationTitle(tr(SettingsTree.entry("browser").key))
+        .navigationBarTitleDisplayMode(.inline)
+        .task { if Host.isServer { await load() } }
+        .refreshable { if Host.isServer { await load() } }
+        .fullScreenCover(isPresented: $live) { if let api = store.api { LiveBrowserView(api: api, url: nil) } }
+    }
+
+    @ViewBuilder private var serverSections: some View {
             Section {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
@@ -111,12 +123,6 @@ struct AgentBrowserView: View {
                 Text(tr("Production dashboards and other sensitive sites: their sign-ins are deleted when a task's turn ends, so no agent stays signed in."))
             }
             YourChromeSection()
-        }
-        .navigationTitle(tr(SettingsTree.entry("browser").key))
-        .navigationBarTitleDisplayMode(.inline)
-        .task { await load() }
-        .refreshable { await load() }
-        .fullScreenCover(isPresented: $live) { if let api = store.api { LiveBrowserView(api: api, url: nil) } }
     }
 
     private func load() async {
@@ -194,6 +200,146 @@ struct SignOutSitesView: View {
     }
 }
 
+/// Settings › Agent browser › Taskdesk Chrome (web/Browser.tsx `MacBrowserDialog`): a Chrome profile of its own on the
+/// person's Mac (server/macbrowser.ts). Open it there, send one site's login to the server, share it with the server's
+/// agents. On a server every call runs on the paired Mac over the computer channel (macchannel.ts macBrowserOnMac);
+/// paired with a single Mac, on that Mac. Signing in happens in that Chrome on the computer, and the server and SSH
+/// addresses are set there too: the section says so.
+struct TaskdeskChromeSection: View {
+    @EnvironmentObject var store: Store
+    @State private var st: MacBrowserInfo?
+    @State private var sites: [MacBrowserSites.Site] = []
+    @State private var site = ""
+    @State private var names: [String]?
+    @State private var busy = false
+    @State private var note: (ok: Bool, text: String)?
+    @State private var opened = false
+
+    private var blocked: String? { sites.first { $0.site == site }?.blocked }
+
+    var body: some View {
+        Section {
+            Text(tr("A Chrome profile of its own, never your personal one. Sign in there to sites the server browser cannot sign in to (passkeys, fingerprint), then send that one site’s login to the server."))
+                .font(.caption).foregroundStyle(.secondary)
+            LabeledContent(tr("Server")) {
+                Text(st.map { $0.server?.isEmpty == false ? $0.server! : tr("The server the desktop app shows") } ?? "–") // i18n-ignore: a dash
+                    .foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+            }
+            HStack {
+                Button(tr(st?.running == true ? "Show the Taskdesk Chrome" : "Open the Taskdesk Chrome")) { Task { await open() } }
+                    .buttonStyle(.bordered).disabled(busy || st == nil)
+                Spacer()
+                if let st { Text(tr(st.running ? "Running" : "Not running")).font(.caption).foregroundStyle(.secondary) }
+            }
+            if opened {
+                Text(tr("It opened on your computer. Sign in to the site there, then send its login from here."))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if st?.running == true {
+                TextField(tr("Site to send"), text: $site)
+                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .onChange(of: site) { _, v in Task { await previewSite(v) } }
+                if !sites.isEmpty && site.isEmpty {
+                    ForEach(sites.prefix(8)) { s in
+                        Button { site = s.site } label: {
+                            HStack { Text(verbatim: s.site); Spacer(); Text(tr("{n} cookies", ["n": s.cookies])).font(.caption).foregroundStyle(.secondary) }
+                        }
+                    }
+                }
+                if let blocked { Text(blocked).font(.caption).foregroundStyle(.red) }
+                if let names, blocked == nil, !site.isEmpty {
+                    Text((names.isEmpty ? tr("No cookies for this site in the Taskdesk Chrome.") : "\(tr("{n} cookies", ["n": names.count])): \(names.prefix(12).joined(separator: ", "))\(names.count > 12 ? ", …" : "")") + " " + tr("Values are never shown or logged.")) // i18n-ignore: parts go through tr()
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Button(tr("Send login to server")) { Task { await sendLogin() } }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(busy || site.isEmpty || blocked != nil)
+            }
+        } header: { Text(tr("Taskdesk Chrome")) } footer: {
+            if let note { Text(note.text).foregroundStyle(note.ok ? Color.secondary : Color.red) }
+        }
+        Section {
+            Text(tr("Off by default. While on, agents on the server can use this Taskdesk Chrome on your computer (the computer must stay awake). It ends by itself after 2 hours."))
+                .font(.caption).foregroundStyle(.secondary)
+            LabeledContent(tr("SSH to the server as")) {
+                Text(st?.ssh?.isEmpty == false ? st!.ssh! : tr("Not set")).foregroundStyle(.secondary)
+            }
+            if st != nil, st?.ssh?.isEmpty != false {
+                Text(tr("Set the SSH address in Taskdesk on your computer first: Settings › Agent browser."))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            HStack {
+                Button(tr(st?.share.on == true ? "Stop sharing" : "Share with the server")) { Task { await share(!(st?.share.on ?? false)) } }
+                    .buttonStyle(.bordered)
+                    .disabled(busy || st == nil || (st?.share.on != true && st?.ssh?.isEmpty != false))
+                Spacer()
+                Text(shareText).font(.caption).foregroundStyle(st?.share.error != nil && st?.share.on != true ? Color.red : .secondary)
+            }
+        } header: { Text(tr("Share with the server’s agents")) }
+        .task { await load() }
+    }
+
+    private var shareText: String {
+        guard let s = st?.share else { return "" }
+        if s.on, let until = s.until {
+            return tr("On until {time}", ["time": Date(timeIntervalSince1970: until / 1000).formatted(date: .omitted, time: .shortened)])
+        }
+        return s.error ?? tr("Off")
+    }
+
+    private func load() async {
+        guard let api = store.api, store.pairing?.isDemo != true else { return }
+        do {
+            st = try await api.macBrowser()
+            if st?.running == true { sites = (try? await api.macBrowserSites())?.sites ?? [] }
+        } catch { note = (false, error.localizedDescription) }
+    }
+
+    private func previewSite(_ v: String) async {
+        names = nil
+        let s = v.trimmingCharacters(in: .whitespaces)
+        guard !s.isEmpty, let api = store.api else { return }
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        guard s == site.trimmingCharacters(in: .whitespaces) else { return }
+        names = (try? await api.macBrowserPreview(s))?.cookies.map(\.name)
+    }
+
+    private func open() async {
+        guard let api = store.api else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            st = try await api.macBrowserOpen()
+            opened = true
+            note = nil
+            if st?.running == true { sites = (try? await api.macBrowserSites())?.sites ?? [] }
+        } catch { note = (false, error.localizedDescription) }
+    }
+
+    private func sendLogin() async {
+        guard let api = store.api else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let r = try await api.macBrowserSend(site.trimmingCharacters(in: .whitespaces))
+            note = (true, tr(r.check?.signedOut == true ? "Sent {n} cookies for {site} to the server, but the site still shows a sign-in page there." : "Sent {n} cookies for {site} to the server.", ["n": r.cookies, "site": r.site]))
+        } catch { note = (false, error.localizedDescription) }
+    }
+
+    private func share(_ on: Bool) async {
+        guard let api = store.api else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            st = try await api.macBrowserShare(on)
+            note = nil
+        } catch {
+            note = (false, error.localizedDescription)
+            st = try? await api.macBrowser()
+        }
+    }
+}
+
 /// Settings › Agent browser › Your Chrome (web/Mac.tsx `YourChrome`): the Taskdesk extension in the person's own Chrome
 /// on the paired computer (its state, Reload and Disconnect while it is connected; connecting it happens on the
 /// computer) and Retry failed browser steps on my computer. Only with a paired computer (GET /api/mac).
@@ -207,6 +353,11 @@ struct YourChromeSection: View {
     @State private var busy = false
     @State private var note: (ok: Bool, text: String)?
     @State private var confirmDisconnect = false
+    /// The connect code made last (Connect), shown until Chrome is connected.
+    @State private var offer: ChromeBridgeOffer?
+    /// After a Developer install: the folder on the computer and whether Chrome opened there.
+    @State private var steps: ChromeBridgeInstall?
+    @State private var copied = false
     private typealias B = SettingsTree.Browser
 
     var body: some View {
@@ -226,29 +377,64 @@ struct YourChromeSection: View {
         }
         .confirmationDialog(tr("Disconnect Chrome"), isPresented: $confirmDisconnect, titleVisibility: .visible) {
             Button(tr("Disconnect Chrome"), role: .destructive) { Task { await disconnectChrome() } }
-        } message: { Text(tr("Agents can no longer use your Chrome. Connect it again in Taskdesk on your computer.")) }
+        } message: { Text(tr("Agents can no longer use your Chrome. Connect it again with Connect.")) }
         .task { await load() }
     }
 
-    /// Your Chrome (web ChromeBridgeRow): its state, and Reload and Disconnect while it is connected.
+    /// Your Chrome (web ChromeBridgeRow): its state; while it is not connected Connect (a one-time code to paste into
+    /// the extension on the computer) and Developer install on the paired computer; while it is connected Update & reload
+    /// extension (on the computer), Reload extension and Disconnect Chrome. Add to Chrome and the .zip download stay on
+    /// the computer's app: both are for the browser there.
     @ViewBuilder private var chromeRow: some View {
+        let connected = chrome?.connected == true
+        let online = chrome?.macOnline == true
         VStack(alignment: .leading, spacing: 6) {
             LabeledContent(tr(B.yourChrome)) {
-                Text(chromeText).foregroundStyle(chrome?.connected == true ? Color.green : .secondary)
+                Text(chromeText).foregroundStyle(connected ? Color.green : .secondary)
             }
             if let c = chrome, c.connected, let claims = c.claims, !claims.isEmpty {
                 Text(tr("In use: {list}", ["list": claims.map { c in (c.label ?? c.cid ?? "") + (c.title.map { t in " (\(t))" } ?? "") }.joined(separator: " · ")])) // i18n-ignore
                     .font(.caption).foregroundStyle(.secondary)
             }
-            if chrome?.connected == true {
+            if connected {
                 HStack {
+                    if online { Button(tr("Update & reload extension")) { Task { await installChrome() } }.buttonStyle(.bordered) }
                     Button(tr("Reload extension")) { Task { await reloadChrome() } }.buttonStyle(.bordered)
-                    Button(tr("Disconnect Chrome"), role: .destructive) { confirmDisconnect = true }.buttonStyle(.bordered)
                 }
                 .disabled(busy)
+                Button(tr("Disconnect Chrome"), role: .destructive) { confirmDisconnect = true }.buttonStyle(.bordered).disabled(busy)
             } else if chrome != nil {
-                Text(tr("Lets agents use your real Chrome tabs in the background. Connect it in Taskdesk on your computer: Settings › Agent browser › Your Chrome."))
+                Text(tr("Lets agents see and drive your real Chrome tabs in the background through browser_mac (several agents at once, per-tab claims, never steals focus)."))
                     .font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Button(tr("Connect")) { Task { await connectCode() } }.buttonStyle(.borderedProminent)
+                    if online { Button(tr("Developer install on your computer")) { Task { await installChrome() } }.buttonStyle(.bordered) }
+                }
+                .disabled(busy)
+                if let o = offer {
+                    Text(tr((chrome?.storeUrl ?? o.storeUrl ?? "").isEmpty
+                        ? "Install the Taskdesk extension, click its button in Chrome's toolbar and paste this code (valid 10 minutes, once):"
+                        : "Click the Taskdesk button in Chrome's toolbar and paste this code (valid 10 minutes, once):"))
+                        .font(.caption)
+                    HStack(alignment: .top) {
+                        Text(verbatim: o.pasteCode).font(.caption.monospaced()).textSelection(.enabled).lineLimit(3)
+                        Spacer(minLength: 4)
+                        Button {
+                            UIPasteboard.general.string = o.pasteCode
+                            copied = true
+                            Task { try? await Task.sleep(nanoseconds: 1_800_000_000); copied = false }
+                        } label: { Image(systemName: copied ? "checkmark" : "doc.on.doc") } // i18n-ignore: symbol names
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel(tr(copied ? "Copied" : "Copy connect code"))
+                    }
+                }
+                if let st = steps {
+                    Text(tr(st.openedChrome == true
+                        ? "Extension ready. In the Chrome window that opened: 1) switch on Developer mode (top right), 2) drag the chrome-extension folder from Finder onto the page (or click Load unpacked)."
+                        : "Extension files written. Open chrome://extensions in Chrome, switch on Developer mode (top right), and click Load unpacked on:"))
+                        .font(.caption)
+                    if st.openedChrome != true, let dir = st.dir { Text(verbatim: dir).font(.caption.monospaced()).textSelection(.enabled) }
+                }
             }
         }
         .padding(.vertical, 2)
@@ -290,13 +476,45 @@ struct YourChromeSection: View {
         chrome = try? await api.chromeBridge()
     }
 
+    /// Connect (web `connectCode`): a new one-time code each time; the old one ends.
+    private func connectCode() async {
+        guard let api = store.api else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            offer = try await api.chromeBridgeCode()
+            steps = nil
+            note = nil
+        } catch { note = (false, error.localizedDescription) }
+    }
+
+    /// Developer install, or Update & reload while connected (web `install`): the paired computer writes the extension.
+    private func installChrome() async {
+        guard let api = store.api else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let r = try await api.chromeBridgeInstall()
+            if r.reloaded == true {
+                note = (true, tr("Extension updated and reloaded in Chrome."))
+            } else {
+                steps = r
+                offer = nil
+                note = nil
+            }
+        } catch { note = (false, error.localizedDescription) }
+        chrome = try? await api.chromeBridge()
+    }
+
     private func disconnectChrome() async {
         guard let api = store.api else { return }
         busy = true
         defer { busy = false }
         do {
             try await api.chromeBridgeRotate()
-            note = (true, tr("Chrome is disconnected. Connect it again in Taskdesk on your computer."))
+            offer = nil
+            steps = nil
+            note = (true, tr("Disconnected and rotated the token. Click Connect to link again."))
         } catch { note = (false, error.localizedDescription) }
         chrome = try? await api.chromeBridge()
     }

@@ -55,10 +55,15 @@ object UsageRules {
             val at = p.fetched ?: continue
             notes += tr("Prices from {date}, the pricing page could not be read ({source}). {vendor} subscriptions count at the last known prices.", "date" to dateText(at), "source" to p.source, "vendor" to (VENDOR_NAME[v] ?: v))
         }
-        if (planUnknown(s, "claude")) notes += if (s.feesEditable) tr("Anthropic doesn't tell Taskdesk the plan of some Claude accounts. Pick it in Settings › AI cost on the web.")
-        else tr("Anthropic doesn't tell Taskdesk the plan of some Claude accounts. An admin can pick it on the web.")
+        if (planUnknown(s, "claude")) notes += if (s.feesEditable) tr("Anthropic doesn't tell Taskdesk the plan of some Claude accounts. Pick it for each, so the page knows what you pay.")
+        else tr("Anthropic doesn't tell Taskdesk the plan of some Claude accounts. An admin can pick it here.")
         return notes
     }
+
+    /** The Claude accounts whose plan the person may pick here (web Usage.tsx `editable`): only where they may set plans
+     *  and the price list reads, and not those whose plan Anthropic says. */
+    fun editable(s: UsageSummary): List<UsageSummary.Fee> =
+        if (!s.feesEditable || s.plans["claude"]?.error != null) emptyList() else s.fees.filter { (it.vendor ?: "claude") == "claude" && it.source != "api" }
 
     /** The tasks the page lists: those that cost something, the first five unless all are shown. */
     fun tasks(s: UsageSummary, all: Boolean): List<UsageSummary.Share> {

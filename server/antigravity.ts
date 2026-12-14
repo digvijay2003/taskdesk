@@ -92,6 +92,7 @@ export function bridgeServer(node: string, url: string, token: string | null, na
   return { name, command: node, args: ['-e', BRIDGE, url], env };
 }
 
+import { lineCount } from './agentloop.ts';
 import { splitMcpTool } from './enginemcp.ts';
 
 // ---- ACP client ----
@@ -245,7 +246,6 @@ export type Sink = {
 
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 const oneLine = (s: string) => s.split('\n')[0].slice(0, 160);
-const lines = (t?: string) => (t ? t.replace(/\n$/, '').split('\n').length : 0);
 
 /** The steps of agy's update_steps tool as Taskdesk's TodoWrite (the plan checklist). */
 function todos(input: Record<string, unknown>) {
@@ -260,7 +260,7 @@ function resultText(u: Record<string, unknown>): string {
   if (raw && typeof raw.output === 'string') return raw.output;
   const content = (Array.isArray(u.content) ? u.content : []) as { type?: string; content?: { text?: string }; path?: string; newText?: string; oldText?: string }[];
   return content
-    .map((c) => (c.type === 'content' ? str(c.content?.text) : c.type === 'diff' ? `${c.path ?? ''}: ${lines(c.oldText)} → ${lines(c.newText)} lines` : ''))
+    .map((c) => (c.type === 'content' ? str(c.content?.text) : c.type === 'diff' ? `${c.path ?? ''}: ${lineCount(c.oldText)} → ${lineCount(c.newText)} lines` : ''))
     .filter(Boolean)
     .join('\n');
 }

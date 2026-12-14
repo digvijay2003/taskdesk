@@ -8,5 +8,9 @@ const JOIN_RE = /taskdesk:\/\/join\?\S+/i;
 export function pastedJoin(text: string | null | undefined, part: string): string | null {
   if (part === 'watch') return null;
   const m = JOIN_RE.exec(text ?? '');
-  return m ? m[0] : null;
+  if (!m) return null;
+  // Punctuation of the sentence around the link is not part of it: a link copied out of a chat message often
+  // ends with a full stop, a closing bracket or a quote ("...join?key=abc." / "(...join?key=abc)"), and a
+  // Chinese full stop or bracket counts too. The link itself is percent-encoded, so none of these can end it.
+  return m[0].replace(/[.,;:!?"'‘’“”«»‹›)\]}>，。；：！？、）】》」』]+$/u, '');
 }

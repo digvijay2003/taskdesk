@@ -4,3 +4,15 @@
 .join-code.one-line code { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Settings › Chat apps: the messenger's mark before its name (App.tsx ChatLogo; the tile is the Inbox's .ib-ch.logo). */
 .ib-ch.chat-logo svg { width: 100%; height: 100%; color: var(--ink-muted); }
+/* A person's row: the step, the invite or the role badge, then the ⋯ menu; your own row keeps the menu's room so the
+   badges line up. */
+.person-acts { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.person-acts-gap { display: inline-block; width: 22px; height: 22px; }
+/* Add person: one row at the top of the list (name, login on a Tailscale server, role, Add). */
+.person-add { gap: 8px; flex-wrap: wrap; }
+.person-add .person-add-name { flex: 1 1 12rem; min-width: 0; }
+.person-add .person-add-login { flex: 1 1 14rem; min-width: 0; }
+/* Remove from server asks once more inside the list: one sentence, Cancel, a red Remove. The list's rows draw their
+   separator with a background image (settings-apple.css), so only the colour changes here. */
+.person-confirm { gap: 8px; }
+.mrow.person-confirm, .settings .mrow + .mrow.person-confirm { background-color: var(--danger-soft); }

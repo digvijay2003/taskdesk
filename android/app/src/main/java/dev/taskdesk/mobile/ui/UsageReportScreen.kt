@@ -21,6 +21,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -38,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -52,17 +56,22 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.taskdesk.mobile.UsageRules
 import dev.taskdesk.mobile.api.UsageSummary
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 /** Settings › AI cost of the web (web/Usage.tsx) on the phone: what you pay (plans + pay per use), by provider, per day
  *  (stacked by provider), per person (admins on a shared server) and per task, from GET /api/usage (read only; the split
- *  comes from the server's `costSplit`). Picking a Claude account's plan stays on the web. */
+ *  comes from the server's `costSplit`). By provider has the web's Pick plan for a Claude account whose plan Anthropic
+ *  does not say (POST /api/usage/plan; admins, or the single person outside a shared server). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UsageReportScreen(
     /** days 7 or 30, or a month `YYYY-MM` (then days is 0). */
-    load: suspend (days: Int, month: String?) -> UsageSummary,
+    load: suspend (days: Int, month: String?, waitPlans: Boolean) -> UsageSummary,
     onBack: () -> Unit,
     onOpenTask: (String) -> Unit,
+    /** Pick plan: sets a Claude account's plan (null: unknown again); null hides it (the demo). */
+    setPlan: (suspend (account: String, plan: String?) -> Unit)? = null,
     /** "Limits are on AI providers ›": Settings › AI providers. */
     onLimits: (() -> Unit)? = null,
 ) {
@@ -71,12 +80,31 @@ fun UsageReportScreen(
     var month by rememberSaveable { mutableStateOf(UsageRules.monthOf()) }
     var s by remember { mutableStateOf<UsageSummary?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    var valueOpen by rememberSaveable { mutableStateOf(false) }
+    var actual by rememberSaveable { mutableStateOf(true) }
+    var retry by remember { mutableIntStateOf(0) }
+    var loading by remember { mutableStateOf(true) }
     var allTasks by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(days, month) {
-        runCatching { load(days, if (days == 0) month else null) }
-            .onSuccess { s = it; error = null }
-            .onFailure { error = it.message ?: tr("Could not load the usage.") }
+    LaunchedEffect(days, month, retry) {
+        loading = true
+        error = null
+        s = null
+        val selectedDays = days
+        val selectedMonth = month.takeIf { selectedDays == 0 }
+        try {
+            val first = load(selectedDays, selectedMonth, false)
+            s = first
+            loading = false
+            if (first.plansPending) {
+                val complete = load(selectedDays, selectedMonth, true)
+                s = complete
+                if (complete.plansPending) error = tr("Subscription costs are still unavailable.")
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            error = if (s == null) tr("Could not load the usage.") else tr("Subscription costs are still unavailable.")
+            loading = false
+        }
     }
     val U = dev.taskdesk.mobile.SettingsTree.Usage
     Scaffold(
@@ -98,32 +126,50 @@ fun UsageReportScreen(
                 }
             }
             if (days == 0) item { MonthStepper(month) { month = it } }
-            error?.let { e -> item { Text(e, color = p.danger, modifier = Modifier.padding(16.dp)) } }
-            val sum = s
-            if (sum == null) {
-                if (error == null) item { Text(tr("Loading…"), color = p.inkFaint, modifier = Modifier.padding(16.dp)) }
-                return@LazyColumn
+            if (s?.actual != null) item {
+                Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = actual, onClick = { actual = true }, label = { Text(tr("Actual cost")) })
+                    FilterChip(selected = !actual, onClick = { actual = false }, label = { Text(tr("List price")) })
+                }
             }
-            // The spec's blocks (web/settings.cases.json "usage"): What you pay, By provider, Per day, Per person, Per task.
+            error?.let { e -> item {
+                Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(e, color = p.danger, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { retry++ }) { Text(tr("Retry")) }
+                }
+            } }
+            if (loading) item {
+                Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            }
+            val sum = s?.showing(actual) ?: return@LazyColumn
             item {
-                val notes = UsageRules.planNotes(sum)
-                Section(tr(U.WHAT_YOU_PAY), note = notes.takeIf { it.isNotEmpty() }?.joinToString(" "), warn = true) {
-                    Text(UsageRules.money(sum.total.paid), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = p.ink)
-                    Text(tr("Plans {plans} + pay per use {perUse}", "plans" to UsageRules.money(sum.total.subscriptions), "perUse" to UsageRules.money(sum.total.perUse)), color = p.ink)
-                    Row(Modifier.clickable { valueOpen = !valueOpen }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(tr("Value at API prices"), color = p.inkMuted, style = MaterialTheme.typography.bodyMedium)
-                        Text(if (valueOpen) " ▾" else " ▸", color = p.inkMuted) // i18n-ignore: a fold arrow
+                val notes = if (actual && !sum.plansPending) UsageRules.planNotes(sum) else emptyList()
+                Section(if (actual) tr(U.WHAT_YOU_PAY) else tr("Value at API prices"), note = notes.takeIf { it.isNotEmpty() }?.joinToString(" "), warn = true) {
+                    Text(UsageRules.money(if (actual) sum.total.paid else sum.total.cost), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = p.ink)
+                    if (actual) {
+                        Text(tr("Plans {plans} + pay per use {perUse}", "plans" to UsageRules.money(sum.total.subscriptions), "perUse" to UsageRules.money(sum.total.perUse)), color = p.ink)
+                        if (sum.actual == null) Text(tr("At pay-per-token API prices this work would cost {cost}.", "cost" to UsageRules.money(sum.total.cost)), color = p.inkMuted)
+                        if (sum.plansPending && error == null) Text(tr("Updating subscription costs…"), color = p.inkMuted)
                     }
-                    if (valueOpen) Text(tr("At pay-per-token API prices this work would cost {cost}.", "cost" to UsageRules.money(sum.total.cost)), color = p.ink, style = MaterialTheme.typography.bodyMedium)
                 }
             }
             if (sum.providers.isNotEmpty()) item {
-                Section(tr(U.BY_PROVIDER)) { sum.providers.forEach { ProviderLine(it, UsageRules.planUnknown(sum, it.kind)) } }
+                Section(tr(U.BY_PROVIDER)) {
+                    sum.providers.forEach { pv ->
+                        ProviderLine(pv, actual && !sum.plansPending && UsageRules.planUnknown(sum, pv.kind))
+                        if (pv.kind == "claude" && setPlan != null) UsageRules.editable(sum).forEach { f ->
+                            PlanPick(f, sum.plans["claude"]?.list.orEmpty(), setPlan) { retry++ }
+                        }
+                    }
+                }
             }
-            // Per day, Per person and Per task show the work in one measure (plan calls at API prices, pay per use as
-            // paid): a plan's fee is the same every day and would say nothing about the day.
-            if (sum.perDay.sumOf { it.cost } > 0) item {
-                Section(tr(U.PER_DAY), note = tr("Plans count at API prices here, so each day shows how much was done; pay per use counts as paid.")) { DayChart(sum) }
+            if (sum.perDay.any { it.cost > 0 }) item {
+                val note = if (actual && sum.actual != null) {
+                    tr("Subscription fees are allocated by recorded usage. Fees without matching usage appear as unassigned.")
+                } else tr("Plans count at API prices here, so each day shows how much was done; pay per use counts as paid.")
+                Section(tr(U.PER_DAY), note = note) { DayChart(sum) }
             }
             val people = UsageRules.people(sum)
             if (people.isNotEmpty()) item { Section(tr(U.PER_PERSON)) { people.forEach { ShareLine(it) } } }
@@ -182,7 +228,7 @@ private fun ShareBar(share: Double, color: Color, modifier: Modifier = Modifier)
 @Composable
 private fun ProviderLine(pv: UsageSummary.Provider, unknown: Boolean) {
     val p = LocalPalette.current
-    val label = tr("{share} of what you pay", "share" to UsageRules.pct(pv.share))
+    val label = tr("{share} of the total", "share" to UsageRules.pct(pv.share))
     Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = "${pv.label}, ${UsageRules.paidAs(pv)}, ${UsageRules.cost(pv)}, $label" }, verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(28.dp).background(p.surfaceStrong, RoundedCornerShape(7.dp)), contentAlignment = Alignment.Center) { ProviderLogo(pv.kind, 16) }
         Column(Modifier.padding(start = 10.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -199,12 +245,44 @@ private fun ProviderLine(pv: UsageSummary.Provider, unknown: Boolean) {
     }
 }
 
+/** By provider › Pick plan: a Claude account's plan, picked by hand where Anthropic does not say it (web `PlanPick`). */
+@Composable
+private fun PlanPick(f: UsageSummary.Fee, plans: List<UsageSummary.Plan>, setPlan: suspend (String, String?) -> Unit, saved: () -> Unit) {
+    val p = LocalPalette.current
+    val scope = rememberCoroutineScope()
+    var open by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    fun pick(plan: String?) {
+        open = false
+        scope.launch { runCatching { setPlan(f.id, plan) }.onSuccess { error = null; saved() }.onFailure { error = it.message ?: tr("Did not work") } }
+    }
+    Column(Modifier.padding(start = 38.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(f.label, color = p.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Box {
+                TextButton(onClick = { open = true }, enabled = plans.isNotEmpty()) { Text(f.planName ?: f.plan ?: tr("Pick plan")) }
+                DropdownMenu(open, onDismissRequest = { open = false }) {
+                    if (f.plan != null) DropdownMenuItem(text = { Text(tr("Unknown")) }, onClick = { pick(null) })
+                    plans.forEach { pl ->
+                        DropdownMenuItem(text = { Text(tr("{name} · {cost} a month", "name" to pl.name, "cost" to UsageRules.money(pl.monthly)), fontWeight = if (pl.id == f.plan) FontWeight.SemiBold else null) }, onClick = { pick(pl.id) })
+                    }
+                }
+            }
+        }
+        error?.let { Text(it, color = p.danger, style = MaterialTheme.typography.bodySmall) }
+            ?: f.setAt?.takeIf { f.plan != null }?.let { at ->
+                Text(tr("Set by hand on {date}. Anthropic doesn't say which plan this account has, so it may have changed since (an upgrade or downgrade).", "date" to UsageRules.dateText(at)),
+                    color = p.inkFaint, style = MaterialTheme.typography.bodySmall)
+            }
+    }
+}
+
 @Composable
 private fun ShareLine(r: UsageSummary.Share, onClick: (() -> Unit)? = null) {
     val p = LocalPalette.current
     Column {
         Row(Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(r.label, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(if (r.id == "k:unassigned-plan") tr("Unassigned subscriptions") else r.label, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             ShareBar(r.share, p.inkMuted, Modifier.padding(horizontal = 10.dp).width(64.dp))
             Text(UsageRules.money(r.cost), color = p.ink, fontWeight = FontWeight.SemiBold)
         }

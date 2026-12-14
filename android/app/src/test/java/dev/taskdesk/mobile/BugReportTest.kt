@@ -142,7 +142,7 @@ class BugReportTest {
 
     @Test fun gitHubWords() {
         val signedIn = BugReports.githubNote("example/repo", "td-alice")
-        assertTrue(signedIn.startsWith("Preferred: an agent opens a public issue in example/repo by its contribution guide"))
+        assertTrue(signedIn.startsWith("Preferred: an agent prepares a public issue in example/repo with steps to reproduce the problem"))
         assertFalse(signedIn.contains("sign in"))
         assertTrue(BugReports.githubNote(null, null).contains("in ${BugReports.REPO} "))
         assertTrue(BugReports.githubNote("example/repo", null).endsWith("It asks you to sign in to GitHub first."))

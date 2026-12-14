@@ -54,6 +54,18 @@ test('a new explain keeps the rev; a new question voids a decision not started y
   assert.match(r.notes!.join(), /voided/);
 });
 
+test('an update with an empty list or text clears that field', () => {
+  let s = made(['pr-1']);
+  s = applyChange(s, { add: [card('pr-2', { after: ['pr-1'], risks: ['Breaks CI'], explain: 'Plain words', context: 'Rebased on master', items: [{ label: 'a' }, { label: 'b' }] })] }).stack!;
+  s = applyChange(s, { update: [{ id: 'pr-2', after: [], risks: [], explain: '', context: '', items: [] }] }).stack!;
+  const c = s.cards[1];
+  assert.deepEqual([c.after, c.risks, c.explain, c.context, c.items], [undefined, undefined, undefined, undefined, undefined]);
+  // a field the update leaves out stays
+  s = applyChange(s, { update: [{ id: 'pr-2', risks: ['Slow build'] }] }).stack!;
+  s = applyChange(s, { update: [{ id: 'pr-2', explain: 'New words' }] }).stack!;
+  assert.deepEqual(s.cards[1].risks, ['Slow build']);
+});
+
 test('withdraw, status and back', () => {
   let s = made(['pr-1', 'pr-2', 'pr-3']);
   s = applyChange(s, { withdraw: [{ id: 'pr-3', why: 'covered by #2010' }] }).stack!;

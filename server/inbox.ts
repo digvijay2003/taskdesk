@@ -340,6 +340,7 @@ export function upsertThread(person: string | null, body: Record<string, unknown
   const ext = str(body.ext, 400);
   if (!ext) throw new Error('ext is missing (the channel\'s own id of the conversation)');
   let t = data.threads.find((x) => x.source === source.id && x.ext === ext);
+  checkDraft(t, body.draft);
   const now = Date.now();
   if (!t) {
     t = { id: randomUUID().slice(0, 10), source: source.id, ext, people: [], messages: [], state: 'needs', updatedAt: now, unread: true };
@@ -390,20 +391,31 @@ function settleStaleSend(t: InboxThread, now = Date.now()) {
   }
 }
 
+/** Throws when `draft` may not be set on `t`. Called before a write changes anything, so a refused write leaves the
+ *  thread as it was. A draft being sent is never changed (the send records the text it sent). */
+function checkDraft(t: InboxThread | undefined, draft: unknown) {
+  if (draft === undefined) return;
+  const sending = !!t?.draft && sendingNow(t.draft);
+  if (draft === null || draft === '') {
+    if (sending) throw new Error('It is being sent right now');
+    return;
+  }
+  const d = typeof draft === 'string' ? { text: draft } : (draft as Record<string, unknown>);
+  if (typeof d?.text !== 'string' || !d.text.slice(0, 20000).trim()) throw new Error('draft text is empty');
+  if (sending) throw new Error('It is being sent right now');
+}
+
 function setDraftOn(t: InboxThread, draft: unknown, by: 'agent' | 'person') {
+  checkDraft(t, draft);
   settleStaleSend(t);
   if (draft === null || draft === '') {
-    if (t.draft && sendingNow(t.draft)) throw new Error('It is being sent right now');
     t.draft = undefined;
     if (t.state === 'draft') t.state = 'needs';
     return;
   }
   const d = typeof draft === 'string' ? { text: draft } : (draft as Record<string, unknown>);
-  const text = typeof d?.text === 'string' ? d.text.slice(0, 20000) : '';
-  if (!text.trim()) throw new Error('draft text is empty');
-  // A draft being sent is never changed (the send records the text it sent). A draft the person edited is never
-  // overwritten by the agent's next sync, unless the agent says `replace`.
-  if (t.draft && sendingNow(t.draft)) throw new Error('It is being sent right now');
+  const text = (d.text as string).slice(0, 20000);
+  // A draft the person edited is never overwritten by the agent's next sync, unless the agent says `replace`.
   if (by === 'agent' && t.draft?.by === 'person' && t.draft.state === 'ready' && d.replace !== true) return;
   t.draft = { text, at: Date.now(), by, state: 'ready', note: str(d.note, 300), to: str(d.to, 400) ?? t.draft?.to };
   if (t.state === 'needs' || t.state === 'done') t.state = 'draft';
@@ -417,6 +429,7 @@ export function updateThread(person: string | null, id: string, body: Record<str
   const data = readInbox(person);
   const t = data.threads.find((x) => x.id === id);
   if (!t) throw new Error('No such thread');
+  checkDraft(t, body.draft);
   if (body.state !== undefined) t.state = cleanState(body.state);
   if (body.summary !== undefined) t.summary = str(body.summary, 300);
   if (body.unread !== undefined) t.unread = body.unread === true;

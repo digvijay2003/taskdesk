@@ -97,8 +97,8 @@ object BugReports {
     /** The sheet's line above its buttons: why GitHub is the preferred way. `github`: the person's GitHub login. */
     fun githubNote(repo: String?, github: String?): String {
         val r = repo?.takeIf { it.isNotBlank() } ?: REPO
-        return if (github.isNullOrBlank()) tr("Preferred: an agent opens a public issue in {repo} by its contribution guide and, when it can, a pull request with the fix. You see the text before it posts. It asks you to sign in to GitHub first.", "repo" to r)
-        else tr("Preferred: an agent opens a public issue in {repo} by its contribution guide and, when it can, a pull request with the fix. You see the text before it posts.", "repo" to r)
+        return if (github.isNullOrBlank()) tr("Preferred: an agent prepares a public issue in {repo} with steps to reproduce the problem. You see the text before it posts. It asks you to sign in to GitHub first.", "repo" to r)
+        else tr("Preferred: an agent prepares a public issue in {repo} with steps to reproduce the problem. You see the text before it posts.", "repo" to r)
     }
 
     /** Settings › Bug reports, the GitHub row. */

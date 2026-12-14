@@ -98,6 +98,12 @@ export function splitDiff(diff: string): FileDiff[] {
   return files;
 }
 
+/** The editor's text with the file's own line ends: a textarea turns every CRLF into LF. */
+export function withLineEnds(edited: string, loaded: string): string {
+  const crlf = loaded.split('\r\n').length - 1;
+  return crlf > loaded.split('\n').length - 1 - crlf ? edited.replace(/\n/g, '\r\n') : edited;
+}
+
 /** The word for a git status code. */
 export function statusWord(s: string): string {
   if (s === '??') return 'New';

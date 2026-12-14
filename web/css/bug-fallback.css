@@ -1,0 +1,2 @@
+/* Report sheet fallback (web/BugReport.tsx): Copy report and the prefilled GitHub issue, when sending is off. */
+.bug-fallback { display: flex; flex-wrap: wrap; gap: 4px; margin-top: -4px; }

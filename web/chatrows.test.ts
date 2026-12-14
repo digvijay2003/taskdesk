@@ -41,3 +41,20 @@ test("tool groups match by their tools", () => {
   assert.ok(sameItem({ type: "tools", id: "g", tools: t }, { type: "tools", id: "g", tools: [...t] }));
   assert.ok(!sameItem({ type: "tools", id: "g", tools: t }, { type: "tools", id: "g", tools: [t[0]] }));
 });
+
+test("an older row whose own time label moved on is drawn again (#2351)", () => {
+  const cache = newRowCache();
+  const items = [ev("old"), ev("new")];
+  let label = "now";
+  let drawn: string[] = [];
+  const draw = (it: Item) => (drawn.push(it.type === "event" ? it.ev.id : it.id), [label]);
+  const o = { slow: [], keep: () => true, tail: 1, stamp: () => label };
+  cachedRows(cache, items, draw, o);
+  drawn = [];
+  cachedRows(cache, items, draw, o);
+  assert.deepEqual(drawn, ["new"], "same label: the older row is reused");
+  label = "1h";
+  drawn = [];
+  cachedRows(cache, items, draw, o);
+  assert.deepEqual(drawn, ["old", "new"]);
+});

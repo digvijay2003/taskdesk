@@ -534,12 +534,12 @@ export function sweep(now = Date.now()) {
 /** The phone approved (after Face ID) and sends the access token it minted. A kit connector's approval (`kind:
  *  'connector'`) carries none: its key or sign-in stays in the kit, and the approval's own random token is only the
  *  key of this grant's calls to the gateway. */
-export function approve(person: string, grantId: string, accessToken: unknown, expiresIn: unknown, scope?: unknown, cred?: Cred): Grant {
+export function approve(person: string, grantId: string, accessToken: unknown, expiresIn: unknown, scope?: unknown, cred?: Cred, linkedOk = false): Grant {
   const g = getGrant(grantId);
   if (!g || g.person !== person) throw new Error('No such request.');
   if (g.state !== 'pending') throw new Error(`This request is ${g.state} already.`);
-  // A sealed connector opens only with its key request on one of the person's devices (connseal.ts), never here.
-  if (g.linked && !cred) throw new Error('This connector is sealed to your devices: approve its request with Face ID or Touch ID (Passwords › Requests).');
+  // A linked connector opens only through its key request on one of the person's devices (connseal.ts), never here.
+  if (g.linked && !cred && !linkedOk) throw new Error('This connector is sealed to your devices: approve its request with Face ID or Touch ID (Passwords › Requests).');
   if (g.account.startsWith('kit_')) {
     if (!kitAccountsOf(person).some((a) => a.id === g.account)) throw new Error('This connector no longer asks you: its level changed.');
     accessToken = randomBytes(24).toString('hex');
@@ -628,11 +628,23 @@ function wake(grantId: string) {
   waiters.delete(grantId);
 }
 
+/** Requests a tool call waits for right now (a tool call of the connector, `protected_access`): their decision comes
+ *  back as that call's result, so the agent gets no message about it (tools.ts). How many calls wait, per request. */
+const waiting = new Map<string, number>();
+export const grantWaited = (grantId: string) => waiting.has(grantId);
+
 /** Waits until the request is decided or `ms` passed; returns the grant as it is then. */
 export function waitFor(grantId: string, ms: number): Promise<Grant | undefined> {
   const g = getGrant(grantId);
   if (!g || g.state !== 'pending') return Promise.resolve(g);
-  return new Promise((resolve) => {
+  waiting.set(grantId, (waiting.get(grantId) ?? 0) + 1);
+  // Counted until after the decision's listener ran (it runs right after `wake`, before this settles).
+  const unwait = () => {
+    const n = (waiting.get(grantId) ?? 1) - 1;
+    if (n > 0) waiting.set(grantId, n);
+    else waiting.delete(grantId);
+  };
+  return new Promise<Grant | undefined>((resolve) => {
     const done = () => {
       clearTimeout(t);
       waiters.get(grantId)?.delete(done);
@@ -642,7 +654,7 @@ export function waitFor(grantId: string, ms: number): Promise<Grant | undefined>
     t.unref?.();
     if (!waiters.has(grantId)) waiters.set(grantId, new Set());
     waiters.get(grantId)!.add(done);
-  });
+  }).finally(unwait);
 }
 
 /** The access of an active grant, for the gateway call (never logged, never returned to anyone else). */

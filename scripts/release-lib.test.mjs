@@ -3,11 +3,25 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   androidBuildOf, betaVersion, buildTags, desktopBuildOf, ciState, compareVersions, iosBuildOf, isGreen, newestBeta, newestStable,
-  nextBetaNumber, nextMinor, nextPatch, parseVersion, pickBuild, playBuildFor, releaseChangelog, setPackageVersion, statusText, unreleasedEntries,
+  nextBetaNumber, nextPatch, versionAfterStable, parseVersion, pickBuild, playBuildFor, releaseChangelog, setPackageVersion, statusText, unreleasedEntries,
   marketingVersionOf, setMarketingVersion, versionLabel, versionGap, buildsLine, thanksLines, trunkTags,
-  betaDownloadNotes, isOff, pickStableBeta, retagAfterStable, reviewOutcome,
+  betaDownloadNotes, isOff, pickStableBeta, retagAfterStable, reviewedReleaseNotes, reviewOutcome,
 } from './release-lib.mjs'
 import { readFileSync } from 'node:fs'
+
+test('release notes must be reviewed for the full commit and tag before publication', () => {
+  const plan = { sha: 'a'.repeat(40), tag: 'v0.5.0-beta.4' }
+  const review = { ...plan, text: '\n## Changes\n\n- Detail\n' }
+  assert.equal(reviewedReleaseNotes(plan, review), '## Changes\n\n- Detail')
+  assert.throws(() => reviewedReleaseNotes(plan), /Provide the reviewed release notes/)
+  assert.throws(() => reviewedReleaseNotes(plan, { ...review, text: ' ' }), /Provide the reviewed release notes/)
+  assert.throws(() => reviewedReleaseNotes(plan, { ...review, tag: 'v0.5.0-beta.5' }), /must match/)
+  assert.throws(() => reviewedReleaseNotes(plan, { ...review, sha: plan.sha.slice(0, 7) }), /must match/)
+  assert.throws(() => reviewedReleaseNotes(plan, { ...review, sha: 'b'.repeat(40) }), /must match/)
+  for (const metadata of ['iPhone build: 9000.', 'Android: 8.0.0 (9000).', 'Platforms: server,desktop,ios', '<!-- desktop: desktop-v8.0.0 -->']) {
+    assert.throws(() => reviewedReleaseNotes(plan, { ...review, text: metadata }), /workflow adds it/)
+  }
+})
 
 test('versions: parse and order, a beta before its stable version', () => {
   assert.deepEqual(parseVersion('v0.3.1-beta.2'), { major: 0, minor: 3, patch: 1, beta: 2 })
@@ -16,10 +30,14 @@ test('versions: parse and order, a beta before its stable version', () => {
   const sorted = ['v0.3.1', 'v0.3.1-beta.10', 'v0.3.0', 'v0.3.1-beta.2', 'v0.10.0', 'v0.4.0-beta.1'].sort(compareVersions)
   assert.deepEqual(sorted, ['v0.3.0', 'v0.3.1-beta.2', 'v0.3.1-beta.10', 'v0.3.1', 'v0.4.0-beta.1', 'v0.10.0'])
   assert.equal(nextPatch('0.3.9'), '0.3.10')
-  // A regular stable raises the middle number; a hotfix the last (docs/RELEASING.md, "Versions").
-  assert.equal(nextMinor('0.4.0'), '0.5.0')
-  assert.equal(nextMinor('0.4.2'), '0.5.0')
-  assert.equal(nextMinor('1.9.0'), '1.10.0')
+})
+
+test('after a stable master moves to the next patch, never back', () => {
+  assert.equal(versionAfterStable('0.5.0', '0.5.0'), '0.5.1')
+  assert.equal(versionAfterStable('0.5.9', '0.5.9'), '0.5.10')
+  // A minor set by hand stays (and so does master after a hotfix of an older minor).
+  assert.equal(versionAfterStable('0.5.1', '0.6.0'), '0.6.0')
+  assert.equal(versionAfterStable('0.4.1', '0.5.2'), '0.5.2')
 })
 
 test('newest stable and beta tags ignore other tags', () => {
@@ -42,7 +60,7 @@ test('a beta is always package.json\'s version, and refused while that version i
   assert.equal(betaVersion('0.4.0', ['v0.3.0', 'v0.3.1-beta.2']), '0.4.0')
   assert.equal(betaVersion('0.1.0', []), '0.1.0')
   // package.json not raised yet after the stable v0.4.0: no invented next version, a clear reason instead.
-  assert.throws(() => betaVersion('0.4.0', ['v0.4.0']), (e) => e.versionGap === true && /already released as the stable v0\.4\.0: merge the version bump first \(the pull request of the branch changelog-v0\.4\.0.*to 0\.5\.0\)/.test(e.message))
+  assert.throws(() => betaVersion('0.4.0', ['v0.4.0']), (e) => e.versionGap === true && /already released as the stable v0\.4\.0: merge the version bump first \(the pull request of the branch changelog-v0\.4\.0.*to 0\.4\.1\)/.test(e.message))
   // A hotfix 0.4.1 (release branch) leaves master on 0.5.0: its betas go on.
   assert.equal(betaVersion('0.5.0', ['v0.4.0', 'v0.4.1']), '0.5.0')
   assert.throws(() => betaVersion('0.3.1', ['v0.3.2']), /already released/)
@@ -338,7 +356,7 @@ test('a release hold (STABLE_PROMOTE, PLAY_PROMOTE) is on with off, false, 0 or 
   for (const v of ['', undefined, null, 'on', 'true', '1']) assert.equal(isOff(v), false, String(v))
 })
 
-test('stable: the newest beta at least 72 h old, none while a regression is open', () => {
+test('stable: the newest beta at least 24 h old, none while a regression is open', () => {
   const now = Date.parse('2026-12-14T09:30:00Z')
   const betas = [ // newest first
     { tag: 'v0.3.3-beta.4', version: '0.3.3', date: '2026-12-14T03:00:00Z' },
@@ -347,13 +365,13 @@ test('stable: the newest beta at least 72 h old, none while a regression is open
     { tag: 'v0.3.3-beta.1', version: '0.3.3', date: '2026-12-10T03:00:00Z' },
   ]
   const stable = { tag: 'v0.3.2', version: '0.3.2' }
-  assert.equal(pickStableBeta({ betas, stable, now }).beta.tag, 'v0.3.3-beta.2')
+  assert.equal(pickStableBeta({ betas, stable, now }).beta.tag, 'v0.3.3-beta.3')
   // Any open regression blocks, also one opened before every beta and labelled later.
   assert.match(pickStableBeta({ betas, stable, now, regressions: [{ number: 5, createdAt: '2026-12-11T20:00:00Z' }] }).reason, /regression.*#5/)
   assert.match(pickStableBeta({ betas, stable, now, regressions: [{ number: 6, createdAt: '2026-11-01T00:00:00Z' }] }).reason, /#6/)
-  assert.match(pickStableBeta({ betas: betas.slice(0, 2), stable, now }).reason, /72 h old/)
+  assert.match(pickStableBeta({ betas: betas.slice(0, 1), stable, now }).reason, /24 h old/)
   assert.match(pickStableBeta({ betas, stable: { tag: 'v0.3.3', version: '0.3.3' }, now }).reason, /no beta newer/i)
-  assert.equal(pickStableBeta({ betas, now }).beta.tag, 'v0.3.3-beta.2')
+  assert.equal(pickStableBeta({ betas, now }).beta.tag, 'v0.3.3-beta.3')
 })
 
 test("TestFlight: another build in Apple's review is a warning, not a failure", () => {
@@ -373,7 +391,7 @@ test('beta notes name the Beta and Stable downloads and the edge switch', () => 
 test('the status text names the stable candidate, or why there is none', () => {
   const base = { edge: null, beta: null, stable: null, edgeToBeta: [], betaToStable: [] }
   assert.match(statusText({ ...base, stableCandidate: { tag: 'v0.3.3-beta.2', hours: 78 } }), /stable candidate: v0\.3\.3-beta\.2 \(78 h on beta\)/)
-  assert.match(statusText({ ...base, stableCandidate: { tag: null, reason: 'No beta is 72 h old yet.' } }), /stable candidate: none \(No beta is 72 h old yet\.\)/)
+  assert.match(statusText({ ...base, stableCandidate: { tag: null, reason: 'No beta is 24 h old yet.' } }), /stable candidate: none \(No beta is 24 h old yet\.\)/)
   // After a stable the version bump pull request still open: the status says so, with the pull request.
   const reason = 'package.json is 0.3.2, which is already released as the stable v0.3.2: merge the version bump first.'
   assert.match(statusText({ ...base, versionBump: { version: '0.3.2', stable: 'v0.3.2', reason, pr: { number: 1012, url: 'https://github.com/o/r/pull/1012' } } }), /version bump missing: package\.json is 0\.3\.2.*Open pull request: #1012/)
@@ -381,21 +399,21 @@ test('the status text names the stable candidate, or why there is none', () => {
   assert.doesNotMatch(statusText(base), /version bump/)
 })
 
-test('after a stable from an older beta, the newest beta is tagged again as the next minor only when its commit carries that version', () => {
+test('after a stable from an older beta, the newest beta is tagged again as the next patch only when its commit carries that version', () => {
   const betas = [
     { tag: 'v0.4.0-beta.7', version: '0.4.0', beta: 7, sha: 'c'.repeat(40) },
     { tag: 'v0.4.0-beta.4', version: '0.4.0', beta: 4, sha: 'a'.repeat(40) },
   ]
   const names = ['v0.3.2', 'v0.4.0-beta.4', 'v0.4.0-beta.7']
-  // The newest beta's commit says 0.4.0 (as every beta of 0.4.0 does): no tag of 0.5.0 on it, the reason instead.
+  // The newest beta's commit says 0.4.0 (as every beta of 0.4.0 does): no tag of 0.4.1 on it, the reason instead.
   const blocked = retagAfterStable({ betas, version: '0.4.0', sha: 'a'.repeat(40), names, versionAt: () => '0.4.0' })
   assert.equal(blocked.tag, undefined)
   assert.equal(blocked.from, 'v0.4.0-beta.7')
-  assert.match(blocked.blocked, /carries version 0\.4\.0, not 0\.5\.0.*beta installs get the stable 0\.4\.0/)
+  assert.match(blocked.blocked, /carries version 0\.4\.0, not 0\.4\.1.*beta installs get the stable 0\.4\.0/)
   assert.ok(retagAfterStable({ betas, version: '0.4.0', sha: 'a'.repeat(40), names }).blocked, 'an unknown version never gets a tag')
-  // Its commit says 0.5.0: tagged again as 0.5.0-beta.1.
-  assert.deepEqual(retagAfterStable({ betas, version: '0.4.0', sha: 'a'.repeat(40), names, versionAt: () => '0.5.0' }), { tag: 'v0.5.0-beta.1', sha: 'c'.repeat(40), from: 'v0.4.0-beta.7' })
-  assert.equal(retagAfterStable({ betas, version: '0.4.0', sha: 'a'.repeat(40), names: [...names, 'v0.5.0-beta.1'], versionAt: () => '0.5.0' }).tag, 'v0.5.0-beta.2')
+  // Its commit says 0.4.1: tagged again as 0.4.1-beta.1.
+  assert.deepEqual(retagAfterStable({ betas, version: '0.4.0', sha: 'a'.repeat(40), names, versionAt: () => '0.4.1' }), { tag: 'v0.4.1-beta.1', sha: 'c'.repeat(40), from: 'v0.4.0-beta.7' })
+  assert.equal(retagAfterStable({ betas, version: '0.4.0', sha: 'a'.repeat(40), names: [...names, 'v0.4.1-beta.1'], versionAt: () => '0.4.1' }).tag, 'v0.4.1-beta.2')
   assert.equal(retagAfterStable({ betas, version: '0.4.0', sha: 'c'.repeat(40), names }), null)
   // A newer version's beta sorts after the stable already: nothing to do.
   assert.equal(retagAfterStable({ betas: [{ tag: 'v0.5.0-beta.1', version: '0.5.0', beta: 1, sha: 'd'.repeat(40) }, ...betas], version: '0.4.0', sha: 'a'.repeat(40), names }), null)

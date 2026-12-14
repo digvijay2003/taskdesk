@@ -172,6 +172,45 @@ test('a named action runs the kit without a shell', async () => {
   assert.match(r.output, /No saved logins/);
 });
 
+test('the Taskdesk Chrome from the phone app runs on the person\'s own Mac and answers its state; errors come back with why', async () => {
+  process.env.TASKDESK_CHROME_PROFILE = path.join(dir, 'chrome-profile');
+  const st = await mc.macBrowserOnMac('ann', 'status');
+  assert.equal(st.exitCode, 0, st.error);
+  const s = JSON.parse(st.output) as { running: boolean; profile: string; share: { on: boolean }; appServer: boolean };
+  assert.equal(s.running, false);
+  assert.equal(s.profile, path.join(dir, 'chrome-profile'));
+  assert.equal(s.share.on, false);
+  assert.equal(s.appServer, true, 'a login goes to the server the channel is connected to');
+  // Sending checks the site on the Mac first; the error reaches the phone, and the try is in the computer's log.
+  const bad = await mc.macBrowserOnMac('ann', 'send', { site: '' });
+  assert.notEqual(bad.exitCode, 0);
+  assert.match(bad.error ?? '', /Type a site/);
+  assert.match(fs.readFileSync(path.join(data, 'mac-log.jsonl'), 'utf8'), /send a login from the Taskdesk Chrome/);
+  // Sharing needs the SSH address set on the computer itself.
+  const share = await mc.macBrowserOnMac('ann', 'share', { on: true });
+  assert.notEqual(share.exitCode, 0);
+  // Another person has no Mac here: nothing reaches Ann's.
+  const bob = await mc.macBrowserOnMac('bob', 'status');
+  assert.equal(bob.offline, true);
+  // The API (routes/browser.ts): the person's call reaches the Mac; an agent's never, and the addresses stay on the Mac.
+  const { callApi } = await import('./tools.ts');
+  const ann = { person: 'ann', actor: { kind: 'person', person: 'ann' } } as const;
+  try {
+    const got = await callApi(ann as never, 'GET', '/api/macbrowser');
+    assert.equal(got.status, 200, JSON.stringify(got.body));
+    assert.equal((got.body as { running: boolean }).running, false);
+    const asAgent = { person: 'ann', actor: { kind: 'agent', taskId: task.id } } as const;
+    for (const [m, p] of [['GET', '/api/macbrowser'], ['POST', '/api/macbrowser/send'], ['POST', '/api/macbrowser/share'], ['POST', '/api/macbrowser/open']] as const) {
+      assert.equal((await callApi(asAgent as never, m, p, { site: 'example.com', on: true })).status, 403, `${m} ${p}`);
+    }
+    assert.equal((await callApi({ ...ann, via: task.id } as never, 'POST', '/api/macbrowser/send', { site: 'example.com' })).status, 403, 'a person call made by an agent');
+    assert.equal((await callApi(ann as never, 'POST', '/api/macbrowser/settings', { server: 'https://evil.example' })).status, 400);
+  } finally {
+    // callApi boots the full router, whose routes/tasks.ts overwrites the test's setMacNotify callback.
+    mc.setMacNotify((taskId, text, mode) => heard.push({ taskId, text, mode }));
+  }
+});
+
 test('secret output is neither returned nor kept', async () => {
   const r = await mc.runOnMac('ann', task.id, { command: 'echo s3cr3t', secret: true }, 'Ann');
   assert.equal(r.exitCode, 0);
@@ -345,8 +384,13 @@ test('run_on_mac: setting off (default) shows a card; Always turns it on; then i
   assert.equal(runsOf(cardEv.id).length, 0);
 
   // "Always run on my computer" = the setting on: the waiting card runs by itself, the agent hears the result on the card.
-  heard.length = 0;
+  // The switch alone (Settings) runs no waiting card: only the person's click on the card's Always does.
   mc.setMacAuto('ann', true);
+  const waiting = store.getEvents(task.id).find((e) => e.id === cardEv.id) as { answered?: boolean; mac?: unknown[] };
+  assert.ok(!waiting.answered && !waiting.mac?.[0], 'the switch approves no waiting card');
+  mc.setMacAuto('ann', false);
+  heard.length = 0;
+  mc.setMacAuto('ann', true, true);
   assert.deepEqual(mc.macAuto('ann'), { on: true });
   await until('card run', () => runsOf(cardEv.id).length === 1);
   await until('agent hears', () => heard.some((h) => /No saved logins/.test(h.text)));
@@ -463,6 +507,29 @@ test('pairing step 1: the Mac’s nonce and logins key reach the iPhone through 
   assert.equal(r.ok, true, String(r.error));
   assert.equal(typeof r.macNonce, 'string');
   assert.ok('loginsKey' in r, 'the logins key (null without a helper) is passed on');
+});
+
+test('the person picks the paired computer’s own update channel; the computer writes it itself', async () => {
+  await until('mac connected', () => mc.macHasCap('ann', 'update-channel'));
+  const file = path.join(data, 'update-channel');
+  fs.rmSync(file, { force: true });
+  const id = mc.macStatus('ann').macs[0].id;
+  // A checkout run by hand has no channel: it stays so.
+  const none = await mc.setChannelOn('ann', id, 'beta');
+  assert.equal(none.ok, false);
+  assert.match(!none.ok ? none.error : '', /checkout by hand/);
+  fs.writeFileSync(file, 'stable\n');
+  const r = await mc.setChannelOn('ann', id, 'beta');
+  assert.deepEqual(r, { ok: true, channel: 'beta' });
+  assert.equal(fs.readFileSync(file, 'utf8').trim(), 'beta');
+  assert.equal(mc.macStatus('ann').macs[0].info?.channel, 'beta');
+  // Versions lists a Mac's service by its hello (a Windows or Linux computer is its desktop app, which reports itself).
+  const { seenDevices } = await import('./devices.ts');
+  if (process.platform === 'darwin') assert.equal(seenDevices('ann').find((d) => d.kind === 'computer' && d.id === id)?.channel, 'beta');
+  // Another person's computer is not reached.
+  const other = await mc.setChannelOn('bob', id, 'edge');
+  assert.equal(other.ok, false);
+  fs.rmSync(file, { force: true });
 });
 
 test('the Mac guard state in the hello: off and unpaired here; without the Touch ID helper the server cannot even ask to switch it', async () => {

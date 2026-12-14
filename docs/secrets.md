@@ -43,6 +43,11 @@ own "Needs you", `connectors` the broken connectors, `total` both with a connect
 change and the move read the connectors' state again first (`refreshLogins`), so the count follows at once. The
 phones show a pointer to Settings › Passwords and keys › Keys on their Passwords page (read only).
 
+The phone apps have the same Keys page as the web, Show and Copy included: a key that fills at once shows its value
+inline with Hide, and Copy puts it on the clipboard marked sensitive, cleared after 60 s. Each Show and Copy asks for
+face, fingerprint or the device code right before the call (iPhone: LocalAuthentication; Android: `secure/Keys.kt`
+`Auth.confirm`). A key at another level opens only on a device that holds its vault, as on the web.
+
 ## One way to read a key
 
 Every reader goes through one function, which knows the levels:
@@ -86,7 +91,7 @@ Otherwise the old copies stay, read only (see "Old copies"), and a key not in th
 | `POST /api/secrets/set` | `{ name, service?, value, title?, level? }` |
 | `POST /api/secrets/delete` | into its vault's archive |
 | `POST /api/secrets/level` | `{ name, service?, level }`, out of "Fills at once" |
-| `POST /api/secrets/reveal` | a "Fills at once" value; the person only, never from the server itself on a shared server |
+| `POST /api/secrets/reveal` | a "Fills at once" value; the person only, never from the server itself on a shared server; the phone apps too (the phone listener lets it through, never keeps its answer for a repeat, and the app asks for face, fingerprint or the device code first) |
 | `POST /api/secrets/check` | one cheap request with a key of a known service (Stripe, GitHub, Linear, Slack, Resend, OpenRouter, OpenAI, HubSpot, Cal.com, Telnyx) |
 | `POST /api/secrets/title` | `{ name, service?, title }` |
 

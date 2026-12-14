@@ -6,13 +6,13 @@
 import { createElement, useEffect, useMemo, useRef, useState } from "react";
 import { api, type Link } from "./api.ts";
 import { I } from "./icons.tsx";
-import { Button, Dot, Empty, IconButton, Select, Kbd } from "./ui.tsx";
+import { Button, Dot, Empty, IconButton, Select, Shimmer, Kbd } from "./ui.tsx";
 import { Omnibox } from "./Omnibox.tsx";
 import { matches, recordVisit, type HistEntry } from "./omnibox.ts";
 import { Button as UiButton } from "./components/ui/button.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
 import { linkTarget } from "./mode.ts";
-import { openLink, PREVIEW_OK, previewNavKey } from "./links.ts";
+import { openExternal, openLink, PREVIEW_OK, previewNavKey, safeHref } from "./links.ts";
 import { previewUrlHere } from "./netlinks.ts";
 import { readWidgetMsg } from "./widget.ts";
 import { canCapture, FrameHost, framePlace, frameShot, frameSrc, frameViewShot, isFilePreview, isWidgetPreview, shownAddress } from "./framehost.ts";
@@ -245,7 +245,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
   const framed = inFrame(preview.url);
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const [frameUrl, setFrameUrl] = useState("");
-  const [frameKey, setFrameKey] = useState(0);
+  const [frameLoad, setFrameLoad] = useState<{ key: number; source?: string; src?: string }>({ key: 0 });
   // The frame's own history (a sandboxed frame's history is not readable from here): the pages it showed, and where
   // Back and Forward stand in it. `jump` is the page a Back or Forward is loading, so its arrival is no new step.
   const hist = useRef<{ list: string[]; at: number; jump: string | null }>({ list: [], at: -1, jump: null });
@@ -268,10 +268,9 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
   const pending = useRef(false);
   const reload = () => {
     if (framed) {
-      // The sandboxed page is another origin: load its address again (the iframe anew when it is the start page).
-      const f = frameRef.current;
-      if (f && frameUrl && frameUrl !== new URL(frameSrc(preview.url), location.href).href) f.src = frameUrl;
-      else setFrameKey((k) => k + 1);
+      setLoading(true);
+      // Mount a new frame at the current address. Setting its src to the same URL with a fragment can skip loading.
+      setFrameLoad(({ key }) => ({ key: key + 1, source: preview.url, src: frameUrl || frameSrc(preview.url) }));
       return;
     }
     const wv = ref.current;
@@ -509,9 +508,11 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
 
   useEffect(() => {
     setReady(false);
+    setFailed("");
     pending.current = false;
     if (framed) {
       setFrameUrl("");
+      setFrameLoad((load) => load.src ? { key: load.key } : load);
       hist.current = { list: [], at: -1, jump: null };
       return;
     }
@@ -533,9 +534,10 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
       setSignIn(login);
       if (t && !login && !/^claude( artifact)?$/i.test(t.trim())) setTitle(t.replace(/\s*[|–-]\s*Claude$/, ""));
     };
+    // A load keeps the "not running" screen of a failed one until a page arrives (did-navigate below): a retry (back
+    // on the tab, online again, Reload) that fails again must not flash the loading state between two dead screens.
     const onStart = () => {
       setLoading(true);
-      setFailed("");
       // A new page: a running pick is gone with the old one.
       if (run.current) {
         run.current = 0;
@@ -569,7 +571,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
     // of a blank white pane.
     const onNavigate = (e: Event) => {
       const code = (e as Event & { httpResponseCode?: number }).httpResponseCode;
-      if (code === 502 || code === 503 || code === 504) setFailed(`HTTP_${code}`);
+      setFailed(code === 502 || code === 503 || code === 504 ? `HTTP_${code}` : "");
       sync();
     };
     wv.addEventListener("dom-ready", onReady);
@@ -592,13 +594,18 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
 
   const go = (to: "back" | "forward" | "start") => {
     if (framed) {
-      if (to === "start") return setFrameKey((k) => k + 1);
+      if (to === "start") {
+        setLoading(true);
+        setFrameLoad(({ key }) => ({ key: key + 1 }));
+        return;
+      }
       const hs = hist.current;
       const at = hs.at + (to === "back" ? -1 : 1);
       const f = frameRef.current;
       if (!f || at < 0 || at >= hs.list.length) return;
       hs.at = at;
       hs.jump = hs.list[at];
+      setLoading(true);
       f.src = hs.list[at];
       return;
     }
@@ -717,10 +724,12 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
       const inside = /^[a-z]+:\/\//i.test(want) ? want : new URL(want.replace(/^\/+/, ""), new URL(scope, start)).href;
       const u = framePlace(preview.url, inside);
       if (u && frameRef.current) {
+        const current = frameUrl || start.href;
+        if (u.split("#")[0] !== current.split("#")[0]) setLoading(true);
         frameRef.current.src = u;
         return;
       }
-      if (/^https?:\/\//i.test(want)) window.open(want, "_blank");
+      if (/^https?:\/\//i.test(want)) openExternal(want);
       return;
     }
     const url = /^[a-z]+:\/\//i.test(want) ? want : /^(localhost|127\.|\[::1\])/.test(want) ? `http://${want}` : `https://${want}`;
@@ -774,7 +783,6 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
             {widgetPage ? preview.label || title : title}
           </span>
         )}
-        {loading && <span className="art-loading td-shimmer" role="status" aria-label={tr("Loading")} />}
         {!widgetPage && (<>
         <IconButton disabled={!nav.back} onClick={() => go("back")} tip={tr("Back · ⌘[ or ⌘←")} label={tr("Back")}>
           <I.back />
@@ -835,7 +843,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
         </IconButton>
         <IconButton
           
-          onClick={() => window.open(current(), "_blank")}
+          onClick={() => openExternal(current())}
           tip={tr("Open in your browser")} label={tr("Open in your browser")}
         >
           <I.external />
@@ -941,16 +949,18 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
       {!shown && (
         <div className="preview-note">
           {tr("This page can't be shown here.")}{" "}
-          <Button variant="primary" size="sm" onClick={() => window.open(preview.url, "_blank")}>
-            {tr("Open in your browser")}
-          </Button>
+          {safeHref(preview.url) && (
+            <Button variant="primary" size="sm" onClick={() => openExternal(preview.url)}>
+              {tr("Open in your browser")}
+            </Button>
+          )}
         </div>
       )}
       {shown && framed && (
         <iframe
           ref={frameRef}
-          key={`${preview.url}#${frameKey}`}
-          src={frameSrc(preview.url)}
+          key={`${preview.url}#${frameLoad.key}`}
+          src={frameLoad.source === preview.url ? frameLoad.src : frameSrc(preview.url)}
           className="preview-view preview-frame"
           title={title}
           allow="clipboard-write; fullscreen"
@@ -972,6 +982,11 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
         allowpopups: "true",
         className: dead ? "preview-view is-dead" : "preview-view",
       })}
+      {shown && loading && !dead && (
+        <div className="preview-loading">
+          <div className="preview-loading-label"><Shimmer aria-label={tr("Loading")}>{tr("Loading…")}</Shimmer></div>
+        </div>
+      )}
       {flashKey > 0 && <div key={flashKey} className="shot-flash" onAnimationEnd={() => setFlashKey(0)} />}
       {marking && <AreaSelect target={(framed ? frameRef.current : ref.current) as HTMLElement | null} onDone={(r) => void takeShot(r)} onCancel={() => setMarking(false)} />}
     </aside>

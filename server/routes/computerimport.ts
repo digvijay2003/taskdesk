@@ -85,7 +85,7 @@ function shOnComputer(person: string | null, mac: string, script: string, label:
       if (size <= maxBytes) out.push(d);
       else p.kill('SIGKILL');
     });
-    p.stderr.on('data', (d: Buffer) => (err = (err + d.toString()).slice(-2000)));
+    p.stderr.setEncoding('utf8').on('data', (d: string) => (err = (err + d).slice(-2000)));
     p.on('error', () => {});
     const timer = setTimeout(() => p.kill('SIGKILL'), timeoutMs);
     p.once('exit', (code: number | null) => {
@@ -250,7 +250,7 @@ function keyProc(person: string | null, mac: string, run: KeyRun): KeyProc {
   if (run.via === 'spawn') {
     const p = spawnOnMac(person, { argv: [], script: run.script, cwd: '~', taskId: KEY_TASK, label: 'Use Claude from your computer: claude setup-token', mac, purpose: 'claude-key' });
     p.stdout.on('data', (d: Buffer) => outs.forEach((f) => f(d.toString('utf8'))));
-    p.stderr.on('data', (d: Buffer) => outs.forEach((f) => f(d.toString('utf8'))));
+    p.stderr.setEncoding('utf8').on('data', (d: string) => outs.forEach((f) => f(d)));
     p.on('error', () => {});
     // A refusal on the computer comes as stderr text (the flow keeps it as the detail) and exit 1.
     p.once('exit', (code: number | null) => exits.forEach((f) => f(code ? `exit ${code}` : null)));

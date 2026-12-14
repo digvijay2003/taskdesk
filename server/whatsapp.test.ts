@@ -21,6 +21,8 @@ test('numbers: country code kept, formats normalized, junk refused', () => {
   assert.equal(wa.normalizeNumber('+1 555 0123'), '15550123');
   assert.equal(wa.normalizeNumber('001 555 0123'), '15550123');
   assert.equal(wa.normalizeNumber('15550123'), '15550123');
+  assert.equal(wa.normalizeNumber('+49 (0) 170 1234567'), '491701234567'); // private-scan: allow made-up number
+  assert.equal(wa.normalizeNumber('0049 (0)170 1234567'), '491701234567');
   assert.equal(wa.normalizeNumber('12'), null);
   assert.equal(wa.normalizeNumber('abc'), null);
 });
@@ -85,6 +87,9 @@ test('a GitHub card in the messenger says to answer 1 to send it', () => {
   const card = ev({ id: 'g1', kind: 'ask', question: 'Send this bug report to the Taskdesk team on GitHub?', context: '**Title**\n\nBody', report: 'br_1', options: [{ label: 'Send', reply: 'report-send' }, { label: 'Not now', reply: 'report-no' }], links: [], commands: [] });
   assert.deepEqual(wa.routeReply([card], '1'), { action: 'reply', body: { text: 'report-send', askId: 'g1' } });
   assert.match(wa.outgoing(card)!.text, /Answer 1 to send it, 2 to drop it/);
+  const both = ev({ id: 'g2', kind: 'ask', question: 'Report this bug report to the Taskdesk team?', context: '**Title**\n\nBody', report: 'br_2', options: [{ label: 'Report it (via GitHub)', reply: 'report-send' }, { label: 'Report it (via Email)', reply: 'report-email' }, { label: 'Not now', reply: 'report-no' }], links: [], commands: [] });
+  assert.deepEqual(wa.routeReply([both], '2'), { action: 'reply', body: { text: 'report-email', askId: 'g2' } });
+  assert.match(wa.outgoing(both)!.text, /Answer 1 for GitHub, 2 for email, 3 to drop it/);
 });
 
 test('shared line: a guest joins with a one-time code and then writes to their own agent', () => {

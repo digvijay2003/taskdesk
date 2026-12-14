@@ -3,7 +3,7 @@
 // account; ← / → (and the arrow buttons) step a day, T goes back to today. Read only. Below a narrow width the pane
 // leaves the row and opens over the list instead (InboxPage.tsx decides; css/inbox-calendar.css). The rules are in
 // inboxcalendar.ts.
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { api } from "./api.ts";
 import { I } from "./icons.tsx";
 import { Button, CloseX, IconButton, Shimmer, SkeletonRows } from "./ui.tsx";
@@ -30,19 +30,22 @@ export function CalendarPane({ day, setDay, now, full, onClose, onChannels }: { 
   const tr = useT();
   const tz = localZone();
   const key = `${tz}|${day}`;
+  const dayRef = useRef(day);
+  dayRef.current = day;
   const [data, setData] = useState<Agenda | null>(() => kept.get(key)?.v ?? null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const load = (fresh = false) => {
+    const reqDay = day;
     setBusy(true);
     setError(null);
-    api.inboxCalendar(day, tz, fresh).then(
+    api.inboxCalendar(reqDay, tz, fresh).then(
       (v) => {
         kept.set(`${v.tz}|${v.day}`, { at: Date.now(), v });
-        if (v.day === day) setData(v);
+        if (v.day === dayRef.current) setData(v);
       },
-      (e) => setError((e as Error).message),
-    ).finally(() => setBusy(false));
+      (e) => { if (reqDay === dayRef.current) setError((e as Error).message); },
+    ).finally(() => { if (reqDay === dayRef.current) setBusy(false); });
   };
   useEffect(() => {
     const k = kept.get(key);

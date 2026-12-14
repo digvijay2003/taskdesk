@@ -46,6 +46,10 @@ test('a whole page keeps its own styles, gets the CSP first, and shows in a fixe
   // A page without <head> still gets the CSP before its content.
   const bare = widgetDoc('<html><body><p>x</p></body></html>', 'w3', t);
   assert.ok(bare.indexOf('Content-Security-Policy') < bare.indexOf('<p>x</p>'));
+  // <header> must never match <head>: CSP lands inside <head>...</head>, not inside <header>.
+  const withHeader = widgetDoc('<!doctype html><html><body><header>Hi</header></body></html>', 'w4', t);
+  assert.match(withHeader, /<html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy"[\s\S]*<\/head><body><header>Hi<\/header><\/body><\/html>$/);
+  assert.ok(withHeader.includes('<header>Hi</header>'));
 });
 
 test('comments: a picked element from the frame, and the text for the reply box', () => {

@@ -1,5 +1,6 @@
 // The Files tab's rules (SidePane.tsx FilesView): the filter box (names, or "?" for the files' text), the open files
 // on its left and file paths in the chat that open there. Pure, tested in filetree.test.ts.
+import { fold } from "./find.ts";
 
 /** What the filter box asks: nothing, file names (every word in the path), or text in the files ("?" first). */
 export type Query = { kind: "none" } | { kind: "name"; words: string[] } | { kind: "text"; text: string };
@@ -10,15 +11,15 @@ export function readQuery(raw: string): Query {
     const text = s.slice(1).trim();
     return text ? { kind: "text", text } : { kind: "none" };
   }
-  const words = s.toLowerCase().split(/\s+/).filter(Boolean);
+  const words = fold(s).split(/\s+/).filter(Boolean);
   return words.length ? { kind: "name", words } : { kind: "none" };
 }
 
 /** The paths whose name holds every word; hits in the file's own name first, then shorter paths, then A-Z. */
 export function filterPaths(paths: string[], words: string[], max = 500): string[] {
-  const base = (p: string) => p.slice(p.lastIndexOf("/") + 1).toLowerCase();
+  const base = (p: string) => fold(p.slice(p.lastIndexOf("/") + 1));
   const hits = paths.filter((p) => {
-    const l = p.toLowerCase();
+    const l = fold(p);
     return words.every((w) => l.includes(w));
   });
   const inName = (p: string) => (words.every((w) => base(p).includes(w)) ? 0 : 1);

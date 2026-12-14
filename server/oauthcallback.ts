@@ -1,10 +1,24 @@
+import { checkPortOwnership } from './meshshare.ts';
+import { isMultiplayer, listPeople } from './people.ts';
+
 // Finish a browser sign-in for a program on this machine when the browser runs elsewhere (server mode: the person's
 // Mac or iPhone). Claude Code's /mcp logins, Codex and other CLIs wait for the browser on http://localhost:<port>/…;
 // on a server that address does not load in the person's browser. The person pastes the address the browser ended
 // on, and Taskdesk opens it here, where the waiting program gets it. Only http://localhost / 127.0.0.1 / [::1]
-// with a port the program opened, never Taskdesk's own ports, and only an address with the sign-in's code (or error);
+// with a port the program opened, never Taskdesk's own or internal service ports, and only an address with the
+// sign-in's code (or error); in multiplayer mode on Linux the listening socket must belong to the caller's Linux user;
 // GET only, no redirects followed, and only for the person (routes/connectors.ts), never an agent.
 const OWN_PORTS = () => new Set([Number(process.env.TASKDESK_PORT ?? 5270), Number(process.env.TASKDESK_MOBILE_PORT ?? 5272)]);
+const BLOCKED_CALLBACK_PORTS = () =>
+  new Set([
+    ...OWN_PORTS(),
+    Number(process.env.BRIDGE_EXT_PORT ?? 5710),
+    Number(process.env.BRIDGE_CLIENT_PORT ?? 9333),
+    Number(process.env.CHROME_DEBUG_PORT ?? 9222),
+    Number(process.env.TASKDESK_GATEWAY_PORT ?? 7400),
+    50443,
+    ...listPeople().map((p) => p.gateway.port),
+  ]);
 
 /** The callback URL to open here, or an error for the person. */
 export function callbackUrl(input: string): { url: URL } | { error: string } {
@@ -17,7 +31,7 @@ export function callbackUrl(input: string): { url: URL } | { error: string } {
   if (u.protocol !== 'http:') return { error: 'Only http://localhost addresses: the page the browser could not open after the sign-in.' };
   if (!['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)) return { error: 'Only localhost addresses: the page the browser could not open after the sign-in.' };
   const port = Number(u.port);
-  if (!port || port < 1024 || OWN_PORTS().has(port)) return { error: 'That port is not a sign-in waiting here.' };
+  if (!port || port < 1024 || BLOCKED_CALLBACK_PORTS().has(port)) return { error: 'That port is not a sign-in waiting here.' };
   if (u.username || u.password) return { error: 'The address must not contain a user or password.' };
   // A sign-in comes back with a code (or an error): any other local address is not one, and is never opened here.
   if (!u.searchParams.get('code') && !u.searchParams.get('error')) return { error: 'That is not the address a sign-in came back to: it has no code. Copy the whole address from the browser’s address bar.' };
@@ -25,9 +39,19 @@ export function callbackUrl(input: string): { url: URL } | { error: string } {
 }
 
 /** Opens the callback here. Returns a short line for the person (never the page or the code). */
-export async function finishCallback(input: string): Promise<{ ok: boolean; message: string }> {
+export async function finishCallback(
+  input: string,
+  opts: { person?: string | null; multi?: boolean; checkPort?: typeof checkPortOwnership } = {},
+): Promise<{ ok: boolean; message: string }> {
   const c = callbackUrl(input);
   if ('error' in c) return { ok: false, message: c.error };
+  const multi = opts.multi ?? isMultiplayer();
+  if (multi) {
+    const check = opts.checkPort ?? checkPortOwnership;
+    if (check(Number(c.url.port), opts.person ?? '', true, { requireListening: true }) !== 'ok') {
+      return { ok: false, message: 'Nothing waits on that address here (the sign-in timed out or was finished). Start it again.' };
+    }
+  }
   try {
     const r = await fetch(c.url, { redirect: 'manual', signal: AbortSignal.timeout(15_000) });
     await r.body?.cancel().catch(() => {});

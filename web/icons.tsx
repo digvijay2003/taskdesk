@@ -554,6 +554,45 @@ export const I = {
       <path d="M6 7v2a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V7M12 12v5" />
     </Svg>
   ),
+  // Settings › Environments (web/Environments.tsx): the map's tools, its network area, an SSH environment's tile.
+  minus: () => (
+    <Svg>
+      <path d="M5 12h14" />
+    </Svg>
+  ),
+  fit: () => (
+    <Svg size={15}>
+      <path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3" />
+      <rect x="8" y="8" width="8" height="8" rx="1.5" />
+    </Svg>
+  ),
+  arrowRight: () => (
+    <Svg>
+      <path d="M5 12h14M13 6l6 6-6 6" />
+    </Svg>
+  ),
+  swap: () => (
+    <Svg>
+      <path d="M4 8h14l-3-3M20 16H6l3 3" />
+    </Svg>
+  ),
+  link: () => (
+    <Svg>
+      <path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7" />
+      <path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" />
+    </Svg>
+  ),
+  shield: () => (
+    <Svg size={14}>
+      <path d="M12 22c4-2 8-5.5 8-11V6c-3 0-6-2-8-4-2 2-5 4-8 4v5c0 5.5 4 9 8 11Z" />
+    </Svg>
+  ),
+  console: () => (
+    <Svg>
+      <rect x="2.5" y="4" width="19" height="16" rx="2.5" />
+      <path d="m7 9 3 3-3 3M13 15h4" />
+    </Svg>
+  ),
   laptop: () => (
     <Svg size={12}>
       <rect x="4" y="5" width="16" height="11" rx="1.5" />

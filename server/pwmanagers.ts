@@ -93,8 +93,8 @@ export function runCli(bin: string, args: string[], env: NodeJS.ProcessEnv, inpu
     let out = '';
     let err = '';
     const t = setTimeout(() => p.kill('SIGKILL'), timeoutMs);
-    p.stdout.on('data', (d: Buffer) => (out.length < 20_000_000 ? (out += d.toString('utf8')) : undefined));
-    p.stderr.on('data', (d: Buffer) => (err.length < 20_000 ? (err += d.toString('utf8')) : undefined));
+    p.stdout.setEncoding('utf8').on('data', (d: string) => (out.length < 20_000_000 ? (out += d) : undefined));
+    p.stderr.setEncoding('utf8').on('data', (d: string) => (err.length < 20_000 ? (err += d) : undefined));
     p.stdin.on('error', () => undefined);
     p.stdin?.on('error', () => {}); // EPIPE when it exited first: never crash the service
     p.stdin.end(input ?? '');

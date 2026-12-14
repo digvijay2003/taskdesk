@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import fs from "node:fs";
 import { failureState, kindLabel, nightlyLine, REPORT_CHOICES, trackWarning, updateLine, type CareFailure } from "./care.ts";
+import { deviceRows } from "./devices.ts";
+import { serverFeed, updateView } from "./updateprogress.ts";
 
 const base: CareFailure = { id: "f_1", at: 1, last: 1, count: 1, kind: "run-failed", task: "t", title: "Mail", text: "Failed: x" };
 
@@ -34,7 +36,7 @@ test("nightlyLine: off, not run yet, the last summary", () => {
 });
 
 test("the report choices: issue first (the default)", () => {
-  assert.deepEqual(REPORT_CHOICES.map((c) => c.id), ["issue", "issue+pr", "off"]);
+  assert.deepEqual(REPORT_CHOICES.map((c) => c.id), ["issue", "off"]);
 });
 
 // The shared cases: the phone apps run the same file (ios CareTests, Android CareTest). Change them together.
@@ -44,6 +46,19 @@ for (const c of cases.kind) test(`kindLabel (cases): ${c.in}`, () => assert.equa
 for (const c of cases.update) test(`updateLine (cases): ${c.name}`, () => assert.deepEqual(updateLine(c.in), c.out));
 for (const c of cases.nightly) test(`nightlyLine (cases): ${c.name}`, () => assert.equal(nightlyLine(c.in, c.now), c.out));
 test("the report choices (cases)", () => assert.deepEqual(REPORT_CHOICES.map((c) => ({ id: c.id, label: c.label })), cases.reports));
+// Update settings › Versions (web/devices.ts) and the update's steps (web/updateprogress.ts) on the phones too.
+for (const c of cases.devices) test(`deviceRows (cases): ${c.name}`, () => assert.deepEqual(deviceRows(c.in).map(({ key: _k, ...r }) => r), c.out));
+for (const c of cases.progress)
+  test(`updateView (cases): ${c.name}`, () => {
+    const v = updateView(c.in);
+    assert.ok(Math.abs(v.percent - c.out.percent) < 0.06, `${v.percent} vs ${c.out.percent}`);
+    assert.deepEqual({ ...v, percent: c.out.percent, ...(v.detail === undefined ? { detail: undefined } : {}) }, { ...c.out, ...(c.out.detail === undefined ? { detail: undefined } : {}) });
+  });
+for (const c of cases.feed)
+  test(`serverFeed (cases): ${c.name}`, () => {
+    const f = serverFeed(c.in.s, c.in.askedAt, !!c.in.unreachable, c.in.before);
+    assert.deepEqual({ phase: f.phase, ...(f.message !== undefined ? { message: f.message } : {}) }, c.out);
+  });
 
 test("trackWarning: only when the desktop app is on another channel than the server", () => {
   assert.equal(trackWarning("beta", "beta"), null);

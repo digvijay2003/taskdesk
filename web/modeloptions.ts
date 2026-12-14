@@ -14,7 +14,7 @@ export type OptionDescriptor =
 /** A task's picks: descriptor id → choice id or on/off. A missing id means the model's default. */
 export type Traits = Record<string, string | boolean>;
 
-const LEVEL_LABEL: Record<string, string> = { none: 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra High', max: 'Max', ultra: 'Ultra', ultrathink: 'Ultrathink' };
+const LEVEL_LABEL: Record<string, string> = { none: 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra High', max: 'Max', ultra: 'Ultra', persistent: 'Persistent', ultrathink: 'Ultrathink' };
 export const levelLabel = (id: string) => LEVEL_LABEL[id] ?? id.charAt(0).toUpperCase() + id.slice(1);
 
 /** The ids that are the model's reasoning control (Claude `effort`, Codex `reasoningEffort`, ACP `thought_level`, …). */

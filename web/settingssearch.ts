@@ -36,7 +36,7 @@ const SECTION_WORDS: Partial<Record<SettingsId, string>> = {
   accounts: "claude anthropic login subscription models providers api key llm ai",
   providers: "claude anthropic models providers",
   import: "import move bring setup from my computer connectors keys memory rules claude.md git export-to migrate",
-  places: "environments places servers devices where agents run map machines ssh hosts remote placement load capacity network server address join add phone add computer shared links mesh connect switch",
+  places: "environments places servers devices computers phones where agents run map machines ssh hosts remote placement load capacity network server address join add phone add computer add server shared links mesh connect switch",
   usage: "ai cost costs usage spend tokens price money billing pay paid",
   load: "cpu memory ram disk busy slow server size upgrade bigger cores capacity performance history",
   logins: "connectors integrations mcp tools sign in keys apps services",
@@ -44,7 +44,7 @@ const SECTION_WORDS: Partial<Record<SettingsId, string>> = {
   folders: "connectors per folder project mcp",
   passwords: "passwords keys website logins vaults 1password bitwarden keepass logins credentials cards",
   secrets: "secrets keys api key tokens token oauth client env environment variables credentials bot token app password",
-  "connector-github": "github git gh sign in repositories repos app",
+  "connector-github": "github git gh sign in sign out log out logout repositories repos app",
   mac: "computer mac laptop desktop pc pair run commands keep awake sleep computer use private sessions",
   phone: "iphone android mobile phone app pair qr",
   chats: "personal assistant chats chat apps messengers whatsapp telegram slack discord email channel",
@@ -74,18 +74,18 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "notifications", label: "Bring Taskdesk to the front when a task needs you", words: "focus raise window popup foreground", only: ["electron"] }, // i18n-ignore
   { section: "notifications", label: "Sound when a task needs you", words: "sound chime audio ding beep alert ping own custom mp3 upload" }, // i18n-ignore
   // Sessions
-  { section: "behavior", label: "Task list", words: "list order tabs bots" }, // i18n-ignore
-  { section: "behavior", label: "Working tasks in their own tab", group: "Task list", words: "show working separately working as its own tab active needs you working tabs split list own tab chip" }, // i18n-ignore
-  { section: "behavior", label: "Show Bots", group: "Task list", words: "bots agents hide" }, // i18n-ignore
-  { section: "behavior", label: "Only my tasks", group: "Task list", words: "mine everyone filter team", only: ["mp"] }, // i18n-ignore
+  { section: "behavior", label: "Session list", words: "list order tabs bots" }, // i18n-ignore
+  { section: "behavior", label: "Working sessions in their own tab", group: "Session list", words: "show working separately working as its own tab active needs you working tabs split list own tab chip" }, // i18n-ignore
+  { section: "behavior", label: "Show Bots", group: "Session list", words: "bots agents hide" }, // i18n-ignore
+  { section: "behavior", label: "Only my sessions", group: "Session list", words: "mine everyone filter team", only: ["mp"] }, // i18n-ignore
   { section: "behavior", label: "Needs you", words: "needs you urgency next decision scheduled runs quiet" }, // i18n-ignore
   { section: "behavior", label: "Sort by urgency", group: "Needs you", words: "smart order priority sort needs you order important top rank agent" }, // i18n-ignore
-  { section: "behavior", label: "Open the next task after a decision", group: "Needs you", words: "auto next inbox flow archive reminder decision" }, // i18n-ignore
+  { section: "behavior", label: "Open the next session after a decision", group: "Needs you", words: "auto next inbox flow archive reminder decision" }, // i18n-ignore
   { section: "behavior", label: "Scheduled runs decide what needs you", group: "Needs you", words: "quiet fyi bot workflow wake-up needs input notify interrupt low impact back to workflows" }, // i18n-ignore
-  { section: "behavior", label: "New tasks", words: "new task start folder follow-ups names language" }, // i18n-ignore
-  { section: "behavior", label: "Default folder", group: "New tasks", words: "folder project start automatic source repository working directory cwd standard" }, // i18n-ignore
-  { section: "behavior", label: "Follow-ups in the same task", group: "New tasks", words: "split new task same thread" }, // i18n-ignore
-  { section: "behavior", label: "Task names in the app's language", group: "New tasks", words: "task title name language english german deutsch rename" }, // i18n-ignore
+  { section: "behavior", label: "New sessions", words: "new task start folder follow-ups names language" }, // i18n-ignore
+  { section: "behavior", label: "Default folder", group: "New sessions", words: "folder project start automatic source repository working directory cwd standard" }, // i18n-ignore
+  { section: "behavior", label: "Follow-ups in the same session", group: "New sessions", words: "split new task same thread" }, // i18n-ignore
+  { section: "behavior", label: "Session names in the app's language", group: "New sessions", words: "task title name language english german deutsch rename" }, // i18n-ignore
   { section: "behavior", label: "Inbox", group: "Inbox", words: "mail triage chats drafts" }, // i18n-ignore
   { section: "behavior", label: "Undo send", group: "Inbox", words: "inbox mail send delay cancel take back seconds undo window gmail" }, // i18n-ignore
   { section: "behavior", label: "Bring in sessions", group: "Bring in sessions", words: "import sessions claude code codex antigravity take over move history conversations migrate" }, // i18n-ignore
@@ -93,6 +93,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "voice", label: "Voice", words: "dictation voice speech to text transcription dictation whisper parakeet model mic" }, // i18n-ignore
   { section: "voice", label: "Voice input", words: "mic microphone dictation speech voice messages transcribe fn" }, // i18n-ignore
   { section: "voice", label: "Speech service", words: "transcribe with engine local model apple speech openai openrouter gemini google xai grok elevenlabs custom whisper server cloud off download parakeet canary api key add change check recommended better transcripts paid free" }, // i18n-ignore
+  { section: "voice", label: "Address", words: "custom whisper server address url endpoint speech service" }, // i18n-ignore
   { section: "voice", label: "Free tier", words: "gemini google ai studio free key no card training" }, // i18n-ignore
   { section: "voice", label: "Apple Speech", words: "apple speech mac on device local siri dictation", find: "Speech service" }, // i18n-ignore
   { section: "voice", label: "Test dictation", words: "test it test try record transcription check speech microphone" }, // i18n-ignore
@@ -108,10 +109,11 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "app", label: "App", words: "app language developer links help tour privacy" }, // i18n-ignore
   { section: "app", label: "Language", words: "english german deutsch sprache ui language translate" }, // i18n-ignore
   { section: "app", label: "Developer tools", words: "developer coding code git folders branches terminal changes places models compact programmer" }, // i18n-ignore
+  { section: "app", label: "Agents may use the clipboard", words: "clipboard copy paste clipboard_set agent text copy button" }, // i18n-ignore
   { section: "app", label: "Sidebar", words: "hidden rows hide show unhide restore navigation" }, // i18n-ignore
   ...SIDE_ROWS.map((row): SettingsEntry => ({ section: "app", label: SIDE_ROW_NAME[row], group: "Sidebar", words: "sidebar hide show unhide restore" })), // i18n-ignore
   { section: "app", label: "Links", words: "open links browser" }, // i18n-ignore
-  { section: "app", label: "Open links in", group: "Links", words: "links browser server browser this device ask", only: ["server"] }, // i18n-ignore
+  { section: "app", label: "Open links in", group: "Links", words: "links browser server browser this device ask in the app preview", only: ["server"] }, // i18n-ignore
   { section: "app", label: "Help" }, // i18n-ignore
   { section: "app", label: "Welcome tour", group: "Help", words: "onboarding intro tutorial start" }, // i18n-ignore
   { section: "app", label: "Privacy policy", group: "Help", words: "privacy data protection gdpr dsgvo policy legal" }, // i18n-ignore
@@ -129,12 +131,14 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "care", label: "Desktop app follows server channel", group: "Server updates", words: "one track track channel sync server desktop phone mobile match same stable beta edge", only: ["server"] }, // i18n-ignore
   { section: "care", label: "This computer", group: "Update settings", words: "this computer updates automatic channel", only: ["mac"] }, // i18n-ignore
   { section: "care", label: "Channel", group: "This computer", words: "update channel stable beta edge trunk release", only: ["mac"] }, // i18n-ignore
+  { section: "care", label: "Your computers", group: "Update settings", words: "computer computers mac windows linux pc desktop app update channel stable beta edge switch", only: ["server"] }, // i18n-ignore
   { section: "care", label: "Versions", words: "version channel stable beta edge devices phone iphone android desktop app server build which version" }, // i18n-ignore
   { section: "care", label: "Automatic repairs", words: "keeps itself healthy care health self heal repair maintenance" }, // i18n-ignore
   { section: "care", label: "Nightly check-up", group: "Automatic repairs", words: "nightly care nightly retro night maintenance update check" }, // i18n-ignore
   { section: "care", label: "Last check-up", group: "Automatic repairs", words: "last nightly run nightly last run summary" }, // i18n-ignore
   { section: "care", label: "Bug reports", words: "bug issue feedback idea report problem" }, // i18n-ignore
   { section: "care", label: "Report a bug or share an idea", group: "Bug reports", words: "bug issue feedback idea problem send" }, // i18n-ignore
+  { section: "care", label: "Sending reports", group: "Bug reports", words: "send reports off private endpoint report url stay" }, // i18n-ignore
   { section: "care", label: "Show all reported bugs", group: "Bug reports", words: "your sent reports history status list" }, // i18n-ignore
   { section: "care", label: "Reported bugs", words: "your sent reports history status list" }, // i18n-ignore
   { section: "care", label: "Failures, last 7 days", words: "failed runs gates paused jobs stuck bots errors open fixed" }, // i18n-ignore
@@ -158,19 +162,19 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "accounts", label: "Custom endpoint", group: "Providers", words: "custom anthropic compatible endpoint base url proxy", find: "Add" }, // i18n-ignore
   { section: "accounts", label: "Compact long chats at", group: "Advanced", words: "compact at context window compaction 400k 1m tokens compact summary" }, // i18n-ignore
   // Places
-  { section: "places", label: "Add environment", words: "where agents run environments places map list ssh machine host add a place default" }, // i18n-ignore
-  { section: "places", label: "Server", words: "this server where new tasks run default place" }, // i18n-ignore
-  { section: "places", label: "My devices", words: "my devices computers phones machines remove device network runs agents" }, // i18n-ignore
+  { section: "places", label: "Add phone", words: "add phone pair qr code invite phone app iphone android add a device network", find: "Add" }, // i18n-ignore
+  { section: "places", label: "Add computer", words: "add computer invite link join code desktop app mac windows linux add a device network", find: "Add" }, // i18n-ignore
+  { section: "places", label: "Add server", words: "add server join another taskdesk server address connect servers saved list switch", find: "Add" }, // i18n-ignore
+  { section: "places", label: "Add SSH environment", words: "add environment ssh machine host user@host remote place where agents run", find: "Add" }, // i18n-ignore
+  { section: "places", label: "Servers", words: "server servers this server where new tasks run default place switch forget remove address connection your servers" }, // i18n-ignore
+  { section: "places", label: "Computers", words: "computers my devices this device laptop desktop mac windows linux remove device network runs agents" }, // i18n-ignore
+  { section: "places", label: "Phones", words: "phones iphone android phone app remove device network" }, // i18n-ignore
+  { section: "places", label: "SSH environments", words: "ssh environments machines hosts remote places remove gpu" }, // i18n-ignore
   { section: "places", label: "Where new tasks run", words: "placement where tasks run server computer", only: ["server"] }, // i18n-ignore
   { section: "places", label: "Use my computer for tasks", group: "Where new tasks run", words: "placement server busy prefer my computer offload", find: "for tasks", only: ["server"] }, // i18n-ignore
   { section: "places", label: "Tasks on my computer at once", group: "Where new tasks run", words: "limit max maximum unlimited no limit how many tasks parallel computer placement", find: "at once", only: ["server"] }, // i18n-ignore
-  { section: "places", label: "Add a phone", group: "Taskdesk network", words: "invite link join code connect add phone qr add a device", find: "Taskdesk network" }, // i18n-ignore
-  { section: "places", label: "Add a computer", group: "Taskdesk network", words: "invite link join code connect add computer desktop app add a device", find: "Taskdesk network" }, // i18n-ignore
-  { section: "places", label: "Connection", words: "server connection network address connect disconnect sign out log out switch change tailscale network" }, // i18n-ignore
-  { section: "places", label: "Address", group: "Connection", words: "server address connect disconnect sign out log out switch change url host" }, // i18n-ignore
-  { section: "places", label: "Your servers", group: "Connection", words: "servers saved list switch change another several multiple add remove forget server picker" }, // i18n-ignore
-  { section: "places", label: "SSH over the Taskdesk network", words: "ssh port 22 lockdown mesh terminal" }, // i18n-ignore
   { section: "places", label: "Shared links", words: "share links port preview network" }, // i18n-ignore
+  { section: "places", label: "SSH over the Taskdesk network", words: "ssh port 22 lockdown mesh terminal" }, // i18n-ignore
   // Network
   // Memory
   { section: "memory", label: "Memory", words: "remember notes facts what agents know about me" }, // i18n-ignore
@@ -203,7 +207,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "folders", label: "Per folder", words: "connectors per folder project", only: ["mp"] }, // i18n-ignore
   { section: "connectors", label: "Per folder", group: "Connectors per folder", words: "connectors per folder project", only: ["single"] }, // i18n-ignore
   // GitHub: the GitHub row's detail inside Connectors (the sign-in and its GitHub App)
-  { section: "connector-github", label: "Signed in", words: "github sign in login gh git account" }, // i18n-ignore
+  { section: "connector-github", label: "Signed in", words: "github sign in login gh git account sign out log out logout disconnect" }, // i18n-ignore
   { section: "connector-github", label: "GitHub App", words: "github app taskdesk agents installation" }, // i18n-ignore
   { section: "connector-github", label: "Repositories", words: "github repos pick install access" }, // i18n-ignore
   { section: "connector-github", label: "Use your own GitHub App", words: "own github app self host self-hosted client id slug device flow" }, // i18n-ignore
@@ -256,11 +260,8 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   // Phone app
   { section: "phone", label: "Connect the phone app", words: "iphone android qr code pair connect scan testflight install", find: "Phone app" }, // i18n-ignore
   // People (People.tsx, admins of a shared server)
-  { section: "people", label: "People on this server", words: "people team members users admins list", only: ["mp"] }, // i18n-ignore
-  { section: "people", label: "Add a person", words: "invite new user teammate colleague member invite link join code login tailscale", only: ["mp"] }, // i18n-ignore
-  { section: "people", label: "Name", group: "Add a person", words: "person name new person", only: ["mp"] }, // i18n-ignore
-  { section: "people", label: "Tailscale login", group: "Add a person", words: "login email sign in new person", only: ["mp"] }, // i18n-ignore
-  { section: "people", label: "Admin", group: "Add a person", words: "admin new person may manage people accounts", only: ["mp"] }, // i18n-ignore
+  // Add person is the button next to the title: its row opens at the top of this list.
+  { section: "people", label: "People on this server", words: "people team members users admins list add person new user invite invite link join code teammate colleague login tailscale role member remove", only: ["mp"] }, // i18n-ignore
   // Telegram (Messenger.tsx)
   { section: "telegram", label: "Connect a bot", words: "telegram bot token botfather connect", find: "Connect a bot" }, // i18n-ignore
   { section: "telegram", label: "Bot token", group: "Connect a bot", words: "token key botfather" }, // i18n-ignore
@@ -462,9 +463,15 @@ export function searchSettings(q: string, rows: Row[], limit = 40): SettingsHit[
 export function markParts(label: string, q: string): [string, boolean][] {
   const typed = wordsOf(q).filter((t) => t.length > 0);
   if (!typed.length) return [[label, false]];
-  const f = fold(label);
-  // fold() keeps one character per character for the labels we have (accents drop to their letter); if not, mark nothing
-  if (f.length !== label.length) return [[label, false]];
+  // fold() can drop characters (quotes) or change their count (accents), so fold one character at a time and
+  // remember which label character each folded character came from; matches then mark the label itself.
+  let f = "";
+  const at: number[] = [];
+  for (let i = 0; i < label.length; i++) {
+    const c = fold(label[i]);
+    f += c;
+    for (let k = 0; k < c.length; k++) at.push(i);
+  }
   const on = new Array<boolean>(label.length).fill(false);
   for (const t of typed) {
     let i = f.indexOf(t);
@@ -475,7 +482,7 @@ export function markParts(label: string, q: string): [string, boolean][] {
         break;
       }
     }
-    if (i >= 0) for (let k = i; k < i + t.length; k++) on[k] = true;
+    if (i >= 0) for (let k = i; k < i + t.length; k++) on[at[k]] = true;
   }
   const parts: [string, boolean][] = [];
   for (let i = 0; i < label.length; i++) {

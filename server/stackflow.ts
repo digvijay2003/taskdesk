@@ -102,8 +102,10 @@ export async function flushStacks(taskId: string, now = Date.now()) {
     patchEvent(taskId, ev.id, { cards: ev.cards.map((c) => (sent.has(c.id) && c.decision ? { ...c, decision: { ...c.decision, sent: true } } : c)) });
     parts.push(bundleText(task, s, cards));
   }
-  if (parts.length) await sender?.(taskId, parts.join('\n\n'));
+  // The timer for the picks that are not due yet is set before the send, while `now` is still the time: `send` can
+  // take the agent's whole turn, and a pick made in it sets its own timer, which a call after it would push back (#2817).
   scheduleFlush(taskId, now);
+  if (parts.length) await sender?.(taskId, parts.join('\n\n'));
 }
 
 /** A bundle's words: one person's picks keep the format the agent and the chat already read; picks by several people

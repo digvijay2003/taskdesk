@@ -657,6 +657,8 @@ export const DE_LOGINS: Record<string, string> = {
   "This server's Google client is removed.": "Der Google-Client dieses Servers ist entfernt.",
   'GitHub: sign-in and repositories…': 'GitHub: Anmeldung und Repositories…',
   'The GitHub row of Connectors: its GitHub App and the repositories agents may use': 'Die GitHub-Zeile unter Connectors: ihre GitHub-App und die Repositories, die Agenten nutzen dürfen',
+  'GitHub: Sign out…': 'GitHub: Abmelden…',
+  'Opens Settings › GitHub with Sign out ready: two clicks sign out': 'Öffnet Einstellungen › GitHub mit Abmelden bereit: zwei Klicks melden ab',
   'Sign-ins': 'Anmeldungen',
   'The GitHub App and the repositories agents may use': 'Die GitHub-App und die Repositories, die Agenten nutzen dürfen',
   'Sign-in, repositories': 'Anmeldung, Repositories',

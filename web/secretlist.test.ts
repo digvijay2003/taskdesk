@@ -26,4 +26,6 @@ test("the filter: name, title, service and what uses it", () => {
   assert.ok(matches(r, "restricted"));
   assert.ok(matches(r, "CONNECTOR"));
   assert.ok(!matches(r, "linear"));
+  // A Turkish İ in the title: typing i finds it (#2543), same as the sidebar (fold).
+  assert.ok(matches(row("IYZICO", { title: "İyzico API key" }), "iyzico"));
 });

@@ -9,7 +9,8 @@ import { I, RowMark } from "./icons.tsx";
 import { serverText, useT, whenAt } from "./i18n.ts";
 import { ago } from "./md.tsx";
 import { PickPopover, RepeatPicker } from "./Repeat.tsx";
-import { cronWords, fromCron, toCron, type Tr } from "./repeat.ts";
+import { cronText } from "./cron.ts";
+import { fromCron, toCron, type Tr } from "./repeat.ts";
 import { rowMark, rowMarkLabel } from "./rowstatus.ts";
 import { needsYou, needsYouShown, viewOf } from "./view.ts";
 import { isTyping } from "./typing.ts";
@@ -197,7 +198,7 @@ export function ScheduledPage({ tasks, flash, onNew, ...c }: Common & { tasks: T
                     <span className="tp-title">{name}</span>
                     <span className="tp-meta">
                       {running(t) ? <Badge tone="ok" size="sm">{tr("Running")}</Badge> : needsYouShown(t) ? <Badge tone="now" size="sm">{tr("Needs you")}</Badge> : j.paused ? <Badge tone="bad" size="sm">{tr("Paused")}</Badge> : null}
-                      <span className="sch-when">{cronWords(j.cron, tr)}</span>
+                      <span className="sch-when">{cronText(j.cron)}</span>
                       {taskName !== name && <span className="tp-where">{taskName}</span>}
                       {who && <span>{who}</span>}
                       <span className="tp-where">{c.where(t)}</span>
@@ -237,7 +238,7 @@ export function ScheduledPage({ tasks, flash, onNew, ...c }: Common & { tasks: T
                       onDone={(rp) => {
                         setEditing(null);
                         const cron = toCron(rp);
-                        if (cron && cron !== j.cron) void undoable(tr("Changed the schedule of {name}", { name }), () => api.cronJob(t.id, j.id, cron), () => api.cronJob(t.id, j.id, j.cron, j.tz ?? null)).then(() => flash(tr("{name}: {when}", { name, when: cronWords(cron, tr) })), fail);
+                        if (cron && cron !== j.cron) void undoable(tr("Changed the schedule of {name}", { name }), () => api.cronJob(t.id, j.id, cron), () => api.cronJob(t.id, j.id, j.cron, j.tz ?? null)).then(() => flash(tr("{name}: {when}", { name, when: cronText(cron) })), fail);
                       }}
                     />
                   </PickPopover>

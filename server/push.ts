@@ -23,6 +23,7 @@ import path from 'node:path';
 import { createHash, createPrivateKey, sign, type KeyObject } from 'node:crypto';
 import { DATA_DIR, getEvents, getTask, listTasks, isTakeover, onChange, type Task } from './store.ts';
 import { setAside } from './setaside.ts';
+import { clip } from './channels.ts';
 import { chatLive } from './channels.ts';
 import { FCM_TOKEN_RE, fcmConfig, fcmData, fcmSend, type FcmConfig } from './fcm.ts';
 import { notifyBrowsers, type WebSub } from './webpush.ts';
@@ -303,7 +304,7 @@ export function message(task: Task, events = getEvents(task.id)): { title: strin
     body = `${n} decision${n === 1 ? '' : 's'} wait${n === 1 ? 's' : ''}: ${stack.title}`;
   }
   body = body.replace(/[*_`#>]/g, '').replace(/\s+/g, ' ').trim();
-  return { title: task.title || 'Taskdesk', body: body.length > 240 ? `${body.slice(0, 239)}…` : body };
+  return { title: task.title || 'Taskdesk', body: body.length > 240 ? `${clip(body, 239)}…` : body };
 }
 
 /** What a task's notification is about: a reminder that came due, else by why the task waits. */
@@ -537,17 +538,21 @@ export async function notifyTask(task: Task, before?: View): Promise<number> {
   const kind = kindOf(task, events, before);
   const devices = pushConfigured() ? devicesFor(task).filter((d) => wants(d, kind)) : [];
   const said = message(task, events);
-  const title = inLang(task.owner ?? null, said.title);
-  const body = inLang(task.owner ?? null, said.body);
   // A priority task (web/priority.ts) gets through Focus: time-sensitive on iOS, `urgent` and `priority` on Android.
   const prio = isPriority(task);
-  const web = notifyBrowsers(browsersFor(task), { title: prio ? `⚡ ${title}` : title, body, tag: task.id, taskId: task.id, urgent: prio || kind === 'approval' });
+  // The push goes to the owner, a Bot's team and followers: each reads it in their own app language. A phone or browser
+  // with no person (one person, no accounts) reads the owner's.
+  const say = (person: string | null) => {
+    const title = inLang(person ?? task.owner ?? null, said.title);
+    return { title: prio ? `⚡ ${title}` : title, body: inLang(person ?? task.owner ?? null, said.body) };
+  };
+  const web = notifyBrowsers(browsersFor(task), (s) => ({ ...say(s.person), tag: task.id, taskId: task.id, urgent: prio || kind === 'approval' }));
   if (!devices.length) return web;
   const card = cardOf(task, events);
   let sent = await web;
   for (const d of devices) {
-    const alert: Record<string, string> = { title: prio ? `⚡ ${title}` : title, body };
-    if (card?.kind === 'ask' && card.answerLabel) alert.subtitle = inLang(task.owner ?? null, `Recommended: ${card.answerLabel}`);
+    const alert: Record<string, string> = say(d.person);
+    if (card?.kind === 'ask' && card.answerLabel) alert.subtitle = inLang(d.person ?? task.owner ?? null, `Recommended: ${card.answerLabel}`);
     // content-available: the push also wakes the app in the background, so it loads the newest list before it opens
     // (ios Push.swift AppDelegate). The push relay builds its own aps and leaves it out.
     const payload = {
@@ -630,6 +635,21 @@ export async function notifyTodo(n: { person: string | null; key: string; title:
   if (n.fire.before === 0) aps['interruption-level'] = 'time-sensitive';
   for (const d of liveDevices().filter((x) => (n.person === null || x.person === null || x.person === n.person) && wants(x, 'todo'))) {
     if (await sendTo(d, { aps, open: 'todos', ...(n.ref.todo ? { todo: n.ref.todo } : {}), ...(n.ref.taskId ? { todoTask: n.ref.taskId, todoIndex: n.ref.i ?? null } : {}) }, `todo-${n.key}`.slice(0, 64))) sent++;
+  }
+  return sent;
+}
+
+/** clipboard_set (clipboard.ts) while the person uses no Taskdesk window or open phone app: to their phones (single-user:
+ *  every phone) with a Copy action (category td-clipboard); the push carries the clip's id, never its text: the app reads it
+ *  when the action opens it. Browsers get a plain notification; the window offers Copy when it opens. */
+export async function notifyClipboard(person: string | null, title: string, body: string, clipId: string): Promise<number> {
+  title = inLang(person, title);
+  body = inLang(person, body);
+  const web = notifyBrowsers((s) => person === null || s.person === null || s.person === person, { title, body, tag: `clip-${clipId}` });
+  if (!pushConfigured()) return web;
+  let sent = await web;
+  for (const d of liveDevices().filter((x) => (person === null || x.person === null || x.person === person) && !x.muted)) {
+    if (await sendTo(d, { aps: { alert: { title, body }, sound: 'default', category: 'td-clipboard' }, open: 'clipboard', clip: clipId }, `clip-${clipId}`)) sent++;
   }
   return sent;
 }

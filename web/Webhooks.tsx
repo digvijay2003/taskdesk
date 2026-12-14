@@ -5,7 +5,7 @@ import { api, type WebhookItem } from "./api.ts";
 import { useT } from "./i18n.ts";
 import { SetGroup, SetRow, SetSwitch, SetTitle } from "./Settings.tsx";
 import { Input } from "./components/ui/input.tsx";
-import { Badge, Button, InfoTip, Notice } from "./ui.tsx";
+import { Badge, Button, InfoTip, Notice, SkeletonRows } from "./ui.tsx";
 
 function curlExample(url: string): string {
   return `curl -X POST '${url}' -H 'Content-Type: application/json' -d '{"title":"CI failed","text":"Build #42 failed on main"}'`;
@@ -154,7 +154,7 @@ export function WebhooksPane({ onFlash }: { onFlash: (msg: string) => void }) {
         }
       >
         {loading ? (
-          <SetRow label={tr("Loading…")}>{null}</SetRow>
+          <SkeletonRows rows={2} label={tr("Loading…")} className="set-skel" />
         ) : loadError ? (
           <Notice
             tone="danger"

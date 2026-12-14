@@ -9,6 +9,14 @@ test("parseAddrs keeps quoted commas and bare addresses", () => {
   ]);
 });
 
+test("parseAddrs reads a quoted name with escaped quotes (a nickname)", () => {
+  assert.deepEqual(parseAddrs(String.raw`"Robert \"Bob\" Smith" <bob@example.com>, Jane <jane@example.com>`), [
+    { name: 'Robert "Bob" Smith', email: "bob@example.com" },
+    { name: "Jane", email: "jane@example.com" },
+  ]);
+  assert.deepEqual(parseAddrs('"Jane <jane@example.com>'), [{ name: "Jane", email: "jane@example.com" }]);
+});
+
 test("recipientsLine: first names, me last, like Superhuman", () => {
   const to = '"Stecher, Stefanie - LBV-Unternehmensberatungsdienste" <s@example.com>, Reiner Oslislo <r@example.com>';
   assert.equal(recipientsLine(to, "Me Person <me@example.com>", ["me@example.com"], "Me"), "Stefanie, Reiner & Me");

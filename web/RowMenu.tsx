@@ -9,8 +9,9 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 
 /** `keys`: the item's key, shown at its right (keyboard first). `icon`: a short sign for the direct button
  * (↑ ↓), the label then goes into its tooltip. `disabled`: shown greyed as a direct button (keeps the
- * columns of a list in line), left out of the menu. */
-export type Item = { label: string; danger?: boolean; confirm?: string; keys?: string; icon?: string; disabled?: boolean; run: () => void };
+ * columns of a list in line), left out of the menu. `movesFocus`: the item opens something in place that takes the
+ * focus itself (an inline confirm), so the menu does not give it back to its ⋯ button. */
+export type Item = { label: string; danger?: boolean; confirm?: string; keys?: string; icon?: string; disabled?: boolean; movesFocus?: boolean; run: () => void };
 
 /** Room the row's own content needs besides the buttons (name, badges, usage). */
 const ROW_CONTENT = 720;
@@ -23,6 +24,7 @@ export function RowMenu({ items, label, menu = false }: { items: Item[]; label: 
   const tr = useT();
   const [open, setOpen] = useState(false);
   const [armed, setArmed] = useState<string | null>(null);
+  const focusMoves = useRef(false);
   const [wide, setWide] = useState(true);
   const ref = useRef<HTMLSpanElement>(null);
   const need = ROW_CONTENT + items.reduce((n, it) => n + buttonWidth(it), 0);
@@ -75,7 +77,15 @@ export function RowMenu({ items, label, menu = false }: { items: Item[]; label: 
             <I.more />
           </IconButton>
         </DropdownMenuTrigger>
-        <DropdownMenuContent aria-label={tr('More for {label}', { label })}>
+        <DropdownMenuContent
+          aria-label={tr('More for {label}', { label })}
+          // An item that opens something in place (an inline confirm) moves the focus there itself: the menu then does
+          // not give it back to its button.
+          onCloseAutoFocus={(e) => {
+            if (focusMoves.current) e.preventDefault();
+            focusMoves.current = false;
+          }}
+        >
           {shown.map((it) => (
             <DropdownMenuItem
               key={it.label}
@@ -84,6 +94,7 @@ export function RowMenu({ items, label, menu = false }: { items: Item[]; label: 
                 // A dangerous item asks once more in place: the menu stays open for the second click.
                 if (it.confirm && armed !== it.label) return (e.preventDefault(), setArmed(it.label));
                 setArmed(null);
+                focusMoves.current = !!it.movesFocus;
                 it.run();
               }}
               aria-keyshortcuts={ariaKeys(armed !== it.label && it.keys)}

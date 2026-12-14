@@ -87,7 +87,7 @@ export const SETUP_ITEMS: SetupItem[] = [
     title: 'GitHub',
     optional: true,
     recommended: true,
-    about: 'Two levels. Signing in is all bug reports need: an agent opens the Taskdesk issue for you. Agents should code for you too? Pick the repositories they may work in, only those: they clone, push branches and open pull requests there as you.',
+    about: 'Sign in to review and submit Taskdesk bug reports on GitHub. If you also use agents for coding, you can separately choose which repositories they can access.',
     manual: {
       terminal: 'github',
       label: 'Sign in to GitHub',

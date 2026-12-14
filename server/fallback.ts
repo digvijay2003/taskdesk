@@ -46,6 +46,21 @@ export function orderSubscriptions<T extends { id: string; name: string }>(subs:
 
 // Room left and the "most room left" order: one rule for the server and the Models page's live order (web/suborder.ts).
 export { byRoom, roomOf } from '../web/suborder.ts';
+import { roomOf } from '../web/suborder.ts';
+
+/**
+ * When a provider's live usage windows have no room left (`roomOf(windows, now) === 0`), returns the earliest reset
+ * time (ms) among the full windows, capped at `now + maxMs` (or `now + min(60_000, maxMs)` when no reset time is
+ * reported). Returns null when the provider still has room or usage is unknown.
+ */
+export function exhaustedUntil(windows: { pct: number; resetsAt?: number | null }[] | null | undefined, now = Date.now(), maxMs = 3 * 60_000): number | null {
+  if (roomOf(windows, now) !== 0) return null;
+  const resets = (windows ?? [])
+    .filter((w) => typeof w.pct === 'number' && w.pct >= 100 && typeof w.resetsAt === 'number' && w.resetsAt > now)
+    .map((w) => w.resetsAt as number);
+  if (!resets.length) return now + Math.min(60_000, maxMs);
+  return Math.min(Math.min(...resets), now + maxMs);
+}
 
 export type Candidate = { id: string; ready: boolean };
 
@@ -88,7 +103,8 @@ export function tierModels(kind: Kind, models: TierModel[]): { strong: string; f
   const def = list.find((m) => m.isDefault);
   const fast =
     (def && def.id !== strong?.id ? def : undefined) ??
-    list.find((m) => /flash|\bcarbon\b|\bmini\b|\blite\b|\bhydrogen\b/i.test(idLabel(m)) && m.id !== strong?.id);
+    list.find((m) => /flash|\bcarbon\b|\bmini\b|\blite\b|\bhydrogen\b/i.test(idLabel(m)) && m.id !== strong?.id) ??
+    list.find((m) => /\bfast\b/i.test(m.description ?? '') && m.id !== strong?.id);
   return { strong: strong?.id ?? def?.id ?? '', fast: fast?.id ?? def?.id ?? strong?.id ?? '' };
 }
 
@@ -109,16 +125,17 @@ export async function firstLive(ids: string[], check: (id: string) => Promise<bo
   return null;
 }
 
-/** "Resets in 4h55m16s" (Antigravity) or "try again in 2 hours 15 minutes" (Codex / APIs) → ms from now. */
+/** "Resets in 4h55m16s" (Antigravity), "try again in 2 hours 15 minutes" (Codex / APIs) or "try again in 820ms" /
+ *  "1.5s" (OpenAI-compatible APIs) → ms from now. `ms` is read before `m`: "820ms" is not 820 minutes. */
 export function resetsIn(text: string): number | null {
-  const m = text.match(/(?:resets?|try again|retry|available(?: again)?)\s+in\s+((?:\d+\s*(?:days?|hours?|hrs?|minutes?|mins?|seconds?|secs?|[dhms])\s*)+)/i);
+  const m = text.match(/(?:resets?|try again|retry|available(?: again)?)\s+in\s+((?:\d+(?:\.\d+)?\s*(?:days?|hours?|hrs?|ms|minutes?|mins?|seconds?|secs?|[dhms])\s*)+)/i);
   if (!m) return null;
   let ms = 0;
-  for (const [, n, u] of m[1].matchAll(/(\d+)\s*(days?|hours?|hrs?|minutes?|mins?|seconds?|secs?|[dhms])/gi)) {
-    const unit = u[0].toLowerCase() as 'd' | 'h' | 'm' | 's';
-    ms += Number(n) * { d: 86_400_000, h: 3_600_000, m: 60_000, s: 1000 }[unit];
+  for (const [, n, u] of m[1].matchAll(/(\d+(?:\.\d+)?)\s*(days?|hours?|hrs?|ms|minutes?|mins?|seconds?|secs?|[dhms])/gi)) {
+    const unit = (/^ms$/i.test(u) ? 'ms' : u[0].toLowerCase()) as 'ms' | 'd' | 'h' | 'm' | 's';
+    ms += Number(n) * { ms: 1, d: 86_400_000, h: 3_600_000, m: 60_000, s: 1000 }[unit];
   }
-  return ms || null;
+  return Math.round(ms) || null;
 }
 
 /**

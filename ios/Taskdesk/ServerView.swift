@@ -15,6 +15,15 @@ struct ServerUpdatesSections: View {
     @Environment(\.openURL) private var openURL
     @State private var busy = false
     @State private var note: (ok: Bool, text: String)?
+    /// Update settings › Versions (GET /api/devices) and Your computers (GET /api/mac's paired computers).
+    @State private var devices: [SeenDevice]?
+    @State private var computers: [MacPage.Paired] = []
+    /// Update now's steps (web/updateprogress.ts): the feed, when the person asked (ms) and the server's state then.
+    @State private var progress: UpdateFeed?
+    @State private var askedAt: Double = 0
+    @State private var before: UpdateBefore?
+    @State private var startedAt = Date()
+    @State private var following = false
     private let timer = Timer.publish(every: 5, on: .main, in: .common).autoconnect()
     private typealias C = SettingsTree.Care
 
@@ -24,6 +33,7 @@ struct ServerUpdatesSections: View {
                 Section { Label(note.text, systemImage: note.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill").foregroundStyle(note.ok ? Color.green : Color.red).font(.subheadline) }
             }
             if let t = track, t.mismatch { trackSection(t) }
+            if let p = progress { progressSection(p) }
             if Host.isServer, let u = update {
                 updates(u)
             } else if let c = care {
@@ -35,15 +45,192 @@ struct ServerUpdatesSections: View {
                 }
             }
             updateSettings
+            computersSection
+            versionsSection
         }
         // Another server became current: what the blocks show is read again from it.
         .task(id: store.pairing?.id) {
-            update = nil; version = nil; track = nil; note = nil
+            update = nil; version = nil; track = nil; note = nil; devices = nil; computers = []; progress = nil
             await load()
         }
         .onReceive(timer) { _ in
-            // Follow an update while it runs; otherwise the blocks show what they loaded.
-            if update?.pending == true || update?.state == "updating" || update?.state == "waiting" { Task { await load() } }
+            // An update that runs (started here, on another device or by the timer): its steps, followed every 2 s.
+            if !following, update?.pending == true || update?.state == "updating" || update?.state == "waiting" {
+                askedAt = Date().timeIntervalSince1970 * 1000
+                before = nil
+                startedAt = Date()
+                follow()
+            }
+        }
+    }
+
+    /// Update now's steps (the web's update panel, web/UpdateProgress.tsx): its steps, a progress bar, what happens now
+    /// and how long it runs. "Updated" and "Up to date" go after 2 s; a failure stays until closed.
+    @ViewBuilder private func progressSection(_ f: UpdateFeed) -> some View {
+        let v = CareRules.updateView(f)
+        let color: Color = v.tone == "failed" ? .red : v.tone == "done" ? .green : Palette.live
+        Section {
+            HStack {
+                Text(v.title).font(.headline)
+                Spacer()
+                if v.tone == "busy" {
+                    TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                        Text(clock(ctx.date.timeIntervalSince(startedAt))).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            HStack(spacing: 6) {
+                ForEach(Array(v.steps.enumerated()), id: \.offset) { i, s in
+                    if i > 0 { Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary) }
+                    Text(s.label)
+                        .font(.caption.weight(s.state == "now" ? .semibold : .regular))
+                        .foregroundStyle(s.state == "todo" ? Color.secondary : s.state == "now" ? color : Palette.ink)
+                }
+            }
+            ProgressView(value: v.percent, total: 100)
+                .tint(color)
+                .opacity(v.moving ? 0.7 : 1)
+                .accessibilityLabel(tr("Update progress"))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(v.line)
+                if let d = v.detail, !d.isEmpty { Text(d).font(.footnote).foregroundStyle(.secondary) }
+            }
+            if v.tone == "failed" {
+                Button(tr("Try again")) { startUpdate() }.disabled(store.offline)
+                Button(tr("Close")) { progress = nil }
+            }
+        } header: { Text(tr("Update progress")) }
+    }
+
+    private func clock(_ s: TimeInterval) -> String {
+        let n = max(0, Int(s))
+        return String(format: "%d:%02d", n / 60, n % 60) // i18n-ignore: a time
+    }
+
+    /// Update now: the steps show at once; the server's answer says where it stood, then it is read every 2 s.
+    private func startUpdate() {
+        guard let api = store.api else { return }
+        askedAt = Date().timeIntervalSince1970 * 1000
+        before = nil
+        startedAt = Date()
+        progress = UpdateFeed(where: "server", phase: "starting")
+        Task {
+            busy = true
+            defer { busy = false }
+            do {
+                let s = try await api.askServerUpdate(["now": true])
+                update = s
+                before = CareRules.serverBefore(s)
+                follow()
+            } catch {
+                progress = UpdateFeed(where: "server", phase: "failed", message: error.localizedDescription)
+            }
+        }
+    }
+
+    /// Reads the server's update state every 2 s until the update ended (or 30 minutes passed without an end).
+    private func follow() {
+        guard !following else { return }
+        following = true
+        Task { @MainActor in
+            defer { following = false }
+            while true {
+                guard let api = store.api else { return }
+                let f: UpdateFeed
+                do {
+                    let s = try await api.serverUpdate()
+                    update = s
+                    f = CareRules.serverFeed(s, askedAt: askedAt, before: before)
+                } catch {
+                    // The service restarts during the install: unreachable for a moment.
+                    f = CareRules.serverFeed(nil, askedAt: askedAt, unreachable: ["installing", "restarting"].contains(progress?.phase ?? ""))
+                }
+                let over = Date().timeIntervalSince1970 * 1000 - askedAt > 30 * 60_000
+                progress = over && !CareRules.ended(f) ? nil : f
+                if CareRules.ended(f) || over {
+                    if f.phase != "failed" {
+                        try? await Task.sleep(nanoseconds: 2_000_000_000)
+                        if progress == f { progress = nil }
+                    }
+                    await load()
+                    return
+                }
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+            }
+        }
+    }
+
+    /// Update settings › Your computers: the update channel of Taskdesk on each paired computer (a Mac's service, the
+    /// desktop app on Windows and Linux); the person picks it here, the computer switches it itself.
+    @ViewBuilder private var computersSection: some View {
+        if Host.isServer, !computers.isEmpty {
+            Section {
+                ForEach(computers) { m in
+                    if m.canSwitchChannel {
+                        Picker(m.label, selection: Binding(get: { ServerInfo.channelId(m.info?.channel) }, set: { c in
+                            if c != ServerInfo.channelId(m.info?.channel) { Task { await pickChannel(m, c) } }
+                        })) {
+                            ForEach(ServerInfo.channels, id: \.id) { c in Text(c.label).tag(c.id) }
+                        }
+                        .disabled(busy || store.offline)
+                    } else {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(m.label)
+                            Text(m.online == true ? tr("Taskdesk there is too old to switch its channel from here: update it there first") : tr("Offline: open Taskdesk there to switch its channel"))
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            } header: { Text(tr("Your computers")) } footer: {
+                Text(tr("The update channel of Taskdesk on each of your computers; the computer switches it itself"))
+            }
+        }
+    }
+
+    /// Update settings › Versions: which Taskdesk version runs where, and on which channel (the web's Versions list).
+    @ViewBuilder private var versionsSection: some View {
+        if let list = devices, !list.isEmpty {
+            let rows = CareRules.deviceRows(list)
+            Section {
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
+                    LabeledContent {
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(r.version).font(.footnote.monospaced())
+                            if let c = r.channel {
+                                Text(c).font(.caption.weight(.semibold)).foregroundStyle(r.mismatch ? Color.orange : tone(r.tone))
+                            }
+                        }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(r.title)
+                            Text(r.what).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            } header: { Text(tr("Versions")) } footer: {
+                Text(rows.contains { $0.mismatch } ? tr("The Taskdesk version and update channel of each of your devices that talked to this server in the last 30 days") + " " + tr("Not on the server's channel: keep server, desktop app and phone on one channel (Settings › Maintenance)") : tr("The Taskdesk version and update channel of each of your devices that talked to this server in the last 30 days"))
+            }
+        }
+    }
+
+    private func tone(_ t: String) -> Color {
+        switch t {
+        case "ok": return .green
+        case "now": return Palette.live
+        default: return .secondary
+        }
+    }
+
+    private func pickChannel(_ m: MacPage.Paired, _ c: String) async {
+        guard let api = store.api else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let now = try await api.setComputerChannel(c, mac: m.id)
+            note = (true, tr("{computer} follows {channel} from its next update (never back to an older version)", ["computer": m.label, "channel": ServerInfo.channelName(now)]))
+            await load()
+        } catch {
+            note = (false, error.localizedDescription)
         }
     }
 
@@ -127,7 +314,7 @@ struct ServerUpdatesSections: View {
             }
             if u.installed {
                 Button {
-                    Task { await ask(["now": true], done: tr("Update started. Working tasks resume after the restart.")) }
+                    startUpdate()
                 } label: {
                     HStack {
                         Text(u.state == "waiting" ? tr("Update now, tasks resume") : tr("Update now"))
@@ -135,7 +322,7 @@ struct ServerUpdatesSections: View {
                         if busy { ProgressView() }
                     }
                 }
-                .disabled(busy || store.offline || u.pending == true || u.state == "updating")
+                .disabled(busy || store.offline || u.pending == true || u.state == "updating" || (progress.map { !CareRules.ended($0) } ?? false))
             }
         } footer: {
             if !u.installed {
@@ -176,6 +363,8 @@ struct ServerUpdatesSections: View {
         if Host.isServer { update = try? await api.serverUpdate() }
         if update?.version == nil { version = try? await api.version() }
         track = try? await api.track()
+        devices = try? await api.devices()
+        if Host.isServer { computers = (try? await api.mac())?.macs ?? [] }
     }
 
     private func ask(_ body: [String: Any], done: String) async {

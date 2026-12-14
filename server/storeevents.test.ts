@@ -217,3 +217,18 @@ test('deleting a task removes its chat from disk', () => {
   store.deleteTask(t.id);
   assert.equal(fs.existsSync(file), false);
 });
+
+test('a retried append whose first try wrote part of it shows each event once (#2894)', (ctx) => {
+  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });
+  let calls = 0;
+  ctx.mock.method(fs, 'appendFileSync', (file: fs.PathOrFileDescriptor, data: string) => {
+    // The first append fails before writing; the second writes the first line and half of the next, then fails.
+    if (++calls === 2) fs.writeFileSync(file, data.slice(0, data.indexOf('\n', data.indexOf('{')) + 7), { flag: 'a' });
+    throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+  }, { times: 2 });
+  const first = store.addEvent(t.id, { kind: 'assistant', text: 'first' });
+  const second = store.addEvent(t.id, { kind: 'assistant', text: 'second' });
+  assert.equal(store.flushTasks(), true);
+  store.sweepEvents(0);
+  assert.deepEqual(store.getEvents(t.id), [first, second]);
+});

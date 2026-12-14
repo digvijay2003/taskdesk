@@ -8,8 +8,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { I } from "./icons.tsx";
 import { Md } from "./md.tsx";
 import { useT } from "./i18n.ts";
-import { baseName, crumbs, humanSize, isMarkdown, joinPath, splitDiff, statusWord, type FileDiff } from "./sidepane.ts";
-import { Button, CloseX, IconButton, Segmented, SkeletonRows } from "./ui.tsx";
+import { baseName, crumbs, humanSize, isMarkdown, joinPath, splitDiff, statusWord, withLineEnds, type FileDiff } from "./sidepane.ts";
+import { Button, CloseX, IconButton, Segmented, Shimmer, SkeletonRows } from "./ui.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
 
 // The Files tab keeps its folder per task while it is open (a breadcrumb in a file tab can set it).
@@ -287,7 +287,7 @@ export function FilesView({ taskId, folder, store = taskId }: { taskId: string; 
   );
   const tree = (dir: string, depth: number): ReactNode => {
     const l = kids.get(dir);
-    if (!l) return <li className="fv-wait">{tr("Loading…")}</li>;
+    if (!l) return <li className="fv-wait"><Shimmer>{tr("Loading…")}</Shimmer></li>;
     if ("error" in l) return <li className="fv-wait err">{l.error}</li>;
     if (!l.entries.length && depth === 0) return <li className="fv-wait">{tr("This folder is empty.")}</li>;
     return (
@@ -316,7 +316,7 @@ export function FilesView({ taskId, folder, store = taskId }: { taskId: string; 
 
   let body: ReactNode;
   if (query.kind === "text") {
-    if (!hits || hits.q !== text) body = <li className="fv-wait">{tr("Searching…")}</li>;
+    if (!hits || hits.q !== text) body = <li className="fv-wait"><Shimmer>{tr("Searching…")}</Shimmer></li>;
     else if ("error" in hits) body = <li className="fv-wait err">{hits.error}</li>;
     else if (!hits.hits.length) body = <li className="fv-wait">{tr("No file holds this text.")}</li>;
     else
@@ -345,7 +345,7 @@ export function FilesView({ taskId, folder, store = taskId }: { taskId: string; 
         </>
       );
   } else if (query.kind === "name" || view === "list") {
-    if (!all) body = <li className="fv-wait">{tr("Loading…")}</li>;
+    if (!all) body = <li className="fv-wait"><Shimmer>{tr("Loading…")}</Shimmer></li>;
     else if ("error" in all) body = <li className="fv-wait err">{all.error}</li>;
     else {
       const paths = query.kind === "name" ? filterPaths(all.paths, query.words) : all.paths.slice(0, 2000);
@@ -505,7 +505,7 @@ export function FileView({ taskId, folder, path, line, onFolder }: { taskId: str
 
   const edit = (v: string) => {
     setText(v);
-    pending.current = v;
+    pending.current = withLineEnds(v, file?.text ?? "");
     setSave("idle");
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => void flush(), 700);

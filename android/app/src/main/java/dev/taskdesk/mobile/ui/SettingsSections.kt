@@ -1,5 +1,10 @@
 package dev.taskdesk.mobile.ui
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +37,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
@@ -57,10 +63,13 @@ import dev.taskdesk.mobile.api.MemoryState
 import dev.taskdesk.mobile.api.NameAnswer
 import dev.taskdesk.mobile.api.PeopleAdmin
 import dev.taskdesk.mobile.api.PersonAdded
+import dev.taskdesk.mobile.api.PersonRemoved
+import dev.taskdesk.mobile.api.PersonRole
 import dev.taskdesk.mobile.api.PersonRef
 import dev.taskdesk.mobile.api.SecretChecked
 import dev.taskdesk.mobile.api.SecretRow
 import dev.taskdesk.mobile.api.SecretSaved
+import dev.taskdesk.mobile.api.SecretValue
 import dev.taskdesk.mobile.api.SecretsPage
 import dev.taskdesk.mobile.api.SensitiveSites
 import dev.taskdesk.mobile.api.WebhookCreated
@@ -75,6 +84,11 @@ import dev.taskdesk.mobile.tr
 import dev.taskdesk.mobile.vault.Note
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import dev.taskdesk.mobile.secure.Auth
+import dev.taskdesk.mobile.secure.Cancelled
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -82,8 +96,9 @@ import kotlinx.serialization.json.jsonObject
 // Settings › Memory, Chat apps (with WhatsApp, Telegram, Slack, Discord and Email as its pages), Keys, Webhooks, Agent
 // browser and Team, and the module switches on top of their pages: the web's pages (web/App.tsx featureSwitch, Memory.tsx, Messenger.tsx, WhatsApp.tsx,
 // Secrets.tsx, Webhooks.tsx, AgentBrowser.tsx, People.tsx) with their calls (web/api.ts) and blocks in the spec's order
-// (web/settings.cases.json, SettingsTree.kt). Secrets go from the phone to the server only, never back: Keys shows
-// whether a key is set, its level and check, never its value.
+// (web/settings.cases.json, SettingsTree.kt). Keys shows whether a key is set, its level and check; its value only on
+// Show (a key that fills at once, after fingerprint, face or the screen lock: secure/Keys.kt Auth), until Hide or the
+// app leaves the front, and Copy puts it on the clipboard marked sensitive for 60 s (Passwords.kt copySecret).
 
 /** A raw call to the phone listener (SettingsActions.call): the answer's JSON text; throws with the server's words. */
 internal typealias SettingsCall = suspend (String, String, Map<String, Any?>?) -> String
@@ -259,11 +274,15 @@ private val MEMORY_MODES = listOf(
 )
 private val MEMORY_TYPES = listOf("user", "feedback", "project", "reference")
 
-/** The notes that match the search words (all words, in name, description or type), newest first (web filterNotes). */
-internal fun filterNotes(notes: List<MemoryNoteMeta>, q: String): List<MemoryNoteMeta> {
+/** The notes that match the search words (all words, in name, description or type) and the type filter ("all" or a
+ *  type), newest first (web filterNotes). */
+internal fun filterNotes(notes: List<MemoryNoteMeta>, q: String, type: String = "all"): List<MemoryNoteMeta> {
     val words = q.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
-    return notes.filter { n -> words.all { w -> "${n.name} ${n.description} ${n.type ?: ""}".lowercase().contains(w) } }.sortedByDescending { it.mtimeMs }
+    return notes.filter { n -> (type == "all" || n.type == type) && words.all { w -> "${n.name} ${n.description} ${n.type ?: ""}".lowercase().contains(w) } }.sortedByDescending { it.mtimeMs }
 }
+
+/** The type filter shows from this many notes on, as on the web (web/Memory.tsx NOTES_PAGE). */
+internal const val MEMORY_FILTER_FROM = 12
 
 private fun kb(b: Long): String = if (b < 1024) "$b B" else if (b < 10240) String.format(I18n.locale, "%.1f KB", b / 1024.0) else "${b / 1024} KB"
 
@@ -284,6 +303,7 @@ internal fun MemoryPage(call: SettingsCall, offline: Boolean, onBack: () -> Unit
     var state by remember { mutableStateOf<MemoryState?>(null) }
     var note by remember { mutableStateOf<Note?>(null) }
     var q by remember { mutableStateOf("") }
+    var type by remember { mutableStateOf("all") }
     var open by remember { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -315,9 +335,16 @@ internal fun MemoryPage(call: SettingsCall, offline: Boolean, onBack: () -> Unit
             }
         }
 
-        val shown = filterNotes(s.notes, q)
-        Head(if (q.isNotBlank()) tr("Notes · {n} of {total}", "n" to shown.size, "total" to s.notes.size) else tr(M.NOTES))
+        val shown = filterNotes(s.notes, q, type)
+        Head(if (q.isNotBlank() || type != "all") tr("Notes · {n} of {total}", "n" to shown.size, "total" to s.notes.size) else tr(M.NOTES))
         Field(q, { q = it }, tr("Search notes"))
+        // The type filter (web mem-filter): All and each type that has notes, with its count.
+        if (s.notes.size > MEMORY_FILTER_FROM) {
+            val types = listOf("all" to "${tr("All")} (${s.notes.size})") + MEMORY_TYPES.mapNotNull { t ->
+                s.notes.count { it.type == t }.takeIf { it > 0 }?.let { c -> t to "${tr(t).replaceFirstChar { it.uppercase(I18n.locale) }} ($c)" }
+            }
+            PickRow(tr("Type"), type, types) { type = it }
+        }
         SetFoot("${s.lint.notes} · ${kb(s.lint.bytes)} · ${tr("index {size}", "size" to kb(s.lint.indexBytes))} · ${s.dir}") // i18n-ignore: sizes and a path
         gone?.let { g ->
             LabeledRow(tr("Forgot “{name}”.", "name" to g)) {
@@ -437,6 +464,14 @@ private fun waStateText(state: String, linked: Boolean, number: String?): Pair<S
     state == "linking" -> tr("Waiting for the scan") to false
     linked || number != null -> (if (state == "connecting") tr("Connecting…") else tr("Disconnected")) to true
     else -> tr("Not linked") to false
+}
+
+/** A phone number as WhatsApp keys it (web waNumber, the server's normalizeNumber): digits with the country code, else null. */
+internal fun waNumber(raw: String): String? {
+    var d = raw.filter { it in '0'..'9' || it == '+' }
+    d = if (d.startsWith("+")) d.drop(1) else if (d.startsWith("00")) d.drop(2) else d
+    d = d.filter { it in '0'..'9' }
+    return d.takeIf { Regex("^[1-9][0-9]{6,14}$").matches(it) }
 }
 
 /** What Chat apps shows: whether the personal assistant is on, and the messengers the server offers while it is. */
@@ -713,6 +748,8 @@ internal fun WhatsAppPage(call: SettingsCall, me: dev.taskdesk.mobile.api.Me?, o
     var phone by remember { mutableStateOf("") }
     var byCode by remember { mutableStateOf(false) }
     var add by remember { mutableStateOf("") }
+    var mine by remember { mutableStateOf("") }
+    var second by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
     var others by remember { mutableStateOf<List<PersonRef>>(emptyList()) }
     suspend fun load() {
@@ -734,6 +771,17 @@ internal fun WhatsAppPage(call: SettingsCall, me: dev.taskdesk.mobile.api.Me?, o
         }
     }
     fun saveAllow(list: List<String>, after: () -> Unit = {}) = run("/api/whatsapp/allow", mapOf("numbers" to list), tr("Saved who may write to the assistant."), after)
+    fun saveMine() {
+        val n = waNumber(mine)
+        if (n == null) { note = Note(false, tr("Write your number with its country code, e.g. +1 555 0100.")); return }
+        saveAllow(listOf(n)) { mine = "" }
+    }
+    // The person's own WhatsApp (the number they write from) can never be the linked one; the server refuses it too.
+    fun link(allow: List<String>) {
+        val n = if (byCode) waNumber(phone) else null
+        if (n != null && n in allow) { note = Note(false, tr("That is your own WhatsApp number. Link the second WhatsApp with its own number instead.")); return }
+        run("/api/whatsapp/link", mapOf("phone" to if (byCode) phone else null))
+    }
     ColumnPage(SettingsTree.Chats.WHATSAPP, onBack) {
         val s = st ?: run { NoteRow(note); if (note == null) Plain(tr("Loading…")); return@ColumnPage }
         val linked = s.state == "connected" || s.number != null
@@ -752,36 +800,67 @@ internal fun WhatsAppPage(call: SettingsCall, me: dev.taskdesk.mobile.api.Me?, o
                     TextButton(onClick = { confirm = true }, enabled = !busy && !offline) { Text(tr("Unlink")) }
                 }
             }
-            else -> {
-                Head(tr("Link a number"))
-                if (s.state != "linking") {
-                    PickRow(tr("How"), if (byCode) "code" else "qr", listOf("qr" to tr("QR code"), "code" to tr("Code by phone number"))) { byCode = it == "code" }
-                    if (byCode) Field(phone, { phone = it }, tr("The number Taskdesk uses"), "+1 555 0100", keyboard = KeyboardType.Phone)
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                        Button(onClick = { run("/api/whatsapp/link", mapOf("phone" to if (byCode) phone else null)) }, enabled = !busy && !offline && (!byCode || phone.isNotBlank())) {
-                            Text(if (busy) tr("Starting…") else if (byCode) tr("Get the code") else tr("Show the QR code"))
-                        }
-                    }
-                } else {
-                    if (s.code != null) {
-                        Steps(listOf(Step(tr("On the phone with the number Taskdesk uses, open WhatsApp › Settings › Linked devices › Link a device.")), Step(tr("Tap “Link with phone number instead” and type this code:"))), {})
-                        CodeBox(s.code) { clip.setText(AnnotatedString(s.code)) }
-                    } else {
-                        dataImage(s.qr)?.let { img ->
-                            Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
-                                androidx.compose.foundation.Image(img, tr("WhatsApp link QR code"), modifier = Modifier.padding(8.dp).fillMaxWidth(0.7f).background(androidx.compose.ui.graphics.Color.White))
-                            }
-                        } ?: Plain(tr("Loading…"))
-                        Steps(listOf(Step(tr("On the phone with the number Taskdesk uses, open WhatsApp.")), Step(tr("Settings › Linked devices › Link a device.")), Step(tr("Scan this code. This page turns to “Linked” by itself."))), {})
-                    }
-                    TextButton(onClick = { run("/api/whatsapp/unlink") }, enabled = !busy, modifier = Modifier.padding(horizontal = 8.dp)) { Text(tr("Cancel")) }
+            s.allow.isEmpty() -> {
+                Head(tr("Step 1: Your own WhatsApp number"))
+                Field(mine, { mine = it }, tr("Your WhatsApp number"), "+1 555 0100", keyboard = KeyboardType.Phone, onDone = { if (mine.isNotBlank()) saveMine() })
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End) {
+                    Button(onClick = { saveMine() }, enabled = mine.isNotBlank() && !busy && !offline) { Text(tr("Continue")) }
                 }
-                SetFoot(tr("Taskdesk shows up on the phone as a linked device (like WhatsApp Web), named “Taskdesk”. You can remove it there any time: Settings › Linked devices."))
-                s.error?.let { NoteRow(Note(false, it)) }
+                SetFoot(tr("The number you use WhatsApp with every day. You write to the assistant from it, so it stays as it is and is never linked to Taskdesk."))
+            }
+            else -> {
+                val own = s.allow.joinToString(", ") { "+$it" }
+                val linking = s.state == "linking"
+                Head(tr("Step 2: A second WhatsApp for Taskdesk"))
+                Plain(tr("Do not link your own WhatsApp ({number}). A WhatsApp account cannot chat with itself: Taskdesk needs a WhatsApp account of its own, with a second number.", "number" to own))
+                Steps(
+                    listOf(
+                        Step(tr("Get a second number: a second SIM, an eSIM or a prepaid number.")),
+                        Step(tr("Install WhatsApp Business as a second app on your phone. It runs next to your normal WhatsApp.")),
+                        Step(tr("Register WhatsApp Business with the second number. It stays empty: it is the assistant's account.")),
+                        Step(tr("Link that account below, never your own WhatsApp.")),
+                    ),
+                    {},
+                )
+                Row(
+                    Modifier.fillMaxWidth().clickable(enabled = !linking) { second = !second }.padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    androidx.compose.material3.Checkbox(checked = second || linking, onCheckedChange = { second = it }, enabled = !linking)
+                    Text(tr("I set up a second WhatsApp with another number, not {number}", "number" to own), color = LocalPalette.current.ink, style = MaterialTheme.typography.bodyMedium)
+                }
+                if (!second && !linking) s.error?.let { NoteRow(Note(false, it)) }
+                if (second || linking) {
+                    Head(tr("Step 3: Link the second WhatsApp"))
+                    if (!linking) {
+                        PickRow(tr("How"), if (byCode) "code" else "qr", listOf("qr" to tr("QR code"), "code" to tr("Code by phone number"))) { byCode = it == "code" }
+                        if (byCode) Field(phone, { phone = it }, tr("The second number"), "+1 555 0100", keyboard = KeyboardType.Phone)
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                            Button(onClick = { link(s.allow) }, enabled = !busy && !offline && (!byCode || phone.isNotBlank())) {
+                                Text(if (busy) tr("Starting…") else if (byCode) tr("Get the code") else tr("Show the QR code"))
+                            }
+                        }
+                    } else {
+                        if (s.code != null) {
+                            Steps(listOf(Step(tr("Open the second WhatsApp (WhatsApp Business), not your own: Settings › Linked devices › Link a device.")), Step(tr("Tap “Link with phone number instead” and type this code:"))), {})
+                            CodeBox(s.code) { clip.setText(AnnotatedString(s.code)) }
+                        } else {
+                            dataImage(s.qr)?.let { img ->
+                                Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
+                                    androidx.compose.foundation.Image(img, tr("WhatsApp link QR code"), modifier = Modifier.padding(8.dp).fillMaxWidth(0.7f).background(androidx.compose.ui.graphics.Color.White))
+                                }
+                            } ?: Plain(tr("Loading…"))
+                            Steps(listOf(Step(tr("Open the second WhatsApp (WhatsApp Business), not your own.")), Step(tr("Settings › Linked devices › Link a device.")), Step(tr("Scan this code. This page turns to “Linked” by itself."))), {})
+                        }
+                        TextButton(onClick = { run("/api/whatsapp/unlink") }, enabled = !busy, modifier = Modifier.padding(horizontal = 8.dp)) { Text(tr("Cancel")) }
+                    }
+                    SetFoot(tr("Taskdesk shows up on the phone as a linked device (like WhatsApp Web), named “Taskdesk”. You can remove it there any time: Settings › Linked devices."))
+                    s.error?.let { NoteRow(Note(false, it)) }
+                }
             }
         }
         if (s.line == null && linked && others.isNotEmpty()) ShareLine(call, s.number, others, offline)
-        if (s.line == null) {
+        if (s.line == null && (linked || s.allow.isNotEmpty())) {
             Head(tr("Who may write to the assistant"))
             s.allow.forEach { n ->
                 LabeledRow("+$n", mono = true) { TextButton(onClick = { saveAllow(s.allow - n) }, enabled = !busy && !offline) { Text(tr("Remove")) } }
@@ -982,15 +1061,33 @@ private fun SecretDetail(call: SettingsCall, r: SecretRow, devices: Boolean, off
     var value by remember(r.id) { mutableStateOf("") }
     var busy by remember(r.id) { mutableStateOf<String?>(null) }
     var drop by remember(r.id) { mutableStateOf(false) }
+    /** The value while it is shown (Show, after the phone's own check); gone with Hide or when the app leaves the front. */
+    var shown by remember(r.id) { mutableStateOf<String?>(null) }
+    val ctx = LocalContext.current
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { shown = null }
     val svc = r.service.takeIf { it != "taskdesk" }
     fun act(what: String, block: suspend () -> Unit) {
         busy = what
         scope.launch { runCatching { block() }.onFailure { onNote(failed(it)) }; busy = null }
     }
+    /** Show (fingerprint, face or the screen lock right before the call) or Hide. The person's own No stays silent. */
+    fun reveal() {
+        if (shown != null) { shown = null; return }
+        act("reveal") {
+            try {
+                Auth.confirm(tr("Show the value of {name}", "name" to r.name), r.vaultName ?: r.name)
+            } catch (e: Cancelled) {
+                return@act
+            }
+            shown = call.send<SecretValue>("/api/secrets/reveal", buildMap { put("name", r.name); svc?.let { put("service", it) } }).value
+        }
+    }
     Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
         SetFoot(r.vaultName?.let { tr("Key · vault {vault}", "vault" to it) } ?: tr("A connector waits for this key"))
-        // The value never comes to the phone: only whether it is set.
-        if (r.missing != true) InfoRow(tr("Value"), if (r.level == "free") "•".repeat(12) else tr("Opens only on your phone or computer")) // i18n-ignore: a mask
+        if (r.missing != true && r.level == "free") LabeledRow(tr("Value"), shown ?: "•".repeat(12)) { // i18n-ignore: a mask
+            OutlinedButton(onClick = { reveal() }, enabled = busy == null && !offline) { Text(if (shown != null) tr("Hide") else tr("Show")) }
+            shown?.let { v -> TextButton(onClick = { copySecret(ctx, r.name, v); onNote(Note(true, tr("{what} copied.", "what" to r.name))) }) { Text(tr("Copy")) } }
+        } else if (r.missing != true) InfoRow(tr("Value"), tr("Opens only on your phone or computer"))
         if (r.missing != true) LevelChips(r.level ?: "free", enabled = { to -> !levelLocked(r.level, to, devices) && busy != "level" }) { l ->
             act("level") { val x = call.send<SecretSaved>("/api/secrets/level", mapOf("name" to r.name, "service" to svc, "level" to l)); onNote(Note(true, tr("{name} is in {vault} now.", "name" to r.name, "vault" to x.vault))); reload() }
         }
@@ -1304,6 +1401,8 @@ internal fun AgentBrowserPage(call: SettingsCall, admin: Boolean, offline: Boole
             SettingsRow(tr(B.SIGN_OUT), value = when (senCount) { null -> tr("Loading…"); 0 -> tr("No sites yet"); 1 -> tr("{n} site", "n" to 1); else -> tr("{n} sites", "n" to senCount) }) { signOutOpen = true }
             SetFoot(tr("Production dashboards and other sensitive sites: their sign-ins are deleted when a task's turn ends, so no agent stays signed in."))
         }
+        // Taskdesk Chrome: a Chrome profile of its own on the person's computer (a single computer: the only part here).
+        TaskdeskChromeRows(call, offline)
         // Your Chrome: the person's own Chrome on their computer (server/chromebridge.ts) and the retry there.
         if (computer) {
             if (!server) NoteRow(note)
@@ -1316,9 +1415,76 @@ internal fun AgentBrowserPage(call: SettingsCall, admin: Boolean, offline: Boole
 
 // ---- Team ----
 
+/** What root is at while it sets a person up (the web's STEP_LABEL). */
+private val SETUP_STEPS = mapOf("account" to "Creating account…", "gateway" to "Setting up connectors…", "invite" to "Making invite link…") // i18n-ignore (English keys; tr translates)
+
+/** A text that softly pulses while Taskdesk waits (the web's Shimmer). */
+@Composable
+private fun Pulsing(text: String) {
+    val pal = LocalPalette.current
+    val a by rememberInfiniteTransition(label = "pulse").animateFloat(0.45f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "alpha")
+    Text(text, color = pal.inkMuted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.alpha(a))
+}
+
+/** One person on Settings › Team: the step root is at, the invite (Invited, time left, Copy invite link or New link) or
+ *  the role on the right; a tap on another person's row opens New invite link (while invited), Make admin / Make member
+ *  and Remove from server…, which asks once more inside the list (no dialog). Never your own row, never the last admin
+ *  (the server refuses both too). */
+@Composable
+private fun PersonRow(
+    p: AdminPerson, mesh: Boolean, self: Boolean, lastAdmin: Boolean, enabled: Boolean, confirming: Boolean, now: Long,
+    onRole: () -> Unit, onAskRemove: () -> Unit, onCancel: () -> Unit, onRemove: () -> Unit, onCopy: (String) -> Unit, onNewInvite: () -> Unit,
+) {
+    val pal = LocalPalette.current
+    var open by remember { mutableStateOf(false) }
+    val title = p.name + (if (mesh || p.login.isEmpty()) "" else " · ${p.login}")
+    val step = p.setup
+    if (step != null) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, color = pal.ink, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Pulsing(tr(SETUP_STEPS[step] ?: "Creating account…")) // i18n-ignore
+        }
+        return
+    }
+    val live = p.invite?.takeIf { it.expires > now }
+    val role = if (p.invited) tr("Invited") else if (p.admin) tr("Admin") else tr("Member")
+    Box {
+        if (self) InfoRow(title, role)
+        else SettingsRow(title, value = role, chevron = false, enabled = enabled) { open = true }
+        DropdownMenu(open, { open = false }, modifier = Modifier.align(Alignment.TopEnd)) {
+            if (p.invited && mesh) DropdownMenuItem(text = { Text(tr("New invite link")) }, onClick = { open = false; onNewInvite() })
+            DropdownMenuItem(text = { Text(if (p.admin) tr("Make member") else tr("Make admin")) }, enabled = !lastAdmin, onClick = { open = false; onRole() })
+            DropdownMenuItem(text = { Text(tr("Remove from server…"), color = pal.danger) }, enabled = !lastAdmin, onClick = { open = false; onAskRemove() })
+        }
+    }
+    // Not joined yet, on a Taskdesk network server: the link with its time left, or a new one once it ran out.
+    if (p.invited && mesh) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            if (live != null) {
+                val min = maxOf(1L, kotlin.math.ceil((live.expires - now) / 60_000.0).toLong())
+                Text(tr("{n} min", "n" to min.toString()), color = pal.inkMuted, style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = { onCopy(live.code) }, enabled = enabled) { Text(tr("Copy invite link")) }
+            } else {
+                TextButton(onClick = onNewInvite, enabled = enabled) { Text(tr("New link")) }
+            }
+        }
+    }
+    if (confirming) {
+        Column(Modifier.fillMaxWidth().background(pal.danger.copy(alpha = 0.10f)).padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Text(tr("{name} can no longer sign in; their tasks and files stay on the server.", "name" to p.name), color = pal.ink, style = MaterialTheme.typography.bodyMedium)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onCancel, enabled = enabled) { Text(tr("Cancel")) }
+                TextButton(onClick = onRemove, enabled = enabled) { Text(tr("Remove"), color = pal.danger) }
+            }
+        }
+    }
+}
+
 /**
- * Settings › Team (admins of a shared server; web PeoplePage): the people on this server, and adding a person (a root
- * unit makes their Linux user; the page waits, then shows their one-time invite link on a Taskdesk network server).
+ * Settings › Team (admins of a shared server; web PeoplePage): the people on this server and adding one. Add person
+ * (top right) opens one row at the top of the list: name, on a Tailscale server their login, Member or Admin, Add. A
+ * root unit makes their account in seconds, without a restart; the new person shows at once with the step it is at,
+ * then (Taskdesk network) Copy invite link with the time it is still valid.
  */
 @Composable
 internal fun PeoplePage(call: SettingsCall, offline: Boolean, onBack: () -> Unit) {
@@ -1328,60 +1494,104 @@ internal fun PeoplePage(call: SettingsCall, offline: Boolean, onBack: () -> Unit
     var data by remember { mutableStateOf<PeopleAdmin?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf<Note?>(null) }
+    var adding by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var login by remember { mutableStateOf("") }
     var admin by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    var waiting by remember { mutableStateOf<String?>(null) }
-    var shown by remember { mutableStateOf<Triple<String, String, String?>?>(null) }
+    var sending by remember { mutableStateOf(false) }
+    var confirming by remember { mutableStateOf<String?>(null) }
+    var acting by remember { mutableStateOf(false) }
+    var settingUp by remember { mutableStateOf(emptySet<String>()) }
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
     suspend fun load() {
         runCatching { call.read<PeopleAdmin>("/api/people-admin") }.onSuccess { r ->
-            data = r; error = null
-            val st = r.status
-            if (waiting != null && st.rid == waiting && st.state == "done") { waiting = null; busy = false; shown = Triple(st.id ?: "", st.name ?: "", st.code); note = Note(true, tr("{name} added", "name" to (st.name ?: ""))) }
-            else if (waiting != null && st.rid == waiting && st.state == "failed") { waiting = null; busy = false }
-        // The service restarts once while the new person is set up: keep waiting, the next try gets through.
-        }.onFailure { if (waiting == null) error = it.message }
+            // Someone root just finished: say so once.
+            for (id in settingUp) {
+                val p = r.people.firstOrNull { it.id == id } ?: continue
+                if (p.setup == null) note = Note(true, if (p.invite != null) tr("Invite link for {name} ready", "name" to p.name) else tr("{name} added", "name" to p.name))
+            }
+            settingUp = r.people.filter { it.setup != null }.map { it.id }.toSet()
+            data = r; error = null; now = System.currentTimeMillis()
+        }.onFailure { error = it.message }
     }
     LaunchedEffect(Unit) { load() }
-    LaunchedEffect(busy) { while (busy) { delay(2500); load() } }
     val d = data
     val st = d?.status
-    val canAdd = d != null && st?.installed != false && name.isNotBlank() && (d.mesh || login.isNotBlank()) && !busy && !offline
+    val busy = d?.people?.any { it.setup != null } == true
+    // While root sets someone up: look every second. Otherwise the clock for the invite's time left.
+    LaunchedEffect(busy) { while (busy) { delay(1000); load() } }
+    LaunchedEffect(Unit) { while (true) { delay(15_000); now = System.currentTimeMillis() } }
+    val installed = d != null && st?.installed != false
+    val canAdd = installed && name.isNotBlank() && (d?.mesh == true || login.isNotBlank()) && !sending && !offline
+    fun closeAdd() { adding = false; name = ""; login = ""; admin = false }
     fun add() {
-        error = null; shown = null; busy = true
+        error = null; sending = true
         scope.launch {
             runCatching { call.send<PersonAdded>("/api/people-admin", buildMap { put("name", name); if (d?.mesh != true) put("login", login); put("admin", admin) }) }
-                .onSuccess { waiting = it.rid; name = ""; login = ""; admin = false }
-                .onFailure { error = it.message; busy = false }
+                .onSuccess { closeAdd(); load() }
+                .onFailure { error = it.message }
+            sending = false
         }
     }
-    ColumnPage(tr(SettingsTree.section("people").key), onBack) {
+    // A person's role, a new invite link, and Remove from server (asked once more inside the row). The server has the same rules.
+    fun setRole(p: AdminPerson, makeAdmin: Boolean) {
+        error = null; acting = true
+        scope.launch {
+            runCatching { call.send<PersonRole>("/api/people-admin/${enc(p.id)}", mapOf("admin" to makeAdmin)) }
+                .onSuccess { note = Note(true, if (it.admin) tr("{name} is an admin now", "name" to p.name) else tr("{name} is a member now", "name" to p.name)); load() }
+                .onFailure { error = it.message }
+            acting = false
+        }
+    }
+    fun newInvite(p: AdminPerson) {
+        error = null; acting = true
+        scope.launch {
+            runCatching { call.send<JsonObject>("/api/people-admin/${enc(p.id)}/invite") }
+                .onSuccess { note = Note(true, tr("Invite link for {name} ready", "name" to p.name)); load() }
+                .onFailure { error = it.message }
+            acting = false
+        }
+    }
+    fun remove(p: AdminPerson) {
+        error = null; acting = true
+        scope.launch {
+            runCatching { call.send<PersonRemoved>("/api/people-admin/${enc(p.id)}", null, "DELETE") }
+                .onSuccess { confirming = null; note = Note(true, tr("{name} removed", "name" to p.name)); it.note?.let { n -> error = n }; load() }
+                .onFailure { error = it.message }
+            acting = false
+        }
+    }
+    ColumnPage(tr(SettingsTree.section("people").key), onBack, actions = {
+        if (d != null) Button(onClick = { if (adding) closeAdd() else adding = true }, enabled = installed && !offline) { Text(tr("Add person")) }
+    }) {
         SetFoot(tr("Everyone who can sign in to this server. Each person has their own tasks, keys and connectors."))
         error?.let { NoteRow(Note(false, it)) }
         NoteRow(note)
         if (d != null && st?.installed == false) NoteRow(Note(false, tr("This server cannot add people from the app yet. An admin runs scripts/install-server.sh once, with TASKDESK_MULTIPLAYER=1.")))
-        shown?.let { (_, n, code) ->
-            Head(tr("{name} is on this server", "name" to n))
-            if (code != null) {
-                SetFoot(tr("Send this invite link to {name} (valid once, for 30 minutes). They paste it into the Taskdesk desktop app on their computer. Keep it private: whoever uses it acts as {name}.", "name" to n))
-                CodeBox(code) { clip.setText(AnnotatedString(code)); note = Note(true, tr("Code copied")) }
-            } else SetFoot(tr("They open this server with their Tailscale login and see their own Taskdesk."))
-        }
-        if (st?.state == "failed" && !busy) NoteRow(Note(false, tr("{name} could not be added.", "name" to (st.name ?: "")) + (st.message?.let { "\n$it" } ?: "")))
+        if (st?.state == "failed" && st.kind != "remove") NoteRow(Note(false, tr("{name} could not be added.", "name" to (st.name ?: "")) + (st.message?.let { "\n$it" } ?: "")))
+        if (st?.state == "failed" && st.kind == "remove") NoteRow(Note(false, tr("Removing {name} did not finish.", "name" to (st.name ?: "")) + (st.message?.let { "\n$it" } ?: "")))
 
         Head(tr(P.ON_SERVER))
+        if (adding && d != null) {
+            Field(name, { name = it.take(40) }, tr("Name"), enabled = !sending, onDone = { if (canAdd) add() })
+            if (!d.mesh) Field(login, { login = it }, tr("Tailscale login"), "name@example.com", enabled = !sending, keyboard = KeyboardType.Email, onDone = { if (canAdd) add() })
+            PickRow(tr("Role"), if (admin) "admin" else "member", listOf("member" to tr("Member"), "admin" to tr("Admin")), enabled = !sending) { admin = it == "admin" }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = { closeAdd() }) { Text(tr("Cancel")) }
+                Button(onClick = { add() }, enabled = canAdd) { Text(tr("Add")) }
+            }
+        }
         if (d == null) Plain(tr("Loading…"))
-        d?.let { dd -> dd.people.forEach { p: AdminPerson -> InfoRow(p.name + (if (dd.mesh) "" else " · ${p.login}"), if (p.admin) tr("admin") else "") } }
-
-        Head(tr(P.ADD))
-        SetFoot(if (d?.mesh == true) tr("They connect with a one-time invite link. No account of theirs is needed.") else tr("They sign in with their own Tailscale login."))
-        Field(name, { name = it.take(40) }, tr(P.NAME), enabled = !busy, onDone = { if (canAdd) add() })
-        if (d != null && !d.mesh) Field(login, { login = it }, tr(P.LOGIN), "name@example.com", enabled = !busy, keyboard = KeyboardType.Email, onDone = { if (canAdd) add() })
-        SwitchRow(tr(P.ADMIN), tr("May add people, manage accounts and see other people's tasks"), admin, !busy) { admin = it }
-        if (busy) SetFoot(tr("Setting up {name}… this takes a minute, and Taskdesk restarts once.", "name" to (st?.name ?: tr("the person"))))
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End) {
-            Button(onClick = { add() }, enabled = canAdd) { Text(tr("Add person")) }
+        d?.let { dd ->
+            val admins = dd.people.count { it.admin && it.setup == null }
+            dd.people.forEach { p: AdminPerson ->
+                PersonRow(
+                    p, dd.mesh, self = p.id == dd.me, lastAdmin = p.admin && admins <= 1, enabled = !acting && !offline,
+                    confirming = confirming == p.id, now = now,
+                    onRole = { setRole(p, !p.admin) }, onAskRemove = { confirming = p.id }, onCancel = { confirming = null }, onRemove = { remove(p) },
+                    onCopy = { code -> clip.setText(AnnotatedString(code)); note = Note(true, tr("Invite link copied")) }, onNewInvite = { newInvite(p) },
+                )
+            }
         }
     }
 }

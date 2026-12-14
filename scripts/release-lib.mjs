@@ -28,11 +28,14 @@ export function compareVersions(a, b) {
 export const formatVersion = (v) => `${v.major}.${v.minor}.${v.patch}${v.beta === null ? '' : `-beta.${v.beta}`}`
 export const nextPatch = (version) => { const v = parseVersion(version); if (!v) throw new Error(`Not a version: ${version}`); return `${v.major}.${v.minor}.${v.patch + 1}` }
 /**
- * The version master moves to after a stable (docs/RELEASING.md, "Versions"): every regular stable raises the middle
- * number (0.4.0, 0.5.0, …), so after X.Y.Z master is X.(Y+1).0. A hotfix raises the last number (0.4.1) on a release
- * branch and never touches master's version, which is already on the next minor.
+ * The version master moves to after the stable `released` (docs/RELEASING.md, "Version names"): every stable is a patch,
+ * so after X.Y.Z master is X.Y.(Z+1). Never back: master's `current` version stays when it is already past that (a new
+ * minor X.(Y+1).0 set by hand in a pull request, or master after a hotfix from an older release/X.Y branch).
  */
-export const nextMinor = (version) => { const v = parseVersion(version); if (!v) throw new Error(`Not a version: ${version}`); return `${v.major}.${v.minor + 1}.0` }
+export function versionAfterStable(released, current) {
+  const next = nextPatch(released)
+  return compareVersions(next, current) > 0 ? next : current
+}
 
 /** "release/0.4" → { major: 0, minor: 4, prefix: "0.4" }; null for any other branch name. */
 export function parseReleaseBranch(branch) {
@@ -85,7 +88,7 @@ export function versionGap(pkgVersion, tags, { releaseBranch } = {}) {
     }
     return `package.json is ${pkgVersion}, which is not newer than the stable ${stable.tag}: ${releaseBranch} is older than the current stable release.`
   }
-  return `package.json is ${pkgVersion}, which is already released as the stable ${stable.tag}: merge the version bump first (the pull request of the branch changelog-${stable.tag}, which raises package.json, ios/project.yml and android/VERSION to ${nextMinor(stable.version)}), then make the beta.`
+  return `package.json is ${pkgVersion}, which is already released as the stable ${stable.tag}: merge the version bump first (the pull request of the branch changelog-${stable.tag}, which raises package.json, ios/project.yml and android/VERSION to ${nextPatch(stable.version)}), then make the beta.`
 }
 
 /**
@@ -319,6 +322,19 @@ export const thanksLines = (logins) => {
   return [thanks, 'If this release helped you, [star Taskdesk on GitHub](https://github.com/taskdeskdev/taskdesk) so others can find it.'].filter(Boolean).join('\n\n')
 }
 
+/** Bind the approved text to the exact candidate and keep its machine-read metadata in the publisher. */
+export function reviewedReleaseNotes(plan, review) {
+  const text = review?.text?.trim()
+  if (!text) throw new Error('Provide the reviewed release notes from the approved dry run.')
+  if (review.tag !== plan.tag || review.sha !== plan.sha) {
+    throw new Error(`The reviewed release must match ${plan.tag} on ${plan.sha}. Run a new dry run and review its notes.`)
+  }
+  if (/iPhone build:|Android:\s*[\d.]+\s*\(\d+\)|^Platforms:|<!--\s*desktop:/im.test(text)) {
+    throw new Error('Remove the build and platform metadata from the reviewed notes. The workflow adds it.')
+  }
+  return text
+}
+
 export const hoursSince = (iso, now = Date.now()) => iso ? Math.round((now - Date.parse(iso)) / 36e5) : null
 
 /** The short text of scripts/release-status.mjs for the promotion agent. */
@@ -380,7 +396,7 @@ export const isOff = (value) => ['off', 'false', '0', 'no'].includes(String(valu
  * `minHours` old, newer than the stable release, and no open `regression` issue at all. `betas`
  * newest first ({ tag, version, date }), `regressions` the open ones ({ number, createdAt }). → { beta } or { reason }.
  */
-export function pickStableBeta({ betas, stable = null, regressions = [], now = Date.now(), minHours = 72 }) {
+export function pickStableBeta({ betas, stable = null, regressions = [], now = Date.now(), minHours = 24 }) {
   // Any open regression blocks the train (also one labelled long after it was opened): nobody knows which betas carry it.
   if (regressions.length) return { reason: `An open regression blocks the stable release: ${regressions.map((r) => `#${r.number}`).join(', ')}.` }
   const newer = (betas ?? []).filter((b) => !stable || compareVersions(b.version, stable.version) > 0)
@@ -393,8 +409,8 @@ export function pickStableBeta({ betas, stable = null, regressions = [], now = D
 /**
  * After a stable vX.Y.Z made from an older beta of the same version (betas X.Y.Z-beta.N+1… came later),
  * the beta channel would install the stable, older code (a release sorts after all its betas). The promotion may tag
- * the newest beta's commit again as the first beta of the next minor, X.(Y+1).0-beta.1, right after the stable, but
- * only when that commit's package.json says X.(Y+1).0: a tag never names another version than the builds of its commit
+ * the newest beta's commit again as the first beta of the next version, X.Y.(Z+1)-beta.1, right after the stable, but
+ * only when that commit's package.json says X.Y.(Z+1): a tag never names another version than the builds of its commit
  * show. A beta of X.Y.Z sits on a commit whose package.json is X.Y.Z, so in practice there is no retag: `blocked` says
  * why, and the beta channel gets the newest code again with the next beta after the version bump is merged.
  * `betas` are releaseTags with their sha, newest first; `names` every tag name; `versionAt(sha)` package.json's version
@@ -403,7 +419,7 @@ export function pickStableBeta({ betas, stable = null, regressions = [], now = D
 export function retagAfterStable({ betas, version, sha, names, versionAt = () => null }) {
   const newest = (betas ?? []).find((b) => b.beta !== null)
   if (!newest || newest.sha === sha || compareVersions(newest.version, version) !== 0) return null
-  const next = nextMinor(version)
+  const next = nextPatch(version)
   const at = versionAt(newest.sha)
   if (at !== next) return { blocked: `${newest.tag}'s commit ${newest.sha.slice(0, 8)} carries version ${at ?? 'unknown'}, not ${next}, so it is not tagged again as a beta of ${next}: until the version bump is merged and the next beta is made, beta installs get the stable ${version}.`, from: newest.tag }
   return { tag: `v${next}-beta.${nextBetaNumber(names, next)}`, sha: newest.sha, from: newest.tag }

@@ -108,9 +108,13 @@ enum Quotes {
         return "\(nameOf(person))'s message"
     }
 
-    /// The newest of `events` whose excerpt is this quote's: where a tap on a quote goes.
-    static func source(_ events: [ChatEvent], _ quote: Quote) -> ChatEvent? {
-        events.last { excerpt($0.text ?? "") == quote.excerpt }
+    /// The newest of `events` whose excerpt is this quote's: where a tap on a quote goes. `reply`: the id of the message
+    /// that carries the quote. A reply quotes only what came before it, so the search stops at the reply: a later message
+    /// with the same words, or the reply itself, is never its source. A reply not in `events` (not sent yet) comes after
+    /// all of them (web sourceOf).
+    static func source(_ events: [ChatEvent], _ quote: Quote, reply: String? = nil) -> ChatEvent? {
+        let end = reply.flatMap { r in events.firstIndex { $0.id == r } } ?? events.count
+        return events[..<end].last { excerpt($0.text ?? "") == quote.excerpt }
     }
 }
 

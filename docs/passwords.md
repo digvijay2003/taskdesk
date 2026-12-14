@@ -145,6 +145,22 @@ A new item's id comes from the phone (it is part of every field's AAD). Up a lev
 vault's key, so the phone hands the token it opened over for that one change. A new phone key reseals the free vaults'
 keep copies (`resealForPhone`); the other vaults stay readable only on the phone that had them.
 
+A vault's page on the phone (iPhone and Android alike) has what the web's has: Rename and Delete vault (the web's own
+`POST /api/passwords/rename|delete-vault`, which the phone listener allows for the person's own vaults), and the
+vault's Archive (n): archived items with Restore (`/api/vault/passwords/restore`) and Delete for good
+(`/api/vault/passwords/delete` with `archive: false`). Delete vault and Delete for good cannot be undone: each asks
+once more, then for Face ID (Android: fingerprint, face or the screen lock) before it goes.
+
+Items on the phone are the web's too: Add item makes a Login, a Card or a Note; a card's number, name, expiry, security
+code and billing ZIP are one sealed `card` field (the JSON of `cleanCard`, sealed on the phone; `last4` and `exp` go
+along in the clear for the list); a note is its notes; a passkey changes only its title, notes and folder (never its
+key or site). Every item has a folder, shown in the list and found by the search. Move to… is done on the phone: the
+item's vault is open, every field is sealed again to the target vault for a new item id, the new item goes in through
+`/api/vault/passwords/item` and the old one to its vault's archive (as the web's move); into or out of a protected
+vault it asks for Face ID (Android: fingerprint, face or the screen lock) first. Move to a protected vault… is the web's
+guided split: `GET /api/passwords/<slug>/suggestions` (only the suggestions; the phone listener does not allow the
+item list) and `POST /api/passwords/move-many`, offered on a free vault's page and right after an import into one.
+
 AutoFill (`ios/TaskdeskAutoFill`): the app saves the vaults as last seen (sealed fields only) and its Secure Enclave
 key's blob (usable only on that phone, only after Face ID) into a Keychain group it shares with the extension
 (`TASKDESK_PW_GROUP`), and after each unlock tells iOS the logins (site, username, `vault/item`) for the QuickType bar. The same usernames

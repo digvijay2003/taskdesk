@@ -653,3 +653,28 @@ test('a conversation and its session go together: Done and Archive, snooze and L
   assert.equal(getTask(task.id)!.remindAt, until);
   assert.equal(t().snoozeUntil, until);
 });
+
+test('a thread write refused for its draft changes nothing (the person pressed Send meanwhile)', async () => {
+  const { source: src } = inbox.addSource(null, { channel: 'email', account: 'refused@example.com' });
+  const { id } = inbox.upsertThread(null, { source: src.id, ext: 'r1', summary: 'Asks for a call', messages: [{ id: 'r1a', from: 'Bob', at: 1000, text: 'Call Friday?' }] });
+  inbox.updateThread(null, id, { draft: 'Friday works' }, 'person');
+  inbox.requestSend(null, id);
+  inbox.findThread(null, id)!.draft!.at -= 1000; // the person's draft is older than the sync below, without a fixed wait
+  const before = structuredClone(inbox.findThread(null, id)!);
+
+  // The agent sorts it and drafts at once: refused, so the summary and state stay as they were.
+  const r = await api('POST', `/api/inbox/threads/${id}`, { state: 'done', summary: 'Sorted', draft: { text: 'Agent reply' } }, agentCtx);
+  assert.equal(r.status, 400);
+  assert.deepEqual(inbox.findThread(null, id), before);
+
+  // A sync that brings Bob's next message with a draft is refused too; its retry without the draft still sees the message as new.
+  const msg = { id: 'r1b', from: 'Bob', at: 2000, text: 'Or Monday?' };
+  assert.throws(() => inbox.upsertThread(null, { source: src.id, ext: 'r1', messages: [msg], draft: { text: 'Monday is fine' } }), /being sent/);
+  assert.deepEqual(inbox.findThread(null, id), before);
+  assert.equal(inbox.upsertThread(null, { source: src.id, ext: 'r1', messages: [msg] }).incoming, true);
+
+  // A new conversation refused for an empty draft is not added.
+  const count = inbox.readInbox(null).threads.length;
+  assert.throws(() => inbox.upsertThread(null, { source: src.id, ext: 'r2', messages: [{ id: 'r2a', from: 'Eve', at: 3000, text: 'Hi' }], draft: { text: ' ' } }), /draft text is empty/);
+  assert.equal(inbox.readInbox(null).threads.length, count);
+});

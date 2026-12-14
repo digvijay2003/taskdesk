@@ -72,30 +72,91 @@ struct ProfilePictureRow: View {
 }
 
 /// Settings › Sessions › New tasks › Default folder: where a new task with the Automatic folder starts when its
-/// message names no project. One of the person's folders, or none (their projects folder).
+/// message names no project. One of the person's folders, any path typed, or none (their projects folder). The page
+/// searches the folders or takes a typed path, like the web's FolderPicker (web/NewSession.tsx).
 struct DefaultFolderRow: View {
-    @EnvironmentObject var store: Store
     let value: String?
     let pick: (String?) -> Void
-    @State private var folders: [Folder] = []
 
     var body: some View {
-        LabeledContent(tr(SettingsTree.Behavior.defaultFolder)) {
-            Menu {
-                Button(tr("No default folder")) { pick(nil) }
-                ForEach(folders, id: \.path) { f in
-                    Button(Self.name(f.path)) { pick(f.path) }
-                }
-            } label: {
+        NavigationLink {
+            FolderSearchView(current: value, pick: pick)
+        } label: {
+            LabeledContent(tr(SettingsTree.Behavior.defaultFolder)) {
                 Text(value.map(Self.name) ?? tr("No default folder")).foregroundStyle(.secondary)
             }
         }
-        .task { folders = (try? await store.api?.folders()) ?? [] }
     }
 
     static func name(_ path: String) -> String {
         let n = (path as NSString).lastPathComponent
         return n.isEmpty ? path : n
+    }
+}
+
+/// The rows of the folder search (web FolderPicker): a typed path (starts with ~ or /) first, then the folders whose
+/// path has the search text, recent ones before the repositories.
+enum FolderSearch {
+    struct Row: Equatable { var path: String; var recent: Bool; var typed: Bool }
+    static func fold(_ s: String) -> String { s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil) }
+    static func rows(_ folders: [Folder], _ q: String) -> [Row] {
+        let t = q.trimmingCharacters(in: .whitespaces)
+        let needle = fold(t)
+        let match = folders.filter { needle.isEmpty || fold($0.path).contains(needle) }.map { Row(path: $0.path, recent: $0.recent, typed: false) }
+        let typed = (t.hasPrefix("~") || t.hasPrefix("/")) && !folders.contains { $0.path == t } ? [Row(path: t, recent: false, typed: true)] : []
+        return typed + match.filter(\.recent) + match.filter { !$0.recent }
+    }
+}
+
+struct FolderSearchView: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+    let current: String?
+    let pick: (String?) -> Void
+    @State private var folders: [Folder] = []
+    @State private var q = ""
+
+    var body: some View {
+        let rows = FolderSearch.rows(folders, q)
+        List {
+            if q.isEmpty {
+                row(tr("No default folder"), nil, on: current == nil)
+            }
+            if let t = rows.first(where: \.typed) {
+                row(tr("Use {path}", ["path": t.path]), t.path, on: false)
+            }
+            let recent = rows.filter { $0.recent && !$0.typed }
+            if !recent.isEmpty {
+                Section(tr("Recent")) { ForEach(recent, id: \.path) { f in row(DefaultFolderRow.name(f.path), f.path, on: f.path == current, sub: f.path) } }
+            }
+            let repos = rows.filter { !$0.recent && !$0.typed }
+            if !repos.isEmpty {
+                Section(tr("Repositories")) { ForEach(repos, id: \.path) { f in row(DefaultFolderRow.name(f.path), f.path, on: f.path == current, sub: f.path) } }
+            }
+            if rows.isEmpty && !q.isEmpty { Text(tr("No folder matches.")).foregroundStyle(.secondary) }
+        }
+        .searchable(text: $q, prompt: tr("Search folders, or type a path"))
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+        .navigationTitle(tr(SettingsTree.Behavior.defaultFolder))
+        .navigationBarTitleDisplayMode(.inline)
+        .task { folders = (try? await store.api?.folders()) ?? [] }
+    }
+
+    private func row(_ title: String, _ path: String?, on: Bool, sub: String? = nil) -> some View {
+        Button {
+            pick(path)
+            dismiss()
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).foregroundStyle(.primary)
+                    if let sub { Text(sub).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head) }
+                }
+                Spacer()
+                if on { Image(systemName: "checkmark").foregroundStyle(Palette.live) }
+            }
+        }
     }
 }
 
@@ -176,7 +237,8 @@ struct DictationLanguagesView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func set(_ next: [String]) async {
+    /// `record`: offer Undo in the toast, as the web's voice settings (VoiceSettings.tsx), not for the Undo itself.
+    private func set(_ next: [String], record: Bool = true) async {
         guard let api = store.api else { return }
         let before = languages
         let value = next.count == 1 && next[0] == appLanguage ? [] : next
@@ -185,6 +247,7 @@ struct DictationLanguagesView: View {
         do {
             languages = try await api.saveDictationPrefs(["languages": value, "language": "auto"]).languages
             await LiveText.shared.refreshLanguages(api)
+            if record { store.show(tr("Changed the voice settings"), undo: { Task { await set(before, record: false) } }, reopen: nil) }
         } catch {
             languages = before
             self.error = error.localizedDescription
@@ -229,13 +292,14 @@ struct DictionarySection: View {
         Task { await save(rest + [SpeechWord(term: t, aliases: existing?.aliases ?? [], learned: nil)]) }
     }
 
-    private func save(_ next: [SpeechWord]) async {
+    private func save(_ next: [SpeechWord], record: Bool = true) async {
         guard let api = store.api else { return }
         let before = words
         words = next
         error = nil
         do {
             words = try await api.saveDictationPrefs(["words": next.map(\.json)]).words
+            if record { store.show(tr("Changed the voice settings"), undo: { Task { await save(before, record: false) } }, reopen: nil) }
         } catch {
             words = before
             self.error = error.localizedDescription
@@ -284,13 +348,14 @@ struct SnippetsSection: View {
         Task { await save(next) }
     }
 
-    private func save(_ next: [SpeechSnippet]) async {
+    private func save(_ next: [SpeechSnippet], record: Bool = true) async {
         guard let api = store.api else { return }
         let before = snippets
         snippets = next
         error = nil
         do {
             snippets = try await api.saveDictationPrefs(["snippets": next.map(\.json)]).snippets
+            if record { store.show(tr("Changed the voice settings"), undo: { Task { await save(before, record: false) } }, reopen: nil) }
         } catch {
             snippets = before
             self.error = error.localizedDescription

@@ -53,5 +53,18 @@ export function repeatsAfterCard(message: string, turn: TurnSoFar): boolean {
   const cards = [...cardTexts(turn.ask, turn.done), ...(turn.said ?? [])];
   if (!cards.length) return false;
   if (message.trim() && message.trim() === turn.lastText.trim()) return true;
-  return echoesCard(message, [...cards, ...(turn.earlier ?? [])]);
+  if (echoesCard(message, [...cards, ...(turn.earlier ?? [])])) return true;
+  return !!turn.said?.length && restatesHeld(message, [...turn.said, ...(turn.earlier ?? [])]);
+}
+
+/** After a done card held back by questionOnlyDone the agent was told its answer is the whole reply and to end its
+ *  turn (#3002), yet some models write the answer once more in a pointer ("The answer is above: 22:39 in Tokyo").
+ *  Such a text counts as a repeat when it is short, brings no number the answer did not have, and at least 40 % of
+ *  its words are the answer's. */
+function restatesHeld(message: string, said: string[]): boolean {
+  const mw = words(message);
+  if (!mw.length || mw.length > 60) return false;
+  const sw = new Set(said.flatMap(words));
+  if (mw.some((w) => /\d/.test(w) && !sw.has(w))) return false;
+  return mw.filter((w) => sw.has(w)).length / mw.length >= 0.4;
 }

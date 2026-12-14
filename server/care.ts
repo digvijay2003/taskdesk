@@ -8,7 +8,7 @@
 //   3. Nightly care: the nightly retro job (retro.ts) also checks updates, sweeps the failure log and reports
 //      upstream (`careNightlyNote`, added when the run starts).
 //   4. Upstream reports: failures whose cause is in Taskdesk itself become a GitHub issue in the Taskdesk repo
-//      (setting `careReports`: `issue` by default, `issue+pr`, `off`); without a GitHub login the private report
+//      (setting `careReports`: `issue` by default, or `off`); without a GitHub login the private report
 //      endpoint (bugreport.ts). Masked like every bug report.
 // The pure parts are tested in care.test.ts.
 import fs from 'node:fs';
@@ -16,10 +16,11 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DATA_DIR } from './store.ts';
 
-export type CareReports = 'issue' | 'issue+pr' | 'off';
-export const CARE_REPORTS: CareReports[] = ['issue', 'issue+pr', 'off'];
+export type CareReports = 'issue' | 'off';
+// Accept issue+pr from older clients through at least June 2027, as issue-only.
+export const CARE_REPORTS = ['issue', 'issue+pr', 'off'] as const;
 /** The upstream report setting; anything unknown is the default, `issue`. */
-export const careReportsOf = (v: unknown): CareReports => (v === 'issue+pr' || v === 'off' ? v : 'issue');
+export const careReportsOf = (v: unknown): CareReports => (v === 'off' ? v : 'issue');
 
 export type FailureKind = 'run-failed' | 'gate-error' | 'gate-timeout' | 'paused' | 'stuck' | 'turn-error';
 export type Cause = 'taskdesk' | 'own' | 'outside' | 'unknown';

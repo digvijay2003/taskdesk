@@ -192,3 +192,13 @@ test("fitQuery: box text for the URL stays under 4 KB encoded, keeping the part 
   assert.ok(after.startsWith("НАЧАЛО"));
   assert.equal(fitQuery("short", "end"), "short");
 });
+
+test("fitQuery: a long text with emoji is cut between emoji, not through one", async () => {
+  const { fitQuery } = await import("./api.ts");
+  for (const text of ["Hi " + "😀".repeat(600) + " see you", "x" + "👍🏽".repeat(400)]) {
+    for (const keep of ["start", "end"] as const) {
+      const t = fitQuery(text, keep);
+      assert.ok(t && encodeURIComponent(t).length <= 4000, `${keep}: ${t.length}`);
+    }
+  }
+});
