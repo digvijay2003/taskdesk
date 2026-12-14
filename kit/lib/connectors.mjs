@@ -380,38 +380,41 @@ export function removeConnector(name) {
 /**
  * Fills in where older connectors come from and how they log in (matched by URL against the recipes
  * and Anthropic's directory), so `doctor` and `list` can show it. Changes nothing Claude Code sees.
- * The directory and the login probes take seconds (network): connectors.json is read again after them and saved
- * with no wait in between, so a change another process made meanwhile stays (Settings › Connectors runs `taskdesk
- * level`, `remove` or `add`). The copy read before the waits was saved over it: "Never for agents" was undone.
  */
 export async function annotate() {
+  const connectors = loadConnectors()
   let dir = []
   try {
     dir = await directory()
   } catch {}
-  const needsLogin = c => c.type !== 'stdio' && !secretsOf(c).length && !c.login
-  const logins = new Map()
-  const urls = new Set(Object.values(loadConnectors()).filter(needsLogin).map(c => c.url))
-  await Promise.all([...urls].map(async url => logins.set(url, await loginMethod(url))))
-  const connectors = loadConnectors()
   const recipeUrls = Object.fromEntries(Object.entries(recipes()).filter(([, r]) => r.server?.url).map(([id, r]) => [r.server.url, id]))
   let changed = false
-  for (const c of Object.values(connectors)) {
-    if (c.source === 'url' && c.url && recipeUrls[c.url]) Object.assign(c, { source: 'recipe', recipe: recipeUrls[c.url] }), (changed = true)
-    if (!c.registryName && c.url && c.source !== 'recipe') {
-      const e = dir.find(d => d.url === c.url || d.url.replace(/\/$/, '') === c.url.replace(/\/$/, ''))
-      if (e) Object.assign(c, { source: 'directory', registryName: e.registryName, title: e.title }), (changed = true)
-    }
-    if (!c.trust) {
-      c.trust = c.source === 'recipe' ? 'tested' : c.registryName ? dirTrust({ registryName: c.registryName, title: c.title ?? '', url: c.url }) : undefined
-      if (c.trust) changed = true
-    }
-    // A connector added while the probes ran is probed by the next `list` or `doctor`.
-    if (needsLogin(c) && logins.has(c.url)) (c.login = logins.get(c.url)), (changed = true)
+  await Promise.all(
+    Object.values(connectors).map(async c => {
+      if (c.source === 'url' && c.url && recipeUrls[c.url]) Object.assign(c, { source: 'recipe', recipe: recipeUrls[c.url] }), (changed = true)
+      if (!c.registryName && c.url && c.source !== 'recipe') {
+        const e = dir.find(d => d.url === c.url || d.url.replace(/\/$/, '') === c.url.replace(/\/$/, ''))
+        if (e) Object.assign(c, { source: 'directory', registryName: e.registryName, title: e.title }), (changed = true)
+      }
+      if (!c.trust) {
+        c.trust = c.source === 'recipe' ? 'tested' : c.registryName ? dirTrust({ registryName: c.registryName, title: c.title ?? '', url: c.url }) : undefined
+        if (c.trust) changed = true
+      }
+      if (c.type !== 'stdio' && !secretsOf(c).length && !c.login) (c.login = await loginMethod(c.url)), (changed = true)
+    }),
+  )
+  if (!changed) return connectors
+  // The waits above take seconds: read the file again and add only what was filled in, so a level, a removal or an
+  // add another process made meanwhile (Settings › Connectors) stays (#2737).
+  const fresh = loadConnectors()
+  for (const [name, c] of Object.entries(fresh)) {
+    const a = connectors[name]
+    if (a?.url === c.url) for (const k of ANNOTATED) if (a[k] !== undefined) c[k] = a[k]
   }
-  if (changed) save(connectors)
-  return connectors
+  save(fresh)
+  return fresh
 }
+const ANNOTATED = ['source', 'recipe', 'registryName', 'title', 'trust', 'login']
 
 /**
  * Brings connectors made from a recipe up to date with recipes.json: command, arguments (the pinned
