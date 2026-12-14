@@ -141,14 +141,21 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
       }),
     );
   };
-  const clear = () => {
+  /** `hold`: the previews stay alive, since a send that waits for its uploads may put the files back (`putBack`). */
+  const clear = (hold = false) => {
     if (keep) writeKept(keep, []); // Starting a task can unmount the composer before its effect runs.
     setOpen(null);
     imageCount.current = 0;
-    items.forEach((it) => revoke(it.preview));
+    if (!hold) items.forEach((it) => revoke(it.preview));
     uploads.current.clear();
     setItems([]);
   };
+  /** Files of a send whose upload failed come back into the box (in front of any added since), the failed ones
+   *  marked with their error, so the person can remove or add them again and send once more (#2971). */
+  const putBack = useCallback((back: Item[]) => {
+    imageCount.current += back.filter((it) => it.preview).length;
+    setItems((list) => [...back, ...list]);
+  }, []);
 
   const uploading = items.some((it) => !it.upload && !it.error && !it.pickOnly);
   const ready = items.filter((it) => it.upload);
@@ -180,6 +187,15 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
     return async (typed: string) => {
       const text = plainRefs(typed);
       const got = await Promise.all(pending);
+      // An upload that failed while the message waited: the message does not go without it (#2971). The files come
+      // back into the box (the failed ones marked) and the caller keeps the text as "Not sent".
+      const failed = live.filter((_, i) => !got[i]);
+      if (failed.length) {
+        const byKey = new Map(live.map((it, i) => [it.key, got[i]] as const));
+        putBack(snapshot.map((it) => (byKey.has(it.key) ? (byKey.get(it.key) ? { ...it, upload: byKey.get(it.key)! } : { ...it, error: it.error ?? tr('Upload failed') }) : it)));
+        throw new Error(tr('Upload failed: {name}', { name: failed.map((it) => it.name).join(', ') }));
+      }
+      snapshot.forEach((it) => revoke(it.preview));
       const up = new Map(live.map((it, i) => [it.key, got[i]] as const));
       const withBlock = withPicks(text, picksOf(snapshot, (it) => !!up.get(it.key)));
       const done = live.map((it) => (up.get(it.key) ? fileLine(up.get(it.key)!.path, numberOf(it)) : null)).filter((l): l is string => !!l);
@@ -300,21 +316,26 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
   const previews = images.map((it) => it.preview!);
   // Per image number: the short name of the element it shows, when it is a pick (RefChips draws it as an element).
   const pickNames = images.map((it) => (it.pick ? (it.pick.area ? tr("area") : pickName(it.pick.selector, 12)) : undefined));
-  return { add, addPick, commentPick, restore, items, ready, uploading, compose, settled, clear, removeImages, dropProps, onPaste, pick, picker, chips, overlay, previews, pickNames };
+  return { add, addPick, commentPick, restore, putBack, items, ready, uploading, compose, settled, clear, removeImages, dropProps, onPaste, pick, picker, chips, overlay, previews, pickNames };
 }
 
 /**
  * Send a message with its files without waiting for their uploads: the typed text shows at once and the full text
  * (with the file list) follows when the uploads end. Only files, no text: it goes when they are uploaded.
  */
-export function deferSend(files: ReturnType<typeof useAttachments>, typed: string, send: (t: string, full?: () => Promise<string>) => void) {
+export function deferSend(files: ReturnType<typeof useAttachments>, typed: string, send: (t: string, full?: () => Promise<string>) => void, onFail?: (e: Error) => void) {
   const uploading = files.uploading;
   const full = files.settled();
   const now = uploading ? "" : files.compose(typed);
-  files.clear();
+  files.clear(uploading);
   if (!uploading) return send(now);
+  // A failed upload makes `full` throw: with text, the send fails into the usual "Not sent" path (the text back in the
+  // box, the error shown); only files: they are back in the box and `onFail` shows the error (#2971).
   if (typed) return send(plainRefs(typed), () => full(typed));
-  void full("").then((t) => t && send(t));
+  void full("").then(
+    (t) => t && send(t),
+    (e: Error) => onFail?.(e),
+  );
 }
 
 // The textarea's styles a copy of its text needs to wrap exactly like it.

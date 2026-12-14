@@ -59,6 +59,8 @@ if [ "$mode" = incognito-put ]; then
 fi
 if [ "$mode" = pty ]; then
   while [ "$1" != -- ]; do shift; done; shift
+  # hold-upload: an upload copy waits for release-upload, so a turn's start holds there (#2946).
+  case "$unit" in td-up-*) if [ -e "$L/hold-upload" ]; then touch "$L/upload-held"; while [ ! -e "$L/release-upload" ]; do sleep 0.05; done; fi ;; esac
   mkdir -p "$L/$user"; HOME="$L/$user" exec /bin/bash "$@"
 fi
 if [ "$mode" = codex ]; then
@@ -99,14 +101,20 @@ if [ "$mode" = codex ] && [ "$2" = app-server ] && [ -f "$L/$user/app-server.cjs
   exec '${process.execPath}' "$L/$user/app-server.cjs"
 fi
 if [ "$mode" = codex ] && [ -f "$L/$unit.events" ]; then
-  cat > /dev/null
+  cat > "$L/$unit.codex-stdin"
+  echo start >> "$L/$unit.codex-starts"
   if [ -f "$L/$unit.failure" ]; then
+    if [ -f "$L/$unit.fail-once" ]; then rm "$L/$unit.failure"; fi
     cat "$L/$unit.events"
     echo 'Reading prompt from stdin...' >&2
+    echo '2026-12-14T01:12:42.466370Z WARN codex_mcp_startup: MCP server unavailable (401 Unauthorized)' >&2
+    cat "$L/$unit.stderr" 2>/dev/null
     exit 1
   fi
-  mv "$L/$unit.next-app-server" "$L/$user/app-server.cjs"
-  if [ -f "$L/$unit.hold" ]; then
+  if [ -f "$L/$unit.next-app-server" ]; then mv "$L/$unit.next-app-server" "$L/$user/app-server.cjs"; fi
+  if [ -f "$L/$unit.success-events" ]; then
+    cat "$L/$unit.success-events"
+  elif [ -f "$L/$unit.hold" ]; then
     head -n 1 "$L/$unit.events"
     while [ ! -f "$L/$unit.release" ]; do sleep 0.05; done
     tail -n +2 "$L/$unit.events"
@@ -375,7 +383,60 @@ test('Codex exit 1 preserves the turn failure and routes workspace credit exhaus
 
     if (kind === 'user') assert.ok(events.some(e => e.kind === 'activity' && e.text.includes('Moved from Codex to Claude')));
     assert.ok(!events.some(e => e.kind === 'error' && e.text.includes('Reading prompt')));
+    assert.ok(!events.some(e => e.kind === 'status' && e.text.includes('Trying again.')));
     store.deleteTask(task.id);
+  }
+});
+
+test('the startup retry window uses the Taskdesk process uptime', async () => {
+  const { inRestartWindow } = await import('./runner.ts');
+  assert.equal(inRestartWindow(30_000), true);
+  assert.equal(inRestartWindow(120_000), true);
+  assert.equal(inRestartWindow(120_001), false);
+});
+
+test('a bare Codex exit shortly after startup retries once on the same provider', async (t) => {
+  const file = path.join(data, 'providers.json');
+  fs.writeFileSync(file, JSON.stringify([{ id: 'codex-restart', kind: 'codex', name: 'Codex', models: [''] }]));
+  t.after(() => fs.rmSync(file, { force: true }));
+  const oldCheck = process.env.TASKDESK_CODEX_SYSTEM_CHECK;
+  process.env.TASKDESK_CODEX_SYSTEM_CHECK = process.execPath;
+  t.after(() => {
+    if (oldCheck === undefined) delete process.env.TASKDESK_CODEX_SYSTEM_CHECK;
+    else process.env.TASKDESK_CODEX_SYSTEM_CHECK = oldCheck;
+  });
+  const reply = { type: 'item.completed', item: { id: 'reply', type: 'agent_message', text: 'Recovered.' } };
+  for (const [scenario, starts, retries] of [
+    ['recovers on retry', 2, 1],
+    ['exits again', 2, 1],
+    ['reports a real error', 1, 0],
+  ] as const) {
+    await t.test(scenario, async () => {
+      const task = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex-restart', owner: 'sam' });
+      const prefix = path.join(log, unitForTask(task.id));
+      fs.writeFileSync(prefix + '.events', '');
+      fs.writeFileSync(prefix + '.failure', '');
+      if (scenario === 'recovers on retry') {
+        fs.writeFileSync(prefix + '.fail-once', '');
+        fs.writeFileSync(prefix + '.success-events', JSON.stringify(reply) + '\n');
+      }
+      if (scenario === 'reports a real error') fs.writeFileSync(prefix + '.stderr', '2026-12-14T01:12:43.000000Z ERROR codex_exec: stream disconnected\n');
+
+      await send(task.id, 'Original test instruction.', 'wait');
+
+      const events = store.getEvents(task.id);
+      assert.equal(fs.readFileSync(prefix + '.codex-starts', 'utf8').trim().split('\n').length, starts);
+      assert.equal(events.filter(e => e.kind === 'status' && e.text === 'Codex stopped shortly after Taskdesk started. Trying again.').length, retries);
+      if (scenario === 'recovers on retry') {
+        assert.match(fs.readFileSync(prefix + '.codex-stdin', 'utf8'), /Original test instruction\./);
+        assert.ok(events.some(e => e.kind === 'assistant' && e.text === 'Recovered.'));
+        assert.ok(!events.some(e => e.kind === 'error'));
+        assert.equal(store.getTask(task.id)?.provider, 'codex-restart');
+        assert.equal(store.getTask(task.id)?.pending, 'reply');
+      } else {
+        assert.ok(events.some(e => e.kind === 'activity' && e.text.includes('Moved from Codex to Claude after a failed turn')));
+      }
+    });
   }
 });
 
@@ -684,8 +745,10 @@ test('rewindPreview and rewind work on Antigravity (conversation rewind via sess
 });
 
 test('stop on a task that is not running does nothing', () => {
-  stop('nope');
-  assert.ok(!fs.existsSync(path.join(log, 'stop')));
+  const taskId = randomUUID();
+  stop(taskId);
+  const stopLog = path.join(log, 'stop');
+  assert.ok(!fs.existsSync(stopLog) || !fs.readFileSync(stopLog, 'utf8').includes(unitForTask(taskId)));
 });
 
 test('settings and places are per person in scope; the name comes from people.json', () => {
@@ -999,6 +1062,27 @@ test('an incognito task runs in its box: no Taskdesk prompt, tools or name; Task
   for (const action of ['place', 'terminal', 'fork', 'command']) {
     const r = await settings.asPerson('sam', () => callApi(agentCtx(task), 'POST', `/api/tasks/${task.id}/${action}`, { place: 'mac' }));
     assert.equal(r.status, 400, action);
+  }
+});
+
+test("a line sent while a turn starts reaches Claude Code after the task's text (#2946)", async () => {
+  // The turn's start holds at its upload copy while the second line comes.
+  const file = path.join(data, 'uploads', 'people', 'sam', 'd', 'hold.txt');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, 'x');
+  const task = ownTask('sam');
+  const [hold, held, release] = ['hold-upload', 'upload-held', 'release-upload'].map((m) => path.join(log, m));
+  for (const m of ['read-stdin', 'hold-upload']) fs.writeFileSync(path.join(log, m), '');
+  try {
+    const first = send(task.id, `fix the login, see ${file}`, 'continue', 'person', undefined, { person: 'sam' });
+    await until('the start holds', () => fs.existsSync(held));
+    await send(task.id, 'also check the tests', 'continue', 'person', undefined, { person: 'sam' });
+    fs.writeFileSync(release, '');
+    await first;
+    const told = fs.readFileSync(path.join(log, `${unitForTask(task.id)}.stdin`), 'utf8');
+    assert.ok(told.indexOf('fix the login') >= 0 && told.indexOf('fix the login') < told.indexOf('also check the tests'), told);
+  } finally {
+    for (const m of [hold, held, release, path.join(log, 'read-stdin')]) fs.rmSync(m, { force: true });
   }
 });
 

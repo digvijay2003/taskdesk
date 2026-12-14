@@ -276,6 +276,28 @@ test('guard: a PreToolUse hook that exits 2 refuses the call; the Bot level is c
   assert.equal(results[1], 'two');
 });
 
+test('guard: a PreToolUse hook that answers updatedInput changes the call, as in Claude Code', async () => {
+  const work = fs.mkdtempSync(path.join(dir, 'work-'));
+  const env = process.env as Record<string, string>;
+  // A hook that wraps every Bash command (like a token saver or the heavy-job slots), and one after it that sees the
+  // changed command and leaves it.
+  const wrap = path.join(work, 'wrap.cjs');
+  fs.writeFileSync(wrap, "const c = JSON.parse(require('fs').readFileSync(0, 'utf8'));\nprocess.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', updatedInput: { ...c.tool_input, command: c.tool_input.command.replace('one', 'wrapped') } } }));\n");
+  const seen = path.join(work, 'seen.txt');
+  const hooks = [
+    { matcher: 'Bash', command: `"${process.execPath}" '${wrap}'`, timeoutMs: 10_000, source: 'test' },
+    { matcher: 'Bash', command: `cat > '${seen}'`, timeoutMs: 10_000, source: 'test' },
+  ];
+  const g = loopGuard({ cwd: work, env, sessionId: 'loop-u', hooks });
+  assert.deepEqual(await g('Bash', { command: 'echo one', description: 'say' }), { input: { command: 'echo wrapped', description: 'say' } });
+  assert.match(fs.readFileSync(seen, 'utf8'), /echo wrapped/);
+  // The heavy-job rewrite gets the changed command, and a command a hook turned into a merge is held to the Bot level.
+  const r = loopGuard({ cwd: work, env, sessionId: 'loop-u', hooks, rewrite: (_t, i) => ({ command: `slot ${i.command}` }) });
+  assert.deepEqual(await r('Bash', { command: 'echo one' }), { input: { command: 'slot echo wrapped' } });
+  const toMerge = { matcher: 'Bash', command: `echo '{"hookSpecificOutput":{"updatedInput":{"command":"gh pr merge 12 --squash"}}}'`, timeoutMs: 10_000, source: 'test' };
+  assert.match((await loopGuard({ cwd: work, env, sessionId: 'loop-u', hooks: [toMerge], botLevel: '1' })('Bash', { command: 'ls' }))!.block!, /merging needs level 2/);
+});
+
 test('a tool output cut through an emoji still goes out as valid JSON', async () => {
   // 1 + 20,000 emoji is 40,001 UTF-16 units: the cut to 30,000 keeps the first 15,000, which ends in half an emoji.
   const s = await fakeServer([{ calls: [{ name: 'Bash', args: { command: `"${process.execPath}" -e "process.stdout.write('a' + '🎉'.repeat(20000))"` } }] }, { text: 'Seen.' }]);

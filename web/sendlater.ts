@@ -236,3 +236,19 @@ export function givenBackText(back: string, now: string): string {
   if (!back.trim() || now.includes(back.trim())) return now;
   return `${back.trimEnd()}\n\n${now.trimStart()}`;
 }
+
+/**
+ * Undo of a send whose POST has not answered yet: cancel it on the service by its send key at once, so a slow answer
+ * cannot let it go out after the undo window. A cancel that fails (the service may not have the send yet) is tried once
+ * more after the send's own request settled; a send whose request failed went nowhere. Rejects when it could not be
+ * cancelled, so Undo never says "undone" while the mail still goes out.
+ */
+export async function cancelInFlight(cancel: () => Promise<unknown>, pending: Promise<unknown>): Promise<void> {
+  try {
+    await cancel();
+    return;
+  } catch {}
+  const held = await pending.then(() => true, () => false);
+  if (!held) return;
+  await cancel();
+}

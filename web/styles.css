@@ -2873,8 +2873,6 @@ details[open] > summary::before { transform: rotate(90deg); }
 @container (max-width: 420px) { .ib-thread-head .btn kbd { display: none; } .ib-thread-head .btn { padding: 0 8px; } }
 @container (max-width: 260px) { .ib-thread-head .btn .ib-btn-label { display: none; } }
 /* The side of a conversation without an agent: the same 44px top bar as the chat beside it would have. */
-.ib-nosession-wrap { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.ib-nosession-head { height: var(--bar-h); flex: none; display: block; line-height: calc(var(--bar-h) - 1px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 16px; border-bottom: 1px solid var(--line); font-size: var(--fs-sm); font-weight: 600; -webkit-app-region: drag; }
 .ib-back kbd { margin-left: 2px; }
 /* Thread: like Superhuman. Big subject, the messages as one stack (older ones folded to a line), the draft as the reply under it. */
 .ib-thread-title { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; }
@@ -3104,10 +3102,6 @@ a.ib-at:hover { text-decoration: underline; }
 @media (prefers-color-scheme: dark) { .ib-waits b { color: #f2c46b; } }
 .ib-waits > span { white-space: pre-wrap; overflow-wrap: anywhere; }
 .ib-waits > .ib-waits-card { color: var(--ink-muted); font-size: var(--fs-xs); margin-top: 4px; }
-.ib-nosession { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 8px; padding: 32px 28px; }
-.ib-nosession h3 { margin: 0; font-size: var(--fs-lg, 16px); font-weight: 600; }
-.ib-nosession p { margin: 0 0 6px; max-width: 340px; line-height: 20px; font-size: var(--fs-sm); }
-.ib-nosession .row { gap: 8px; justify-content: center; }
 .ib-model-line { font-size: var(--fs-xs) !important; margin-top: 6px !important; }
 .ib-auto .ib-src-name .muted { font-size: var(--fs-sm); line-height: 19px; }
 .ib-auto-ico { width: 28px; height: 28px; flex: none; border-radius: 8px; display: grid; place-items: center; background: var(--info-soft); color: var(--info); font-size: 14px; }

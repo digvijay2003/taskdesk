@@ -103,6 +103,34 @@ export function findConflicts(list: WorkInfo[]): Conflict[] {
   return out;
 }
 
+/**
+ * The conflicts between main tasks. A side chat is a chat of its main task (a tab, in the same folder, on the same
+ * branch), so it is one work stream with it: `mainOf` names the main task of each task (a side chat whose main task is
+ * not among the person's open tasks stands for itself). A task and its own side chats, or two side chats of one task,
+ * are never a pair. One conflict per pair, the first.
+ */
+export function onMainTasks(conflicts: Conflict[], mainOf: (id: string) => string): Conflict[] {
+  const out: Conflict[] = [];
+  const seen = new Set<string>();
+  for (const c of conflicts) {
+    const a = mainOf(c.a);
+    const b = mainOf(c.b);
+    if (a === b || seen.has(pairKey(a, b))) continue;
+    seen.add(pairKey(a, b));
+    out.push({ ...c, a, b });
+  }
+  return out;
+}
+
+/** `mainOf` for a person's open tasks: a side chat's main task while that one is open too, else the task itself. */
+export function mainsOf(open: Pick<Task, 'id' | 'sideOf'>[]): (id: string) => string {
+  const byId = new Map(open.map((t) => [t.id, t]));
+  return (id) => {
+    const main = byId.get(id)?.sideOf;
+    return main && byId.has(main) ? main : id;
+  };
+}
+
 // ---- What the person decided (data/streams.json) ----
 
 type State = {
@@ -247,7 +275,8 @@ export function checkCollisions(now = Date.now()): number {
     const mine = listTasks().filter((t) => t.status !== 'archived' && !t.incognito && !isHiddenTask(t) && (person ? t.owner === person : true));
     let fresh = FRESH_PER_CHECK;
     const info = (t: Task, must: boolean) => (must || hasWorkInfo(t, now) || fresh-- > 0 ? cachedWorkInfo(t, now, () => workInfo(t, undefined, git, trunk)) : null);
-    const conflicts = mine.length < 2 ? [] : findConflicts(candidates(mine, info, lastEventAt, openProposals));
+    // A side chat counts for its main task (onMainTasks): never a card for a task and its own side chat.
+    const conflicts = mine.length < 2 ? [] : onMainTasks(findConflicts(candidates(mine, info, lastEventAt, openProposals)), mainsOf(mine));
     const live = new Set(conflicts.map((c) => pairKey(c.a, c.b)));
     for (const t of mine) {
       for (const p of openProposals(t.id)) {

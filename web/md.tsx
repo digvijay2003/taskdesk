@@ -88,11 +88,16 @@ function onCodeCopy(e: React.MouseEvent<HTMLDivElement>, onRun?: (command: strin
   const inline = target.closest('code');
   if (!inline || inline.closest('pre') || inline.closest('a')) return;
   if ((window.getSelection()?.toString() ?? '') !== '') return;
+  const text = inline.textContent ?? '';
+  // Copied at once, inside the click (Safari refuses a copy after a wait); it only says so when no file opened.
+  const copying = navigator.clipboard.writeText(text);
+  const copied = () => void copying.then(() => flash(inline, tr('Click to copy')));
   if (inline.classList.contains('code-path')) {
-    const ask = new CustomEvent<OpenFileDetail>(OPEN_FILE_EVENT, { detail: { text: inline.textContent ?? '' }, cancelable: true });
+    // App.tsx asks the server whether the task's folder has this file: it opens it, else it calls `copied`.
+    const ask = new CustomEvent<OpenFileDetail>(OPEN_FILE_EVENT, { detail: { text, copied }, cancelable: true });
     if (!window.dispatchEvent(ask)) return;
   }
-  void navigator.clipboard.writeText(inline.textContent ?? '').then(() => flash(inline, tr('Click to copy')));
+  copied();
 }
 
 /** A paragraph or list item that is only `code` (+ "(note)"): its own line with a Copy button (copyline.ts). Built with DOM calls, no HTML. */
@@ -237,11 +242,12 @@ export function Md({ text, className, onRun, card }: { text: string; className?:
       }
       for (const code of frag.querySelectorAll('code')) {
         if (code.closest('pre') || code.closest('a') || code.closest('.copy-line')) continue;
-        // A file path ("web/App.tsx:120"): a click opens it in the task's Files tab (App.tsx decides; else it copies).
+        // Looks like a path ("web/App.tsx:120", "task.id"): a click opens it in the task's Files tab when the folder has
+        // that file (App.tsx asks the server), else it copies.
         const t = code.textContent ?? '';
         const path = t.startsWith('/') ? /^\/[^\s]+\.[A-Za-z0-9]{1,10}(:\d+){0,2}$/.test(t) : !!chatPath(t, '');
         if (path) code.classList.add('code-path');
-        code.setAttribute('data-tip', path ? tr('Open in Files') : tr('Click to copy'));
+        code.setAttribute('data-tip', path ? tr('Open in Files or copy') : tr('Click to copy'));
       }
       const box = document.createElement('div');
       box.appendChild(frag);

@@ -2,6 +2,7 @@
 // (the default), by group (Personal and the companies of the To-dos page) or by the person's own folders.
 // Pure, tested in web/sidesort.test.ts.
 import type { ProjectAppearance, Sidebar, SidebarProject } from './api.ts';
+import { clip } from './imagerefs.ts';
 
 export const DEFAULT_SIDEBAR: Sidebar = { sort: 'list', projects: [], taskProjects: {} };
 /** The heading of the tasks in no folder of the person's own. */
@@ -19,7 +20,7 @@ export function sidebarOf(value: unknown): Sidebar {
   const projects: Sidebar['projects'] = [];
   for (const entry of entries) {
     if (!entry || typeof entry.name !== 'string') continue;
-    const name: string = entry.name.trim().slice(0, 40);
+    const name: string = clip(entry.name.trim(), 40);
     if (!name || projects.some((p) => p.name === name)) continue;
     // A stable ID until the upgraded settings are saved, even if two windows read the old file.
     const id = legacy ? `legacy-${Array.from(name, (c) => c.codePointAt(0)!.toString(16)).join('-')}` : entry.id;
@@ -89,7 +90,7 @@ export function moveToFolder(sidebar: Sidebar, taskId: string, folder: string | 
 
 /** Adds a folder (trimmed, no duplicate); the list shows folders as soon as there is one. */
 export function addFolder(sidebar: Sidebar, name: string): Sidebar {
-  const n = name.trim().slice(0, 40);
+  const n = clip(name.trim(), 40);
   if (!n || n === NO_FOLDER || sidebar.projects.length >= 50 || sidebar.projects.some((p) => p.name === n)) return sidebar;
   const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
   return { ...sidebar, projects: [...sidebar.projects, { id, name: n }] };

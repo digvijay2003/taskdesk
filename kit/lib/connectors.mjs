@@ -403,9 +403,18 @@ export async function annotate() {
       if (c.type !== 'stdio' && !secretsOf(c).length && !c.login) (c.login = await loginMethod(c.url)), (changed = true)
     }),
   )
-  if (changed) save(connectors)
-  return connectors
+  if (!changed) return connectors
+  // The waits above take seconds: read the file again and add only what was filled in, so a level, a removal or an
+  // add another process made meanwhile (Settings › Connectors) stays (#2737).
+  const fresh = loadConnectors()
+  for (const [name, c] of Object.entries(fresh)) {
+    const a = connectors[name]
+    if (a?.url === c.url) for (const k of ANNOTATED) if (a[k] !== undefined) c[k] = a[k]
+  }
+  save(fresh)
+  return fresh
 }
+const ANNOTATED = ['source', 'recipe', 'registryName', 'title', 'trust', 'login']
 
 /**
  * Brings connectors made from a recipe up to date with recipes.json: command, arguments (the pinned

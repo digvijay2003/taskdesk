@@ -150,6 +150,10 @@ type TurnOutcome = {
   aborted: boolean;
   /** Codex reported a 401 (signed out) in its event stream: its stderr then holds only transport errors. */
   codexSignedOut?: boolean;
+  /** Codex exited with only startup noise and no failure in its event stream. */
+  codexBareExit?: boolean;
+  /** Codex emitted turn events beyond the thread announcement. */
+  codexStarted?: boolean;
   /** The account hit its usage limit: the text Claude Code showed, and when it resets (ms), if known. */
   limit: { text: string; resetsAt: number | null; /** a limit of one model or extra usage only: the account itself is not limited */ partial?: boolean; /** another provider's sign-in expired (not a quota): moves on like a limit */ signedOut?: boolean } | null;
 };
@@ -351,6 +355,12 @@ export function crashRetryDelay(error: string | undefined, tries: number, max = 
   return null;
 }
 const crashTries = new Map<string, number>();
+/** Brief startup window for an unexplained engine exit, including turns started just after boot. */
+const RESTART_WINDOW_MS = 120_000;
+export function inRestartWindow(uptimeMs = process.uptime() * 1000): boolean {
+  return uptimeMs >= 0 && uptimeMs <= RESTART_WINDOW_MS;
+}
+const retryingRestart = new Set<string>();
 const crashTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 /** A provider other than Claude's own login (a custom Anthropic-compatible endpoint, OpenRouter, …) refused the key.
@@ -798,16 +808,38 @@ class Inbox implements AsyncIterable<SDKUserMessage> {
       if (this.taskId) for (const id of evIds) patchEvent(this.taskId, id, { queued: true });
       return null;
     }
-    const uuid = randomUUID();
-    this.unread.set(uuid, { text, evIds });
-    if (this.taskId) for (const id of evIds) patchEvent(this.taskId, id, { uuid, queued });
-    const msg = { type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null, uuid } as unknown as SDKUserMessage;
+    const msg = this.add(text, evIds, queued);
     if (this.waiter) {
       const w = this.waiter;
       this.waiter = null;
       w({ value: msg, done: false });
     } else this.items.push(msg);
-    return uuid;
+    return msg.uuid!;
+  }
+  /** The turn's opening messages: its own (not queued), then the ones held after a "Send now" (queued). They go in
+   *  front of what came while the turn was starting (routing, uploads, login), so Claude Code reads them first. Runs
+   *  before Claude Code reads the inbox. */
+  open(text: string, evIds: string[]) {
+    const held = this.held.splice(0);
+    if (this.closed) {
+      this.push(text, evIds, false);
+      for (const p of held) this.push(p.text, p.evIds);
+      return;
+    }
+    const older = [...this.unread];
+    const msgs = [this.add(text, evIds, false), ...held.map((p) => this.add(p.text, p.evIds, true))];
+    // unread keeps the order Claude Code reads in: Send now and left() go by it.
+    for (const [uuid, p] of older) {
+      this.unread.delete(uuid);
+      this.unread.set(uuid, p);
+    }
+    this.items.unshift(...msgs);
+  }
+  private add(text: string, evIds: string[], queued: boolean): SDKUserMessage {
+    const uuid = randomUUID();
+    this.unread.set(uuid, { text, evIds });
+    if (this.taskId) for (const id of evIds) patchEvent(this.taskId, id, { uuid, queued });
+    return { type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null, uuid } as unknown as SDKUserMessage;
   }
   /** The CLI read the message: its events learn where they sit in the session. */
   ack(uuid: string, ref: { parentUuid: string | null | undefined; sessionId: string | null }) {
@@ -1281,7 +1313,7 @@ const personName = (id: string) => getPerson(id)?.name ?? id;
  *  the agent reads it when its transcript is ready. Every message waits for the voice messages sent before it.
  *  `opts.hold`: the chat shows the message at once, the agent reads it after `hold` (a new task's folder or place
  *  choice); every later message waits for it too. The chat's order is always the order things were sent. */
-export async function send(taskId: string, text: string, mode: Mode, by: UserBy = 'person', askId?: string, opts: { person?: string | null; explain?: string; verbatim?: boolean; voice?: VoiceRef; hold?: Promise<unknown>; /** a person's act hands the task new work (a merge): the event moves on like their message */ handover?: boolean; /** a question on a card (cardqa.ts): the card shows it with its answer */ cardQ?: CardQRef } = {}) {
+export async function send(taskId: string, text: string, mode: Mode, by: UserBy = 'person', askId?: string, opts: { person?: string | null; explain?: string; verbatim?: boolean; voice?: VoiceRef; hold?: Promise<unknown>; /** a person's act hands the task new work (a merge): the event moves on like their message */ handover?: boolean; /** a question on a card (cardqa.ts): the card shows it with its answer */ cardQ?: CardQRef; /** for the agent only, before the text (the chat shows the text alone): an Inbox chat's first message says which conversation it is about */ context?: string } = {}) {
   await untilRewound(taskId);
   let task = getTask(taskId);
   if (!task) return;
@@ -1325,12 +1357,12 @@ export async function send(taskId: string, text: string, mode: Mode, by: UserBy 
       if (!running.has(taskId) && task.status === 'working' && !task.busy) updateTask(taskId, was);
       return;
     }
-    return deliver(task, ev, text, forAgent, mode, by, askId, from, opts);
+    return deliver(task, ev, text, opts.context ? `${opts.context}\n${forAgent}` : forAgent, mode, by, askId, from, opts);
   }
   const from = by === 'person' && isMultiplayer() ? (opts.person ?? currentPerson()) : null;
   const ev = addEvent(taskId, { kind: 'user', text, by, mode, ...(from ? { person: from } : {}), ...(opts.explain !== undefined ? { explain: true } : {}), ...(opts.cardQ ? { cardQ: opts.cardQ } : {}), ...(opts.handover ? { handover: true } : {}) });
   if (opts.handover) updateTask(taskId, { autoTurns: 0 });
-  return deliver(task, ev, text, text, mode, by, askId, from, opts);
+  return deliver(task, ev, text, opts.context ? `${opts.context}\n${text}` : text, mode, by, askId, from, opts);
 }
 
 /** After a restart: a voice message in the chat whose transcript the agent never got. */
@@ -1709,7 +1741,6 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
       own = `${first}\n\n${own}`;
       evIds = [...unread.flatMap((u) => u.evIds), ...evIds];
     }
-    if (!command && !explain) run.first = { text: own, evIds };
     const since = getTask(task.id)?.freshSince;
     if (since && !task.incognito) {
       updateTask(task.id, { freshSince: null });
@@ -1717,6 +1748,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
       if (what) message = `[Taskdesk: since your last turn, scheduled runs of this workflow ran in their own short sessions. What they did (oldest first, long parts cut):\n${what}\n]\n\n${message}`;
     }
   }
+  if (!command && !explain && (!fresh || engineOf(provider) === 'codex')) run.first = { text: own, evIds };
   const messageBefore = message;
   // A session belongs to one provider. On another one the agent starts a new session with the conversation so far.
   if (fresh) {
@@ -2138,9 +2170,9 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
     // "Ultrathink" (web/modeloptions.ts) goes in front of the turn's first message only, never into the chat's events;
     // not in front of a slash command, which must stay first.
     const first = traitRun.prefix && !message.trimStart().startsWith('/') ? traitRun.prefix + message : message;
-    run.inbox.push(first, evIds, false);
-    // Messages queued after a "Send now" one stay queued: the agent reads them at its next step, as before.
-    for (const p of run.inbox.held.splice(0)) run.inbox.push(p.text, p.evIds);
+    // Its own message, then the ones queued after a "Send now" (they stay queued: the agent reads them at its next
+    // step), before any line sent while the turn started.
+    run.inbox.open(first, evIds);
   }
   const toolEvents = run.toolEvents ?? new Map<string, string>();
   run.toolEvents = toolEvents;
@@ -2453,10 +2485,13 @@ export function codexStreamFailure(outcome: Pick<TurnOutcome, 'error' | 'limit'>
   } else if (!outcome.limit) outcome.error = text;
 }
 
-export function codexExitFailure(outcome: Pick<TurnOutcome, 'error' | 'limit' | 'codexSignedOut'>, exit: string, provider: Provider, name: string): string | null {
+export function codexExitFailure(outcome: Pick<TurnOutcome, 'error' | 'limit' | 'codexSignedOut' | 'codexBareExit'>, exit: string, provider: Provider, name: string): string | null {
   if (outcome.limit) return null;
-  if (outcome.codexSignedOut || CODEX_SIGNED_OUT.test(outcome.error ?? '') || CODEX_SIGNED_OUT.test(exit)) return codexSignedOut(provider, name);
-  return outcome.error || codexExitText(exit);
+  const details = codexExitDetails(exit);
+  if (outcome.codexSignedOut || CODEX_SIGNED_OUT.test(outcome.error ?? '') || CODEX_SIGNED_OUT.test(details?.stderr ?? exit)) return codexSignedOut(provider, name);
+  if (outcome.error) return outcome.error;
+  outcome.codexBareExit = details?.stderr === '';
+  return formatCodexExit(exit, details);
 }
 
 /** Codex's stderr lines that never name why it exited: its stdin banner and its own log lines below ERROR
@@ -2467,15 +2502,26 @@ const CODEX_NOISE = /^(Reading prompt from stdin\.*|\d{4}-\d\d-\d\dT[\d:.]+Z?\s+
 /** The exit of a Codex turn that sent no failure of its own: its stderr without the noise, or a plain sentence when
  *  nothing is left (the error card then showed only the banner and unrelated connector warnings). */
 export function codexExitText(exit: string): string {
+  return formatCodexExit(exit, codexExitDetails(exit));
+}
+
+function codexExitDetails(exit: string) {
   const m = /^Codex Exec exited with code (\d+):/.exec(exit);
-  if (!m) return exit;
-  const rest = exit
+  if (!m) return null;
+  const stderr = exit
     .slice(m[0].length)
     .replace(/\x1b\[[0-9;]*m/g, '')
     .split('\n')
     .map((l) => l.trim())
-    .filter((l) => l && !CODEX_NOISE.test(l));
-  return rest.length ? `Codex Exec exited with code ${m[1]}: ${rest.join('\n')}` : `Codex stopped (exit code ${m[1]}) without saying why. Send the message again to go on.`;
+    .filter((l) => l && !CODEX_NOISE.test(l))
+    .join('\n');
+  return { code: m[1], stderr };
+}
+
+function formatCodexExit(exit: string, details: ReturnType<typeof codexExitDetails>): string {
+  if (!details) return exit;
+  const { code, stderr } = details;
+  return stderr ? `Codex Exec exited with code ${code}: ${stderr}` : `Codex stopped (exit code ${code}) without saying why. Send the message again to go on.`;
 }
 
 /** Antigravity without a Google sign-in for the task's owner (the turn runs as the owner, so it is their sign-in). */
@@ -2728,6 +2774,7 @@ async function codexReattach(task: Task, run: Run, provider: Provider, snap: Rel
         }
         if (lines <= eng.lines) {
           // Rebuild the outcome from the stream without showing chat and tool events a second time.
+          if (e.type !== 'thread.started') run.outcome.codexStarted = true;
           if (e.type === 'error' || e.type === 'turn.failed') codexStreamFailure(run.outcome, e.type === 'error' ? e.message : e.error.message);
           if (e.type === 'item.completed' && e.item.type === 'error' && CODEX_SIGNED_OUT.test(e.item.message)) run.outcome.codexSignedOut = true;
           continue;
@@ -2954,6 +3001,7 @@ function handleCodexEvent(taskId: string, provider: Provider, e: ThreadEvent, ou
     updateTask(taskId, { sessionId: e.thread_id, sessionProvider: provider.id, ...(getTask(taskId) ? { sessionPlace: placeOf(getTask(taskId)!).id } : {}), ...(newSession && { reportedContext: undefined }) });
     return;
   }
+  outcome.codexStarted = true;
   if (e.type === 'turn.failed' || e.type === 'error') {
     codexStreamFailure(outcome, e.type === 'error' ? e.message : e.error.message);
     return;
@@ -4195,6 +4243,24 @@ async function settleTurn(taskId: string, run: Run) {
     crashTries.delete(taskId);
     addEvent(taskId, { kind: 'status', text: outcome.error });
     updateTask(taskId, { status: 'input', pending: 'limit' });
+    return;
+  }
+  // Shortly after service startup, give an unexplained Codex exit one retry before provider fallback or an error card.
+  const provider = getProvider(task.provider);
+  if (outcome.error && outcome.codexBareExit && engineOf(provider) === 'codex' && inRestartWindow() && !retryingRestart.has(taskId)) {
+    retryingRestart.add(taskId);
+    run.keepFresh = true;
+    const unread = !outcome.codexStarted && run.first ? [run.first, ...pending] : pending;
+    if (!run.fresh) keepUnread(taskId, unread);
+    const note = `${provider.name} stopped shortly after Taskdesk started. Check where you stopped and continue.`;
+    const freshInput = run.fresh ? unread.map((message) => message.text) : [];
+    addEvent(taskId, { kind: 'status', text: `${provider.name} stopped shortly after Taskdesk started. Trying again.` });
+    updateTask(taskId, { status: 'working', pending: null });
+    try {
+      await send(taskId, freshInput.length ? [...freshInput, note].join('\n\n') : note, mode, 'system');
+    } finally {
+      retryingRestart.delete(taskId);
+    }
     return;
   }
   // Keep the existing session/image/model-refusal handling for failures we can fix on this engine (or that the person must fix).

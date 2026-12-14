@@ -124,6 +124,13 @@ test('days and parts of the day', () => {
   assert.equal(parseWhen('next month', NOW), d(2026, 12, 1));
   assert.equal(parseWhen('day after tomorrow', NOW), d(2026, 11, 22));
   assert.equal(parseWhen('übermorgen 10', NOW), d(2026, 11, 22, 10));
+  // "end of day" and "end of the day" are "eod": 18:00.
+  for (const s of ['eod', 'end of day', 'end of the day', 'at end of day']) assert.equal(parseWhen(s, NOW), d(2026, 11, 20, 18), s);
+  for (const s of ['tomorrow eod', 'tomorrow end of day', 'end of the day tomorrow']) assert.equal(parseWhen(s, NOW), d(2026, 11, 21, 18), s);
+  // Midnight ends the day it names: tonight's is 0:00 on Saturday, tomorrow's 0:00 on Sunday.
+  for (const s of ['midnight', 'at midnight', 'tonight at midnight', 'midnight tonight', 'mitternacht']) assert.equal(parseWhen(s, NOW), d(2026, 11, 21, 0), s);
+  for (const s of ['tomorrow midnight', 'tomorrow at midnight', 'midnight tomorrow']) assert.equal(parseWhen(s, NOW), d(2026, 11, 22, 0), s);
+  assert.equal(parseWhen('midnight', d(2026, 11, 20, 23, 30)), d(2026, 11, 21, 0));
 });
 
 test('a named day, part of day and clock have the same meaning in either order', () => {

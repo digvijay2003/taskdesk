@@ -5,7 +5,7 @@
 // FYI, Done = archived in the channel), writes a one-line summary of what the person needs to know, and a reply draft
 // where one makes sense. One round at a time: while it works, the next sync waits.
 //
-// No conversation gets a session of its own any more unless the person opens one (Open a chat, or writing in it): the
+// No conversation gets a session of its own any more unless the person opens one (its first message in the chat view next to the conversation): the
 // thread's `task`. A conversation with such a chat still gets its Send through that chat; everything else that used to
 // start a session per conversation (Draft it for me, a Send on a channel Taskdesk cannot send in code, a style study)
 // goes to the manager.

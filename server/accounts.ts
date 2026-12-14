@@ -20,6 +20,7 @@ import { claudeInstalled } from './claudebin.ts';
 import { cancelFullFlow, freshToken, getFullFlow, isFullFlow, scopesOf, startFullLogin, submitFullCode } from './claudelogin.ts';
 import { type SetupView, cancelSetupFlow, deleteFullLogin, writeFullLogin, claudeForSetup, deleteToken, getSetupFlow, isClaudeToken, readToken, startSetupToken, submitSetupCode, writeToken } from './tokenstore.ts';
 import { keychainDelete, keychainRead, keychainWrite } from '../kit/lib/secrets.mjs';
+import { renewSaved } from '../kit/lib/accounts.mjs';
 import {
   activeOf,
   autoSwitchOn,
@@ -180,33 +181,23 @@ async function fetchUsage(token: string): Promise<Usage | null> {
   }
 }
 
-/** A fresh access token for a saved (not active) login, written back to its slot. Null when it fails. */
+/** A fresh access token for a saved (not active) login, written back to its slot. Null when it fails. The kit renews
+ *  it (renewSaved in kit/lib/accounts.mjs): under the accounts lock, so a switch (`taskdesk use`, also the kit's own on
+ *  a limit) or the kit's 15-minute round never uses the same refresh token at the same time (a used one is gone, and
+ *  the slot or the live login would keep a dead one), and written only when nothing changed the slot meanwhile. While
+ *  the lock is taken this round shows the last usage numbers. */
 async function refreshSlot(email: string): Promise<string | null> {
-  const slot = readItem(SAVED, email);
-  const creds = slot?.claudeAiOauth as Creds | undefined;
-  if (!slot || !creds?.refreshToken) return null;
+  const creds = readItem(SAVED, email)?.claudeAiOauth as Creds | undefined;
+  if (!creds?.refreshToken) return null;
   if (creds.accessToken && (creds.expiresAt ?? 0) > Date.now() + 120_000) return creds.accessToken;
   try {
-    const r = await fetch(TOKEN_URL, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ grant_type: 'refresh_token', refresh_token: creds.refreshToken, client_id: CLIENT_ID }),
-      signal: AbortSignal.timeout(15_000),
-    });
-    if (!r.ok) return null;
-    const t = (await r.json()) as { access_token?: string; refresh_token?: string; expires_in?: number };
-    if (!t.access_token) return null;
-    const next: Creds = {
-      ...creds,
-      accessToken: t.access_token,
-      refreshToken: t.refresh_token ?? creds.refreshToken,
-      expiresAt: Date.now() + (t.expires_in ?? 3600) * 1000,
-    };
-    writeItem(SAVED, email, { ...slot, claudeAiOauth: next, savedAt: Date.now() });
-    return t.access_token;
+    const [r] = await renewSaved({ force: true, only: email });
+    if (!r?.ok) return null;
   } catch {
     return null;
   }
+  const c = readItem(SAVED, email)?.claudeAiOauth as Creds | undefined;
+  return c?.accessToken && (c.expiresAt ?? 0) > Date.now() + 60_000 ? c.accessToken : null;
 }
 
 const expiredLogin = (c: Creds | undefined) => {

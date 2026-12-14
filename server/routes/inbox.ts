@@ -15,7 +15,6 @@
 //                                              thread in code (403 for agents) → { thread?, messageId, url }
 //   POST   /api/inbox/sync                     read every channel now
 //   POST   /api/inbox/rules                    { rules } the person's sorting rules, given to every conversation's agent (the person or their agents)
-//   POST   /api/inbox/splits                   { splits } the person's split inbox tabs (web/inboxsplits.ts; null: the defaults; person only)
 //   POST   /api/inbox/auto                     { on?, provider?, model? } the Inbox manager on/off and its model (person only)
 //   POST   /api/inbox/sources                  { channel, account, label?, connector?, level? } → a new channel; the Inbox manager studies the style
 //   POST   /api/inbox/sources/:id              { label?, level?, style? } (style: the person's own edit of the profile)
@@ -36,12 +35,13 @@
 //   POST   /api/inbox/threads/:id/sent         { messageId?, url? } | { error } (the session's report); without a draft
 //                                              { text, messageId?, url?, state? }: a message the agent sent itself, shown at once
 //   POST   /api/inbox/threads/:id/research     research and draft now (its own chat when it has one, else the Inbox manager)
-//   POST   /api/inbox/threads/:id/session      the thread's session (made when missing) → { task }
+//   POST   /api/inbox/threads/:id/session      { text? } the thread's session (made when missing; with `text` it starts with
+//                                              that message of the person's) → { task }
 //   DELETE /api/inbox/threads/:id
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import { composeInCode, composeTooLong, fetchInCode, gmailInCode, gmailLabels, searchInCode, type GmailOp, mirrorActions, mirrorInCode, type MirrorState, readableConnectors, readMailInCode, readSlackInCode, sendInCode, slackMembersInCode, slackReactInCode, sendInput, type SendHow, sendsInCode, startInboxSync, syncPerson, syncSoon } from '../inboxsync.ts';
-import { threadOfTask, addSource, autoOf, rulesOf, setRules, setSplits, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, recordSent, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
+import { threadOfTask, addSource, autoOf, rulesOf, setRules, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, recordSent, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
 import { channelName, slackReplyTarget, styleStudyPrompt } from '../../web/inbox-rules.ts';
 import { gmailQuery, parseSearch, searchThreads, slackQuery } from '../../web/inboxsearch.ts';
 import { contactsOf } from '../../web/mailcompose.ts';
@@ -80,7 +80,7 @@ async function startSession(person: string | null, title: string, text: string):
   return task;
 }
 
-/** Message the thread's own session, or start it. Only for the person's own Open a chat (and what goes to that chat
+/** Message the thread's own session, or start it. Only for the person's own asks (A, Shorter, More formal) (and what goes to that chat
  *  once it is there): new messages, drafts and style studies go to the Inbox manager (inboxmanager.ts). */
 async function toThread(person: string | null, t: InboxThread, text: string): Promise<string> {
   // A session put away with its conversation (Done) comes back with it: same chat, same history.
@@ -93,6 +93,26 @@ async function toThread(person: string | null, t: InboxThread, text: string): Pr
   }
   const task = await startSession(person, t.subject || t.people.join(', ') || 'Conversation', text);
   linkThreadTask(person, t.id, task.id);
+  return task.id;
+}
+
+/** The person's first message in a conversation's chat (the right side's reply box): the chat starts with it, as their
+ *  own message (so it joins their lists); the agent alone reads which conversation it is about. A chat that is there
+ *  already (also one put away with its conversation) gets the message as usual. */
+async function chatMessage(person: string | null, t: InboxThread, text: string): Promise<string> {
+  const put = t.task ? getTask(t.task) : undefined;
+  if (put && put.status === 'archived') updateTask(put.id, { status: 'input', pending: null });
+  const cur = live(t.task);
+  if (cur) {
+    void send(cur.id, text, 'continue', 'person').catch(() => {});
+    return cur.id;
+  }
+  const m = await draftModel(person);
+  const title = (t.subject || t.people.join(', ') || 'Conversation').slice(0, 90);
+  const task = createTask({ prompt: text, cwd: homeFor(person), provider: m.provider, model: m.model, channel: 'inbox', title, ...(person ? { owner: person } : {}) });
+  linkThreadTask(person, t.id, task.id);
+  const context = `[Taskdesk Inbox: ${userName(person) || 'the person'} writes about thread ${t.id}${t.subject ? ` "${t.subject}"` : ''}. Read it first (GET /api/inbox/threads/${t.id}), then answer their message below.]`;
+  void send(task.id, text, 'continue', 'person', undefined, { context }).catch((e: Error) => console.error(`[inbox] ${task.id}: ${e.message}`));
   return task.id;
 }
 
@@ -341,7 +361,7 @@ export function register(router: Router) {
     try {
       if (parts.length === 2 && method === 'GET') {
         const d = readInbox(person);
-        return json(res, 200, { sources: d.sources, threads: d.threads.map(brief), rules: d.rules ?? '', splits: d.splits ?? null, auto: { ...autoOf(person), resolved: await draftModel(person).catch(() => null) } });
+        return json(res, 200, { sources: d.sources, threads: d.threads.map(brief), rules: d.rules ?? '', auto: { ...autoOf(person), resolved: await draftModel(person).catch(() => null) } });
       }
       if (parts[2] === 'auto' && parts.length === 3 && method === 'POST') {
         if (by === 'agent') return json(res, 403, { error: 'Only the person changes how drafts are made.' });
@@ -351,16 +371,6 @@ export function register(router: Router) {
         if (a.on && !was) void managerRound(person).catch((e: Error) => console.error(`[inbox-manager] ${e.message}`));
         if (!a.on && was) stopManager(person);
         return json(res, 200, { ...a, resolved: await draftModel(person, a).catch(() => null) });
-      }
-      if (parts[2] === 'splits' && parts.length === 3 && method === 'POST') {
-        // The tabs are how the person reads their Inbox: only their own click changes them.
-        if (by === 'agent') return json(res, 403, { error: 'Only the person changes the Inbox splits.' });
-        const body = await readBody(req);
-        try {
-          return json(res, 200, { splits: setSplits(person, body.splits ?? null) });
-        } catch (e) {
-          return json(res, 400, { error: (e as Error).message });
-        }
       }
       if (parts[2] === 'rules' && parts.length === 3 && method === 'POST') {
         // The person or any of their agents (the person's choice: agents do everything a person can).
@@ -526,6 +536,9 @@ export function register(router: Router) {
         if (parts[4] === 'session' && method === 'POST') {
           const t = findThread(person, id);
           if (!t) return json(res, 404, { error: 'No such thread' });
+          const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
+          const text = typeof body.text === 'string' ? body.text.trim() : '';
+          if (text) return json(res, 200, { task: await chatMessage(person, t, text) });
           const cur = live(t.task);
           if (cur) return json(res, 200, { task: cur.id });
           const task = await toThread(person, t, `[Taskdesk Inbox: ${userName(person) || 'the person'} opened thread ${t.id} to talk about it.] Read the thread (GET /api/inbox/threads/${t.id}) and wait for their message; say in one line that you are ready.`);

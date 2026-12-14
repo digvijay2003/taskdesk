@@ -736,15 +736,21 @@ if systemd_up; then
     fi
   fi
   systemctl enable taskdesk >/dev/null 2>&1
-  # Restart only when what the service runs changed: server/, native/, its packages, the unit and drop-ins. A change
-  # to web/ only needs the new build above: the open web UI reloads itself and working tasks keep running (like
-  # `pnpm watch` on a Mac). The stamp is written after a restart, so an install that failed before it restarts next time.
-  # RESTART=1 restarts always, RESTART=0 never.
+  # Restart only when what the service runs changed: server/, the web/ and kit/ files it imports
+  # (scripts/service-files.mjs), native/, its packages, the unit and drop-ins. A change to the web UI only needs the new
+  # build above: the open web UI reloads itself and working tasks keep running (like `pnpm watch` on a Mac). The stamp
+  # is written after a restart, so an install that failed before it restarts next time. When the list of imported files
+  # cannot be made, it restarts. RESTART=1 restarts always, RESTART=0 never.
   STAMP="$ETC/running-server.sha256"
-  SERVER_HASH="$(cd "$APP" && { find server native deploy/taskdesk.service package.json pnpm-lock.yaml -type f -print0 2>/dev/null || true; \
+  # shellcheck source=scripts/update-channel.sh
+  . "$APP/scripts/update-channel.sh"
+  shared_ok=1
+  td_service_files "$APP" || shared_ok=0
+  SERVER_HASH="$(cd "$APP" && { find server native deploy/taskdesk.service package.json pnpm-lock.yaml ${TD_SERVICE_FILES[@]+"${TD_SERVICE_FILES[@]}"} -type f -print0 2>/dev/null || true; \
     find "$(dirname "$DROPIN")" -name '*.conf' -print0 2>/dev/null || true; } | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
   restart=0
   [ "$SERVER_HASH" != "$(cat "$STAMP" 2>/dev/null)" ] && restart=1
+  [ "$shared_ok" = 1 ] || restart=1
   systemctl is-active --quiet taskdesk || restart=1
   case "${RESTART:-}" in 1) restart=1 ;; 0) restart=0 ;; esac
   if [ "$restart" = 1 ]; then

@@ -4,7 +4,7 @@ Thanks for your interest. Bug reports, ideas and pull requests are welcome.
 
 You do not need to write code to help: **an issue is enough.** The Taskdesk team reads every issue and fixes the bugs and builds the ideas we agree on. A pull request is welcome when you (or your agent) can make the change, but never required.
 
-- **Questions and setup help:** [Discussions](https://github.com/taskdeskdev/taskdesk/discussions).
+- **Questions and setup help:** [Discussions](https://github.com/taskdeskdev/taskdesk/discussions) or the [Discord server](https://discord.gg/2MFMbFEd).
 - **Bugs and ideas:** open an issue with the templates.
 - **Security issues:** do not open a public issue. See [SECURITY.md](SECURITY.md).
 - **Bigger changes:** open an issue first, so we can agree on the approach before you spend time on it.
@@ -56,7 +56,7 @@ Try things without touching your real tasks on a second instance:
 env -u TASKDESK_SOCKET -u TASKDESK_ADMIN_SOCKET TASKDESK_DATA=/tmp/td-test TASKDESK_PORT=5271 node server/index.ts   # then open http://127.0.0.1:5271
 ```
 
-`env -u TASKDESK_SOCKET -u TASKDESK_ADMIN_SOCKET` keeps a second instance off the running service's unix sockets (on a server they are in the service's environment). A test instance must never use them; give it socket paths of its own under a fresh tmp dir when you test the sockets.
+`env -u TASKDESK_SOCKET -u TASKDESK_ADMIN_SOCKET` keeps a second instance off the running service's unix sockets (on a server they are in the service's environment). A test instance must never use them; give it socket paths of its own under a fresh tmp dir when you test the sockets. A test instance still runs as you and sees your own Claude Code setup (`~/.claude`, your memory); it never changes your `~/.claude/settings.json`, but only a separate `HOME` (`HOME=/tmp/td-home`) isolates it fully.
 
 [CLAUDE.md](CLAUDE.md) explains how the code base runs and its rules; [.claude/rules/](.claude/rules/) has one note per feature (Claude Code loads a note when an agent touches its files). Both are written for coding agents, but they are the best map for people too.
 

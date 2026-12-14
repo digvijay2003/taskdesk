@@ -750,7 +750,7 @@ export const DE_APP: Record<string, string> = {
   'Filter the files': 'Dateien filtern',
   'Search in the files': 'In den Dateien suchen',
   'Close all open files': 'Alle offenen Dateien schließen',
-  'Open in Files': 'In Dateien öffnen',
+  'Open in Files or copy': 'In Dateien öffnen oder kopieren',
   'All pages and dev servers of this task': 'Alle Seiten und Dev-Server dieser Aufgabe',
   'Back to the page': 'Zurück zur Seite',
   'Restart {name}': '{name} neu starten',

@@ -2,7 +2,7 @@
 // reminders that end on a reply.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cleanRemind, cleanSendAt, cleanZone, DAY, dueSends, followUpStep, givenBackText, HOUR, LATE_MAX, noReplyFirst, noReplyIds, partsIn, pruneItems, remindAt, scheduledList, scheduledOf, secondsLeft, sendLaterPresets, tooLate, undoSecondsOf, zonedTime, type FollowUp, type OutItem } from "./sendlater.ts";
+import { cancelInFlight, cleanRemind, cleanSendAt, cleanZone, DAY, dueSends, followUpStep, givenBackText, HOUR, LATE_MAX, noReplyFirst, noReplyIds, partsIn, pruneItems, remindAt, scheduledList, scheduledOf, secondsLeft, sendLaterPresets, tooLate, undoSecondsOf, zonedTime, type FollowUp, type OutItem } from "./sendlater.ts";
 
 const item = (over: Partial<OutItem>): OutItem => ({ id: "k1234567", kind: "reply", thread: "t1", source: "s1", body: { text: "hi" }, createdAt: 0, sendAt: 10_000, undo: true, state: "waiting", ...over });
 
@@ -139,4 +139,18 @@ test("givenBackText: a send's text back in the reply box keeps what is there now
   assert.equal(givenBackText("First reply", "First reply\n\nP.S. one more thing"), "First reply\n\nP.S. one more thing", "an edit of it stays as it is");
   assert.equal(givenBackText("First reply", "A newer draft"), "First reply\n\nA newer draft", "a newer draft stays, under it");
   assert.equal(givenBackText("", "A newer draft"), "A newer draft");
+});
+
+test("Undo while the send is in flight cancels at once, retries once after the send settled, and fails honestly", async () => {
+  const run = async (answers: ("ok" | "no")[], sent: boolean) => {
+    let calls = 0;
+    const cancel = () => (answers[calls++] === "ok" ? Promise.resolve() : Promise.reject(new Error("No such send")));
+    const pending = sent ? Promise.resolve() : Promise.reject(new Error("down"));
+    const r = await cancelInFlight(cancel, pending).then(() => "undone", (e: Error) => e.message);
+    return { r, calls };
+  };
+  assert.deepEqual(await run(["ok"], true), { r: "undone", calls: 1 });
+  assert.deepEqual(await run(["no", "ok"], true), { r: "undone", calls: 2 });
+  assert.deepEqual(await run(["no", "no"], true), { r: "No such send", calls: 2 });
+  assert.deepEqual(await run(["no"], false), { r: "undone", calls: 1 });
 });

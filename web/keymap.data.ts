@@ -111,8 +111,6 @@ export const KEYMAP: KeyAction[] = [
   // ---------- Inbox ----------
   { id: 'inbox.next', group: 'Inbox', label: 'Next conversation', keys: ['J', '↓'], where: INBOX },
   { id: 'inbox.previous', group: 'Inbox', label: 'Previous conversation', keys: ['K', '↑'], where: INBOX },
-  { id: 'inbox.next-split', group: 'Inbox', label: 'Next split', keys: ['Tab'], note: 'the tabs: Important, Other, …', where: INBOX },
-  { id: 'inbox.previous-split', group: 'Inbox', label: 'Previous split', keys: ['⇧Tab'], where: INBOX },
   { id: 'inbox.search', group: 'Inbox', label: 'Search every conversation and your mailbox (Esc closes)', keys: ['/'], where: INBOX },
   { id: 'inbox.open', group: 'Inbox', label: 'Open the conversation', keys: ['↵'], where: INBOX },
   { id: 'inbox.send', group: 'Inbox', label: 'Send the draft', keys: ['⌘↵'], where: THREAD, inText: true },

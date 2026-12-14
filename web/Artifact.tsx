@@ -11,7 +11,7 @@ import { Omnibox } from "./Omnibox.tsx";
 import { matches, recordVisit, type HistEntry } from "./omnibox.ts";
 import { Button as UiButton } from "./components/ui/button.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
-import { linkTarget } from "./mode.ts";
+import { isServerMode, linkTarget } from "./mode.ts";
 import { openExternal, openLink, PREVIEW_OK, previewNavKey, safeHref } from "./links.ts";
 import { previewUrlHere } from "./netlinks.ts";
 import { readWidgetMsg } from "./widget.ts";
@@ -117,9 +117,24 @@ const sharePage = (url: string) => !inElectron && typeof location !== "undefined
  *  this computer like the page itself, and it is an origin of its own, so it frames safely. */
 const SHARE_LOCAL = /^http:\/\/[a-f0-9]{12,32}\.share\.localhost(:\d+)?(\/|$)/;
 const inFrame = (url: string) => isFilePreview(url) || sharePage(url) || (!inElectron && (TAILNET.test(url) || SHARE_LOCAL.test(url)));
-/** A task's files (/preview/…) show in every client, tailnet pages in a browser too; the rest only in the desktop
- *  app's webview (links.ts `PREVIEW_OK`). */
-export const canPreview = (url: string) => inFrame(url) || (inElectron && PREVIEW_OK.test(url));
+/** The desktop app shows any http(s) site in a session of its own (electron/main.cjs WEB_PARTITION); an older app
+ *  refuses them, so only one that says it can. */
+const webInApp = inElectron && typeof window !== "undefined" && typeof (window as Window & { taskdeskApp?: { webPreview?: unknown } }).taskdeskApp?.webPreview === "function";
+/** Another site (not one of the pages above, not Taskdesk's own). */
+const outsideSite = (url: string) => {
+  if (!/^https?:\/\//i.test(url) || PREVIEW_OK.test(url) || inFrame(url)) return false;
+  try {
+    return typeof location === "undefined" || new URL(url).origin !== location.origin;
+  } catch {
+    return false;
+  }
+};
+/** In a browser another https site shows in a sandboxed <iframe> when it allows frames (server/framecheck.ts asks it). */
+export const outsideFramed = (url: string) => !inElectron && /^https:\/\//i.test(url) && outsideSite(url);
+/** A task's files (/preview/…) show in every client, tailnet pages in a browser too; claude.ai and this computer's
+ *  pages in the desktop app's webview (links.ts `PREVIEW_OK`); any other site in the desktop app's own web session,
+ *  and in a browser when the site allows frames. */
+export const canPreview = (url: string) => inFrame(url) || (inElectron && (PREVIEW_OK.test(url) || (webInApp && outsideSite(url)))) || outsideFramed(url);
 
 const shortId = (url: string) =>
   url.replace(/[?#].*$/, "").split("/").filter(Boolean).pop() ?? "";
@@ -242,7 +257,27 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
   const [title, setTitle] = useState(preview.label || t(isArtifact(preview.url) ? "Claude artifact" : "Preview"));
   const shown = canPreview(preview.url);
   // A task's files: an <iframe> that talks with the page's own script (framehost.ts), not a webview.
-  const framed = inFrame(preview.url);
+  const outside = outsideFramed(preview.url);
+  const framed = inFrame(preview.url) || outside;
+  // Another site in a browser: shown only once the site said it allows frames; else the server browser shows it
+  // (server mode, in the panel next to the chat) or the person opens it in their own browser.
+  const [frameOk, setFrameOk] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!outside) return;
+    let live = true;
+    setFrameOk(null);
+    api.frameCheck(preview.url).then(
+      (r) => live && setFrameOk(r.ok),
+      () => live && setFrameOk(false),
+    );
+    return () => {
+      live = false;
+    };
+  }, [outside, preview.url]);
+  useEffect(() => {
+    if (outside && frameOk === false) setLoading(false);
+    if (outside && frameOk === false && isServerMode()) window.dispatchEvent(new CustomEvent("taskdesk:browser", { detail: preview.url }));
+  }, [outside, frameOk, preview.url]);
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const [frameUrl, setFrameUrl] = useState("");
   const [frameLoad, setFrameLoad] = useState<{ key: number; source?: string; src?: string }>({ key: 0 });
@@ -946,9 +981,14 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
           </Empty>
         );
       })()}
-      {!shown && (
+      {(!shown || (outside && frameOk === false)) && (
         <div className="preview-note">
           {tr("This page can't be shown here.")}{" "}
+          {outside && isServerMode() && (
+            <Button variant="ghost" size="sm" onClick={() => window.dispatchEvent(new CustomEvent("taskdesk:browser", { detail: preview.url }))}>
+              {tr("Open in the server browser")}
+            </Button>
+          )}
           {safeHref(preview.url) && (
             <Button variant="primary" size="sm" onClick={() => openExternal(preview.url)}>
               {tr("Open in your browser")}
@@ -956,13 +996,14 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
           )}
         </div>
       )}
-      {shown && framed && (
+      {shown && framed && (!outside || frameOk) && (
         <iframe
           ref={frameRef}
           key={`${preview.url}#${frameLoad.key}`}
           src={frameLoad.source === preview.url ? frameLoad.src : frameSrc(preview.url)}
           className="preview-view preview-frame"
           title={title}
+          sandbox={outside ? "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads" : undefined}
           allow="clipboard-write; fullscreen"
           onLoad={() => {
             // A page with the script says so right after this (its own load); anything else stays without picking.
@@ -978,7 +1019,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
         ref,
         key: preview.url,
         src: preview.url,
-        partition: "persist:claude",
+        partition: PREVIEW_OK.test(preview.url) ? "persist:claude" : "persist:web",
         allowpopups: "true",
         className: dead ? "preview-view is-dead" : "preview-view",
       })}

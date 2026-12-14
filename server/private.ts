@@ -205,7 +205,7 @@ const CUA_PATHS = ['/opt/homebrew/bin/cua-driver', '/usr/local/bin/cua-driver', 
  */
 export function privateMacServers(have: Record<string, unknown>, exists: (p: string) => boolean = fs.existsSync): Record<string, McpServerConfig> {
   const out: Record<string, McpServerConfig> = {};
-  if (!have['chrome-devtools']) out['chrome-devtools'] = { type: 'stdio', command: 'npx', args: ['-y', 'chrome-devtools-mcp@1.14.0', '--autoConnect', '--no-usage-statistics', '--no-performance-crux'] };
+  if (!have['chrome-devtools']) out['chrome-devtools'] = { type: 'stdio', command: 'npx', args: ['-y', 'chrome-devtools-mcp@1.14.0', '--autoConnect', '--backgroundNewPages', '--no-usage-statistics', '--no-performance-crux'] };
   const cua = CUA_PATHS.find((p) => exists(p));
   if (!have['cua-driver'] && cua) out['cua-driver'] = { type: 'stdio', command: cua, args: ['mcp'], env: { CUA_DRIVER_RS_TELEMETRY_ENABLED: '0', DO_NOT_TRACK: '1' } };
   return out;

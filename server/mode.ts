@@ -3,6 +3,7 @@
 // Everything Mac-only checks the flags below, so the Mac behaves exactly as before when TASKDESK_MODE is not set.
 import fs from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 
 export type Mode = 'mac' | 'server';
 
@@ -31,6 +32,16 @@ export const caps = {
 /** The service runs from the desktop app (macOS, Linux; electron/localservice.cjs sets TASKDESK_DESKTOP to the app's
  *  version): it updates with the app, there is no ~/.taskdesk/app checkout or update job. */
 export const desktopService = () => !server && !!process.env.TASKDESK_DESKTOP;
+
+/** A test instance (CONTRIBUTING.md: `TASKDESK_DATA=/tmp/td-dev …`): its data folder is not where an installed Taskdesk
+ *  keeps it (~/.taskdesk on a computer and in the desktop app, /srv/taskdesk/data from install-server.sh). It still sees
+ *  the developer's own ~/.claude, so it must never rewrite it (memory adopt, #2964). */
+export function testInstance(env: NodeJS.ProcessEnv = process.env, home = os.homedir()): boolean {
+  if (!env.TASKDESK_DATA) return false;
+  const data = path.resolve(env.TASKDESK_DATA);
+  if (data === path.resolve(home, '.taskdesk')) return false;
+  return !(env.TASKDESK_MODE === 'server' && data === '/srv/taskdesk/data');
+}
 
 /** The name of the machine the service runs on, as the UI and the agents see it: outside server mode "This computer",
  *  since the desktop app runs this service on Linux too (web/mode.ts says the same). */

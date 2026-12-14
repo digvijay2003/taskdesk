@@ -11,10 +11,17 @@ import { getTask } from '../store.ts';
 import { can } from '../authz.ts';
 import { type MacBrowserOp, computerChromePort, installChromeOnMac, macBrowserOnMac, macStatus } from '../macchannel.ts';
 import { viaPhoneListener } from './webhooks.ts';
+import { framable } from '../framecheck.ts';
 
 export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
     const { parts, method } = route(req, url);
+    // GET /api/frame-check?url=…: whether a site may show in the preview's frame (framecheck.ts), every client.
+    if (parts[1] === 'frame-check' && parts.length === 2 && method === 'GET') {
+      const address = url.searchParams.get('url') ?? '';
+      if (!/^https?:\/\//i.test(address) || address.length > 4000) return json(res, 400, { error: 'url must be an http(s) address' });
+      return json(res, 200, { ok: await framable(address) });
+    }
     // Server browser (server mode): status, a live view ticket, "Send login to server" from the Mac. Multiplayer: each
     // person only their own profile ("default" means it); another person's live view and imports are refused.
     if (parts[1] === 'browser' && isServer()) {

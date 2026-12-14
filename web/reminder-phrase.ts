@@ -29,6 +29,8 @@ export const NUMBERS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, th
 const PARTS: Record<string, [number, number]> = {
   morning: [9, 0], morgens: [9, 0], noon: [12, 0], mittag: [12, 0], lunch: [12, 0], afternoon: [14, 0], nachmittag: [14, 0],
   evening: [18, 0], eod: [18, 0], abend: [18, 0], abends: [18, 0], tonight: [18, 0], night: [20, 0],
+  // Midnight ends the day it names, like "tonight at 12": hour 24 is 0:00 of the next day.
+  midnight: [24, 0], mitternacht: [24, 0],
 };
 
 const lookup = (table: [RegExp, number][], word: string) => table.find(([re]) => re.test(word))?.[1];
@@ -179,7 +181,9 @@ export function readReminder(text: string): Reminder | null {
     if (iso[8]) return { kind: 'instant', at: Date.parse(s) };
     return { kind: 'wall', day: date.day, time, seconds, milliseconds };
   }
-  s = s.toLowerCase().replace(decimalComma, '$1.$2').replace(/[,\s]+/g, ' ').trim().replace(/^(?:at|um|on|am|in(?! the )) /, '');
+  s = s.toLowerCase().replace(decimalComma, '$1.$2').replace(/[,\s]+/g, ' ').trim()
+    .replace(/(^| )end of (?:the )?day(?= |$)/g, '$1eod')
+    .replace(/(^| )(?:tonight (?:at )?midnight|midnight tonight)(?= |$)/g, '$1midnight').replace(/^(?:at|um|on|am|in(?! the )) /, '');
   if (!s) return null;
   if (/^half (an )?hour$/.test(s)) return relativeReminder({ amount: 30, unit: 'minute' });
   const hm = s.match(hoursAndMinutes);

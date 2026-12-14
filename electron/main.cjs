@@ -232,6 +232,11 @@ function openInBrowser(url) {
 const ARTIFACT_PARTITION = 'persist:claude';
 const WEBVIEW_OK =
   /^(https:\/\/((?:[\w-]+\.)*claude\.ai|(?:[\w-]+\.)*claude\.site|[\w-]+\.[\w-]+\.ts\.net)(:\d+)?|https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?|http:\/\/[a-f0-9]{12,32}\.share\.localhost(:\d+)?)(\/|$)/;
+// The preview's "Preview" choice for any other site (web/links.ts `openLinkAs` 'app'): a session of its own, apart from
+// the claude.ai one, so an outside page never sees the claude.ai sign-in. Any http(s) page may load there, like a tab
+// in a browser; still without Node and without a preload.
+const WEB_PARTITION = 'persist:web';
+const WEB_OK = /^https?:\/\//i;
 // Sign-in pages may open as a popup inside the preview session; all other links go to the default browser.
 const AUTH_OK = /^https:\/\/((?:[\w-]+\.)*claude\.ai|accounts\.google\.com|appleid\.apple\.com|(?:[\w-]+\.)*anthropic\.com)(\/|$)/;
 
@@ -239,6 +244,15 @@ function setupArtifactSession() {
   // A plain Chrome user agent: Google sign-in refuses browsers that say "Electron".
   const ua = app.userAgentFallback.replace(/\s(Electron|Taskdesk|taskdesk)\/\S+/g, '');
   session.fromPartition(ARTIFACT_PARTITION).setUserAgent(ua);
+  // Outside sites get no permissions: no clipboard read, microphone, camera, location, notifications, devices or
+  // external protocol handlers (Electron grants every request when no handler is set). Full screen and writing to
+  // the clipboard stay, like a browser tab without prompts.
+  const web = session.fromPartition(WEB_PARTITION);
+  web.setUserAgent(ua);
+  const WEB_ALLOWED = new Set(['fullscreen', 'clipboard-sanitized-write']);
+  web.setPermissionRequestHandler((_wc, permission, cb) => cb(WEB_ALLOWED.has(permission)));
+  web.setPermissionCheckHandler((_wc, permission) => WEB_ALLOWED.has(permission));
+  web.setDevicePermissionHandler(() => false);
 }
 
 // The page may ask to copy the claude.ai sign-in of a Chrome profile into the preview session.
@@ -828,7 +842,9 @@ app.on('web-contents-created', (_e, contents) => {
     prefs.nodeIntegrationInSubFrames = false;
     prefs.contextIsolation = true;
     prefs.sandbox = true;
-    if (params.partition !== ARTIFACT_PARTITION || !WEBVIEW_OK.test(params.src || '')) ev.preventDefault();
+    const src = params.src || '';
+    const ok = (params.partition === ARTIFACT_PARTITION && WEBVIEW_OK.test(src)) || (params.partition === WEB_PARTITION && WEB_OK.test(src));
+    if (!ok) ev.preventDefault();
   });
   if (contents.getType() !== 'webview') return;
   // Keys inside the preview's page never reach Taskdesk's page: ⌘[ / ⌘] go back and forward here, like Chrome.
@@ -841,6 +857,8 @@ app.on('web-contents-created', (_e, contents) => {
     ev.preventDefault();
   });
   contents.setWindowOpenHandler(({ url }) => {
+    // An outside site's own popups (a sign-in with Google, a payment) stay in its session, like a browser's.
+    if (contents.session === session.fromPartition(WEB_PARTITION) && WEB_OK.test(url)) return { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 720, webPreferences: { partition: WEB_PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false } } };
     if (AUTH_OK.test(url)) return { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 720, webPreferences: { partition: ARTIFACT_PARTITION } } };
     openInBrowser(url);
     return { action: 'deny' };

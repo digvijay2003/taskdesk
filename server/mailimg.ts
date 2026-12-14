@@ -119,7 +119,7 @@ export function fetchable(address: string): URL | null {
 }
 
 /** DNS for the fetch itself: every answer is checked, and the connection goes to a checked address (no rebinding). */
-const safeLookup: net.LookupFunction = (host, opts, cb) => {
+export const safeLookup: net.LookupFunction = (host, opts, cb) => {
   dns.lookup(host, { all: true }, (err, all) => {
     if (err) return (cb as (e: Error) => void)(err);
     if (!all.length || all.some((a) => blocked(a.address))) return (cb as (e: Error) => void)(Object.assign(new Error('internal address'), { code: 'EINTERNAL' }));

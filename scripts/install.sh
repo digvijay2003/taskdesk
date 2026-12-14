@@ -106,11 +106,16 @@ cat > "$PLIST" <<PL
 </dict></plist>
 PL
 # The service runs server/ directly: a restart is needed only when that code, the dependencies or this job changed.
-# A UI-only update keeps it (and the tasks on this Mac) running; the open window reloads itself from dist/.
-SERVICE_STAMP="$(cat "$PLIST" package.json pnpm-lock.yaml; find server electron/server.cjs -type f ! -name '*.test.ts' | LC_ALL=C sort | xargs cat)"
+# A UI-only update keeps it (and the tasks on this Mac) running; the open window reloads itself from dist/. The web/ and
+# kit/ files the service imports are its code too (scripts/service-files.mjs); when that list cannot be made, it restarts.
+# shellcheck source=scripts/update-channel.sh
+. "$ROOT/scripts/update-channel.sh"
+SHARED_OK=1
+td_service_files "$ROOT" || SHARED_OK=0
+SERVICE_STAMP="$(cat "$PLIST" package.json pnpm-lock.yaml; find server electron/server.cjs ${TD_SERVICE_FILES[@]+"${TD_SERVICE_FILES[@]}"} -type f ! -name '*.test.ts' -print0 | LC_ALL=C sort -z | xargs -0 cat)"
 SERVICE_STAMP="$(printf '%s' "$SERVICE_STAMP" | shasum | cut -c1-40)"
 SERVICE_STAMP_FILE="$HOME/.taskdesk/service.build"
-if [ "${FORCE_SERVICE:-0}" != 1 ] && [ "$(cat "$SERVICE_STAMP_FILE" 2>/dev/null)" = "$SERVICE_STAMP" ] && launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1; then
+if [ "${FORCE_SERVICE:-0}" != 1 ] && [ "$SHARED_OK" = 1 ] && [ "$(cat "$SERVICE_STAMP_FILE" 2>/dev/null)" = "$SERVICE_STAMP" ] && launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1; then
   ok "Service: unchanged, keeps running"
 elif [ -n "${TASKDESK_RESTART_MARK:-}" ]; then
   # Run through the Mac channel (run_on_mac, a card's "Run on Mac"): the service carries that channel, so restarting

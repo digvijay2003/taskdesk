@@ -1,5 +1,6 @@
 import { localizeKeys } from './keys.ts';
 import { installKeymap } from './keymap.ts';
+import { guardComposing } from './typing.ts';
 import { Component, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { startTooltips } from './tooltip.ts';
@@ -19,6 +20,8 @@ import { t } from './i18n.ts';
 import { Button } from './ui.tsx';
 
 watchErrors();
+// Before any key handler: a key the input method is composing with is its own (typing.ts).
+guardComposing(window);
 
 if (navigator.userAgent.includes('Electron')) document.documentElement.classList.add('electron');
 // Windows and Linux: the key hints read Ctrl, Alt and Shift instead of ⌘, ⌥ and ⇧ (keys.ts).

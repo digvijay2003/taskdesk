@@ -62,9 +62,10 @@ export function matches(matcher: string | undefined, tool: string): boolean {
   }
 }
 
-/** Runs one hook command: why it refuses the call, or null. A hook that fails otherwise (exit 1, a timeout) lets the
- *  call run, as in Claude Code. */
-export function runHook(h: HookEntry, payload: Record<string, unknown>, o: { cwd: string; env?: Record<string, string>; signal?: AbortSignal }): Promise<string | null> {
+/** Runs one hook command: why it refuses the call (`block`), the input it changed (`input`, Claude Code's
+ *  `hookSpecificOutput.updatedInput`), or null. A hook that fails otherwise (exit 1, a timeout) lets the call run, as
+ *  in Claude Code. */
+export function runHook(h: HookEntry, payload: Record<string, unknown>, o: { cwd: string; env?: Record<string, string>; signal?: AbortSignal }): Promise<GuardAnswer> {
   return new Promise((resolve) => {
     let out = '';
     let err = '';
@@ -78,19 +79,22 @@ export function runHook(h: HookEntry, payload: Record<string, unknown>, o: { cwd
     child.stdin.end(JSON.stringify(payload));
     child.on('error', () => done(null));
     child.on('close', (code) => {
-      if (code === 2) return done(err.trim() || out.trim() || 'Blocked by a hook.');
+      if (code === 2) return done({ block: err.trim() || out.trim() || 'Blocked by a hook.' });
       if (code === 0) {
         try {
-          const j = JSON.parse(out) as { decision?: string; reason?: string; hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string } };
-          if (j.hookSpecificOutput?.permissionDecision === 'deny') return done(j.hookSpecificOutput.permissionDecisionReason || 'Blocked by a hook.');
-          if (j.decision === 'block') return done(j.reason || 'Blocked by a hook.');
+          const j = JSON.parse(out) as { decision?: string; reason?: string; hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string; updatedInput?: unknown } };
+          if (j.hookSpecificOutput?.permissionDecision === 'deny') return done({ block: j.hookSpecificOutput.permissionDecisionReason || 'Blocked by a hook.' });
+          if (j.decision === 'block') return done({ block: j.reason || 'Blocked by a hook.' });
+          // The hook rewrote the call (a wrapper around a command, a path made safe): it runs as the hook says.
+          const u = j.hookSpecificOutput?.updatedInput;
+          if (u && typeof u === 'object' && !Array.isArray(u)) return done({ input: u as Record<string, unknown> });
         } catch {
           /* plain output */
         }
       }
       done(null);
     });
-    function done(v: string | null) {
+    function done(v: GuardAnswer) {
       clearTimeout(timer);
       o.signal?.removeEventListener('abort', stop);
       resolve(v);
@@ -111,33 +115,43 @@ export function unwrapCallTool(tool: string, input: Record<string, unknown>): { 
 
 /**
  * The loop's guard for one session: before each tool call, the Bot level, then every matching hook (in order; the
- * first refusal wins), then `rewrite` (the heavy-job slots) for what may run. `tool` is the name Claude Code would
- * see (Bash, Edit, mcp__server__tool).
+ * first refusal wins, an input a hook changed goes on to the next and is checked against the level again), then
+ * `rewrite` (the heavy-job slots). `tool` is the name Claude Code would see (Bash, Edit, mcp__server__tool).
  */
 export function loopGuard(o: { cwd: string; env: Record<string, string>; sessionId: string; botLevel?: string; hooks?: HookEntry[]; rewrite?: (tool: string, input: Record<string, unknown>) => Record<string, unknown> | null; signal?: AbortSignal }) {
   const hooks = o.hooks ?? preToolHooks(o.cwd);
-  const check = async (tool: string, input: Record<string, unknown>): Promise<string | null> => {
-    const call = { tool_name: tool, tool_input: input, cwd: o.cwd };
-    const level = levelBlock(call, o.botLevel ?? '');
-    if (level) return `Blocked by taskdesk (merge-needs-green): ${level}`;
+  // One call through the Bot level and the matching hooks: why it is refused, or the input that runs (a hook's
+  // `updatedInput` goes on to the next hooks and is checked against the level again).
+  const check = async (tool: string, input: Record<string, unknown>): Promise<{ block: string } | { input: Record<string, unknown>; changed: boolean }> => {
+    const level = levelBlock({ tool_name: tool, tool_input: input, cwd: o.cwd }, o.botLevel ?? '');
+    if (level) return { block: `Blocked by taskdesk (merge-needs-green): ${level}` };
+    let current = input;
+    let changed = false;
     for (const h of hooks) {
       if (!matches(h.matcher, tool)) continue;
-      const why = await runHook(h, { session_id: o.sessionId, cwd: o.cwd, hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input }, o);
-      if (why) return why;
+      const answer = await runHook(h, { session_id: o.sessionId, cwd: o.cwd, hook_event_name: 'PreToolUse', tool_name: tool, tool_input: current }, o);
+      if (answer?.block) return { block: answer.block };
+      if (answer?.input) (current = answer.input), (changed = true);
     }
-    return null;
+    const after = changed ? levelBlock({ tool_name: tool, tool_input: current, cwd: o.cwd }, o.botLevel ?? '') : null;
+    if (after) return { block: `Blocked by taskdesk (merge-needs-green): ${after}` };
+    return { input: current, changed };
   };
   return async (tool: string, input: Record<string, unknown>): Promise<GuardAnswer> => {
     const outer = await check(tool, input);
-    if (outer) return { block: outer };
+    if ('block' in outer) return { block: outer.block };
+    let current = outer.input;
+    let changed = outer.changed;
     // `connectors.call_tool` forwards to any connector tool (`enginemcp.ts`): evaluate the unwrapped target tool call
-    // too so a Bot cannot bypass `levelBlock` or PreToolUse hooks through the wrapper.
-    const inner = unwrapCallTool(tool, input);
+    // too so a Bot cannot bypass `levelBlock` or PreToolUse hooks through the wrapper. A hook's change to the target's
+    // input goes back into the wrapper's `arguments`.
+    const inner = unwrapCallTool(tool, current);
     if (inner) {
-      const why = await check(inner.tool, inner.input);
-      if (why) return { block: why };
+      const r = await check(inner.tool, inner.input);
+      if ('block' in r) return { block: r.block };
+      if (r.changed) (current = { ...current, arguments: r.input }), (changed = true);
     }
-    const next = o.rewrite?.(tool, input);
-    return next ? { input: next } : null;
+    const next = o.rewrite?.(tool, current);
+    return next ? { input: next } : changed ? { input: current } : null;
   };
 }

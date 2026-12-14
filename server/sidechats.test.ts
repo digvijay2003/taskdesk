@@ -72,3 +72,13 @@ test('undo of an archive (restore) brings the side chats back too', async () => 
   await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/restore`, { status: 'input', pending: 'done' });
   assert.equal(sides(main.id)[0].status, 'input');
 });
+
+test("an empty side chat takes its first message's start as its title, like a new task", async () => {
+  const main = newTask();
+  const opened = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/side`, {});
+  const id = (opened.body as { newTaskId: string }).newTaskId;
+  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${id}/reply`, { text: 'Fix login redirect\nDetails' });
+  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${id}/reply`, { text: 'Second message' });
+  const t = store.getTask(id)!;
+  assert.deepEqual([t.prompt, t.title], ['Fix login redirect\nDetails', 'Fix login redirect']);
+});

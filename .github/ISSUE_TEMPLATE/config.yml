@@ -6,3 +6,6 @@ contact_links:
   - name: Questions and ideas
     url: https://github.com/taskdeskdev/taskdesk/discussions
     about: Setup help, questions and ideas go to Discussions.
+  - name: Chat with the community
+    url: https://discord.gg/2MFMbFEd
+    about: Quick questions, show what you built and talk to the team on Discord.

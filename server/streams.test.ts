@@ -536,3 +536,10 @@ test('cachedWorkInfo: a task’s chat is read again only after it changed (or af
   s.cachedWorkInfo(t, now + 3000 + 3600_000, make);
   assert.equal(made, 4, 'after an hour');
 });
+
+test('side chats: never a merge pair with their own main task or a sibling; a collision with another task is the main task\'s', () => {
+  const mainOf = s.mainsOf([{ id: 'm' }, { id: 's1', sideOf: 'm' }, { id: 's2', sideOf: 'm' }, { id: 'o' }, { id: 'lone', sideOf: 'gone' }]);
+  const c = (a: string, b: string) => ({ a, b, reason: 'r', files: [] });
+  const out = s.onMainTasks([c('m', 's1'), c('s1', 's2'), c('s1', 'o'), c('m', 'o'), c('lone', 'o')], mainOf);
+  assert.deepEqual(out.map((x) => [x.a, x.b]), [['m', 'o'], ['lone', 'o']]);
+});

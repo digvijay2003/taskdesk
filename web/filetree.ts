@@ -99,9 +99,10 @@ export function chatPath(text: string, cwd: string): { path: string; line?: numb
   return line ? { path: p, line } : { path: p };
 }
 
-/** The chat asks the app to open a file of the open task in Files (md.tsx → App.tsx). Cancelled when it opened. */
+/** The chat asks the app to open a file of the open task in Files (md.tsx → App.tsx). Cancelled when the app checks it:
+ *  the app opens it when the folder really has that file, else it calls `copied` (the click copied the text). */
 export const OPEN_FILE_EVENT = "taskdesk:open-file";
-export type OpenFileDetail = { text: string };
+export type OpenFileDetail = { text: string; copied: () => void };
 
 /** A page's address for the list: without http(s)://, and a file of the task's folder relative to it. */
 export function shortUrl(url: string, cwd: string): string {

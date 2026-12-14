@@ -9,13 +9,13 @@ import os from 'node:os';
 import path from 'node:path';
 
 const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'td-memory-')));
-process.env.TASKDESK_DATA = path.join(dir, 'data');
+process.env.TASKDESK_DATA = path.join(dir, '.taskdesk'); // where an installed Taskdesk keeps it: not a test instance
 process.env.HOME = dir;
 process.env.TASKDESK_MODE = 'server';
 process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 delete process.env.TASKDESK_MEMORY;
 delete process.env.TASKDESK_MEMORY_DIR;
-fs.mkdirSync(path.join(dir, 'data', 'events'), { recursive: true });
+fs.mkdirSync(path.join(dir, '.taskdesk', 'events'), { recursive: true });
 
 const store = await import('./store.ts');
 const settings = await import('./settings.ts');
@@ -70,6 +70,25 @@ test('import brings Claude Code memory in and points Claude Code at the store', 
   await mem.importAll();
   assert.ok((await mem.memoryOp(who, 'get', { name: 'tado' }))?.body);
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, '.claude', 'settings.json'), 'utf8')).autoMemoryDirectory, '~/.taskdesk/memory');
+});
+
+test('a test instance imports but never rewrites the developer\'s ~/.claude/settings.json (#2964)', async () => {
+  const { testInstance } = await import('./mode.ts');
+  assert.equal(testInstance({}, '/home/a'), false, 'Mac service: no TASKDESK_DATA');
+  assert.equal(testInstance({ TASKDESK_DATA: '/home/a/.taskdesk' }, '/home/a'), false, 'desktop app');
+  assert.equal(testInstance({ TASKDESK_DATA: '/srv/taskdesk/data', TASKDESK_MODE: 'server' }, '/home/taskdesk'), false, 'server');
+  assert.equal(testInstance({ TASKDESK_DATA: '/tmp/td-dev' }, '/home/a'), true, 'CONTRIBUTING.md');
+  assert.equal(testInstance({ TASKDESK_DATA: '/tmp/td-test', TASKDESK_MODE: 'server' }, '/home/a'), true);
+  const real = process.env.TASKDESK_DATA;
+  const file = path.join(dir, '.claude', 'settings.json');
+  fs.writeFileSync(file, JSON.stringify({ autoMemoryDirectory: '~/.claude/memory' }));
+  process.env.TASKDESK_DATA = path.join(dir, 'td-dev');
+  try {
+    await mem.importAll();
+  } finally {
+    process.env.TASKDESK_DATA = real;
+  }
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).autoMemoryDirectory, '~/.claude/memory');
 });
 
 test('the day: the person\'s messages with the agent text before them, newest kept over the limit', () => {

@@ -372,6 +372,8 @@ export const DE_CHAT: Record<string, string> = {
   // Attachments (Attach.tsx)
   'Pasted image': 'Eingefügtes Bild',
   'Uploading…': 'Wird hochgeladen…',
+  'Upload failed': 'Hochladen fehlgeschlagen',
+  'Upload failed: {name}': 'Hochladen fehlgeschlagen: {name}',
   'Element from the preview: {selector}': 'Element aus der Vorschau: {selector}',
   'Open the screenshot of {selector}': 'Screenshot von {selector} öffnen',
   'Area in {name}': 'Bereich in {name}',

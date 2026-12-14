@@ -10,7 +10,7 @@
 import os from 'node:os';
 import { runOp, STORE_SETTING, type Brief, type Hit, type Lint, type Note, type NoteMeta, type SaveInput } from '../kit/lib/memstore.mjs';
 import { kitJson } from './kit.ts';
-import { isMultiplayer } from './mode.ts';
+import { isMultiplayer, testInstance } from './mode.ts';
 import { getPerson, listPeople } from './people.ts';
 import { privateMemoryDir, privateMode } from './private.ts';
 import { getSettings, type MemoryMode } from './settings.ts';
@@ -95,11 +95,13 @@ export async function applyMode(person: string | null): Promise<void> {
   if (!isMultiplayer() && privateMode()) return;
   const who: MemoryWho = { person, priv: false };
   try {
+    // A test instance shares the developer's ~/.claude: it imports, but never points Claude Code anywhere (#2964).
+    const own = !testInstance();
     if (memoryMode(person) !== 'taskdesk') {
-      await memoryOp(who, 'unadopt');
+      if (own) await memoryOp(who, 'unadopt');
       return;
     }
-    const r = (await memoryOp(who, 'import', { adopt: true })) as { imported: string[]; updated: string[]; secrets?: string[] };
+    const r = (await memoryOp(who, 'import', { adopt: own })) as { imported: string[]; updated: string[]; secrets?: string[] };
     if (r.imported.length || r.updated.length) console.log(`memory ${person ?? 'me'}: imported ${r.imported.length}, updated ${r.updated.length} from Claude Code`);
     if (r.secrets?.length) console.log(`memory ${person ?? 'me'}: ${r.secrets.length} note(s) with a secret left out of the import`);
     memoryChanged(who);

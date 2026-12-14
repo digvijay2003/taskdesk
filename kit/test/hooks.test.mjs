@@ -9,7 +9,7 @@ import { test } from 'node:test'
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ckhooks-')))
 process.env.HOME = root
 process.env.TASKDESK_KIT_HOME = path.join(root, 'kit')
-const { applyHooks, setupHooks, installed } = await import('../lib/hooks.mjs')
+const { applyHooks, setupHooks, installed, cuaBackgroundMatcher } = await import('../lib/hooks.mjs')
 const settingsFile = path.join(root, '.claude', 'settings.json')
 const handMade = { type: 'command', command: 'echo mine' }
 
@@ -39,4 +39,9 @@ test('an active profile still decides: hooks it does not list go, hand-made ones
   assert.ok(s.hooks.PreToolUse.some(g => g.hooks.some(h => h.command === 'echo mine')))
   setupHooks(['no-hooks-profile'])
   assert.ok(!installed('no-ai-attribution'))
+})
+
+test('cua-background looks at Bash and chrome-devtools only on a Mac', () => {
+  assert.equal(cuaBackgroundMatcher('darwin'), 'mcp__cua.*|mcp__chrome-devtools__.*|Bash')
+  for (const p of ['linux', 'win32']) assert.equal(cuaBackgroundMatcher(p), 'mcp__cua.*')
 })

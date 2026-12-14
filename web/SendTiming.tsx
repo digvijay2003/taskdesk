@@ -13,7 +13,7 @@ import { t, useT, whenAt } from "./i18n.ts";
 import { history, record, recordCant, undoable, type UndoStep } from "./undo.ts";
 import { INBOX_COMPOSE } from "./inboxcommands.ts";
 import { remindAtOf, suggestWhen } from "./when.ts";
-import { attemptKey, endAttempt, isNetworkError, UNDO_DEFAULT } from "./sendlater.ts";
+import { attemptKey, cancelInFlight, endAttempt, isNetworkError, UNDO_DEFAULT } from "./sendlater.ts";
 import { SetRow } from "./Settings.tsx";
 import { failedList, localZone, REMIND_PRESETS, scheduledList, scheduledOf, secondsLeft, sendLaterPresets, waitingFollowUp, type FollowUp, type OutBody, type OutItem, type OutKind, type Remind, type UndoSeconds } from "./sendlater.ts";
 import { channelName, type InboxSource, type InboxThread } from "./inbox-rules.ts";
@@ -108,13 +108,16 @@ function giveBack(item: OutItem) {
   giveBackEntry({ kind: item.kind, thread: item.thread, source: item.source, body: item.body, snap: snaps.get(item.id)?.snap });
 }
 
-/** Undo of a send in its undo window: restores the compose at once and cancels the held send on the service. */
+/** Undo of a send in its undo window: cancels the held send on the service, then restores the compose. Still in flight: cancelled by its key at once (`cancelInFlight`). */
 async function undoHeld(id: string) {
   dismiss(id);
   const entry = snaps.get(id);
-  if (inflight.has(id)) {
+  const pending = inflight.get(id);
+  if (pending) {
     cancelledEarly.add(id);
+    await cancelInFlight(() => api.inboxOutCancel(id), pending);
     if (entry) giveBackEntry(entry);
+    loadOutbox();
     return;
   }
   const r = await api.inboxOutCancel(id);

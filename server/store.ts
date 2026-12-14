@@ -675,8 +675,11 @@ export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
   task.viewAt ??= task.updatedAt;
   // A result or an error that comes while a reminder is set ends the reminder:
   // the task needs the person now. One that was already there when it was put away keeps it in Later.
+  // A done report keeps a reminder with a follow-up for the agent (remindThen.reply, e.g. its own "try again in 1 h"):
+  // the agent wakes up as planned then, the person is not needed.
   const result = (p: Task['pending'] | undefined) => p === 'done' || p === 'error';
-  if ('pending' in patch && result(patch.pending) && !result(task.pending) && task.remindAt && task.remindAt > now && !('remindAt' in patch)) patch = { ...patch, remindAt: null };
+  const followUp = patch.pending === 'done' && !!task.remindThen?.reply && !('remindThen' in patch);
+  if ('pending' in patch && result(patch.pending) && !result(task.pending) && task.remindAt && task.remindAt > now && !('remindAt' in patch) && !followUp) patch = { ...patch, remindAt: null };
   if (Array.isArray(patch.commands) && patch.commands.length) patch = { ...patch, commands: intern(patch.commands) };
   Object.assign(task, patch, { updatedAt: now });
   if (typeof patch.sessionId === 'string' && patch.sessionId) rememberOwnSession(patch.sessionId);

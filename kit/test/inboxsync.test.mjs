@@ -329,6 +329,16 @@ test('gmailReply: reply all to the newest message from someone else, never to me
   assert.match(Buffer.from(s.gmailReply({ messages: [{ id: 'u', labelIds: ['INBOX'], payload: { headers: [h('From', 'a@example.com'), h('Subject', 'Grüße aus Köln')] } }] }, 'me@example.com', 'x').raw, 'base64url').toString('utf8'), /^Subject: =\?UTF-8\?B\?/m)
 })
 
+test('gmailReply: an encoded name with a comma stays one recipient', () => {
+  const h = (n, v) => ({ name: n, value: v })
+  const enc = '=?UTF-8?Q?M=C3=BCller=2C_Anna?= <anna@example.com>'
+  const th = { messages: [{ id: 'a', labelIds: ['INBOX'], payload: { headers: [h('From', enc), h('To', 'me@example.com'), h('Cc', `${enc}, bob@example.com`), h('Subject', 'Hi')] } }] }
+  const r = s.gmailReply(th, 'me@example.com', 'x')
+  assert.deepEqual(r.to, ['Müller, Anna <anna@example.com>'])
+  assert.deepEqual(r.cc, ['bob@example.com'])
+  assert.match(Buffer.from(r.raw, 'base64url').toString('utf8'), /^To: =\?UTF-8\?Q\?M=C3=BCller=2C_Anna\?= <anna@example\.com>$/m)
+})
+
 test('gmailReply modes: Reply only to the sender, Forward with its block, typed Cc, a picked message', () => {
   const h = (n, v) => ({ name: n, value: v })
   const b = t => Buffer.from(t, 'utf8').toString('base64url')
