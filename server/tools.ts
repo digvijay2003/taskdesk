@@ -705,9 +705,11 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         if (!c.ok && c.why === 'one-date') return text('Not scheduled: this cron fires on one date only, so it is a one-off timer, not a recurring run. A workflow keeps only recurring runs: set it as a reminder instead (task_action remind with `until` and a `text` that stands on its own); in a workflow task Taskdesk puts it into a task of its own that starts when it is due.', true);
         if (!c.ok) return text(`Not scheduled: this cron runs more than once an hour (every ${Math.round((c.gap ?? 0) / 60_000)} min at times). Add a \`gate\` (a shell command that passes only when there is something new), or run it at most once an hour.`, true);
         const fresh = args.fresh ?? (old ? old.fresh === true : true);
-        const connectors = args.connectors !== undefined ? (jobConnectors(args.connectors) ?? []) : old ? old.connectors : [];
+        // A job that ran in the task's own session has no list: made fresh, it starts with none, like a new job. A fresh
+        // job without a list (New task's Repeat, jobs from before) keeps every connector.
+        const connectors = args.connectors !== undefined ? (jobConnectors(args.connectors) ?? []) : old?.fresh ? old.connectors : [];
         const { next, connectors: saved, task: t, tz } = addJob(taskId, { cron: c.cron, prompt: args.prompt, gate, fresh, connectors: fresh ? connectors : null, model: args.model ?? old?.model, title: args.title, about: args.about });
-        return text(`Scheduled. Next run: ${new Date(next).toISOString()}${tz ? ` (${timeLabel(next, tz)} in ${tz})` : ' (the server\'s time zone: the person\'s is not known yet)'}.${fresh ? ` Fresh runs with ${saved?.length ? `the connectors ${saved.join(', ')}` : 'no connectors'} (plus Taskdesk's tools).` : ''} ${t?.bot ? ' The Bot waits in the Bots list between runs.' : ' The task waits in the Scheduled list between runs.'}`);
+        return text(`Scheduled. Next run: ${new Date(next).toISOString()}${tz ? ` (${timeLabel(next, tz)} in ${tz})` : ' (the server\'s time zone: the person\'s is not known yet)'}.${fresh ? ` Fresh runs with ${!saved ? 'every connector of the task' : saved.length ? `the connectors ${saved.join(', ')}` : 'no connectors'} (plus Taskdesk's tools).` : ''} ${t?.bot ? ' The Bot waits in the Bots list between runs.' : ' The task waits in the Scheduled list between runs.'}`);
       },
     ),
     def(
