@@ -172,6 +172,10 @@ export function afterTurnHandover(taskId: string): void {
 function moveTask(task: Task, from: string, to: string, ctx: Ctx | null): string {
   const oldCwd = task.cwd;
   const cwd = handoverCwd(oldCwd, from, to);
+  // A task that waits for the old owner's computer (runner.ts waitForMac): the move ends that wait and nothing else would
+  // start a turn, so it comes to the new owner's Needs you (below). The step the old owner's message started does not go
+  // on as the new owner unseen.
+  const waited = !!task.macWait && task.status !== 'archived';
   // Its scheduled jobs pause: a job or gate set up before (or while the offer waited) never runs as the new owner unseen.
   // The new owner resumes them after a look.
   const at = Date.now();
@@ -206,6 +210,11 @@ function moveTask(task: Task, from: string, to: string, ctx: Ctx | null): string
   const text = `${getPerson(to)?.name ?? to} took it over from ${getPerson(from)?.name ?? from}${jobs?.some((j) => !j.paused) ? '; its scheduled jobs are paused until they review them' : ''}`;
   if (ctx) activity(task.id, 'schedule', text, { by: byOf(ctx, task.id) });
   else activity(task.id, 'schedule', text);
+  if (waited) {
+    addEvent(task.id, { kind: 'status', text: `This task waited for ${getPerson(from)?.name ?? from}’s computer to connect again, so its last step there stopped. Check where it stopped and continue. Files that were not committed and pushed there are not here.` });
+    const now = getTask(task.id);
+    if (now?.status === 'working' || (now?.status === 'input' && now.pending === 'error')) updateTask(task.id, { status: 'input', pending: 'stopped' });
+  }
   return cwd;
 }
 

@@ -6357,6 +6357,13 @@ export function recover() {
     }
   for (const t of listTasks()) {
     if (voiced.has(t.id) && !t.busy) continue;
+    if (neverStarted(t) && t.ownerFrom) {
+      // Moved to another person (handover.ts), with no turn or session since: it ran for its old owner before, so it is no
+      // new task, and its first prompt (theirs) must not go again. It waits for its new owner.
+      addEvent(t.id, { kind: 'status', text: `Taskdesk restarted before this task went on after ${getPerson(t.ownerFrom.person)?.name ?? t.ownerFrom.person} handed it over, so it waits for you. Check where it stopped and continue.` });
+      updateTask(t.id, { status: 'input', pending: 'stopped' });
+      continue;
+    }
     if (neverStarted(t) && !t.prompt.trim()) {
       // A new task from a voice message whose text was not ready yet when the service stopped.
       addEvent(t.id, { kind: 'status', text: 'Taskdesk restarted before this voice message reached the agent. Send it again.' });
