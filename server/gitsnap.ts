@@ -31,6 +31,22 @@ const head = (dir: string) => [
   `cur=$(GIT_INDEX_FILE="$idx" git write-tree) || { echo "${MARK} failed tree"; exit 0; }`,
 ];
 
+/** For a restore: files the snapshot's own .gitignore files ignore leave the current tree, so a restore neither lists
+ *  nor removes them, also when the agent changed or removed a .gitignore since then (`add -A` in `head` follows the
+ *  rules of now: a `.env` that is no longer ignored would count as a file made since then). The snapshot's .gitignore
+ *  files go into an empty folder, where `git check-ignore` reads them. A gone snapshot skips this (the restore says so
+ *  next). */
+const ignoredThen = (commit: string) => [
+  `ign=$(mktemp -d) || exit 1`,
+  `if GIT_INDEX_FILE="$idx.snap" git read-tree ${commit} 2>/dev/null; then`,
+  `  GIT_INDEX_FILE="$idx.snap" git ls-files -z -- ':(glob)**/.gitignore' | GIT_INDEX_FILE="$idx.snap" git checkout-index --prefix="$ign/" -z --stdin`,
+  `  gd=$(git rev-parse --absolute-git-dir)`,
+  `  git diff --no-renames --name-only -z --diff-filter=D "$cur" ${commit} | (cd "$ign" && GIT_DIR="$gd" GIT_WORK_TREE="$ign" git check-ignore --no-index -z --stdin) | GIT_INDEX_FILE="$idx" git update-index -z --force-remove --stdin`,
+  `  cur=$(GIT_INDEX_FILE="$idx" git write-tree) || { rm -rf "$ign"; echo "${MARK} failed tree"; exit 0; }`,
+  `fi`,
+  `rm -rf "$ign"`,
+];
+
 /** Takes a snapshot of the checkout that holds `dir`. Prints `TDSNAP ok <commit> <top>`, `TDSNAP nogit` or
  *  `TDSNAP failed <why>`. */
 export function snapshotScript(dir: string, taskId: string, stamp = Date.now()): string {
@@ -54,6 +70,7 @@ export function restoreScript(top: string, commit: string, dry: boolean): string
   if (!/^[0-9a-f]{40,64}$/.test(commit)) throw new Error('Not a snapshot.');
   return [
     ...head(top),
+    ...ignoredThen(commit),
     `git cat-file -e ${commit}^{commit} 2>/dev/null || { echo "${MARK} gone"; exit 0; }`,
     `git diff --no-renames --name-only -z "$cur" ${commit} | while IFS= read -r -d '' f; do printf '%s n %s\\n' ${MARK} "$f"; done`,
     `git diff --no-renames --numstat "$cur" ${commit} | awk -v m=${MARK} '{ if ($1 != "-") { i += $1; d += $2 } } END { printf "%s stat %d %d\\n", m, i, d }'`,

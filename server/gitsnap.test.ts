@@ -75,6 +75,37 @@ test('restore: changed and deleted files come back, new files go, ignored files 
   assert.deepEqual(parseRestore(sh(restoreScript(snap.top, snap.commit, true))).filesChanged, []);
 });
 
+test('restore: files the snapshot\'s .gitignore files ignored stay, also when the agent rewrote or removed them', () => {
+  const rewrite = (dir: string) => fs.writeFileSync(path.join(dir, '.gitignore'), 'dist/\n');
+  const remove = (dir: string) => ['.gitignore', 'src/.gitignore'].forEach((f) => fs.rmSync(path.join(dir, f)));
+  for (const agent of [rewrite, remove]) {
+    const dir = repo();
+    // Files only this computer has: a secret, a build, and one a nested .gitignore (not committed) ignores.
+    fs.writeFileSync(path.join(dir, 'secret.env'), 'KEY=only-copy\n');
+    fs.mkdirSync(path.join(dir, 'build'));
+    fs.writeFileSync(path.join(dir, 'build', 'out.js'), 'bundle\n');
+    fs.writeFileSync(path.join(dir, 'src', '.gitignore'), '*.local\n');
+    fs.writeFileSync(path.join(dir, 'src', 'dev.local'), 'mine\n');
+    const snap = parseSnapshot(sh(snapshotScript(dir, 't-ign', 1)))!;
+    agent(dir);
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'changed by the agent\n'); // another size: a same-size edit in the same second can hide from git's stat cache
+    fs.writeFileSync(path.join(dir, 'made.ts'), 'x\n');
+
+    const preview = parseRestore(sh(restoreScript(snap.top, snap.commit, true)));
+    const gitignores = agent === remove ? ['.gitignore', 'src/.gitignore'] : ['.gitignore'];
+    assert.deepEqual(preview.filesChanged!.sort(), [...gitignores, 'a.txt', 'made.ts'].sort(), 'the dialog counts no ignored file');
+    assert.equal(parseRestore(sh(restoreScript(snap.top, snap.commit, false))).canRewind, true);
+    assert.equal(fs.readFileSync(path.join(dir, '.gitignore'), 'utf8'), 'secret.env\nbuild/\n');
+    assert.equal(fs.readFileSync(path.join(dir, 'src', '.gitignore'), 'utf8'), '*.local\n');
+    assert.equal(fs.readFileSync(path.join(dir, 'a.txt'), 'utf8'), 'one\ntwo\n');
+    assert.equal(fs.existsSync(path.join(dir, 'made.ts')), false, 'a file made since then still goes');
+    assert.equal(fs.readFileSync(path.join(dir, 'secret.env'), 'utf8'), 'KEY=only-copy\n', `${agent.name}: an ignored secret stays`);
+    assert.equal(fs.readFileSync(path.join(dir, 'build', 'out.js'), 'utf8'), 'bundle\n', `${agent.name}: an ignored folder stays`);
+    assert.equal(fs.readFileSync(path.join(dir, 'src', 'dev.local'), 'utf8'), 'mine\n', `${agent.name}: a nested .gitignore counts too`);
+    assert.deepEqual(parseRestore(sh(restoreScript(snap.top, snap.commit, true))).filesChanged, []);
+  }
+});
+
 test('no git checkout, a gone snapshot, and pruning', () => {
   const plain = fs.mkdtempSync(path.join(os.tmpdir(), 'td-nogit-'));
   assert.equal(parseSnapshot(sh(snapshotScript(plain, 't3'))), null);
