@@ -29,9 +29,22 @@ export type ProxyConfig = {
   routesFile?: string | null;
 };
 
-const PROXY = /^(socks5|socks5h|http|https):\/\/[A-Za-z0-9.-]+:\d{1,5}$/;
+// An upstream may carry a login (`user:pass@`, URL-encoded): the home IP set up in the app (homeip.ts) is a residential
+// or ISP proxy with one. It only ever lives here and in the service's own file; logs and status show it without.
+const PROXY = /^(socks5|socks5h|http|https):\/\/([A-Za-z0-9._~%-]+:[A-Za-z0-9._~%-]+@)?[A-Za-z0-9.-]+:\d{1,5}$/;
 const CONNECT_TIMEOUT_MS = 20_000;
 const HOP = new Set(['connection', 'keep-alive', 'proxy-connection', 'proxy-authorization', 'proxy-authenticate', 'te', 'trailer', 'transfer-encoding', 'upgrade']);
+
+/** An upstream as logs and status may show it: without its login. */
+export function shownVia(via: string): string {
+  return via.replace(/\/\/[^/@]*@/, '//');
+}
+
+/** The Basic login of an upstream URL, or null. */
+function loginOf(p: URL): { user: string; pass: string } | null {
+  if (!p.username) return null;
+  return { user: decodeURIComponent(p.username), pass: decodeURIComponent(p.password) };
+}
 
 /** Hosts that never take an exit: loopback, private and tailnet addresses, *.ts.net and *.local (same as the old PAC). */
 export function isLocalHost(host: string): boolean {
@@ -121,7 +134,7 @@ export class SiteProxy {
 
   /** Open connections now (host and upstream), for tests and status. */
   open(): { host: string; via: string }[] {
-    return [...this.tunnels].map(({ host, via }) => ({ host, via }));
+    return [...this.tunnels].map(({ host, via }) => ({ host, via: shownVia(via) }));
   }
 
   /** Listens on 127.0.0.1 (port 0: a free one) once; returns the port. */
@@ -186,7 +199,7 @@ export class SiteProxy {
     try {
       up = await openUpstream(via, target.host, target.port);
     } catch (e) {
-      this.log(`CONNECT ${target.host}:${target.port} via ${via || 'direct'}: ${(e as Error).message}`);
+      this.log(`CONNECT ${target.host}:${target.port} via ${shownVia(via) || 'direct'}: ${(e as Error).message}`);
       return void client.end('HTTP/1.1 502 Bad Gateway\r\n\r\n');
     }
     if (client.destroyed) return void up.destroy();
@@ -230,9 +243,11 @@ export class SiteProxy {
         const p = new URL(via);
         sock = await dial(p.hostname, proxyPort(p), p.protocol === 'https:');
         path = url.href;
+        const login = loginOf(p);
+        if (login) headers['proxy-authorization'] = basic(login);
       } else sock = await openUpstream(via, host, port);
     } catch (e) {
-      this.log(`GET ${host}:${port} via ${via || 'direct'}: ${(e as Error).message}`);
+      this.log(`GET ${host}:${port} via ${shownVia(via) || 'direct'}: ${(e as Error).message}`);
       if (!res.headersSent) res.writeHead(502).end();
       return;
     }
@@ -355,11 +370,23 @@ export async function openUpstream(via: string, host: string, port: number): Pro
   const pport = proxyPort(p);
   if (p.protocol === 'socks5:' || p.protocol === 'socks5h:') {
     const sock = await dial(p.hostname, pport);
-    sock.write(Buffer.from([5, 1, 0]));
+    const login = loginOf(p);
+    // Offer "no login", and "user/password" (RFC 1929) when the URL has one.
+    sock.write(Buffer.from(login ? [5, 2, 0, 2] : [5, 1, 0]));
     const hello = await readAnswer(sock, (b) => (b.length >= 2 ? 2 : null));
-    if (hello[0] !== 5 || hello[1] !== 0) {
+    if (hello[0] !== 5 || (hello[1] !== 0 && !(login && hello[1] === 2))) {
       sock.destroy();
-      throw new Error('the SOCKS proxy wants a login');
+      throw new Error(login ? 'the SOCKS proxy refused the login method' : 'the SOCKS proxy wants a login');
+    }
+    if (hello[1] === 2 && login) {
+      const u = Buffer.from(login.user);
+      const pw = Buffer.from(login.pass);
+      sock.write(Buffer.concat([Buffer.from([1, u.length]), u, Buffer.from([pw.length]), pw]));
+      const auth = await readAnswer(sock, (b) => (b.length >= 2 ? 2 : null));
+      if (auth[1] !== 0) {
+        sock.destroy();
+        throw new Error('the SOCKS proxy refused the login');
+      }
     }
     const ip = net.isIP(host);
     const addr =
@@ -383,7 +410,8 @@ export async function openUpstream(via: string, host: string, port: number): Pro
   }
   const sock = await dial(p.hostname, pport, p.protocol === 'https:');
   const target = net.isIP(host) === 6 ? `[${host}]:${port}` : `${host}:${port}`;
-  sock.write(`CONNECT ${target} HTTP/1.1\r\nHost: ${target}\r\n\r\n`);
+  const login = loginOf(p);
+  sock.write(`CONNECT ${target} HTTP/1.1\r\nHost: ${target}\r\n${login ? `Proxy-Authorization: ${basic(login)}\r\n` : ''}\r\n`);
   const ans = await readAnswer(sock, (b) => {
     const i = b.indexOf('\r\n\r\n');
     return i < 0 ? null : i + 4;
@@ -394,6 +422,10 @@ export async function openUpstream(via: string, host: string, port: number): Pro
     throw new Error(`the proxy answered ${status ?? 'something else'}`);
   }
   return sock;
+}
+
+function basic(l: { user: string; pass: string }): string {
+  return `Basic ${Buffer.from(`${l.user}:${l.pass}`).toString('base64')}`;
 }
 
 function ipv6Bytes(ip: string): Buffer {

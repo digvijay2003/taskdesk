@@ -10,3 +10,27 @@
 .is-check:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .is-simple-row.done .is-check { background: var(--ink); border-color: var(--ink); color: var(--on-action); }
 .is-simple-row.done .is-row-title { text-decoration: line-through; color: var(--ink-faint); }
+/* A table: the column names once on top, the group and the due date in fixed columns, so they line up row to row. */
+.is-simple { --col-group: 140px; --col-due: 120px; }
+.is-simple-cols { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; border-bottom: 1px solid var(--line); font-size: var(--fs-2xs); font-weight: 600; color: var(--ink-faint); text-transform: uppercase; letter-spacing: .03em; }
+.is-simple-cols .is-row-title { font-size: inherit; }
+.is-check-gap { flex: none; width: 18px; }
+.is-av-gap { flex: none; width: 20px; }
+.is-simple .is-col-group { flex: none; width: var(--col-group); min-width: 0; overflow: hidden; }
+.is-simple .is-col-due { flex: none; width: var(--col-due); min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.is-simple-row .is-gchip { max-width: 100%; font-size: var(--fs-xs); }
+.is-simple-row .is-gname { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.is-simple-row .is-due { font-size: var(--fs-xs); }
+/* Let an agent do it (▷), or the agent's chat (→) while one works on it: always there on a wide page. */
+.is-simple .is-col-act { flex: none; width: 28px; display: inline-flex; justify-content: center; }
+.is-simple-row .is-col-act button { color: var(--ink-faint); }
+.is-simple-row .is-col-act button:hover { color: var(--ink); }
+.is-simple-row .badge { flex: none; }
+/* Narrow (phone, a tablet upright, beside a task): no group column, the due date right-aligned at the end of the row,
+   so the title gets the room. */
+@container todos (max-width: 620px) {
+  .is-simple { --col-due: 104px; }
+  .is-simple-cols { padding: 0 8px; gap: 8px; }
+  .is-simple .is-col-group, .is-simple .is-col-act { display: none; }
+  .is-simple .is-col-due { text-align: right; }
+}

@@ -1,110 +1,91 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { atZero, current, keysFor, left, press, remindRows, sayFor, start, typed, undo } from './practice.ts';
+import { cleared, coachFor, STEPS } from './practice.ts';
+import { finishWork, handle, nextFinish, seed } from './demo.ts';
+import data from './demo.json' with { type: 'json' };
 import { setLang, t } from './i18n.ts';
 
-const k = (key: string, more: Partial<{ meta: boolean; ctrl: boolean; shift: boolean }> = {}) => ({ key, ...more });
+const now = 1_800_000_000_000;
+const act = (s: ReturnType<typeof seed>, id: string, body: { action: string } & Record<string, unknown>) => handle(s, 'POST', `/api/tasks/${id}/${body.action}`, body, now);
 
-test('the steps clear the inbox to zero: E, 1, H + time, ↵ + text', () => {
-  let p = start();
-  assert.equal(left(p), 4);
-  assert.deepEqual(keysFor(p), ['E']);
-  p = press(p, k('e'));
-  assert.equal(current(p)?.id, 'signup');
-  p = press(p, k('1'));
-  assert.equal(p.tasks.find((t) => t.id === 'signup')?.answer, 'Yes, full width (Recommended)');
-  assert.deepEqual(keysFor(p), ['H']);
-  p = press(p, k('h'));
-  assert.equal(p.mode, 'remind');
-  p = press(typed(p, 'tom'), k('Enter'));
-  assert.equal(p.tasks.find((t) => t.id === 'offsite')?.where, 'later');
-  p = press(p, k('Enter'));
-  assert.equal(p.mode, 'reply');
-  p = press(typed(p, '$29'), k('Enter'));
-  assert.ok(atZero(p));
-  assert.equal(p.tasks.find((t) => t.id === 'pricing')?.answer, '$29');
+test('the steps are the practice of demo.json, each a task in Needs you at the start', () => {
+  assert.deepEqual(STEPS, data.practice);
+  const s = seed(now);
+  for (const st of STEPS) assert.equal(cleared(s.tasks.find((t) => t.id === st.task), now), false, st.task);
 });
 
-test('a wrong key counts a miss and changes nothing', () => {
-  let p = start();
-  p = press(p, k('j'));
-  p = press(p, k('1'));
-  assert.equal(p.miss, 2);
-  assert.equal(current(p)?.id, 'report');
-  p = press(p, k('e', { meta: true }));
-  assert.equal(p.miss, 3);
-  p = press(p, k('E'));
-  assert.equal(p.miss, 0);
+test('the coach follows the real demo: E, 1, H + time, ↵ + text clear Needs you to zero', () => {
+  const s = seed(now);
+  const [a, o, l, r] = STEPS.map((x) => x.task);
+  let c = coachFor(s.tasks, a, false, now);
+  assert.ok(!c.zero && c.task === a && c.open);
+  assert.deepEqual(!c.zero && c.keys, ['E']);
+  act(s, a, { action: 'archive' });
+  c = coachFor(s.tasks, a, false, now);
+  // The archived task stays open: the coach says to open the next one.
+  assert.ok(!c.zero && c.task === o && !c.open);
+  assert.deepEqual(!c.zero && c.keys, ['J', 'K']);
+  const inBox = coachFor(s.tasks, a, true, now);
+  assert.deepEqual(!inBox.zero && inBox.keys, ['esc']);
+  const pick = coachFor(s.tasks, o, false, now);
+  assert.deepEqual(!pick.zero && pick.keys, ['1']);
+  act(s, o, { action: 'reply', text: 'US', askId: 'x' });
+  c = coachFor(s.tasks, l, false, now);
+  assert.equal(!c.zero && c.done, 2);
+  assert.deepEqual(!c.zero && c.keys, ['H']);
+  const typing = coachFor(s.tasks, l, true, now);
+  assert.equal(!typing.zero && typing.type, 'tom');
+  act(s, l, { action: 'remind', until: now + 86_400_000 });
+  c = coachFor(s.tasks, r, false, now);
+  assert.deepEqual(!c.zero && c.keys, ['↵']);
+  act(s, r, { action: 'reply', text: 'German and French' });
+  c = coachFor(s.tasks, r, false, now);
+  assert.ok(c.zero);
+  assert.equal(c.done, 4);
 });
 
-test('Z puts the last step back on top of Needs you, with its old answer', () => {
-  let p = press(press(start(), k('e')), k('1'));
-  p = press(p, k('z'));
-  assert.equal(current(p)?.id, 'signup');
-  assert.equal(current(p)?.answer, undefined);
-  p = undo(p);
-  assert.equal(current(p)?.id, 'report');
-  assert.equal(undo(p).said, 'Nothing to undo.');
+test('the coach takes the step of whichever practice task is open', () => {
+  const s = seed(now);
+  const later = STEPS.find((x) => x.need === 'later')!.task;
+  const c = coachFor(s.tasks, later, false, now);
+  assert.ok(!c.zero && c.task === later && c.open);
+  assert.deepEqual(!c.zero && c.keys, ['H']);
 });
 
-test('the remind dialog and the reply box: empty input is a miss, esc closes', () => {
-  let p = press(press(press(start(), k('e')), k('1')), k('h'));
-  p = press(typed(p, 'xyz'), k('Enter'));
-  assert.equal(p.mode, 'remind');
-  assert.equal(p.miss, 1);
-  p = press(p, k('Escape'));
-  assert.equal(p.mode, 'list');
-  p = press(press(p, k('h')), k('Enter'));
-  p = press(p, k('Enter'));
-  assert.equal(p.mode, 'reply');
-  p = press(typed(p, '  '), k('Enter'));
-  assert.equal(p.mode, 'reply');
-  p = press(typed(p, '$29'), k('Enter', { shift: true }));
-  assert.equal(p.mode, 'reply');
+test('Z (the app undoing an archive) brings the step back', () => {
+  const s = seed(now);
+  const a = STEPS[0].task;
+  act(s, a, { action: 'archive' });
+  act(s, a, { action: 'unarchive' });
+  const c = coachFor(s.tasks, a, false, now);
+  assert.ok(!c.zero && c.task === a && c.done === 0);
 });
 
-test('remind rows filter by word starts', () => {
-  assert.deepEqual(remindRows('tom'), ['Tomorrow morning']);
-  assert.deepEqual(remindRows('mo'), ['Tomorrow morning', 'Monday morning']);
-  assert.equal(remindRows('').length, 4);
+test('in the practice no work ends, so nothing comes back into Needs you', () => {
+  const s = seed(now);
+  s.still = true;
+  act(s, STEPS[3].task, { action: 'reply', text: 'German' });
+  assert.deepEqual(finishWork(s, now + 3_600_000), []);
+  assert.equal(nextFinish(s), null);
+  assert.ok(cleared(s.tasks.find((t) => t.id === STEPS[3].task), now + 3_600_000));
 });
 
-test('the remind hint names only times the practice accepts', () => {
-  const { why } = sayFor(press(press(press(start(), k('e')), k('1')), k('h')));
-  for (const ex of why.match(/“[^”]+”/g) ?? []) assert.ok(remindRows(ex.slice(1, -1)).length > 0, ex);
+test('a reminder that ran out counts as back in Needs you', () => {
+  assert.equal(cleared({ id: 'x', status: 'input', remindAt: now - 1 }, now), false);
+  assert.equal(cleared({ id: 'x', status: 'input', remindAt: now + 1 }, now), true);
 });
 
-test('in German the remind rows are found by the words shown, and English still works', () => {
+test('every line the coach says has German', () => {
   setLang('de');
   try {
-    assert.deepEqual(remindRows('morgen'), ['Tomorrow morning']);
-    assert.deepEqual(remindRows('morgen früh'), ['Tomorrow morning']);
-    assert.deepEqual(remindRows('heute abend'), ['This evening']);
-    assert.deepEqual(remindRows('montag'), ['Monday morning']);
-    assert.deepEqual(remindRows('woche'), ['In one week']);
-    assert.deepEqual(remindRows('tom'), ['Tomorrow morning']);
-    // The step itself: H, "morgen", ↵ puts the task away until tomorrow morning.
-    const p = press(typed(press(press(press(start(), k('e')), k('1')), k('h')), 'morgen'), k('Enter'));
-    assert.equal(p.mode, 'list');
-    assert.equal(p.tasks.find((x) => x.id === 'offsite')?.where, 'later');
-    assert.equal(p.said, 'Later: tomorrow morning.');
-    // Every example the German hints name is a time the practice accepts.
-    const { why } = sayFor(press(press(press(start(), k('e')), k('1')), k('h')));
-    for (const hint of [t(why), t('No time like that. Try “tom”.'), t('type “tom”, then')])
-      for (const ex of hint.match(/„[^“]+“/g) ?? []) assert.ok(remindRows(ex.slice(1, -1)).length > 0, `${hint}: ${ex}`);
-    // The field's placeholder too: "Tippe eine Zeit: morgen, abend, woche".
-    for (const ex of t('Type a time: tom, eve, week').split(': ')[1].split(', ')) assert.ok(remindRows(ex).length > 0, ex);
+    const s = seed(now);
+    const said = new Set<string>();
+    for (const st of STEPS) for (const typing of [false, true]) for (const open of [st.task, null]) {
+      const c = coachFor(s.tasks.filter((t) => STEPS.findIndex((x) => x.task === t.id) >= STEPS.indexOf(st) || !STEPS.some((x) => x.task === t.id)), open, typing, now);
+      if (!c.zero) said.add(c.say).add(c.why);
+    }
+    for (const line of said) assert.notEqual(t(line), line, line);
   } finally {
     setLang('en');
   }
-  assert.deepEqual(remindRows('morgen'), []);
-});
-
-test('at zero Z brings the last task back', () => {
-  let p = press(press(press(press(start(), k('e')), k('1')), k('h')), k('Enter'));
-  p = press(typed(press(p, k('Enter')), '$29'), k('Enter'));
-  assert.ok(atZero(p));
-  p = press(p, k('z'));
-  assert.equal(current(p)?.id, 'pricing');
-  assert.equal(press(start(), k('x')).miss, 1);
 });

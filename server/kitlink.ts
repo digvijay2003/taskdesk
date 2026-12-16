@@ -3,7 +3,7 @@
 // the person's own Linux user, which can read none of the service's files. So it asks the service over loopback:
 //
 //   POST http://127.0.0.1:<port>/kitapi/secret/<get|set|list|import|checked>   Authorization: Bearer tdk_…
-//   POST http://127.0.0.1:<port>/kitapi/connector/reseal   the gateway's renewed sign-in of a sealed connector
+//   POST http://127.0.0.1:<port>/kitapi/connector/reseal   gone (410): sealed sign-ins are refreshed on the device
 //
 // The key (`tdk_` + 32 random bytes) is the person's: the service keeps only its SHA-256 (<data>/kit-links.json), the
 // kit keeps the key and the address in its own local store as TASKDESK_KIT_VAULT (the Keychain on a Mac, the 0600
@@ -138,12 +138,9 @@ export async function handleKitApi(req: http.IncomingMessage, res: http.ServerRe
       const f = putSecret(person, { name, service, value: body.value });
       return json(res, 200, { ok: true, created: f.created, vault: f.vault.name, level: f.vault.level });
     }
-    // A sealed connector's sign-in the gateway renewed during an approval (connseal.ts): sealed again at once.
-    if (what === 'connector/reseal') {
-      const { resealFromKit } = await import('./connseal.ts');
-      resealFromKit(person, body);
-      return json(res, 200, { ok: true });
-    }
+    // A sealed connector's sign-in is never renewed in the gateway any more (the approving device refreshes it itself,
+    // connseal.ts): an older gateway that still hands one back gets nothing stored.
+    if (what === 'connector/reseal') return json(res, 410, { error: 'Sealed sign-ins are refreshed on the approving device now.' });
     // No secret/rm: deleting a secret is the person's own click (Settings › Passwords and keys › Keys), never a program's.
     if (what === 'secret/import') return json(res, 200, { results: importSecrets(person, body.items, typeof body.from === 'string' ? body.from : 'kit') });
     if (what === 'secret/checked') {

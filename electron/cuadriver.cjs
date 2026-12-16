@@ -235,7 +235,7 @@ function unpackCommand(zip, dest, env = process.env) {
   };
 }
 
-/** Cua Driver sends no telemetry from Taskdesk's runs (as private.ts does on a Mac). */
+/** Cua Driver sends no telemetry from Taskdesk's runs (as the Mac's own service does). */
 const TELEMETRY_OFF = { CUA_DRIVER_RS_TELEMETRY_ENABLED: '0', DO_NOT_TRACK: '1' };
 
 /** What the person turned off: TASKDESK_CUA=0 everything, TASKDESK_CUA_UPDATE=0 the updates. */

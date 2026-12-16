@@ -237,6 +237,10 @@ test('set up again binds the key: the computer is asked to rebind, and a bound k
   assert.deepEqual(msgs.map((x) => x.rebind), [false, true]);
   assert.equal(m.publicKey, bound.pub);
   assert.equal(sl.macKeyOf(P)!.bound, true);
+  // The phone apps ask by themselves to link it again (relink), only once a phone holds the vaults' key.
+  assert.equal(sl.overview(P).relink, null, 'no phone: nothing to link');
+  sl.setPhoneKey(P, key().pub, undefined);
+  assert.deepEqual(sl.overview(P).relink, { host: 'hanas-mac', label: 'hanas-mac', mac: null });
 });
 
 test('POST /api/site-logins/computer/share reaches the shareToPhone handler instead of returning 404', async () => {

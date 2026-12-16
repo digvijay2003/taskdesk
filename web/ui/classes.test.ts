@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { buttonClass, iconButtonClass, badgeClass, noticeClass, BUTTON_VARIANTS, BUTTON_SIZES, BADGE_TONES, NOTICE_TONES, ICON_BUTTON_SIZES, DOT_TONES, dotClass, PROGRESS_TONES, PROGRESS_SIZES, progressClass, emptyClass, chipClass, menuClass, cardClass } from "./classes.ts";
+import { buttonClass, iconButtonClass, badgeClass, noticeClass, BUTTON_VARIANTS, BUTTON_SIZES, BADGE_TONES, NOTICE_TONES, ICON_BUTTON_SIZES, DOT_TONES, dotClass, PROGRESS_TONES, PROGRESS_SIZES, progressClass, emptyClass, chipClass, menuClass, cardClass, countClass, statusMarkClass, iconRowClass, sidebarRowClass, COUNT_TONES, SIDEBAR_ROW_SIZES, STATUS_STATES, STATUS_MARK_SIZES, ICON_SIZES } from "./classes.ts";
 
 test("buttonClass: the classes web/styles.css styles", () => {
   assert.equal(buttonClass(), "btn");
@@ -13,7 +13,8 @@ test("buttonClass: the classes web/styles.css styles", () => {
 test("iconButtonClass and badgeClass", () => {
   assert.equal(iconButtonClass(), "icon-btn");
   assert.equal(iconButtonClass("sm", { on: true, danger: true }), "icon-btn sm on danger");
-  assert.equal(iconButtonClass("xs", {}, "bp-x"), "icon-btn xs bp-x");
+  assert.equal(iconButtonClass("sm", {}, "bp-x"), "icon-btn sm bp-x");
+  assert.deepEqual(ICON_BUTTON_SIZES, ["sm", "md"]);
   assert.equal(badgeClass(), "badge");
   assert.equal(badgeClass("ok"), "badge ok");
   assert.equal(badgeClass("warn", "x", "sm"), "badge warn sm x");
@@ -36,6 +37,24 @@ test("every variant, size and tone has its CSS rule", () => {
   for (const c of ["sm", "center", "boxed", "page"]) assert.ok(has(`.empty.${c}`), `.empty.${c}`);
   for (const z of PROGRESS_SIZES) if (z !== "md") assert.ok(has(`.progress.${z}`), `.progress.${z}`);
   for (const z of ICON_BUTTON_SIZES) if (z !== "md") assert.ok(has(`.icon-btn.${z}`), `.icon-btn.${z}`);
+  for (const t of COUNT_TONES) if (t !== "neutral") assert.ok(has(`.count.${t}`), `.count.${t}`);
+  assert.ok(has(".smark.lg"), ".smark.lg");
+  for (const t of ["question", "error", "passkey", "working", "ok"]) assert.ok(has(`.smark[data-state="${t}"]`), t);
+  for (const z of ICON_SIZES) assert.ok(has(`.icon.s${z} > svg`), `.icon.s${z}`);
+  assert.ok(has(".icon-row.wrap > .icon-row-lead"), ".icon-row.wrap");
+  for (const c of [".side-row ", ".side-row.sm", ".side-row.sel", ".side-row.open"]) assert.ok(has(c), c);
+});
+
+test("countClass, statusMarkClass, iconRowClass", () => {
+  assert.equal(countClass(), "count");
+  assert.equal(countClass("strong", "x"), "count strong x");
+  assert.equal(statusMarkClass(), "smark");
+  assert.equal(statusMarkClass(20, "x"), "smark lg x");
+  assert.deepEqual(STATUS_MARK_SIZES, [16, 20]);
+  assert.deepEqual(ICON_SIZES, [12, 16, 20]);
+  assert.ok(STATUS_STATES.includes("done") && STATUS_STATES.includes("working"));
+  assert.equal(iconRowClass(), "icon-row");
+  assert.equal(iconRowClass(true, "x"), "icon-row wrap x");
 });
 
 test("noticeClass: a tone always, inline for text alone", () => {
@@ -78,4 +97,11 @@ test("menuClass: up and extra", () => {
 test("chipClass: picked, size and square", () => {
   assert.equal(chipClass(), "chip-btn");
   assert.equal(chipClass(true, "sm", true, "x"), "chip-btn on sm square x");
+});
+
+test("sidebarRowClass: size, selected and open", () => {
+  assert.deepEqual(SIDEBAR_ROW_SIZES, ["sm", "md"]);
+  assert.equal(sidebarRowClass(), "side-row");
+  assert.equal(sidebarRowClass({ selected: true }, "todos-head"), "side-row sel todos-head");
+  assert.equal(sidebarRowClass({ size: "sm", open: true }), "side-row sm open");
 });

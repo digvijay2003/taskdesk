@@ -60,8 +60,8 @@
 <body>
 
 <section id="loop">
-  <h1>Taskdesk Bots: a task that never ends</h1>
-  <p class="sub">A task has an end. A Bot has a job. It wakes up, looks at its job, does what is necessary, and goes back to sleep. You hear from it only when something is new or it needs you.</p>
+  <h1>Taskdesk Bots: a chat that never ends</h1>
+  <p class="sub">A chat has an end. A Bot has a job. It wakes up, looks at its job, does what is necessary, and goes back to sleep. You hear from it only when something is new or it needs you.</p>
   <div class="loop">
     <svg class="arrows" viewBox="0 0 1120 560">
       <defs><marker id="a" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6" fill="#7aa2ff"/></marker></defs>
@@ -76,7 +76,7 @@
     </svg>
     <div class="node card" style="left:10px;top:20px"><b>1 · Wake</b><p>A trigger fires: its schedule, its watch check (gate) sees a change, an event (CI red, new Sentry issue, Linear ticket), or you write to it.</p></div>
     <div class="node card" style="left:840px;top:90px"><b>2 · Look</b><p>A fresh, small session reads <i>bot.md</i> (its job), its memory, its journal and what woke it. It checks its metric.</p></div>
-    <div class="node card" style="left:840px;top:330px"><b>3 · Act</b><p>Small work: does it itself. Big or parallel work: starts <strong style="color:var(--text)">worker tasks</strong> (own worktree each) and checks their result. Inside its autonomy level only.</p></div>
+    <div class="node card" style="left:840px;top:330px"><b>3 · Act</b><p>Small work: does it itself. Big or parallel work: starts <strong style="color:var(--text)">worker chats</strong> (own worktree each) and checks their result. Inside its autonomy level only.</p></div>
     <div class="node card" style="left:400px;top:430px;width:300px"><b>4 · Report</b><p>Nothing new: stays quiet. News: one line in its feed. Needs you: one card (decision, PR, more budget). Daily digest only when something happened.</p></div>
     <div class="node card" style="left:10px;top:330px"><b>5 · Remember</b><p>Writes its journal. At night it "dreams": it reads its runs and your corrections and makes its memory better (like the nightly retro).</p></div>
     <div class="center card"><div class="big">🤖</div><b>Bot</b><p style="color:var(--dim);margin:4px 0 0;font-size:13px">name · job · metric · budget · autonomy · memory</p></div>
@@ -84,7 +84,7 @@
   <div class="grid" style="grid-template-columns:1fr 1fr">
     <div class="card"><span class="k">Guard 1 · Budget</span>
       <div class="bar"><i style="width:62%"></i></div>
-      <span style="font-size:13px">$31 of $50 this week · from Taskdesk's usage log (cost per task + its workers). At 80%: a card "more budget?". At 100%: it sleeps until the week resets.</span></div>
+      <span style="font-size:13px">$31 of $50 this week · from Taskdesk's usage log (cost per chat + its workers). At 80%: a card "more budget?". At 100%: it sleeps until the week resets.</span></div>
     <div class="card"><span class="k">Guard 2 · Autonomy level</span>
       <div class="ladder"><div>0 · Watch &amp; tell</div><div>1 · Propose (PR, draft)</div><div class="on">2 · Merge on green</div><div>3 · Deploy</div></div>
       <span style="font-size:13px;color:var(--dim)">You promote a Bot after it earns trust. Everything above its level becomes a card.</span></div>
@@ -97,9 +97,9 @@
     <div class="card field"><b>🪪 Name, face, job</b><span><i>bot.md</i> in its folder: who it is, what outcome it owns ("keep master green"), what it must never do. Read at every wake-up.</span></div>
     <div class="card field"><b>📏 Metric</b><span>A shell check that prints a number or state (red builds, open Sentry issues, outdated packages). Today's <i>gate</i>, plus history so we can draw a trend.</span></div>
     <div class="card field"><b>⏰ Triggers</b><span>Cron + gate (exists). Later: webhooks (GitHub, Linear, Sentry, Slack) that wake it at once instead of polling.</span></div>
-    <div class="card field"><b>💬 Desk (one chat)</b><span>One long chat with you, like the WhatsApp chat task: a new session per day, journal + open threads injected. You talk to the Bot, not to a run.</span></div>
-    <div class="card field"><b>🧠 Memory</b><span>Its own folder: <i>memory/</i>, <i>journal.md</i>, <i>threads.md</i>. Replaces today's 2 KB workflow state file. Nightly dream refines it.</span></div>
-    <div class="card field"><b>👷 Workers</b><span>Normal Taskdesk tasks it starts (child of the Bot, own worktree, same connectors). Their cost counts to the Bot's budget. You can open any of them.</span></div>
+    <div class="card field"><b>💬 Desk (one chat)</b><span>One long chat with you, like the WhatsApp chat: a new session per day, journal + open threads injected. You talk to the Bot, not to a run.</span></div>
+    <div class="card field"><b>🧠 Memory</b><span>Its own folder: <i>memory/</i>, <i>journal.md</i>, <i>threads.md</i>. Replaces today's 2 KB state file of a scheduled chat. Nightly dream refines it.</span></div>
+    <div class="card field"><b>👷 Workers</b><span>Normal Taskdesk chats it starts (child of the Bot, own worktree, same connectors). Their cost counts to the Bot's budget. You can open any of them.</span></div>
     <div class="card field"><b>💶 Budget</b><span>$ per week (list-price equivalent, as in Settings › AI cost). Wake-ups and workers stop at the cap.</span></div>
     <div class="card field"><b>🔑 Autonomy + connectors</b><span>Level 0–3 and the connectors it may use. Owner: the person who made it (team-owned Bots later).</span></div>
     <div class="card field"><b>📊 Stats line</b><span>Shipped (PRs, fixes) · spent · stuck since · last action · metric trend. One line in the list, the full page on click.</span></div>
@@ -117,7 +117,7 @@
       <div class="bot"><div class="av">📞</div><div><div class="n">Call Analyst</div><div class="s">daily report sent · $4/20</div></div></div>
       <div class="bot"><div class="av">📬</div><div><div class="n">Inbox Cleaner</div><div class="s">3× daily · quiet</div></div></div>
       <h3>+ Hire a Bot</h3>
-      <div class="s" style="color:var(--dim);font-size:12px;padding:0 8px">Templates: CI Keeper, Sentry Medic, Deps Gardener, Docs Writer, QA Tester … or "turn this workflow into a Bot".</div>
+      <div class="s" style="color:var(--dim);font-size:12px;padding:0 8px">Templates: CI Keeper, Sentry Medic, Deps Gardener, Docs Writer, QA Tester … or "turn this scheduled chat into a Bot".</div>
     </div>
     <div class="main">
       <div style="display:flex;justify-content:space-between;align-items:center">
@@ -144,17 +144,17 @@
 <section id="phases">
   <h2>Rollout: small steps, each one useful by itself</h2>
   <div class="phases">
-    <div class="card"><span class="k acc">Phase 1 · Bot = upgraded workflow</span>
+    <div class="card"><span class="k acc">Phase 1 · Bot = upgraded scheduled chat</span>
       <ul>
-        <li><b>Bot</b> flag on a task: name, face, <i>bot.md</i>, own folder (memory, journal)</li>
+        <li><b>Bot</b> flag on a chat: name, face, <i>bot.md</i>, own folder (memory, journal)</li>
         <li>Fresh wake-ups read bot.md + journal (no more 2 KB state)</li>
         <li>Budget per week from the usage log, card at 80%, stop at 100%</li>
         <li>Stats line + "Bots" section in the sidebar</li>
-        <li>"Turn into Bot" for today's workflows (Slack watch, call analysis, inbox cleaner, retro)</li>
+        <li>"Turn into a Bot" for today's scheduled chats (Slack watch, call analysis, inbox cleaner, retro)</li>
       </ul></div>
     <div class="card"><span class="k acc">Phase 2 · Bots that delegate</span>
       <ul>
-        <li>Worker tasks: the Bot starts tasks, waits, judges the result (cost to its budget)</li>
+        <li>Worker chats: the Bot starts chats, waits, judges the result (cost to its budget)</li>
         <li>Autonomy levels 0–3, everything above → card</li>
         <li>Metric history + trend in the stats</li>
         <li>Nightly dream: refine memory from runs and your corrections</li>

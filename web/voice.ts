@@ -81,6 +81,11 @@ export class Recorder {
     this.onPcm = onPcm;
   }
 
+  /** The microphone's track while recording (live text listens to the same microphone, web/livetext.ts). */
+  get track(): MediaStreamTrack | undefined {
+    return this.stream?.getAudioTracks()[0];
+  }
+
   static supported(): boolean {
     return typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia && typeof AudioContext !== 'undefined';
   }

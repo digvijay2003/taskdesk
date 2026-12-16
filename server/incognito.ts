@@ -33,7 +33,7 @@ export function incognitoAvailable(): boolean {
   return cached.on;
 }
 
-export const INCOGNITO_ONLY_HERE = 'An incognito task runs only in its box on this server.';
+export const INCOGNITO_ONLY_HERE = 'An incognito chat runs only in its box on this server.';
 
 /** Why this server cannot run an incognito task on an agent other than Claude Code (its wrapper is older), or null. */
 export function incognitoEngineProblem(engine: string, name: string): string | null {

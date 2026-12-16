@@ -15,13 +15,13 @@ const plain = (e: KeyEv) => !e.metaKey && !e.ctrlKey && !e.altKey;
 export const HINTS: Record<HintId, { key: string; say: string; used: (e: KeyEv) => boolean }> = {
   archive: { key: 'E', say: 'to archive', used: (e) => plain(e) && e.key.toLowerCase() === 'e' },
   later: { key: 'H', say: 'for Later', used: (e) => plain(e) && e.key.toLowerCase() === 'h' },
-  new: { key: 'C', say: 'for a new task', used: (e) => plain(e) && !e.shiftKey && e.key.toLowerCase() === 'c' },
+  new: { key: 'C', say: 'for a new chat', used: (e) => plain(e) && !e.shiftKey && e.key.toLowerCase() === 'c' },
   reply: { key: '↵', say: 'to reply', used: (e) => plain(e) && !e.shiftKey && e.key === 'Enter' },
   quote: { key: 'A', say: 'to reply to the last message', used: (e) => plain(e) && e.key.toLowerCase() === 'a' },
   stop: { key: 'X', say: 'to stop', used: (e) => plain(e) && e.key.toLowerCase() === 'x' },
   option: { key: '1', say: 'to pick it', used: (e) => plain(e) && /^[1-9]$/.test(e.key) },
   undo: { key: 'Z', say: 'to undo', used: (e) => plain(e) && e.key.toLowerCase() === 'z' },
-  next: { key: '→', say: 'for the next task', used: (e) => plain(e) && e.key === 'ArrowRight' },
+  next: { key: '→', say: 'for the next chat', used: (e) => plain(e) && e.key === 'ArrowRight' },
   help: { key: '?', say: 'for all keys', used: (e) => e.key === '?' },
 };
 
@@ -109,7 +109,7 @@ export const FIRST_SAY: Record<FirstId, { lead: string; say: string }> = {
   // i18n-ignore (English keys, translated where they show)
   option: { lead: 'An agent asks you something:', say: 'picks an answer' },
   // i18n-ignore (English keys, translated where they show)
-  archive: { lead: 'A task is done:', say: 'archives it' },
+  archive: { lead: 'A chat is done:', say: 'archives it' },
 };
 export const FIRST_FOR = 6000;
 

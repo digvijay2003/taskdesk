@@ -1,0 +1,27 @@
+# Taskdesk site reports: servers report sites that refused their browser (a person ticked "Report to Taskdesk" on the
+# blocked-site card). The maintainers read the counts per site (GET /v1/tally with TALLY_TOKEN) and add sites to
+# server/hardsites.json by PR. Spec: site-reports/README.md.
+name = "taskdesk-site-reports"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = false
+
+routes = [
+  { pattern = "site-reports.taskdesk.dev", custom_domain = true },
+]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "taskdesk-site-reports"
+database_id = "e9ec11fd-ed96-4a18-a3bf-7fe9595b6c2e"  # made by `wrangler d1 create` (README, Deploy)
+migrations_dir = "migrations"
+
+[triggers]
+crons = ["23 3 * * *"]  # daily: delete reports older than 180 days and old counters
+
+[vars]
+PAUSED = "0"
+
+# No request logs: observability stays off, the code logs no payloads.
+[observability]
+enabled = false

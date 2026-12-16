@@ -8,9 +8,10 @@ import { watchDictationEdits } from "./dictlearn.ts";
 import { I } from "./icons.tsx";
 import { Button, IconButton } from "./ui/parts.tsx";
 import { askSpeechAgain, clock, micErrorHere, Recorder, voiceBubble, type Recording } from "./voice.ts";
-import { clearError, dictate, dropWorking, errorOf, insertAt, previewOf, showBox, watch as watchDictation, working } from "./voicetext.ts";
+import { clearError, dictate, dropWorking, errorOf, insertAt, previewOf, retryFailed, showBox, watch as watchDictation, working } from "./voicetext.ts";
 import * as recorder from "./recorder.ts";
 import { getLang, translate, useT } from "./i18n.ts";
+import { installLive, liveLocale, liveStatus, loadLiveLanguage, localRecognition, LivePreview } from "./livetext.ts";
 
 /** Speech to text for this person: works (`ready`), not set up anywhere yet (`setup`: the mic leads to Settings › Voice),
  *  or voice input turned off (`off`: no mic). Apple Speech in the desktop app on a Mac counts as ready even when the
@@ -102,7 +103,8 @@ export type Voice = {
   elsewhere: boolean;
   started: number;
   levels: number[];
-  /** Live on-device Apple Speech partial transcription while recording (grey preview in the box). */
+  /** Live text while recording (grey preview in the box): Apple Speech in the desktop app on a Mac, else the browser's
+   *  own recognition when it runs on this computer (web/livetext.ts). */
   live: string;
   error: string | null;
   start: () => Promise<void>;
@@ -129,6 +131,22 @@ function wireRecorder() {
         chunk: (id, pcm) => live.appleSpeechLiveChunk!(id, pcm),
         stop: (id) => live.appleSpeechLiveStop!(id),
       },
+    (track, onText) => {
+      const C = localRecognition();
+      if (!C) return;
+      const lang = liveLocale(loadLiveLanguage(), navigator.language || "en");
+      const preview = new LivePreview(C, lang, onText);
+      let active = true;
+      void liveStatus(lang, C).then((status) => {
+        if (!active) return;
+        if (status === "downloadable") void installLive(lang, C);
+        if (status === "available") preview.start(track);
+      }).catch(() => {});
+      return () => {
+        active = false;
+        preview.stop();
+      };
+    },
   );
   d?.onAppleSpeechLive?.(({ id, text }) => recorder.setLive(id, text));
 }
@@ -425,7 +443,7 @@ export function VoiceHead({ voice, onRetry, onCancel, dictated = false }: { voic
           icon={<I.close />}
           disabled={cancelling}
           onClick={cancel}
-          tip={cancelError ?? tr("Stop transcribing; the agent gets the audio and the task goes on · ⌃⌥X")}
+          tip={cancelError ?? tr("Stop transcribing; the agent gets the audio and the chat goes on · ⌃⌥X")}
         >
           {tr("Cancel")}
         </Button>
@@ -489,35 +507,70 @@ export function useDictationBox(box: string, ref: React.RefObject<HTMLTextAreaEl
   return useDictation(box);
 }
 
-/** Hold to talk (fn, desktop app): `taskdesk:hold-mark` from App.tsx names the field that is listening. */
+/** Hold to talk (fn, desktop app): `taskdesk:hold-mark` from App.tsx names the reply box that is listening. */
 export type HoldPhase = "dictating" | "polishing" | null;
 
-export function useHoldMark(ref: React.RefObject<HTMLTextAreaElement | null>): HoldPhase {
+export function useHoldMark(ref: React.RefObject<HTMLTextAreaElement | null>): { phase: HoldPhase; levels: number[]; started: number } {
   const [phase, setPhase] = useState<HoldPhase>(null);
+  const [levels, setLevels] = useState<number[]>([]);
+  const [started, setStarted] = useState(0);
+  const phaseRef = useRef<HoldPhase>(null);
   useEffect(() => {
     const on = (e: Event) => {
       const { el, cls } = (e as CustomEvent<{ el: EventTarget | null; cls: string | null }>).detail ?? {};
+      // A mark for another field clears this box. A clear for another field leaves this box as it is.
       if (el !== ref.current) {
-        if (cls) setPhase(null);
+        if (!cls) return;
+        phaseRef.current = null;
+        setPhase(null);
+        setStarted(0);
+        setLevels([]);
         return;
       }
-      setPhase(cls === "dictating" || cls === "polishing" ? cls : null);
+      const phaseNext: HoldPhase = cls === "dictating" || cls === "polishing" ? cls : null;
+      phaseRef.current = phaseNext;
+      setPhase(phaseNext);
+      if (phaseNext === "dictating") setStarted((t) => t || Date.now());
+      else if (!phaseNext) {
+        setStarted(0);
+        setLevels([]);
+      }
+    };
+    const onLevel = (e: Event) => {
+      if (phaseRef.current !== "dictating") return;
+      const n = (e as CustomEvent<number>).detail;
+      if (typeof n !== "number") return;
+      setLevels((all) => [...all.slice(-71), n]);
     };
     window.addEventListener("taskdesk:hold-mark", on);
-    return () => window.removeEventListener("taskdesk:hold-mark", on);
+    window.addEventListener("taskdesk:hold-level", onLevel);
+    return () => {
+      window.removeEventListener("taskdesk:hold-mark", on);
+      window.removeEventListener("taskdesk:hold-level", onLevel);
+    };
   }, [ref]);
-  return phase;
+  return { phase, levels, started };
 }
 
-/** The pill in the reply box while fn is held: a red dot and "Listening", then "Cleaning up…" for the last pass. */
-export function HoldLive({ phase }: { phase: HoldPhase }) {
+type DesktopHold = { dictateStop?: () => void; dictateCancel?: () => void };
+
+/** The same pill as the mic button, in the reply box only, while fn is held or hands-free is on: × deletes, the time,
+ *  the live waveform, ✓ puts the text in the box. */
+export function HoldBar({ started, levels }: { started: number; levels: number[] }) {
   const tr = useT();
-  if (!phase) return null;
-  const cleaning = phase === "polishing";
+  const s = useSeconds(started);
+  const app = (window as Window & { taskdeskApp?: DesktopHold }).taskdeskApp;
   return (
-    <div className="voice-pill hold-live" role="status" aria-label={cleaning ? tr("Cleaning up…") : tr("Listening")}>
-      <span className="voice-dot" aria-hidden="true" />
-      <span className="voice-pill-text">{cleaning ? tr("Cleaning up…") : tr("Listening")}</span>
+    <div className="voice-bar voice-pill" role="status" aria-label={tr("Dictating")}>
+      <IconButton size="sm" className="voice-bin" onMouseDown={(e) => e.preventDefault()} onClick={() => app?.dictateCancel?.()} tip={tr("Delete the recording · esc")} label={tr("Delete the recording")}>
+        <I.close />
+      </IconButton>
+      <span className="voice-dot" />
+      <span className="voice-clock">{clock(s)}</span>
+      <Bars levels={levels} />
+      <button type="button" className="send voice-done" onMouseDown={(e) => e.preventDefault()} onClick={() => app?.dictateStop?.()} data-tip={tr("Done: the text comes into the box to edit · ↵")} aria-label={tr("Stop and put the text in the box")}>{/* design-lint: allow the composer's round send knob, as in Chat.tsx */}
+        <I.check />
+      </button>
     </div>
   );
 }
@@ -535,6 +588,9 @@ export function DictationState({ box }: { box: string }) {
           <I.close />
         </IconButton>
         <span className="voice-pill-text">{tr("Not transcribed: {error}", { error: d.error ?? "" })}</span>
+        <Button size="sm" variant="ghost" icon={<I.refresh />} onMouseDown={(e) => e.preventDefault()} onClick={() => retryFailed(box)} tip={tr("Try again")}>
+          {tr("Try again")}
+        </Button>
       </div>
     );
   return (

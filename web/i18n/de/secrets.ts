@@ -75,7 +75,7 @@ export const DE_SECRETS: Record<string, string> = {
   'Connectors that need it connect once it is stored': 'Connectoren, die ihn brauchen, verbinden sich, sobald er gespeichert ist',
   // Translated at render (Secrets.tsx LEVELS, Logins.tsx ACCESS)
   'Taskdesk and your agents use it without asking you': 'Taskdesk und deine Agenten nutzen ihn, ohne dich zu fragen',
-  'A task asks you first, on your phone or computer (face or fingerprint)': 'Eine Aufgabe fragt dich vorher, auf deinem Handy oder Computer (Gesicht oder Fingerabdruck)',
+  'A chat asks you first, on your phone or computer (face or fingerprint)': 'Ein Chat fragt dich vorher, auf deinem Handy oder Computer (Gesicht oder Fingerabdruck)',
   'Only you, on your own devices': 'Nur du, auf deinen eigenen Geräten',
   'Sign-in': 'Anmeldung',
   'Account sign-in': 'Konto-Anmeldung',

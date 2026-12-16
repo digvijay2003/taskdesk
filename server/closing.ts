@@ -261,7 +261,7 @@ export function parseWips(out: string, code: number | null, dir: string): WipAt[
 export function wipLine(r: WipResult, dir: string): string {
   const left = r.untracked ? ` ${r.untracked === 1 ? '1 new file that git does not track yet stays' : `${r.untracked} new files that git does not track yet stay`} there (never pushed by Taskdesk).` : '';
   const shared = r.others
-    ? ` Another task works in this folder too, so Taskdesk took only the files this task edited: ${r.others === 1 ? '1 other changed file stays' : `${r.others} other changed files stay`} there, also changes this task made with commands.`
+    ? ` Another chat works in this folder too, so Taskdesk took only the files this chat edited: ${r.others === 1 ? '1 other changed file stays' : `${r.others} other changed files stay`} there, also changes this chat made with commands.`
     : '';
   if (r.kind === 'pushed') return `Taskdesk pushed the work that was not pushed in ${dir} on the computer to the branch \`${r.branch}\`.${shared}${left}`;
   if (r.kind === 'failed') return `Taskdesk could not push the work left in ${dir} on the computer (${r.reason}): it stays there until the computer is back.`;
@@ -281,4 +281,4 @@ export const closingNote = (n: string, server: string) =>
 
 /** For the agent on the server, after the move. */
 export const continueNote = (n: string, server: string, wip: string, stopped: boolean) =>
-  `${n} closed the computer, so this task moved to ${server} and goes on here.${stopped ? ' Your last step on the computer did not end within a minute, so Taskdesk stopped it: check what it left.' : ''}${wip ? ` ${wip}` : ''} Get your work from its branch (fetch it here, in a worktree when the folder is shared), check where you stopped and continue.`;
+  `${n} closed the computer, so this chat moved to ${server} and goes on here.${stopped ? ' Your last step on the computer did not end within a minute, so Taskdesk stopped it: check what it left.' : ''}${wip ? ` ${wip}` : ''} Get your work from its branch (fetch it here, in a worktree when the folder is shared), check where you stopped and continue.`;

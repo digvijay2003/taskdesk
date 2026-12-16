@@ -6,7 +6,7 @@ import path from 'node:path';
 import type { Ctx } from './ctx.ts';
 import { addEvent, getEvents, getTask, listTasks, patchEvent, updateTask, type Task } from './store.ts';
 import { getPerson, isMultiplayer } from './people.ts';
-import { insideHome, isAdmin, personHome } from './authz.ts';
+import { dropMcpToken, insideHome, isAdmin, personHome } from './authz.ts';
 import { listPlaces } from './places.ts';
 import { MAC_PLACE } from './macplace.ts';
 import { activity, byOf } from './activity.ts';
@@ -15,19 +15,38 @@ import { botTitle } from './bots.ts';
 import { notifyPersonTask } from './push.ts';
 import { endTaskApprovals } from './taskapprovals.ts';
 import { moveCardTodos } from './issues.ts';
+import { killTaskTerminals } from './terminal.ts';
+import { stopTaskDevServers } from './devservers.ts';
+import { stopRunAs, unitForTask } from './runas.ts';
 import { TAKEOVER_NO, TAKEOVER_YES } from '../web/takeover.ts';
 
 type Fail = { error: string; status: number };
 const fail = (status: number, error: string): Fail => ({ status, error });
 /** Only a person's own click (the app, the phone): no agent, also not one acting for the person. */
 const byHand = (ctx: Ctx) => ctx.actor.kind === 'person' && !ctx.via;
+/** The recipient's own click, or an agent of one of the recipient's own tasks in a turn their own message started (they
+ *  asked it to take the offer). Teammates may write in each other's tasks, so a turn a teammate's message, a card of
+ *  another task, a reminder or a scheduled run started never takes an offer: else a teammate could offer a task and
+ *  then ask the recipient's agent to take it. An offer still needs the owner's own click; and the moved task runs
+ *  nothing of the old owner's by itself (jobs pause, a reminder's follow-up ends). */
+const byRecipient = (ctx: Ctx, to: string) => ctx.person === to && (byHand(ctx) || recipientsTurn(ctx, to));
+function recipientsTurn(ctx: Ctx, to: string): boolean {
+  const a = ctx.actor;
+  if (a.kind !== 'agent' || a.person !== to) return false;
+  const caller = getTask(a.taskId);
+  if (!caller || caller.owner !== to || caller.channel) return false;
+  // The message that started the caller's current turn: its newest message that is not hidden. Taskdesk's own resume
+  // note after a limit, sign-in or provider switch gives no new work: the message before it started that turn.
+  const last = getEvents(caller.id).findLast((e) => e.kind === 'user' && !e.hidden && !(e.by === 'system' && e.resume));
+  return !!last && last.kind === 'user' && last.by === 'person' && (last.person ?? caller.owner) === to;
+}
 
 /** The owner offers the task to `to` (any server person; for a Bot, someone on its team), or takes the offer back. */
 export function handoverOffer(ctx: Ctx, task: Task, to: string): { offered: string | null } | Fail {
-  if (!isMultiplayer() || !task.owner) return fail(400, 'Only a task on a shared Taskdesk can be handed over.');
-  if (!byHand(ctx)) return fail(403, 'Only a person’s own click can hand a task over, never an agent.');
-  if (ctx.person !== task.owner && !(task.bot && isAdmin(ctx))) return fail(403, 'Only the task owner can hand it over.');
-  if (task.incognito || task.channel) return fail(400, 'This task cannot be handed over.');
+  if (!isMultiplayer() || !task.owner) return fail(400, 'Only a chat on a shared Taskdesk can be handed over.');
+  if (!byHand(ctx)) return fail(403, 'Only a person’s own click can hand a chat over, never an agent.');
+  if (ctx.person !== task.owner && !(task.bot && isAdmin(ctx))) return fail(403, 'Only the chat\'s owner can hand it over.');
+  if (task.incognito || task.channel) return fail(400, 'This chat cannot be handed over.');
   if (to === task.owner) {
     const was = task.ownerOffer;
     if (was?.taken && !task.bot) return fail(409, 'The recipient accepted this handover; it will move when the current turn ends.');
@@ -47,8 +66,8 @@ export function handoverOffer(ctx: Ctx, task: Task, to: string): { offered: stri
   const from = getPerson(task.owner)?.name ?? task.owner;
   activity(task.id, 'schedule', `Offered to ${p.name}: it is theirs once they take it over`, { by: byOf(ctx, task.id) });
   syncOfferCard(task.id);
-  const subject = task.bot ? botTitle(task.bot) : task.title || 'task';
-  const kind = task.bot ? 'Bot' : 'task';
+  const subject = task.bot ? botTitle(task.bot) : task.title || 'chat';
+  const kind = task.bot ? 'Bot' : 'chat';
   void notifyPersonTask(to, task.id, `Take over ${subject}?`, `${from} hands this ${kind} over to you. Open its chat to take it over or say no.`).catch(() => {});
   return { offered: to };
 }
@@ -56,8 +75,8 @@ export function handoverOffer(ctx: Ctx, task: Task, to: string): { offered: stri
 /** The person it was offered to (or the owner) says no: the offer ends. */
 export function declineHandover(ctx: Ctx, task: Task): { declined: true } | Fail {
   const o = task.ownerOffer;
-  if (!o) return fail(400, 'This task is not offered to anyone.');
-  if (!byHand(ctx) || (ctx.person !== o.to && ctx.person !== task.owner)) return fail(403, 'Only the recipient can decline the handover; the owner can take it back.');
+  if (!o) return fail(400, 'This chat is not offered to anyone.');
+  if (!(byRecipient(ctx, o.to) || (byHand(ctx) && ctx.person === task.owner))) return fail(403, 'Only the recipient can decline the handover; the owner can take it back.');
   updateTask(task.id, { ownerOffer: null });
   syncOfferCard(task.id);
   activity(task.id, 'schedule', `${getPerson(ctx.person!)?.name ?? ctx.person} said no to the handover`, { by: byOf(ctx, task.id) });
@@ -82,12 +101,12 @@ export function handoverCwd(cwd: string, from: string, to: string): string {
 /** The person it was offered to takes it: from now on it is theirs. */
 export function takeHandover(ctx: Ctx, task: Task): { owner: string; cwd: string; tasks: number; later: number; waits: boolean } | Fail {
   const o = task.ownerOffer;
-  if (!o || !task.owner) return fail(400, 'This task is not offered to anyone.');
-  if (!byHand(ctx) || ctx.person !== o.to) return fail(403, 'Only the person it was offered to takes it over, with their own click.');
+  if (!o || !task.owner) return fail(400, 'This chat is not offered to anyone.');
+  if (!byRecipient(ctx, o.to)) return fail(403, 'Only the person it was offered to (or their own agent) takes it over.');
   if (o.from !== task.owner) {
     updateTask(task.id, { ownerOffer: null });
     syncOfferCard(task.id);
-    return fail(409, 'The offer is out of date: the task changed owners since.');
+    return fail(409, 'The offer is out of date: the chat changed owners since.');
   }
   if (task.bot && !task.bot.team?.includes(o.to)) {
     updateTask(task.id, { ownerOffer: null });
@@ -176,6 +195,11 @@ function moveTask(task: Task, from: string, to: string, ctx: Ctx | null): string
   // The new owner resumes them after a look.
   const at = Date.now();
   const jobs = task.workflow?.jobs;
+  // A reminder's follow-up is the old owner's instruction to the agent: like a job, it never runs as the new owner
+  // unseen. The reminder stays and brings the task back to Needs you. An archived task comes back to Needs you now:
+  // the new owner took it to work on it.
+  const followUp = !!task.remindThen?.reply;
+  const archived = task.status === 'archived' && !task.bot;
   // A place is the old owner's (their Mac): the new owner's turns run here on the server.
   const place = task.place && task.place !== MAC_PLACE && listPlaces(to).some((p) => p.id === task.place) ? task.place : undefined;
   updateTask(task.id, {
@@ -193,7 +217,13 @@ function moveTask(task: Task, from: string, to: string, ctx: Ctx | null): string
     freshCards: null,
     runOn: null,
     accountPin: null,
+    // A relay snapshot holds the old sessions' connector token (runner.ts restoreMcpToken): never restored after a move.
+    relay: null,
+    // A reminder's follow-up was written by or for the old owner: it would start a turn as the new owner unseen. The
+    // reminder itself stays (the task only comes back to Needs input).
+    remindThen: null,
     ...(jobs?.length ? { workflow: { jobs: jobs.map((j) => (j.paused ? j : { ...j, paused: at })) } } : {}),
+    ...(archived ? { status: 'input' as const, pending: 'reply' as const, remindAt: null } : {}),
   });
   // The open to-dos of its done cards go with it to the new owner (a to-do someone else took stays theirs).
   moveCardTodos(task.id, from, to);
@@ -203,7 +233,19 @@ function moveTask(task: Task, from: string, to: string, ctx: Ctx | null): string
   // What the old owner approved for it (logins, cards, protected connectors, SMS codes, the Mac guard) ends now, and
   // their open requests close.
   endTaskApprovals(task.id);
-  const text = `${getPerson(to)?.name ?? to} took it over from ${getPerson(from)?.name ?? from}${jobs?.some((j) => !j.paused) ? '; its scheduled jobs are paused until they review them' : ''}`;
+  // The task's connector token (/mcp, /vaultmcp; authz.ts mcpTokenFor) was in the old owner's sessions: a new one is
+  // made for the new owner's next turn, so a process of the old owner that kept it can no longer act as the task.
+  dropMcpToken(task.id);
+  // And what still runs for the task as the old owner ends: a session's unit Claude Code left alive, its rewind unit,
+  // the task's terminals and dev servers.
+  killTaskTerminals(task.id);
+  void stopTaskDevServers(task.id).catch((e) => console.error(String(e)));
+  const unit = unitForTask(task.id);
+  for (const u of [unit, `${unit}-ctl`]) void stopRunAs(u).catch(() => {});
+  const paused = jobs?.some((j) => !j.paused) ? '; its scheduled jobs are paused until they review them' : '';
+  const reminder = followUp ? `; ${getPerson(from)?.name ?? from}'s reminder only brings it back to Needs you` : '';
+  const agent = ctx?.actor.kind === 'agent' ? ` (asked their agent to)` : '';
+  const text = `${getPerson(to)?.name ?? to} took it over from ${getPerson(from)?.name ?? from}${agent}${paused}${reminder}`;
   if (ctx) activity(task.id, 'schedule', text, { by: byOf(ctx, task.id) });
   else activity(task.id, 'schedule', text);
   return cwd;
@@ -226,8 +268,8 @@ export function syncOfferCard(taskId: string): void {
   const from = getPerson(o.from)?.name ?? o.from;
   const subject = t.bot ? botTitle(t.bot) : t.title || 'task';
   const context = t.bot
-    ? `It then runs as you, with your accounts and logins; its cards, approvals and to-dos come to you, and ${from} leaves it. Its routines pause until you resume them.`
-    : `It keeps this conversation, but its next turn runs as you, with your accounts and logins. Its prior approvals end, and scheduled jobs pause until you review them.`;
+    ? `It then runs as you, with your accounts and logins; its cards, approvals and to-dos come to you, and ${from} leaves it. Follow-ups of its reminders end, and its routines pause until you resume them.`
+    : `It keeps this conversation, but its next turn runs as you, with your accounts and logins. Its prior approvals and the follow-ups of its reminders end, and scheduled jobs pause until you review them.`;
   addEvent(taskId, {
     kind: 'ask',
     question: `Take over ${subject}?`,

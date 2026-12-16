@@ -84,8 +84,10 @@
 /* Dictation (Voice.tsx VoiceBar, DictationState): one pill next to the send button. Recording: × · red dot · time ·
    waveform · ✓ (as tall as the send button); then "Transcribing…" with × until the text is in the box. */
 .voice-pill { display: inline-flex; align-items: center; gap: 8px; min-width: 0; height: 34px; padding: 2px; border-radius: 999px; background: color-mix(in srgb, var(--surface-strong) 50%, transparent); box-shadow: inset 0 0 0 1px var(--line); }
+.voice-pill:not(.voice-error):not(.voice-bar) { flex: none; }
 .voice-pill > .icon-btn { width: 28px; height: 28px; border-radius: 50%; color: var(--ink-muted); flex: none; }
 .voice-pill-text { font-size: var(--fs-sm); color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 10px; }
+.voice-pill-text:first-child { padding-left: 10px; }
 .voice-bar { flex: none; width: min(300px, 46vw); max-width: 100%; } /* fixed width: the waveform filling up must not widen the pill */
 .composer.voicing .composer-bar { flex-wrap: wrap; row-gap: 6px; }
 .composer.voicing .composer-bar .composer-btns { flex: 1 1 160px; justify-content: flex-end; min-width: 0; }
@@ -93,24 +95,13 @@
 .voice-mic.voice-setup { opacity: 0.45; }
 .voice-mic.voice-setup:hover { opacity: 1; }
 .voice-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); flex: none; }
-/* Hold to talk in the reply box (Chat.tsx HoldLive): the pill stays up for the whole hold, not only a ring. */
-.hold-live { padding-left: 12px; background: color-mix(in srgb, var(--danger) 8%, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 35%, transparent); }
-.composer.holding .hold-live .voice-dot { animation: pulse 1s ease-in-out infinite; }
-.composer.hold-polish .hold-live { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
-.composer.hold-polish .hold-live .voice-dot { background: var(--ink-faint); }
-/* After styles.css focus-within: the ring stays red while the box is focused. */
-.composer.holding, .composer.holding:focus-within { border-color: var(--danger); box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 32%, transparent); }
-.composer.hold-polish, .composer.hold-polish:focus-within { border-color: var(--ink-faint); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink) 14%, transparent); }
-.phone .chat-foot .composer.holding textarea, .phone .chat-foot .composer.holding textarea:focus { box-shadow: 0 0 0 2px var(--danger); }
-.phone .chat-foot .composer.hold-polish textarea, .phone .chat-foot .composer.hold-polish textarea:focus { box-shadow: 0 0 0 2px var(--ink-faint); }
-@media (prefers-reduced-motion: reduce) { .composer.holding .hold-live .voice-dot { animation: none; } }
 .voice-clock { font-size: var(--fs-xs); font-variant-numeric: tabular-nums; color: var(--ink-muted); min-width: 32px; }
 .voice-wave { flex: 1 1 0; width: 0; min-width: 0; height: 16px; display: flex; align-items: center; justify-content: flex-end; gap: 2px; overflow: hidden; }
 .voice-wave i { flex: none; width: 2px; border-radius: 2px; background: var(--ink-muted); transition: height 80ms linear; } /* design-lint: allow round ends of a 2px bar */
 .voice-pill .send.voice-done { width: 30px; height: 30px; flex: none; }
 .voice-error:not(.voice-pill) { font-size: var(--fs-xs); color: var(--danger); padding: 0 0 6px; }
-.voice-pill.voice-error { max-width: min(320px, 50vw); background: color-mix(in srgb, var(--danger) 6%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 24%, transparent); }
-.voice-pill.voice-error .voice-pill-text { color: var(--danger); }
+.voice-pill.voice-error { max-width: min(420px, 85vw); background: color-mix(in srgb, var(--danger) 6%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 24%, transparent); }
+.voice-pill.voice-error .voice-pill-text { min-width: 0; flex: 1; color: var(--danger); }
 
 /* Dictation (voicetext.ts): the box's "Transcribing…" row, the recording bar's ✓, a dictated message sent before its
    text was ready (one quiet line, no audio). */

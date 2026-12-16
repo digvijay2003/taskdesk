@@ -20,13 +20,13 @@ import { encodeToken, isManagerId } from '../pwmanagers.ts';
 import type http from 'node:http';
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
-import type { Ctx } from '../ctx.ts';
+import { personOf } from '../requestperson.ts';
 import { isMultiplayer } from '../people.ts';
 import { isServer } from '../mode.ts';
-import { checkFreeToken, computerByKey, denyLogin, getLoginGrant, macAskOf, setIndex, setPhoneToken, loginGrantsOf, onLoginGrantChange, overview, putVault, removeMacKey, removeVault } from '../sitelogins.ts';
+import { checkFreeToken, computerByKey, denyLogin, getLoginGrant, setIndex, setPhoneToken, loginGrantsOf, onLoginGrantChange, overview, putVault, removeMacKey, removeVault } from '../sitelogins.ts';
 import { isOwnVault } from '../pwstore.ts';
 import { slugOf } from '../sitelogins.ts';
-import { askOnMac, dismissAllOnMac, macTrusted } from '../loginsonmac.ts';
+import { askOnMac, dismissAllOnMac, macCanAsk } from '../loginsonmac.ts';
 import { setUpComputer, shareToPhone } from '../computerkey.ts';
 import { askItemsOnMac, forgetOnMac, macCanAnswer, macNoteOf, onMacNote, syncItemVaultsNow } from '../itemsonmac.ts';
 import { accountLabel, allAccountsOf, deny as denyVault, getGrant as getVaultGrant, grantsOf as vaultGrantsOf, onGrantChange as onVaultGrantChange } from '../vault.ts';
@@ -39,7 +39,7 @@ import { broadcast } from '../store.ts';
 const openRequests = (p: string) =>
   loginGrantsOf(p)
     .filter((g) => g.state === 'pending')
-    .map((g) => ({ id: g.id, taskId: g.taskId, taskTitle: g.taskTitle, reason: g.reason, sites: g.sites, items: g.kind === 'change' ? (g.lines ?? []).slice(0, 4) : g.items.map((i) => (i.id || g.kind === 'secret' ? i.title : `Any login for ${i.host}`)), createdAt: g.createdAt, onMac: macCanAnswer(g) || (g.kind !== 'change' && !!macAskOf(g) && macTrusted(p)), ...(macNoteOf(g.id) ? { macError: macNoteOf(g.id) } : {}), ...(g.kind === 'card' ? { kind: 'card', ...(g.amount ? { amount: g.amount } : {}) } : g.kind === 'change' ? { kind: 'change' } : {}) }));
+    .map((g) => ({ id: g.id, taskId: g.taskId, taskTitle: g.taskTitle, reason: g.reason, sites: g.sites, items: g.kind === 'change' ? (g.lines ?? []).slice(0, 4) : g.items.map((i) => (i.id || g.kind === 'secret' ? i.title : `Any login for ${i.host}`)), createdAt: g.createdAt, onMac: macCanAnswer(g) || (g.kind !== 'change' && macCanAsk(g)), ...(macNoteOf(g.id) ? { macError: macNoteOf(g.id) } : {}), ...(g.kind === 'card' ? { kind: 'card', ...(g.amount ? { amount: g.amount } : {}) } : g.kind === 'change' ? { kind: 'change' } : {}) }));
 /** The other open approvals that only the iPhone can give (the sign-in or the code lives there): protected accounts
  *  (protected_access, vault.ts) and SMS codes (sms_code, smscode.ts). */
 const phoneOnly = (p: string) => [
@@ -66,14 +66,6 @@ onVaultGrantChange((g) => changed(g.person));
 onSmsChange((r) => changed(r.person));
 import { fromThisMachine } from '../identity.ts';
 
-/** The person a request acts for (the person, or their own agent), or null. */
-function personOf(ctx: Ctx, _own?: boolean): string | null {
-  if (!isMultiplayer()) return '';
-  if (!ctx.person) return null;
-  if (ctx.actor.kind === 'person' && ctx.actor.person === ctx.person) return ctx.person;
-  return ctx.actor.kind === 'agent' && ctx.actor.person === ctx.person ? ctx.person : null;
-}
-
 export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
     const { parts, method } = route(req, url);
@@ -81,12 +73,12 @@ export function register(router: Router) {
     if (!isServer()) return json(res, 200, { available: false });
     const what = parts[2];
     if (!what && method === 'GET') {
-      const p = personOf(ctx, false);
+      const p = personOf(ctx);
       if (p === null) return json(res, 403, { error: 'Forbidden' });
       return json(res, 200, { available: true, person: p, ...overview(p), requests: openRequests(p), phoneOnly: phoneOnly(p) });
     }
     if (method !== 'POST') return json(res, 404, { error: 'Not found' });
-    const p = personOf(ctx, true);
+    const p = personOf(ctx);
     if (p === null) return json(res, 403, { error: 'Only the person themself sets up their vaults (the setup on their Mac).' });
     // Read the lists again now (a login added in 1Password since the Mac's last round): it only asks the person's Mac to
     // read its item vaults, nothing is set up or shown, so the person's agents may ask too.

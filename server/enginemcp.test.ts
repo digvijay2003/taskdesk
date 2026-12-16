@@ -90,8 +90,38 @@ test('connectors: lists and calls every tool of a task connector, also ones the 
   const listed = await handleEngineMcp('t3', CALLER, { id: 5, method: 'tools/call', params: { name: 'call_tool', arguments: { server: 'cua_mac' } } });
   assert.deepEqual(JSON.parse((listed!.result as { content: { text: string }[] }).content[0].text), [{ name: 'click' }]);
   const none = await handleEngineMcp('t3', CALLER, { id: 4, method: 'tools/call', params: { name: 'call_tool', arguments: { server: 'nope', tool: 'x' } } });
-  assert.match((none!.result as { content: { text: string }[] }).content[0].text, /This task's connectors: taskdesk, cua_mac/);
+  assert.match((none!.result as { content: { text: string }[] }).content[0].text, /This chat's connectors: taskdesk, cua_mac/);
   dropEngineServers('t3');
+});
+
+test('connectors: call_tool sends only a text name and an object as arguments, what the guards can check', async () => {
+  const sent: unknown[] = [];
+  const chat = { type: 'sdk', name: 'chat', instance: { async connect(t: Transport) {
+    t.onmessage = (m) => {
+      const r = m as { id: number; params?: { arguments?: unknown } };
+      sent.push(r.params?.arguments);
+      void t.send({ jsonrpc: '2.0', id: r.id, result: { content: [{ type: 'text', text: 'posted' }] } } as never);
+    };
+    await t.start();
+  } } } as SdkServer;
+  registerEngineServers('args', { chat });
+  const call = (args?: unknown) => handleEngineMcp('args', CALLER, { id: 1, method: 'tools/call', params: { name: 'call_tool', arguments: { server: 'chat', tool: 'post', ...(args === undefined ? {} : { arguments: args }) } } });
+  for (const args of ['{"text":"hi"}', '', [{ text: 'hi' }], 7, false]) {
+    const r = (await call(args))!.result as { isError?: boolean; content: { text: string }[] };
+    assert.equal(r.isError, true, JSON.stringify(args));
+    assert.match(r.content[0].text, /must be a JSON object/);
+  }
+  // A name that is not text: the guards cannot tell which tool it is.
+  for (const tool of [['post'], { name: 'post' }, 1]) {
+    const r = (await handleEngineMcp('args', CALLER, { id: 1, method: 'tools/call', params: { name: 'call_tool', arguments: { server: 'chat', tool, arguments: { text: 'hi' } } } }))!.result as { isError?: boolean; content: { text: string }[] };
+    assert.equal(r.isError, true, JSON.stringify(tool));
+    assert.match(r.content[0].text, /must be the tool's name/);
+  }
+  assert.deepEqual(sent, []);
+  // An object goes out as it is; none (or null) is an empty one.
+  for (const args of [{ text: 'hi' }, undefined, null]) assert.equal(((await call(args))!.result as { isError?: boolean }).isError, undefined);
+  assert.deepEqual(sent, [{ text: 'hi' }, {}, {}]);
+  dropEngineServers('args');
 });
 
 test('connectors: call_tool reaches the taskdesk tools too', async () => {

@@ -1,7 +1,7 @@
 // Preload of the Taskdesk window only (webviews never get it). It gives the page two calls for the
 // artifact preview sign-in. Cookie values stay in the main process; the page only sees profile names and counts.
 const { contextBridge, ipcRenderer } = require('electron');
-// Same as activate-preload.cjs (a sandboxed preload cannot require a file of its own).
+// A click into the window while another app is active brings Taskdesk forward too (main.cjs 'window:clicked').
 window.addEventListener('mousedown', () => ipcRenderer.send('window:clicked'), true);
 
 // Update Now's steps (web/updateprogress.ts): the last one now (after a reload), and every next one.
@@ -41,6 +41,9 @@ const calls = {
   useChromeSignIn: (dir) => ipcRenderer.invoke('claude-session:import', String(dir)),
   // Start or stop dictation (the mic button in the reply box); the text goes where the cursor is.
   dictate: () => ipcRenderer.invoke('dictation:toggle'),
+  // The reply box's hold-to-talk pill: ✓ puts the text in the box, × deletes the recording.
+  dictateStop: () => ipcRenderer.invoke('dictation:stop'),
+  dictateCancel: () => ipcRenderer.invoke('dictation:cancel'),
   // Settings › Voice: Apple Speech on this Mac ({available, why, locales, on}), and choosing it for this Mac.
   appleSpeech: () => ipcRenderer.invoke('speech:apple'),
   setAppleSpeech: (on) => ipcRenderer.invoke('speech:apple-set', on === true),
@@ -101,8 +104,6 @@ const calls = {
     ipcRenderer.on('servers:changed', on);
     return () => ipcRenderer.removeListener('servers:changed', on);
   },
-  // New task › Private: start the task in this computer's own Taskdesk and open the private window (main.cjs).
-  privateTask: (task) => ipcRenderer.invoke('private:task', { prompt: String(task?.prompt ?? ''), cwd: String(task?.cwd ?? ''), model: String(task?.model ?? '') }),
   // The welcome tour's "Where should your agents run?": join a server with the pasted code ({ok, error}), or open the
   // tour's server wizard (older pages; main.cjs openWizard).
   joinServer: (code) => ipcRenderer.invoke('server:join', String(code)),

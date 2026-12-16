@@ -48,7 +48,7 @@
 .stack-empty { color: var(--ink-muted); font-size: var(--fs-sm); padding: 6px 0; }
 /* After the last pick: the answers go out (shimmering text), then went out (tick), until the stack leaves the chat. */
 .stack-finishing { display: flex; align-items: center; gap: 8px; color: var(--ink); padding: 10px 0; font-size: var(--fs-md, var(--fs-sm)); }
-.stack-finished-mark { color: var(--live); font-weight: 600; }
+.stack-finished-mark { color: var(--add); font-weight: 600; }
 
 /* The overview: a table that scrolls sideways in a narrow pane. */
 .stack-overview { max-height: 360px; overflow: auto; }

@@ -29,6 +29,8 @@ data class TaskItem(
     val preview: String? = null,
     val incognito: Boolean? = null,
     val now: NowLine? = null,
+    /** The agent's step list in work order (server/store.ts syncPlan; null: none, or an older server). */
+    val plan: List<dev.taskdesk.mobile.PlanRules.Item>? = null,
     val provider: String? = null,
     val model: String? = null,
     val route: Route? = null,
@@ -66,6 +68,7 @@ data class TaskItem(
     val approval: String? = null,
     /** Pending "limit" because Claude rejected the login (else a usage limit): the chat's row says "Sign in again". */
     val limitLogin: Boolean? = null,
+    val liveMessages: Boolean? = null,
     val limitNoModel: Boolean? = null,
     /** The limit wait follows a failed turn: the name of the provider that could not finish it, for the banner. */
     val limitFailed: String? = null,
@@ -75,9 +78,12 @@ data class TaskItem(
     val ownerOffer: OwnerOffer? = null,
     /** A side chat: its main chat's id (server Task.sideOf); a project holds it with its main chat (Projects.kt). */
     override val sideOf: String? = null,
+    val createdAt: Double = 0.0,
+    val channel: String? = null,
+    val contextWindow: Int? = null,
 ) : ViewTask, PeopleTask, dev.taskdesk.mobile.ProjectChat {
     /** `to`: the person it is offered to; `from`: the owner who offered it; `at`: when (ms). */
-    @Serializable data class OwnerOffer(val to: String = "", val from: String? = null, val at: Double? = null)
+    @Serializable data class OwnerOffer(val to: String = "", val from: String? = null, val at: Double? = null, val taken: Boolean? = null)
     @Serializable data class PriorityMark(val at: Double = 0.0, val until: Double? = null)
     /** All local browser pages of this task, preferring `localBrowserPages` and falling back to legacy `previews`. */
     val effectiveLocalBrowserPages: List<PreviewRef> get() = localBrowserPages ?: previews.orEmpty()
@@ -89,7 +95,7 @@ data class TaskItem(
     @Serializable data class WorkItem(val id: String = "", val title: String = "", val status: String = "backlog", val note: String? = null, val from: String? = null, val url: String? = null, val createdAt: Double = 0.0, val updatedAt: Double = 0.0, val doneAt: Double? = null)
     @Serializable data class DoneTodo(val i: Int = 0, val text: String = "", val at: Double = 0.0)
     @Serializable data class OpenTodo(val i: Int = 0, val text: String = "", val due: String? = null, val group: String? = null, val agentTask: String? = null, val remind: List<Int>? = null)
-    @Serializable data class Route(val pick: String? = null)
+    @Serializable data class Route(val pick: String? = null, val mode: String? = null)
     @Serializable data class Workflow(val jobs: List<Job> = emptyList()) {
         /** `about`: what each run checks, in plain words; `last`: how the last run ended (quiet | report | failed). */
         @Serializable data class Job(val cron: String = "", val id: String? = null, val title: String? = null, val prompt: String? = null, val about: String? = null, val nextRunAt: Double? = null, val paused: Double? = null, val last: Last? = null)
@@ -97,13 +103,24 @@ data class TaskItem(
     }
     /** A Bot: its name and, on a shared server, its team, manager and who it asks (`notify`: manager | team). */
     @Serializable data class BotRef(val name: String? = null, val team: List<String>? = null, val manager: String? = null, val notify: String? = null)
-    @Serializable data class NowLine(val text: String = "", val step: Int? = null, val of: Int? = null)
+    /** `text` in English; a step's line also has its label `key` with `vars` (+ `sub`), shown in the app's language. */
+    @Serializable data class NowLine(val text: String = "", val step: Int? = null, val of: Int? = null, val key: String? = null, val vars: Map<String, String>? = null, val sub: LabelPart? = null) {
+        /** The line in the app's language (web api.ts nowText): a step's key with its vars, else the text (a plan step's
+         *  words are the agent's own). */
+        fun shown(t: dev.taskdesk.mobile.ToolTr = dev.taskdesk.mobile.ToolGroups.appTr): String {
+            val k = key ?: return text
+            val v = LinkedHashMap<String, Any?>(vars.orEmpty())
+            sub?.let { v["sub"] = t(it.key, it.vars.orEmpty()) }
+            return t(k, v)
+        }
+    }
 
     override val hasWorkflow: Boolean get() = !workflow?.jobs.isNullOrEmpty()
     override val isBot: Boolean get() = bot != null
     override val botTeam: List<String>? get() = bot?.team
     override val botManager: String? get() = bot?.manager
     override val botNotify: String? get() = bot?.notify
+    override val offerTo: String? get() = ownerOffer?.takeIf { it.taken != true && it.to.isNotEmpty() }?.to
     /** The lists sort by it, newest on top: a task keeps its place while it stays in a list. */
     val listTime: Double get() = viewAt ?: updatedAt
     val archivedTime: Double get() = archivedAt ?: updatedAt
@@ -117,12 +134,28 @@ data class TaskItem(
         }
 }
 
-@Serializable data class Option(val label: String = "", val description: String? = null, val reply: String? = null, val kind: String? = null, val at: String? = null) {
+/** A Linear issue referenced in a chat, with its live status (GET /api/tasks/:id/linear). */
+@Serializable data class LinearIssue(
+    val identifier: String = "",
+    val title: String = "",
+    val url: String = "",
+    val state: State = State(),
+    val assignee: String? = null,
+) {
+    @Serializable data class State(val name: String = "", val type: String = "", val color: String = "")
+}
+@Serializable data class LinearIssuesPage(val issues: List<LinearIssue> = emptyList())
+
+/** A ready provider offered on the limit banner ("Continue on {name}", GET /api/providers?offersFor=...). */
+@Serializable data class LimitOffer(val id: String = "", val name: String = "", val credit: Boolean? = null, val balance: String? = null)
+@Serializable data class LimitOffersPage(val offers: List<LimitOffer>? = null)
+
+@Serializable data class Option(val label: String = "", val description: String? = null, val reply: String? = null, val kind: String? = null, val at: String? = null, val atMs: Double? = null) {
     val isRemind: Boolean get() = kind == "remind"
     /** What picking it sends (web dock.ts): its reply, else its label. */
     val replyText: String get() = reply?.takeIf { it.isNotBlank() } ?: label
 }
-@Serializable data class NextStep(val label: String = "", val description: String? = null, val kind: String = "here", val reply: String? = null, val prompt: String? = null, val at: String? = null) {
+@Serializable data class NextStep(val label: String = "", val description: String? = null, val kind: String = "here", val reply: String? = null, val prompt: String? = null, val at: String? = null, val atMs: Double? = null) {
     val isRemind: Boolean get() = kind == "remind"
 }
 @Serializable data class Ref(val id: String = "", val title: String = "")
@@ -136,6 +169,9 @@ data class TaskItem(
 }
 /** "Taskdesk suggests" (merge, split, move, mac, budget, bug, …): any kind parses; the rest of its fields are read only
  *  where the app needs them. `report`: a bug offer's report id (proposal kind "bug"). */
+/** A card's tickbox: its label and whether it is ticked (the person's own tap, `card-tick`). */
+@Serializable data class CardTick(val label: String = "", val on: Boolean = true, val hint: String? = null)
+
 @Serializable data class Proposal(
     val kind: String = "",
     val report: kotlinx.serialization.json.JsonElement? = null,
@@ -143,7 +179,10 @@ data class TaskItem(
     val to: String? = null,
     /** kind "takeover": the owner who offers it (a person id); kind "budget": the budget before (a number). */
     val from: kotlinx.serialization.json.JsonElement? = null,
+    val title: String? = null,
+    val brief: String? = null,
 ) {
+    val splitText: String? get() = if (kind == "split" && title != null && brief != null) "$title\n\n$brief" else null
     val reportId: String? get() = (report as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
     /** `from` as a person id (kind "takeover"); null when it is not text. */
     val fromPerson: String? get() = (from as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
@@ -154,6 +193,20 @@ data class TaskItem(
 /** One more question on a card (ask_user `more`): one page each, answered together (MultiAsk.kt). */
 @Serializable data class AskPage(val question: String = "", val options: List<Option> = emptyList(), val multi: Boolean? = null)
 @Serializable data class VoiceMeta(val state: String? = null, val id: String? = null, val seconds: Double? = null, /** why it failed; "Cancelled" after Cancel (server voice.ts) */ val error: String? = null)
+
+/** Decodes a JSON string primitive and returns null for null or non-string values (e.g. a status note's `action: { key, arg }` object). */
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+object LossyStringSerializer : kotlinx.serialization.KSerializer<String?> {
+    override val descriptor = kotlinx.serialization.json.JsonElement.serializer().descriptor
+    override fun deserialize(decoder: kotlinx.serialization.encoding.Decoder): String? {
+        val d = decoder as? kotlinx.serialization.json.JsonDecoder ?: return decoder.decodeString()
+        val el = d.decodeJsonElement()
+        return (el as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
+    }
+    override fun serialize(encoder: kotlinx.serialization.encoding.Encoder, value: String?) {
+        if (value == null) encoder.encodeNull() else encoder.encodeString(value)
+    }
+}
 
 /** One row of a task's chat (server/store.ts `ChatEvent`; tools come slim from the phone listener). */
 @Serializable
@@ -180,13 +233,17 @@ data class ChatEvent(
     val fields: List<CardFieldItem>? = null,
     val links: List<Link>? = null,
     val commands: List<Command>? = null,
+    val offer: Boolean? = null,
     val browser: String? = null,
     val approval: Approval? = null,
     val proposal: Proposal? = null,
+    /** A tickbox under a card's buttons (a blocked-site card's Report to Taskdesk, server/siteblock.ts). */
+    val tick: CardTick? = null,
     val nextSteps: List<NextStep>? = null,
     val todos: List<Todo>? = null,
     val chosen: Int? = null,
     val chosenMany: List<Int>? = null,
+    @Serializable(with = LossyStringSerializer::class)
     val action: String? = null,
     /** orchestrator notes: why it acted (shown only when the note is opened) */
     val reason: String? = null,
@@ -194,9 +251,17 @@ data class ChatEvent(
     val command: String? = null,
     val exitCode: Int? = null,
     val queued: Boolean? = null,
+    val sendingNow: Boolean? = null,
+    val uuid: String? = null,
     val act: String? = null,
     val ref: Ref? = null,
+    /** A page the agent opened (act "page") or a visual it made (act "widget", its title in `title`): its address, a
+     *  visual's page in the task's preview (`/preview/…`) (LinkCard.kt). */
+    val url: String? = null,
     val who: String? = null,
+    /** An activity row's "by Alice" (web/activityitem.ts): its key and vars, set by the server. */
+    val whoKey: String? = null,
+    val whoVars: Map<String, String>? = null,
     val dir: String? = null,
     /** user rows: who wrote it (person, coordinator, system, orchestrator) and how (continue, wait) */
     val by: String? = null,
@@ -212,7 +277,7 @@ data class ChatEvent(
     /** Images and videos of a card (paths on the Taskdesk machine, read through /media?path=). */
     val media: List<String>? = null,
     /** The step list's tools (TaskCreate, TaskUpdate, TodoWrite) keep their input and result (server/mobile.ts
-     *  slimEvents), so the app builds the same steps as the web (PlanRules.kt). */
+     *  slimEvents) for older apps; this one shows Task.plan. */
     val args: String? = null,
     val result: String? = null,
     /** A decision stack (kind "stack", server/stack.ts; Stack.kt): its title and cards. `closed` says why it closed. */
@@ -229,6 +294,11 @@ data class ChatEvent(
     val labelSub: LabelPart? = null,
     val icon: String? = null,
     val source: ToolSource? = null,
+    /** Status lines, errors and Taskdesk's messages in the person's place (web/noteitem.ts; Notes.kt): `labelKey` +
+     *  `labelVars` above, `labelSubs` vars that are lines of their own (translated first), `icon` above and `tone`
+     *  (info, retry, warn, danger: a warning and an error never fold). */
+    val labelSubs: Map<String, NotePart>? = null,
+    val tone: String? = null,
     /** An opened step (server/mobile.ts slimEvents): its arguments as lines (ArgRow), its command, and whether it still runs. */
     val kv: List<ArgRow>? = null,
     val cmd: String? = null,
@@ -236,10 +306,34 @@ data class ChatEvent(
     /** Lines an edit added and removed. */
     val added: Int? = null,
     val removed: Int? = null,
+    /** A subagent's step: its progress (StepSub.kt, web/stepsub.ts). */
+    val sub: dev.taskdesk.mobile.StepSub? = null,
+    /** The step list's bookkeeping and tool loading (web/toolitem.ts QUIET_TOOLS): no step in the chat. */
+    val quiet: Boolean? = null,
+    /** A server-folded finished turn placeholder (GET /api/tasks/:id/events?folded=1): expands on demand via `?fold=<foldId>`. */
+    val foldId: String? = null,
+    val ms: Double? = null,
+    val stopped: Boolean? = null,
+    val count: Int? = null,
+    val from: String? = null,
+    val to: String? = null,
+    val files: List<String>? = null,
     /** command rows: where it ran ("mac": on the person's computer) and what it printed. */
     val where: String? = null,
     val output: String? = null,
+    val approvedBy: String? = null,
+    /** A compaction (kind "compact", web/stepnote.ts): the label is `labelKey`, its sizes `sizeKey` + `sizeVars`
+     *  ("{before} → {after} tokens"), the summary the agent keeps is `summary`. */
+    val sizeKey: String? = null,
+    val sizeVars: Map<String, String>? = null,
+    /** The event as a typed item (shared/contracts/chatitem.schema.json, gen/ChatItem.kt), sent next to the older
+     *  fields. Decoded only for now: the screens still read the older fields. An unknown or broken item reads as
+     *  UnknownItem and never fails the chat. */
+    val item: dev.taskdesk.mobile.gen.ChatItem? = null,
 )
+
+/** A part of a note (web/noteitem.ts NotePart): its key, vars and subs. */
+@Serializable data class NotePart(val key: String = "", val vars: Map<String, String>? = null, val subs: Map<String, NotePart>? = null)
 
 /** An i18n key with its vars (web/toolitem.ts LabelPart). */
 @Serializable data class LabelPart(val key: String = "", val vars: Map<String, String>? = null)
@@ -326,10 +420,6 @@ data class ChatEvent(
 @Serializable data class MeshDevice(val id: String = "", val name: String = "", val ip: String? = null, val online: Boolean = false, val lastSeen: String? = null, val place: String? = null, val kind: String? = null, val self: Boolean? = null)
 /** POST /api/mesh/join: a one-time code (valid once, until `expires`). */
 @Serializable data class MeshJoin(val code: String = "", val expires: String = "")
-/** GET /api/mobile/pair (routes/mobile.ts): the person's own Tailscale pairing link (taskdesk://pair?host&port&token)
- *  for another phone to scan while the Taskdesk network is off; no `url`: no Tailscale on the server. */
-@Serializable data class MobilePair(val url: String? = null, val mesh: Boolean = false)
-
 /** Settings › Environments › Load (GET /api/system/history, server/loadhistory.ts; web/Load.tsx's LoadHistory): the last
  *  1, 7 or 30 days of one-minute samples as chart buckets, the stats and the verdict. */
 @Serializable data class LoadHistory(
@@ -361,6 +451,10 @@ data class ChatEvent(
     /** The app adds Claude accounts and provider keys here (a single computer or a shared server); null from an older server: shared server only. */
     val addsAccounts: Boolean? = null,
     val workingChip: Boolean = false,
+    /** "Steps in the chat" in effect: fold, all or hide (web/turnfold.ts); null from an older server: fold, row hidden. */
+    val chatSteps: String? = null,
+    /** The person's own choice; null: the default (Hide steps while Developer tools are off). */
+    val chatStepsSet: String? = null,
     /** Voice input (the mic); null from an older server: on. */
     val voice: Boolean? = null,
     /** The person's UI language, "en" or "de" (web/i18n.ts, I18n.kt); null from an older server. */
@@ -378,8 +472,8 @@ data class ChatEvent(
     val micShown: Boolean get() = voice != false && caps?.dictation != false
 }
 
-/** Settings › Profile › Profile picture (GET/POST /api/profile-picture): `mode` upload | sso | initials; `sso`: the sign-in account has a picture. */
-@Serializable data class ProfilePicture(val mode: String = "initials", val sso: Boolean = false)
+/** Settings › Profile › Profile picture (GET/POST /api/profile-picture): `mode` upload | sso | initials; `sso`: the sign-in account has a picture; `from`: whose (GitHub, Google; null from a server before it). */
+@Serializable data class ProfilePicture(val mode: String = "initials", val sso: Boolean = false, val from: String? = null)
 
 /** Settings › Voice (GET /api/speech, server/routes/speech.ts): the person's own languages, dictionary and snippets. */
 @Serializable data class SpeechWord(val term: String = "", val aliases: List<String> = emptyList(), val learned: Boolean? = null)
@@ -414,7 +508,7 @@ data class ChatEvent(
     )
     @Serializable data class Apple(val available: Boolean = false)
     @Serializable data class Cloud(val id: String = "", val label: String = "", val key: String = "", val hasKey: Boolean = false)
-    @Serializable data class Choice(val provider: String = "", val name: String = "", val kind: String = "", val models: List<String> = emptyList())
+    @Serializable data class Choice(val provider: String = "", val name: String = "", val kind: String = "", val models: List<String> = emptyList(), val labels: Map<String, String> = emptyMap())
 }
 
 /** POST /api/speech/test: a test recording's text before and after the clean-up, and how long each took. */
@@ -437,6 +531,11 @@ data class ChatEvent(
     /** An ACP provider's agent (its own logo in the model picker). */
     val agent: String? = null,
     val email: String? = null,
+    /** The subscription the sign-in reports, in words ("ChatGPT Plus"): an account row's subtitle, like a Claude
+     *  account's plan. Null: not known. */
+    val plan: String? = null,
+    val runningTasks: Int? = null,
+    val checkedAt: Double? = null,
     val emailReported: Boolean? = null,
     val baseUrl: String? = null,
     val keyless: Boolean? = null,
@@ -461,9 +560,25 @@ data class ChatEvent(
      *  status here, itself first, in my order, and their ids. A task's `provider` may name one of these ids. */
     val accounts: List<ProviderUsage>? = null,
     val accountIds: List<String>? = null,
+    /** A Codex, Antigravity or plan sign-in's usage cap (whole percents), like a Claude account's. */
+    val cap: AccountUsage.Cap? = null,
+    /** An ACP agent signed in with its plan (Grok Build on SuperGrok or X Premium), signed in or not; null with an API key. */
+    val subscription: Boolean? = null,
+    val caps: Caps? = null,
 ) {
+    @Serializable data class Caps(val liveMessages: Boolean? = null)
     /** The accounts listed under the agent (two or more); empty: the agent is its one account. */
     val accountList: List<ProviderUsage> get() = accounts?.takeIf { it.size > 1 }.orEmpty()
+
+    /** Whether it shows as account rows, drawn like the Claude accounts (web ProviderAccounts.tsx `showsAccounts`):
+     *  Codex and Antigravity signed in with a subscription, one account or several, and an ACP agent on its plan (Grok
+     *  Build with SuperGrok or X Premium, [subscription]). An API key instead of a sign-in keeps its provider card. */
+    val showsAccounts: Boolean get() =
+        (takesAccounts(kind) && ((accounts?.size ?: 0) > 1 || !status.contains("API key", ignoreCase = true))) ||
+            (kind == "acp" && subscription == true)
+
+    /** The account rows in my order: its accounts, else the provider itself (one sign-in, one row). */
+    val accountRows: List<ProviderUsage> get() = accounts?.takeIf { it.isNotEmpty() } ?: listOf(this)
 
     companion object {
         /** Agents that take further accounts of their own (codex-2, antigravity-2, …): Add account on their card. */
@@ -482,7 +597,10 @@ data class ChatEvent(
     @Serializable data class AccountGrant(val id: String = "", val source: String = "", val owner: String = "", val sharedWith: List<String> = emptyList(), val email: String? = null)
     @Serializable data class Window(val group: String = "", val window: String = "", val pct: Double = 0.0, val resetsAt: Double? = null)
 }
-@Serializable data class ProvidersPage(val providers: List<ProviderUsage> = emptyList())
+/** GET /api/providers. [inUse]: the one account across every agent that new tasks take (web/inuse.ts, worked out by
+ *  the server), read by Api.providersPage from the raw answer, since JSON null (none) and a missing field (a server
+ *  from before it) differ there (InUseState.of). */
+@Serializable data class ProvidersPage(val providers: List<ProviderUsage> = emptyList(), @kotlinx.serialization.Transient val inUse: dev.taskdesk.mobile.InUseState = dev.taskdesk.mobile.InUseState.UNKNOWN)
 
 @Serializable data class CatalogEntry(
     val kind: String = "",
@@ -519,6 +637,7 @@ data class ChatEvent(
     val url: String? = null,
     val code: String? = null,
     val pasteCode: Boolean = false,
+    val verify: Boolean = false,
     val done: Boolean = false,
     val ok: Boolean = false,
     val error: String? = null,
@@ -558,7 +677,10 @@ data class ChatEvent(
     val org: String? = null,
     /** Whether a token is stored for it; null from an older server. */
     val hasToken: Boolean? = null,
+    /** Past its usage cap now (state "capped"): which window and until when (ms; null: not known). */
+    val capped: Capped? = null,
 ) {
+    @Serializable data class Capped(val window: String? = null, val until: Double? = null)
     @Serializable data class TaskRef(val id: String = "", val title: String = "")
     @Serializable data class Cap(val fiveHour: Int? = null, val sevenDay: Int? = null)
     /** Extra usage on claude.ai: on or off and, when known, what it used and its limit (in the currency's minor unit). */
@@ -591,7 +713,11 @@ data class ChatEvent(
     val priority: Int = 0,
 )
 /** One issue (server/issues.ts `Issue`, GET /api/issues). `assignee`: a person id, "agent" or null (nobody yet). */
+@Serializable data class IssueActivity(val at: Double = 0.0, val by: String = "", val text: String = "")
+@Serializable data class IssueSource(val url: String? = null, val github: String? = null, val linear: String? = null)
 @Serializable data class Issue(
+    val activity: List<IssueActivity> = emptyList(),
+    val ext: IssueSource? = null,
     val id: String = "",
     /** "TD-12": the group's key and a number. */
     val key: String = "",
@@ -617,7 +743,35 @@ data class ChatEvent(
     val at: Double = 0.0,
     val updatedAt: Double = 0.0,
 )
-@Serializable data class IssueGroup(val id: String = "", val name: String = "", val color: String = "", val key: String = "")
+/** `owner`: who made it; `shared`: everyone of a shared server sees it (Settings › To-dos › Groups). */
+@Serializable data class IssueGroup(val id: String = "", val name: String = "", val color: String = "", val key: String = "", val owner: String = "", val shared: Boolean = false)
+
+// Settings › To-dos › Import to-dos (server/issueimport.ts, routes/issues.ts): what a run brought in, the runs and counts per
+// source, and what each source offers to pick.
+@Serializable data class IssueImportResult(val added: Int = 0, val updated: Int = 0, val skipped: Int = 0, val groups: List<String> = emptyList())
+@Serializable data class IssueImportRun(
+    val source: String = "", val at: Long = 0, val what: List<String> = emptyList(),
+    val added: Int = 0, val updated: Int = 0, val skipped: Int = 0, val groups: List<String> = emptyList(),
+)
+/** One source: the to-dos from it here (`all`, `open`) and its last runs, newest first. */
+@Serializable data class IssueImportSource(val all: Int = 0, val open: Int = 0, val runs: List<IssueImportRun> = emptyList())
+/** GET /api/issues/import. */
+@Serializable data class IssueImportStatus(
+    val linear: IssueImportSource = IssueImportSource(), val github: IssueImportSource = IssueImportSource(), val csv: IssueImportSource = IssueImportSource(),
+) {
+    fun of(source: String): IssueImportSource = when (source) { "linear" -> linear; "github" -> github; else -> csv }
+}
+@Serializable data class LinearTeam(val key: String = "", val name: String = "")
+/** GET /api/issues/import/linear; `own`: false when the server's key reads for the person. */
+@Serializable data class LinearTeams(val teams: List<LinearTeam> = emptyList(), val own: Boolean = true)
+@Serializable data class GithubRepo(val name: String = "", @kotlinx.serialization.SerialName("private") val isPrivate: Boolean = false, val open: Int = 0)
+@Serializable data class GithubRepos(val repos: List<GithubRepo> = emptyList())
+@Serializable data class CsvSample(val key: String = "", val text: String = "", val status: String = "backlog")
+/** POST /api/issues/import/csv with `preview`: the columns found, the rows, the open ones and the first rows. */
+@Serializable data class CsvPreview(
+    val columns: Map<String, String> = emptyMap(), val rows: Int = 0, val open: Int = 0,
+    val groups: List<String> = emptyList(), val sample: List<CsvSample> = emptyList(),
+)
 @Serializable data class IssueLabel(val name: String = "", val color: String = "")
 @Serializable data class IssuePerson(val id: String = "", val name: String = "")
 /** GET /api/issues: the issues the person sees, their groups, the labels in use, the people and who "me" is. */
@@ -646,6 +800,8 @@ data class ChatEvent(
     val stuck: Stuck? = null,
     val working: Boolean = false,
     val channel: String? = null,
+    /** Inbox manager stats (channel == "inbox", server/inboxmanager.ts). */
+    val ib: InboxStats? = null,
     /** AI use this week, information only. */
     val aiCost: Double? = null,
 ) {
@@ -659,6 +815,10 @@ data class ChatEvent(
     /** The Bot's outcome in a few words (the first of its tiles). */
     @Serializable data class Metric(val text: String = "", val at: Double = 0.0)
     @Serializable data class Stuck(val why: String = "", val since: Double = 0.0)
+    @Serializable data class InboxStats(
+        val on: Boolean = false, val waiting: Int = 0, val looked: Int = 0,
+        val archived: Int = 0, val drafts: Int = 0, val needs: Int = 0, val lastAt: Double? = null,
+    )
 }
 
 /** A saved attachment (POST /api/upload) and a saved voice recording (POST /api/voice). */
@@ -854,3 +1014,8 @@ data class ChatEvent(
 @Serializable data class DevServer(val name: String = "", val configured: Boolean = false, val running: Boolean = false, val port: Int? = null, val url: String? = null)
 /** POST …/devservers/<name>/start|restart: whether it runs now, its address, else why not. */
 @Serializable data class DevServerResult(val ok: Boolean = false, val url: String? = null, val error: String? = null)
+
+val ChatEvent.canDismissOffer: Boolean
+    get() = offer == true && options.orEmpty().size >= 2 && commands.isNullOrEmpty()
+
+@Serializable data class BotTemplate(val id: String, val name: String, val job: String, val tagline: String, val area: String)

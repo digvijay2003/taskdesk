@@ -133,8 +133,6 @@ fun DevicesScreen(
                     if (mesh?.on == true) {
                         DropdownMenuItem(text = { Text(tr("Add phone")) }, onClick = { addMenu = false; net.add("phone") })
                         DropdownMenuItem(text = { Text(tr("Add computer")) }, onClick = { addMenu = false; net.add("desktop") })
-                    } else if (mesh != null && !pairing.isDemo) {
-                        DropdownMenuItem(text = { Text(tr("Add phone")) }, onClick = { addMenu = false; net.pairPhone() })
                     }
                     if (servers != null) DropdownMenuItem(text = { Text(tr("Add server")) },
                         onClick = { addMenu = false; servers.onAdd() })
@@ -146,7 +144,7 @@ fun DevicesScreen(
         }
         networkInvite(net)
         if (places == null || mesh == null) {
-            if (error == null) item { SkeletonRows(4) }
+            if (error == null) item { SkeletonRows(4, leading = SkeletonLeading.DOT, trailing = SkeletonTrailing.BADGE) }
         } else {
             item { EnvMapView(devices, selected, ::select, Modifier.padding(horizontal = 16.dp), onExpand = { fullMap = true }) }
             picked?.let { device ->

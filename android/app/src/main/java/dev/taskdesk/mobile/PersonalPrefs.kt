@@ -22,12 +22,25 @@ data class PersonalPrefs(
     val features: Map<String, Boolean>? = null,
     /** A task of the person ran in a git folder: Developer is on by itself. */
     val gitSeen: Boolean = false,
-    /** Settings › Chats › To-dos (web/issues.ts todoStyleOf): "simple" (the default, a plain checklist by due date) or
+    /** Settings › To-dos (web/issues.ts todoStyleOf): "simple" (the default, a plain checklist by due date) or
      *  "advanced" (board, status, priority, tags). Null: a server that does not say it (the row stays hidden). */
     val todoStyle: String? = null,
+    /** Settings › To-dos › Show done ones (web/issues.ts doneWindowOf): "1d", "7d", "14d" (the default) or "all". */
+    val doneWindow: String? = null,
+    /** Settings › To-dos › AI agents (web/issues.ts agentTodosOf): "auto", "ask" (the default) or "off". */
+    val agentTodos: String? = null,
+    val fullContext: Boolean = false,
+    val inboxUsed: Boolean = false,
+    /** Settings › AI providers › Automatic choice prefers: "economy", "balanced" (default) or "quality". */
+    val routeMode: String? = null,
 ) {
     /** The To-dos tab shows the simple checklist (also before the settings are read, and on an older server). */
+    val inboxOn: Boolean get() = features?.get("inbox") ?: inboxUsed
+
     val todoSimple: Boolean get() = IssueRules.simpleStyle(todoStyle)
+
+    /** How long done to-dos stay in the To-dos tab. */
+    val doneWindowMs: Double get() = IssueRules.doneWindowMs(doneWindow)
 
     /** Developer (web/features.ts `featureOn`): the person's switch, else on once a task ran in a git folder. Folders,
      *  places and the model on New task, Compact and Runs on in a chat, Compact long chats at in Settings. */
@@ -51,9 +64,14 @@ data class PersonalPrefs(
                 smartOrder = b("smartOrder") ?: false,
                 bots = b("bots") ?: true,
                 onlyMine = b("onlyMine") ?: false,
+                fullContext = b("fullContext") ?: false,
                 features = feats ?: if (o.containsKey("gitSeen")) emptyMap() else null,
                 gitSeen = b("gitSeen") ?: false,
+                inboxUsed = b("inboxUsed") ?: false,
                 todoStyle = (o["todoStyle"] as? JsonPrimitive)?.contentOrNull,
+                doneWindow = (o["doneWindow"] as? JsonPrimitive)?.contentOrNull,
+                agentTodos = (o["agentTodos"] as? JsonPrimitive)?.contentOrNull,
+                routeMode = (o["routeMode"] as? JsonPrimitive)?.contentOrNull,
             )
         }
 

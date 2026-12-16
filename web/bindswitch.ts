@@ -7,12 +7,15 @@
 /** What the rules read of a computer (GET /api/passwords `computers`, GET /api/passwords/switch). */
 export type SwitchComputer = {
   host: string;
+  /** The name shown (`computerLabel` in device.ts). */
+  label?: string;
   /** Its computer channel id (stays the same across the new key). */
   mac: string | null;
   online: boolean;
   linked: boolean;
   toShare: number;
   bound?: boolean;
+  switchKey?: boolean;
   onlyHere?: number;
   platform?: "mac" | "windows" | "linux";
   canBind?: boolean;
@@ -20,9 +23,9 @@ export type SwitchComputer = {
   here?: boolean;
 };
 
-/** A Mac whose helper can bind and whose key is not bound yet. Windows and Linux keys are never bound (no keychain
+/** A Mac whose helper can bind that needs a new key or still awaits the phone after the switch. Windows and Linux keys are never bound (no keychain
  *  group there). Known only while it is online: its caps come with its hello. */
-export const needsSwitch = (c: SwitchComputer): boolean => (c.platform ?? "mac") === "mac" && !c.bound && !!c.canBind;
+export const needsSwitch = (c: SwitchComputer): boolean => (c.platform ?? "mac") === "mac" && !!c.canBind && (!c.bound || (!!c.switchKey && !c.linked));
 
 /** The key a computer is remembered by within one start of the app (Later). */
 export const switchKeyOf = (c: SwitchComputer): string => c.mac ?? c.host;
@@ -88,3 +91,9 @@ export function nextRun(steps: Step[]): "give" | "bind" | null {
 
 /** Every step is done (or not needed). */
 export const switchDone = (steps: Step[]): boolean => steps.every((s) => s.state === "done" || s.state === "skip");
+
+/** The steps the dialog shows: the vault step only when vaults must move (else it is noise). */
+export const shownSteps = (steps: Step[]): Step[] => steps.filter((s) => s.id !== "give" || (s.n ?? 0) > 0);
+
+/** Whether the dialog tells the phone now: once the pairing is the step that waits (the push opens it on the phone). */
+export const phoneTurn = (steps: Step[]): boolean => steps.some((s) => s.id === "pair" && s.state === "now");

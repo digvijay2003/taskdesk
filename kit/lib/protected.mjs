@@ -52,17 +52,24 @@ export async function moveToServer(name, { load = loadConnectors, add, level = '
   return { name, provider, email }
 }
 
-/** The approval's access as environment for `taskdesk run` (TASKDESK_KIT_GRANT_ENV), per provider. */
-export function grantEnv(c, token, { dir, expiresAt, scopes } = {}) {
-  const p = c.protected?.provider
+/**
+ * The approval's access as environment for `taskdesk run` (TASKDESK_KIT_GRANT_ENV), per provider: a phone-held
+ * account's, or a sealed Google or Microsoft account's (the access token its approving device minted, the gateway's
+ * sealedCall; `account` the address it signed in as). Only the access token, never a refresh token.
+ */
+export function grantEnv(c, token, { dir, expiresAt, scopes, account } = {}) {
+  const p = c.protected?.provider ?? (c.env?.MS365_MCP_TOKEN_CACHE_PATH ? 'microsoft' : c.env?.WORKSPACE_MCP_CREDENTIALS_DIR ? 'google' : null)
   if (p === 'microsoft') return { env: { MS365_MCP_OAUTH_TOKEN: token } }
   if (p === 'google') {
     // workspace-mcp reads its login from a file: one with this access token only (no refresh token), in a folder of
     // this approval that goes when the approval's server stops.
+    const email = String(c.protected?.email ?? account ?? c.email ?? '').trim().toLowerCase()
+    if (!email || /[/\\\0]/.test(email) || email.startsWith('.')) throw new Error('No account address for this sign-in.')
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-    const file = path.join(dir, `${c.protected.email}.json`)
-    fs.writeFileSync(file, JSON.stringify({ token, refresh_token: null, token_uri: 'https://oauth2.googleapis.com/token', client_id: 'taskdesk-protected', client_secret: '', scopes: scopes ?? null, expiry: new Date(expiresAt ?? Date.now() + 3600_000).toISOString().replace('Z', '') }), { mode: 0o600 })
-    return { env: { WORKSPACE_MCP_CREDENTIALS_DIR: dir, GOOGLE_OAUTH_CLIENT_ID: 'taskdesk-protected', GOOGLE_OAUTH_CLIENT_SECRET: 'none' }, dir }
+    const file = path.join(dir, `${email}.json`)
+    fs.writeFileSync(file, JSON.stringify({ token, refresh_token: null, token_uri: 'https://oauth2.googleapis.com/token', client_id: 'taskdesk-access-only', client_secret: '', scopes: scopes ?? null, expiry: new Date(expiresAt ?? Date.now() + 3600_000).toISOString().replace('Z', '') }), { mode: 0o600 })
+    // A phone-held account had no client of the server's; a sealed one keeps its own (its scopes, Taskdesk Cloud's).
+    return { env: { WORKSPACE_MCP_CREDENTIALS_DIR: dir, ...(c.protected ? { GOOGLE_OAUTH_CLIENT_ID: 'taskdesk-protected', GOOGLE_OAUTH_CLIENT_SECRET: 'none' } : {}) }, dir }
   }
   return { env: {} }
 }

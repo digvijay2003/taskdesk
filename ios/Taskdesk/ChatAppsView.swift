@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings › Chat apps, as the web's (App.tsx `chats`, web/WhatsApp.tsx, web/Messenger.tsx): the personal assistant's
+/// Settings › Messenger apps, as the web's (App.tsx `chats`, web/WhatsApp.tsx, web/Messenger.tsx): the personal assistant's
 /// own accounts on the messengers. The list (WhatsApp, Telegram, Slack, Discord, Email: the ones this server offers) and
 /// each messenger's page as a child page: connect the bot or link the number, link your own account with a one-time
 /// code, and who may write. The same calls as the web (server/routes/whatsapp.ts, server/routes/channels.ts); keys go to
@@ -80,7 +80,7 @@ extension API {
 /// Text with markdown links and bold (the web's tNodes with <a> and <b>).
 private func md(_ s: String) -> Text { Text((try? AttributedString(markdown: s)) ?? AttributedString(s)) }
 
-/// One row of the Chat apps list: a messenger with its state (the web's `chatApps`).
+/// One row of the Messenger apps list: a messenger with its state (the web's `chatApps`).
 struct ChatApp: Identifiable, Equatable {
     let id: String
     let label: String
@@ -89,7 +89,7 @@ struct ChatApp: Identifiable, Equatable {
     let warn: Bool
 
     /// The rows the web shows: WhatsApp when the server runs it, then the other messengers it offers. Empty while the
-    /// personal assistant is off (its switch on top of Settings › Chat apps).
+    /// personal assistant is off (its switch on top of Settings › Messenger apps).
     static func list(_ f: FeatureFacts) -> [ChatApp] {
         guard f.on("assistant") else { return [] }
         var out: [ChatApp] = []
@@ -190,7 +190,7 @@ private struct AssistantNote: View {
 
 // MARK: - WhatsApp
 
-/// Settings › Chat apps › WhatsApp (web/WhatsApp.tsx): a number of its own linked as a WhatsApp linked device (a QR
+/// Settings › Messenger apps › WhatsApp (web/WhatsApp.tsx): a number of its own linked as a WhatsApp linked device (a QR
 /// code shown here and scanned with that number's phone, or a pairing code), who may write, sharing the number with
 /// another person of the server, and Unlink.
 struct WhatsAppView: View {
@@ -217,7 +217,7 @@ struct WhatsAppView: View {
                 Section {
                     LabeledContent(tr("State")) { Text(s.text).foregroundStyle(s.ok ? Palette.live : s.bad ? Color.red : .secondary) }
                 } footer: {
-                    Text(tr("Give Taskdesk a WhatsApp number of its own (a second SIM, an eSIM or a WhatsApp Business number) and link it here. Then you write to that number from your own WhatsApp: the assistant answers there, with the same access as your tasks.") + " " + tr("Only the numbers you allow below reach the assistant. Every other chat, group or status is ignored.") + " " + tr("Voice notes work (Taskdesk writes them down), and so do photos and files."))
+                    Text(tr("Give Taskdesk a WhatsApp number of its own (a second SIM, an eSIM or a WhatsApp Business number) and link it here. Then you write to that number from your own WhatsApp: the assistant answers there, with the same access as your chats.") + " " + tr("Only the numbers you allow below reach the assistant. Every other chat, group or status is ignored.") + " " + tr("Voice notes work (Taskdesk writes them down), and so do photos and files."))
                 }
                 AssistantNote()
                 if let line = st.line {
@@ -471,7 +471,7 @@ enum Messengers {
         case "slack":
             return MessengerSpec(
                 label: "Slack",
-                intro: "Talk to your personal assistant in a direct message in Slack. You add a small Slack app of your own to your workspace (two minutes, from the link below), connect it here, and link your Slack account to it. The assistant answers there, with the same access as your tasks.", // i18n-ignore: tr() where shown
+                intro: "Talk to your personal assistant in a direct message in Slack. You add a small Slack app of your own to your workspace (two minutes, from the link below), connect it here, and link your Slack account to it. The assistant answers there, with the same access as your chats.", // i18n-ignore: tr() where shown
                 keys: [MessengerSpec.Key(name: "app", label: "App-level token", placeholder: "xapp-1-…"), MessengerSpec.Key(name: "bot", label: "Bot token", placeholder: "xoxb-…")], // i18n-ignore: tr() where shown
                 keySteps: { st in [
                     tr("{link} in Slack: pick your workspace, then Next and Create.", ["link": st.manifest.map { "[" + tr("Create the Taskdesk app") + "](" + $0 + ")" } ?? tr("Create the Taskdesk app")]),
@@ -486,7 +486,7 @@ enum Messengers {
         case "discord":
             return MessengerSpec(
                 label: "Discord",
-                intro: "Talk to your personal assistant in a direct message in Discord. You make a Discord bot of your own (free, two minutes in Discord's developer portal), connect it here, add it to one of your servers and link your Discord account to it. The assistant answers there, with the same access as your tasks.", // i18n-ignore: tr() where shown
+                intro: "Talk to your personal assistant in a direct message in Discord. You make a Discord bot of your own (free, two minutes in Discord's developer portal), connect it here, add it to one of your servers and link your Discord account to it. The assistant answers there, with the same access as your chats.", // i18n-ignore: tr() where shown
                 keys: [MessengerSpec.Key(name: "token", label: "Bot token", placeholder: "MTA…")], // i18n-ignore: tr() where shown
                 keySteps: { _ in [
                     tr("Open the {portal} and make a {app} (any name, e.g. Taskdesk).", ["portal": "[" + tr("Discord developer portal") + "](https://discord.com/developers/applications?new_application=true)", "app": "**New Application**"]),
@@ -500,7 +500,7 @@ enum Messengers {
         case "email":
             return MessengerSpec(
                 label: "Email",
-                intro: "Talk to your personal assistant by email. You give it a new mailbox of its own (at Gmail, iCloud, Fastmail, GMX, …), connect it here with an app password, and link your own address. The assistant answers your mails in the same thread, with the same access as your tasks.", // i18n-ignore: tr() where shown
+                intro: "Talk to your personal assistant by email. You give it a new mailbox of its own (at Gmail, iCloud, Fastmail, GMX, …), connect it here with an app password, and link your own address. The assistant answers your mails in the same thread, with the same access as your chats.", // i18n-ignore: tr() where shown
                 keys: [
                     MessengerSpec.Key(name: "address", label: "Mailbox address", placeholder: "agent@example.com", text: true), // i18n-ignore: tr() where shown
                     MessengerSpec.Key(name: "password", label: "App password", placeholder: "abcd efgh ijkl mnop", tip: "It stays on this server, readable only by Taskdesk"), // i18n-ignore: tr() where shown
@@ -522,7 +522,7 @@ enum Messengers {
         default:
             return MessengerSpec(
                 label: "Telegram",
-                intro: "Talk to your personal assistant from Telegram. You make a Telegram bot of your own (free, one minute with @BotFather), connect it here, and link your Telegram account to it. The assistant answers there, with the same access as your tasks.", // i18n-ignore: tr() where shown
+                intro: "Talk to your personal assistant from Telegram. You make a Telegram bot of your own (free, one minute with @BotFather), connect it here, and link your Telegram account to it. The assistant answers there, with the same access as your chats.", // i18n-ignore: tr() where shown
                 keys: [MessengerSpec.Key(name: "token", label: "Bot token", placeholder: "123456789:AA…")], // i18n-ignore: tr() where shown
                 keySteps: { _ in [
                     tr("In Telegram, open {bot} and send {cmd}.", ["bot": "[@BotFather](https://t.me/BotFather)", "cmd": "**/newbot**"]),
@@ -538,7 +538,7 @@ enum Messengers {
     }
 }
 
-/// Settings › Chat apps › Telegram, Slack, Discord or Email (web/Messenger.tsx): connect the bot (its key), link your own
+/// Settings › Messenger apps › Telegram, Slack, Discord or Email (web/Messenger.tsx): connect the bot (its key), link your own
 /// account (a one-time code you send to the bot once), and who may write.
 struct MessengerView: View {
     let id: String

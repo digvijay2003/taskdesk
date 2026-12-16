@@ -55,7 +55,7 @@ function notifyText(server, fresh, L = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) 
   const why =
     t.pending === 'ask' || t.asking ? L('Has a question') : t.pending === 'done' ? L('Is done') : t.pending === 'limit' ? L('Hit a usage limit') : t.pending === 'error' ? L('Stopped with an error') : t.pending === 'stopped' ? L('Stopped') : L('Needs you');
   const more = fresh.length > 1 ? ` ${L('(+{n} more)', { n: fresh.length - 1 })}` : '';
-  return { title: `${server}: ${String(t.title || L('A task')).slice(0, 120)}`, body: `${why}${more}` };
+  return { title: `${server}: ${String(t.title || L('A chat')).slice(0, 120)}`, body: `${why}${more}` };
 }
 
 /**
@@ -143,11 +143,10 @@ function createWatcher({ base, headers = {}, fetchImpl, onRead, log = () => {}, 
 
 /**
  * Which saved servers get a watcher: every one but the current. `local` (this computer's own service) only where it
- * runs while a server is shown (the Mac: the private side) and not while its own window is open (that window tells
- * itself). A server on the Taskdesk network needs its own node running (main.cjs starts it in the background).
+ * runs while a server is shown (the Mac). A server on the Taskdesk network needs its own node running (main.cjs starts it in the background).
  */
-function watchPlan(entries, currentId, { localRuns = false, privateOpen = false } = {}) {
-  return entries.filter((e) => e.id !== currentId && (e.id !== 'local' || (localRuns && !privateOpen)));
+function watchPlan(entries, currentId, { localRuns = false } = {}) {
+  return entries.filter((e) => e.id !== currentId && (e.id !== 'local' || localRuns));
 }
 
 /** The pending "open this task" after a click switched servers: kept only for that server and for 2 minutes. */

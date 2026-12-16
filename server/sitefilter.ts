@@ -11,8 +11,9 @@ const SHARED_SUFFIXES = ['github.io', 'vercel.app', 'netlify.app', 'pages.dev', 
 /** Sessions that never leave the Mac by handoff (security rule 8): Google and Apple accounts, email providers. */
 const NEVER = ['google.com', 'gmail.com', 'youtube.com', 'googleusercontent.com', 'apple.com', 'icloud.com', 'live.com', 'outlook.com', 'microsoftonline.com', 'microsoft.com', 'office.com', 'yahoo.com', 'proton.me', 'protonmail.com', 'gmx.de', 'gmx.net', 'web.de', 'fastmail.com'];
 
-/** The host of a cookie domain (".www.example.com" → "www.example.com"), lower case, without a port. */
-export const bareHost = (domain: string) => domain.trim().toLowerCase().replace(/^\./, '').replace(/:\d+$/, '').replace(/\.$/, '');
+/** The host of a cookie domain (".www.example.com" → "www.example.com"), lower case, without a port. The last
+ * group of an IPv6 address without brackets is not a port. */
+export const bareHost = (domain: string) => domain.trim().toLowerCase().replace(/^\./, '').replace(/^([^:]*|\[.*\]):\d+$/, '$1').replace(/\.$/, '');
 
 /** The registrable site of a host: "app.stripe.com" → "stripe.com", "a.b.example.co.uk" → "example.co.uk". */
 export function siteOf(domain: string): string {

@@ -20,7 +20,10 @@
 .imp-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .imp-err { margin: 0; color: var(--danger); font-size: var(--fs-sm); }
 .imp-done { margin: 0; display: flex; gap: 8px; align-items: flex-start; }
-.imp-done svg { flex: none; width: 16px; height: 16px; margin-top: 3px; color: var(--live); }
+.imp-done svg { flex: none; width: 16px; height: 16px; margin-top: 3px; color: var(--add); }
 /* Inside a Settings group: the group's own padding, the cards without their shadow. */
 .set-group .imp { padding: 12px 16px 14px; }
 .set-group .imp-pick { box-shadow: none; border: 1px solid var(--line-soft); }
+.set-group .tour-use { box-shadow: none; border: 1px solid var(--line); }
+.set-group .tour-use:hover { border-color: var(--line-soft); }
+.set-group .tour-use.on { border-color: var(--ink-muted); background: color-mix(in srgb, var(--surface-hover) 50%, var(--surface)); }

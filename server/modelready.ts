@@ -13,7 +13,7 @@ import { accountsOf, baseIdOf, orderedAccountsOf, shownProviders, needsKey, code
 import { getSettings } from './settings.ts';
 import { isServer } from './mode.ts';
 import { isMultiplayer } from './people.ts';
-import { isSubscription, orderSubscriptions } from './fallback.ts';
+import { isSubscription, orderSubscriptions, switchModeOf, type SwitchMode } from './fallback.ts';
 
 /** Is the Claude Code binary there (`bin`: an absolute path, or a name on the PATH)? */
 export function binInstalled(bin: string): boolean {
@@ -87,24 +87,52 @@ export const hasApiKey = (p: Provider, person: string | null) => !!readSharedKey
 /** Is this provider one of the person's subscriptions (Claude, ChatGPT plan, Google plan; fallback.ts)? */
 export const subscriptionOf = (p: Provider, person: string | null) => isSubscription(p, hasApiKey(p, person));
 
+/** May Taskdesk move a task to this provider by itself (the person's switch per account; default: subscriptions auto, the rest ask first)? */
+export const switchModeFor = (p: Provider, person: string | null): SwitchMode => switchModeOf(baseIdOf(p.id), subscriptionOf(p, person), getSettings(person).fallback);
+
+/** The same, for accounts: an account follows its agent's switch unless it has its own. */
+export const autoSwitchOf = (p: Provider, person: string | null): boolean => {
+  const own = getSettings(person).fallback.modes?.[p.id];
+  return (own ?? switchModeFor(p, person)) === 'auto';
+};
+
+/** Every provider's effective switch mode (the person's setting, else the default: subscription auto, the rest ask first), for the lists. */
+export const switchModes = (person: string | null, providers: Provider[] = listProviders()): Record<string, SwitchMode> =>
+  Object.fromEntries(subscriptionsShown(person, providers).map((p) => [p.id, switchModeFor(p, person)]));
+
 /**
- * The person's subscriptions in their order (Settings › AI providers: their own order, else their default provider first,
- * then by name). Not checked for readiness.
+ * All the person's providers in their one order (Settings › AI providers: their own order, then Claude, OpenAI,
+ * Google, Grok, the rest by name), accounts of an agent following it. Subscriptions and API keys alike; not checked for readiness.
  */
-export function subscriptionsFor(person: string | null, providers: Provider[] = listProviders()): Provider[] {
-  return subscriptionsShown(person, providers).flatMap((p) => orderedAccountsOf(p.id, person, providers).filter((a) => subscriptionOf(a, person)));
+export function providersInOrder(person: string | null, providers: Provider[] = listProviders()): Provider[] {
+  return subscriptionsShown(person, providers).flatMap((p) => orderedAccountsOf(p.id, person, providers));
 }
 
-/** The person's subscriptions as the lists show them: one per agent (an agent's further accounts follow it in
- *  subscriptionsFor, in the person's account order). Old orders that name an account count for its agent. */
+/** The providers Taskdesk may move a task to by itself (switch `auto`), in the person's order. Not checked for readiness. */
+export function subscriptionsFor(person: string | null, providers: Provider[] = listProviders()): Provider[] {
+  return providersInOrder(person, providers).filter((a) => autoSwitchOf(a, person));
+}
+
+/** The person's providers as the lists show them: one per agent (an agent's further accounts follow it in
+ *  providersInOrder, in the person's account order), every kind, in the one order. Old orders that name an account count for its agent. */
 export function subscriptionsShown(person: string | null, providers: Provider[] = listProviders()): Provider[] {
   const s = getSettings(person);
-  const subs = shownProviders(providers).filter((p) => accountsOf(p.id, providers).some((a) => subscriptionOf(a, person)));
-  return orderSubscriptions(subs, s.fallback.order.map(baseIdOf), s.use?.provider ? baseIdOf(s.use.provider) : null);
+  return orderSubscriptions(shownProviders(providers), s.fallback.order.map(baseIdOf));
+}
+
+/** The account the person picked by hand ("Use for new chats") while it still exists and has what it needs to start. */
+export function preferredProvider(person: string | null, providers: Provider[] = listProviders()): Provider | null {
+  const pref = getSettings(person).preferredAccount;
+  if (!pref) return null;
+  const id = pref.agent === 'claude' ? 'claude' : pref.account;
+  const p = providers.find((x) => x.id === id);
+  return p && looksReady(p, person) ? p : null;
 }
 
 /** The first subscription that looks ready (no network call), for Automatic's start; null when the person has none. */
 export function firstSubscription(person: string | null, providers: Provider[] = listProviders()): Provider | null {
+  const pref = preferredProvider(person, providers);
+  if (pref && (subscriptionOf(pref, person) || autoSwitchOf(pref, person))) return pref;
   return subscriptionsFor(person, providers).find((p) => looksReady(p, person)) ?? null;
 }
 
@@ -119,13 +147,15 @@ export function autoStart(person: string | null, providers: Provider[] = listPro
 }
 
 /**
- * The provider a new task starts on when none was picked: the one the person made default (⇧A), else their first ready
- * subscription (their order), else the first other provider that has what it needs. No vendor comes first by itself.
- * The first provider when nothing fits (the task then says what is missing).
+ * The provider a new task starts on when none was picked: the one the person made default (⇧A), else their manual
+ * account pick ("Use for new chats"), else their first ready subscription (their order), else the first other provider
+ * that has what it needs. No vendor comes first by itself. The first provider when nothing fits (the task then says what is missing).
  */
 export function defaultProvider(person: string | null, providers: Provider[] = listProviders()): { provider: string; model?: string } {
   const use = getSettings(person).use;
   if (use && providers.some((p) => p.id === use.provider)) return use;
+  const pref = preferredProvider(person, providers);
+  if (pref) return { provider: pref.id };
   const sub = firstSubscription(person, providers);
   if (sub) return { provider: sub.id };
   const other = providers.find((p) => looksReady(p, person));

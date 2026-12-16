@@ -101,7 +101,7 @@ test('chrome tabs: agents list and share the owner\'s tabs, late clients get the
   const asOther = { person: 'alice', actor: { kind: 'agent' as const, taskId: other.id, person: 'alice' } };
   const steal = await call(asOther, 'POST', '/api/chromebridge/tabs/11/share');
   assert.equal(steal.status, 409);
-  assert.match(String(steal.body.error), /another task/);
+  assert.match(String(steal.body.error), /another chat/);
   assert.equal((await call(asOther, 'DELETE', '/api/chromebridge/tabs/11/share')).status, 403);
   const seenByOther = (await call(asOther, 'GET', '/api/chromebridge/tabs')).body.tabs as { id: number; shared: boolean; sharedWithOtherTask?: boolean }[];
   assert.deepEqual(seenByOther.find((t) => t.id === 11), { ...seenByOther.find((t) => t.id === 11), shared: false, sharedWithOtherTask: true });

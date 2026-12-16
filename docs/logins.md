@@ -32,7 +32,7 @@ Everything outside these vaults cannot be reached (service accounts cannot read 
 ## How a fill works
 
 1. The agent calls `login_fill {reason, url?, item_id?, browser?}` (or `login_otp`, `login_list`). Taskdesk takes
-   the task's tab (the one the agent used last, or the one whose address contains `url`): `browser: "server"` in the
+   the chat's tab (the one the agent used last, or the one whose address contains `url`): `browser: "server"` in the
    person's server browser, `"computer"` in the person's own Chrome (below); without it, of the two the tab the agent
    used last (`pickTab` in `loginfill.ts`; `loginTab` in `browser.ts`).
 2. It finds the login items whose website host fits the tab's host (`hostMatch`), best fit first: the same host
@@ -67,7 +67,7 @@ Everything outside these vaults cannot be reached (service accounts cannot read 
    https on the tab's registrable domain (the server computes it), like `card_fill`.
    When no frame fills but a refused frame has login fields, the agent hears which host that frame is on instead of
    "open the sign-in form".
-5. Each fill is logged (site, item title, tier, task; never a value): an activity row in the task, the grant's list
+5. Each fill is logged (site, item title, tier, chat; never a value): an activity row in the chat, the grant's list
    on the iPhone, a line in the service log.
 
 The one-time code is made by Taskdesk from the item's TOTP secret (RFC 6238), so `login_otp` needs no new 1Password
@@ -79,11 +79,11 @@ Sites that block the server browser (shops, banks) are opened by the agent in th
 Taskdesk extension (`browser_mac`, `server/chromebridge.ts`). `login_fill` and `login_otp` work there the same way:
 host match, approvals, the in-page address check (`fillTab`) and the activity row are unchanged.
 
-- Which tab: only a tab a live `browser_mac` connection of this task has an open session on (a tab the agent opened,
-  its popups, or one of the person's tabs shared with this task), newest use first (`bridgeTaskTab`). The person's
-  other tabs and other tasks' tabs are never filled.
+- Which tab: only a tab a live `browser_mac` connection of this chat has an open session on (a tab the agent opened,
+  its popups, or one of the person's tabs shared with this chat), newest use first (`bridgeTaskTab`). The person's
+  other tabs and other chats' tabs are never filled.
 - Taskdesk's own calls: the fill runs on the server (`bridgeFill`), not through the agent's MCP server. The extension
-  lets one client drive a tab at a time, so the calls go as the task's client that holds the tab, in its session on
+  lets one client drive a tab at a time, so the calls go as the chat's client that holds the tab, in its session on
   the tab, with ids of Taskdesk's own (`td-<random>-n`): their answers go to Taskdesk only, never to the client, and a
   client may not use such ids, and a late answer is dropped too. Only `Page.getFrameTree`, `Page.createIsolatedWorld`
   and `Runtime.callFunctionOn` go to the tab; attach and detach keep the agent's session.
@@ -105,7 +105,7 @@ host match, approvals, the in-page address check (`fillTab`) and the activity ro
   in the server browser.
 - The Taskdesk Chrome profile shared over the SSH tunnel (`macbrowser.ts`, used only while the extension is not
   connected) gets no fill: an agent's `browser_mac` there is a plain DevTools connection to that Chrome, with no tabs
-  per task and no place to scrub. `login_fill` then says so (`TUNNEL_NO_FILL`).
+  per chat and no place to scrub. `login_fill` then says so (`TUNNEL_NO_FILL`).
 
 ### Sign in with Google, Microsoft or Apple
 
@@ -134,20 +134,55 @@ is then the provider's account, so it is the one to keep in a vault:
 > profile as a suspected hijack and locks the personal account immediately, requiring recovery from a previously trusted
 > device. Use your own computer's browser instead (or Meta API tokens / system users where supported).
 
+Other sites do the same: LinkedIn, TikTok and X restrict or lock accounts, Amazon and PayPal can put the whole account
+(orders, money) on hold for review.
+
+Taskdesk warns before it happens, but only until the server has a home IP. One list, `server/hardsites.json` (read by
+`server/hardsites.ts`), names the sites that lock accounts signed in from a server (Meta's sites, LinkedIn, TikTok, X,
+Snapchat, Pinterest, Reddit, Amazon, eBay, Etsy, PayPal, Venmo, Cash App, Coinbase, Robinhood, the big US banks, Upwork,
+Fiverr) and the sites that block or keep checking a server's address (Walmart, Target, Best Buy, Nike, Adidas, Delta,
+United, American Airlines, Uber, Lyft, DoorDash, Instacart, Yelp, Zillow, Discord, Shopify, Claude, ChatGPT). How the
+list is made and how it grows from people's reports: [hard-sites.md](hard-sites.md).
+
+Before a home IP exists:
+
+- `login_fill` and `login_otp` do not fill a site on the list in the server browser until the person saw a warning card
+  in the chat and chose **Sign in anyway**. Only the person can pick it (an agent's click gets 403), and it holds for
+  that site in that chat. **Not from the server** allows nothing; the agent is told to use `browser_mac` or ask the
+  person to do the step in their own browser. **Set up a home IP** opens Settings › Agent browser › Home IP.
+- An agent's first visit to a site on the list puts up a hint card once per chat (no wait; **Set up a home IP** or
+  **Not now**).
+- Fills in the person's own Chrome (`browser_mac`) never get a warning.
+
+The home IP (`server/homeip.ts`, Settings › Agent browser › Home IP, admins only) is a residential or ISP proxy (IPRoyal's
+static residential proxies are the recommended provider) as the server browser's `careful` exit. The admin pastes its
+address with the login (`http://user:pass@host:port`, `socks5://…`, or IPRoyal's `host:port:user:pass`); Taskdesk checks
+it through a TLS request to a "what is my IP" page, keeps it in `<data>/browser/home-ip.json` (mode 600, never shown
+again; the local proxy `server/browserproxy.ts` sends the login upstream: `Proxy-Authorization` for HTTP, RFC 1929 for
+SOCKS5) and puts the whole list (plus `challenges.cloudflare.com`) on it, with careful pacing (`server/careful.ts`). Each
+site can be taken off again (it stays off when the list grows, `off`), or **Every site through the home IP** sends
+everything there. A careful exit from the server's own settings (`TASKDESK_BROWSER_EXITS`, e.g. Taskdesk Cloud's
+dedicated ISP proxy) counts as set up too and gets the same list once per list version (`HARD_LIST_VERSION`). Chats
+whose card waited for it are told when it is set up.
+
+Once a home IP exists, Taskdesk never warns again: the sites on it go through it, and a site the admin took off it is
+their choice. A site that blocks the server browser anyway (on the list or not) gets the blocked-site card, with Try it
+through the home IP, Always, and a Report to Taskdesk tickbox ([hard-sites.md](hard-sites.md)).
+
 ## On-request vaults
 
 - At setup the token is sealed to the iPhone's key for the purpose `release` ("Sealed tokens" below). The server
   stores only the ciphertext.
-- A fill without an approval asks the phone: a push, and the request on Settings → Passwords and keys → Your devices → Website logins (site, item, vault, task,
-  reason). Requests of one task within 2 minutes join the open request: one push, one card, one Face ID. The phone
+- A fill without an approval asks the phone: a push, and the request on Settings → Passwords and keys → Your devices → Website logins (site, item, vault, chat,
+  reason). Requests of one chat within 2 minutes join the open request: one push, one card, one Face ID. The phone
   approves the revision it showed (`rev`): an item that joined since is refused until the person looks again; once
-  approved, nothing joins. At most 4 requests per task in 10 minutes that the person did not approve (open, denied, failed): approved ones never count, so a workflow that asks again on every run is not locked out after a yes. A site with no known item asks for one vault
+  approved, nothing joins. At most 4 requests per chat in 10 minutes that the person did not approve (open, denied, failed): approved ones never count, so a scheduled chat that asks again on every run is not locked out after a yes. A site with no known item asks for one vault
   at a time.
-- Approve: Face ID, the phone opens the sealed token(s) and sends them over the phone listener (Tailscale + the
+- Approve: Face ID, the phone opens the sealed token(s) and sends them over the phone listener (the Taskdesk network + the
   person's bearer token). A token must hash to the one of the vault's setup (`tokenHash`). Taskdesk fetches exactly the request's item(s) with them (one `item get` each; a site with
   no known item first lists the vault's titles and URLs once) and drops the token right away. Only those items'
   secrets (username, password, TOTP secret) stay in the service's memory, for 2 hours (`minutes` per person,
-  default 120), for that task and those sites. A new site or another task asks again.
+  default 120), for that chat and those sites. A new site or another chat asks again.
 - End now (on the phone, or in the app: Settings › Passwords and keys › Website logins now, ⌫ there, or ⌘K "End
   now: …"), the end of the time, or a restart forget them. Deny is final for that request. End now in the app works
   without the phone: ending only takes rights away, so the person's own browser or desktop app may do it (never an
@@ -156,8 +191,8 @@ is then the provider's account, so it is the one to keep in a vault:
   goes to the computer unsigned (`guard-end`), which only drops it, so a server can still never make or stretch one
   (`server/liveaccess.ts`, `server/routes/approvals.ts`).
 - A request has no time limit: it stays open (on the phone, on the Mac and in the app) until the person approves or
-  denies it, also across a restart of the service (it holds no secret: task, reason, sites, item titles). It closes
-  when its task is archived, deleted or handed over to another person (`server/taskapprovals.ts`, `endedBy: task`,
+  denies it, also across a restart of the service (it holds no secret: chat, reason, sites, item titles). It closes
+  when its chat is archived, deleted or handed over to another person (`server/taskapprovals.ts`, `endedBy: task`,
   no message to the agent). An approval that was still being fetched when the service restarted is open again as a
   new revision (the opened tokens were in memory only), so the person approves once more. A late approval reaches
   the agent as a message ("approved … call login_fill again now"), whenever it comes. The same holds for cards,
@@ -167,17 +202,17 @@ is then the provider's account, so it is the one to keep in a vault:
   it needs a reload.
 - Because a request stays open, asking again never piles up requests, and a late approval only ever covers what the
   person saw:
-  - Website logins: a task's new request joins its open one from the last 2 minutes, or its open one for the same
+  - Website logins: a chat's new request joins its open one from the last 2 minutes, or its open one for the same
     site however old (new items, sites or reason: a new revision, shown again; an approval of the older revision is
     refused).
-  - Cards: a new `card_fill` on the same site replaces the task's open card request (`endedBy: replaced`). An
+  - Cards: a new `card_fill` on the same site replaces the chat's open card request (`endedBy: replaced`). An
     approved card fills only a call with the same card, the same amount and the same submit; another one asks again.
-  - Mac guard: a later job of the task with another command updates the open request (a new revision): the Mac's
+  - Mac guard: a later job of the chat with another command updates the open request (a new revision): the Mac's
     dialog is replaced, the phone shows the new command, and an approval signed for the old text is refused. A
     one-job ("every time") approval covers only the command it showed.
-  - Every kind keeps at most 10 open requests per task (a new one closes the oldest, `endedBy: replaced`); logins,
-    cards and SMS codes also take at most 4 new requests per task in 10 minutes.
-  - At start, Taskdesk closes the open requests of tasks that are gone or archived (unless a workflow of the task
+  - Every kind keeps at most 10 open requests per chat (a new one closes the oldest, `endedBy: replaced`); logins,
+    cards and SMS codes also take at most 4 new requests per chat in 10 minutes.
+  - At start, Taskdesk closes the open requests of chats that are gone or archived (unless a schedule of the chat
     still runs) and Mac guard requests for a Mac that is no longer paired (`closeAtStart` in
     `server/taskapprovals.ts`).
   - An open 1Password change (`login_change`) keeps its proposed new values (a new password included) in
@@ -225,6 +260,8 @@ every end: `server/sealed.ts` (server, Mac setup, the Mac's companion share), `i
   more and there is no fallback: the server treats them as missing (`isSealed`). Item vaults the paired Mac holds come
   back to the phone by themselves (companion share, `phoneNeeds`); on-request vaults and vaults added on the phone
   alone need their setup again.
+
+Connector sign-ins at "Asks you" use these boxes too, but never `release`: their vault is at "Never", and a device opens its `keep` box only to refresh the sign-in itself and hand the server a short-lived access token ([security-model.md](security-model.md) "Connector sign-ins: the device mints the access token").
 
 ## Devices: the phone and any number of computers
 
@@ -297,7 +334,7 @@ shows a server (caps `logins-key`, `logins-share`, `logins-ask`, `guard-pair2`, 
   - The app checks that the private half it reads fits the public half it gave the server; a keyring that is locked or
     gone gives an error, not a new key.
 - **The person's yes:** each release and each "give your phone these vaults" asks in the app's own dialog, with the
-  Mac's words (what opens, for which task and sites). After a yes:
+  Mac's words (what opens, for which chat and sites). After a yes:
   - Windows with Windows Hello set up asks Windows Hello too (face, fingerprint or PIN; `presence: hello`), through
     `UserConsentVerifier` in Windows PowerShell 5.1, which projects WinRT (the text goes in the environment, never on
     the command line). A key set up with Hello keeps needing it: when Hello is not there later (busy, turned off),
@@ -318,10 +355,10 @@ shows a server (caps `logins-key`, `logins-share`, `logins-ask`, `guard-pair2`, 
   ask DPAPI or the keyring for the key without asking the person. The plan to close that gap: "Hardware keys on Windows
   and Linux" below.
 - **Commands there always ask** (`allowedHere` in `computeragent.cjs`): once the app holds a key, it asks the person
-  before every task's first command, file action or Chrome install there, even when the server says "Run on my computer
+  before every chat's first command, file action or Chrome install there, even when the server says "Run on my computer
   without asking" (`auto`). The server's word alone must not let a command run unasked that could read the key as that
   user, and only the app can hold that line, so the server counts the approvals of a Windows or Linux computer always
-  (`macTrusted`). Within a task the person allowed there (8 h), its commands could still read the key; Your devices
+  (`macTrusted`). Within a chat the person allowed there (8 h), its commands could still read the key; Your devices
   says so.
 - **The dialog is not a hardware check:** a program of that user that can click on the screen (an agent with computer
   use, `xdotool` on X11, UI Automation on Windows) could press the dialog's button. Taskdesk's own agents reach the
@@ -519,9 +556,16 @@ it, also not one that runs as the same person (an agent with a shell there):
   start (no dismiss for good), and a sidebar notice stays until it is done (elsewhere it says to open Taskdesk on that
   computer). "Switch now" runs the steps one after the other and shows each: the vaults only that computer holds go to
   the phone first (Give phone N vaults, approved there with Touch ID; no phone or not linked: the dialog says what is
-  needed, since the old key's copies would be lost), then the new bound key (`key --rebind`,
-  `setUpComputer(replace)`, Touch ID), then the phone pairs again (it seals its vaults to the key the pairing covers);
-  the dialog follows the pairing and says when it is done. Settings › Passwords and keys › Your devices › Computers ›
+  needed, since the old key's copies would be lost; the step shows only when there are such vaults), then the new
+  bound key (`key --rebind`, `setUpComputer(replace)`, Touch ID), then the phone pairs again (it seals its vaults to
+  the key the pairing covers). For that last step the dialog sends the phone a notification by itself
+  (`POST /api/passwords/switch-phone`, `notifyVault` with `grant: relink-<computer>`, "Send again" repeats it).
+  The phone learns of a pending switch through `relink` in GET /api/vault (`relinkOf` in sitelogins.ts).
+  On iPhone the approval poll opens Your computer with "Link again" at the top even if the app is already open
+  and no notification arrives. An approval on screen goes first. Closing the page leaves it in Settings until
+  the next visit at least 10 minutes later. Tapping the notification opens the page too. Linking starts when the
+  person taps "Link again". On Android a notification tap starts linking directly. Compare the code on both
+  devices before clicking Trust on the computer, then confirm on the phone. The dialog follows the pairing and says when it is done. Settings › Passwords and keys › Your devices › Computers ›
   Bind key (C; on the web only) opens the same dialog. The phone apps only say it on Your devices (`switchKey`: "needs a
   one-time security switch; open Taskdesk on it"), with no button: the switch needs Touch ID on that computer.
 - Left open: the dialog's text comes from whoever starts the helper, so an agent could show a request that reads
@@ -576,13 +620,13 @@ There is no step of its own: the one pairing covers both (the older "Add this Ma
   (`--no-mac` seals to the phone only). A setup run without the Mac copy drops the old one (it would hold an old token).
 - A request: when it opens (and when an item joins, 2 s after), the server sends `logins-ask` with the request and the
   Mac's sealed copies to the Mac (`server/loginsonmac.ts`); the Mac (`server/loginsmac.ts`) posts a notification and the
-  helper shows the request (task, sites, logins with their vaults, reason, how long) with "Approve with Touch ID" /
+  helper shows the request (chat, sites, logins with their vaults, reason, how long) with "Approve with Touch ID" /
   "Deny", one at a time. Approve: Touch ID, the helper opens the tokens and they go straight back over the Mac channel
   (`logins-local`), into `approveLogin` like the phone's (the same checks: the revision shown, `tokenHash`, only the
   request's items). The app shows open requests in the sidebar ("Show on Mac" shows the dialog again; the app itself
   cannot approve). The first approval wins (the other is refused: the request is not pending any more), a deny wins
   over a later approval and over one still fetching; the other device's card closes (`logins-dismiss`, the phone's
-  list reloads). Grant semantics are the same (task + site, 2 h, bundling).
+  list reloads). Grant semantics are the same (chat + site, 2 h, bundling).
 - Each time the Mac connects (after sleep, or a restart of either side) the server sends its open requests again
   (`reaskAllOnMac`, and `items-ask` on `items-hello`); the Mac shows one dialog at a time and skips one it shows
   already.
@@ -636,7 +680,7 @@ tokens are sealed for the purpose `keep` and open only as that, never as an on-r
 - **What agents see.** `login_list` shows item vaults with usernames and the vault slug, and searches title, site and
   username (`query`). `login_fill` on a site asks for exactly the items of that site (at most 5), never "any login".
 - **Approve on the iPhone.** The phone draws the whole request from the text it signs and from nothing else
-  (`releaseText` v2, canonical JSON: grant, revision, person, task, reason, minutes, sites, every vault's name and
+  (`releaseText` v2, canonical JSON: grant, revision, person, chat, reason, minutes, sites, every vault's name and
   1Password account, each item's vault, id, title, site and a card's last 4, a card's amount and whether Taskdesk
   presses pay; valid 10 min), and signs the byte 0xFF, `taskdesk-logins/shown/v2\n` and that text. Builds before
   signed any string the server sent them; a Swift string is valid UTF-8 and never holds 0xFF, so no such build can be
@@ -651,7 +695,7 @@ tokens are sealed for the purpose `keep` and open only as that, never as an on-r
 - **Approve on the Mac.** The same request shows in a dialog (`items-ask`, Touch ID, `confirm`). The Mac first reads
   the items the request names itself (and refuses any whose id, title, site or last 4 do not fit), draws the dialog
   from those reads and its own vault names, and after Touch ID sends exactly the items it showed (`items-local`). Only
-  the task, the reason and a card's amount are the server's words there (they decide nothing).
+  the chat, the reason and a card's amount are the server's words there (they decide nothing).
 - **Vaults by account and name.** The signed texts name each vault with its 1Password account; the Mac uses a vault
   only when its own list has that slug once, with that name and account. Two vaults of the same name in two accounts
   would share a slug (the server knows vaults by slug): the setup refuses the second one, and a list that has both
@@ -659,7 +703,7 @@ tokens are sealed for the purpose `keep` and open only as that, never as an on-r
 - **Changes.** `login_change` proposes one change (create, edit, delete or archive, move). The person sees it as old →
   new (`changeLines`, never a password) and approves it; the phone signs the change itself (`changeText` v2: the
   canonical JSON of the change with a given password and one-time-code secret only as SHA-256 hashes, the item as it
-  was (title, website, username), the vaults with their accounts, task and reason; valid 24 h so a sleeping Mac can
+  was (title, website, username), the vaults with their accounts, chat and reason; valid 24 h so a sleeping Mac can
   still run it) and draws its lines from that text (`ShownChange` in `WebLogins.swift`, the same lines as
   `changeLinesOf`; `server/shown.cases.json` holds cases both test). The Mac checks it like a release, takes the
   password and code the server hands along only when they hash to the signed ones, reads the item live and refuses
@@ -702,7 +746,7 @@ which the extension in the person's own Chrome does not reach as targets of thei
 
 - Always on request: a card fills only from an on-request vault (a card in a free vault is listed but refused), and
   every fill needs an approval on the iPhone (Face ID) or the Mac (Touch ID). The approval shows the site, the card's
-  title and last 4 digits, the task, the reason and the amount the agent named (`amount` is shown, not checked
+  title and last 4 digits, the chat, the reason and the amount the agent named (`amount` is shown, not checked
   against the page), and whether Taskdesk presses the pay button (`submit`).
 - One approval, one fill: an approved card waits 10 minutes for its fill; the first fill that types any card field
   uses it up (`endedBy: used`) and its secrets are gone. The next payment asks again. Card requests never join login
@@ -756,7 +800,7 @@ which the extension in the person's own Chrome does not reach as targets of thei
   shows the server's description of it. The iPhone draws item releases and changes only from the text its Face ID
   signs; the Mac checks that signature, the vaults (name and account) and the items (id, title, site, last 4, and the
   item's live title before a change) against 1Password itself, and runs exactly the signed change. The Mac's own
-  dialog is drawn from its own reads. What stays the server's word: the task title, the reason and a card's amount
+  dialog is drawn from its own reads. What stays the server's word: the chat title, the reason and a card's amount
   (shown, signed, but nobody can check them), and for on-request vaults everything except which vaults open: the
   device hands the whole token of each vault it names to the server (see "during an approval" below), so the sites
   and items shown for those cannot bound what a broken-into server reads with it. Both devices name those vaults from
@@ -773,8 +817,8 @@ which the extension in the person's own Chrome does not reach as targets of thei
   stand as a whole value. On the computer, other ways an agent may have there are not scrubbed either: `cua_mac`
   (screenshots, Cua Driver's own browser tools) and `run_on_mac` while it runs without asking. Treat a login an
   agent may fill as one it could learn if it tried; the tiers decide which logins that is.
-- Other people's messages: a person who may reply to a task (another admin) can make its agent use the owner's free
-  logins and approvals of that task. Same as everything else such a person can do in that task.
+- Other people's messages: a person who may reply to a chat (another admin) can make its agent use the owner's free
+  logins and approvals of that chat. Same as everything else such a person can do in that chat.
 - Anti-phishing: only into a tab whose host fits the item's host or its registrable domain (Public Suffix List, private suffixes included), checked on the server and again inside the page (the server passes the registrable domains along). A takeover of any subdomain of a site (a dangling DNS record) could receive that site's login. Accepted risk: on services that give each customer a subdomain of their own domain without a Public Suffix List entry (Okta, Auth0, Atlassian, Slack, Zendesk, SharePoint, Salesforce, WordPress, …), a login for `mycorp.okta.com` also fills on another customer's `attacker.okta.com`, and an approval for the site covers it. An agent led there by a page could hand the login to that tenant.
 - Free vault: anyone who is root on the server, or the `taskdesk` service user, can read the free vault's token and
   so the whole free vault. Put only what agents may use freely there.
@@ -887,7 +931,7 @@ for one vault (Developer → Service accounts → New, the vault with "Read item
 then in Taskdesk open Settings › Passwords and keys, type the vault's name and paste the token into the hidden field. Taskdesk
 checks that the token reads that vault (its list is the index), stores it like the setup script does (service-only
 file), and never shows it again. The same rule as step 4 below: the token goes to the server in the clear over the
-Tailscale HTTPS connection. On-request and item vaults (and payment cards) still need the phone or the Mac, below:
+Taskdesk network's encrypted connection. On-request and item vaults (and payment cards) still need the phone or the Mac, below:
 their tokens never reach the server in the clear.
 
 1. On the server (done by `install-server.sh`): `sudo ./scripts/install-op.sh` puts the pinned 1Password CLI into
@@ -909,7 +953,7 @@ their tokens never reach the server in the clear.
 
    1Password asks for Touch ID. For each vault the script lists the items (titles and URLs), makes a read-only
    service account (`op service-account create … --vault "<vault>:read_items" --raw`), and sends the token straight to
-   the server: in the clear over the Tailscale HTTPS connection for the free vault, sealed to the iPhone key for the
+   the server: in the clear over the Taskdesk network's encrypted connection for the free vault, sealed to the iPhone key for the
    others. The token is never printed. `--dry-run` only checks. If the account address is ambiguous (several
    accounts on my.1password.eu), use the account ID from `op account list`. Run it yourself in the Mac's Terminal
    (not through an agent).
@@ -926,14 +970,14 @@ Delete the old service accounts in 1Password.
 Some sites send a code by SMS (bank TANs, smsTAN sign-ins). iOS lets no app read SMS, so:
 
 1. The agent makes the site send the SMS, then calls `sms_code {reason, from?, url?, submit?}`. Taskdesk opens a
-   request for the task and the tab's site (`server/smscode.ts`) and pushes it to the iPhone (`open: vault`).
-2. On the iPhone (Settings › Connectors, or the push) the request shows the site, the purpose, the task and the code
+   request for the chat and the tab's site (`server/smscode.ts`) and pushes it to the iPhone (`open: vault`).
+2. On the iPhone (Settings › Connectors, or the push) the request shows the site, the purpose, the chat and the code
    field. The code is already in it when the Shortcuts automation kept it; else iOS suggests it above the keyboard
    (`textContentType(.oneTimeCode)`). "Send with Face ID" posts it to `/api/vault/sms/<id>/approve` (phone listener only).
-3. Taskdesk types it once into the code field of the task's tab (`loginfill.ts`, the tab's exact host, https only)
+3. Taskdesk types it once into the code field of the chat's tab (`loginfill.ts`, the tab's exact host, https only)
    and drops it. The agent never sees it. An approved code runs out after 5 minutes. A request waits for the person
-   with no time limit, also across a restart (`<data>/sms-requests.json`, 0600: task, site, reason, never a code),
-   until it is approved, denied, or its task is archived, deleted or handed over; a code approved before a restart is
+   with no time limit, also across a restart (`<data>/sms-requests.json`, 0600: chat, site, reason, never a code),
+   until it is approved, denied, or its chat is archived, deleted or handed over; a code approved before a restart is
    gone with it (memory only).
 
 The automation (once per iPhone): Shortcuts › Automation › + › Message › Message Contains "Code" (one more each for

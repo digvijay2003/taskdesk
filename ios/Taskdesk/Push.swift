@@ -41,11 +41,11 @@ final class Push: NSObject, ObservableObject {
     /// The kinds of notifications, as server/push.ts `NOTIFY_KINDS` names them. Each can be turned off on its own.
     struct Kind: Identifiable { let id: String; let title: String; let detail: String }
     static var kinds: [Kind] { [
-        Kind(id: "question", title: tr("Questions"), detail: tr("A task asks you something or waits for your reply")),
+        Kind(id: "question", title: tr("Questions"), detail: tr("A chat asks you something or waits for your reply")),
         Kind(id: "approval", title: tr("Approvals"), detail: tr("{biometry} requests: protected accounts, your computer, logins, cards, SMS codes, passkeys", ["biometry": Biometry.name])),
-        Kind(id: "done", title: tr("Done"), detail: tr("A task finished and shows its result")),
-        Kind(id: "problem", title: tr("Errors and limits"), detail: tr("A task stopped with an error or hit a usage limit")),
-        Kind(id: "reminder", title: tr("Back from Later"), detail: tr("A task you put away comes back")),
+        Kind(id: "done", title: tr("Done"), detail: tr("A chat finished and shows its result")),
+        Kind(id: "problem", title: tr("Errors and limits"), detail: tr("A chat stopped with an error or hit a usage limit")),
+        Kind(id: "reminder", title: tr("Back from Later"), detail: tr("A chat in Later comes back")),
         Kind(id: "todo", title: tr("To-do reminders"), detail: tr("A reminder you set on a to-do")),
         Kind(id: "account", title: tr("Logins and handovers"), detail: tr("A login or connector broke, a Bot is handed over to you")),
     ] }
@@ -194,7 +194,9 @@ final class Push: NSObject, ObservableObject {
         guard ApprovalCenter.shared.shown.isEmpty, let data = ApprovalCenter.shared.vault,
               let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
         let logins = o["logins"] as? [String: Any]
-        if logins?["macToAdd"] is [String: Any] && MacGuardKey.pairedLoginsKey != nil { openMac = true }
+        // A pending security switch is handled by the approval poll, including while the app stays open.
+        if !(logins?["relink"] is [String: Any]), logins?["macToAdd"] is [String: Any],
+           MacGuardKey.pairedLoginsKey != nil { openMac = true }
     }
 
     /// A test notification to this person's phones. Returns what to show.
@@ -271,7 +273,7 @@ final class Push: NSObject, ObservableObject {
             // Not sent: say so, so the answer is not silently lost (a tap opens the task).
             let c = UNMutableNotificationContent()
             c.title = tr("Not sent")
-            c.body = tr("Taskdesk was not reachable. Open the task to answer.")
+            c.body = tr("Taskdesk was not reachable. Open the chat to answer.")
             c.userInfo = sid.map { ["taskId": id, "sid": $0] } ?? ["taskId": id]
             c.threadIdentifier = PushBadges.thread(sid: sid, taskId: id)
             try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "failed-\(PushBadges.thread(sid: sid, taskId: id))", content: c, trigger: nil))
@@ -296,7 +298,7 @@ final class Push: NSObject, ObservableObject {
     }
 
     /// A button run while the app stays in the background started the Taskdesk network's node: end it again.
-    private nonisolated static func stopNetInBackground() async {
+    nonisolated static func stopNetInBackground() async {
         await MainActor.run { if UIApplication.shared.applicationState == .background { MeshNet.stop() } }
     }
 
@@ -349,16 +351,18 @@ final class Push: NSObject, ObservableObject {
 extension Push: UNUserNotificationCenterDelegate {
     /// The app is open: still show it, unless that task is on screen anyway.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        let info = PushSeal.opened(notification.request.content.userInfo)
         // A server no longer saved: nothing shows.
-        if !PushBadges.known(PushSeal.opened(notification.request.content.userInfo)["sid"] as? String) { return [] }
-        // A request for an approval while the app is open: the approval popup opens at once, no banner needed.
-        let open = PushSeal.opened(notification.request.content.userInfo)["open"] as? String
-        if open == "vault" || open == "mac" {
+        if !PushBadges.known(info["sid"] as? String) { return [] }
+        if ComputerPush(info) == .relink, await ApprovalCenter.shared.refreshRelink(sid: info["sid"] as? String) {
+            return [.list]
+        }
+        // Regular approvals have their own popup.
+        if ComputerPush.usesApprovalPopup(info) {
             await ApprovalCenter.shared.refresh(force: true)
             return [.list]
         }
         // A priority task's card: the app's own heads-up shows it (not while that task is open), with a sound.
-        let info = PushSeal.opened(notification.request.content.userInfo)
         if info["priority"] as? Bool == true, let id = info["taskId"] as? String {
             await MainActor.run { Push.shared.priorityCard = id }
             return [.list, .sound]
@@ -395,6 +399,8 @@ extension Push: UNUserNotificationCenterDelegate {
             await Push.perform(action, info: info, text: text)
             return
         }
+        // Dismissing a linking banner must not switch servers or start a pairing.
+        if action == UNNotificationDismissActionIdentifier, ComputerPush(info) != nil { return }
         // A notification of another saved server: the app goes to that server first (its tasks, its approvals).
         let sid = info["sid"] as? String
         if let id = info["taskId"] as? String, info["open"] == nil {
@@ -402,12 +408,12 @@ extension Push: UNUserNotificationCenterDelegate {
             return
         }
         if await switchTo(sid) { try? await Task.sleep(for: .milliseconds(300)) }
-        // A computer that asks to be paired (grant "pair-<id>", server macchannel.ts): Your computer, where Allow decides.
-        if info["open"] as? String == "mac", (info["grant"] as? String)?.hasPrefix("pair-") == true {
+        // A tap opens the page. Only the button there starts a new pairing.
+        if ComputerPush(info) != nil {
             await MainActor.run { Push.shared.openMac = true }
             return
         }
-        if ["vault", "mac"].contains(info["open"] as? String) {
+        if ComputerPush.usesApprovalPopup(info) {
             await Push.shared.checkVault()
             return
         }
@@ -444,6 +450,20 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         let sid = userInfo["sid"] as? String
         // A server no longer saved (removed while it could not be told): its pushes are dropped.
         guard PushBadges.known(sid) else { return .noData }
+        if let id = userInfo["mintForget"] as? String {
+            await MintHolder.shared.forget(id)
+            return .newData
+        }
+        if let id = userInfo["mintRemint"] as? String {
+            let named = sid.map { !$0.isEmpty } ?? false
+            if let pairing = named ? Pairing.load(id: sid!) : Pairing.load() {
+                var api = API(pairing: pairing)
+                api.direct = true
+                await MintHolder.shared.remint(id: id, api: api)
+                await Push.stopNetInBackground()
+            }
+            return .newData
+        }
         if let ids = userInfo["clear"] as? [String] { await Push.clear(ids, sid: sid) }
         // Each server sends its own count (with several servers in the payload, also as a silent push of its own): the
         // badge is the sum over every saved server.
@@ -459,9 +479,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         Task { @MainActor in Push.shared.didFail(error) }
     }
 
-    /// iPhone: portrait, except while the media viewer is open (Orientation). iPad: every way.
+    /// A wide window (the open iPhone Duo, an iPad) turns every way; a narrow one stays upright except in the media viewer
+    /// (Orientation in MediaViewer.swift).
     func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
-        if UIDevice.current.userInterfaceIdiom == .pad { return .all }
-        return MainActor.assumeIsolated { Orientation.landscapeAllowed } ? .allButUpsideDown : .portrait
+        MainActor.assumeIsolated { Orientation.mask(for: window) }
     }
 }

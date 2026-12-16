@@ -3,7 +3,7 @@ name: Android release
 # Builds the Android app's release bundle (AAB), signed with the upload key, and uploads it to Google Play
 # (docs/maintainers/android.md, "Release (Google Play)"). Every upload goes to internal testing: the edge channel (docs/RELEASING.md,
 # "Channels and promotion"; .github/workflows/promote.yml moves a build on to `beta` or `production`). Runs on every
-# push to master that changes android/ or mesh/, every night as a fallback when android/ or mesh/ changed since the
+# push to a release/* branch that changes build inputs, every hour on master when those inputs changed since the
 # last release (tag `android-b*`, `android-v*` before #1008), or by hand (Actions › Android release › Run workflow,
 # track `internal` by default). Version (docs/RELEASING.md, "Version names"): versionName = package.json's version,
 # the same on every platform (android/VERSION is its copy, so a version change starts a build); versionCode = 100 +
@@ -25,7 +25,8 @@ on:
         default: completed
         required: true
   push:
-    branches: [master, 'release/*']
+    # Not master: its builds come from the hourly run below (a Play upload per merge piled up), by hand at once.
+    branches: ['release/*']
     paths:
       - 'android/**'
       - 'mesh/**'
@@ -33,17 +34,16 @@ on:
       - 'scripts/mesh-go.sh'
       - '.github/workflows/android-release.yml'
   schedule:
-    - cron: '17 2 * * *' # every night; skipped when android/ has no change since the last release
+    - cron: '27 * * * *' # every hour; skipped when the build inputs have not changed since the last release
 
 permissions:
   contents: write # the build tag android-b<versionCode>
   id-token: write # the GitHub OIDC token Google exchanges for the Play service account
 
 concurrency:
-  # One at a time, never cancelled: two Google Play edits at once conflict (one commit fails). GitHub keeps at most one run waiting in a group, so a newer push
-  # replaces a run that has not started yet; the newer run uploads the newer master, which contains the older change.
+  # Serialize Google Play edits and keep waiting manual uploads when an hourly run arrives.
   group: android-release
-  cancel-in-progress: false
+  queue: max
 
 jobs:
   release:
@@ -87,8 +87,14 @@ jobs:
             fi
           fi
           last=$(git describe --tags --abbrev=0 --match 'android-b*' --match 'android-v*' HEAD 2>/dev/null || true)
-          if [ "$EVENT" = schedule ] && [ -n "$last" ] && git diff --quiet "$last" HEAD -- android/ mesh/; then
-            echo "::notice::No change in android/ or mesh/ since $last: no release tonight."; echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+          if [ "$EVENT" = schedule ] && [ -n "$last" ]; then
+            # Use the same build inputs as the release-branch push trigger.
+            mapfile -t paths < <(awk '/^    paths:/{p=1;next} p&&/^      - /{gsub(/^      - |\047/,"");print;next} p{exit}' .github/workflows/android-release.yml)
+            [ "${#paths[@]}" -gt 0 ] || { echo "::error::Android release push paths are missing."; exit 1; }
+            if git diff --quiet "$last" HEAD -- "${paths[@]/#/:(glob)}"; then
+              echo "::notice::No change in Android build inputs since $last: no release this hour."
+              echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+            fi
           fi
           echo "go=true" >> "$GITHUB_OUTPUT"
           # versionName: package.json's version (android/VERSION is its copy and must agree, release-lib.test.mjs).

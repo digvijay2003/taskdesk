@@ -104,7 +104,7 @@ test('another level takes it from tasks at once', async () => {
   v.setKitAsk('ann', 'linear', false);
   assert.deepEqual(taskVaults(t), []);
   const r = (await call(t.id, 'linear', 'list_issues')) as { error?: { message: string } };
-  assert.match(r.error!.message, /not a connector of this task that asks you/);
+  assert.match(r.error!.message, /not a connector of this chat that asks you/);
   v.setKitAsk('ann', 'linear', true);
 });
 

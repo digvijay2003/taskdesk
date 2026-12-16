@@ -1,0 +1,7 @@
+/* Icon (web/ui/parts.tsx) and the three icon sizes (docs/ui.md): 12 inside small text, chips and badges; 16 in rows,
+   buttons, menus and inputs; 20 for status marks in big rows and toolbars. web/icons.tsx draws each icon at one of
+   them; a page never scales an icon to another size. */
+.icon { display: inline-flex; flex: none; align-items: center; justify-content: center; vertical-align: middle; }
+.icon.s12 > svg { width: 12px; height: 12px; }
+.icon.s16 > svg { width: 16px; height: 16px; }
+.icon.s20 > svg { width: 20px; height: 20px; }

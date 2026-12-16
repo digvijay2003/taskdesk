@@ -365,3 +365,21 @@ test('"Asks you" for a kit connector: a restart ends its accesses, open requests
   again.approve('alice', open.id, undefined, undefined);
   assert.equal(again.getGrant(open.id)?.state, 'active');
 });
+
+test('an old request approved after 200 newer ones stays live, and can be ended', () => {
+  const a = fresh();
+  const ask = (taskId: string) => v.request({ person: 'alice', taskId, taskTitle: 'x', account: a, reason: 'read one mail' });
+  const old = ask('t-old');
+  for (let i = 0; i < 210; i++) v.deny('alice', ask(`t${i}`).id);
+  v.approve('alice', old.id, TOKEN, 3600);
+  assert.equal(v.activeGrant('t-old', a.id, 'read')?.id, old.id);
+  assert.equal(v.accessOf(old.id)?.token, TOKEN);
+  // The phone lists it, so the person can end it; of the others only the last 20.
+  assert.equal(v.grantsOf('alice').filter((g) => g.state === 'active')[0]?.id, old.id);
+  assert.equal(v.grantsOf('alice').length, 21);
+  assert.equal(v.endTaskGrants('t-old'), 1);
+  assert.equal(v.accessOf(old.id), null);
+  // Ended, it is as old as it is: the next save drops it.
+  ask('t-new');
+  assert.equal(v.getGrant(old.id), undefined);
+});

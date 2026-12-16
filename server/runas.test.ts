@@ -140,6 +140,9 @@ test('runAs refuses bad input before anything runs', () => {
   assert.deepEqual(agyShared.args.slice(-4), ['--shared-from', 'td-bob', '--', 'acp']);
   const codexShared = runAsCommand(person, 'codex', ['exec'], { cwd: '/tmp', unit: 'td-x', sharedFrom: 'td-bob' });
   assert.deepEqual(codexShared.args.slice(-4), ['--shared-from', 'td-bob', '--', 'exec']);
+  const acpShared = runAsCommand(person, 'acp-grok-build', ['agent'], { cwd: '/tmp', unit: 'td-x', sharedFrom: 'td-bob' });
+  assert.ok(acpShared.args.includes('--shared-from'));
+  assert.equal(acpShared.args[acpShared.args.indexOf('--shared-from') + 1], 'td-bob');
 });
 
 test('stopRunAs calls the wrapper; kill() on a runAs process stops its unit', async () => {

@@ -101,6 +101,33 @@ fun CarePage(
         computerBusy = false
     }
 
+    // Update now on a paired computer (POST /api/mac/update): its own install updates; the steps come with /api/mac.
+    var updatingMac by remember { mutableStateOf<String?>(null) }
+    fun updateComputer(m: MacPage.Paired) = scope.launch {
+        val c = call ?: return@launch
+        updatingMac = m.id
+        runCatching { c.send<UpdateAnswer>("/api/mac/update", mapOf("mac" to m.id)) }
+            .onSuccess { a ->
+                computerNote = Note(true, when (a.state) {
+                    "latest" -> tr("Taskdesk on {computer} is up to date", "computer" to m.label)
+                    "package" -> tr("Taskdesk on {computer} is updated by its system's package manager (sudo apt upgrade or sudo dnf upgrade)", "computer" to m.label)
+                    else -> tr("Updating Taskdesk on {computer}…", "computer" to m.label)
+                })
+                loadDevices()
+            }
+            .onFailure { computerNote = Note(false, it.message ?: tr("Did not work")) }
+        updatingMac = null
+    }
+    // While an update runs on one of them: read the computers again every 2 s for its steps.
+    val anyRunning = computers.any { m -> m.info?.update?.let { !CareRules.ended(it) } == true }
+    LaunchedEffect(anyRunning) {
+        while (anyRunning) {
+            kotlinx.coroutines.delay(2_000)
+            val c = call ?: break
+            runCatching { c.read<MacPage>("/api/mac") }.onSuccess { computers = it.macs }
+        }
+    }
+
     LaunchedEffect(Unit) {
         if (load != null) runCatching { load() }.onSuccess { care = it; failed = null }.onFailure { if (care == null) failed = it.message ?: tr("Could not load") }
     }
@@ -120,7 +147,7 @@ fun CarePage(
             if (shown.summary.total > 0) item { Head(tr("{open} open, {fixed} fixed", "open" to shown.summary.open, "fixed" to shown.summary.fixed)) }
             if (shown.failures.isEmpty()) item { Plain(tr("None")) }
             shown.failures.forEach { f -> item(key = "f-" + f.id) { FailureRow(f, openTask, openUrl) } }
-            item { SetFoot(tr("Failed scheduled runs, gates that failed or were too slow, jobs Taskdesk paused, stuck Bots and errors. Tap one to open its task.")) }
+            item { SetFoot(tr("Failed scheduled runs, gates that failed or were too slow, schedules Taskdesk paused, stuck Bots and errors. Tap one to open its chat.")) }
         }
         return
     }
@@ -139,7 +166,10 @@ fun CarePage(
         computerNote?.let { n -> item { NoteRow(n) } }
         if (isServer && computers.isNotEmpty()) {
             item { Head(tr("Your computers")) }
-            computers.forEach { m -> item(key = "pc-" + m.id) { ComputerChannelRow(m, !computerBusy && !offline) { ch -> pickChannel(m, ch) } } }
+            computers.forEach { m ->
+                item(key = "pc-" + m.id) { ComputerChannelRow(m, !computerBusy && !offline) { ch -> pickChannel(m, ch) } }
+                if (m.canSwitchChannel && m.canUpdate) item(key = "pcu-" + m.id) { ComputerUpdateRow(m, !offline && updatingMac == null, updatingMac == m.id) { updateComputer(m) } }
+            }
             item { SetFoot(tr("The update channel of Taskdesk on each of your computers; the computer switches it itself")) }
         }
         devices?.takeIf { it.isNotEmpty() }?.let { list ->
@@ -153,7 +183,7 @@ fun CarePage(
             item { Head(tr(t.HEALTHY)) }
             if (c == null) item {
                 if (failed != null) Plain(failed!!)
-                else SkeletonRows(3)
+                else SkeletonRows(3, trailing = SkeletonTrailing.SWITCH)
             } else {
                 item {
                     SwitchRow(tr(t.NIGHTLY), null, c.nightly.on, !busy && !offline && c.nightly.available) { on ->
@@ -193,9 +223,9 @@ fun CarePage(
 
         // Advanced: folded, like the web's.
         item {
-            Row(Modifier.fillMaxWidth().clickable { advanced = !advanced }, verticalAlignment = Alignment.CenterVertically) {
-                Head(tr(t.ADVANCED))
-                Text(if (advanced) "▾" else "▸", color = p.inkFaint, modifier = Modifier.padding(start = 6.dp, top = 18.dp)) // i18n-ignore: a fold mark
+            Row(Modifier.fillMaxWidth().clickable { advanced = !advanced }.padding(start = 16.dp, top = 24.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(tr(t.ADVANCED), style = MaterialTheme.typography.labelLarge, color = LocalPalette.current.inkFaint)
+                Disclosure(advanced, Modifier.padding(start = 6.dp))
             }
         }
         if (advanced) {
@@ -237,7 +267,7 @@ fun CarePage(
                     bugReports?.let { "GitHub: " + githubLineText(it.github) }, // i18n-ignore: a product name and a translated line
                     c?.let { careUpstreamText(it.repo, it.github, it.sending) },
                     c?.let { x -> CareRules.reports.firstOrNull { it.first == x.settings.reports }?.third },
-                    tr("Repairs at once: a failed scheduled job gets repaired in its task right away, once a day per job."),
+                    tr("Repairs at once: a failed scheduled run gets repaired in its chat right away, once a day per schedule."),
                 ).joinToString(" "))
             }
         }
@@ -274,6 +304,42 @@ private fun careUpstreamText(repo: String, github: String?, sending: Boolean): S
 
 @kotlinx.serialization.Serializable private data class DeviceList(val devices: List<SeenDevice> = emptyList())
 @kotlinx.serialization.Serializable private data class ChannelAnswer(val channel: String = "")
+@kotlinx.serialization.Serializable private data class UpdateAnswer(val state: String = "started")
+
+/** Your computers › Update now: that computer updates its own install to the newest version of its channel; its steps
+ *  show here as it reports them. Off while it runs, when it is up to date, and offline. */
+@Composable
+private fun ComputerUpdateRow(m: MacPage.Paired, enabled: Boolean, asking: Boolean, update: () -> Unit) {
+    val p = LocalPalette.current
+    val feed = m.info?.update
+    val running = feed != null && !CareRules.ended(feed)
+    val upToDate = m.info?.available == false
+    val v = feed?.let { CareRules.updateView(it) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                when {
+                    v != null -> {
+                        Text(v.line, color = p.ink)
+                        v.detail?.takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkFaint) }
+                    }
+                    upToDate -> Text(tr("Taskdesk there is up to date"), color = p.inkFaint)
+                }
+            }
+            androidx.compose.material3.OutlinedButton(onClick = update, enabled = enabled && !asking && !running && !upToDate) {
+                Text(if (running) tr("Updating…") else if (upToDate) tr("Up to date") else tr("Update now"), modifier = Modifier.busy(asking))
+            }
+        }
+        if (v != null && running) {
+            Progress(
+                value = v.percent,
+                tone = if (v.tone == "failed") ProgressTone.bad else ProgressTone.ok,
+                label = tr("Update progress"),
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
+    }
+}
 
 /** Update settings › Your computers: one paired computer and its own update channel, picked here, switched there. */
 @Composable

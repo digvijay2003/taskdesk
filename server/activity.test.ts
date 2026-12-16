@@ -76,7 +76,7 @@ test("a message from another task's agent gets a row right before it", async () 
   const i = evs.findIndex((e) => e.kind === 'activity');
   assert.ok(i >= 0 && evs[i].kind === 'activity' && evs[i].text === 'Message from the agent of' && evs[i].ref?.id === a.id);
   const msg = evs.slice(i).find((e) => e.kind === 'user');
-  assert.ok(msg && msg.kind === 'user' && msg.text.endsWith('\nUse the brand tone.') && msg.text.startsWith('[A note from the agent of the task "Sender"'), 'the message follows');
+  assert.ok(msg && msg.kind === 'user' && msg.text.endsWith('\nUse the brand tone.') && msg.text.startsWith('[A note from the agent of the chat "Sender"'), 'the message follows');
   assert.equal(msg.kind === 'user' && msg.by, 'system', 'a note of another agent is not the person\'s message');
 });
 

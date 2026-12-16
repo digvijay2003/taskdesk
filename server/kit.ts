@@ -154,6 +154,8 @@ export type GatewayStatus = {
     level?: 'never' | 'approval';
     /** A Google account whose sign-in the kit keeps here: Taskdesk can sign it in again (googlesignin.ts). */
     loginable?: boolean;
+    /** A Microsoft account whose sign-in the kit keeps here: Taskdesk signs it in with a device code (msdevice.ts). */
+    codeLogin?: boolean;
     /** When it was last signed in through the browser, and for how many days at most (kit/lib/signin.mjs). */
     signedInAt?: string;
     maxAgeDays?: number;
@@ -167,6 +169,8 @@ export type GatewayStatus = {
     locked?: boolean;
     /** Set by Taskdesk (logins.ts withSeal): its unseal to "Fills at once" waits for an approval on a device. */
     unsealing?: boolean;
+    /** Set by Taskdesk (logins.ts withSeal): its last "Sign in again" failed while its old seal still works. */
+    signinFailed?: { error: string; at: string };
   }[];
 };
 /** A stored key (never its value): its service (Keychain style; `taskdesk` for connector keys), when it was stored, its last check. */

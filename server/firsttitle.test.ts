@@ -5,7 +5,7 @@ import { briefTitlePrompt, cleanTitle, mayRetitle, parseBriefTitle, promptTitle 
 test('promptTitle: first line, cut at 80, New task when empty', () => {
   assert.equal(promptTitle('  fix the login\nmore text'), 'fix the login');
   assert.equal(promptTitle('x'.repeat(100)), `${'x'.repeat(77)}…`);
-  assert.equal(promptTitle('   \n  '), 'New task');
+  assert.equal(promptTitle('   \n  '), 'New chat');
 });
 
 test('promptTitle: the cut at 80 never splits an emoji (a lone surrogate failed the phones\' task list)', () => {
@@ -18,8 +18,8 @@ test('promptTitle: strips [image #n] chips and attached-files blocks', () => {
   assert.equal(promptTitle('[image #1] [image #2]Please make medium default'), 'Please make medium default');
   assert.equal(promptTitle('[image #1]\n\nFix the title bug\n\nAttached files (open them with the Read tool):\n- /tmp/a.png (image #1)'), 'Fix the title bug');
   assert.equal(promptTitle('Check [image\u00A0#1] for details'), 'Check for details');
-  assert.equal(promptTitle('[image #1]\n\nAttached files (open them with the Read tool):\n- /tmp/a.png (image #1)'), 'New task');
-  assert.equal(promptTitle('Attached files (open them with the Read tool):\n- /tmp/a.pdf'), 'New task');
+  assert.equal(promptTitle('[image #1]\n\nAttached files (open them with the Read tool):\n- /tmp/a.png (image #1)'), 'New chat');
+  assert.equal(promptTitle('Attached files (open them with the Read tool):\n- /tmp/a.pdf'), 'New chat');
 });
 
 test('parseBriefTitle: reads both lines and cleans the title', () => {
@@ -60,21 +60,21 @@ test('cleanTitle: keeps _, # and * that belong to the text, Markdown marks still
 test('mayRetitle: only while the title is the automatic one', () => {
   assert.equal(mayRetitle({ title: 'fix the login', prompt: 'fix the login\nplease' }), true);
   assert.equal(mayRetitle({ title: 'Login fix', prompt: 'fix the login\nplease' }), false);
-  assert.equal(mayRetitle({ title: 'New task', prompt: '' }), true);
+  assert.equal(mayRetitle({ title: 'New chat', prompt: '' }), true);
 });
 
 test('briefTitlePrompt names the owner and caps the text', () => {
   const p = briefTitlePrompt('Alice', 'y'.repeat(7000));
-  assert.match(p, /Task as Alice wrote it/);
+  assert.match(p, /Request as Alice wrote it/);
   assert.ok(!p.includes('y'.repeat(6001)));
   assert.match(p, /Title:/);
   assert.match(p, /Summary:/);
 });
 
 test('briefTitlePrompt: the task language by default, a fixed one when given', () => {
-  assert.match(briefTitlePrompt('Alice', 'Hallo'), /language the task is written in/);
+  assert.match(briefTitlePrompt('Alice', 'Hallo'), /language the request is written in/);
   const en = briefTitlePrompt('Alice', 'Hallo', 'English');
   assert.match(en, /Write it in English\./);
-  assert.ok(!/language the task is written in/.test(en));
+  assert.ok(!/language the request is written in/.test(en));
   assert.ok(!/English sentence/.test(briefTitlePrompt('Alice', 'Hallo')));
 });

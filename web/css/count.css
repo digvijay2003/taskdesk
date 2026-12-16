@@ -1,0 +1,6 @@
+/* Count (web/ui/parts.tsx): a small number next to a label (a filter, a sidebar row, a header). 16 px high and round,
+   2xs semibold; neutral grey, strong (the ink fill) for what needs the person. Never red inside the app: only the
+   system's own places (the phones' tab bar, the dock) keep their red badge. It replaced .ib-n, .bp-count, .pcount,
+   .peek-n, .attach-tile-n, .team-step-n, .wdg-pin and .seg-n. */
+.count { font-family: inherit; font-variant-numeric: tabular-nums; font-size: var(--fs-2xs); font-weight: 600; line-height: 1; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--radius-full); display: inline-flex; flex: none; align-items: center; justify-content: center; box-sizing: border-box; background: var(--surface-strong); color: var(--ink-muted); }
+.count.strong { background: var(--action); color: var(--on-action); }

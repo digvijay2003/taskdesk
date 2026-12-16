@@ -2,7 +2,7 @@
 // default for new tasks.
 import { Logo } from './Logo.tsx';
 import { useEffect, useState } from 'react';
-import { api, logoKey, type EngineCaps, type Model, type ProviderStatus, type Task } from './api.ts';
+import { api, logoKey, type EngineCaps, type Model, type ProviderStatus, type SwitchMode, type Task } from './api.ts';
 import {
   AUTO_PICK,
   formatModelName,
@@ -43,7 +43,8 @@ const writeSaved = (s: SavedDefault) => {
 };
 
 let saved: SavedDefault | null = readSaved();
-let cache: { models: Model[]; providers: ProviderStatus[]; use: Pick | null; loaded: boolean } = {
+/** `order` and `modes`: the person's one provider order and each provider's switch mode (GET /api/providers), for the limit banner's offers. */
+let cache: { models: Model[]; providers: ProviderStatus[]; use: Pick | null; loaded: boolean; order?: string[]; modes?: Record<string, SwitchMode> } = {
   models: [],
   providers: [],
   use: saved?.use ?? null,
@@ -74,7 +75,7 @@ export const modelsUseRev = () => useRev;
 /** Share freshly loaded models/providers (e.g. from ModelsPage) into the global cache. */
 export function seedModels(models: Model[], providers: ProviderStatus[], use?: Pick | null, rev?: number) {
   const nextUse = rev !== undefined && rev !== useRev ? cache.use : (use ?? cache.use);
-  cache = { models, providers, use: nextUse, loaded: true };
+  cache = { ...cache, models, providers, use: nextUse, loaded: true };
   if (nextUse) persistUse(nextUse);
   notify();
 }
@@ -122,7 +123,7 @@ export function refreshModels() {
       const finalModels = needAgyModels ? await api.models().catch(() => models) : models;
       if (seq !== refreshSeq) return;
       const nextUse = rev === useRev ? (r.use ?? AUTO_PICK) : cache.use;
-      cache = { models: finalModels, providers: r.providers, use: nextUse, loaded: true };
+      cache = { models: finalModels, providers: r.providers, use: nextUse, loaded: true, order: r.subscriptions ?? cache.order, modes: r.switchModes ?? cache.modes };
       if (nextUse) persistUse(nextUse);
       notify();
     })
@@ -157,6 +158,9 @@ export function useModels() {
     providers: cache.providers,
     use: cache.use,
     loaded: cache.loaded,
+    /** The person's one provider order and each provider's switch mode (server/fallback.ts), when known. */
+    order: cache.order,
+    modes: cache.modes,
     /** The provider's logo key (api.ts logoKey: its kind, an ACP agent's own id). */
     providerKind: (id?: string): string | undefined => {
       const p = providerOf(id, cache.providers);
@@ -172,7 +176,7 @@ export function useModels() {
   };
 }
 
-/** What the task runs on; a click opens "Model of this task" (⌘K → Model). */
+/** What the task runs on; a click opens "Model of this chat" (⌘K → Model). */
 export function ModelLabel({ task, button }: { task: Task; button?: boolean }) {
   const tr = useT();
   const { taskLabel, providerKind, providers } = useModels();
@@ -183,7 +187,7 @@ export function ModelLabel({ task, button }: { task: Task; button?: boolean }) {
   const logo = <Logo kind={providerKind(task.provider) ?? (task.provider || 'claude')} size={12} />;
   if (!button) return <span className="model-label">{logo}<span className="model-text">{text}</span></span>;
   return (
-    <Button variant="ghost" size="sm" className="link-btn model-btn" data-tip={`${text}${account ? ` · ${accountLabel(account)}` : ''} · ${tr('Change the model of this task · ⌘K → Model')}`} onClick={() => window.dispatchEvent(new CustomEvent('taskdesk:cmd', { detail: 'model' }))}>
+    <Button variant="ghost" size="sm" className="link-btn model-btn" data-tip={`${text}${account ? ` · ${accountLabel(account)}` : ''} · ${tr('Change the model of this chat · ⌘K → Model')}`} onClick={() => window.dispatchEvent(new CustomEvent('taskdesk:cmd', { detail: 'model' }))}>
       {logo}
       <span className="model-text">{text}</span>
     </Button>

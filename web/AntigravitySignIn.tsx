@@ -31,6 +31,22 @@ export function useAntigravitySignIn(onConnected: (provider: ProviderStatus) => 
     }
   };
 
+  const verify = async (provider: ProviderStatus) => {
+    const current = request.current;
+    try {
+      const status = await api.providerStatus(provider.id);
+      if (current !== request.current) return;
+      if (!status.ready || status.sharedFrom) {
+        setFlow({ provider, id: '', error: status.sharedFrom ? tr("The sign-in did not finish.") : status.status });
+        return;
+      }
+      setFlow(null);
+      onConnected(status);
+    } catch (e) {
+      if (current === request.current) setFlow({ provider, id: '', error: (e as Error).message });
+    }
+  };
+
   const dialog = flow && (
     <Embedded.Provider value={false}>
       <Dialog className="acct-dialog" onClose={close} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } }}>
@@ -40,7 +56,7 @@ export function useAntigravitySignIn(onConnected: (provider: ProviderStatus) => 
           <Button onClick={() => void start(flow.provider)}>{tr('Try again')}</Button>
         </> : <TourSignIn provider="antigravity" spec={{ id: flow.id, label: flow.provider.name }} tab={null}
           terminal={false} openAutomatically={false} cancel={cancel} onRetry={() => void start(flow.provider)}
-          onConnected={() => { const p = flow.provider; setFlow(null); onConnected(p); }} />}
+          onConnected={() => void verify(flow.provider)} />}
         <div className="dialog-bar"><Button autoFocus variant="ghost" onClick={close}>{tr('Cancel')}</Button></div>
       </Dialog>
     </Embedded.Provider>

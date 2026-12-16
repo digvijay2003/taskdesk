@@ -1,15 +1,20 @@
 // The one-time switch of a computer to the bound key (web/bindswitch.ts has the rules, docs/logins.md "Bound to the
 // signed helper"). One dialog for every way in: the prompt at the app's start on that computer, the sidebar notice,
-// ⌘K and Settings › Passwords and keys › Your devices › Bind key. First it says what changes and what happens; "Switch
-// now" then runs the whole move: the vaults only that computer holds go to the phone, the new bound key (Touch ID
-// there), and the phone pairs again. Each step shows its state; an error shows plainly with Try again.
+// ⌘K and Settings › Passwords and keys › Your devices › Bind key. First it says in plain words what happens and what the
+// person does (Touch ID here, then confirm on the phone); "Start" then runs the whole move: the vaults only that
+// computer holds go to the phone (shown only when there are some), the new bound key (Touch ID there), and the phone
+// pairs again: the dialog sends the phone a notification whose tap opens linking at once (switch-phone in
+// routes/passwords.ts; the phone apps also ask by themselves, `relink` in GET /api/vault). Each step shows its state; an
+// error shows plainly with Try again.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Surface } from "./surface.tsx";
-import { Button, Dot, Notice, SkeletonRows, type DotTone } from "./ui.tsx";
+import { Button, Notice, SkeletonRows } from "./ui.tsx";
 import { api, type PwComputer } from "./api.ts";
-import { nextRun, switchDone, switchSteps, type Step } from "./bindswitch.ts";
+import { computerLabel } from "./device.ts";
+import { nextRun, phoneTurn, shownSteps, switchDone, switchSteps, type Step } from "./bindswitch.ts";
 import { useT } from "./i18n.ts";
 import { inOverlay } from "./typing.ts";
+import { I } from "./icons.tsx";
 
 type Tr = ReturnType<typeof useT>;
 
@@ -17,33 +22,32 @@ type Tr = ReturnType<typeof useT>;
 export const BIND_SWITCH = "taskdesk:bind-switch";
 /** The dialog closed: Your devices loads again. */
 export const BIND_SWITCH_CLOSED = "taskdesk:bind-switch-closed";
-export const openBindSwitch = (c: { mac: string | null; host: string }) => window.dispatchEvent(new CustomEvent(BIND_SWITCH, { detail: { mac: c.mac, host: c.host } }));
-
-const TONE: Record<Step["state"], DotTone> = { done: "ok", now: "info", next: "muted", blocked: "warn", skip: "muted" };
+export const openBindSwitch = (c: { mac: string | null; host: string; label?: string }) => window.dispatchEvent(new CustomEvent(BIND_SWITCH, { detail: { mac: c.mac, host: c.host, label: c.label } }));
 
 function stepTitle(tr: Tr, s: Step): string {
-  if (s.id === "give") return s.n === 1 ? tr("Give your phone the vault only this computer holds") : s.n ? tr("Give your phone the {n} vaults only this computer holds", { n: s.n }) : tr("No vault lives only on this computer");
-  if (s.id === "bind") return tr("Make the new key, bound to Taskdesk's signed helper");
-  return tr("Pair your phone with this computer again");
+  if (s.id === "give") return s.n === 1 ? tr("Copy the vault only this Mac holds to your phone") : tr("Copy the {n} vaults only this Mac holds to your phone", { n: s.n ?? 0 });
+  if (s.id === "bind") return tr("Touch ID on this Mac");
+  return tr("Confirm on your phone");
 }
 
-function stepNote(tr: Tr, s: Step, host: string): string {
-  if (s.state === "skip") return tr("No phone holds your vaults: nothing to pair");
-  if (s.state === "done") return s.id === "give" ? (s.n ? tr("Your phone has them") : tr("Nothing to move")) : s.id === "bind" ? tr("Done: only Taskdesk's signed helper can use the new key") : tr("Linked: your phone shows the same vaults again");
+/** What the person does now, or what happened, in one line. `sent`: the phone got the notification (null: not yet). */
+function stepNote(tr: Tr, s: Step, host: string, sent: number | null): string {
+  if (s.state === "skip") return tr("No phone holds your vaults: nothing to confirm");
+  if (s.state === "done") return s.id === "give" ? tr("Your phone has them") : s.id === "bind" ? tr("New key made: only Taskdesk can use it") : tr("Your phone is linked again");
   if (s.state === "blocked") {
     if (s.why === "offline") return tr("{host} is offline: open Taskdesk there", { host });
-    if (s.why === "no-phone") return tr("They would be lost with the old key. Set up Passwords in the phone app first, then pair the phone with this computer (on the phone: Settings › Your computer › Link with your computer)");
-    return tr("Pair your phone with this computer first (on the phone: Settings › Your computer › Link with your computer), then they go over");
+    if (s.why === "no-phone") return tr("They would be lost otherwise. Set up Passwords in the Taskdesk phone app first, then come back here.");
+    return tr("Link your phone first: open Taskdesk on your phone, Settings › Your computer › Link with your computer.");
   }
-  if (s.state === "next") return tr("After the step above");
-  if (s.id === "give") return tr("Approve with Touch ID on this computer");
-  if (s.id === "bind") return tr("Touch ID on this computer");
-  return tr("On your phone: Settings › Your computer › Link with your computer (or “Approve on this phone instead”). Check that the code is the same on both, then confirm here");
+  if (s.state === "next") return s.id === "pair" ? tr("Your phone asks you right after Touch ID") : tr("Right after the step above");
+  if (s.id === "give") return tr("Touch ID on this Mac");
+  if (s.id === "bind") return tr("A Touch ID dialog opens on this Mac");
+  return sent ? tr("We sent a notification to your phone. Tap it, tap Link again, then click Trust on this Mac if both show the same code.") : sent === 0 ? tr("Open Taskdesk on your phone: it asks you to link this Mac again. Then click Trust on this Mac if both show the same code.") : tr("Sending a notification to your phone…");
 }
 
 /** The switch for one computer (`mac`, its channel id; `host` names it until the first load). `flow`: start right at
- *  the steps (Settings' Bind key, the sidebar's Switch now); else the explanation first, with Switch now and Later. */
-export function BindSwitchDialog({ mac, host, flow = false, onLater, onClose, flash }: { mac: string | null; host: string; flow?: boolean; onLater?: () => void; onClose: () => void; flash?: (t: string) => void }) {
+ *  the steps (Settings' Bind key, the sidebar's Switch now); else the explanation first, with Start and Later. */
+export function BindSwitchDialog({ mac, host, label, flow = false, onLater, onClose, flash }: { mac: string | null; host: string; label?: string; flow?: boolean; onLater?: () => void; onClose: () => void; flash?: (t: string) => void }) {
   const tr = useT();
   const [running, setRunning] = useState(flow);
   const [c, setC] = useState<PwComputer | null>(null);
@@ -73,7 +77,23 @@ export function BindSwitchDialog({ mac, host, flow = false, onLater, onClose, fl
   }, [running, load]);
   const steps = c ? switchSteps(c, phone) : null;
   const done = !!steps && switchDone(steps);
-  const name = c?.host ?? host;
+  const name = computerLabel(c ?? { host, label });
+  // The last step: the phone gets a notification whose tap opens linking again (routes/passwords.ts switch-phone).
+  // `sent`: how many phones got it (null: not sent yet); sent once by itself, again with "Send again".
+  const [sent, setSent] = useState<number | null>(null);
+  const tell = useCallback(() => {
+    if (!c?.mac) return;
+    setSent(null);
+    api
+      .passwordSwitchPhone(c.mac)
+      .then((r) => setSent(r.sent))
+      .catch(() => setSent(0));
+  }, [c?.mac]);
+  const told = useRef(false);
+  const turn = running && !!steps && phoneTurn(steps);
+  useEffect(() => {
+    if (turn && !told.current) (told.current = true), tell();
+  }, [turn, tell]);
   const run = useCallback(
     (id: "give" | "bind") => {
       if (!c) return;
@@ -121,33 +141,35 @@ export function BindSwitchDialog({ mac, host, flow = false, onLater, onClose, fl
   return (
     <Surface onClose={() => !busy && (running ? onClose() : later())} className="bind-switch" aria-label={tr("Security switch for {host}", { host: name })}>
       <div className="mpage-head">
-        <h2>{tr("A one-time security switch for {host}", { host: name })}</h2>
+        <h2>{tr("Make your passwords safer on {host}", { host: name })}</h2>
       </div>
       {!running ? (
         <div className="bind-intro">
-          <p>{tr("Taskdesk keeps the key for your vaults on this computer in a safer way now. Today it is kept in a file, so another program running as you could use it with a helper of its own.")}</p>
-          <p>
-            <strong>{tr("What changes:")}</strong> {tr("a new key in this Mac's Secure Enclave, bound to Taskdesk's signed helper. No other program on this computer can read or use it, also not an agent with a shell here.")}
-          </p>
-          <p>
-            <strong>{tr("What happens:")}</strong> {only === 1 ? tr("first the vault only this computer holds goes to your phone, so it is not lost. Then Touch ID once here, and you pair your phone with this computer again.") : only ? tr("first the {n} vaults only this computer holds go to your phone, so none is lost. Then Touch ID once here, and you pair your phone with this computer again.", { n: only }) : tr("Touch ID once here, then you pair your phone with this computer again.")} {tr("Everything switches in one go, so no old key stays behind.")}
-          </p>
+          <p>{tr("Taskdesk moves the key for your vaults into this Mac's Secure Enclave. Then no other program on this Mac can use it, not even an agent.")}</p>
+          <p className="muted">{tr("Takes a minute. Keep your phone at hand:")}</p>
+          <ol className="bind-preview">
+            {only > 0 && <li>{only === 1 ? tr("Copy the vault only this Mac holds to your phone") : tr("Copy the {n} vaults only this Mac holds to your phone", { n: only })}</li>}
+            <li>{tr("Touch ID on this Mac")}</li>
+            <li>{tr("Confirm on your phone (we send you a notification)")}</li>
+          </ol>
         </div>
       ) : (
         <ol className="bind-steps">
-          {(steps ?? []).map((s) => (
-            <li key={s.id} className={`bind-step ${s.state}`}>
-              <Dot tone={TONE[s.state]} pulse={busy === s.id || (s.state === "now" && s.id === "pair")} label={s.state} />
+          {(steps ? shownSteps(steps) : []).map((s, i) => (
+            <li key={s.id} className={`bind-step ${s.state}${busy === s.id ? " busy" : ""}`}>
+              <span className="bind-num" aria-label={s.state}>
+                {s.state === "done" || s.state === "skip" ? <I.check /> : i + 1}
+              </span>
               <div>
                 <div className="bind-step-title">{stepTitle(tr, s)}</div>
-                <div className="muted small">{busy === s.id ? tr("Waiting for Touch ID on {host}…", { host: name }) : stepNote(tr, s, name)}</div>
+                <div className="muted small">{busy === s.id ? tr("Waiting for Touch ID on this Mac…") : stepNote(tr, s, name, sent)}</div>
               </div>
             </li>
           ))}
           {!steps && <li><SkeletonRows rows={3} /></li>}
         </ol>
       )}
-      {done && running && <Notice tone="info" inline>{tr("Done: {host} uses the bound key, and no old key is left.", { host: name })}</Notice>}
+      {done && running && <Notice tone="info" inline>{tr("Done. Your passwords on {host} are safer now.", { host: name })}</Notice>}
       {error && (
         <Notice tone="danger" inline>
           {error}
@@ -159,18 +181,23 @@ export function BindSwitchDialog({ mac, host, flow = false, onLater, onClose, fl
             <Button variant="ghost" kbd="esc" onClick={later} tip={tr("Asks again the next time Taskdesk starts")}>
               {tr("Later")}
             </Button>
-            <Button variant="primary" kbd="↵" onClick={() => setRunning(true)} tip={tr("Moves everything to the bound key in one go")}>
-              {tr("Switch now")}
+            <Button variant="primary" kbd="↵" onClick={() => setRunning(true)} tip={tr("Moves everything to the new key in one go")}>
+              {tr("Start")}
             </Button>
           </>
         ) : (
           <>
+            {turn && !error && (
+              <Button variant="outline" disabled={sent === null} onClick={tell} tip={tr("Sends the notification to your phone again")}>
+                {tr("Send again")}
+              </Button>
+            )}
             {error && (
               <Button variant="outline" disabled={!!busy} onClick={retry}>
                 {tr("Try again")}
               </Button>
             )}
-            <Button variant={done ? "primary" : "ghost"} kbd="esc" disabled={!!busy} onClick={onClose} tip={done ? undefined : tr("The rest waits: Settings › Passwords and keys › Your devices, or the sidebar, goes on from here")}>
+            <Button variant={done ? "primary" : "ghost"} kbd="esc" disabled={!!busy} onClick={onClose} tip={done ? undefined : tr("You can finish later: the sidebar goes on from here")}>
               {done ? tr("Done") : tr("Close")}
             </Button>
           </>

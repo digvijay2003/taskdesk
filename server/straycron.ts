@@ -41,17 +41,17 @@ export function nonBotScheduleNote(task: ScheduleTask | undefined | null, n: str
   const jobs = activeNonBotJobs(task);
   if (!jobs.length) return '';
   const list = jobs.map((j) => `- ${jobLabel(j)} (\`${j.cron}\`)`).join('\n');
-  return `\n\n# Active schedule on this task\nThis is a normal task (not a Bot), and it still has ${jobs.length === 1 ? 'a recurring scheduled job' : `${jobs.length} recurring scheduled jobs`} running in the background (even after \`report_done\` or Archive):\n${list}\nIf ${jobs.length === 1 ? 'this monitor is' : 'these monitors are'} no longer needed, call \`unschedule\` so it stops burning tokens, or ask ${n} whether to stop it. Standing monitors that should run indefinitely belong on a Bot, not on a one-off task.`;
+  return `\n\n# Active schedule on this chat\nThis is a normal chat (not a Bot), and it still has ${jobs.length === 1 ? 'a recurring scheduled job' : `${jobs.length} recurring scheduled jobs`} running in the background (even after \`report_done\` or Archive):\n${list}\nIf ${jobs.length === 1 ? 'this monitor is' : 'these monitors are'} no longer needed, call \`unschedule\` so it stops burning tokens, or ask ${n} whether to stop it. Standing monitors that should run indefinitely belong on a Bot, not on a one-off chat.`;
 }
 
 /** One-time refusal returned by `report_done` when a non-Bot task still has active recurring jobs. */
 export function notDoneWhileScheduled(n: string, jobs: Pick<WorkflowJob, 'title' | 'prompt' | 'cron'>[]): string {
   const list = formatJobList(jobs);
-  return `Not reported yet: this is not a Bot, and it still has ${jobs.length === 1 ? 'an active recurring job' : `${jobs.length} active recurring jobs`} that will keep running even after ${n} archives the task: ${list}. If the monitor or wait is finished, call \`unschedule\` first, then call \`report_done\`. If the schedule really should keep running on this task, call \`report_done\` again unchanged.`;
+  return `Not reported yet: this is not a Bot, and it still has ${jobs.length === 1 ? 'an active recurring job' : `${jobs.length} active recurring jobs`} that will keep running even after ${n} archives the chat: ${list}. If the monitor or wait is finished, call \`unschedule\` first, then call \`report_done\`. If the schedule really should keep running on this chat, call \`report_done\` again unchanged.`;
 }
 
 /** Short reminder appended to `ask_user`'s tool result when a non-Bot task has active recurring jobs. */
 export function askScheduleReminder(jobs: Pick<WorkflowJob, 'title' | 'prompt' | 'cron'>[]): string {
   if (!jobs.length) return '';
-  return `\nNote: this non-Bot task still has ${jobs.length === 1 ? 'an active recurring job' : `${jobs.length} active recurring jobs`} (${formatJobList(jobs)}). If no longer needed, call \`unschedule\` when you continue.`;
+  return `\nNote: this non-Bot chat still has ${jobs.length === 1 ? 'an active recurring job' : `${jobs.length} active recurring jobs`} (${formatJobList(jobs)}). If no longer needed, call \`unschedule\` when you continue.`;
 }

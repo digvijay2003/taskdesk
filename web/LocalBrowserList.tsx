@@ -13,7 +13,7 @@ import { frameSrc, isFilePreview } from "./framehost.ts";
 import { Omnibox } from "./Omnibox.tsx";
 import { addressOrSearch, matches } from "./omnibox.ts";
 import { forgetPreview, previewHistory } from "./Artifact.tsx";
-import { Button, Dot, IconButton, Shimmer, SkeletonRows } from "./ui.tsx";
+import { Button, Dot, Empty, IconButton, Shimmer, SkeletonRows } from "./ui.tsx";
 
 export type LocalBrowserLink = { url: string; label: string };
 
@@ -60,14 +60,16 @@ export function LocalBrowserList({ task, current, onOpen, onBack }: { task: Task
     }
   };
   const servers = dev?.servers.filter((s) => s.configured || s.running) ?? [];
+  const hasServers = servers.length > 0 || (dev?.errors.length ?? 0) > 0;
   const shown = pages.slice(0, count);
+  const empty = dev !== null && !pages.length && !hasServers;
   const name = (p: { url: string; label: string }) => {
     const n = localBrowserName(p);
     return !p.label.trim() && n.startsWith("Shared page") ? tr("Shared page") + n.slice("Shared page".length) : n;
   };
   const detail = (url: string) => {
     const d = localBrowserDetail(url);
-    return d === "Shared page" ? tr("Shared page") : d === "Files of this task" ? tr("Files of this task") : d === "Page" ? tr("Page") : d;
+    return d === "Shared page" ? tr("Shared page") : d === "Files of this chat" ? tr("Files of this chat") : d === "Page" ? tr("Page") : d;
   };
   return (
     <div className="pl">
@@ -94,87 +96,99 @@ export function LocalBrowserList({ task, current, onOpen, onBack }: { task: Task
           <I.reload />
         </IconButton>
       </div>
-      <section className="pl-sec" aria-label={tr("Pages")}>
-        <h3>
-          {tr("Pages")}
-          {pages.length > 0 && <span className="pl-count">{pages.length}</span>}
-        </h3>
-        {!pages.length ? (
-          <p className="pl-note">{tr("No pages yet. Pages the agent shows you in the local browser stay here.")}</p>
-        ) : (
-          <div className="pl-group">
-            {shown.map((p) => {
-              const kind = localBrowserKind(p.url);
-              const thumb = localBrowserThumb(p.url);
-              return (
-                <Button variant="outline" size="sm" key={p.url} className={`pl-row pl-page${p.url === current ? " on" : ""}`} onClick={() => onOpen({ url: p.url, label: localBrowserName(p) })} tip={`${tr("Open in the local browser")}: ${p.url}`}>
-                  <span className="pl-ic">{thumb === "image" ? <I.image /> : kind === "file" ? <I.artifact /> : <I.globe />}</span>
-                  <span className="pl-name">{name(p)}</span>
-                  <span className="pl-sub">{detail(p.url)}</span>
-                  {thumb === "image" ? (
-                    <span className="pl-thumb"><img src={frameSrc(p.url)} alt="" loading="lazy" /></span>
-                  ) : thumb === "page" ? (
-                    <span className="pl-thumb"><iframe src={frameSrc(p.url)} title="" tabIndex={-1} aria-hidden sandbox="allow-scripts" loading="lazy" referrerPolicy="no-referrer" /></span>
-                  ) : null}
-                  <span className="pl-when">{ago(p.at)}</span>
-                </Button>
-              );
-            })}
-            {pages.length > count && (
-              <Button variant="ghost" size="sm" className="pl-more" onClick={() => setCount((c) => c + PAGE_STEP)}>
-                {tr("Show more")} <span className="pl-count">{pages.length - count}</span>
-              </Button>
-            )}
-          </div>
-        )}
-      </section>
-      <section className="pl-sec" aria-label={tr("Dev servers")}>
-        <h3>
-          {tr("Dev servers")}
-          {servers.length > 0 && <span className="pl-count">{servers.length}</span>}
-        </h3>
-        {!dev && <SkeletonRows rows={2} label={tr("Loading…")} className="set-skel" />}
-        {dev && !servers.length && <p className="pl-note">{tr("No dev servers yet. An agent adds them to .taskdesk/launch.json when it runs one.")}</p>}
-        {servers.length > 0 && (
-          <div className="pl-group">
-            {servers.map((s) => (
-              <div key={s.name} className="pl-srv">
-                <Button variant="ghost" size="sm" className="pl-row" disabled={!s.running || !s.url} onClick={() => s.url && onOpen({ url: s.url, label: s.name })} tip={s.running ? tr("Open in the local browser") : tr("Start it first")}>
-                  <span className="pl-ic">
-                    <Dot size="sm" tone={s.running ? "ok" : "muted"} />
-                  </span>
-                  <span className="pl-name">{s.name}</span>
-                  <span className="pl-sub">{s.running ? (s.port ? `${tr("Running")} :${s.port}` : tr("Running")) : tr("Stopped")}</span>
-                </Button>
-                <span className="pl-acts">
-                  {s.running ? (
-                    <>
-                      <IconButton size="sm" onClick={() => void run(s, "restart")} disabled={!!busy[s.name]} tip={tr("Restart")} label={tr("Restart {name}", { name: s.name })}>
-                        <I.reload />
-                      </IconButton>
-                      <IconButton size="sm" onClick={() => void run(s, "stop")} disabled={!!busy[s.name]} tip={tr("Stop")} label={tr("Stop {name}", { name: s.name })}>
-                        <I.stop />
-                      </IconButton>
-                    </>
-                  ) : (
-                    <IconButton size="sm" onClick={() => void run(s, "start")} disabled={!s.configured || !!busy[s.name]} tip={tr("Start")} label={tr("Start {name}", { name: s.name })}>
-                      <I.play />
-                    </IconButton>
-                  )}
-                </span>
-                {busy[s.name] && <Shimmer className="pl-busy">{busy[s.name] === "start" ? tr("Starting…") : busy[s.name] === "restart" ? tr("Restarting…") : tr("Stopping…")}</Shimmer>}
-                {err[s.name] && (
-                  <div className="pl-err">
-                    <p>{err[s.name].error}</p>
-                    {err[s.name].log && <pre>{err[s.name].log}</pre>}
-                  </div>
+      <div className="pl-body">
+        <div className="pl-inner">
+          {pages.length > 0 && (
+            <section className="pl-sec" aria-label={tr("Pages")}>
+              <h3>
+                {tr("Pages")}
+                <span className="pl-count">{pages.length}</span>
+              </h3>
+              <div className="pl-group">
+                {shown.map((p) => {
+                  const kind = localBrowserKind(p.url);
+                  const thumb = localBrowserThumb(p.url);
+                  return (
+                    <Button variant="outline" size="sm" key={p.url} className={`pl-row pl-page${p.url === current ? " on" : ""}`} onClick={() => onOpen({ url: p.url, label: localBrowserName(p) })} tip={`${tr("Open in the local browser")}: ${p.url}`}>
+                      <span className="pl-ic">{thumb === "image" ? <I.image /> : kind === "file" ? <I.artifact /> : <I.globe />}</span>
+                      <span className="pl-name">{name(p)}</span>
+                      <span className="pl-sub">{detail(p.url)}</span>
+                      {thumb === "image" ? (
+                        <span className="pl-thumb"><img src={frameSrc(p.url)} alt="" loading="lazy" /></span>
+                      ) : thumb === "page" ? (
+                        <span className="pl-thumb"><iframe src={frameSrc(p.url)} title="" tabIndex={-1} aria-hidden sandbox="allow-scripts" loading="lazy" referrerPolicy="no-referrer" /></span>
+                      ) : null}
+                      <span className="pl-when">{ago(p.at)}</span>
+                    </Button>
+                  );
+                })}
+                {pages.length > count && (
+                  <Button variant="ghost" size="sm" className="pl-more" onClick={() => setCount((c) => c + PAGE_STEP)}>
+                    {tr("Show more")} <span className="pl-count">{pages.length - count}</span>
+                  </Button>
                 )}
               </div>
-            ))}
-          </div>
-        )}
-        {dev?.errors.map((e) => <p key={e} className="pl-note err">{e}</p>)}
-      </section>
+            </section>
+          )}
+          {hasServers && (
+            <section className="pl-sec" aria-label={tr("Dev servers")}>
+              <h3>
+                {tr("Dev servers")}
+                {servers.length > 0 && <span className="pl-count">{servers.length}</span>}
+              </h3>
+              {servers.length > 0 && (
+                <div className="pl-group">
+                  {servers.map((s) => (
+                    <div key={s.name} className="pl-srv">
+                      <Button variant="ghost" size="sm" className="pl-row" disabled={!s.running || !s.url} onClick={() => s.url && onOpen({ url: s.url, label: s.name })} tip={s.running ? tr("Open in the local browser") : tr("Start it first")}>
+                        <span className="pl-ic">
+                          <Dot size="sm" tone={s.running ? "ok" : "muted"} />
+                        </span>
+                        <span className="pl-name">{s.name}</span>
+                        <span className="pl-sub">{s.running ? (s.port ? `${tr("Running")} :${s.port}` : tr("Running")) : tr("Stopped")}</span>
+                      </Button>
+                      <span className="pl-acts">
+                        {s.running ? (
+                          <>
+                            <IconButton size="sm" onClick={() => void run(s, "restart")} disabled={!!busy[s.name]} tip={tr("Restart")} label={tr("Restart {name}", { name: s.name })}>
+                              <I.reload />
+                            </IconButton>
+                            <IconButton size="sm" onClick={() => void run(s, "stop")} disabled={!!busy[s.name]} tip={tr("Stop")} label={tr("Stop {name}", { name: s.name })}>
+                              <I.stop />
+                            </IconButton>
+                          </>
+                        ) : (
+                          <IconButton size="sm" onClick={() => void run(s, "start")} disabled={!s.configured || !!busy[s.name]} tip={tr("Start")} label={tr("Start {name}", { name: s.name })}>
+                            <I.play />
+                          </IconButton>
+                        )}
+                      </span>
+                      {busy[s.name] && <Shimmer className="pl-busy">{busy[s.name] === "start" ? tr("Starting…") : busy[s.name] === "restart" ? tr("Restarting…") : tr("Stopping…")}</Shimmer>}
+                      {err[s.name] && (
+                        <div className="pl-err">
+                          <p>{err[s.name].error}</p>
+                          {err[s.name].log && <pre>{err[s.name].log}</pre>}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+              {dev?.errors.map((e) => <p key={e} className="pl-note err">{e}</p>)}
+            </section>
+          )}
+          {!dev && !pages.length && (
+            <div className="pl-sec">
+              <SkeletonRows variant="settings" rows={2} label={tr("Loading…")} leading="icon" trailing="button" />
+            </div>
+          )}
+          {empty && (
+            <Empty page icon={<I.artifact />} title={tr("Local browser")} className="pl-empty">
+              {tr("Pages and dev servers opened in this chat show here. Type an address or search above to open one.")}
+            </Empty>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

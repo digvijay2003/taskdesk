@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { CatalogEntry } from './api.ts';
-import { MAIN_KINDS, addBody, backAction, configProblems, entryKey, existingOf, fieldProblem, fieldsOf, initialValues, linkHost, linkProvider, mergeProvider, methodsFor, moreCount, nextStep, prevStep, reuses, stepsOf, suggestedName, updateBody, visibleEntries } from './providerwizard.ts';
+import { MAIN_KINDS, addBody, backAction, configProblems, entryKey, existingOf, fieldProblem, fieldsOf, initialValues, linkHost, linkProvider, mergeProvider, methodsFor, moreCount, nextStep, prevStep, reuses, stepsOf, updateBody, visibleEntries } from './providerwizard.ts';
 
 const e = (kind: CatalogEntry['kind'], label: string, more: Partial<CatalogEntry> = {}): CatalogEntry => ({ kind, label, hint: '', multi: false, ...more });
 const CATALOG: CatalogEntry[] = [
@@ -36,7 +36,7 @@ test('steps: Claude goes straight to its sign-in; kinds without settings skip Se
   assert.deepEqual(stepsOf({ kind: 'claude' }), ['provider', 'signin']);
   assert.deepEqual(stepsOf({ kind: 'codex' }), ['provider', 'identity', 'signin']);
   assert.deepEqual(stepsOf({ kind: 'acp' }), ['provider', 'identity', 'signin']);
-  assert.deepEqual(stepsOf({ kind: 'anthropic' }), ['provider', 'identity', 'config', 'signin']);
+  assert.deepEqual(stepsOf({ kind: 'anthropic' }), ['provider', 'config', 'signin']);
   assert.equal(nextStep({ kind: 'codex' }, 'identity'), 'signin');
   assert.equal(nextStep({ kind: 'codex' }, 'signin'), null);
   assert.equal(prevStep({ kind: 'ollama' }, 'signin'), 'config');
@@ -80,12 +80,12 @@ test('fieldProblem flags only the failing field', () => {
 });
 
 test('the add call: defaults stay defaults (anyone may add the first of a kind), the rest as typed', () => {
-  assert.deepEqual(addBody(CATALOG[1], 'OpenAI Codex', {}), { kind: 'codex' });
-  assert.deepEqual(addBody(CATALOG[7], 'Kiro', {}), { kind: 'acp', agent: 'kiro' });
-  assert.deepEqual(addBody(CATALOG[3], 'Work key', { models: 'a/b, c/d' }), { kind: 'openrouter', name: 'Work key', models: ['a/b', 'c/d'] });
-  assert.deepEqual(addBody(CATALOG[4], 'Ollama', initialValues('ollama')), { kind: 'ollama', baseUrl: 'http://127.0.0.1:11434' });
-  assert.deepEqual(addBody(CATALOG[6], 'GW', { baseUrl: ' https://gw.example.com ', auth: 'none', key: 'X_KEY' }), { kind: 'anthropic', name: 'GW', baseUrl: 'https://gw.example.com', keyless: true });
-  assert.deepEqual(addBody(CATALOG[6], 'GW', { baseUrl: 'https://gw.example.com', auth: 'key', key: 'GW_KEY' }), { kind: 'anthropic', name: 'GW', baseUrl: 'https://gw.example.com', key: 'GW_KEY' });
+  assert.deepEqual(addBody(CATALOG[1], ' me@example.org ', {}), { kind: 'codex', email: 'me@example.org' });
+  assert.deepEqual(addBody(CATALOG[7], '', {}), { kind: 'acp', agent: 'kiro' });
+  assert.deepEqual(addBody(CATALOG[3], '', { models: 'a/b, c/d' }), { kind: 'openrouter', models: ['a/b', 'c/d'] });
+  assert.deepEqual(addBody(CATALOG[4], '', initialValues('ollama')), { kind: 'ollama', baseUrl: 'http://127.0.0.1:11434' });
+  assert.deepEqual(addBody(CATALOG[6], '', { baseUrl: ' https://gw.example.com ', auth: 'none', key: 'X_KEY' }), { kind: 'anthropic', baseUrl: 'https://gw.example.com', keyless: true });
+  assert.deepEqual(addBody(CATALOG[6], '', { baseUrl: 'https://gw.example.com', auth: 'key', key: 'GW_KEY' }), { kind: 'anthropic', baseUrl: 'https://gw.example.com', key: 'GW_KEY' });
 });
 
 test('one sign-in per person: Codex, Antigravity and agents are reused; several OpenRouter keys are fine', () => {
@@ -96,8 +96,6 @@ test('one sign-in per person: Codex, Antigravity and agents are reused; several 
   assert.equal(reuses(CATALOG[3], have), false);
   assert.equal(reuses(CATALOG[0], have), false, 'Claude adds accounts');
   assert.deepEqual(existingOf(CATALOG[0], have), []);
-  assert.equal(suggestedName(CATALOG[3], have), 'OpenRouter 2');
-  assert.equal(suggestedName(CATALOG[4], have), 'Ollama');
 });
 
 test('sign-in methods: the server\'s list, OpenRouter\'s browser sign-in only where it can come back, older servers', () => {
@@ -157,6 +155,6 @@ test('mergeProvider replaces by id without duplicates and updateBody preserves e
     b,
   ]);
   assert.deepEqual(mergeProvider([b], a), [b, a]);
-  assert.deepEqual(updateBody(CATALOG[2], 'alex@example.com', {}), { name: 'alex@example.com' });
-  assert.deepEqual(updateBody(CATALOG[2], '   ', {}), { name: 'Google Antigravity' });
+  assert.deepEqual(updateBody(CATALOG[2], 'alex@example.com', {}), { email: 'alex@example.com' });
+  assert.deepEqual(updateBody(CATALOG[2], '   ', {}), {});
 });

@@ -16,7 +16,7 @@ test("keyText: Mac symbols read the Windows way, the Mac keeps them", () => {
   assert.equal(win("⇧"), "Shift");
   assert.equal(win("⌥ ⌘ L"), "Ctrl+Alt+L");
   assert.equal(win("⌘[ / ⌘]   or   ⌘← / ⌘→"), "Ctrl+[ / Ctrl+]   or   Ctrl+← / Ctrl+→");
-  assert.equal(win("Send them to this task’s agent · ⌘↵"), "Send them to this task’s agent · Ctrl+↵");
+  assert.equal(win("Send them to this chat’s agent · ⌘↵"), "Send them to this chat’s agent · Ctrl+↵");
   assert.equal(win("⌘K → Model"), "Ctrl+K → Model");
   assert.equal(win("⇧1 – ⇧9, then ⇧↵"), "Shift+1 – Shift+9, then Shift+↵");
   assert.equal(win("⌥1–9"), "Alt+1–9");

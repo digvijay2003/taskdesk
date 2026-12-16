@@ -23,7 +23,7 @@ const mem = await import('./memory.ts');
 const { dayMessages } = await import('./memoryday.ts');
 const prompts = await import('./prompts.ts');
 const retro = await import('./retro.ts');
-const who = { person: null, priv: false };
+const who = { person: null };
 
 test('taskdesk memory is the default; TASKDESK_MEMORY forces another mode for everyone', () => {
   assert.equal(mem.memoryMode(null), 'taskdesk');
@@ -35,9 +35,8 @@ test('taskdesk memory is the default; TASKDESK_MEMORY forces another mode for ev
   assert.equal(settings.memoryModeOf('nonsense'), 'taskdesk');
 });
 
-test('Claude Code gets the store as its auto memory; private sessions and off do not', () => {
+test('Claude Code gets the store as its auto memory; off does not', () => {
   assert.deepEqual(mem.claudeMemorySettings(who), { autoMemoryDirectory: '~/.taskdesk/memory' });
-  assert.equal(mem.claudeMemorySettings({ person: null, priv: true }), null);
   assert.deepEqual(mem.claudeMemoryEnv(who), {});
   settings.saveSettings({ memory: 'off' });
   assert.deepEqual(mem.claudeMemoryEnv(who), { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' });

@@ -415,7 +415,7 @@ struct VoiceBubble: View {
                 note(tr("Stopped · not sent to the agent"), icon: "stop.circle")
             case .failed:
                 if !text.isEmpty { words(text) }
-                note(voice.asText == true ? tr("Could not transcribe") : tr("Could not transcribe. The agent got the recording."), icon: "exclamationmark.triangle")
+                note(voice.asText == true ? tr("Could not transcribe") : tr("Could not transcribe. The agent got the recording."), icon: "exclamationmark.circle")
             case .text:
                 words(text.isEmpty ? voice.text ?? "" : text)
             }
@@ -429,7 +429,7 @@ struct VoiceBubble: View {
                 .buttonStyle(.plain)
                 .disabled(busy)
                 .opacity(busy ? 0.5 : 1)
-                .accessibilityHint(action == .cancel ? tr("Stops transcribing; the agent gets the recording and the task goes on") : tr("Transcribes the recording again; the agent gets the text"))
+                .accessibilityHint(action == .cancel ? tr("Stops transcribing; the agent gets the recording and the chat goes on") : tr("Transcribes the recording again; the agent gets the text"))
             }
         }
         .padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 10)
@@ -676,7 +676,7 @@ struct VoiceNotSent: View {
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 4) {
-            Label(tr("Not sent"), systemImage: "exclamationmark.circle.fill").font(.caption.weight(.semibold)).foregroundStyle(Palette.danger)
+            Label(tr("Not sent"), systemImage: "exclamationmark.circle").font(.caption.weight(.semibold)).foregroundStyle(Palette.danger)
             Text(message).font(.caption2).foregroundStyle(Palette.inkFaint).lineLimit(2).multilineTextAlignment(.trailing)
             HStack(spacing: 6) {
                 if let discard {

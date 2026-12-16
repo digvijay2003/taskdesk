@@ -59,7 +59,6 @@ test('the agent tools and project page endpoint enforce membership', async () =>
   const { join } = await import('node:path');
   const dir = mkdtempSync(join(tmpdir(), 'td-project-context-'));
   process.env.TASKDESK_DATA = dir;
-  process.env.TASKDESK_PRIVATE = '0';
   mkdirSync(join(dir, 'events'));
   const { createTask, updateTask } = await import('./store.ts');
   const { saveSettings } = await import('./settings.ts');
@@ -93,6 +92,9 @@ test('the agent tools and project page endpoint enforce membership', async () =>
   const filesURL = `/api/projects/${sidebar.projects[0].id}/files`;
   const uploaded = await callApi(LOCAL_CTX, 'POST', filesURL, { name: 'notes.md', text: 'Release owner is Alice.' });
   assert.equal(uploaded.status, 200);
+  const dupFile = await callApi(LOCAL_CTX, 'POST', filesURL, { name: 'NOTES.md', text: 'Duplicate copy.' });
+  assert.equal(dupFile.status, 409);
+  assert.match((dupFile.body as { error: string }).error, /already in this project/i);
   const [file] = uploaded.body as { id: string; name: string }[];
   assert.equal(file.name, 'notes.md');
   assert.match(JSON.stringify((await tools.read_project_file({ fileId: file.id })).content), /Release owner is Alice/);

@@ -9,5 +9,15 @@
     { "name": "budget card", "proposal": { "kind": "budget", "usd": 50, "from": 20 }, "me": "td-carol", "shown": true },
     { "name": "merge card", "proposal": { "kind": "merge", "other": "t1" }, "me": null, "shown": true },
     { "name": "no proposal (a question card)", "proposal": null, "me": "td-bob", "shown": true }
+  ],
+  "offeredAbout": "A handover offered to me that waits for my answer (web/takeover.ts offeredToMe): it heads my list, above the pins, with its own mark. Run by web/takeover.test.ts, iOS TakeoverTests and Android TakeoverTest.",
+  "offered": [
+    { "name": "offered to me", "ownerOffer": { "to": "td-bob", "from": "td-alice" }, "status": "input", "me": "td-bob", "offered": true },
+    { "name": "offered to someone else", "ownerOffer": { "to": "td-bob", "from": "td-alice" }, "status": "input", "me": "td-carol", "offered": false },
+    { "name": "the owner who offered it", "ownerOffer": { "to": "td-bob", "from": "td-alice" }, "status": "input", "me": "td-alice", "offered": false },
+    { "name": "already taken over, moves when the turn ends", "ownerOffer": { "to": "td-bob", "from": "td-alice", "taken": true }, "status": "working", "me": "td-bob", "offered": false },
+    { "name": "archived", "ownerOffer": { "to": "td-bob", "from": "td-alice" }, "status": "archived", "me": "td-bob", "offered": false },
+    { "name": "no offer", "ownerOffer": null, "status": "input", "me": "td-bob", "offered": false },
+    { "name": "single-user (no person)", "ownerOffer": { "to": "td-bob", "from": "td-alice" }, "status": "input", "me": null, "offered": false }
   ]
 }

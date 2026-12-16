@@ -197,7 +197,7 @@ export async function submitFullCode(id: string, pasted: string): Promise<SetupV
     if (f.email && !got.email) throw new Error('Claude did not say which account signed in. Start again.');
     if (f.email && got.email && got.email !== f.email) throw new Error(`You signed in as ${got.email}, not ${f.email}. Start again and pick ${f.email} on Claude's page.`);
     f.accountId = f.onLogin(got.access, got.login, got.email);
-    end(f, 'done', 'Saved. Your tasks now get your claude.ai connectors.');
+    end(f, 'done', 'Saved. Your chats now get your claude.ai connectors.');
   } catch (e) {
     end(f, 'failed', (e as Error).message);
   }

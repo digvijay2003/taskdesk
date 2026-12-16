@@ -63,6 +63,10 @@ enum ApproveActions {
             if let c = s.card { return tr("Pay on {sites} with {card}", ["sites": (s.sites ?? []).joined(separator: ", ") + (c.amount.isEmpty ? "" : " (\(c.amount))"), "card": s.items?.first.map(itemLabel) ?? tr("a card")]) + ": \(s.reason)" }
             return tr("Login for {sites}", ["sites": (s.sites ?? []).joined(separator: ", ")]) + " (\(Set((s.items ?? []).map { s.vaultName($0.vault) }).sorted().joined(separator: ", "))\(g.opens.isEmpty ? "" : "; " + tr("opens {vaults}", ["vaults": g.opens.joined(separator: ", ")]))): \(s.reason)"
         }
+        if let m = g.mint {
+            if m.reveal == true { return tr("Hand {name} back to the server?", ["name": m.name]) + " " + tr("Its sign-in goes back to the server, readable by it.") }
+            return tr("Use {sites}?", ["sites": g.sites.joined(separator: ", ")]) + " \(g.reason)"
+        }
         if g.kind == "secret" { return tr("Use {sites}?", ["sites": g.sites.joined(separator: ", ")]) + " \(g.reason)" }
         return g.kind == "card" ? tr("Pay on {sites} with {card}", ["sites": g.sites.joined(separator: ", ") + (g.amount.map { " (\($0))" } ?? ""), "card": g.items.first?.title ?? tr("a card")]) + ": \(g.reason)" : tr("Login for {sites}", ["sites": g.sites.joined(separator: ", ")]) + " (" + tr("opens {vaults}", ["vaults": g.opens.joined(separator: ", ")]) + "): \(g.reason)"
     }
@@ -104,6 +108,25 @@ enum ApproveActions {
                     body["text"] = text
                     body["signature"] = try MacGuardKey.sign(data: shownBytes(text), context: ctx)
                 }
+            } else if let mint = g.mint {
+                var tokens: [String: String] = [:]
+                for (slug, s) in g.sealed ?? [:] {
+                    guard let s else { throw APIError.http(0, tr("{vault} is not set up for this phone: run the setup on the computer again.", ["vault": g.vaultNames?[slug] ?? slug])) }
+                    tokens[slug] = try LoginsKey.open(s, .release, person: page.person, vault: slug, context: ctx)
+                }
+                let vaultToken = try LoginsKey.open(mint.keep, .keep, person: page.person, vault: mint.vault, context: ctx)
+                let targetToken = try mint.moveTo.map { try LoginsKey.open($0.keep, .keep, person: page.person, vault: $0.vault, context: ctx) }
+                // Claim before refreshing so only one device uses a rotating refresh token. If another device claimed it
+                // first, return without calling /fail (which would abort the other device's approval).
+                do {
+                    _ = try await api.send("/api/vault/logins/\(g.id)/claim", method: "POST", body: ["rev": g.rev ?? 1], timeout: 20)
+                } catch {
+                    return (false, error.localizedDescription)
+                }
+                let minted = try await ConnMint.mintFromAsk(person: page.person, mint: mint, vaultToken: vaultToken, targetToken: targetToken)
+                if let held = minted.held { await MintHolder.shared.hold(g.id, held, minutes: g.minutes) }
+                body["tokens"] = tokens
+                body["mint"] = minted.answer
             } else {
                 var tokens: [String: String] = [:]
                 // Only the vaults the card named (`opens` is drawn from these same boxes).
@@ -146,6 +169,9 @@ enum ApproveActions {
                 }
                 if reply.used { return (true, tr("Done in 1Password.")) }
                 return reply.grant.state == "approving" ? (true, tr("Approved. Your computer makes the change.")) : (false, tr("The change could not be handed to the computer."))
+            }
+            if g.mint?.reveal == true {
+                return (reply.grant.state == "active" || reply.grant.state == "ended") ? (true, tr("Handed back to the server.")) : (false, tr("Could not hand the sign-in back to the server."))
             }
             return reply.note(kind: g.kind, minutes: g.minutes)
         } catch { return await failed(api: api, path: "/api/vault/logins/\(g.id)", error) }
@@ -221,10 +247,10 @@ enum ApproveActions {
         do {
             let window = MacGuardKey.window
             let text = MacGuardKey.grantText(g, window: window)
-            let reason = (window == 0 ? tr("Let the server use your computer ({scope}) for this step", ["scope": g.scopeText]) : tr("Open your computer to the server for all tasks for {time}", ["time": MacGuardKey.windowText(window)])) + ": \(g.reason)"
+            let reason = (window == 0 ? tr("Let the server use your computer ({scope}) for this step", ["scope": g.scopeText]) : tr("Open your computer to the server for all chats for {time}", ["time": MacGuardKey.windowText(window)])) + ": \(g.reason)"
             let signature = try await MacGuardKey.sign(text, reason: reason)
             _ = try await api.send("/api/vault/mac/\(g.id)/approve", method: "POST", body: ["text": text, "signature": signature], timeout: 40)
-            return (true, window == 0 ? tr("Approved for this step.") : tr("Your computer is open for all tasks until {time}.", ["time": Date().addingTimeInterval(Double(window * 60)).formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(L10n.shared.locale))]))
+            return (true, window == 0 ? tr("Approved for this step.") : tr("Your computer is open for all chats until {time}.", ["time": Date().addingTimeInterval(Double(window * 60)).formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(L10n.shared.locale))]))
         } catch MacGuardKey.Failure.cancelled {
             return nil
         } catch { return (false, error.localizedDescription) }

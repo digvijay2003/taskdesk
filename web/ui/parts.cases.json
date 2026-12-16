@@ -52,5 +52,24 @@
       { "tone": "info", "role": "status" },
       { "tone": "neutral", "role": "status" }
     ]
-  }
+  },
+  "count": {
+    "height": 16, "minWidth": 16, "radius": 8, "font": "fs-2xs", "weight": 600,
+    "tones": {
+      "neutral": { "fill": "surface-strong", "text": "ink-muted" },
+      "strong": { "fill": "action", "text": "on-action" }
+    },
+    "why": "Inside the app a count is never red; only the system's own badges (the iOS tab bar, Android's NavigationBar, the Mac dock) keep their red."
+  },
+  "statusMark": {
+    "sizes": { "md": 16, "lg": 20 },
+    "tones": {
+      "question": "info", "error": "danger", "passkey": "ink", "working": "live", "ok": "live",
+      "later": "ink-muted", "workflow": "ink-muted", "archived": "ink-muted", "limit": "ink-muted", "todo": "ink-muted",
+      "progress": "ink-muted", "review": "info", "paused": "ink-muted",
+      "done": "ink-faint", "idle": "ink-faint", "backlog": "ink-faint", "canceled": "ink-faint", "skipped": "ink-faint"
+    }
+  },
+  "iconSizes": { "web": [12, 16, 20] },
+  "iconButton": { "sizes": { "md": 30, "sm": 24 } }
 }

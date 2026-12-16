@@ -88,4 +88,11 @@ test("route-mode: Automatic's mode for one task; refused on a task without Autom
   assert.equal(activities(t.id).at(-1), 'Automatic: Economy');
   // The person's own setting stays as it was.
   assert.equal(getSettings().routeMode, 'balanced');
+  // Switching mode clamps an existing routed effort into the new mode's allowed window.
+  store.updateTask(t.id, { route: { pick: 'opus', effort: 'high', reason: 'x', mode: 'balanced' } });
+  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/route-mode`, { mode: 'economy' });
+  assert.equal(store.getTask(t.id)!.route?.effort, 'medium', 'Economy clamps high → medium');
+  store.updateTask(t.id, { route: { pick: 'opus', effort: 'low', reason: 'x', mode: 'economy' } });
+  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/route-mode`, { mode: 'quality' });
+  assert.equal(store.getTask(t.id)!.route?.effort, 'medium', 'Quality clamps low → medium');
 });

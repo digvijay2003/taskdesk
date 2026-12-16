@@ -91,7 +91,7 @@ test('the computer says which agent CLIs it has; one it lacks never runs there',
   await say(t.id, 'hello');
   await until('the turn ended', () => !store.getTask(t.id)?.busy && store.getEvents(t.id).some((e) => e.kind === 'error'));
   const err = store.getEvents(t.id).find((e) => e.kind === 'error');
-  assert.match(err && 'text' in err ? String(err.text) : '', /Muse Code is not installed on .*Run this task on/);
+  assert.match(err && 'text' in err ? String(err.text) : '', /Muse Code is not installed on .*Run this chat on/);
   assert.equal(store.getTask(t.id)?.place, 'my-mac');
   assert.equal(runner.providerLimitedUntil('ann', 'muse'), null);
   store.updateTask(t.id, { status: 'archived' });
@@ -112,7 +112,7 @@ test('When the server is busy: the turn goes to the computer, with an activity r
   void say(t.id, t.prompt);
   await until('moved to the computer', () => store.getTask(t.id)?.place === 'my-mac');
   assert.ok(store.getEvents(t.id).some((e) => e.kind === 'activity' && /Moved to .*CPU was 95 %/.test(e.text)));
-  assert.ok(texts(t.id).some((x) => /This task runs on your computer/.test(x)));
+  assert.ok(texts(t.id).some((x) => /This chat runs on your computer/.test(x)));
   runner.stop(t.id);
 });
 
@@ -123,7 +123,7 @@ test("the person's task limit on the computer (macTasks): full at 1, room again 
     asPerson('ann', () => saveSettings({ macTasks: 1 }));
     const t = newTask();
     await say(t.id, t.prompt);
-    assert.match(store.getTask(t.id)!.placeWait!.reason, /1 of 1 tasks already work on your computer/);
+    assert.match(store.getTask(t.id)!.placeWait!.reason, /1 of 1 chats already work on your computer/);
     asPerson('ann', () => saveSettings({ macTasks: 2 }));
     await runner.retryPlaceWaits();
     await until('started on the computer', () => store.getTask(t.id)?.place === 'my-mac');
@@ -132,7 +132,7 @@ test("the person's task limit on the computer (macTasks): full at 1, room again 
     asPerson('ann', () => saveSettings({ macTasks: 1 }));
     const t2 = newTask('Second waiting task');
     await say(t2.id, t2.prompt);
-    assert.match(store.getTask(t2.id)!.placeWait!.reason, /\d+ of 1 tasks already work on your computer/);
+    assert.match(store.getTask(t2.id)!.placeWait!.reason, /\d+ of 1 chats already work on your computer/);
     asPerson('ann', () => saveSettings({ macTasks: null }));
     await runner.retryPlaceWaits();
     await until('started on the computer with no limit', () => store.getTask(t2.id)?.place === 'my-mac');
@@ -162,7 +162,7 @@ test('two tasks starting together share one Mac slot; stopping the first frees i
     const first = say(a.id, a.prompt);
     await until('first folder check', () => checking);
     await say(b.id, b.prompt);
-    assert.match(store.getTask(b.id)?.placeWait?.reason ?? '', /1 of 1 tasks/);
+    assert.match(store.getTask(b.id)?.placeWait?.reason ?? '', /1 of 1 chats/);
     assert.equal(store.getTask(b.id)?.place, undefined);
     runner.stop(a.id);
     await runner.retryPlaceWaits();
@@ -243,7 +243,7 @@ test('the computer cannot get the folder (its git login fails): the turn stays o
   try {
     const t = newTask();
     void say(t.id, t.prompt);
-    await until('the note', () => texts(t.id).some((x) => /could not take this task .*so it goes on on /.test(x)));
+    await until('the note', () => texts(t.id).some((x) => /could not take this chat .*so it goes on on /.test(x)));
     await until('turn started', () => store.getTask(t.id)?.busy === true || store.getTask(t.id)?.status !== 'working');
     assert.equal(store.getTask(t.id)?.place, undefined, 'still on the server');
     assert.ok(texts(t.id).some((x) => /Invalid username or token/.test(x)), 'the reason is shown');
@@ -338,7 +338,7 @@ test('a waiting turn whose computer cannot get the folder starts on the server, 
     await runner.retryPlaceWaits();
     assert.equal(store.getTask(t.id)?.placeWait ?? null, null, 'started');
     assert.equal(store.getTask(t.id)?.place, undefined, 'on the server');
-    assert.ok(texts(t.id).some((x) => /could not take this task .*Invalid username or token/.test(x)));
+    assert.ok(texts(t.id).some((x) => /could not take this chat .*Invalid username or token/.test(x)));
     runner.stop(t.id);
   } finally {
     placement.placementDeps.macFolder = macFolder;
@@ -432,6 +432,20 @@ test('memory pressure holds local starts including system turns, then releases t
   }
 });
 
+test('a chat that frees the server starts under high memory pressure', async () => {
+  const load = placement.placementDeps.load;
+  placement.placementDeps.load = () => ({ ...load(), psiFull60: 68 });
+  const t = store.createTask({ prompt: 'Free up this server', cwd, model: 'claude-sonnet-4-5', owner: 'ann', systemFix: true, createdBy: { kind: 'person', person: 'ann' } } as Parameters<typeof store.createTask>[0]);
+  try {
+    await say(t.id, t.prompt);
+    assert.equal(store.getTask(t.id)!.placeWait ?? null, null, 'a server fix must not wait for room');
+    assert.equal(texts(t.id).some((x) => x.startsWith('Waiting for room')), false);
+  } finally {
+    runner.stop(t.id);
+    placement.placementDeps.load = load;
+  }
+});
+
 test('Start now overrides high pressure and stopping a waiting turn cancels its retry', async () => {
   const load = placement.placementDeps.load;
   placement.placementDeps.load = () => ({ ...load(), psiFull60: 68 });
@@ -449,6 +463,29 @@ test('Start now overrides high pressure and stopping a waiting turn cancels its 
     assert.equal(store.getTask(cancelled.id)!.busy, false);
   } finally {
     runner.stop(t.id);
+    placement.placementDeps.load = load;
+  }
+});
+
+test('priority waiting chats resume ahead of older non-priority waiting chats', async () => {
+  const load = placement.placementDeps.load;
+  let psi: number | null = 68;
+  placement.placementDeps.load = () => ({ ...load(), psiFull60: psi });
+  const older = newTask();
+  const urgent = newTask();
+  try {
+    await say(older.id, older.prompt);
+    await say(urgent.id, urgent.prompt);
+    store.updateTask(urgent.id, { priority: { at: Date.now(), until: null } });
+    assert.ok(store.getTask(older.id)!.placeWait);
+    assert.ok(store.getTask(urgent.id)!.placeWait);
+    psi = placement.LIMITS.psiFull - 0.01;
+    await runner.retryPlaceWaits();
+    assert.equal(store.getTask(urgent.id)!.placeWait, null, 'priority chat resumes first');
+    assert.ok(store.getTask(older.id)!.placeWait, 'older non-priority chat waits for the next slot');
+  } finally {
+    runner.stop(older.id);
+    runner.stop(urgent.id);
     placement.placementDeps.load = load;
   }
 });

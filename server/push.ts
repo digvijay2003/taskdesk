@@ -13,7 +13,7 @@
 // The same for the public Android app (Google Play) without the Firebase key of its project (fcm.ts).
 // Browsers get the same notifications through Web Push (webpush.ts), for people who use only the web UI.
 import { openCards, stackWaits } from './stack.ts';
-import { viewOf, type View, needsPerson, quietAway, type PeopleTask } from '../web/view.ts';
+import { viewOf, type View, needsPerson, offeredTo, quietAway, type PeopleTask } from '../web/view.ts';
 import { isPriority } from '../web/priority.ts';
 import { serverTextIn } from '../web/i18n/server.ts';
 import { getSettings } from './settings.ts';
@@ -21,13 +21,14 @@ import fs from 'node:fs';
 import http2 from 'node:http2';
 import path from 'node:path';
 import { createHash, createPrivateKey, sign, type KeyObject } from 'node:crypto';
-import { DATA_DIR, getEvents, getTask, listTasks, isTakeover, onChange, type Task } from './store.ts';
+import { DATA_DIR, eventsVersion, getEvents, getTask, listTasks, isTakeover, onChange, type Task } from './store.ts';
 import { setAside } from './setaside.ts';
 import { clip } from './channels.ts';
 import { chatLive } from './channels.ts';
 import { FCM_TOKEN_RE, fcmConfig, fcmData, fcmSend, type FcmConfig } from './fcm.ts';
-import { notifyBrowsers, type WebSub } from './webpush.ts';
+import { notifyBrowsers, type WebNote, type WebSub } from './webpush.ts';
 import { keyOf, relayBody, relayBundle, relayFcmProject, relayRegister, relaySend, relayUnregister, relayUrl, tokenHash } from './pushrelay.ts';
+import { onMintEvent } from './sitelogins.ts';
 
 export type ApnsEnv = 'development' | 'production';
 /** What a notification is about. Each phone can turn single kinds off (Settings › Notifications on the iPhone, `off`):
@@ -96,8 +97,11 @@ export function forDevice(d: Pick<Device, 'sid' | 'badgeSum'>, payload: Payload,
  *  only the token's SHA-256 (hex) on either platform. */
 const validToken = (d: Pick<Device, 'token' | 'platform'>) => (d.platform === 'fcm' ? FCM_TOKEN_RE.test(d.token) || HASH_RE.test(d.token) : TOKEN_RE.test(d.token));
 
-/** Whether this phone wants a notification of this kind. */
-export const wants = (d: Pick<Device, 'muted' | 'off'>, kind: NotifyKind) => !d.muted && !d.off?.includes(kind);
+/** Whether this phone (or browser, webpush.ts `WebSub`: no `muted`, its own `off`) wants a notification of this kind. */
+export const wants = (d: { muted?: boolean; off?: readonly string[] }, kind: NotifyKind) => !d.muted && !d.off?.includes(kind);
+
+/** The known kinds of a list from a client, in the server's order (anything else dropped). */
+export const kindsOf = (raw: unknown): NotifyKind[] => (Array.isArray(raw) ? NOTIFY_KINDS.filter((k) => (raw as unknown[]).includes(k)) : []);
 
 const DEVICES_FILE = path.join(DATA_DIR, 'push-devices.json');
 const HOSTS: Record<ApnsEnv, string> = { production: 'https://api.push.apple.com', development: 'https://api.sandbox.push.apple.com' };
@@ -175,7 +179,7 @@ export function registerDevice(input: { token?: unknown; env?: unknown; name?: u
   if (!validToken({ token, platform: fcm ? 'fcm' : undefined })) throw new Error('Bad device token');
   const env: ApnsEnv = input.env === 'production' ? 'production' : 'development';
   const name = typeof input.name === 'string' ? input.name.slice(0, 80) : undefined;
-  const off = Array.isArray(input.off) ? NOTIFY_KINDS.filter((k) => (input.off as unknown[]).includes(k)) : [];
+  const off = kindsOf(input.off);
   const sid = sidOf(input.sid);
   const d: Device = { token, env, person, ...(name ? { name } : {}), at: Date.now(), ...(input.muted === true ? { muted: true } : {}), ...(off.length ? { off } : {}), ...(fcm ? { platform: 'fcm' as const } : {}), ...(more.bundle ? { bundle: more.bundle } : {}), ...(more.project ? { project: more.project } : {}), ...(more.key ? { key: more.key } : {}), ...(more.relay ? { relay: more.relay } : {}), ...(sid ? { sid } : {}), ...(input.badgeSum === true ? { badgeSum: true as const } : {}) };
   saveDevices([...loadDevices().filter((x) => x.token !== token), d]);
@@ -517,11 +521,12 @@ async function sendViaRelay(d: Device, relay: NonNullable<Device['relay']>, payl
 /** The badge: the tasks in Needs input of this person (single-user: all). */
 function badgeFor(person: string | null): number {
   const now = Date.now();
-  return listTasks().filter((t) => viewOf(t, now) === 'input' && !quietAway(t, 'input') && (person === null || needsPerson(t, person))).length;
+  // A teammate's task offered to the person counts too (web/view.ts viewFor): it waits for their Take it over.
+  return listTasks().filter((t) => (person !== null && t.owner !== person && offeredTo(t, person)) || (viewOf(t, now) === 'input' && !quietAway(t, 'input') && (person === null || needsPerson(t, person)))).length;
 }
 
 /** The browsers (Web Push, webpush.ts) of the person a task belongs to: the same rule as the phones. */
-export const browsersFor = (task: Pick<Task, 'owner'> & PeopleTask) => (s: WebSub) => s.person === null || needsPerson(task, s.person);
+export const browsersFor = (task: Pick<Task, 'owner'> & PeopleTask, kind?: NotifyKind) => (s: WebSub) => (s.person === null || needsPerson(task, s.person)) && (!kind || wants(s, kind));
 
 /** A push text in the person's app language (Settings › App › Language): the server's own words in German from
  *  web/i18n/de/server.ts, the agent's words as they are. `message` and `previewOf` stay English (they compare). */
@@ -531,6 +536,32 @@ export function inLang(person: string | null, text: string): string {
   } catch {
     return text;
   }
+}
+
+/**
+ * The `aps` of a task's push to an iPhone. `mutable-content` runs the app's notification service extension also on a
+ * direct push (the relay sets it on every alert): it plays the phone's own "Sound when a task needs you" (Taskdesk's
+ * sound, the system's or none; ios PushSound.swift), so the server need not know it; `default` stays for an app
+ * without the extension. content-available: the push also wakes the app in the background, so it loads the newest
+ * list before it opens (ios Push.swift AppDelegate). The push relay builds its own aps and leaves it out.
+ */
+export function taskAps(alert: Record<string, string>, badge: number, thread: string, category: string, prio: boolean): Record<string, unknown> {
+  return { alert, sound: 'default', badge, 'content-available': 1, 'mutable-content': 1, 'thread-id': thread, category, ...(prio ? { 'interruption-level': 'time-sensitive' } : {}) };
+}
+
+// Notification actions are optional in browsers. Keep the payload within a single encrypted record.
+// The reply button opens the focused composer where inline text input is unavailable.
+export function webActions(card: Card, person: string | null): Pick<WebNote, 'actions' | 'askId' | 'answer'> {
+  const title = (text: string) => {
+    const out = inLang(person, text);
+    return out === text ? text.replace(/##[^#]+$/, '') : out;
+  };
+  const actions: NonNullable<WebNote['actions']> = [];
+  const recommended = card?.kind === 'ask' && card.answer && Buffer.byteLength(JSON.stringify(card.answer)) <= 900 ? card : null;
+  if (recommended) actions.push({ action: 'answer', title: title('Send the recommended answer') });
+  if (card?.kind === 'done') actions.push({ action: 'archive', title: title('Archive##verb') });
+  actions.push({ action: 'remind', title: title('Remind in 1 hour') }, { action: 'reply', title: title('Reply') });
+  return { actions, ...(recommended ? { answer: recommended.answer, askId: recommended.askId } : {}) };
 }
 
 export async function notifyTask(task: Task, before?: View): Promise<number> {
@@ -546,17 +577,19 @@ export async function notifyTask(task: Task, before?: View): Promise<number> {
     const title = inLang(person ?? task.owner ?? null, said.title);
     return { title: prio ? `⚡ ${title}` : title, body: inLang(person ?? task.owner ?? null, said.body) };
   };
-  const web = notifyBrowsers(browsersFor(task), (s) => ({ ...say(s.person), tag: task.id, taskId: task.id, urgent: prio || kind === 'approval' }));
-  if (!devices.length) return web;
   const card = cardOf(task, events);
+  const taskVersion = task.updatedAt + '/' + eventsVersion(task.id);
+  const web = notifyBrowsers(browsersFor(task, kind), (s) => ({
+    ...say(s.person), tag: task.id, taskId: task.id, urgent: prio || kind === 'approval',
+    ...webActions(card, s.person ?? task.owner ?? null), taskVersion,
+  }));
+  if (!devices.length) return web;
   let sent = await web;
   for (const d of devices) {
     const alert: Record<string, string> = say(d.person);
     if (card?.kind === 'ask' && card.answerLabel) alert.subtitle = inLang(d.person ?? task.owner ?? null, `Recommended: ${card.answerLabel}`);
-    // content-available: the push also wakes the app in the background, so it loads the newest list before it opens
-    // (ios Push.swift AppDelegate). The push relay builds its own aps and leaves it out.
     const payload = {
-      aps: { alert, sound: 'default', badge: badgeFor(d.person), 'content-available': 1, 'thread-id': task.id, category: categoryOf(card), ...(prio ? { 'interruption-level': 'time-sensitive' } : {}) },
+      aps: taskAps(alert, badgeFor(d.person), task.id, categoryOf(card), prio),
       taskId: task.id,
       ...(prio ? { priority: true } : {}),
       ...(card?.kind === 'ask' ? { askId: card.askId, ...(card.answer ? { answer: card.answer } : {}) } : {}),
@@ -587,7 +620,7 @@ export async function retractTask(task: Task): Promise<number> {
 export async function notifyPerson(person: string, title: string, body: string): Promise<number> {
   title = inLang(person, title);
   body = inLang(person, body);
-  const web = notifyBrowsers((s) => s.person === person, { title, body, tag: 'logins' });
+  const web = notifyBrowsers((s) => s.person === person && wants(s, 'account'), { title, body, tag: 'logins' });
   if (!pushConfigured()) return web;
   let sent = await web;
   for (const d of liveDevices().filter((x) => x.person === person && wants(x, 'account'))) {
@@ -601,7 +634,7 @@ export async function notifyPerson(person: string, title: string, body: string):
 export async function notifyPersonTask(person: string, taskId: string, title: string, body: string): Promise<number> {
   title = inLang(person, title);
   body = inLang(person, body);
-  const web = notifyBrowsers((s) => s.person === person, { title, body, tag: `offer-${taskId}`, taskId });
+  const web = notifyBrowsers((s) => s.person === person && wants(s, 'question'), { title, body, tag: `offer-${taskId}`, taskId });
   if (!pushConfigured()) return web;
   let sent = await web;
   for (const d of liveDevices().filter((x) => x.person === person && wants(x, 'question'))) {
@@ -632,7 +665,7 @@ export async function notifyVault(person: string | null, title: string, body: st
 export async function notifyTodo(n: { person: string | null; key: string; title: string; body: string; ref: { todo?: string; taskId?: string; i?: number }; fire: { before: number } }): Promise<number> {
   // The title is the server's ("To-do due in 1 day"), the body the person's own to-do: only the title is translated.
   const title = inLang(n.person, n.title);
-  const web = notifyBrowsers((s) => n.person === null || s.person === null || s.person === n.person, { title, body: n.body, tag: `todo-${n.key}`, url: '/#/todos', urgent: n.fire.before === 0 });
+  const web = notifyBrowsers((s) => (n.person === null || s.person === null || s.person === n.person) && wants(s, 'todo'), { title, body: n.body, tag: `todo-${n.key}`, url: '/#/todos', urgent: n.fire.before === 0 });
   if (!pushConfigured()) return web;
   let sent = await web;
   const aps: Record<string, unknown> = { alert: { title, body: n.body }, sound: 'default', 'thread-id': 'todos' };
@@ -654,6 +687,19 @@ export async function notifyClipboard(person: string | null, title: string, body
   let sent = await web;
   for (const d of liveDevices().filter((x) => (person === null || x.person === null || x.person === person) && !x.muted)) {
     if (await sendTo(d, { aps: { alert: { title, body }, sound: 'default', category: 'td-clipboard' }, open: 'clipboard', clip: clipId }, `clip-${clipId}`)) sent++;
+  }
+  return sent;
+}
+
+/** A silent background push for a sealed connector's approval on a phone (docs/security-model.md "Connector sign-ins:
+ *  the device mints the access token"): `remint` wakes the phone to refresh an expiring access token without asking
+ *  again; `forget` lets it drop the opened sign-in from memory when the approval ends. */
+export async function notifyMint(person: string | null, change: 'remint' | 'forget', grantId: string): Promise<number> {
+  if (!pushConfigured()) return 0;
+  const field = change === 'remint' ? 'mintRemint' : 'mintForget';
+  let sent = 0;
+  for (const d of liveDevices().filter((x) => person === null || x.person === null || x.person === person)) {
+    if (await sendTo(d, { aps: { 'content-available': 1 }, [field]: grantId }, `mint-${change}-${grantId}`, 'background')) sent++;
   }
   return sent;
 }
@@ -684,6 +730,10 @@ export function startPush() {
   for (const t of listTasks()) views.set(t.id, viewOf(t));
   const due = new Map<string, NodeJS.Timeout>();
   const gone = new Map<string, NodeJS.Timeout>();
+  onMintEvent((g, change) => {
+    if (g.claimedBy !== 'phone' || (change !== 'remint' && change !== 'forget')) return;
+    void notifyMint(g.person || null, change, g.id).catch((e) => console.error(`[push] ${(e as Error).message}`));
+  });
   onChange((msg) => {
     const m = msg as { type?: string; task?: Task; id?: string };
     if (m.type === 'task-deleted' && m.id) {

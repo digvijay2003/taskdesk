@@ -11,6 +11,7 @@ import path from 'node:path';
 import { DATA_DIR } from './store.ts';
 import { getProvider, listProviders, readKey, readKeyFor, updateProvider, type Provider } from './providers.ts';
 import { isMultiplayer, listPeople } from './people.ts';
+import { learnNames } from './modelnames.ts';
 
 export type OpenTiers = { best: string[]; cheap: string[] };
 export type OpenState = OpenTiers & { at: number; dropped?: { id: string; why: string }[]; /** Models that answered the live test; absent when no key was there to test. */ tested?: string[] };
@@ -42,7 +43,7 @@ export function openModel(tier: 'best' | 'cheap' = 'best'): string {
 
 // ---- The refresh (pure parts, tested in openmodels.test.ts) ----
 
-export type OrModel = { id: string; created?: number; hugging_face_id?: string | null; pricing?: { prompt?: string; completion?: string }; supported_parameters?: string[]; expiration_date?: string | null };
+export type OrModel = { id: string; name?: string; created?: number; hugging_face_id?: string | null; pricing?: { prompt?: string; completion?: string }; supported_parameters?: string[]; expiration_date?: string | null };
 export type ZdrEndpoint = { model_id: string; supported_parameters?: string[]; status?: number };
 
 /** A parameter count ("20b", "1.5b", "a3b", "e4b", "8x7b"): the model's size, not its version. */
@@ -166,6 +167,7 @@ export function refreshOpenModels(): Promise<OpenState> {
         getJson('https://openrouter.ai/api/v1/endpoints/zdr') as Promise<{ data?: ZdrEndpoint[] }>,
         (getJson('https://openrouter.ai/api/v1/models?category=programming') as Promise<{ data?: { id: string }[] }>).catch(() => ({ data: [] })),
       ]);
+      learnNames(models.data ?? []);
       const cur = openState();
       const next = nextTiers(cur, models.data ?? [], zdr.data ?? [], (ranking.data ?? []).map((m) => m.id));
       const router = listProviders().find((p) => p.kind === 'openrouter');

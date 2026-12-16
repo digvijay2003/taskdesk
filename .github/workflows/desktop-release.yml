@@ -488,10 +488,16 @@ jobs:
           # The macOS update feeds name the address of their zip: they are made for each release the files go to.
           rm -f RELEASES*.json
           files=(TaskdeskSetup.exe RELEASES *-full.nupkg Taskdesk-win32-x64.zip Taskdesk-x86_64.AppImage Taskdesk-aarch64.AppImage taskdesk_amd64.deb taskdesk_arm64.deb taskdesk-x86_64.rpm taskdesk-aarch64.rpm)
+          # The Mac files go out when the arm64 and x64 builds made them (each leg uploads its artifact only as its last
+          # step, so a file here means its leg passed). The universal leg is only the bridge for apps from before
+          # (LEGACY_UNIVERSAL_UNTIL): when it fails or never gets a runner (macOS runner capacity, run 49679455396),
+          # the others still go out, else the release drops every Mac file and the signed logins helper with them.
           mac=false
-          if [ '${{ needs.mac.result }}' = success ]; then
+          macfiles=(Taskdesk-arm64.dmg Taskdesk-x64.dmg Taskdesk-darwin-arm64.zip Taskdesk-darwin-x64.zip)
+          if ls "${macfiles[@]}" >/dev/null 2>&1; then
             mac=true
-            files+=(Taskdesk-arm64.dmg Taskdesk-x64.dmg Taskdesk-darwin-arm64.zip Taskdesk-darwin-x64.zip)
+            [ '${{ needs.mac.result }}' = success ] || echo "::warning::A macOS leg did not pass (${{ needs.mac.result }}); the arm64 and x64 files go out without it."
+            files+=("${macfiles[@]}")
             [ -f Taskdesk-darwin-universal.zip ] && files+=(Taskdesk-darwin-universal.zip)
             # The signed logins helper on its own, for computers that run Taskdesk from a checkout (install.sh).
             for f in TaskdeskLogins-*-darwin-*.zip; do [ -f "$f" ] && files+=("$f"); done
