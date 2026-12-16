@@ -58,13 +58,16 @@ export async function ensureWebPush(force = false): Promise<string | null> {
   await navigator.serviceWorker.ready;
   const key = keyBytes(publicKey);
   let sub = await reg.pushManager.getSubscription();
-  // The server has a new VAPID key: the old subscription cannot be used any more.
+  // The server has a new VAPID key: the old subscription cannot be used any more. Its kinds turned off (What reaches
+  // this device) go along to the new one.
+  let off: string[] | undefined;
   if (sub && !sameKey(sub.options.applicationServerKey, key)) {
+    off = (await api.webPush(sub.endpoint).catch(() => null))?.off;
     await sub.unsubscribe().catch(() => {});
     sub = null;
   }
   sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
-  await api.webPushSubscribe(sub.toJSON(), browserName());
+  await api.webPushSubscribe(sub.toJSON(), browserName(), off);
   return sub.endpoint;
 }
 
@@ -93,11 +96,11 @@ export async function clearShown(taskId: string): Promise<void> {
 }
 
 /** A click on a notification while a tab is open: the service worker asks that tab to open the task or page. */
-export function onWebPushOpen(open: (taskId: string | null, url: string | null) => void): () => void {
+export function onWebPushOpen(open: (taskId: string | null, url: string | null, reply: boolean) => void): () => void {
   if (!webPushPossible()) return () => {};
   const on = (e: MessageEvent) => {
-    const d = e.data as { type?: string; taskId?: string | null; url?: string | null } | null;
-    if (d?.type === 'taskdesk-open') open(d.taskId ?? null, d.url ?? null);
+    const d = e.data as { type?: string; taskId?: string | null; url?: string | null; reply?: boolean } | null;
+    if (d?.type === 'taskdesk-open') open(d.taskId ?? null, d.url ?? null, d.reply === true);
   };
   navigator.serviceWorker.addEventListener('message', on);
   return () => navigator.serviceWorker.removeEventListener('message', on);

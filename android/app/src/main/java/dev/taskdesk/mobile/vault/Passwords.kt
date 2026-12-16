@@ -114,7 +114,7 @@ object PwLevel {
     fun label(l: String) = when (l) { "free" -> tr("Fills at once"); "approval" -> tr("Asks you"); else -> tr("Never for agents") }
     fun about(l: String) = when (l) {
         "free" -> tr("Agents fill these logins without asking. The server keeps the vault's key.")
-        "approval" -> tr("Agents get a login only after your approval here (or on your computer), for that task and site.")
+        "approval" -> tr("Agents get a login only after your approval here (or on your computer), for that chat and site.")
         else -> tr("Agents never get these logins. Only your own devices open the vault; agents can still save new logins into it.")
     }
 }

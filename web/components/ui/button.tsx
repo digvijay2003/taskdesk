@@ -1,6 +1,6 @@
 // shadcn's Button (ui.shadcn.com/docs/components/button) on Taskdesk's tokens. Variants: default (the primary action),
 // outline, secondary, ghost, destructive (solid red), destructive-ghost (red text, the app's "danger"), link; sizes
-// sm 32 px, default 36 px, lg 40 px and the icon squares. Pages use it through <Button>/<IconButton> of web/ui.tsx.
+// sm 32 px, default 36 px, lg 40 px and the icon squares (30 px, sm 24 px). Pages use it through <Button>/<IconButton> of web/ui.tsx.
 import type { ComponentProps } from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { Slot } from "radix-ui";
@@ -24,13 +24,12 @@ export const buttonVariants = cva(
         sm: "h-control-sm px-3 text-13",
         lg: "h-10 px-4",
         icon: "size-[30px] rounded-sm text-ink-muted",
-        "icon-sm": "size-[22px] rounded-sm text-ink-muted [&_svg]:size-[15px]",
-        "icon-xs": "size-5 rounded-sm text-ink-muted",
+        "icon-sm": "size-6 rounded-sm text-ink-muted [&_svg]:size-4",
       },
     },
     compoundVariants: [
       // Icon buttons are quiet until hovered or pressed (aria-pressed), like the app's toolbars.
-      { variant: "ghost", size: ["icon", "icon-sm", "icon-xs"], className: "hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground disabled:text-ink-disabled" },
+      { variant: "ghost", size: ["icon", "icon-sm"], className: "hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground disabled:text-ink-disabled" },
     ],
     defaultVariants: { variant: "default", size: "default" },
   },

@@ -4,7 +4,7 @@ A shared server updates itself on every merge (`taskdesk-update.timer`). Before 
 `taskdesk.service` waited up to 120 s for every session to finish its tool call, ended it, and started it again with
 `--resume`: a busy day with many merges meant many cut-off turns, lost tool calls and a slow restart.
 
-Claude Code already runs in its own unit per task (`td-task-<id>`, started by the run-as wrapper), so it does not have
+Claude Code already runs in its own unit per chat (`td-task-<id>`, started by the run-as wrapper), so it does not have
 to die with the service. What dies is the pipe: the Agent SDK in the service owns Claude Code's stdin and stdout.
 
 ## Design
@@ -31,7 +31,7 @@ to die with the service. What dies is the pipe: the Agent SDK in the service own
 
 ## Codex and Antigravity
 
-Both run one CLI per turn in the task's unit, as the owner. The wrapper's `--relay` takes the modes `codex` and `agy`
+Both run one CLI per turn in the chat's unit, as the owner. The wrapper's `--relay` takes the modes `codex` and `agy`
 too, so their turns outlive a restart the same way; what differs is the protocol on stdio.
 
 - **Codex** (`codex exec --experimental-json`): the prompt on stdin up to its end, then one JSON event per line, no
@@ -45,8 +45,8 @@ too, so their turns outlive a restart the same way; what differs is the protocol
   id) open until the client answers them. A turn can be let go once its `session/prompt` is out: the snapshot keeps the
   session id, the prompt's request id, the next id and the text not in the chat yet. `agyReattach` attaches from the
   offset, replays the agent's open requests and waits for the answer to the same prompt (`Acp.adopt`).
-- **Taskdesk's MCP endpoint.** Both reach the taskdesk tools and the task's connectors over HTTP (`/mcp/<task>`), with
-  the task's token. The token lives only in memory, so the snapshot keeps it (`Task.relay.token`) and `recover()` puts it
+- **Taskdesk's MCP endpoint.** Both reach the taskdesk tools and the chat's connectors over HTTP (`/mcp/<task>`), with
+  the chat's token. The token lives only in memory, so the snapshot keeps it (`Task.relay.token`) and `recover()` puts it
   back (`restoreMcpToken`); the reattach registers the connectors again. agy's stdio bridge tries a call again for up to
   60 s when the connection is refused or the answer is 404/502/503, so a tool call during the restart waits for the new
   service. Codex calls the endpoint itself: a call that falls into the restart fails and the agent sees the error.
@@ -56,7 +56,7 @@ too, so their turns outlive a restart the same way; what differs is the protocol
 - **Scope.** Claude Code, Codex and Antigravity sessions on a shared server (they have a unit). Incognito boxes, other
   places and the Mac keep the old drain and resume. Incognito stays out on purpose: the relay would need a socket shared
   between the box and the server and an attach process running as the box's user outside the box, which weakens what the
-  box is for; incognito tasks are rare. An agy turn before its prompt is out (start-up, resume) is drained the old way. A crash of the service (no detach) also resumes as before; the
+  box is for; incognito chats are rare. An agy turn before its prompt is out (start-up, resume) is drained the old way. A crash of the service (no detach) also resumes as before; the
   relay ends a child nobody attached for 30 min and exits 10 min after its child ended.
 - **Fallback.** A relay that is gone or no longer has the offset (exit 75), or a snapshot older than 30 min, falls back
   to the old "service restarted" resume. `TASKDESK_RELAY=off` turns the relay off for new sessions.

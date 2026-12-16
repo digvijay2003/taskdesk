@@ -1,3 +1,7 @@
+// EXPERIMENTAL BETA — NOT READY TO USE:
+// The Inbox is an experimental beta feature and is NOT ready for general use. It is hidden by default for new users
+// and gated behind an explicit opt-in setting in Settings › App › Advanced (web/features.ts).
+//
 // The Inbox (docs/inbox.md): every message other people send the person, from every channel they connect, in one list,
 // worked with an agent per conversation. Taskdesk reads the channels itself, in code (server/inboxsync.ts with the kit's
 // lib/inboxsync.mjs: Gmail and Slack through the person's own connectors, every 2 minutes, no agent, no model call) and
@@ -18,6 +22,7 @@ import { randomUUID } from 'node:crypto';
 import { DATA_DIR, broadcast } from './store.ts';
 import { setAside } from './setaside.ts';
 import { AUTO_DEFAULT, cleanLevel, cleanState, keptThreads, lastOther, MAX_MESSAGES, MAX_THREADS, type AutoDraft, type InboxData, type InboxMessage, type InboxSource, type InboxThread, type SourceSync, type ThreadState } from '../web/inbox-rules.ts';
+import { searchParticipants } from '../web/inboxsearch.ts';
 
 export type { InboxData, InboxMessage, InboxSource, InboxThread } from '../web/inbox-rules.ts';
 
@@ -63,6 +68,9 @@ function save(person: string | null, data: InboxData) {
 }
 
 const str = (v: unknown, max = 400): string | undefined => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
+/** A subject or a name: one line. An encoded mail header can carry a line break, and agents read these inside
+ *  Taskdesk's own messages (roundLine, inboxThreadNote), where a second line would read as Taskdesk's. */
+const line = (v: unknown, max: number) => str(typeof v === 'string' ? v.replace(/[\p{Cc}\u2028\u2029]+/gu, ' ') : v, max);
 const num = (v: unknown): number | undefined => {
   if (typeof v === 'number' && Number.isFinite(v)) return v < 1e12 ? v * 1000 : v; // seconds (Slack, Telegram) or ms
   if (typeof v === 'string' && v.trim()) {
@@ -296,7 +304,7 @@ function cleanMessage(m: Record<string, unknown>, i: number): InboxMessage | nul
   if (!text.trim() && !Array.isArray(m.files)) return null;
   return {
     id: str(m.id, 200) ?? `m${at}-${i}`,
-    from: str(m.from, 200) ?? 'Unknown',
+    from: line(m.from, 200) ?? 'Unknown',
     fromMe: m.fromMe === true,
     at,
     text,
@@ -333,11 +341,11 @@ export function upsertThread(person: string | null, body: Record<string, unknown
     t = { id: randomUUID().slice(0, 10), source: source.id, ext, people: [], messages: [], state: 'needs', updatedAt: now, unread: true };
     data.threads.push(t);
   }
-  if (body.subject !== undefined) t.subject = str(body.subject, 300);
-  if (body.title !== undefined) t.subject = str(body.title, 300);
+  if (body.subject !== undefined) t.subject = line(body.subject, 300);
+  if (body.title !== undefined) t.subject = line(body.title, 300);
   if (body.url !== undefined) t.url = str(body.url, 1000);
   if (body.summary !== undefined) t.summary = str(body.summary, 300);
-  if (Array.isArray(body.people)) t.people = body.people.filter((p): p is string => typeof p === 'string').map((p) => p.slice(0, 200)).slice(0, 30);
+  if (Array.isArray(body.people)) t.people = body.people.map((p) => line(p, 200)).filter((p): p is string => !!p).slice(0, 30);
   const known = new Set(t.messages.map((m) => m.id));
   if (Array.isArray(body.messages)) {
     const byId = new Map(t.messages.map((m) => [m.id, m]));
@@ -407,6 +415,14 @@ function setDraftOn(t: InboxThread, draft: unknown, by: 'agent' | 'person') {
   t.draft = { text, at: Date.now(), by, state: 'ready', note: str(d.note, 300), to: str(d.to, 400) ?? t.draft?.to };
   if (t.state === 'needs' || t.state === 'done') t.state = 'draft';
 }
+
+/** The list leaves out all but the newest message of each thread (a thread opens with GET /api/inbox/threads/:id). */
+export const briefThread = (t: InboxThread) => ({
+  ...t,
+  messages: t.messages.slice(-1),
+  count: t.messages.length,
+  searchParticipants: t.messages.length > 1 ? searchParticipants(t.messages) : undefined,
+});
 
 export function findThread(person: string | null, id: string): InboxThread | undefined {
   return readInbox(person).threads.find((t) => t.id === id);

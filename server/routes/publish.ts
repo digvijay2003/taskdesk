@@ -28,23 +28,23 @@ export function register(router: Router) {
     const base = publishBase();
     if (parts[0] === 'api' && parts[1] === 'tasks' && parts.length === 4 && (parts[3] === 'published' || parts[3] === 'publish' || parts[3] === 'widget-local-browser' || parts[3] === 'widget-preview')) {
       const task = getTask(parts[2]);
-      if (!task || !can(ctx, task, 'read')) return json(res, 404, { error: 'No such task.' });
+      if (!task || !can(ctx, task, 'read')) return json(res, 404, { error: 'No such chat.' });
       if (method === 'GET' && parts[3] === 'published') {
         return json(res, 200, { available: !!base, pages: base ? listPublished(dir(), task.id).map((p) => shown(base, p)) : [] });
       }
       if (method === 'POST' && (parts[3] === 'widget-local-browser' || parts[3] === 'widget-preview')) {
         const body = (await readBody(req)) as { event?: unknown };
         const url = typeof body?.event === 'string' ? widgetLocalBrowser(task.id, body.event, can(ctx, task, 'rename')) : null;
-        return url ? json(res, 200, { url }) : json(res, 404, { error: 'No such page in this task.' });
+        return url ? json(res, 200, { url }) : json(res, 404, { error: 'No such page in this chat.' });
       }
       if (method === 'POST' && parts[3] === 'publish') {
         if (byAgent(ctx)) return json(res, 403, { error: PERSON_ONLY });
-        if (!can(ctx, task, 'rename')) return json(res, 403, { error: 'Only the task’s owner publishes its pages.' });
+        if (!can(ctx, task, 'rename')) return json(res, 403, { error: 'Only the chat’s owner publishes its pages.' });
         if (!base) return json(res, 409, { error: 'Publishing is not set up on this server (scripts/server/pages.sh).' });
         const body = (await readBody(req)) as { event?: unknown };
         const ev = getEvents(task.id).find((e) => e.id === body?.event);
         const html = ev && ev.kind === 'activity' && (ev as { act?: string }).act === 'widget' ? (ev as { html?: string }).html : undefined;
-        if (!ev || !html) return json(res, 404, { error: 'No such page in this task.' });
+        if (!ev || !html) return json(res, 404, { error: 'No such page in this chat.' });
         const title = (ev as { title?: string }).title ?? 'Visual';
         const r = publishPage(dir(), { task: task.id, ...(task.owner ? { owner: task.owner } : {}), title, html, event: ev.id });
         return json(res, 200, { ...shown(base, r.page), version: r.version.n, added: r.added });
@@ -57,7 +57,7 @@ export function register(router: Router) {
       if (!p) return json(res, 404, { error: 'No such published page.' });
       const task = getTask(p.task);
       const mine = task ? can(ctx, task, 'rename') : ctx.person === null || p.owner === ctx.person;
-      if (!mine) return json(res, 403, { error: 'Only the task’s owner unpublishes its pages.' });
+      if (!mine) return json(res, 403, { error: 'Only the chat’s owner unpublishes its pages.' });
       unpublish(dir(), p.key);
       return json(res, 200, { ok: true });
     }

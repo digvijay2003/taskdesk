@@ -161,5 +161,5 @@ export function proposeSecurity(taskId: string, action: SecurityAction): string 
     commands: [],
     proposal: { kind: 'security', action: action as 'apply-close-ssh' | 'undo' | 'confirm' },
   });
-  return 'Only the person decides this: Taskdesk put a card up for it in this task. Do not ask again; Taskdesk tells you the answer.';
+  return 'Only the person decides this: Taskdesk put a card up for it in this chat. Do not ask again; Taskdesk tells you the answer.';
 }

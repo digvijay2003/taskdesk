@@ -26,6 +26,17 @@ final class ApprovalServerTests: XCTestCase {
         XCTAssertEqual(ApprovalCenter.server(of: "l:9", items: [], failed: "l:9", source: a), a, "Try again after a failure")
     }
 
+    #if DEBUG
+    @MainActor func testCardUsesThePopupRequestAndItsOwnDenialRoute() {
+        XCTAssertEqual(ApprovalCenter.demo("chat").filter { $0.chatID == "demo-workflow-idle" }.map(\.id), ["m:d2", "c:d4"])
+        for (kind, path) in [("mac", "mac/d2"), ("sms", "sms/d3"), ("connector", "grants/d4"), ("card", "logins/d1"), ("secret", "logins/d5")] {
+            let item = ApprovalCenter.demo(kind)[0]
+            XCTAssertEqual(item.path + "/deny", "/api/vault/" + path + "/deny")
+            XCTAssertEqual(item.chatID, kind == "card" || kind == "secret" ? nil : "t")
+        }
+    }
+    #endif
+
     func testNoServerForARequestThatIsGone() {
         // After a switch (reset): no request, no server, so nothing is decrypted or sent anywhere.
         XCTAssertNil(ApprovalCenter.server(of: "l:1", items: [], failed: nil, source: nil))

@@ -10,28 +10,55 @@ Agents and people do not merge into `master` themselves. They label a ready PR `
 
 The team profile's `merge-needs-green` hook refuses a direct `gh pr merge` (and the GitHub MCP merge) of a same-repo PR into `master` in a repository that has the `queue` label (stacked PRs, and forks when the queue cannot take them, may still be merged by hand), and refuses `gh run cancel` and the REST cancel calls unless the command starts with `TASKDESK_EMERGENCY=1` (kit/docs/profiles.md).
 
+## Native mode (GitHub's merge queue)
+
+When the trunk has GitHub's merge queue (branch protection "Require merge queue" or a ruleset's `merge_queue` rule;
+the bot asks GraphQL `mergeQueue(branch)` every pass, so switching it on or off in the settings switches the bot), the label `queue`
+keeps working the same for people and agents, but the bot no longer merges itself. A PR waits on the label until its own
+core checks are green, no conflict, and (fork) its review is done. Only then the bot hands it to GitHub's queue
+(`enqueuePullRequest`; `queue:hotfix` jumps ahead). GitHub builds the combined state (trunk + the PRs ahead + the PR),
+runs the core checks on it (`merge_group` runs of `ci.yml` and `private-scan.yml`) and merges. So there is no branch
+update, no overlap rule, no trunk-health hold and no unchecked-commit limit: a PR on the waiting list starts no build,
+what lands was tested as it lands, and the push run on `master` skips the core checks that `merge_group` already passed
+on that exact commit (only post-merge macOS checks run there). A PR GitHub takes out of its queue (the combined state failed or conflicts) is taken out here too
+(`queue:blocked` with the reason). A PR that changes `.github/workflows/` cannot be handed over by a login without the `workflow` scope (GitHub refuses it); the bot says so once on the PR and waits, and a person or agent whose login has the scope runs `node scripts/merge-queue/merge-queue.mjs enqueue <pr>`. `MERGE_QUEUE_NATIVE=on|off` forces the mode. The rest below describes the bot's own
+merging (rules without the queue rule).
+
 ## What the bot does (every 30 s)
 
 - **Order**: `queue:hotfix` first, then by the time the label was added.
-- **Checks that decide**: the required checks, the CI core: `Typecheck, test, build`, `Server mode (Linux)`, `Secret scan` and `Private data scan`. All must be there and green on the PR's head commit. Everything else (iOS, Android, the design audit, the desktop builds, mesh, native) never blocks.
-- **Merge as is when it is safe**: checks green and GitHub sees no conflict. When the PR is behind `master`, it is merged without an update as long as `master` changed none of the files it changes (`CHANGELOG.md` excepted: each PR adds its own lines there). It is a squash merge with `--match-head-commit`, so a push in between is never merged unseen. At most 5 such merges per pass, so a clash between two PRs shows up in `master`'s CI before more pile on.
+- **Checks that decide**: the required checks, `CI passed` (ci.yml's aggregate of the type check, tests, build, server mode and secret scan) and `Private data scan`. All must be there and green on the PR's head commit. Everything else (iOS, Android, the design audit, the desktop builds, mesh, native, Mac Cua Driver) never blocks. A pull request runs only the tests its change can affect (`scripts/affected-tests.mjs`, from the import graph, in both the default and server-mode jobs); the merge queue runs every test on the combined state. `CI passed` (ci.yml) collects every blocking job of ci.yml in one check, so a new blocking job needs no branch protection edit.
+- **Merge as is when it is safe**: checks green and GitHub sees no conflict. When the PR is behind `master`, it is merged without an update as long as `master` changed none of the files it changes (`CHANGELOG.md` excepted: each PR adds its own lines there). It is a squash merge with `--match-head-commit`, so a push in between is never merged unseen. At most 5 merges per pass, within the remaining capacity for unchecked commits.
 - **Update first when files overlap**: the bot merges `master` into the branch in its own clone and pushes (a normal push, so CI runs again), and a later pass merges it. A conflict only in `CHANGELOG.md` is resolved by keeping both sides.
 - **Refused by the branch rules**: when GitHub refuses the merge by its base branch policy (a long-behind branch can miss a check that became required), the queue merges `master` into the branch once per commit for fresh checks.
 - **Take it out** (`queue` off, `queue:blocked` on, one comment with the reason): any other conflict, or red checks.
-- **Trunk health**: the newest push run of `ci.yml` on `master` whose core jobs (`Typecheck, test, build`, `Server mode (Linux)`, `Secret scan`) finished, judged only by them: the desktop jobs that run after the merge never hold the queue. Red, being re-run or none found: normal merges wait, only `queue:hotfix` goes in, until `master` is green again. A red run is re-run once when it has finished (a flaky runner should not stop everyone).
+- **Trunk health**: the newest push run of `ci.yml` on `master` whose `CI passed` job gives a result. The desktop jobs never hold the queue. The bot walks back through two hours of runs across GitHub pages, reading jobs in batches and checking attempt numbers. At the GitHub limit of 1,000 results it reports a hold and looks again on the next pass. On a quiet branch, an older green result still applies if it tested the current tip. Red, a pending re-run or no current result holds normal merges. Only `queue:hotfix` goes in while they wait. A red run is re-run once after it finishes. If GitHub cannot verify the result, the status shows the lookup error and the next pass tries again.
+- **CI capacity**: the bot counts commits on `master` since the last green core check, including pushes outside the queue and commits GitHub Actions has yet to list. It counts each squash merge in the current pass immediately. At 12 unchecked commits, normal merges and queue-triggered updates and approvals wait. PRs keep their place. As soon as a newer core check goes green the bot calculates the freed capacity and resumes automatically. `queue:hotfix` can still go first to repair the trunk.
 - **PRs from forks**: the same rules, plus two. The newest commit needs an approving review (an approval of an older commit is not enough; the queue's own update of an approved commit counts, by the commit it recorded in its state, never by a commit's message). And the queue pushes an update (a conflict, shared files) to the fork only when the author allows edits by maintainers; otherwise it takes the PR out with a comment asking for a rebase, and a maintainer puts it back after the push. GitHub holds a fork's CI runs until a maintainer approves them: the queue approves them for reviewed code (at most one look per PR and commit every 10 minutes).
 - **Not handled**: PRs whose head is this repository's `master`; merge those by hand.
 - **Status**: one GitHub issue labelled `merge-queue-status` ("Merge queue") shows what the bot holds and why, and each queued PR's step. `node scripts/merge-queue/merge-queue.mjs status` (read-only) and `inspect <n>` show the same from any checkout with a `gh` login.
 
 ## Runs on master
 
-Every run that started finishes. The core CI (`ci.yml`'s core jobs, the scans, Android, the design audit) runs once
-per commit. The macOS and long jobs (iOS, the desktop app jobs, the Swift helpers) keep at most one running and one
+Every run that started finishes. The core CI (`ci.yml`'s core jobs, the scans) runs once per commit. The macOS and
+long jobs (iOS, Android, the design audit, the desktop app jobs, the Swift helpers) keep at most one running and one
 waiting run per branch: a waiting run of an older commit drops out when a newer one queues, since the newer run checks
-its code too. GitHub gives the whole organization 5 macOS runners at a time; one per commit piled up for hours.
-The TestFlight upload (`testflight.yml`) does the same in one group for all builds; GitHub also drops a macOS job that
-waited about an hour without a runner ("not acquired by Runner"), so an hourly run of the same workflow builds master's
-head when its newest app change has no `ios-b` tag yet (`scripts/testflight-decide.sh`).
+its code too. GitHub gives the whole organization 5 macOS runners at a time; one per commit piled up for hours. The
+Linux runners are shared too (about 20 jobs at a time): one Android build and one design audit per merge kept the
+core checks of PRs waiting, so the design audit runs every 3 hours instead (and skips itself when the web UI did not
+change), and by hand when someone needs it.
+The Android build (`android.yml`) works the same way: every 2 hours, skipped when the app and what it shares with
+the server did not change since the last run that passed.
+TestFlight (`testflight.yml`) and Android releases (`android-release.yml`) check master once an hour and build
+the newest change when needed. Both can also be started by hand and serialize uploads without replacing waiting
+requests. The TestFlight decision also retries when GitHub drops a run that never got a macOS runner
+(`scripts/testflight-decide.sh`). The iOS simulator workflow (`ios.yml`) checks master hourly and skips hours
+without changes to app inputs.
+
+On a branch, a manual iOS or Android build checks for a newer manual request as soon as its runner starts. If one
+is already queued for the same branch and build scope, the older job returns the runner before checkout and
+build setup. iOS requests with different screenshot selections have separate concurrency groups. A build that
+already passed this check keeps running.
 
 ## Emergency
 
@@ -45,7 +72,7 @@ The repository variable `MERGE_QUEUE` steers it from anywhere (`gh` or GitHub's 
 | --- | --- |
 | (unset) | normal |
 | `pause <reason>` | merges nothing, no hotfix either |
-| `force` | merges while `master` is red (for when the red is known to be unrelated) |
+| `force` | overrides the trunk verdict (for a known unrelated failure), subject to the capacity limit when a green result is available |
 
 A `gh` login that may not read repository variables (a GitHub App's user token) steers it with labels on the status issue instead: `merge-queue:pause` and `merge-queue:force` (a pause, from either, wins). `node scripts/merge-queue/merge-queue.mjs pause <reason>` / `resume` / `force` set both, as far as the login may.
 

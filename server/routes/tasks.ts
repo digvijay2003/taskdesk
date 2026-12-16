@@ -1,3 +1,5 @@
+import { metrics } from '../goaltypes.ts';
+import { changeMetric, trackingJob } from '../botgoal.ts';
 // Tasks: the list, a new task, and everything done to one task (reply, cards, model, place, archive, terminals, …).
 import { closeStack, pickCard, undoCard } from '../stackflow.ts';
 import path from 'node:path';
@@ -26,7 +28,7 @@ import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, setT
 import { ownerName } from '../tools.ts';
 import { baseIdOf, elsewhereProblem, engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, providerStatus, label as modelLabel } from '../providers.ts';
 import { hubName, isServer } from '../mode.ts';
-import { unsupported } from '../engines.ts';
+import { can as engineCan, unsupported } from '../engines.ts';
 import { autoStart, defaultProvider, looksReady, subscriptionOf } from '../modelready.ts';
 import { afterCardCommand, explainText, withNote } from '../asks.ts';
 import { askOnCard } from '../cardqaflow.ts';
@@ -55,7 +57,8 @@ import { costOf, flushUsage, loadRows } from '../usagelog.ts';
 import { planOf } from '../../web/plan.ts';
 import { activity, byOf, refOf } from '../activity.ts';
 import { addJob, checkCron, normalizeCron } from '../addjob.ts';
-import { botFrom, botTitle, LEVELS, raisesBudget } from '../bots.ts';
+import { botDirOf } from '../../web/botdir.ts';
+import { botFrom, botTitle, LEVELS, raisesBudget, type Bot } from '../bots.ts';
 import { applyWork, sortWork } from '../worklist.ts';
 import { answerTakeover, declineHandover, handoverOffer, syncOfferCard, takeHandover } from '../handover.ts';
 import { remindAtOf } from '../../web/when.ts';
@@ -63,6 +66,7 @@ import { priorityFor, priorityLeft } from '../../web/priority.ts';
 import { claimVoice, joinVoice, voiceOf, voiceResult, voiceTask, type VoiceRef } from '../voice.ts';
 import { claudeCodeReply } from '../movedsignin.ts';
 import { clip } from '../../web/imagerefs.ts';
+import { foldEventsForWire, foldSliceForWire, itemOptsOf, withItems } from '../../shared/items/chatitem.ts';
 
 /** What a request to /api/tasks/<id>/<action> does, for authz.ts. */
 /** A reminder time for an activity row: "Mon 21 Nov, 09:00", in the time zone of the app that set it (`tz`), else
@@ -120,7 +124,8 @@ export function resolveRemind(task: Task, body: Record<string, unknown>, now = D
 async function remindTask(ctx: Ctx, task: Task, until: number, then: Task['remindThen'], title?: string, tz?: unknown): Promise<{ newTaskId?: string; error?: string }> {
   tz = zoneOrNull(tz) ?? personZone(task.owner);
   if (task.workflow?.jobs?.length && then?.reply) return splitReminder(ctx, task, until, then, title, tz);
-  updateTask(task.id, { remindAt: until, remindThen: then ?? null, status: task.status === 'archived' ? 'input' : task.status });
+  // Who set a follow-up: fireReminders names them (a teammate in a Bot's thread, or the person before a handover).
+  updateTask(task.id, { remindAt: until, remindThen: then ? { ...then, ...(ctx.person ? { by: ctx.person } : {}) } : null, status: task.status === 'archived' ? 'input' : task.status });
   activity(task.id, 'remind', `Reminder set for ${remindLabel(until, tz)}${then ? ', then the agent goes on' : ''}`, { by: byOf(ctx, task.id) });
   if (title) renameForLater(task.id, title);
   else void laterTitle(task.id, then?.reply);
@@ -144,8 +149,8 @@ async function sameModel(task: Task): Promise<{ want: string; routed: boolean; m
  */
 export async function openSideChat(ctx: Ctx, task: Task, p: { title?: string; brief?: string }): Promise<{ newTaskId: string } | { error: string }> {
   const main = (task.sideOf && getTask(task.sideOf)) || task;
-  if (main.channel || main.incognito) return { error: 'Only a normal task has side chats (not an incognito task or a chat of the Inbox or WhatsApp).' };
-  if (!fs.existsSync(main.cwd)) return { error: 'The folder of this task does not exist any more.' };
+  if (main.channel || main.incognito) return { error: 'Only a normal chat has side chats (not an incognito chat or a chat of the Inbox or WhatsApp).' };
+  if (!fs.existsSync(main.cwd)) return { error: 'The folder of this chat does not exist any more.' };
   const m = await sameModel(main);
   if ('error' in m) return m;
   const brief = p.brief?.trim() ?? '';
@@ -188,7 +193,7 @@ export function archiveSideChats(main: Task) {
 export function reminderPrompt(from: Pick<Task, 'id' | 'title' | 'brief'>, reply: string, until: number, tz?: unknown): string {
   return `${reply}
 
-(A reminder for ${remindLabel(until, tz)}, split off from the Taskdesk workflow task “${from.title}” (${from.id}) so that the workflow keeps only its recurring runs.${from.brief ? ` That task's goal: ${from.brief}` : ''} Its chat has the background: read it with the Taskdesk API (api GET /api/tasks/${from.id}/events) when this message is not enough.)`;
+(A reminder for ${remindLabel(until, tz)}, split off from the Taskdesk scheduled chat “${from.title}” (${from.id}) so that the scheduled chat keeps only its recurring runs.${from.brief ? ` That chat's goal: ${from.brief}` : ''} Its chat has the background: read it with the Taskdesk API (api GET /api/tasks/${from.id}/events) when this message is not enough.)`;
 }
 
 /**
@@ -197,7 +202,7 @@ export function reminderPrompt(from: Pick<Task, 'id' | 'title' | 'brief'>, reply
  * workflow task goes on with its runs and is not hidden; a remind option of one of its cards counts as answered.
  */
 async function splitReminder(ctx: Ctx, task: Task, until: number, then: NonNullable<Task['remindThen']>, title?: string, tz?: unknown): Promise<{ newTaskId?: string; error?: string }> {
-  if (!fs.existsSync(task.cwd)) return { error: 'The folder of this task does not exist any more.' };
+  if (!fs.existsSync(task.cwd)) return { error: 'The folder of this chat does not exist any more.' };
   const m = await sameModel(task);
   if ('error' in m) return m;
   const { want, routed, model } = m;
@@ -210,7 +215,7 @@ async function splitReminder(ctx: Ctx, task: Task, until: number, then: NonNulla
   }
   const next = createTask({ prompt, cwd: task.cwd, provider: want, model, title: title || then.reply.split('\n')[0].slice(0, 80), place: task.place, parentTaskId: task.id, ...(routed ? { route: { pick: 'pending' } as const } : {}), ...origin(ctx, task.owner) });
   // No turn now: it waits in Later, and when it is due its first message starts the session (fireReminders).
-  updateTask(next.id, { status: 'input', pending: null, remindAt: until, remindThen: { reply: prompt } });
+  updateTask(next.id, { status: 'input', pending: null, remindAt: until, remindThen: { reply: prompt, ...(ctx.person ? { by: ctx.person } : {}) } });
   if (then.askId) patchEvent(task.id, then.askId, { answered: true });
   activity(next.id, 'remind', `Reminder set for ${remindLabel(until, tz)}, then the agent starts`, { by: byOf(ctx, task.id) });
   activity(task.id, 'split', `Reminder for ${remindLabel(until, tz)} split off`, { ref: refOf(next.id) });
@@ -270,6 +275,10 @@ async function slashData(task: Task, name: SlashOutName): Promise<SlashData> {
   if (name === 'agents') d.subagents = task.subagents ?? [];
   return d;
 }
+
+/** Requests that start or feed a turn of the task (a message, an answer, a next step, a resume): refused while a task
+ *  taken over waits to move, since they would run in the old owner's session. Stop and the takeover itself pass. */
+const TURN_ACTIONS = new Set(['reply', 'next', 'explain', 'stack-ask', 'stack-pick', 'slash', 'compact', 'send-now', 'resume', 'start-now', 'voice-retry', 'voice-cancel', 'side', 'work', 'run-job']);
 
 function actionOf(method: string, action: string | undefined, body: Record<string, unknown>): Action | null {
   // A slash command's result in the chat (/context, /status, …): it adds a row to the chat, like a message.
@@ -342,6 +351,7 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
     case 'resume-job':
     case 'pause-job':
     case 'run-job':
+    case 'schedule-title':
     case 'name-job':
     case 'move-job':
     case 'bot': // a Bot's settings: like its schedule
@@ -380,6 +390,19 @@ export function origin(ctx: Ctx, owner = ctx.person ?? undefined): { owner?: str
   return { owner };
 }
 
+/** Check the selected people and keep the owner implicit in the Bot's access settings. */
+function normalizeBotPeople(bot: Bot, owner?: string): string | undefined {
+  const stranger = [...(bot.team ?? []), ...(bot.manager ? [bot.manager] : [])].find((id) => !getPerson(id));
+  if (stranger) return `No person "${stranger}" on this Taskdesk.`;
+  if (bot.manager && bot.manager !== owner && !bot.team?.includes(bot.manager)) return 'The manager is the owner or someone on the team.';
+  if (bot.team?.length) bot.team = bot.team.filter((id) => id !== owner);
+  if (bot.manager === owner) delete bot.manager;
+  if (!bot.team?.length) {
+    delete bot.team;
+    delete bot.notify;
+  }
+}
+
 /** A terminal for this person (or, single-user, for anyone). */
 function track(ctx: Ctx, id: string) {
   trackTerminal(id, ctx.person);
@@ -387,21 +410,26 @@ function track(ctx: Ctx, id: string) {
 }
 
 /** Multiplayer: tasks run on this server only (another place would run with the service's SSH login, not the person's). */
-const LOCAL_ONLY = 'On a shared server tasks run on this server only.';
+const LOCAL_ONLY = 'On a shared server chats run on this server only.';
 
 /** Move a task to another provider and/or model. The next turn starts a new session on it (with a handover). `back`:
  *  the name of the subscription it goes back to once that has room (a move at a usage limit). */
 function setTaskModel(ctx: Ctx, task: Task, provider: string, model: string, back?: string) {
   const p = getProvider(provider);
   // A model picked by hand (or by the task's agent) wins: Automatic routing ends for this task.
-  updateTask(task.id, { provider: p.id === 'claude' ? undefined : p.id, model, route: null });
+  updateTask(task.id, {
+    provider: p.id === 'claude' ? undefined : p.id,
+    model,
+    route: null,
+    ...(!isRunning(task.id) ? { liveMessages: engineCan(engineOf(p), 'liveMessages') } : {}),
+  });
   activity(task.id, 'provider', `Model: ${modelLabel(p, model)}${back ? `; back to ${back} when it has room` : ''}`, { by: byOf(ctx, task.id) });
 }
 
 /** Run a command in the embedded terminal. `card`: the question card it belongs to; the card stays open until all its commands ran. */
 function runCommand(ctx: Ctx, taskId: string, cmd: Command, card?: { askId: string; index: number }): string {
   const task = getTask(taskId);
-  if (!task) throw new Error('No such task');
+  if (!task) throw new Error('No such chat');
   // Multiplayer: the terminal runs as the task's owner, so ~ is their home and the folder must be in it.
   const owner = task.owner ? getPerson(task.owner) : undefined;
   const want = expandHome(cmd.cwd || task.cwd, owner ? personHome(owner) : undefined);
@@ -460,7 +488,7 @@ async function chooseFolder(ctx: Ctx, task: Task, me: Person | undefined): Promi
   const name = userName(task.owner ?? currentPerson());
   let choice: FolderChoice | null = null;
   try {
-    const out = await askSmall(rules(name, root, fallback), `${facts(candidates, root, fallback)}\n\nThe task as ${name} wrote it:\n${task.prompt.slice(0, 4000)}`, task);
+    const out = await askSmall(rules(name, root, fallback), `${facts(candidates, root, fallback)}\n\nThe request as ${name} wrote it:\n${task.prompt.slice(0, 4000)}`, task);
     choice = readChoice(out, candidates, root, undefined, fallback);
   } catch {
     // no answer: the default folder below
@@ -491,7 +519,7 @@ type AskEv = Extract<ChatEvent, { kind: 'ask' }>;
 /** A Bot's folder exists from the start (docs/bots.md): its agent writes bot.md there in its first turn. Made here only
  *  when the task runs on this machine (as the owner in multiplayer: it is in their home); on another place the agent
  *  makes it itself (the wake-up note says so). Never fails the save. */
-export function makeBotDir(task: Pick<Task, 'owner' | 'place'>, dir: string): void {
+export function makeBotDir(task: Pick<Task, 'owner' | 'place'>, dir: string, seedBotMd?: string): void {
   if (task.place && task.place !== 'mac') return;
   const owner = isMultiplayer() && task.owner ? getPerson(task.owner) : null;
   try {
@@ -499,14 +527,24 @@ export function makeBotDir(task: Pick<Task, 'owner' | 'place'>, dir: string): vo
       const home = personHome(owner);
       const abs = expandHome(dir, home);
       if (!insideHome(owner, abs)) return;
-      const child = runAs(owner, 'pty', ['-c', 'mkdir -p -- "$1"', 'taskdesk-bot-dir', abs], { cwd: home });
+      const script = seedBotMd
+        ? 'mkdir -p -- "$1" && [ -f "$1/bot.md" ] || cat > "$1/bot.md"'
+        : 'mkdir -p -- "$1"';
+      const child = runAs(owner, 'pty', ['-c', script, 'taskdesk-bot-dir', abs], { cwd: home });
       child.stdout?.resume();
       child.stderr?.resume();
       // A failed spawn (no sudo) must not end the service; a refused or failed mkdir only goes to the log.
       child.once('error', (e) => console.error(`[bot] folder ${dir}: ${e.message}`));
       child.once('exit', (code) => code && console.error(`[bot] folder ${dir}: mkdir exited ${code}`));
-      child.stdin?.end();
-    } else fs.mkdirSync(expandHome(dir), { recursive: true });
+      child.stdin?.end(seedBotMd ?? undefined);
+    } else {
+      const abs = expandHome(dir);
+      fs.mkdirSync(abs, { recursive: true });
+      if (seedBotMd) {
+        const mdPath = path.join(abs, 'bot.md');
+        if (!fs.existsSync(mdPath)) fs.writeFileSync(mdPath, seedBotMd, 'utf8');
+      }
+    }
   } catch (e) {
     console.error(`[bot] folder ${dir}: ${(e as Error).message}`);
   }
@@ -540,7 +578,7 @@ function proposeBudget(task: Task, bot: { name: string; face: string; budget: nu
 const posting = new Set<string>();
 
 export async function answerDraft(ctx: Ctx, task: Task, card: AskEv, post: 'github' | 'email' | false, note: string): Promise<{ status: number; body: unknown }> {
-  if (ctx.actor.kind === 'agent' || ctx.via || (isMultiplayer() && (task.owner ?? null) !== ctx.person)) return { status: 403, body: { error: 'Only the owner of this task approves what goes to the Taskdesk team.' } };
+  if (ctx.actor.kind === 'agent' || ctx.via || (isMultiplayer() && (task.owner ?? null) !== ctx.person)) return { status: 403, body: { error: 'Only the owner of this chat approves what goes to the Taskdesk team.' } };
   const s = getStored(card.report!);
   const notes = getTask(task.id)?.notes ?? [];
   if (!post) {
@@ -564,7 +602,7 @@ export async function answerDraft(ctx: Ctx, task: Task, card: AskEv, post: 'gith
   const g = await startGithubReport(ctx, s.report, task, s.id, mask(note));
   if ('error' in g) return { status: g.status, body: { error: g.error } };
   activity(task.id, 'report', 'Taken to GitHub', { ref: refOf(g.task) });
-  updateTask(task.id, { notes: [...(getTask(task.id)?.notes ?? notes), `${ownerName(task)} approved your GitHub card with Send. Taskdesk started the task ${g.task} that posts exactly that text${note ? ' with their note' : ''} on GitHub; do not post it yourself.`] });
+  updateTask(task.id, { notes: [...(getTask(task.id)?.notes ?? notes), `${ownerName(task)} approved your GitHub card with Send. Taskdesk started the chat ${g.task} that posts exactly that text${note ? ' with their note' : ''} on GitHub; do not post it yourself.`] });
   return { status: 200, body: { ok: true, newTaskId: g.task } };
 }
 
@@ -580,7 +618,7 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
   const notOwner = isMultiplayer() && owner !== ctx.person;
   if (p.kind === 'bug') {
     // A bug report leaves the machine: only the task's owner sends it, never an agent.
-    if (ctx.actor.kind === 'agent' || ctx.via || notOwner) return { status: 403, body: { error: 'Only the owner of this task sends its bug report.' } };
+    if (ctx.actor.kind === 'agent' || ctx.via || notOwner) return { status: 403, body: { error: 'Only the owner of this chat sends its bug report.' } };
     if (choice === 'bug-github') {
       const s = getStored(p.report);
       if (!s) return { status: 410, body: { error: 'This report is gone (older than 7 days).' } };
@@ -613,6 +651,55 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     requestSecurity(p.action);
     patchEvent(task.id, card.id, { answered: true });
     void send(task.id, `${userName()} approved: ${card.question} It runs now (\`${p.action}\`); wait for \`GET /api/server-security\` to say done and report it in one line.`, 'continue', 'system');
+    return { status: 200, body: { ok: true } };
+  }
+  if (p.kind === 'risky-login' || p.kind === 'hard-site') {
+    // A site that may lock the account or block the server (hardsites.ts): only the owner goes on, by their own click.
+    if (personOnly(ctx) || notOwner) return { status: 403, body: { error: 'Only the owner of this chat decides this, by their own click.' } };
+    const setup = choice === 'risky-setup' || choice === 'hard-setup';
+    const ok = choice === 'risky-yes';
+    patchEvent(task.id, card.id, { answered: true, proposal: { ...p, ok, setup } });
+    if (setup) {
+      // homeip.ts messages this task again once a home IP is set up (homeIpReady).
+      void send(task.id, p.kind === 'risky-login'
+        ? `[Taskdesk: ${userName()} chose to set up a home IP before signing in to ${p.host}. Do not sign in there now; Taskdesk messages you once the home IP is ready. End your turn with one short line.]`
+        : `[Taskdesk: ${userName()} is setting up a home IP for sites like ${p.host}. Go on with your work; Taskdesk messages you once it is ready.]`, 'continue', 'system');
+    } else if (p.kind === 'risky-login') {
+      void send(task.id, ok
+        ? `[Taskdesk: ${userName()} chose Sign in anyway for ${p.host} after the warning. Call login_fill again now.]`
+        : `[Taskdesk: ${userName()} chose not to sign in to ${p.host} from the server browser. Do not sign in there from the server browser in any other way. If you still need the site, use browser_mac when you have it, or ask ${userName()} with ask_user to do that step in their own browser.]`, 'continue', 'system');
+    }
+    return { status: 200, body: { ok: true, setup } };
+  }
+  if (p.kind === 'site-blocked') {
+    // A site refused the server browser (siteblock.ts): only the owner answers, by their own click. Routes are the
+    // server's, so Try and Always need an admin. The tick sends the report (sitereport.ts), only on this click.
+    if (personOnly(ctx) || notOwner) return { status: 403, body: { error: 'Only the owner of this task decides this, by their own click.' } };
+    const pick = choice.replace(/^block-/, '');
+    if ((pick === 'try' || pick === 'always') && !isAdmin(ctx)) return { status: 403, body: { error: 'Only an admin of this server changes where the server browser goes out.' } };
+    const sb = await import('../siteblock.ts');
+    const { applyBrowserNetwork } = await import('../browser.ts');
+    if (pick === 'try') sb.startTrial(p.site);
+    if (pick === 'always') sb.keepOnHomeIp(p.site);
+    if (pick === 'try' || pick === 'always') {
+      const { noteRouteChoice } = await import('../homeip.ts');
+      if (pick === 'always') noteRouteChoice(p.site, 'careful');
+      await applyBrowserNetwork();
+    }
+    patchEvent(task.id, card.id, { answered: true, proposal: { ...p, choice: pick, setup: pick === 'setup' } });
+    if (sb.reportTicked(card)) {
+      const { queueSiteReport } = await import('../sitereport.ts');
+      queueSiteReport({ site: p.site, how: p.how, exit: p.exit });
+      activity(task.id, 'report', `Reported to Taskdesk: ${p.site} blocks the server browser`);
+    }
+    const name = userName();
+    const say = {
+      setup: `[Taskdesk: ${name} is setting up a home IP for ${p.host}. Go on with other steps; Taskdesk messages you once it is ready.]`,
+      try: `[Taskdesk: ${name} chose to try ${p.host} through the home IP: ${p.site} goes through it for the next 2 hours. Reload the page now and go on.]`,
+      always: `[Taskdesk: ${name} put ${p.site} on the home IP for good. Reload the page now and go on.]`,
+      no: `[Taskdesk: ${name} chose not now for ${p.host}. Do not try to get past its check another way; use browser_mac when you have it, or ask ${name} with ask_user to do that step in their own browser.]`,
+    }[pick];
+    if (say) void send(task.id, say, 'continue', 'system');
     return { status: 200, body: { ok: true } };
   }
   if (p.kind === 'dictation') {
@@ -663,8 +750,8 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
   if (p.kind === 'mac') {
     // A run_on_mac that asks first (macchannel.ts): only the owner approves what runs on their Mac, by their own click,
     // never an agent (its own `api` call would approve its own command, and Always would let the next ones run unasked).
-    if (ctx.actor.kind === 'agent' || ctx.via) return { status: 403, body: { error: 'Only the owner of the task approves commands for their computer, by their own click.' } };
-    if (notOwner) return { status: 403, body: { error: 'Only the owner of the task approves commands for their computer.' } };
+    if (ctx.actor.kind === 'agent' || ctx.via) return { status: 403, body: { error: 'Only the owner of the chat approves commands for their computer, by their own click.' } };
+    if (notOwner) return { status: 403, body: { error: 'Only the owner of the chat approves commands for their computer.' } };
     if (choice === 'mac-no') {
       patchEvent(task.id, card.id, { answered: true });
       addEvent(task.id, { kind: 'status', text: 'Not run on your computer.' });
@@ -683,13 +770,13 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
   if (p.kind === 'move') {
     // Only the owner puts a task on their Mac (it runs code there as them), by their own click: never an agent
     // (it asked for the move; Always would also let it run on the Mac without asking).
-    if (ctx.actor.kind === 'agent' || ctx.via) return { status: 403, body: { error: 'Only the owner of this task can move it to their computer, by their own click.' } };
-    if (notOwner) return { status: 403, body: { error: 'Only the owner of this task can move it to their computer.' } };
+    if (ctx.actor.kind === 'agent' || ctx.via) return { status: 403, body: { error: 'Only the owner of this chat can move it to their computer, by their own click.' } };
+    if (notOwner) return { status: 403, body: { error: 'Only the owner of this chat can move it to their computer.' } };
     patchEvent(task.id, card.id, { answered: true });
     if (choice === 'move-always') setMacAuto(owner, true);
     if (choice !== 'move' && choice !== 'move-always') {
       activity(task.id, 'place', 'Stays here, not on the Mac');
-      void send(task.id, `${userName()} keeps this task here (not on the Mac). Go on here; use run_on_mac for single steps on the Mac.`, 'continue', 'system');
+      void send(task.id, `${userName()} keeps this chat here (not on the Mac). Go on here; use run_on_mac for single steps on the Mac.`, 'continue', 'system');
       return { status: 200, body: { ok: true } };
     }
     const mac = listPlaces(task.owner ?? null).find((x) => x.id === p.place);
@@ -714,7 +801,7 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     const into = getTask(p.other);
     if (!into || into.status === 'archived') {
       patchEvent(task.id, card.id, { answered: true });
-      addEvent(task.id, { kind: 'status', text: 'Nothing to merge: the other task is archived or gone.' });
+      addEvent(task.id, { kind: 'status', text: 'Nothing to merge: the other chat is archived or gone.' });
       return { status: 200, body: { ok: true } };
     }
     if (!can(ctx, task, 'archive') || !can(ctx, into, 'reply')) return { status: 403, body: { error: deniedMessage(task, 'archive') } };
@@ -724,8 +811,8 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     const existing = into.workflow?.jobs ?? [];
     if (jobs.length && !can(ctx, into, 'schedule')) return { status: 403, body: { error: deniedMessage(into, 'schedule') } };
     for (const job of jobs) {
-      if (existing.some((j) => j.id === job.id)) return { status: 409, body: { error: 'These tasks have a scheduled job with the same ID. Keep them separate.' } };
-      if (existing.some((j) => j.cron === job.cron)) return { status: 409, body: { error: `Both tasks have a job at ${job.cron}. Change one of the times first.` } };
+      if (existing.some((j) => j.id === job.id)) return { status: 409, body: { error: 'These chats have a schedule with the same ID. Keep them separate.' } };
+      if (existing.some((j) => j.cron === job.cron)) return { status: 409, body: { error: `Both chats have a schedule at ${job.cron}. Change one of the times first.` } };
     }
     patchEvent(task.id, card.id, { answered: true });
     // This task hands over and is archived with its chat and side chats; the other one goes on with both.
@@ -752,14 +839,14 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     return { status: 200, body: { ok: true } };
   }
   if (!can(ctx, task, 'archive')) return { status: 403, body: { error: deniedMessage(task, 'archive') } };
-  if (!fs.existsSync(task.cwd)) return { status: 400, body: { error: 'The folder of this task does not exist any more.' } };
+  if (!fs.existsSync(task.cwd)) return { status: 400, body: { error: 'The folder of this chat does not exist any more.' } };
   patchEvent(task.id, card.id, { answered: true });
   const m = await sameModel(task);
   if ('error' in m) return { status: 400, body: { error: m.error } };
   const { want, routed, model } = m;
   const prompt = `${p.brief}
 
-(Split off from the Taskdesk task “${task.title}” (${task.id}), which keeps the rest.)`;
+(Split off from the Taskdesk chat “${task.title}” (${task.id}), which keeps the rest.)`;
   // Same folder, same person: the person's click started it.
   const next = createTask({ prompt, cwd: task.cwd, provider: want, model, title: p.title, place: task.place, parentTaskId: task.id, ...(routed ? { route: { pick: 'pending' } as const } : {}), ...origin(ctx, task.owner) });
   void sendAs(ctx, next.id, prompt, 'continue');
@@ -767,7 +854,7 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
   activity(task.id, 'split', 'Split off', { ref: refOf(next.id) });
   activity(next.id, 'split', 'Split off from', { ref: refOf(task.id) });
   // The agent hears it at once while it works, else with the next message.
-  const note = `[Taskdesk: the person split “${p.title}” off into its own task (${next.id}). Leave that part to it; go on with the rest.]`;
+  const note = `[Taskdesk: the person split “${p.title}” off into its own chat (${next.id}). Leave that part to it; go on with the rest.]`;
   if (isRunning(task.id)) void send(task.id, note, 'continue', 'system');
   else updateTask(task.id, { notes: [...(task.notes ?? []), note] });
   return { status: 200, body: { ok: true, newTaskId: next.id } };
@@ -814,7 +901,7 @@ function repeatOf(v: unknown): { cron: string; about?: string } | { error: strin
   const r = v as { cron?: unknown; about?: unknown };
   if (!r || typeof r !== 'object' || typeof r.cron !== 'string') return { error: 'Repeat needs a cron.' };
   const c = checkCron(r.cron);
-  if (!c.ok) return { error: c.why === 'invalid' ? 'Invalid cron. Use 5 fields: minute hour day-of-month month day-of-week.' : c.why === 'one-date' ? 'This cron fires on one date only. Set a reminder instead.' : 'A task can repeat at most once an hour.' };
+  if (!c.ok) return { error: c.why === 'invalid' ? 'Invalid cron. Use 5 fields: minute hour day-of-month month day-of-week.' : c.why === 'one-date' ? 'This cron fires on one date only. Set a reminder instead.' : 'A chat can repeat at most once an hour.' };
   const about = typeof r.about === 'string' && r.about.trim() ? r.about.replace(/\s+/g, ' ').trim().slice(0, 200) : undefined;
   return { cron: c.cron, ...(about ? { about } : {}) };
 }
@@ -867,7 +954,7 @@ export function register(router: Router) {
         const fromTodo = body.todo ? todoSource(ctx, body.todo) : null;
         if (fromTodo && 'error' in fromTodo) return json(res, 400, { error: fromTodo.error });
         if (fromTodo) {
-          if (body.incognito === true || body.voice !== undefined) return json(res, 400, { error: 'A to-do goes to a normal task.' });
+          if (body.incognito === true || body.voice !== undefined) return json(res, 400, { error: 'A to-do goes to a normal chat.' });
           body.prompt = todoTaskPrompt(userName(), fromTodo.todo, fromTodo.tick, fromTodo.from, String(body.prompt ?? '').trim() || undefined);
           if (!body.cwd) body.cwd = fromTodo.from && fs.existsSync(fromTodo.from.cwd) ? fromTodo.from.cwd : AUTO_FOLDER;
         }
@@ -890,7 +977,7 @@ export function register(router: Router) {
           const was = sent ? getTask(sent) : undefined;
           if (was) return json(res, 200, was);
         }
-        if (!prompt && !voice) return json(res, 400, { error: 'Write what the task is.' });
+        if (!prompt && !voice) return json(res, 400, { error: 'Write what this chat should do.' });
         // The model's options picked on New task (web/modeloptions.ts), the same check as the `traits` action.
         const traits = body.traits === undefined || body.traits === null ? undefined : parseTraits(body.traits);
         if (traits === null) return json(res, 400, { error: 'traits: an object of at most 16 picks, each a string (at most 40 characters) or true/false' });
@@ -898,11 +985,11 @@ export function register(router: Router) {
         // (addjob.ts, the same rules as the agent's `schedule` tool); no gate, so at most once an hour.
         const repeat = body.repeat === undefined || body.repeat === null ? null : repeatOf(body.repeat);
         if (repeat && 'error' in repeat) return json(res, 400, { error: repeat.error });
-        if (repeat && (voice || body.incognito === true || body.channel || fromTodo)) return json(res, 400, { error: 'Repeat needs a written task (no voice message, incognito task or to-do).' });
+        if (repeat && (voice || body.incognito === true || body.channel || fromTodo)) return json(res, 400, { error: 'Repeat needs a written message (no voice message, incognito chat or to-do).' });
         // Incognito (incognito.ts): no folder or place to pick. The agent runs in a box of its own: Claude Code, or a
         // provider whose engine has an incognito box (engines.ts) when the server's wrapper has it.
         if (body.incognito === true) {
-          if (!me || !incognitoAvailable()) return json(res, 400, { error: 'Incognito tasks need a shared Taskdesk server with the incognito box.' });
+          if (!me || !incognitoAvailable()) return json(res, 400, { error: 'Incognito chats need a shared Taskdesk server with the incognito box.' });
           const picked = typeof body.provider === 'string' && body.provider && body.provider !== 'claude' && body.provider !== 'auto' && !isAuto(body) ? body.provider : null;
           // Automatic (or no pick) without a working Claude: the first set-up provider whose engine has a box, in the
           // normal order, instead of a Claude that cannot run.
@@ -918,7 +1005,7 @@ export function register(router: Router) {
             if (model === null) return json(res, 400, { error: `Pick a model for ${p.name} first.` });
             const asked = typeof body.id === 'string' ? body.id : undefined;
             const again = asked ? getTask(asked) : undefined;
-            if (again) return again.prompt === prompt && again.owner === origin(ctx).owner ? json(res, 200, again) : json(res, 409, { error: 'This task id is taken.' });
+            if (again) return again.prompt === prompt && again.owner === origin(ctx).owner ? json(res, 200, again) : json(res, 409, { error: 'This chat id is taken.' });
             const task = createTask({ id: asked, prompt, cwd: personHome(me), provider: p.id, model, traits, incognito: true, ...(voice && !prompt ? { title: VOICE_TITLE } : {}), ...origin(ctx) });
             // Antigravity signs in with the person's Google account: the box gets a copy of that sign-in (incognito.ts).
             const google = engineOf(p) === 'antigravity' ? ` Only your Google sign-in for ${p.name} goes in with it, so it can work.` : '';
@@ -934,7 +1021,7 @@ export function register(router: Router) {
           if (model === null) return json(res, 400, { error: 'Pick a Claude model first.' });
           const asked = typeof body.id === 'string' ? body.id : undefined;
           const again = asked ? getTask(asked) : undefined;
-          if (again) return again.prompt === prompt && again.owner === origin(ctx).owner ? json(res, 200, again) : json(res, 409, { error: 'This task id is taken.' });
+          if (again) return again.prompt === prompt && again.owner === origin(ctx).owner ? json(res, 200, again) : json(res, 409, { error: 'This chat id is taken.' });
           const task = createTask({ id: asked, prompt, cwd: personHome(me), provider: 'claude', model, traits, incognito: true, ...(autoIncognito ? { route: { pick: 'pending' } as const } : {}), ...(voice && !prompt ? { title: VOICE_TITLE } : {}), ...origin(ctx) });
           addEvent(task.id, { kind: 'status', text: 'Incognito: the agent runs in an empty box. It knows nothing of you, your files or this server.' });
           if (voice) claimVoice(voice.id, task.id);
@@ -969,10 +1056,51 @@ export function register(router: Router) {
         // The app picks the id to show the task at once (web/NewSession.tsx); the same id again is the same request.
         const asked = typeof body.id === 'string' ? body.id : undefined;
         const again = asked ? getTask(asked) : undefined;
-        if (again) return again.prompt === prompt && again.owner === origin(ctx).owner ? json(res, 200, again) : json(res, 409, { error: 'This task id is taken.' });
+        if (again) return again.prompt === prompt && again.owner === origin(ctx).owner ? json(res, 200, again) : json(res, 409, { error: 'This chat id is taken.' });
         // The WhatsApp chat (whatsapp.ts) starts its task here too: it is marked, so the agent knows where it writes.
         const channel = body.channel === 'whatsapp' ? ({ channel: 'whatsapp', title: typeof body.title === 'string' && body.title.trim() ? clip(body.title.trim(), 60) : 'WhatsApp' } as const) : {};
-        const task = createTask({ id: asked, prompt, cwd, provider, model, traits, ...(auto ? { route: { pick: 'pending' as const, ...(ROUTE_MODES.includes(body.routeMode as RouteMode) ? { mode: body.routeMode as RouteMode } : {}) } } : {}), ...(place === AUTO ? {} : { place }), ...(voice && !prompt ? { title: VOICE_TITLE } : {}), ...(fromTodo ? { title: clip(fromTodo.todo.text, 90) } : {}), ...channel, ...origin(ctx) });
+        const botSpec = body.bot && typeof body.bot === 'object' ? (body.bot as Record<string, unknown>) : null;
+        let initialBot: Bot | undefined;
+        const taskOrigin = origin(ctx);
+        if (botSpec && 'channel' in channel) return json(res, 400, { error: 'The WhatsApp chat cannot be a Bot.' });
+        if (botSpec) {
+          if (!botsShown(ctx.person)) return json(res, 403, { error: 'Bots are turned off for you (Settings › Chats › Show Bots, or TASKDESK_BOTS on the server).' });
+          const agentRequest = ctx.actor.kind === 'agent' || !!ctx.via;
+          const existingFaces = listFor(ctx).flatMap((t) => (t.bot && t.status !== 'archived' ? [t.bot.face] : []));
+          const bot = botFrom({ ...botSpec, level: botSpec.level ?? (agentRequest ? 1 : 3) }, undefined, asked ?? 'newbot', Date.now(), existingFaces);
+          if ('error' in bot) return json(res, 400, { error: bot.error });
+          const peopleError = normalizeBotPeople(bot, taskOrigin.owner);
+          if (peopleError) return json(res, 400, { error: peopleError });
+          if (agentRequest && (bot.level > 1 || bot.budget > 0 || bot.team?.length || bot.manager)) {
+            return json(res, 403, { error: 'Only the person can set a higher autonomy level, approve a budget, or add people when creating a Bot.' });
+          }
+          initialBot = bot;
+        }
+        const task = createTask({ id: asked, prompt, cwd, provider, model, traits, ...(auto ? { route: { pick: 'pending' as const, ...(ROUTE_MODES.includes(body.routeMode as RouteMode) ? { mode: body.routeMode as RouteMode } : {}) } } : {}), ...(place === AUTO ? {} : { place }), ...(voice && !prompt ? { title: VOICE_TITLE } : {}), ...(fromTodo ? { title: clip(fromTodo.todo.text, 90) } : {}), ...(initialBot ? { title: botTitle(initialBot) } : {}), ...channel, ...taskOrigin });
+        if (initialBot) {
+          const bot = { ...initialBot, dir: botDirOf(initialBot.name, task.id) };
+          const person = userName(task.owner ?? currentPerson());
+          const starterMd = [
+            `# ${bot.name}`,
+            '',
+            '## Job',
+            bot.job,
+            '',
+            '## Startup instructions',
+            `1. Greet ${person} warmly in one short sentence.`,
+            '2. Look around to see what is connected (repos, folders under ~/Source, connectors, accounts, memory).',
+            '3. Post one clean ask_user card proposing:',
+            '   - Concrete steps you can execute right away',
+            '   - What you need to execute them (accounts, repos, missing connectors, or approvals)',
+            '   - Whether to track and optimize a measurable KPI/outcome (suggest a concrete metric if one fits)',
+            '4. Once approved, update this bot.md with your routines, rules, and style, schedule your wake-ups, and start working.',
+            '',
+          ].join('\n');
+          const startupNote = `[Taskdesk: You were just created as the Bot "${bot.name}" (folder: ${bot.dir}, level ${bot.level}: ${LEVELS[bot.level]}, monthly budget $${bot.budget}). Read ${bot.dir}/bot.md and follow its Startup instructions on this first turn. Keep your opening message short and friendly (1 sentence) followed by one clean ask_user card.]`;
+          updateTask(task.id, { bot, title: botTitle(bot), notes: [startupNote] });
+          makeBotDir(task, bot.dir, starterMd);
+          Object.assign(task, { bot, title: botTitle(bot) });
+        }
         if (project) {
           const sidebar = getSettings(ctx.person).sidebar;
           try {
@@ -1000,7 +1128,7 @@ export function register(router: Router) {
         if (repeat) {
           // The app sends its time zone (`tz`), like a reminder (#949): "Every day 9:00" is 9:00 where the person is (#1170).
           const { tz } = addJob(task.id, { cron: repeat.cron, prompt, fresh: true, connectors: null, about: repeat.about, by: byOf(ctx, task.id), tz: body.tz, ranNow: true });
-          updateTask(task.id, { notes: [`[Taskdesk: ${userName(task.owner ?? currentPerson())} set this task to repeat (cron "${repeat.cron}", ${tz ? `time zone ${tz}` : 'the server\'s time zone'}). This first run is now; later runs start by themselves as fresh sessions with the same message. Do not call schedule for it again.]`] });
+          updateTask(task.id, { notes: [`[Taskdesk: ${userName(task.owner ?? currentPerson())} set this chat to repeat (cron "${repeat.cron}", ${tz ? `time zone ${tz}` : 'the server\'s time zone'}). This first run is now; later runs start by themselves as fresh sessions with the same message. Do not call schedule for it again.]`] });
         }
         if (notThere) activity(task.id, 'place', `Stays on ${hubName()}: ${notThere}`);
         if (voice) claimVoice(voice.id, task.id);
@@ -1008,11 +1136,11 @@ export function register(router: Router) {
         const told = voice ? voicePrompt(task.id, prompt, voice.id) : Promise.resolve();
         if (!autoFolder && !autoPlace) {
           void sendAs(ctx, task.id, prompt, 'continue', undefined, undefined, voice ?? undefined);
-          void told.then(() => summarize(task.id));
+          if (!botSpec) void told.then(() => summarize(task.id));
           return json(res, 200, task);
         }
         if (autoFolder) addEvent(task.id, { kind: 'status', text: 'Taskdesk is choosing the folder…' });
-        else addEvent(task.id, { kind: 'status', text: 'Taskdesk is choosing where this task runs…' });
+        else addEvent(task.id, { kind: 'status', text: 'Taskdesk is choosing where this chat runs…' });
         const chosen = (async () => {
           let dir = cwd;
           await told;
@@ -1022,7 +1150,7 @@ export function register(router: Router) {
             dir = f.cwd;
             updateTask(task.id, { cwd: dir });
             addEvent(task.id, { kind: 'status', text: `${f.create ? 'Taskdesk made a new folder' : 'Taskdesk chose the folder'} ${dir.replace(cwd, '~')}: ${f.reason}.` });
-            if (autoPlace) addEvent(task.id, { kind: 'status', text: 'Taskdesk is choosing where this task runs…' });
+            if (autoPlace) addEvent(task.id, { kind: 'status', text: 'Taskdesk is choosing where this chat runs…' });
           }
           if (autoPlace) {
             const c = await within(choosePlace(getTask(task.id)?.prompt || prompt, dir), CHOOSE_MS, { place: getPlace('mac'), reason: 'the choice took too long' }).catch(() => ({ place: getPlace('mac'), reason: 'the choice failed' }));
@@ -1045,7 +1173,7 @@ export function register(router: Router) {
     }
     if (parts[1] === 'tasks' && parts[2]) {
       const task = getTask(parts[2]);
-      if (!task) return json(res, 404, { error: 'No such task' });
+      if (!task) return json(res, 404, { error: 'No such chat' });
       const action = parts[3];
       // A file save may be big: its larger body limit only after the owner check (others get the default limit and a 403).
       const bigBody = action === 'file' && method === 'POST' && can(ctx, task, 'terminal');
@@ -1053,12 +1181,26 @@ export function register(router: Router) {
       const act = actionOf(method, action, body);
       // An admin has the owner's rights on every Bot's settings and routines (Bot settings, its jobs); docs/bots.md.
       const adminBot = act === 'schedule' && !!task.bot && !task.channel && isAdmin(ctx);
-      if (act && !adminBot && !can(ctx, task, act)) return json(res, 403, { error: deniedMessage(task, act) });
+      // The person a task is offered to (handover.ts) may bring it back from Archive or Reminders to take it over.
+      const offeredHere = (action === 'unarchive' || action === 'unremind') && method === 'POST' && !!ctx.person && task.ownerOffer?.to === ctx.person && !task.ownerOffer.taken;
+      if (act && !adminBot && !offeredHere && !can(ctx, task, act)) return json(res, 403, { error: deniedMessage(task, act) });
+      // A stale notification must never answer a new question, archive a running task or put it off.
+      if (body.taskVersion !== undefined && ['reply', 'archive', 'remind'].includes(action)) {
+        const latest = getTask(task.id);
+        if (!latest || latest.status !== 'input' || body.taskVersion !== latest.updatedAt + '/' + eventsVersion(task.id))
+          return json(res, 409, { error: 'This notification is out of date.' });
+      }
+      // Taken over while it works (handover.ts): it moves when this turn ends. A message now would still run in the
+      // old owner's session, as them; it waits for the move instead.
+      if (method === 'POST' && task.ownerOffer?.taken && !task.bot && TURN_ACTIONS.has(action ?? '')) {
+        const to = getPerson(task.ownerOffer.to)?.name ?? task.ownerOffer.to;
+        return json(res, 409, { error: `This chat moves to ${to} when its current step ends. Send your message after that.` });
+      }
       // Incognito (incognito.ts): the task stays in its box. No other place, no terminal or command in a folder of
       // the server, no fork (the session lives in the box).
-      if (task.incognito && method !== 'GET' && ['place', 'fork', 'command', 'terminal', 'open-claude'].includes(action)) return json(res, 400, { error: action === 'place' ? INCOGNITO_ONLY_HERE : 'Not for an incognito task: it has no folder on this server.' });
+      if (task.incognito && method !== 'GET' && ['place', 'fork', 'command', 'terminal', 'open-claude'].includes(action)) return json(res, 400, { error: action === 'place' ? INCOGNITO_ONLY_HERE : 'Not for an incognito chat: it has no folder on this server.' });
       // The whole task (the list leaves out its session details, tasklist.ts): the open task's chat and panel.
-      if (method === 'GET' && action === undefined && parts.length === 3) return can(ctx, task, 'read') ? json(res, 200, task) : json(res, 404, { error: 'No such task' });
+      if (method === 'GET' && action === undefined && parts.length === 3) return can(ctx, task, 'read') ? json(res, 200, task) : json(res, 404, { error: 'No such chat' });
       if (method === 'GET' && action === 'events') {
         // `?since=<version>`: only what changed after that version (a reconnect, web/chatload.ts). `?limit=N`
         // (`tail` is its older name) with `before=<event id>`: a page, the chat's end without `before` (loading a chat
@@ -1067,13 +1209,44 @@ export function register(router: Router) {
         // is built.
         const q = url.searchParams;
         const since = q.get('since');
-        if (since) return json(res, 200, eventsSince(task.id, since));
+        const opts = itemOptsOf(task);
+        // Every event goes out with its typed `item` (shared/items/chatitem.ts) next to its older fields; the stored
+        // events stay as they are.
+        if (since) {
+          const r = eventsSince(task.id, since);
+          return json(res, 200, 'events' in r ? { ...r, events: withItems(r.events, opts) } : r);
+        }
+        const fold = q.get('fold');
+        const folded = q.get('folded') === '1';
         const limit = tailParam(q.get('limit') ?? q.get('tail'));
         const before = q.get('before') ?? undefined;
-        const tag = `ev.${eventsVersion(task.id)}.${task.owner ?? ''}.${limit ?? ''}.${before ?? ''}.${q.get('v') ?? ''}`;
-        if (limit) return jsonVersioned(req, res, tag, () => eventsPage(task.id, { limit, before }));
-        if (q.get('v')) return jsonVersioned(req, res, tag, () => ({ events: getEvents(task.id), older: 0, version: eventsVersion(task.id) }));
-        return jsonVersioned(req, res, tag, () => getEvents(task.id));
+        const stateTag = `${task.busy ? 1 : 0}.${task.status}`;
+        const tag = `ev.${eventsVersion(task.id)}.${task.owner ?? ''}.${stateTag}.${limit ?? ''}.${before ?? ''}.${q.get('v') ?? ''}.${folded ? 'f' : ''}.${fold ?? ''}`;
+        if (fold) return jsonVersioned(req, res, tag, () => foldSliceForWire(withItems(getEvents(task.id), opts), fold, opts));
+        if (limit) return jsonVersioned(req, res, tag, () => {
+          if (folded) {
+            const all = foldEventsForWire(withItems(getEvents(task.id), opts), opts);
+            let end = all.length;
+            if (before) {
+              end = all.findIndex((e) => e.id === before);
+              if (end < 0) return { events: [], older: 0, version: eventsVersion(task.id) };
+            }
+            const start = Math.max(0, end - limit);
+            const slice = all.slice(start, end);
+            const from = slice.length ? slice[0].id : undefined;
+            return { events: slice, older: start, version: eventsVersion(task.id), ...(from ? { from } : {}) };
+          }
+          const page = eventsPage(task.id, { limit, before });
+          return { ...page, events: withItems(page.events, opts) };
+        });
+        if (q.get('v')) return jsonVersioned(req, res, tag, () => {
+          const items = withItems(getEvents(task.id), opts);
+          return { events: folded ? foldEventsForWire(items, opts) : items, older: 0, version: eventsVersion(task.id) };
+        });
+        return jsonVersioned(req, res, tag, () => {
+          const items = withItems(getEvents(task.id), opts);
+          return folded ? foldEventsForWire(items, opts) : items;
+        });
       }
       // The chat as a Markdown file (web/exportmd.ts): what the chat shows, for the web, the desktop app and the phone apps alike.
       if (method === 'GET' && action === 'export.md' && parts.length === 4) {
@@ -1094,11 +1267,11 @@ export function register(router: Router) {
       }
       // The side pane's Files and Changes (taskfiles.ts): the task's folder on this server, read and saved as its owner.
       if (action === 'files' || action === 'changes' || action === 'file') {
-        if (task.incognito) return json(res, 400, { error: 'Not for an incognito task: it has no folder on this server.' });
-        if (task.place && task.place !== 'mac') return json(res, 409, { error: 'This task runs on another computer: its files are there.' });
+        if (task.incognito) return json(res, 400, { error: 'Not for an incognito chat: it has no folder on this server.' });
+        if (task.place && task.place !== 'mac') return json(res, 409, { error: 'This chat runs on another computer: its files are there.' });
         const owner = task.owner && isMultiplayer() ? getPerson(task.owner) : undefined;
         // Several people: always as the owner, never with the service's own rights (a task without an owner has none).
-        if (isMultiplayer() && !owner) return json(res, 403, { error: 'This task has no owner on this server.' });
+        if (isMultiplayer() && !owner) return json(res, 403, { error: 'This chat has no owner on this server.' });
         try {
           if (method === 'GET' && action === 'files' && url.searchParams.has('grep')) return json(res, 200, await grepFiles(owner, task.cwd, url.searchParams.get('grep')));
           if (method === 'GET' && action === 'files' && url.searchParams.get('all') === '1') return json(res, 200, await allFiles(owner, task.cwd));
@@ -1120,13 +1293,13 @@ export function register(router: Router) {
         // A voice message whose transcription failed: transcribe the saved recording again (runner.ts). The person, or
         // this task's own agent; never another task's agent.
         if (action === 'voice-retry') {
-          if (byOf(ctx, task.id).foreign) return json(res, 403, { error: 'Only the person or this task\'s agent transcribes its voice messages again.' });
+          if (byOf(ctx, task.id).foreign) return json(res, 403, { error: 'Only the person or this chat\'s agent transcribes its voice messages again.' });
           const err = retryVoiceMessage(task.id, String(body.event ?? ''));
           return err ? json(res, 409, { error: err }) : json(res, 200, { ok: true });
         }
         // Cancel on a voice message that is still transcribing (runner.ts cancelVoiceMessage): the same people.
         if (action === 'voice-cancel') {
-          if (byOf(ctx, task.id).foreign) return json(res, 403, { error: 'Only the person or this task\'s agent cancels its voice messages.' });
+          if (byOf(ctx, task.id).foreign) return json(res, 403, { error: 'Only the person or this chat\'s agent cancels its voice messages.' });
           const err = cancelVoiceMessage(task.id, String(body.event ?? ''));
           return err ? json(res, 409, { error: err }) : json(res, 200, { ok: true });
         }
@@ -1176,7 +1349,7 @@ export function register(router: Router) {
           }
           const text = withNote(picked, note);
           const by = byOf(ctx, task.id);
-          if (by.foreign && task.incognito) return json(res, 400, { error: 'An incognito task reads only what its person writes.' });
+          if (by.foreign && task.incognito) return json(res, 400, { error: 'An incognito chat reads only what its person writes.' });
           // A message that starts with a command ("/compact", a skill) runs it in the session: only who may change the
           // task's model may do that (its owner), not a teammate who only writes in a Bot's thread.
           if (!by.foreign && commandRefused(ctx, task, text)) return json(res, 403, { error: commandRefused(ctx, task, text) });
@@ -1186,7 +1359,7 @@ export function register(router: Router) {
             // Another task's agent: a note, not the person's answer. It answers none of the person's cards (their run
             // buttons and options stay) and does not count as the person's message.
             activity(task.id, 'reply', 'Message from the agent of', { ref: by.ref });
-            void send(task.id, `[A note from the agent of the task "${by.ref?.title ?? 'another task'}", not from ${ownerName(task)}.]\n${text}`, mode, 'system');
+            void send(task.id, `[A note from the agent of the chat "${by.ref?.title ?? 'another chat'}", not from ${ownerName(task)}.]\n${text}`, mode, 'system', undefined, { origin: { kind: 'agent', ...(by.ref?.id ? { taskId: by.ref.id } : {}) } });
             return json(res, 200, { ok: true });
           }
           sideFirstMessage(task, text);
@@ -1245,7 +1418,7 @@ export function register(router: Router) {
           const by = byOf(ctx, task.id);
           const rawNote = typeof body.note === 'string' ? body.note.trim() : '';
           if (rawNote && !by.foreign && commandRefused(ctx, task, rawNote)) return json(res, 403, { error: commandRefused(ctx, task, rawNote) });
-          const stepNote = rawNote && by.foreign ? `[A note from the agent of the task "${by.ref?.title ?? 'another task'}", not from ${ownerName(task)}.]\n${rawNote}` : rawNote;
+          const stepNote = rawNote && by.foreign ? `[A note from the agent of the chat "${by.ref?.title ?? 'another chat'}", not from ${ownerName(task)}.]\n${rawNote}` : rawNote;
           if (Array.isArray(body.indices)) {
             // Several steps at once: the "here" ones go to this task as one message; each "new" one starts its own
             // task. This task stays where it is.
@@ -1255,7 +1428,7 @@ export function register(router: Router) {
             const steps = indices.map((i) => done.nextSteps![i]);
             const here = steps.filter((st) => st.kind === 'here');
             const fresh = steps.filter((st) => st.kind === 'new');
-            if (fresh.length && !fs.existsSync(task.cwd)) return json(res, 400, { error: 'The folder of this task does not exist any more.' });
+            if (fresh.length && !fs.existsSync(task.cwd)) return json(res, 400, { error: 'The folder of this chat does not exist any more.' });
             const newTaskIds: string[] = [];
             nextInFlight.add(done.id);
             try {
@@ -1266,7 +1439,7 @@ export function register(router: Router) {
                 // Only new tasks picked: the person's note goes to each of them (with a "here" step it goes to this task).
                 const freshNote = !here.length ? stepNote : '';
                 for (const st of fresh) {
-                  const prompt = `${withNote(st.prompt ?? '', freshNote)}\n\n(Follow-up from the Taskdesk task "${task.title}".)`;
+                  const prompt = `${withNote(st.prompt ?? '', freshNote)}\n\n(Follow-up from the Taskdesk chat "${task.title}".)`;
                   const next = createTask({ prompt, cwd: task.cwd, provider: want, model, title: st.label, place: task.place, ...origin(ctx, task.owner) });
                   void sendAs(ctx, next.id, prompt, 'continue');
                   void summarize(next.id);
@@ -1281,7 +1454,7 @@ export function register(router: Router) {
               if (task.status === 'archived' || task.remindAt) updateTask(task.id, { status: 'input', remindAt: null });
               const replies = here.map((st) => st.reply?.trim() || st.label);
               const nextNote = stepNote;
-              const started = fresh.length ? `\n\n(Started as their own tasks: ${fresh.map((st) => st.label).join(', ')}.)` : '';
+              const started = fresh.length ? `\n\n(Started as their own chats: ${fresh.map((st) => st.label).join(', ')}.)` : '';
               const text = withNote(replies.length === 1 ? replies[0] + started : `${userName(task.owner ?? currentPerson())} picked several next steps at once. Do all of them:\n${replies.map((r, i) => `${i + 1}. ${r}`).join('\n')}${started}`, nextNote);
               void sendAs(ctx, task.id, text, 'continue');
               return json(res, 200, { ok: true, newTaskIds, archived: false });
@@ -1310,14 +1483,14 @@ export function register(router: Router) {
             void sendAs(ctx, task.id, withNote(step.reply?.trim() || step.label, stepNote), 'continue');
             return json(res, 200, { ok: true });
           }
-          if (!fs.existsSync(task.cwd)) return json(res, 400, { error: 'The folder of this task does not exist any more.' });
+          if (!fs.existsSync(task.cwd)) return json(res, 400, { error: 'The folder of this chat does not exist any more.' });
           nextInFlight.add(done.id);
           let nextId: string;
           try {
             const want = listProviders().some((x) => x.id === (task.provider ?? 'claude')) ? (task.provider ?? 'claude') : defaultProvider(task.owner ?? currentPerson()).provider;
             const model = await modelFor(getProvider(want), want === (task.provider ?? 'claude') ? task.model : undefined);
             if (model === null) return json(res, 400, { error: `Pick a model for ${getProvider(want).name} first.` });
-            const prompt = `${withNote(step.prompt ?? '', stepNote)}\n\n(Follow-up from the Taskdesk task "${task.title}".)`;
+            const prompt = `${withNote(step.prompt ?? '', stepNote)}\n\n(Follow-up from the Taskdesk chat "${task.title}".)`;
             // The follow-up runs in the same folder, so it belongs to the same person (whoever picked the step).
             const next = createTask({ prompt, cwd: task.cwd, provider: want, model, title: step.label, place: task.place, ...origin(ctx, task.owner) });
             void sendAs(ctx, next.id, prompt, 'continue');
@@ -1330,6 +1503,8 @@ export function register(router: Router) {
           return json(res, 200, { ok: true, newTaskId: nextId });
         }
         if (action === 'todo') {
+          // The person turned off agent edits of their to-dos (settings.ts `agentTodos`).
+          if ((ctx.actor.kind === 'agent' || !!ctx.via) && getSettings(task.owner ?? null).agentTodos === 'off') return json(res, 403, { error: 'This person turned off agent edits of their to-dos (Settings › To-dos › AI agents).' });
           // Ticks or unticks a to-do of the latest done card. The card offers Archive only when none is open.
           const done = [...getEvents(task.id)].reverse().find((e): e is Extract<ChatEvent, { kind: 'done' }> => e.kind === 'done' && !e.hidden);
           const index = Number(body.index);
@@ -1361,7 +1536,12 @@ export function register(router: Router) {
             if (task.route) return json(res, 200, { ok: true });
             const start = autoStart(task.owner ?? currentPerson());
             if (!start) return json(res, 400, { error: 'Automatic needs a subscription that is ready: Claude, ChatGPT (Codex) or Google (Antigravity). Add one in ⇧A.' });
-            updateTask(task.id, { provider: start.provider === 'claude' ? undefined : start.provider, model: start.model, route: { pick: 'pending' } });
+            updateTask(task.id, {
+              provider: start.provider === 'claude' ? undefined : start.provider,
+              model: start.model,
+              route: { pick: 'pending' },
+              ...(!isRunning(task.id) ? { liveMessages: engineCan(engineOf(getProvider(start.provider)), 'liveMessages') } : {}),
+            });
             activity(task.id, 'provider', 'Model: Automatic', { by: byOf(ctx, task.id) });
             return json(res, 200, { ok: true });
           }
@@ -1391,7 +1571,7 @@ export function register(router: Router) {
           // A task that waits for a usage limit goes on at once on the new model.
           if (task.pending === 'limit' && !isRunning(task.id)) {
             updateTask(task.id, { limitResetsAt: null });
-            void send(task.id, `${userName()} moved this task to ${modelLabel(p, model)}${task.limitNoModel ? '' : ' after the usage limit'}. Continue where you stopped.`, 'continue', 'system');
+            void send(task.id, `${userName()} moved this chat to ${modelLabel(p, model)}${task.limitNoModel ? '' : ' after the usage limit'}. Continue where you stopped.`, 'continue', 'system', undefined, { resume: true });
           }
           return json(res, 200, { ok: true });
         }
@@ -1407,7 +1587,7 @@ export function register(router: Router) {
         if (action === 'side') {
           // The person's +, or this task's own agent (open_side_chat): another task's agent does not start a session in
           // someone's task (it would run as that task's owner, with its brief read as their words).
-          if (byOf(ctx, task.id).foreign) return json(res, 403, { error: 'Only the person or this task\'s own agent opens a side chat here.' });
+          if (byOf(ctx, task.id).foreign) return json(res, 403, { error: 'Only the person or this chat\'s own agent opens a side chat here.' });
           const r = await openSideChat(ctx, task, { title: typeof body.title === 'string' ? body.title : undefined, brief: typeof body.brief === 'string' ? body.brief : undefined });
           return 'error' in r ? json(res, 400, r) : json(res, 200, { ok: true, ...r, task: getTask(r.newTaskId) });
         }
@@ -1419,6 +1599,16 @@ export function register(router: Router) {
           const pins = pinsAfter(task, ctx.person ?? '', on, Date.now());
           updateTask(task.id, { pins, pinned: null });
           return json(res, 200, { ok: true, pins });
+        }
+        if (action === 'card-tick') {
+          // A card's tickbox (a blocked-site card's Report to Taskdesk, siteblock.ts): the owner's own click only.
+          const notOwner = isMultiplayer() && (task.owner ?? null) !== ctx.person;
+          if (personOnly(ctx) || notOwner) return json(res, 403, { error: 'Only the owner of this task changes this, by their own click.' });
+          const ev = getEvents(task.id).find((e): e is AskEv => e.id === body.askId && e.kind === 'ask');
+          if (!ev?.tick) return json(res, 404, { error: 'No card with a tickbox here.' });
+          if (ev.answered || ev.closed) return json(res, 409, { error: 'This card was already answered.' });
+          patchEvent(task.id, ev.id, { tick: { ...ev.tick, on: body.on === true } });
+          return json(res, 200, { ok: true, on: body.on === true });
         }
         if (action === 'seen') {
           // Read (default) or marked unread for the person who asks (web/unread.ts): a view setting, no activity row.
@@ -1444,7 +1634,7 @@ export function register(router: Router) {
           // Automatic's mode for this task only (the reply box's model picker); the person's setting stays as it is.
           const mode = body.mode as RouteMode;
           if (!ROUTE_MODES.includes(mode)) return json(res, 400, { error: 'mode must be economy, balanced or quality' });
-          if (!task.route) return json(res, 400, { error: 'This task does not use Automatic.' });
+          if (!task.route) return json(res, 400, { error: 'This chat does not use Automatic.' });
           if (task.route.mode === mode) return json(res, 200, { ok: true, mode });
           await setTaskRouteMode(task.id, mode);
           const when = isRunning(task.id) ? ' from the next message' : '';
@@ -1475,7 +1665,7 @@ export function register(router: Router) {
         }
         if (action === 'clear') {
           // Claude Code's /clear: the next message starts a new session; the chat stays as it is.
-          if (task.incognito) return json(res, 400, { error: 'An incognito task keeps its session to itself.' });
+          if (task.incognito) return json(res, 400, { error: 'An incognito chat keeps its session to itself.' });
           if (isRunning(task.id)) return json(res, 409, { error: 'The agent is working: clear the conversation when it is done.' });
           if (!task.sessionId) return json(res, 200, { ok: true, already: true });
           updateTask(task.id, { sessionId: null, lastUuid: null, resumeAt: null, contextUsed: undefined, reportedContext: undefined });
@@ -1485,7 +1675,7 @@ export function register(router: Router) {
         if (action === 'compact') {
           // Compact the session by hand (Claude Code's /compact): the agent summarizes the conversation and goes on
           // from the summary. Only between turns: a command the CLI reads in the middle of one compacts the wrong turn.
-          if (task.incognito) return json(res, 400, { error: 'An incognito task keeps its session to itself.' });
+          if (task.incognito) return json(res, 400, { error: 'An incognito chat keeps its session to itself.' });
           const cp = getProvider(task.provider);
           const noCompact = unsupported(engineOf(cp), 'compact', cp.name);
           if (noCompact) return json(res, 400, { error: noCompact });
@@ -1516,7 +1706,7 @@ export function register(router: Router) {
               const r = proposeMacMove(task, p.name);
               return json(res, r.ok ? 202 : 409, { asked: r.ok, text: r.text });
             }
-            logMac({ at: Date.now(), person: task.owner ?? '', taskId: task.id, command: `move the task to ${p.name}`, approvedBy: autoBy(task.owner ?? null), exitCode: 0, ms: 0 });
+            logMac({ at: Date.now(), person: task.owner ?? '', taskId: task.id, command: `move the chat to ${p.name}`, approvedBy: autoBy(task.owner ?? null), exitCode: 0, ms: 0 });
           }
           updateTask(task.id, { place: p.id === 'mac' ? undefined : p.id });
           activity(task.id, 'place', `Moved to ${p.name}${isRunning(task.id) ? ' from the next message' : ''}`, { by: byOf(ctx, task.id) });
@@ -1525,7 +1715,7 @@ export function register(router: Router) {
         }
         if (action === 'start-now') {
           // Waiting for room (placement.ts): the person starts it on this server now.
-          if (!task.placeWait) return json(res, 400, { error: 'This task is not waiting for room.' });
+          if (!task.placeWait) return json(res, 400, { error: 'This chat is not waiting for room.' });
           startHeld(task.id, null, `Started now on ${getPlace('mac').name}.`);
           return json(res, 200, { ok: true });
         }
@@ -1581,7 +1771,7 @@ export function register(router: Router) {
           else if (body.status === 'archived' && was.status !== 'archived') activity(task.id, 'archive', 'Archived again (undo)', { by: byOf(ctx, task.id) });
           else if (was.remindAt && !remindAt) activity(task.id, 'unremind', 'Reminder removed (undo)', { by: byOf(ctx, task.id) });
           if (body.resume === true && !isRunning(task.id)) {
-            void send(task.id, `${userName()} archived this task by mistake and took it back; that stopped you. Check where you stopped and continue.`, 'continue', 'system');
+            void send(task.id, `${userName()} archived this chat by mistake and took it back; that stopped you. Check where you stopped and continue.`, 'continue', 'system');
           }
           return json(res, 200, { ok: true });
         }
@@ -1596,11 +1786,11 @@ export function register(router: Router) {
           const left = typeof body.jobId === 'string' ? jobs.filter((j) => j.id !== body.jobId) : [];
           updateTask(task.id, { workflow: left.length ? { jobs: left } : null });
           const gone = jobs.filter((j) => !left.includes(j));
-          if (gone.length) activity(task.id, 'unschedule', left.length ? `Scheduled run ${gone.map((j) => j.cron).join(', ')} removed` : 'Workflow ended', { by: byOf(ctx, task.id) });
+          if (gone.length) activity(task.id, 'unschedule', left.length ? `Scheduled run ${gone.map((j) => j.cron).join(', ')} removed` : 'Schedule ended', { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true });
         }
         if (action === 'handover') {
-          if (typeof body.to !== 'string' || !body.to.trim()) return json(res, 400, { error: 'Choose a person to hand this task to.' });
+          if (typeof body.to !== 'string' || !body.to.trim()) return json(res, 400, { error: 'Choose a person to hand this chat to.' });
           const r = handoverOffer(ctx, task, body.to.trim());
           return 'error' in r ? json(res, r.status, { error: r.error }) : json(res, 200, { ok: true, ...r });
         }
@@ -1614,19 +1804,30 @@ export function register(router: Router) {
           // An agent (also a Bot on itself, through the api tool) may do all a person does in Bot settings; a higher
           // budget only as a proposal the person approves on a card: a text a Bot reads can never give it more money.
           const byAgent = ctx.actor.kind === 'agent' || !!ctx.via;
+          const goalRequest = body.goal as { action?: string; id?: string } | null | undefined;
+          if (goalRequest?.action === 'preview-track') {
+            const owner = !byAgent && (!isMultiplayer() || (task.owner ?? null) === ctx.person);
+            const goal = metrics(task.bot).find((g) => g.id === goalRequest.id);
+            const job = trackingJob(goal, task.workflow?.jobs ?? [], owner, personZone(task.owner) ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
+            if ('error' in job) return json(res, 400, job);
+            return json(res, 200, { firstCheck: job.nextRunAt, timeZone: job.tz });
+          }
           if (body.off === true) {
             if (task.bot) activity(task.id, 'schedule', `No longer a Bot (was ${task.bot.name})`, { by: byOf(ctx, task.id) });
-            updateTask(task.id, { bot: null, ownerOffer: null });
+            const goals = metrics(task.bot);
+            const jobs = goals.length ? task.workflow?.jobs.filter(job => !goals.some(g => g.id === job.id)) : undefined;
+            updateTask(task.id, { bot: null, ownerOffer: null, ...(jobs ? { workflow: jobs.length ? { jobs } : null } : {}) });
             syncOfferCard(task.id);
             dropStaleGrants({ ...task, bot: null });
             return json(res, 200, { ok: true, bot: null });
           }
-          if (task.incognito || task.channel) return json(res, 400, { error: 'This task cannot be a Bot.' });
+          if (task.incognito || task.channel) return json(res, 400, { error: 'This chat cannot be a Bot.' });
           if (!task.bot && !botsShown(ctx.person)) return json(res, 403, { error: 'Bots are turned off for you (Settings › Chats › Show Bots, or TASKDESK_BOTS on the server).' });
           // Hand the Bot over (`owner`): an offer to someone on its team; it changes hands only when they take it
           // (take-bot). Only the owner's own click: never an agent (a text an agent reads must not give a Bot away).
           const wantOwner = typeof body.owner === 'string' && body.owner ? body.owner : null;
-          const bot = botFrom(body, task.bot, task.id);
+          const bot = botFrom(body, task.bot, task.id, Date.now(), task.bot ? [] :
+            listFor(ctx).flatMap(t => t.bot && t.status !== 'archived' ? [t.bot.face] : []));
           if ('error' in bot) return json(res, 400, { error: bot.error });
           // Who works with the Bot is the person's own click: an agent may take people off its team, but neither adds
           // anyone (they would see the Bot and its cards, and lend it their protected connectors) nor makes someone
@@ -1645,28 +1846,32 @@ export function register(router: Router) {
             bot.budget = task.bot?.budget ?? 0;
             budgetAsk = proposeBudget(task, bot, want, typeof body.why === 'string' ? body.why.trim().slice(0, 400) : '');
           }
-          // Team and manager: people of this Taskdesk; the manager is the owner or on the team.
-          const stranger = [...(bot.team ?? []), ...(bot.manager ? [bot.manager] : [])].find((p) => !getPerson(p));
-          if (stranger) return json(res, 400, { error: `No person "${stranger}" on this Taskdesk.` });
-          if (bot.team?.length) bot.team = bot.team.filter((p) => p !== task.owner);
-          if (bot.manager && bot.manager !== task.owner && !bot.team?.includes(bot.manager)) return json(res, 400, { error: 'The manager is the owner or someone on the team.' });
-          if (bot.manager === task.owner) delete bot.manager;
-          if (!bot.team?.length) {
-            delete bot.team;
-            delete bot.notify;
-          }
+          const peopleError = normalizeBotPeople(bot, task.owner);
+          if (peopleError) return json(res, 400, { error: peopleError });
           const was = task.bot;
           // Its wake-ups are fresh runs: the jobs it has become fresh (bots.ts).
-          const jobs = task.workflow?.jobs;
+          let jobs = task.workflow?.jobs;
+          if (body.goal !== undefined) {
+            if (!task.bot) return json(res, 400, { error: 'Create the Bot first.' });
+            const owner = !byAgent && (!isMultiplayer() || (task.owner ?? null) === ctx.person);
+            const change = changeMetric(task.bot, jobs ?? [], body.goal, owner, personZone(task.owner) ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
+            if ('error' in change) return json(res, 400, change);
+            Object.assign(bot, change.fields);
+            jobs = change.jobs;
+          }
           // Someone who left the team: the Bot's access to their protected connectors ends now.
           dropStaleGrants({ ...task, bot });
-          updateTask(task.id, { bot, ...(jobs?.some((j) => !j.fresh) ? { workflow: { jobs: jobs.map((j) => ({ ...j, fresh: true })) } } : {}), ...(!was && task.status === 'archived' ? { status: 'input' as const, pending: 'reply' as const } : {}) });
+          const workflow = jobs && (body.goal !== undefined || jobs.some((j) => !j.fresh))
+            ? jobs.length ? { jobs: jobs.map((j) => ({ ...j, fresh: true })) } : null
+            : undefined;
+          updateTask(task.id, { bot, ...(workflow !== undefined ? { workflow } : {}), ...(!was && task.status === 'archived' ? { status: 'input' as const, pending: 'reply' as const } : {}) });
           if (!was) {
             updateTask(task.id, { title: botTitle(bot) });
             activity(task.id, 'schedule', `Now the Bot ${botTitle(bot)}: $${bot.budget}/month, level ${bot.level} (${LEVELS[bot.level]})`, { by: byOf(ctx, task.id) });
           } else {
             const changed = [was.name !== bot.name && `name ${bot.name}`, was.budget !== bot.budget && `budget $${bot.budget}/month`, was.level !== bot.level && `level ${bot.level} (${LEVELS[bot.level]})`, was.job !== bot.job && 'job', (was.team ?? []).join() !== (bot.team ?? []).join() && `team ${(bot.team ?? []).map((p) => getPerson(p)?.name ?? p).join(', ') || 'none'}`, (was.manager ?? null) !== (bot.manager ?? null) && `manager ${bot.manager ? (getPerson(bot.manager)?.name ?? bot.manager) : 'the owner'}`, (was.notify ?? 'manager') !== (bot.notify ?? 'manager') && (bot.notify === 'team' ? 'asks everyone on the team' : 'asks only the manager')].filter(Boolean);
-            if (changed.length) activity(task.id, 'schedule', `Bot changed: ${changed.join(', ')}`, { by: byOf(ctx, task.id) });
+            // The owner's own clicks post nothing (the panel shows them); an agent's or another person's change stays in the chat.
+            if ((byAgent || ctx.person !== task.owner) && changed.length) activity(task.id, 'schedule', `Bot changed: ${changed.join(', ')}`, { by: byOf(ctx, task.id) });
             // The title follows a new name or face while it is still the Bot's own ("<face> <name>").
             if ((was.name !== bot.name || was.face !== bot.face) && task.title === botTitle(was)) updateTask(task.id, { title: botTitle(bot) });
           }
@@ -1699,7 +1904,7 @@ export function register(router: Router) {
           if (!job) return json(res, 404, { error: 'No such scheduled run.' });
           if (!job.paused) {
             updateTask(task.id, { workflow: { jobs: jobs.map((j) => (j.id === job.id ? { ...j, paused: Date.now() } : j)) } });
-            activity(task.id, 'schedule', `Paused the job ${job.cron}`, { by: byOf(ctx, task.id) });
+            if (!task.bot || ctx.actor.kind === 'agent' || !!ctx.via || ctx.person !== task.owner) activity(task.id, 'schedule', `Paused the schedule ${job.cron}`, { by: byOf(ctx, task.id) });
           }
           return json(res, 200, { ok: true });
         }
@@ -1710,7 +1915,8 @@ export function register(router: Router) {
           const job = jobs.find((j) => j.id === body.jobId);
           if (!job) return json(res, 404, { error: 'No such scheduled run.' });
           const into = typeof body.to === 'string' ? getTask(body.to) : undefined;
-          if (!into || into.id === task.id) return json(res, 404, { error: 'No such task to move the job to.' });
+          if (metrics(task.bot).some(g => g.id === job.id)) return json(res, 400, { error: 'A goal check belongs to its Bot.' });
+          if (!into || into.id === task.id) return json(res, 404, { error: 'No such chat to move the schedule to.' });
           if (!can(ctx, into, 'schedule')) return json(res, 403, { error: deniedMessage(into, 'schedule') });
           const there = into.workflow?.jobs ?? [];
           const cron = normalizeCron(job.cron);
@@ -1733,11 +1939,16 @@ export function register(router: Router) {
           const left = jobs.filter((j) => j.id !== job.id);
           updateTask(task.id, { workflow: left.length ? { jobs: left } : null });
           const name = job.title || job.cron;
-          activity(task.id, 'unschedule', `Moved the job "${name}" to ${into.bot?.name ?? into.title}`, { by: byOf(ctx, task.id) });
-          activity(into.id, 'schedule', `Took over the job "${name}" from "${task.title}"`, { by: byOf(ctx, into.id) });
+          activity(task.id, 'unschedule', `Moved the schedule "${name}" to ${into.bot?.name ?? into.title}`, { by: byOf(ctx, task.id) });
+          activity(into.id, 'schedule', `Took over the schedule "${name}" from "${task.title}"`, { by: byOf(ctx, into.id) });
           return json(res, 200, { ok: true });
         }
-        if (action === 'name-job') {
+        if (action === 'schedule-title' || action === 'name-job') {
+          // A phone can rename a routine without gaining the gate (shell command) field.
+          if (action === 'schedule-title' && (typeof body.jobId !== 'string' || !body.jobId || typeof body.title !== 'string' ||
+              Object.keys(body).some(k => k !== 'jobId' && k !== 'title'))) {
+            return json(res, 400, { error: 'Only the title of a routine can be changed here.' });
+          }
           // The person names a scheduled job (shown instead of its prompt). With `gate` (a shell command, or '' to remove
           // it) the same call sets the job's gate, so an existing job gets cheap skips without a new schedule; with `cron` a new time.
           const jobs = task.workflow?.jobs ?? [];
@@ -1762,7 +1973,7 @@ export function register(router: Router) {
             if (!c.ok && c.why === 'often') return json(res, 400, { error: 'This cron runs more than once an hour: give the job a gate first.' });
             if (!c.ok) return json(res, 400, { error: c.why === 'one-date' ? 'This cron fires on one date only: a job repeats.' : 'Invalid cron. Use 5 fields: minute hour day-of-month month day-of-week.' });
             if (body.cron !== undefined) {
-              if (jobs.some((j) => j.id !== job.id && normalizeCron(j.cron) === c.cron)) return json(res, 409, { error: `This task already has a job at ${c.cron}.` });
+              if (jobs.some((j) => j.id !== job.id && normalizeCron(j.cron) === c.cron)) return json(res, 409, { error: `This chat already has a schedule at ${c.cron}.` });
               patch.cron = c.cron;
               patch.nextRunAt = c.next;
               if (followPerson) patch.tz = undefined;
@@ -1775,12 +1986,19 @@ export function register(router: Router) {
           return json(res, 200, { ok: true });
         }
         if (action === 'run-job') {
+          if (metrics(task.bot).some(g => g.id === body.jobId) && (ctx.actor.kind === 'agent' || ctx.via || (isMultiplayer() && task.owner !== ctx.person))) {
+            return json(res, 403, { error: 'Only the owner can start an extra goal check.' });
+          }
           const err = runJobNow(task.id, String(body.jobId ?? ''));
           if (err) return json(res, err.startsWith('No such') ? 404 : 409, { error: err });
           activity(task.id, 'schedule', 'Run started by hand', { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true });
         }
         if (action === 'resume-job') {
+          // A goal check the owner paused only runs again by the owner's click (like run-job): never by an agent.
+          if (metrics(task.bot).some(g => g.id === body.jobId) && (ctx.actor.kind === 'agent' || ctx.via || (isMultiplayer() && task.owner !== ctx.person))) {
+            return json(res, 403, { error: 'Only the owner can resume a goal check.' });
+          }
           // A job Taskdesk paused after failed runs (countFailure in runner.ts) runs again.
           const jobs = task.workflow?.jobs ?? [];
           const job = jobs.find((j) => j.id === body.jobId);
@@ -1788,7 +2006,7 @@ export function register(router: Router) {
           // A time that passed while it was paused is not made up: the next run is the next time of its cron.
           const nextRunAt = job.nextRunAt > Date.now() ? job.nextRunAt : (nextCron(job.cron, Date.now(), jobZone(task, job)) ?? job.nextRunAt);
           updateTask(task.id, { workflow: { jobs: jobs.map((j) => (j.id === job.id ? { ...j, paused: null, failures: 0, nextRunAt } : j)) } });
-          activity(task.id, 'schedule', `Resumed the job ${job.cron}`, { by: byOf(ctx, task.id) });
+          if (!task.bot || ctx.actor.kind === 'agent' || !!ctx.via || ctx.person !== task.owner) activity(task.id, 'schedule', `Resumed the schedule ${job.cron}`, { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true });
         }
         if (action === 'rewind-preview') {
@@ -1827,7 +2045,7 @@ export function register(router: Router) {
           // Only who wrote the message (or the task's owner) takes it back.
           const qev = getEvents(task.id).find((e) => e.id === body.eventId);
           const me = actorPerson(ctx);
-          if (isMultiplayer() && qev?.kind === 'user' && me && qev.person && qev.person !== me && task.owner !== me) return json(res, 403, { error: `Only ${qev.person} or the task's owner can take this message back.` });
+          if (isMultiplayer() && qev?.kind === 'user' && me && qev.person && qev.person !== me && task.owner !== me) return json(res, 403, { error: `Only ${qev.person} or the chat's owner can take this message back.` });
           try {
             await cancelQueued(task.id, String(body.eventId ?? ''));
             return json(res, 200, { ok: true });
@@ -1839,7 +2057,7 @@ export function register(router: Router) {
           // A new task with the conversation up to (not with) this message; the message goes into its reply box.
           const ev = getEvents(task.id).find((e) => e.id === body.eventId);
           if (!ev || ev.kind !== 'user') return json(res, 400, { error: 'No such message.' });
-          if (!fs.existsSync(task.cwd)) return json(res, 400, { error: 'The folder of this task does not exist any more.' });
+          if (!fs.existsSync(task.cwd)) return json(res, 400, { error: 'The folder of this chat does not exist any more.' });
           const session = await forkAt(task.id, ev.id);
           const next = createTask({ id: typeof body.id === 'string' ? body.id : undefined, prompt: task.prompt, cwd: task.cwd, provider: task.provider ?? 'claude', model: task.model, title: `${task.title} (fork)`.slice(0, 90), place: task.place, parentTaskId: task.id, ...origin(ctx, task.owner) });
           copyEvents(task.id, next.id, ev.id);
@@ -1896,7 +2114,7 @@ export function register(router: Router) {
           if (ask.answered) return json(res, 409, { error: 'This card is no longer open.' });
           if (cmd.secret) return json(res, 400, { error: 'This command asks for a secret: run it from the web, where you can type into its terminal.' });
           if (cmd.where === 'mac') {
-            if (ctx.person !== null && ctx.person !== task.owner) return json(res, 403, { error: 'Only the owner of the task approves commands for their computer.' });
+            if (ctx.person !== null && ctx.person !== task.owner) return json(res, 403, { error: 'Only the owner of the chat approves commands for their computer.' });
             if (personOnly(ctx)) return json(res, 403, { error: 'Only the person approves commands for their computer, by their own click.' });
             try {
               return json(res, 200, { mac: approveCardCommand(task.id, ask.id, index, userName(task.owner ?? currentPerson())) });
@@ -1915,7 +2133,7 @@ export function register(router: Router) {
             if (!cmd) return json(res, 400, { error: 'This command is not on the card.' });
             // A Mac command: the click is the approval, so it must be the task's owner's own click, never an agent's.
             if (cmd.where === 'mac') {
-              if (ctx.person !== null && ctx.person !== task.owner) return json(res, 403, { error: 'Only the owner of the task approves commands for their computer.' });
+              if (ctx.person !== null && ctx.person !== task.owner) return json(res, 403, { error: 'Only the owner of the chat approves commands for their computer.' });
               if (personOnly(ctx)) return json(res, 403, { error: 'Only the person approves commands for their computer, by their own click.' });
               try {
                 const state = approveCardCommand(task.id, body.askId, index, userName(task.owner ?? currentPerson()));
@@ -2052,12 +2270,12 @@ export function replyTaskFromWebhook(
   opts: { prompt: string; webhookName: string },
 ): { status: number; body: Record<string, unknown> } {
   const task = getTask(taskId);
-  if (!task) return { status: 404, body: { error: 'No such task.' } };
+  if (!task) return { status: 404, body: { error: 'No such chat.' } };
   // Only the webhook person's own tasks (docs/webhooks.md, the rule of taskForLinks): on a shared server a teammate's
   // task (a Bot's team, a follower) is not theirs to post outside text into.
-  if ((task.owner ?? null) !== ctx.person) return { status: 403, body: { error: 'An incoming webhook replies only to your own tasks.' } };
+  if ((task.owner ?? null) !== ctx.person) return { status: 403, body: { error: 'An incoming webhook replies only to your own chats.' } };
   if (!can(ctx, task, 'reply')) return { status: 403, body: { error: deniedMessage(task, 'reply') } };
-  if (task.incognito) return { status: 400, body: { error: 'Incoming webhooks cannot send messages to an incognito task.' } };
+  if (task.incognito) return { status: 400, body: { error: 'Incoming webhooks cannot send messages to an incognito chat.' } };
   if (task.status === 'archived' || task.remindAt) {
     updateTask(task.id, { status: task.status === 'archived' ? 'input' : task.status, remindAt: null });
   }
@@ -2073,7 +2291,7 @@ export function replyTaskFromWebhook(
  *  it as text: that one passes. Incognito tasks and tasks without an owner get the text as it is. */
 function commandRefused(ctx: Ctx, task: Task, text: string): string {
   if (!isSlashCommand(text) || can(ctx, task, 'model') || (task.owner && !task.incognito)) return '';
-  return `Only ${ownerName(task)} can run ${text.trimStart().split(/\s/)[0]} in this task.`;
+  return `Only ${ownerName(task)} can run ${text.trimStart().split(/\s/)[0]} in this chat.`;
 }
 
 /** A message Claude Code reads as a command: "/name" first (letters, digits, - _ : .), then a space or the end.

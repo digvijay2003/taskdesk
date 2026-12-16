@@ -7,12 +7,12 @@ Maintainers: the plan it was built by, the decisions, the security review and ho
 are in [maintainers/android.md](maintainers/android.md).
 
 A native Android app (Kotlin + Jetpack Compose) with the features and design of the iPhone app (`ios/`). It talks to
-the same phone listener (`server/mobile.ts`: Tailscale only, bearer token, the same allowlist) and gets push through
+the same phone listener (`server/mobile.ts`: over the Taskdesk network, bearer token, the same allowlist) and gets push through
 Firebase Cloud Messaging (FCM) next to APNs in `server/push.ts`. Nothing new on the server's API: whatever the iPhone
 may call, Android may call, and nothing more.
 
 The app lives in `android/` (Gradle, its own build; no Node in it). Shared rules stay where they are and are tested on
-every platform: `web/view.cases.json` (which list a task is in) runs in `android/app/src/test` too, like
+every platform: `web/view.cases.json` (which list a chat is in) runs in `android/app/src/test` too, like
 `ios/TaskdeskTests/ViewTests.swift`.
 
 ## Server: FCM next to APNs
@@ -37,16 +37,15 @@ adb install app/build/outputs/apk/debug/app-debug.apk
 ```
 
 Or take the `taskdesk-android-debug` artifact of the "Android" workflow run of a pull request. On the computer press
-⇧I in Taskdesk and scan the QR code on the app's pairing screen (Tailscale on the phone; on a server with the
-Taskdesk network ⇧I shows the phone invite link instead, below). With
+⇧I in Taskdesk and scan the phone invite link on the app's pairing screen (below). With
 push: set the four `taskdesk.fcm.*` values (android/gradle.properties says where) and the server's
 `TASKDESK_SECRET_FCM_KEY`.
 
-## The Taskdesk network (no Tailscale on the phone)
+## The Taskdesk network
 
-A server that runs its own network (docs/mesh.md) pairs the phone with the code of Settings › Environments › Taskdesk network › Add a
+The server's own network (docs/mesh.md) pairs the phone with the code of Settings › Environments › Taskdesk network › Add a
 phone: `taskdesk://join?control=…&target=<name>:5272&key=…&token=…`, scanned or pasted on the pairing screen (or opened
-as a link). The app then needs neither the Tailscale app nor a VPN. When the camera cannot scan, "Type the code
+as a link). The app needs no other app and no VPN. When the camera cannot scan, "Type the code
 instead" takes the server's address and the short code shown under the QR code (docs/phone-setup.md, "Type the code").
 
 - The node is the Go package `mesh/mobile`, built by `scripts/mesh-android.sh` with gomobile (pinned in
@@ -88,10 +87,13 @@ the server" moves it to the server under the same name, at "Asks you".
 
 ## The demo, push and privacy
 
-- The demo: "Try the demo" on the pairing screen (`Demo.kt`, tested in `DemoTest`): sample tasks answered inside the
+- The demo: "Try the demo" on the pairing screen (`Demo.kt`, tested in `DemoTest`): sample chats answered inside the
   app (`Api` hands every call of the demo pairing to `Demo.handle`; nothing leaves the phone), so people without a
-  Taskdesk and the Play review can use every screen. A reply or a picked step sets the task to work and it comes back
-  with a done card after a few seconds. Settings › Leave the demo goes back to pairing.
+  Taskdesk and the Play review can use every screen. A reply or a picked step sets the chat to work and it comes back
+  with a done card after a few seconds. Settings › Leave the demo goes back to pairing. It shows the same sample
+  chats and to-dos as the other apps: `web/demo.json`, which the build copies alone into the app's assets
+  (`demoAssets` in `app/build.gradle.kts`); Android's own samples (the server browser's cards, a chat waiting for room,
+  the Bots) come on top in `Demo.kt`.
 - Push without the project's key on the server: a self-hosted server has no service account of the Play app's Firebase project,
   so the Play build's notifications go through the push relay (`push-relay/README.md`), like the TestFlight app's. The
   app sends its Firebase project (`project`, from `FCM_PROJECT_ID`) and a random AES-256 key of its own (`key`,

@@ -23,7 +23,7 @@ export const AUTO = 'auto';
 /** "Same account and connectors as this Mac · 11.2 of 15.6 GB free · 4 CPUs" */
 export function placeSub(p: Place): string {
   if (p.id === AUTO)
-    return isServerMode() ? t('Taskdesk picks per task: this server when it has room, else another place') : t('Taskdesk picks per task: this computer when it needs your screen, browser or local files, else another place');
+    return isServerMode() ? t('Taskdesk picks per chat: this server when it has room, else another place') : t('Taskdesk picks per chat: this computer when it needs your screen, browser or local files, else another place');
   const s = p.status;
   if (!s.ok) return s.error ?? t('Not reachable');
   const parts = [p.id === 'mac' ? t('Runs here') : p.mac ? t('Your computer: its files, apps, Chrome and agent setup') : t('Same account and connectors as {where}', { where: t(here()) }), t('{free} of {total} GB free', { free: gb(s.memAvailableMb), total: gb(s.memTotalMb) })];
@@ -158,14 +158,14 @@ export function PlacesDialog({ task, onClose, onDone, title, startAdding = false
 
   // Instant: the dialog closes and says so at once; the call runs in the background, a failure is flashed.
   const pick = (p: Place) => {
-    if (!task && !admin) return setError(tr('Only an admin can change where new tasks run.'));
+    if (!task && !admin) return setError(tr('Only an admin can change where new chats run.'));
     const fail = (e: Error) => onDone(tr('Could not change the place: {error}', { error: e.message }));
     if (task) {
-      onDone(p.id === current ? tr('Already on {name}.', { name: p.name }) : tr('This task runs on {name} from the next message.', { name: p.name }));
+      onDone(p.id === current ? tr('Already on {name}.', { name: p.name }) : tr('This chat runs on {name} from the next message.', { name: p.name }));
       if (p.id !== current) api.setPlace(task.id, p.id).catch(fail);
     } else {
-      onDone(tr('New tasks run on {name}.', { name: p.name }));
-      if (p.id !== current) record(tr('New tasks run on {name}', { name: p.name }), () => api.defaultPlace(current));
+      onDone(tr('New chats run on {name}.', { name: p.name }));
+      if (p.id !== current) record(tr('New chats run on {name}', { name: p.name }), () => api.defaultPlace(current));
       api.defaultPlace(p.id).catch(fail);
     }
   };
@@ -173,7 +173,7 @@ export function PlacesDialog({ task, onClose, onDone, title, startAdding = false
   const makeDefault = (p: Place) => {
     setError(null);
     const was = places?.find((x) => x.default)?.id ?? 'mac';
-    if (was !== p.id) record(tr('New tasks run on {name}', { name: p.name }), () => api.defaultPlace(was).then(() => reload()));
+    if (was !== p.id) record(tr('New chats run on {name}', { name: p.name }), () => api.defaultPlace(was).then(() => reload()));
     setPlaces((l) => l?.map((x) => ({ ...x, default: x.id === p.id })) ?? l);
     api
       .defaultPlace(p.id)
@@ -246,7 +246,7 @@ export function PlacesDialog({ task, onClose, onDone, title, startAdding = false
         }}
       >
         <div className="mpage-head">
-          <h2>{task ? tr('Where this task runs') : (title ?? tr('Where agents run'))}</h2>
+          <h2>{task ? tr('Where this chat runs') : (title ?? tr('Where agents run'))}</h2>
           <span className="mrow-fill" />
           <Button variant="ghost" size="sm" busy={checking} onClick={() => void reload(true)} tip={tr("Check the places again · R")}>
             <I.refresh /> {tr("Refresh")}
@@ -261,7 +261,7 @@ export function PlacesDialog({ task, onClose, onDone, title, startAdding = false
           const rows = entries.filter((e) => e.group === group);
           if (places !== null && group === 'devices' && rows.length === 0 && !admin) return null;
           return (
-            <div key={group} className="mgroup places-list" data-tip={task ? undefined : group === 'server' ? tr("The server's own network has one server; new tasks run here unless you pick another place") : tr("Where new tasks run")}>
+            <div key={group} className="mgroup places-list" data-tip={task ? undefined : group === 'server' ? tr("The server's own network has one server; new chats run here unless you pick another place") : tr("Where new chats run")}>
               {group === 'server' && <div className="mgroup-head">{isServerMode() ? (hubLabel() === "This server" ? tr("Server") : hubLabel()) : tr("This computer")}</div>}
               {group === 'devices' && <div className="mgroup-head">{tr("My devices")}</div>}
               {task && (
@@ -269,13 +269,13 @@ export function PlacesDialog({ task, onClose, onDone, title, startAdding = false
                   {tr("A move starts a new chat with a handover of the chat")}
                 </div>
               )}
-              {places === null && group !== 'devices' && <SkeletonRows rows={2} label={tr("Checking the places…")} className="set-skel" />}
+              {places === null && group !== 'devices' && <SkeletonRows variant="settings" rows={2} label={tr("Checking the places…")} leading="dot" trailing="badge" />}
               {rows.map((e) => {
                 const p = e.place;
                 const d = e.device;
                 const i = p ? list.indexOf(p) : -1;
                 const items: Item[] = [
-                  ...(p && task && !p.default && !p.mac && admin ? [{ label: tr('Default for new tasks'), keys: 'D', run: () => void makeDefault(p) }] : []),
+                  ...(p && task && !p.default && !p.mac && admin ? [{ label: tr('Default for new chats'), keys: 'D', run: () => void makeDefault(p) }] : []),
                   ...(p?.ssh && p.tasks === 0 && admin ? [{ label: tr('Remove'), danger: true, confirm: true, run: () => void remove(p) }] : []),
                   ...(d ? [{ label: tr('Remove from the network'), danger: true, confirm: true, run: () => void removeDevice(d) }] : []),
                 ];
@@ -295,12 +295,12 @@ export function PlacesDialog({ task, onClose, onDone, title, startAdding = false
                     <div className="mrow-main">
                       {p?.id === AUTO ? <span className="svc auto" /> : <span className={`svc ${ok ? '' : 'bad'}`} />}
                       <span className="mrow-name">{serverText(e.name)}</span>
-                      {p && p.id === current && <Badge tone="now">{task ? tr('This task') : tr('New tasks')}</Badge>}
-                      {p && task && p.default && p.id !== current && <Badge>{tr("New tasks")}</Badge>}
+                      {p && p.id === current && <Badge tone="now">{task ? tr('This chat') : tr('New chats')}</Badge>}
+                      {p && task && p.default && p.id !== current && <Badge>{tr("New chats")}</Badge>}
                       {p && !p.status.ok && <Badge tone="bad">{tr("Not reachable")}</Badge>}
                       {p && group === 'devices' && p.status.ok && <Badge>{tr("Runs agents")}</Badge>}
                       <span className="mrow-fill" />
-                      <span className="mrow-usage">{p ? (p.id === AUTO ? tr('Picks per task') : p.status.ok ? `${tr('{n} GB free', { n: gb(p.status.memAvailableMb) })} · ${p.tasks === 1 ? tr('1 task') : tr('{n} tasks', { n: p.tasks })}` : '') : d?.online ? tr('Online') : seen || tr('Offline')}</span>
+                      <span className="mrow-usage">{p ? (p.id === AUTO ? tr('Picks per chat') : p.status.ok ? `${tr('{n} GB free', { n: gb(p.status.memAvailableMb) })} · ${p.tasks === 1 ? tr('1 chat') : tr('{n} chats', { n: p.tasks })}` : '') : d?.online ? tr('Online') : seen || tr('Offline')}</span>
                       <span onClick={(ev) => ev.stopPropagation()}>
                         <RowMenu label={e.name} items={items} />
                       </span>

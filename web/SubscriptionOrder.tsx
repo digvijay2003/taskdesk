@@ -9,8 +9,9 @@ import {
   useImperativeHandle,
   useState,
 } from "react";
-import { api, logoKey, type Fallback, type ProviderStatus } from "./api.ts";
+import { api, logoKey, type Fallback, type ProviderStatus, type SwitchMode } from "./api.ts";
 import { Logo } from "./Logo.tsx";
+import { refreshModels } from "./Models.tsx";
 import { I } from "./icons.tsx";
 import { RowMenu } from "./RowMenu.tsx";
 import { moveInOrder } from "./team.ts";
@@ -71,6 +72,8 @@ export function useSubscriptionOrder({ providers, claudeReady, rev, claudeRoom, 
   const tr = useT();
   const [subs, setSubs] = useState<string[]>(() => initialSubs ?? []);
   const [fb, setFb] = useState<Fallback>(() => initialFallback ?? { by: "order", order: [] });
+  /** Every provider's effective switch mode (the person's own setting, else the default for its kind). */
+  const [modes, setModes] = useState<Record<string, SwitchMode>>({});
   useEffect(() => {
     if (initialSubs) setSubs(initialSubs);
   }, [initialSubs]);
@@ -82,13 +85,14 @@ export function useSubscriptionOrder({ providers, claudeReady, rev, claudeRoom, 
       (r) => {
         if (r.subscriptions) setSubs(r.subscriptions);
         if (r.fallback) setFb(r.fallback);
+        if (r.switchModes) setModes(r.switchModes);
       },
       () => {},
     );
   }, []);
   useEffect(() => {
-    if (!initialSubs) load();
-  }, [load, rev, initialSubs]);
+    load();
+  }, [load, rev]);
   const ready = readySubscriptions(subs, providers, claudeReady);
   const save = (next: Fallback, what: string) => {
     const was = fb;
@@ -108,7 +112,7 @@ export function useSubscriptionOrder({ providers, claudeReady, rev, claudeRoom, 
       ),
     );
     api.saveSettings({ fallback: next }).then(
-      () => (onSaved(`${what}.`), load()),
+      () => (onSaved(`${what}.`), load(), void refreshModels()),
       (e) => (setFb(was), setSubs(wasSubs), onError(e)),
     );
   };
@@ -116,18 +120,34 @@ export function useSubscriptionOrder({ providers, claudeReady, rev, claudeRoom, 
     by !== fb.by &&
     save(
       { ...fb, by },
-      by === "order" ? tr("Next subscription: your order") : tr("Next subscription: most room left"),
+      by === "order" ? tr("Next provider: your order") : tr("Next provider: most room left"),
     );
   /** Room left per subscription, for the live order of "Most room left" (the server's rule, suborder.ts). */
   const roomFor = (id: string) => (id === "claude" ? (claudeRoom ?? null) : roomOf(providers.find((p) => p.id === id)?.usage));
   const reorder = (ids: string[]) =>
     ids.join() !== ready.join() &&
-    save({ ...fb, order: [...ids, ...subs.filter((x) => !ids.includes(x))] }, tr("Changed the order of your subscriptions"));
+    save({ ...fb, order: [...ids, ...subs.filter((x) => !ids.includes(x))] }, tr("Changed the order of your providers"));
   const move = (id: string, delta: number) => reorder(moveInOrder(ready, id, delta));
+  const modeOf = (id: string): SwitchMode => modes[id] ?? "auto";
+  /** Switch one provider between "switch automatically" and "ask first" (the person's own setting; the order stays). */
+  const setMode = (id: string, mode: SwitchMode) => {
+    if (modeOf(id) === mode) return;
+    const was = modes;
+    const wasFb = fb;
+    const next = { ...fb, modes: { ...(fb.modes ?? {}), [id]: mode } };
+    const what = mode === "auto" ? tr("Switches automatically") : tr("Asks first");
+    setModes({ ...modes, [id]: mode });
+    setFb(next);
+    record(what, () => (setModes(was), setFb(wasFb), api.saveSettings({ fallback: { modes: wasFb.modes ?? {} } }).then(load)));
+    api.saveSettings({ fallback: { modes: next.modes } }).then(
+      () => (onSaved(`${what}.`), load(), void refreshModels()),
+      (e) => (setModes(was), setFb(wasFb), onError(e)),
+    );
+  };
   const toggle = () => ready.length > 1 && pick(fb.by === "order" ? "room" : "order");
   const auto = fb.by === "room";
   const shown = auto ? byRoom(ready, roomFor) : ready;
-  return { fb, auto, ready, shown, pick, reorder, move, toggle, roomFor };
+  return { fb, auto, ready, shown, pick, reorder, move, toggle, roomFor, modeOf, setMode };
 }
 
 /** "Your order" / "Most room left": which subscription Automatic takes next. */
@@ -136,7 +156,7 @@ export function OrderChoice({ value, onChange }: { value: Fallback["by"]; onChan
   return (
     <Segmented
       as="span"
-      label={tr("Which subscription goes next")}
+      label={tr("Which provider goes next")}
       value={value}
       onChange={onChange}
       options={(Object.keys(FALLBACK_INFO) as Fallback["by"][]).map((by) => ({ value: by, label: tr(FALLBACK_INFO[by].label), tip: tr(FALLBACK_INFO[by].tip) }))}
@@ -150,22 +170,22 @@ export const SubscriptionOrder = forwardRef<OrderHandle, OrderArgs & { /** Its o
   ref,
 ) {
   const tr = useT();
-  const { fb, ready, pick, move, toggle } = useSubscriptionOrder(args);
+  const { fb, ready, pick, move, toggle, modeOf, setMode } = useSubscriptionOrder(args);
   const providers = args.providers;
   useImperativeHandle(ref, () => ({ toggle }));
   if (ready.length < 2) return null;
   return (
     <>
-      {section && <div className="pcards-title">{tr("Your subscriptions")}</div>}
+      {section && <div className="pcards-title">{tr("Your providers")}</div>}
       <div className="mgroup">
-        {!section && <div className="mgroup-head">{tr("Your subscriptions")}</div>}
+        {!section && <div className="mgroup-head">{tr("Your providers")}</div>}
         <div className="mrow">
           <div className="mrow-main mrow-mode">
             <span className="mrow-name muted">{tr("Next one")}</span>
             <span className="mrow-fill" />
             <Segmented
               as="span"
-              label={tr("Which subscription goes next")}
+              label={tr("Which provider goes next")}
               value={fb.by}
               onChange={pick}
               options={(Object.keys(FALLBACK_INFO) as Fallback["by"][]).map((by) => ({ value: by, label: tr(FALLBACK_INFO[by].label), tip: tr(FALLBACK_INFO[by].tip) }))}
@@ -181,6 +201,7 @@ export const SubscriptionOrder = forwardRef<OrderHandle, OrderArgs & { /** Its o
                 <span className="muted">{i + 1}</span>
                 <Logo kind={p ? logoKey(p) : "claude"} size={16} />
                 <span className="mrow-name">{name}</span>
+                {modeOf(id) === "ask" && <span className="muted">{tr("asks first")}</span>}
                 <span className="mrow-fill" />
                 <RowMenu
                   label={name}
@@ -197,6 +218,9 @@ export const SubscriptionOrder = forwardRef<OrderHandle, OrderArgs & { /** Its o
                       disabled: i === ready.length - 1,
                       run: () => move(id, 1),
                     },
+                    modeOf(id) === "auto"
+                      ? { label: tr("Ask first before using it"), icon: "✋", run: () => setMode(id, "ask") }
+                      : { label: tr("Switch to it automatically"), icon: "↻", run: () => setMode(id, "auto") },
                   ]}
                 />
               </div>
@@ -205,8 +229,8 @@ export const SubscriptionOrder = forwardRef<OrderHandle, OrderArgs & { /** Its o
         })}
         <p className="mgroup-note">
           {fb.by === "room"
-            ? tr("Automatic picks among these, and when one runs out the next takes over: the one with the most usage left (your order breaks ties). Pay-per-use providers and local models only run when you pick them.")
-            : tr("Automatic picks among these, and when one runs out the next takes over: the first one in this order with room. Pay-per-use providers and local models only run when you pick them.")}
+            ? tr("Subscriptions and API keys are equals. Automatic walks down this list, and when one runs out the next one that switches automatically takes over: the one with the most usage left (your order breaks ties). It stops at one that asks first; after you approve it, it goes on in this order.")
+            : tr("Subscriptions and API keys are equals. Automatic walks down this list, and when one runs out the next one that switches automatically takes over. It stops at one that asks first; after you approve it, it goes on in this order. Subscriptions switch automatically by default, API keys ask first.")}
         </p>
       </div>
     </>

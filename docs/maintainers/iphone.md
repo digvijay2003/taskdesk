@@ -4,8 +4,8 @@ How the public builds are made, and the security review. Building and pairing th
 
 ## Releases: TestFlight and the App Store
 
-The maintainers' builds come from `.github/workflows/testflight.yml`: every merge to `master` that changes `ios/`
-uploads a build (version name: `package.json`'s version, the same on every platform; build number 2000 + the run
+The maintainers' builds come from `.github/workflows/testflight.yml`: the hourly run (and a run by hand at once) uploads the
+newest merged change to `ios/` as a build (version name: `package.json`'s version, the same on every platform; build number 2000 + the run
 number; docs/RELEASING.md, "Version names") that only the internal TestFlight group "Team" gets at once (the
 `edge` channel), and tags it `ios-b<build>` on its commit. A build reaches the public TestFlight link ("Public Beta",
 the `beta` channel, after Apple's beta review) or the App Store (`stable`) only when it is promoted:

@@ -3,13 +3,14 @@
 // Sign in; Claude skips to its sign-in, kinds without settings skip Settings), the settings schema per kind, the
 // body the add call sends, and which sign-in methods a client can use. The flow follows T3 Code's
 // AddProviderInstanceDialog (MIT, github.com/pingdotgg/t3code); the look is Taskdesk's.
+import { rankBy, terms } from './search.ts';
 import type { CatalogEntry, LoginMethod, ProviderKind, ProviderStatus } from './api.ts';
 
 export type WizardStep = 'provider' | 'identity' | 'config' | 'signin';
 /** Words in the step list (translated where shown). */
 export const STEP_LABEL: Record<WizardStep, string> = {
   provider: 'Provider', // i18n-ignore: tr() at render
-  identity: 'Name', // i18n-ignore: tr() at render
+  identity: 'Account email', // i18n-ignore: tr() at render
   config: 'Settings', // i18n-ignore: tr() at render
   signin: 'Sign in', // i18n-ignore: tr() at render
 };
@@ -19,18 +20,10 @@ export const MAIN_KINDS: ProviderKind[] = ['claude', 'codex', 'antigravity', 'op
 
 export const entryKey = (e: Pick<CatalogEntry, 'kind' | 'agent'>) => (e.kind === 'acp' ? `acp:${e.agent ?? ''}` : e.kind);
 
-const fold = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '');
-
 /** What the first step lists: a search looks through every entry (label, hint, vendor, id); without one the main kinds,
  *  plus the agents once "Show more" is on. Order: the catalog's (main kinds first, then the agents). */
 export function visibleEntries(entries: CatalogEntry[], o: { more: boolean; query: string }): CatalogEntry[] {
-  const words = fold(o.query).split(/\s+/).filter(Boolean);
-  if (words.length) {
-    const hay = (e: CatalogEntry) => fold([e.label, e.hint, e.vendor ?? '', e.agent ?? e.kind].join(' '));
-    const hits = entries.filter((e) => words.every((w) => hay(e).includes(w)));
-    // A label that starts with the first word comes first.
-    return hits.sort((a, b) => Number(fold(b.label).startsWith(words[0])) - Number(fold(a.label).startsWith(words[0])));
-  }
+  if (terms(o.query).length) return rankBy(entries, o.query, (e) => [e.label, e.hint, e.vendor, e.agent ?? e.kind]);
   return entries.filter((e) => o.more || MAIN_KINDS.includes(e.kind));
 }
 
@@ -104,7 +97,7 @@ export const configProblems = (kind: ProviderKind, v: Values) => fieldsOf(kind).
 /** The steps of an entry. Claude adds an account (its own sign-in), no name or settings. */
 export function stepsOf(e: Pick<CatalogEntry, 'kind'>): WizardStep[] {
   if (e.kind === 'claude') return ['provider', 'signin'];
-  return ['provider', 'identity', ...(fieldsOf(e.kind).length ? (['config'] as const) : []), 'signin'];
+  return ['provider', fieldsOf(e.kind).length ? 'config' : 'identity', 'signin'];
 }
 export function nextStep(e: Pick<CatalogEntry, 'kind'>, at: WizardStep): WizardStep | null {
   const s = stepsOf(e);
@@ -152,22 +145,15 @@ export const existingOf = <P extends Pick<ProviderStatus, 'id' | 'kind' | 'agent
  *  instead of adding a second one. Several of a kind (two OpenRouter keys, two endpoints) are fine. */
 export const reuses = (e: CatalogEntry, providers: Pick<ProviderStatus, 'id' | 'kind' | 'agent'>[]) => !e.multi && e.kind !== 'claude' && existingOf(e, providers).length > 0;
 
-/** The name the Name step suggests: the label, numbered when one of that kind is there (the server numbers ids the same way). */
-export function suggestedName(e: CatalogEntry, providers: Pick<ProviderStatus, 'id' | 'kind' | 'agent' | 'name'>[]): string {
-  const n = existingOf(e, providers).length;
-  return n ? `${e.label} ${n + 1}` : e.label;
-}
-
 /** The add call's body. */
-export function addBody(e: CatalogEntry, name: string, v: Values): { kind: ProviderKind; agent?: string; name?: string; baseUrl?: string; key?: string; keyless?: boolean; models?: string[] } {
+export function addBody(e: CatalogEntry, email: string, v: Values): { kind: ProviderKind; agent?: string; email?: string; baseUrl?: string; key?: string; keyless?: boolean; models?: string[] } {
   const fields = fieldsOf(e.kind);
   const has = (id: Field['id']) => fields.some((f) => f.id === id && fieldShown(f, v));
   const models = has('models') ? (v.models ?? '').split(/[\s,]+/).filter(Boolean) : [];
   return {
     kind: e.kind,
     ...(e.agent ? { agent: e.agent } : {}),
-    // The suggested name is the default: sent only when the person changed it (an agent's first add stays a default).
-    ...(name.trim() && name.trim() !== e.label ? { name: name.trim() } : {}),
+    ...(email.trim() ? { email: email.trim() } : {}),
     ...(has('baseUrl') ? { baseUrl: (v.baseUrl ?? '').trim() } : {}),
     ...(e.kind === 'anthropic' ? (v.auth === 'none' ? { keyless: true } : { key: (v.key ?? '').trim() || undefined }) : {}),
     ...(models.length ? { models } : {}),
@@ -175,12 +161,12 @@ export function addBody(e: CatalogEntry, name: string, v: Values): { kind: Provi
 }
 
 /** The update call's body when a provider created in this wizard session is edited after going back. */
-export function updateBody(e: CatalogEntry, name: string, v: Values): { name?: string; baseUrl?: string; key?: string; keyless?: boolean; models?: string[] } {
+export function updateBody(e: CatalogEntry, email: string, v: Values): { email?: string; baseUrl?: string; key?: string; keyless?: boolean; models?: string[] } {
   const fields = fieldsOf(e.kind);
   const has = (id: Field['id']) => fields.some((f) => f.id === id && fieldShown(f, v));
   const models = has('models') ? (v.models ?? '').split(/[\s,]+/).filter(Boolean) : undefined;
   return {
-    name: name.trim() || e.label,
+    ...(email.trim() ? { email: email.trim() } : {}),
     ...(has('baseUrl') ? { baseUrl: (v.baseUrl ?? '').trim() } : {}),
     ...(e.kind === 'anthropic' ? (v.auth === 'none' ? { keyless: true } : { keyless: false, key: (v.key ?? '').trim() || undefined }) : {}),
     ...(models ? { models } : {}),

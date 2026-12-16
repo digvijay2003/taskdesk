@@ -68,7 +68,7 @@ internal fun FolderConnectorsPage(api: Api, offline: Boolean, onBack: () -> Unit
     fun save() = scope.launch {
         saving = true
         runCatching { api.saveFolderConnectors(FolderRules.cleaned(rules), def) }
-            .onSuccess { data = it; rules = it.rules; def = it.default; note = Note(true, tr("Connectors saved. Sessions use them from their next turn.")) }
+            .onSuccess { data = it; rules = it.rules; def = it.default; note = Note(true, tr("Connectors saved. Chats use them from their next turn.")) }
             .onFailure { note = Note(false, tr("Could not save the connectors: {error}", "error" to (it.message ?: ""))) }
         saving = false
     }
@@ -78,7 +78,7 @@ internal fun FolderConnectorsPage(api: Api, offline: Boolean, onBack: () -> Unit
         note?.let { n -> item { NoteRow(n) } }
         error?.let { e -> item { Text(e, color = p.danger, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp)) } }
         if (data == null) {
-            if (error == null) item { SkeletonRows(3) }
+            if (error == null) item { SkeletonRows(3, leading = SkeletonLeading.ICON, trailing = SkeletonTrailing.CHEVRON) }
             return@Page
         }
         rules.forEachIndexed { i, r ->

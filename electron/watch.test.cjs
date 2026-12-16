@@ -52,7 +52,6 @@ test('watchPlan: every saved server but the current; this computer only beside a
   const list = [{ id: 'local' }, { id: 'https://a.example.com' }, { id: 'net:192.0.2.10' }];
   assert.deepEqual(W.watchPlan(list, 'https://a.example.com').map((e) => e.id), ['net:192.0.2.10']);
   assert.deepEqual(W.watchPlan(list, 'https://a.example.com', { localRuns: true }).map((e) => e.id), ['local', 'net:192.0.2.10']);
-  assert.deepEqual(W.watchPlan(list, 'https://a.example.com', { localRuns: true, privateOpen: true }).map((e) => e.id), ['net:192.0.2.10']);
 });
 
 test('pendingOpen and withTask: only for that server, fresh, and a plain id', () => {

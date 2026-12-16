@@ -1,16 +1,16 @@
 # Nightly retro (report + PR mode)
 
-Goal: fewer interruptions per finished task. The person should only review results, not unblock agents.
+Goal: fewer interruptions per finished chat. The person should only review results, not unblock agents.
 You run this as a scheduled Taskdesk turn at night. State lives in `~/.claude/retro/` (`ledger.json`, `runs/<day>/`, `reports/<day>.md`).
 Taxonomy: `taxonomy.md` next to this file. Scripts: `extract.mjs`, `ledger.mjs` next to this file.
 
 ## 1. Extract (last run until now)
-Taskdesk makes one "Nightly retro" task per person (`server/retro.ts`) that runs this every night at 03:30.
+Taskdesk makes one "Nightly retro" chat per person (`server/retro.ts`) that runs this every night at 03:30.
 ```bash
 D=$(date +%F); W=~/.claude/retro/runs/$D; mkdir -p $W ~/.claude/retro/reports
 SINCE=$(jq -r '.lastRun // empty' ~/.claude/retro/ledger.json 2>/dev/null); SINCE=${SINCE:-$(date -d '-1 day' -Is)}
 ```
-Then call the taskdesk `api` tool: `GET /api/retro/episodes?since=<SINCE>`. It returns `{ metrics, episodes }` for your own tasks only. Write `metrics` to `$W/metrics.json` and each episode as one line to `$W/episodes.jsonl` (a large result is saved to a file: read it from there).
+Then call the taskdesk `api` tool: `GET /api/retro/episodes?since=<SINCE>`. It returns `{ metrics, episodes }` for your own chats only. Write `metrics` to `$W/metrics.json` and each episode as one line to `$W/episodes.jsonl` (a large result is saved to a file: read it from there).
 Backfill or a copied data folder: `node /opt/taskdesk/kit/retro/extract.mjs --data <dir> --person <id> --since <time> --metrics $W/metrics.json > $W/episodes.jsonl`.
 No episodes: write a one-line report, set `lastRun`, skip steps 2–4, and still do step 5 (Memory).
 
@@ -25,17 +25,17 @@ Then set `.lastRun` in `ledger.json` to the time you started step 1.
 Check open remedy PRs (`gh pr list --author @me --search "retro:" --state all`): a merged one sets its patterns to `"status":"fixed","fixedOn":"<day>"`.
 
 ## 3b. Router calibration (Automatic)
-Call the taskdesk `api` tool: `GET /api/retro/routes?since=<SINCE>`. It returns `{ summary, outcomes, rows }` for your own tasks: every start pick of Automatic (`model`: `opus` = the strong model, `sonnet` = the fast one, on any subscription; `provider` says which; with the mode and the router's reason), every move up to the strong model, and per task a `verdict`:
+Call the taskdesk `api` tool: `GET /api/retro/routes?since=<SINCE>`. It returns `{ summary, outcomes, rows }` for your own chats: every start pick of Automatic (`model`: `opus` = the strong model, `sonnet` = the fast one, on any subscription; `effort`: `low` | `medium` | `high`, bounded by mode; `provider` says which; with the mode and the router's reason), every move up to the strong model, and per task a `verdict`:
 - `under-pick`: it started on the fast model and had to move up (errors, stuck, early check). The start pick was too low.
 - `check`: it started on the strong model and ended in 2 turns or fewer. Read its title and first message: was the fast one enough?
 - `ok`: nothing to see.
-Write it to `$W/routes.json` and add one line to the report: tasks, fast/strong share, under-picks, checks. Keep a running count per kind of task in `ledger.json` under `.router` (slug → `{under, over, examples}`; an `over` is a `check` that clearly was small work).
+Write it to `$W/routes.json` and add one line to the report: chats, fast/strong share, under-picks, checks. Keep a running count per kind of task in `ledger.json` under `.router` (slug → `{under, over, examples}`; an `over` is a `check` that clearly was small work).
 A kind of task with 3 or more under-picks or over-picks (across nights) is a pattern like the others in step 4: its remedy is a change to `routeSystem` or `earlySystem` in `server/modelroute.ts` (layer "Taskdesk prompts"). The PR names the examples and must keep the fail-safe (doubt → strong in Balanced). Test the new text against the examples with Haiku (two calls each, as Automatic does) before you open it.
 
 ## 4. Remedies (at most 3 new per night)
 First check what is already fixed, so nothing is fixed twice:
-- PRs merged since the last run in the repos you would touch (`gh pr list --state merged --search "merged:>=<lastRun date>"`) and open PRs of other tasks (`gh pr list --state open`): a pattern one of them covers gets `"status":"fixed"` (merged) or `"status":"in-progress"` (open) with the PR number, and no new remedy.
-- Working tasks (`list_tasks`): a task that already works on the pattern's topic gets no parallel remedy; name it in the report.
+- PRs merged since the last run in the repos you would touch (`gh pr list --state merged --search "merged:>=<lastRun date>"`) and open PRs of other chats (`gh pr list --state open`): a pattern one of them covers gets `"status":"fixed"` (merged) or `"status":"in-progress"` (open) with the PR number, and no new remedy.
+- Working chats (`list_tasks`): a chat that already works on the pattern's topic gets no parallel remedy; name it in the report.
 - The code or rule itself: grep the current master and the person's memory and rules for the behavior. A rule that exists but is not followed needs a stronger place (prompt, orchestrator, code), not a second copy of the rule.
 Pick patterns with `count >= 3` (or one that cost the person a lot of time) whose status is `open` or `regressed` and that have no open remedy. For each, choose the lowest layer that fixes it:
 
@@ -58,7 +58,7 @@ Rules:
 ## 5. Memory (every night, also without episodes)
 The person's Taskdesk memory is one store every engine shares (docs/memory.md): a folder of notes, one fact per note, and an index (`MEMORY.md`) every session reads. Keep it right, small and complete. Use only the taskdesk tools and the `api` tool, never the files directly, so it works on any server and with any model.
 1. Read the state: `api` `GET /api/memory` (every note without its text, `lint`: duplicates, notes over the limits, missing types or index lines, paths in notes that no longer exist, the index size; the trash). Then `POST /api/memory/import` (Claude Code's own memory folders, in case a session outside Taskdesk wrote there).
-2. Capture: `api` `GET /api/memory/day?since=<SINCE>` gives the person's messages of the day across their tasks, each with the agent's text before it. Look for what a later session must know and no note says yet: a correction ("no, do it like …"), a confirmed way of working that was not obvious, a preference, a decision with its reason, a lasting fact about the person, their people, projects or tools, where something is. Not: what the repo or its CLAUDE.md already records, one-off task details, secrets, what a connector returned. Before you save, `memory_search` for the topic: update that note (same name) instead of adding one. Save with `memory_save` (type, one-line description that says when it matters, the fact, the why for feedback and project notes; `this_folder_only` when it only matters in that repository).
+2. Capture: `api` `GET /api/memory/day?since=<SINCE>` gives the person's messages of the day across their chats, each with the agent's text before it. Look for what a later session must know and no note says yet: a correction ("no, do it like …"), a confirmed way of working that was not obvious, a preference, a decision with its reason, a lasting fact about the person, their people, projects or tools, where something is. Not: what the repo or its CLAUDE.md already records, one-off task details, secrets, what a connector returned. Before you save, `memory_search` for the topic: update that note (same name) instead of adding one. Save with `memory_save` (type, one-line description that says when it matters, the fact, the why for feedback and project notes; `this_folder_only` when it only matters in that repository).
 3. Clean up (apply yourself; every change goes to the trash first, so the person can undo it in Settings › Memory):
    - duplicates from `lint` and notes that say the same in other words: merge into the better one (`memory_save` with its name, the union of the facts), `memory_forget` the other;
    - contradictions: keep the newer fact (the `updated` date, or the day's messages), forget or fix the older;

@@ -64,7 +64,7 @@ import kotlinx.serialization.json.jsonPrimitive
 
 // ---- Environments › Where new tasks run ----
 
-/** The choices of "Use my computer for tasks" (the web's USE_MAC in web/Mac.tsx), English keys. */
+/** The choices of "Use my computer for chats" (the web's USE_MAC in web/Mac.tsx), English keys. */
 private val USE_MAC = listOf("off" to "Off", "busy" to "When the server is busy", "prefer" to "Prefer my computer") // i18n-ignore: translated where shown
 
 /** The person's own settings (GET /api/settings/personal), read once for a row; a change saves one key, as the web. */
@@ -170,8 +170,9 @@ internal fun ClipboardRow(call: SettingsCall, offline: Boolean) {
 /** Your Chrome (server/chromebridge.ts, the web's ChromeBridgeRow): its state and the tabs agents hold (In use); while it
  *  is not connected Connect (a one-time code to paste into the extension on the computer) and Developer install on the
  *  paired computer; while it is connected Update & reload extension (on the computer), Reload extension and Disconnect
- *  Chrome, which asks first. Add to Chrome and the .zip download stay on the computer's app: both are for the browser
- *  there. */
+ *  Chrome, which asks first. Open on my computer is the web's Add to Chrome: the extension's Chrome Web Store page opens
+ *  in Chrome on the paired computer, where its own Add to Chrome installs it. The .zip download stays on the computer's
+ *  app: it is a file to unpack there (Developer install on your computer writes the same files from here). */
 @Composable
 internal fun ChromeRow(call: SettingsCall, onNote: (Note) -> Unit) {
     val p = LocalPalette.current
@@ -192,6 +193,10 @@ internal fun ChromeRow(call: SettingsCall, onNote: (Note) -> Unit) {
     val tabs = o["tabCount"]?.jsonPrimitive?.intOrNull
     val claims = runCatching { o["claims"]?.jsonArray?.map { it.jsonObject } }.getOrNull().orEmpty()
     val storeUrl = o["storeUrl"]?.jsonPrimitive?.contentOrNull.orEmpty()
+    // The default paired computer, where Open on my computer opens the store page (null: none paired).
+    val pc = runCatching { o["computer"]?.jsonObject }.getOrNull()
+    val pcName = pc?.get("name")?.jsonPrimitive?.contentOrNull.orEmpty()
+    val pcOnline = pc?.get("online")?.jsonPrimitive?.booleanOrNull == true
     fun act(work: suspend () -> Unit) = scope.launch {
         busy = true
         runCatching { work() }.onFailure { onNote(Note(false, it.message ?: tr("Failed."))) }
@@ -209,6 +214,12 @@ internal fun ChromeRow(call: SettingsCall, onNote: (Note) -> Unit) {
     fun connectCode() = act {
         pasteCode = json.parseToJsonElement(call("/api/chromebridge/code", "POST", emptyMap())).jsonObject["pasteCode"]?.jsonPrimitive?.contentOrNull
         steps = null
+    }
+    fun openStore() = act {
+        val r = json.parseToJsonElement(call("/api/chromebridge/open-store", "POST", emptyMap())).jsonObject
+        val name = r["computer"]?.jsonPrimitive?.contentOrNull ?: pcName
+        val inChrome = r["openedChrome"]?.jsonPrimitive?.booleanOrNull != false
+        onNote(Note(true, if (inChrome) tr("Opened in Chrome on {name}.", "name" to name) else tr("Chrome was not found on {name}. Opened in its default browser.", "name" to name)))
     }
     fun install() = act {
         val r = json.parseToJsonElement(call("/api/chromebridge/install", "POST", emptyMap())).jsonObject
@@ -241,6 +252,17 @@ internal fun ChromeRow(call: SettingsCall, onNote: (Note) -> Unit) {
             TextButton(onClick = { confirmDisconnect = true }, enabled = !busy) { Text(tr("Disconnect Chrome"), color = p.danger) }
         } else {
             Text(tr("Lets agents see and drive your real Chrome tabs in the background through browser_mac (several agents at once, per-tab claims, never steals focus)."), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+            if (storeUrl.isNotEmpty()) {
+                OutlinedButton(onClick = { openStore() }, enabled = !busy && pcOnline) { Text(tr("Open on my computer")) }
+                Text(
+                    when {
+                        pc == null -> tr("No computer paired.")
+                        !pcOnline -> tr("{name} is offline.", "name" to pcName)
+                        else -> tr("Opens the extension in the Chrome Web Store, in Chrome on {name}. Add to Chrome there installs it.", "name" to pcName)
+                    },
+                    style = MaterialTheme.typography.bodySmall, color = p.inkMuted,
+                )
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { connectCode() }, enabled = !busy) { Text(tr("Connect")) }
                 if (online) TextButton(onClick = { install() }, enabled = !busy) { Text(tr("Developer install on your computer")) }
@@ -505,7 +527,10 @@ internal fun ImportComputerPage(vm: VaultModel, onBack: () -> Unit) {
     @Serializable data class ToSetUp(val mac: String = "", val name: String = "", val platform: String? = null)
     /** `mac`: its channel id (which computer Give phone {n} vaults goes to); `toShare`: vaults only it holds;
      *  `switchKey`: it still needs the one-time switch to the bound key (web/bindswitch.ts), done on that computer. */
-    @Serializable data class Computer(val publicKey: String = "", val host: String = "", val mac: String? = null, val online: Boolean = false, val linked: Boolean = false, val toShare: Int = 0, val switchKey: Boolean = false)
+    @Serializable data class Computer(val publicKey: String = "", val host: String = "", val label: String? = null, val mac: String? = null, val online: Boolean = false, val linked: Boolean = false, val toShare: Int = 0, val switchKey: Boolean = false) {
+        /** The name shown (ComputerName.kt). */
+        val shown: String get() = dev.taskdesk.mobile.ComputerName.label(label, host)
+    }
     @Serializable data class Connected(val slug: String = "", val name: String = "", val manager: String = "", val tier: String = "")
 }
 
@@ -654,7 +679,7 @@ internal fun LazyListScope.devicesBlock(web: PwWeb?, vm: VaultModel, reload: () 
                 if (web.computers.isEmpty() && web.toSetUp.isEmpty()) Text(tr("None yet"), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                 web.computers.forEach { c ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(c.host, color = p.ink, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(c.shown, color = p.ink, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(if (c.online) tr("Online") else tr("Offline"), style = MaterialTheme.typography.bodySmall, color = if (c.online) p.live else p.inkFaint)
                     }
                     ComputerActions(vm, c, reload)
@@ -794,8 +819,8 @@ private fun ComputerActions(vm: VaultModel, c: PwWeb.Computer, reload: () -> Uni
                             val shared = r["shared"]?.jsonPrimitive?.intOrNull ?: 0
                             vm.note.value = when {
                                 error != null -> Note(false, error)
-                                shared > 0 -> Note(true, tr("Your phone has the vaults of {host} now.", "host" to c.host))
-                                else -> Note(false, tr("{host} did not give any vault. Approve it there, then try again.", "host" to c.host))
+                                shared > 0 -> Note(true, tr("Your phone has the vaults of {host} now.", "host" to c.shown))
+                                else -> Note(false, tr("{host} did not give any vault. Approve it there, then try again.", "host" to c.shown))
                             }
                         }
                         .onFailure { vm.note.value = Note(false, it.message ?: tr("Failed.")) }
@@ -804,29 +829,29 @@ private fun ComputerActions(vm: VaultModel, c: PwWeb.Computer, reload: () -> Uni
                 }
             }) {
                 if (busy == "share") {
-                    Text(tr("Waiting for {host}…", "host" to c.host), Modifier.busy(true))
+                    Text(tr("Waiting for {host}…", "host" to c.shown), Modifier.busy(true))
                 } else Text(tr("Give phone {n} vaults", "n" to c.toShare))
             }
         }
         TextButton(enabled = busy == null, onClick = { removing = true }) { Text(tr("Remove"), color = p.danger) }
     }
-    if (c.linked && c.toShare > 0 && !c.online) Text(tr("{host} is offline: open Taskdesk there to give your phone its vaults.", "host" to c.host), style = MaterialTheme.typography.bodySmall, color = p.warn)
+    if (c.linked && c.toShare > 0 && !c.online) Text(tr("{host} is offline: open Taskdesk there to give your phone its vaults.", "host" to c.shown), style = MaterialTheme.typography.bodySmall, color = p.warn)
     // The one-time switch to the bound key runs on that computer (Touch ID there); the phone only says so.
-    if (c.switchKey) Text(tr("{host} needs a one-time security switch; open Taskdesk on it", "host" to c.host), style = MaterialTheme.typography.bodySmall, color = p.warn)
+    if (c.switchKey) Text(tr("{host} needs a one-time security switch; open Taskdesk on it", "host" to c.shown), style = MaterialTheme.typography.bodySmall, color = p.warn)
     if (removing) AlertDialog(
         onDismissRequest = { removing = false },
-        title = { Text(tr("Remove {host}?", "host" to c.host)) },
+        title = { Text(tr("Remove {host}?", "host" to c.shown)) },
         text = { Text(tr("Remove this computer: its copies of your vaults go, your other devices keep theirs")) },
         confirmButton = {
             TextButton(onClick = {
                 removing = false
                 scope.launch {
                     // A destructive change of the vaults' keys: the phone's owner confirms it (fingerprint, face or screen lock).
-                    val ok = runCatching { dev.taskdesk.mobile.secure.Auth.confirm(tr("Remove {host} from your vaults", "host" to c.host), c.host) }
+                    val ok = runCatching { dev.taskdesk.mobile.secure.Auth.confirm(tr("Remove {host} from your vaults", "host" to c.shown), c.shown) }
                     if (ok.isFailure) { ok.exceptionOrNull()?.takeIf { it !is dev.taskdesk.mobile.secure.Cancelled }?.let { vm.note.value = Note(false, it.message ?: tr("Failed.")) }; return@launch }
                     busy = "remove"
                     runCatching { vm.raw("/api/site-logins/mac/remove", "POST", mapOf("publicKey" to c.publicKey)) }
-                        .onSuccess { vm.note.value = Note(true, tr("{host} removed: its copies are gone, your other devices keep approving.", "host" to c.host)) }
+                        .onSuccess { vm.note.value = Note(true, tr("{host} removed: its copies are gone, your other devices keep approving.", "host" to c.shown)) }
                         .onFailure { vm.note.value = Note(false, it.message ?: tr("Failed.")) }
                     busy = null
                     reload()

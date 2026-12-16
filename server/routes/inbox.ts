@@ -1,3 +1,7 @@
+// EXPERIMENTAL BETA — NOT READY TO USE:
+// The Inbox is an experimental beta feature and is NOT ready for general use. It is hidden by default for new users
+// and gated behind an explicit opt-in setting in Settings › App › Advanced (web/features.ts).
+//
 // The Inbox (server/inbox.ts, docs/inbox.md). The person's page and the conversations' sessions use the same calls; the
 // channels are read in code (server/inboxsync.ts).
 //   GET    /api/inbox                          { sources, threads, auto } (each thread without its older messages)
@@ -41,7 +45,7 @@
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import { composeInCode, composeTooLong, fetchInCode, gmailInCode, gmailLabels, searchInCode, type GmailOp, mirrorActions, mirrorInCode, type MirrorState, readableConnectors, readMailInCode, readSlackInCode, sendInCode, slackMembersInCode, slackReactInCode, sendInput, type SendHow, sendsInCode, startInboxSync, syncPerson, syncSoon } from '../inboxsync.ts';
-import { threadOfTask, addSource, autoOf, rulesOf, setRules, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, recordSent, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
+import { briefThread as brief, threadOfTask, addSource, autoOf, rulesOf, setRules, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, recordSent, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
 import { channelName, slackReplyTarget, styleStudyPrompt } from '../../web/inbox-rules.ts';
 import { gmailQuery, parseSearch, searchThreads, slackQuery } from '../../web/inboxsearch.ts';
 import { contactsOf } from '../../web/mailcompose.ts';
@@ -60,9 +64,6 @@ import { settleFollowUps, startOutbox, type OutItem, type SendResult as OutSendR
 import { agendaFor } from '../inboxcalendar.ts';
 import { dayOf, parseDay, zoneOf } from '../../web/inboxcalendar.ts';
 import { clip } from '../../web/imagerefs.ts';
-
-/** The list leaves out all but the newest message of each thread (a thread opens with GET /api/inbox/threads/:id). */
-const brief = (t: InboxThread) => ({ ...t, messages: t.messages.slice(-1), count: t.messages.length });
 
 // ---- Sessions: a conversation's own chat (only when the person opens one); everything else is the Inbox manager's ----
 

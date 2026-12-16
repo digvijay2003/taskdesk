@@ -13,6 +13,7 @@
 // its result. Run here, those scripts only leave a mark ($TASKDESK_RESTART_MARK); the restart follows once the server
 // acknowledged the result, in a one-shot launchd job of its own (scripts/restart-service.sh --detached).
 import { claudeHere } from './claudethere.ts';
+import { displayNameHere } from './computername.ts';
 import { agentsCheck } from './agentready.ts';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -21,15 +22,16 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { WebSocket } from 'ws';
 import { getConf as macBrowserConf, listSites, macBrowserStatus, openChrome, preview as previewLogin, relayPasskey, sendTarget, sendToServer, startShare, stopShare } from './macbrowser.ts';
-import { hasLoginsHelper, loginsAskHere, loginsDismissHere, loginsKeyFile, loginsKeyForPairing, registerHere, shareHere, canBindHere, refreshBind } from './loginsmac.ts';
+import { hasLoginsHelper, loginsAskHere, loginsDismissHere, loginsKeyFile, loginsKeyForPairing, loginsMintHere, registerHere, shareHere, canBindHere, canMintHere, refreshBind, refreshBindIfChanged } from './loginsmac.ts';
 import { dismissAsk, onAsk, onChange, onRead, doneFile, onRun, setConfig, startItems, syncNow, tokensFile, shareWithPhone, configDue, trustedLoginsKey, forgetVault, changeable } from './macitemlogins.ts';
-import { channelServer, meshChromePort, meshHeaders, refusePrivatePath } from './private.ts';
+import { channelServer, meshChromePort, meshHeaders, refuseLocalData } from './linkedserver.ts';
 import { ACTIONS, OUTPUT_MAX, actionArgv, checkAction, outputMaxOf } from './macactions.ts';
 import { availableMb } from './places.ts';
 import { setChannelBusy } from './awake.ts';
 import { isToolSpawn, Leases } from './awakelease.ts';
 import { lastSystem } from './system.ts';
-import { pkgVersion, running } from './serverversion.ts';
+import { pkgVersion, running, versionInfo } from './serverversion.ts';
+import { cleanFeed, type ComputerFeed } from './computerupdate.ts';
 import { channelOf, computerChannel, setComputerChannel } from './serverupdate.ts';
 import { addGrant, allowed, askHere, dismissHere, endGrantHere, forgetPhoneHere, guardFile, guardInfo, hasHelper, pair, pairBegin, revokeGrant, setGuardHere, setWindowHere, unpair } from './macguardmac.ts';
 
@@ -63,6 +65,93 @@ export function channelHere(input: unknown): { ok: true; channel: string } | { o
   setComputerChannel(channel);
   return { ok: true, channel: computerChannel() ?? channel };
 }
+
+/**
+ * How this Mac updates its own Taskdesk (computerupdate.ts): `script` = the service runs ~/.taskdesk/app (update-mac.sh);
+ * `app` = the Mac app carries the service (TASKDESK_DESKTOP, electron/localservice.cjs) and its updater updates both;
+ * null = a checkout run by hand (TASKDESK_INSTALL_HERE), which never updates itself.
+ */
+export function updateKind(env: NodeJS.ProcessEnv = process.env, repo = REPO, home = os.homedir()): 'script' | 'app' | null {
+  if (env.TASKDESK_DESKTOP) return 'app';
+  const appDir = env.TASKDESK_APP_DIR || path.join(home, '.taskdesk', 'app');
+  return samePath(repo, appDir) && fs.existsSync(path.join(repo, 'scripts', 'update-mac.sh')) ? 'script' : null;
+}
+/** update-mac.sh's steps (and the Mac app's, electron/main.cjs), read by the open app and passed on to the server here. */
+export const progressFile = (home = os.homedir()) => path.join(home, '.taskdesk', 'update-progress.json');
+/** Update now for the Mac app that carries this service: the app takes the request (electron/main.cjs). */
+export const requestFile = (home = os.homedir()) => path.join(home, '.taskdesk', 'update-request.json');
+
+/** The step of an update that runs (or just ended) on this Mac, from the progress file; null when none is fresh. */
+export function progressHere(home = os.homedir(), now = Date.now()): ComputerFeed | null {
+  try {
+    return cleanFeed(JSON.parse(fs.readFileSync(progressFile(home), 'utf8')), now);
+  } catch {
+    return null;
+  }
+}
+
+/** Whether a newer version of this install's channel is out (the service's own version check, serverversion.ts);
+ *  undefined when it cannot say (the Mac app's updater knows, not this service; no check yet). */
+function availableHere(): boolean | undefined {
+  if (updateKind() !== 'script') return undefined;
+  const b = versionInfo(computerChannel()).behind;
+  return b ? b.commits > 0 : undefined;
+}
+
+/**
+ * Update now, asked by the person from their phone or the web (the named action taskdesk.update; the Mac guard asked
+ * first when it is on). Starts the same update as the Mac's own Update Now and answers at once; the steps follow
+ * through the progress file. Exported for the tests.
+ */
+export async function updateHere(o: { env?: NodeJS.ProcessEnv; repo?: string; home?: string; waitMs?: number; run?: (script: string) => Promise<{ code: number | null; out: string }> } = {}): Promise<RunResult> {
+  const started = Date.now();
+  const home = o.home ?? os.homedir();
+  const kind = updateKind(o.env ?? process.env, o.repo ?? REPO, home);
+  if (!kind) return { exitCode: 1, output: '', ms: 0, error: 'Taskdesk on this computer runs a checkout by hand, which does not update itself: pull it there.' };
+  if (kind === 'app') {
+    // The app polls for the request every 2 s and removes it when it starts the update.
+    const file = requestFile(home);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ at: Date.now() }));
+    const until = Date.now() + (o.waitMs ?? 10_000);
+    while (Date.now() < until) {
+      await new Promise((r) => setTimeout(r, 250));
+      if (!fs.existsSync(file)) return { exitCode: 0, output: JSON.stringify({ state: 'started' }), ms: Date.now() - started };
+    }
+    fs.rmSync(file, { force: true });
+    return { exitCode: 1, output: '', ms: Date.now() - started, error: 'The Taskdesk app on this computer is not open: open it there, it updates itself.' };
+  }
+  const script = path.join(o.repo ?? REPO, 'scripts', 'update-mac.sh');
+  const run =
+    o.run ??
+    ((sc: string) =>
+      new Promise<{ code: number | null; out: string }>((resolve) => {
+        // --now hands the update to a launchd job of its own and returns: the service's restart cannot end it halfway.
+        const p = spawn('/bin/bash', [sc, '--now'], { cwd: home, stdio: ['ignore', 'pipe', 'pipe'] });
+        let out = '';
+        p.stdout.setEncoding('utf8').on('data', (d: string) => (out = (out + d).slice(-4000)));
+        p.stderr.setEncoding('utf8').on('data', (d: string) => (out = (out + d).slice(-4000)));
+        const t = setTimeout(() => p.kill('SIGTERM'), 60_000);
+        p.on('error', (e) => (clearTimeout(t), resolve({ code: null, out: e.message })));
+        p.on('close', (code) => (clearTimeout(t), resolve({ code, out })));
+      }));
+  const r = await run(script);
+  if (r.code !== 0) return { exitCode: r.code, output: r.out.slice(-2000), ms: Date.now() - started, error: 'The update did not start on this computer.' };
+  return { exitCode: 0, output: JSON.stringify({ state: 'started' }), ms: Date.now() - started };
+}
+
+/** What this computer can do, in its hello and its stats ("spawn": it runs whole task sessions for the server; "logins-bind":
+ *  the logins helper here is the signed bundle; "logins-mint": it opens a sealed connector's sign-in for its own use). */
+const capsHere = (): string[] => ['spawn', 'resume', 'mcp-relay', 'passkey', 'guard', 'guard-ask', 'guard-end', 'guard-pair2', 'guard-window', 'logins-ask', 'items', 'update-channel', 'macbrowser', 'chrome-store', ...(updateKind() ? ['update-now'] : []), ...(hasHelper() ? ['guard-set'] : []), ...(hasLoginsHelper() ? ['logins-key', 'logins-share'] : []), ...(canBindHere() ? ['logins-bind'] : []), ...(canMintHere() ? ['logins-mint'] : [])];
+/** The update fields of the hello and the stats: the step of an update that runs, and whether a newer version is out. */
+const availableNow = () => {
+  const a = availableHere();
+  return a === undefined ? {} : { available: a };
+};
+const updateNow = () => {
+  const f = progressHere();
+  return { ...(f ? { update: f } : {}), ...availableNow() };
+};
 
 /** ws(s)://host/macchannel for the server address. */
 export { channelServer };
@@ -116,13 +205,6 @@ export async function serverMcp(task: string, connector: string, token: string, 
 const MAX_OPEN_MCP = 64;
 let openMcp = 0;
 
-/** Tells the server something on the channel, without an answer; false without a connection. */
-export function tellServer(m: { t: string } & Record<string, unknown>): boolean {
-  if (status.state !== 'connected' || ws?.readyState !== WebSocket.OPEN) return false;
-  sendNow(m);
-  return true;
-}
-
 /**
  * The server's commands: running, or done with the result kept until the server acknowledges it. A reconnect does
  * not stop them: the result goes out on the new connection (caps "resume"). Kept results expire after KEEP_MS.
@@ -141,8 +223,9 @@ function onJob(m: { t?: string; id?: string; resume?: unknown } & Record<string,
     return;
   }
   // Mac guard: nothing runs without the iPhone's grant once one is paired (passkeys ask for Touch ID themselves;
-  // chrome-install writes only this Mac's own copy of the extension plus the bridge URL and token, installChromeExtension).
-  const ok = m.t === 'passkey' || m.t === 'chrome-install' ? { ok: true as const } : allowed(m);
+  // chrome-install writes only this Mac's own copy of the extension plus the bridge URL and token, installChromeExtension;
+  // chrome-store only opens the one Web Store address this Mac builds itself, openChromeStore).
+  const ok = m.t === 'passkey' || m.t === 'chrome-install' || m.t === 'chrome-store' ? { ok: true as const } : allowed(m);
   if (!ok.ok) {
     const r: RunResult = { exitCode: null, output: '', ms: 0, error: ok.error };
     jobs.set(id, { state: 'done', result: r, at: Date.now() });
@@ -243,6 +326,9 @@ export function startMacAgent() {
 }
 
 /** Tests: the channel drops like on a network change (no close frame); the agent reconnects by itself. */
+/** The stats of the live channel (every 60 s); tests send them at once. */
+let sendStats: () => Promise<void> = async () => {};
+export const _sendStats = () => sendStats();
 export function _dropChannel() {
   ws?.terminate();
 }
@@ -262,7 +348,7 @@ const agentsNow = () => {
   return a ? { agents: a } : {};
 };
 
-/** The Mac app's Chrome relay port on the Taskdesk network, for the hello and stats (private.ts meshChromePort). */
+/** The Mac app's Chrome relay port on the Taskdesk network, for the hello and stats (linkedserver.ts meshChromePort). */
 const chromePortHere = (server: string) => {
   const port = meshChromePort(server);
   return port ? { chromePort: port } : {};
@@ -305,11 +391,13 @@ export async function macBrowserOp(m: { op?: unknown; site?: unknown; on?: unkno
 function connect(server: string) {
   connectedServer = server;
   status.state = 'connecting';
-  // A server on the Taskdesk network: through the Mac app's proxy, with its secret (private.ts meshHeaders).
+  // A server on the Taskdesk network: through the Mac app's proxy, with its secret (linkedserver.ts meshHeaders).
   const sock = new WebSocket(channelUrl(server), { headers: { 'x-taskdesk': '1', ...meshHeaders(server) }, handshakeTimeout: 15_000, maxPayload: 4 * 1024 * 1024 });
   ws = sock;
   const send = (m: unknown) => sock.readyState === sock.OPEN && sock.send(JSON.stringify(m));
   let stats: NodeJS.Timeout | null = null;
+  let progress: NodeJS.Timeout | null = null;
+  let lastFeed = '';
   // Heartbeat: a server restart behind `tailscale serve` can leave this socket open with nobody behind it, and no
   // close ever comes. Nothing from the server within 30 s ends it, so the reconnect below runs. Anything counts: a
   // WebSocket pong, or any message (the server sends its own `ping` message every 25 s). `tailscale serve` does not
@@ -328,8 +416,21 @@ function connect(server: string) {
     status.error = null;
     // caps "spawn": this Mac runs whole task sessions for the server (procs below). "logins-bind": the logins helper
     // here is the signed bundle (asked first, at most 3 s).
-    void Promise.race([refreshBind().catch(() => false), new Promise((r) => setTimeout(r, 3_000))]).then(() => send({ t: 'hello', host: process.env.TASKDESK_MAC_NAME || os.hostname().replace(/\.local$/, ''), version: process.env.npm_package_version || pkgVersion() || '', commit: running()?.commit.slice(0, 7), channel: computerChannel() ?? 'edge', agent: AGENT, platform: process.platform, caps: ['spawn', 'resume', 'mcp-relay', 'passkey', 'guard', 'guard-ask', 'guard-end', 'guard-pair2', 'guard-window', 'logins-ask', 'items', 'update-channel', 'macbrowser', ...(hasHelper() ? ['guard-set'] : []), ...(hasLoginsHelper() ? ['logins-key', 'logins-share'] : []), ...(canBindHere() ? ['logins-bind'] : [])], guard: guardInfo(), home: os.homedir(), port: Number(process.env.TASKDESK_PORT ?? 5270), node: process.execPath, ...machine(), claude: claudeHere(), ...agentsNow(), ...chromePortHere(server) }));
-    stats = setInterval(() => send({ t: 'stats', ...machine(), channel: computerChannel() ?? 'edge', claude: claudeHere(), ...agentsNow(), ...chromePortHere(server) }), 60_000);
+    void Promise.race([refreshBind().catch(() => false), new Promise((r) => setTimeout(r, 3_000))]).then(() => send({ t: 'hello', host: process.env.TASKDESK_MAC_NAME || os.hostname().replace(/\.local$/, ''), label: displayNameHere(), version: process.env.npm_package_version || pkgVersion() || '', commit: running()?.commit.slice(0, 7), channel: computerChannel() ?? 'edge', agent: AGENT, platform: process.platform, caps: capsHere(), guard: guardInfo(), home: os.homedir(), port: Number(process.env.TASKDESK_PORT ?? 5270), node: process.execPath, ...machine(), claude: claudeHere(), ...agentsNow(), ...chromePortHere(server), ...updateNow() }));
+    // The stats carry the caps too: a helper replaced while the channel stays (install.sh swaps the signed logins helper
+    // without a service restart) changes them, and the server must know (logins-mint: Touch ID for sealed sign-ins).
+    sendStats = () => refreshBindIfChanged().then(() => void send({ t: 'stats', ...machine(), caps: capsHere(), channel: computerChannel() ?? 'edge', claude: claudeHere(), ...agentsNow(), ...chromePortHere(server), ...updateNow() }));
+    stats = setInterval(() => void sendStats(), 60_000);
+    // An update's steps (started here, from the phone, or by the Mac's own Update Now) go to the server as they come.
+    lastFeed = JSON.stringify(progressHere());
+    progress = setInterval(() => {
+      const f = progressHere();
+      const k = JSON.stringify(f);
+      if (k === lastFeed) return;
+      lastFeed = k;
+      send({ t: 'update-progress', update: f, ...availableNow() });
+    }, 2_000);
+    progress.unref();
     stats.unref();
   });
   sock.on('message', (raw) => {
@@ -355,7 +456,7 @@ function connect(server: string) {
       if (Array.isArray(named)) void agents.setBins(named).then(() => send({ t: 'stats', ...machine(), channel: computerChannel() ?? 'edge', claude: claudeHere(), ...agentsNow(), ...chromePortHere(server) }), () => {});
       // Item vaults (macitemlogins.ts): the phone key from the server, then the sync.
       startItems(sendNow);
-    } else if ((m.t === 'run' || m.t === 'action' || m.t === 'passkey' || m.t === 'chrome-install' || m.t === 'macbrowser') && typeof m.id === 'string') onJob(m as Parameters<typeof onJob>[0]);
+    } else if ((m.t === 'run' || m.t === 'action' || m.t === 'passkey' || m.t === 'chrome-install' || m.t === 'chrome-store' || m.t === 'macbrowser') && typeof m.id === 'string') onJob(m as Parameters<typeof onJob>[0]);
     // Mac guard (macguardmac.ts): pairing with the iPhone (confirmed here), and the grants it signed.
     // Pairing (v2): first the phone's commitment, answered with this Mac's logins key (made now if there is none) and
     // a nonce; then the pairing itself, whose one code covers both keys (macguardmac.ts).
@@ -403,7 +504,8 @@ function connect(server: string) {
       else void shareHere(m as Record<string, unknown>, phoneKey).then((r) => send({ t: 'guard-result', id, ...r }));
     }
     // Website logins (loginsmac.ts): requests approved here with Touch ID.
-    else if (m.t === 'logins-ask') loginsAskHere(m as Record<string, unknown>, (a) => sendNow({ t: 'logins-local', ...a }));
+    else if (m.t === 'logins-ask') loginsAskHere(m as Record<string, unknown>, (a) => sendNow({ t: 'logins-local', ...a }), sendNow);
+    else if (m.t === 'logins-claimed' || m.t === 'logins-remint' || m.t === 'logins-forget') loginsMintHere(m as Record<string, unknown>, sendNow);
     else if (m.t === 'logins-dismiss') (loginsDismissHere(m.id), dismissAsk(m.id));
     // Item vaults (macitemlogins.ts): this Mac reads and writes them, only for signed or Touch ID approvals.
     else if (m.t === 'items-config') {
@@ -442,6 +544,7 @@ function connect(server: string) {
   });
   sock.on('close', (code) => {
     if (stats) clearInterval(stats);
+    if (progress) clearInterval(progress);
     if (beat) clearInterval(beat);
     // Nothing runs on without the server: every process it started ends (the session can be resumed later).
     endProcs();
@@ -558,8 +661,29 @@ export function installChromeExtension(
   return { dir: baseDir, openedChrome, hasChrome };
 }
 
+/** Opens `url` in Google Chrome here (in /Applications or ~/Applications), else in the default browser. */
+function openInChrome(url: string): { openedChrome: boolean; hasChrome: boolean } {
+  const app = ['/Applications/Google Chrome.app', path.join(os.homedir(), 'Applications', 'Google Chrome.app')].find((a) => fs.existsSync(a));
+  spawn('/usr/bin/open', app ? ['-a', app, url] : [url], { detached: true, stdio: 'ignore' }).unref();
+  return { openedChrome: !!app, hasChrome: !!app };
+}
+let storeOpener = openInChrome;
+/** The tests' stand-in for `open`. */
+export function setStoreOpener(f: typeof openInChrome) {
+  storeOpener = f;
+}
+
+/** The phone app's "Open on my computer" (macchannel.ts openChromeStoreOnMac): the Taskdesk extension's page in the
+ *  Chrome Web Store, in Chrome here. The server sends only the extension's id; the address is built here, so nothing
+ *  but that one store page can open. Adding the extension is Chrome's own button on that page. */
+export function openChromeStore(ext: unknown): { url: string; openedChrome: boolean; hasChrome: boolean } {
+  if (typeof ext !== 'string' || !/^[a-p]{32}$/.test(ext)) throw new Error('not a Chrome extension id');
+  const url = `https://chromewebstore.google.com/detail/${ext}`;
+  return { url, ...storeOpener(url) };
+}
+
 /** One job from the server. Exported for the tests. */
-export async function execute(m: { t?: string; command?: string; cwd?: string; name?: string; args?: unknown; timeoutMs?: number; origin?: unknown; op?: unknown; publicKey?: unknown; files?: unknown; openChrome?: unknown }): Promise<RunResult> {
+export async function execute(m: { t?: string; command?: string; cwd?: string; name?: string; args?: unknown; timeoutMs?: number; origin?: unknown; op?: unknown; publicKey?: unknown; files?: unknown; openChrome?: unknown; ext?: unknown }): Promise<RunResult> {
   const started = Date.now();
   const timeoutMs = Math.min(Math.max(Number(m.timeoutMs) || 600_000, 1_000), 600_000);
   try {
@@ -568,6 +692,7 @@ export async function execute(m: { t?: string; command?: string; cwd?: string; n
     // The Taskdesk Chrome from the phone app (macBrowserOp; the guard asked first for send and share, scopeOf).
     if (m.t === 'macbrowser') return { exitCode: 0, output: JSON.stringify(await macBrowserOp(m as { op?: unknown; site?: unknown; on?: unknown })), ms: Date.now() - started };
     // One-click Chrome bridge extension install/update (triggered by the person in Settings › Your computer).
+    if (m.t === 'chrome-store') return { exitCode: 0, output: JSON.stringify(openChromeStore(m.ext)), ms: Date.now() - started };
     if (m.t === 'chrome-install') {
       const res = installChromeExtension(m.files, m.openChrome === true);
       return { exitCode: 0, output: JSON.stringify(res), ms: Date.now() - started };
@@ -579,9 +704,9 @@ export async function execute(m: { t?: string; command?: string; cwd?: string; n
     const checked = checkAction({ name: m.name, args: m.args });
     if ('error' in checked) return { exitCode: null, output: '', ms: 0, error: checked.error };
     const a = checked.action;
-    // The private side's tasks, chats and memory (private.ts) stay on this Mac.
+    // This computer's own Taskdesk data (tasks, chats, memory; linkedserver.ts) stays on this computer.
     const at = (f: string) => samePath(expand(a.args!.path), f);
-    const refused = a.name === 'file.read' || a.name === 'file.write' ? (at(guardFile()) ? 'The Mac guard file stays on this Mac.' : at(loginsKeyFile()) ? 'The logins key file stays on this Mac.' : at(tokensFile()) ? 'The 1Password tokens stay on this Mac.' : at(doneFile()) ? 'The list of changes this Mac ran stays on this Mac.' : refusePrivatePath(expand(a.args!.path))) : null;
+    const refused = a.name === 'file.read' || a.name === 'file.write' ? (at(guardFile()) ? 'The Mac guard file stays on this Mac.' : at(loginsKeyFile()) ? 'The logins key file stays on this Mac.' : at(tokensFile()) ? 'The 1Password tokens stay on this Mac.' : at(doneFile()) ? 'The list of changes this Mac ran stays on this Mac.' : refuseLocalData(expand(a.args!.path))) : null;
     if (refused) return { exitCode: 1, output: '', ms: Date.now() - started, error: refused };
     if (a.name === 'file.read') {
       const file = expand(a.args!.path);
@@ -599,6 +724,8 @@ export async function execute(m: { t?: string; command?: string; cwd?: string; n
       fs.writeFileSync(file, a.args!.content);
       return { exitCode: 0, output: `Wrote ${Buffer.byteLength(a.args!.content)} bytes to ${file}`, ms: Date.now() - started };
     }
+    // Update now from the person's phone or the web (POST /api/mac/update): this install's own update, no shell.
+    if (a.name === 'taskdesk.update') return await updateHere();
     const argv = actionArgv(a);
     if (!argv || !ACTIONS[a.name]) return { exitCode: null, output: '', ms: 0, error: 'unknown action' };
     return await run(path.join(KIT_BIN, 'taskdesk'), argv, os.homedir(), timeoutMs, started, outputMaxOf(a.name));

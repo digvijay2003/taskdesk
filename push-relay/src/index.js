@@ -6,7 +6,7 @@
 //     token is gone),
 //   - per send: the phone's handle, an encrypted blob only the phone can open (AES-256-GCM with a key the phone gave
 //     its own server), the badge number and an opaque collapse id. Never a task, a question or a name.
-// The notification Apple delivers always says "Taskdesk / A task needs you"; the app's notification service extension
+// The notification Apple delivers always says "Taskdesk / A chat needs you"; the app's notification service extension
 // (ios/TaskdeskNotify) replaces that with the decrypted text on the phone. Without the key nobody can put their own
 // text on the screen. Android gets a data message only (no notification of Firebase's own): `e` = the blob; the app
 // (android/: push/PushSeal.kt) opens it and shows the notification itself.
@@ -29,7 +29,7 @@ const FCM_TOKEN_RE = /^[A-Za-z0-9_:-]{100,4096}$/;
 const ID_RE = /^[A-Za-z0-9_-]{16,64}$/;
 const SEALED_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 const COLLAPSE_RE = /^[A-Za-z0-9_-]{1,64}$/;
-export const GENERIC = { title: 'Taskdesk', body: 'A task needs you' };
+export const GENERIC = { title: 'Taskdesk', body: 'A chat needs you' };
 
 const json = (status, body, headers = {}) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers } });
 

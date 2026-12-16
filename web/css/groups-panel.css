@@ -1,0 +1,16 @@
+/* Groups panel of the To-dos page (GroupsPanel in web/Issues.tsx): title and its explanation stacked, close on the right, lines only between rows. */
+.is-groups { position: absolute; right: 18px; top: 52px; z-index: 40; width: min(620px, calc(100% - 36px)); max-height: 70vh; overflow: auto; padding: 12px 14px 10px; background: var(--surface); border-radius: var(--radius-md); box-shadow: var(--shadow-dialog); }
+.is-groups header { display: flex; align-items: flex-start; gap: 10px; padding: 0 0 10px; }
+.is-groups-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.is-groups-title b { font-size: var(--fs-md); line-height: 28px; }
+.is-groups-title .hint { margin: 0; max-width: 460px; }
+.is-groups header > button { margin: -2px -6px 0 0; }
+.is-grow { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+.is-grow + .is-grow { border-top: 1px solid var(--line); }
+.is-grow .is-inline-input:not(.key) { flex: 1; min-width: 0; }
+/* Room for a 4-digit count, right-aligned, so "open" lines up in every row. */
+.is-grow .n { font-size: var(--fs-2xs); color: var(--ink-faint); white-space: nowrap; min-width: 9ch; text-align: right; font-variant-numeric: tabular-nums; flex: none; }
+@container todos (max-width: 620px) {
+  .is-groups { right: 12px; width: calc(100% - 24px); }
+  .is-grow { flex-wrap: wrap; }
+}

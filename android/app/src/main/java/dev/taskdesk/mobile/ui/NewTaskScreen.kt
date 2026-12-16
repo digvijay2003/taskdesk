@@ -93,6 +93,8 @@ fun NewTaskScreen(
     loading: Boolean = false,
     /** False until the model list answered: the model picker shows loading rows until then. */
     modelsLoaded: Boolean = true,
+    hireApi: dev.taskdesk.mobile.api.Api? = null,
+    bots: List<dev.taskdesk.mobile.api.BotStats> = emptyList(),
 ) {
     val p = LocalPalette.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -119,12 +121,20 @@ fun NewTaskScreen(
     var incognito by rememberSaveable { mutableStateOf(false) }
     val sorted = folders.sortedWith(compareBy<Folder> { if (it.recent) 0 else 1 }.thenBy { it.name.lowercase() })
     LaunchedEffect(places) { if (place == null) place = (places.firstOrNull { it.default } ?: places.firstOrNull())?.id }
+    var hire by rememberSaveable { mutableStateOf(false) }
+    if (hire && hireApi != null) HireBot(hireApi, bots, prompt, { hire = false }) { hire = false; onOpenTask(it) }
     Scaffold(
+        modifier = Modifier.fileDrop(true) { dropped -> files = files + dropped.filterNot { it in files } },
         containerColor = p.bg,
         topBar = {
             TopAppBar(
-                title = { Text(if (project != null) tr("New task in {project}", "project" to project.name) else tr("New task"), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+                title = { Text(if (project != null) tr("New chat in {project}", "project" to project.name) else tr("New chat"), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back")) } },
+                actions = {
+                    if (hireApi != null && !incognito && files.isEmpty() && project == null) {
+                        androidx.compose.material3.TextButton(enabled = !offline && !sending, onClick = { hire = true }) { Text(tr("Hire a Bot")) }
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = p.bg),
             )
         },
@@ -135,7 +145,7 @@ fun NewTaskScreen(
                 val secs = o.seconds.toInt()
                 Row(Modifier.fillMaxWidth().background(p.surface, androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                        Text(tr("Voice task · {time}", "time" to "${secs / 60}:${"%02d".format(secs % 60)}"), color = p.ink)
+                        Text(tr("New chat by voice · {time}", "time" to "${secs / 60}:${"%02d".format(secs % 60)}"), color = p.ink)
                         Text(tr("Not sent: {error}", "error" to o.failed), style = MaterialTheme.typography.labelSmall, color = p.danger, maxLines = 2)
                     }
                     androidx.compose.material3.TextButton(onClick = { dev.taskdesk.mobile.VoiceOutbox.retry(ctx, o.id) { err -> if (err == null) onOpenTask(o.taskId) } }, enabled = !offline) { Text(tr("Send")) }
@@ -179,7 +189,7 @@ fun NewTaskScreen(
                 Picker(tr("Folder"), listOf(NewTask.AUTO to tr("Automatic")) + sorted.map { it.path to it.name.ifBlank { it.path } }, cwd) { cwd = it }
                 val projectCwd = project?.cwd?.takeIf { it.isNotBlank() }
                 if (cwd == NewTask.AUTO) Text(
-                    if (projectCwd != null) tr("Starts in the project's folder: {path}", "path" to projectCwd) else tr("Taskdesk picks the folder from the task, or makes a new one."),
+                    if (projectCwd != null) tr("Starts in the project's folder: {path}", "path" to projectCwd) else tr("Taskdesk picks the folder from the chat, or makes a new one."),
                     style = MaterialTheme.typography.bodySmall, color = p.inkFaint,
                 )
                 if (places.isNotEmpty()) Picker(tr("Runs on"), places.map { it.id to it.name }, place ?: "") { place = it }
@@ -188,7 +198,7 @@ fun NewTaskScreen(
             }
             if (offline) Text(tr("Offline · view only"), color = p.inkFaint, style = MaterialTheme.typography.bodySmall)
             (error ?: shared?.why)?.let { Text(it, color = p.danger, style = MaterialTheme.typography.bodySmall) }
-            if (moreWaiting) Text(if (prompt.isBlank()) tr("Reopen New task to recover the saved draft.") else tr("Send or clear this draft, then reopen New task to recover the previous one."), color = p.inkMuted, style = MaterialTheme.typography.bodySmall)
+            if (moreWaiting) Text(if (prompt.isBlank()) tr("Reopen New chat to recover the saved draft.") else tr("Send or clear this draft, then reopen New chat to recover the previous one."), color = p.inkMuted, style = MaterialTheme.typography.bodySmall)
             Button(onClick = { onStart(NewTask(prompt, sendCwd, place, sendModel, files, null, incognito && incognitoOn && project == null, sendTraits, project?.id)) }, enabled = (prompt.isNotBlank() || files.isNotEmpty()) && sendCwd.isNotBlank() && !sending && !offline, modifier = Modifier.fillMaxWidth()) {
                 Text(if (sending) tr("Starting…") else tr("Start##verb"), Modifier.busy(sending))
             }

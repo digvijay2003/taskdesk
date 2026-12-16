@@ -87,7 +87,8 @@ test('no agent offers or takes, only someone on the team gets it, only they take
   assert.equal((await offer(ctx('ann'), t.id, 'zed')).status, 400);
   assert.equal(store.getTask(t.id)!.ownerOffer ?? null, null);
   assert.equal((await offer(ctx('ann'), t.id, 'bob')).status, 200);
-  assert.equal((await take(agentOf('bob', 'bobs-task'), t.id)).status, 403, 'an agent of the new owner');
+  assert.equal((await take(agentOf('ann', 'anns-task'), t.id)).status, 403, 'an agent of the old owner');
+  assert.equal((await take(agentOf('cid', 'cids-task'), t.id)).status, 403, 'an agent of someone else');
   assert.equal((await take(ctx('ann'), t.id)).status, 403, 'the old owner');
   assert.equal(store.getTask(t.id)!.owner, 'ann');
   assert.equal((await take(ctx('bob'), t.id, true)).status, 200, 'bob says no');
@@ -353,7 +354,7 @@ test('takeover card: opens with the offer, Take it over on it moves the Bot, the
   assert.equal(store.getTask(t.id)!.asking ?? false, false, 'not in anyone’s Needs you: only bob sees it');
   assert.equal((await offer(ctx('ann'), t.id, 'bob')).status, 200);
   assert.equal(openCards(t.id).length, 1, 'the same offer again: still one card');
-  assert.equal((await pick(agentOf('bob', 'bobs-task'), t.id, open[0].id, 'takeover-yes')).status, 403, 'an agent of bob');
+  assert.equal((await pick(agentOf('ann', 'anns-task'), t.id, open[0].id, 'takeover-yes')).status, 403, 'an agent of the owner');
   assert.equal((await pick(ctx('ann'), t.id, open[0].id, 'takeover-yes')).status, 403, 'the owner');
   assert.equal(store.getTask(t.id)!.owner, 'ann');
   const r = await pick(ctx('bob'), t.id, open[0].id, 'takeover-yes');
@@ -386,4 +387,106 @@ test('takeover card: No says no; taking the offer back, leaving the team or endi
   assert.equal((await offer(ctx('ann'), t.id, 'bob')).status, 200);
   assert.equal((await callApi(ctx('ann'), 'POST', `/api/tasks/${t.id}/bot`, { off: true })).status, 200, 'End Bot');
   assert.equal(openCards(t.id).length, 0);
+});
+
+test('the recipient’s own agent may take an offer for them; the moved task runs nothing of the old owner’s', async () => {
+  const t = store.createTask({ prompt: 'check the release', cwd: path.join(dir, 'home', 'td-ann', 'Source'), model: 'opus', owner: 'ann' });
+  store.updateTask(t.id, { status: 'archived', remindAt: Date.now() + 60_000, remindThen: { reply: 'Ann wants the release checked' } });
+  assert.equal((await offerTask(agentOf('bob', 'bobs-task'), t.id, 'bob')).status, 403, 'an agent still never offers');
+  assert.equal((await offerTask(ctx('ann'), t.id, 'bob')).status, 200);
+  assert.equal((await take(agentOf('ann', 'anns-task'), t.id)).status, 403, 'not the old owner’s agent');
+  const bobs = store.createTask({ prompt: 'take it', cwd: dir, model: 'opus', owner: 'bob' });
+  store.addEvent(bobs.id, { kind: 'user', text: 'Ann asks you to take it', by: 'person', person: 'ann', mode: 'continue' });
+  assert.equal((await take(agentOf('bob', bobs.id), t.id)).status, 403, 'a turn a teammate’s message started');
+  store.addEvent(bobs.id, { kind: 'user', text: 'reminder', by: 'system', mode: 'continue' });
+  assert.equal((await take(agentOf('bob', bobs.id), t.id)).status, 403, 'a turn Taskdesk started');
+  store.addEvent(bobs.id, { kind: 'user', text: 'Continue where you stopped.', by: 'system', mode: 'continue', resume: true });
+  assert.equal((await take(agentOf('bob', bobs.id), t.id)).status, 403, 'a resume note does not hide the reminder that started the turn');
+  store.addEvent(bobs.id, { kind: 'user', text: 'take Ann’s task', by: 'person', person: 'bob', mode: 'continue' });
+  // A provider switch after a usage limit only resumes bob's turn: his message still started it.
+  store.addEvent(bobs.id, { kind: 'user', text: 'Claude ran out of quota. Taskdesk moved this chat to Codex. Continue where you stopped.', by: 'system', mode: 'continue', resume: true });
+  const r = await take(agentOf('bob', bobs.id), t.id);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const now = store.getTask(t.id)!;
+  assert.equal(now.owner, 'bob');
+  assert.equal(now.remindThen ?? null, null, 'the old owner’s follow-up never runs as bob');
+  assert.equal(now.status, 'input', 'an archived task comes back to Needs you');
+  assert.equal(now.remindAt, null);
+});
+
+test('the recipient may bring an offered task back from Archive and Reminders; others may not', async () => {
+  const t = store.createTask({ prompt: 'later', cwd: dir, model: 'opus', owner: 'ann' });
+  store.updateTask(t.id, { status: 'archived' });
+  assert.equal((await callApi(ctx('bob'), 'POST', `/api/tasks/${t.id}/unarchive`, {})).status, 403, 'not offered yet');
+  assert.equal((await offerTask(ctx('ann'), t.id, 'bob')).status, 200);
+  assert.equal((await callApi(ctx('cid'), 'POST', `/api/tasks/${t.id}/unarchive`, {})).status, 403, 'not offered to cid');
+  assert.equal((await callApi(ctx('bob'), 'POST', `/api/tasks/${t.id}/unarchive`, {})).status, 200);
+  assert.equal(store.getTask(t.id)!.status, 'input');
+  store.updateTask(t.id, { remindAt: Date.now() + 60_000 });
+  assert.equal((await callApi(ctx('bob'), 'POST', `/api/tasks/${t.id}/unremind`, {})).status, 200);
+  assert.equal(store.getTask(t.id)!.remindAt ?? null, null);
+  assert.equal((await callApi(ctx('bob'), 'POST', `/api/tasks/${t.id}/archive`, {})).status, 403, 'archiving stays the owner’s');
+});
+
+test('a task taken over while it works takes no new messages until it moves', async () => {
+  const t = store.createTask({ prompt: 'busy work', cwd: dir, model: 'opus', owner: 'ann' });
+  store.updateTask(t.id, { busy: true });
+  assert.equal((await offerTask(ctx('ann'), t.id, 'bob')).status, 200);
+  assert.equal((await take(ctx('bob'), t.id)).status, 200);
+  assert.equal(store.getTask(t.id)!.ownerOffer?.taken, true);
+  const sent = await callApi(ctx('ann'), 'POST', `/api/tasks/${t.id}/reply`, { text: 'one more thing', mode: 'continue' });
+  assert.equal(sent.status, 409, JSON.stringify(sent.body));
+  assert.equal((await callApi(ctx('bob'), 'POST', `/api/tasks/${t.id}/reply`, { text: 'hi', mode: 'continue' })).status, 409);
+  assert.equal((await callApi(ctx('ann'), 'POST', `/api/tasks/${t.id}/next`, { step: 0 })).status, 409, 'a next step too');
+  assert.equal((await callApi(ctx('ann'), 'POST', `/api/tasks/${t.id}/resume`, {})).status, 409, 'a resume too');
+});
+
+test('after a handover the task’s connector token from before is refused; the new owner’s turn gets a new one', async () => {
+  const { mcpTokenFor, mcpAllowed } = await import('./authz.ts');
+  const t = store.createTask({ prompt: 'x', cwd: path.join(dir, 'home', 'td-ann', 'Source'), model: 'opus', owner: 'ann' });
+  const before = mcpTokenFor(t.id);
+  assert.equal(mcpAllowed(t.id, before), true);
+  store.updateTask(t.id, { relay: { token: before } as never });
+  assert.equal((await offerTask(ctx('ann'), t.id, 'bob')).status, 200);
+  assert.equal((await pick(ctx('bob'), t.id, openCards(t.id)[0].id, 'takeover-yes')).status, 200);
+  assert.equal(store.getTask(t.id)!.owner, 'bob');
+  assert.equal(mcpAllowed(t.id, before), false, 'the old owner’s sessions had this token: it no longer opens /mcp');
+  assert.equal(store.getTask(t.id)!.relay ?? null, null, 'no relay snapshot can bring the old token back');
+  const after = mcpTokenFor(t.id);
+  assert.notEqual(after, before);
+  assert.equal(mcpAllowed(t.id, after), true);
+});
+
+test('a reminder’s follow-up ends with a handover; a follow-up names who set it', async () => {
+  const { fireReminders } = await import('./runner.ts');
+  const t = store.createTask({ prompt: 'x', cwd: path.join(dir, 'home', 'td-ann', 'Source'), model: 'opus', owner: 'ann' });
+  const until = Date.now() + 3_600_000;
+  assert.equal((await callApi(ctx('ann'), 'POST', `/api/tasks/${t.id}/remind`, { until, reply: 'Run the cleanup script' })).status, 200);
+  assert.deepEqual(store.getTask(t.id)!.remindThen, { reply: 'Run the cleanup script', by: 'ann' });
+  assert.equal((await offerTask(ctx('ann'), t.id, 'bob')).status, 200);
+  assert.equal((await pick(ctx('bob'), t.id, openCards(t.id)[0].id, 'takeover-yes')).status, 200);
+  const moved = store.getTask(t.id)!;
+  assert.equal(moved.owner, 'bob');
+  assert.equal(moved.remindThen ?? null, null, 'the old owner’s follow-up does not run as the new owner');
+  assert.equal(moved.remindAt, until, 'the reminder itself stays');
+  const sent: unknown[][] = [];
+  fireReminders(until, (async (...a: unknown[]) => void sent.push(a)) as never);
+  assert.equal(sent.length, 0, 'no turn starts: the task only comes back');
+  assert.equal(store.getTask(t.id)!.remindAt ?? null, null);
+
+  // A follow-up someone other than the owner set (a teammate in a Bot's thread): named by who set it.
+  const u = store.createTask({ prompt: 'x', cwd: path.join(dir, 'home', 'td-ann', 'Source'), model: 'opus', owner: 'ann' });
+  store.updateTask(u.id, { remindAt: until, remindThen: { reply: 'Check again', by: 'bob' } });
+  fireReminders(until, (async (...a: unknown[]) => void sent.push(a)) as never);
+  assert.equal(sent.length, 1);
+  assert.match(String(sent[0][1]), /^\[The reminder Bob set on this chat is due\.\]\nCheck again/);
+});
+
+test('a task waiting for the old owner’s computer stops for the new owner (#3722)', async () => {
+  const t = store.createTask({ prompt: 'Draft a release', cwd: dir, model: 'opus', owner: 'ann' });
+  store.updateTask(t.id, { status: 'working', macWait: Date.now(), busy: false });
+  assert.equal((await offerTask(ctx('ann'), t.id, 'bob')).status, 200);
+  assert.equal((await take(ctx('bob'), t.id)).status, 200);
+  const moved = store.getTask(t.id)!;
+  assert.deepEqual([moved.owner, moved.macWait, moved.status, moved.pending], ['bob', null, 'input', 'stopped']);
 });

@@ -149,12 +149,12 @@ export function mergeFolderCandidates(discovered: { path: string; recent: boolea
 /** `fallback`: where a task that names no project goes (the person's default folder, else the projects root). */
 export function rules(name: string, root: string, fallback: string = root): string {
   const none = fallback === root ? `pick the root folder ${root}` : `pick ${name}'s default folder ${fallback}`;
-  return `You pick the working folder for a new task of a coding agent. ${name} wrote the task.
+  return `You pick the working folder for a new chat of a coding agent. ${name} wrote the request.
 Rules:
-- Pick one of the listed folders only when the task names its project, repo, product or company, a file in it, or explicitly specifies its folder path, in so many words. A topic alone (a platform, a store, a release, a bug) is no name: several projects may have it, and similar earlier tasks in a folder do not count.
-- When the task names no project, ${none}.
-- When the task names several projects, or is about no project at all (an email, research, a document, the machine itself), pick the root folder ${root}.
-- Only when the task clearly starts a new project that none of the folders holds, make a new folder: give a short name (1-3 words, English, kebab-case).
+- Pick one of the listed folders only when the request names its project, repo, product or company, a file in it, or explicitly specifies its folder path, in so many words. A topic alone (a platform, a store, a release, a bug) is no name: several projects may have it, and similar earlier chats in a folder do not count.
+- When the request names no project, ${none}.
+- When the request names several projects, or is about no project at all (an email, research, a document, the machine itself), pick the root folder ${root}.
+- Only when the request clearly starts a new project that none of the folders holds, make a new folder: give a short name (1-3 words, English, kebab-case).
 Reply with JSON only: {"folder": "<one of the listed paths>", "reason": "<max 10 words>"} or {"new": "<name>", "reason": "<max 10 words>"}.`;
 }
 

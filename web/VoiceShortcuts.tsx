@@ -48,7 +48,7 @@ function KeyField({ keys, recording, onClick, label, mine, onReset, resetTip }: 
   return (
     <span className="kb-cell">
       {mine && onReset && (
-        <IconButton size="xs" label={resetTip ?? ""} tip={resetTip} onClick={onReset}>
+        <IconButton size="sm" label={resetTip ?? ""} tip={resetTip} onClick={onReset}>
           <I.rewind />
         </IconButton>
       )}
@@ -116,7 +116,7 @@ export function VoiceShortcuts({ flash }: { flash: (text: string) => void }) {
             {dict?.hold ? (
               <span className="kb-cell">
                 {!holdDefault(dict.hold) && (
-                  <IconButton size="xs" label={tr("Back to {keys}", { keys: "fn" })} tip={tr("Back to {keys}", { keys: "fn" })} onClick={() => void setDictKeys({ fn: true, key: "fn" }, { fn: dict.hold!.fn, key: dict.hold!.key ?? "fn" })}>
+                  <IconButton size="sm" label={tr("Back to {keys}", { keys: "fn" })} tip={tr("Back to {keys}", { keys: "fn" })} onClick={() => void setDictKeys({ fn: true, key: "fn" }, { fn: dict.hold!.fn, key: dict.hold!.key ?? "fn" })}>
                     <I.rewind />
                   </IconButton>
                 )}

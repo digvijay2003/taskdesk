@@ -1,10 +1,11 @@
 // The Mac channel in the app: the person's Mac (online, a Mac that waits for an OK) and the
 // log (server mode, macchannel.ts); on the Mac the state of its end (macagent.ts). POST /api/mac/update-channel
-// {channel, mac?}: a paired computer's own update channel (the person only).
+// {channel, mac?}: a paired computer's own update channel (the person only). POST /api/mac/update {mac?}: Update now on
+// a paired computer's own install (the person only; computerupdate.ts).
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import { isServer } from '../mode.ts';
-import { answerPairing, forgetRefused, macAuto, macGuardShown, macLog, macStatus, setMacAuto, resolveMac, setPrimaryMac, renameMac, setChannelOn, unpair } from '../macchannel.ts';
+import { answerPairing, forgetRefused, macAuto, macGuardShown, macLog, macStatus, setMacAuto, resolveMac, setPrimaryMac, renameMac, setChannelOn, unpair, updateComputerNow } from '../macchannel.ts';
 import { channelOf } from '../serverupdate.ts';
 import { macAgentStatus } from '../macagent.ts';
 import { ACTIONS } from '../macactions.ts';
@@ -105,6 +106,14 @@ export function register(router: Router) {
         if (!channel) return json(res, 400, { error: 'channel must be stable, beta or edge' });
         const r = await setChannelOn(ctx.person, typeof body.mac === 'string' ? body.mac : undefined, channel);
         return r.ok ? json(res, 200, { ok: true, channel: r.channel, ...macStatus(ctx.person) }) : json(res, r.status, { error: r.error });
+      }
+      // Settings › Maintenance › Your computers › Update now: the computer updates its own install to the newest version
+      // of its channel (with the Computer guard on, after its approval). The person's click only, never an agent's: an
+      // update restarts Taskdesk there and may end the work running on it.
+      if (parts[2] === 'update' && parts.length === 3) {
+        if (agent) return json(res, 403, { error: 'Only the person updates Taskdesk on their computer, in Settings › Maintenance.' });
+        const r = await updateComputerNow(ctx.person, typeof body.mac === 'string' ? body.mac : undefined);
+        return r.ok ? json(res, 200, { ok: true, state: r.state, ...macStatus(ctx.person) }) : json(res, r.status, { error: r.error });
       }
       // A refused computer may ask again (the person's or their agent's click: it pairs nothing).
       if (parts[2] === 'refused' && parts[3] === 'forget') {

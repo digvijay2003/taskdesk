@@ -67,9 +67,9 @@ function load(): MacGrant[] {
   return list;
 }
 function save() {
-  // The last 200, and every open request (they wait for the person, however old).
+  // The last 200, every open request (they wait for the person, however old) and every live grant (End now needs it).
   const all = load();
-  const l = all.length > 200 ? [...all.slice(0, -200).filter((g) => g.state === 'pending'), ...all.slice(-200)] : all;
+  const l = all.length > 200 ? [...all.slice(0, -200).filter((g) => g.state === 'pending' || g.state === 'active'), ...all.slice(-200)] : all;
   list = l;
   fs.mkdirSync(DATA_DIR, { recursive: true });
   fs.writeFileSync(FILE + '.tmp', JSON.stringify(l, null, 1), { mode: 0o600 });
@@ -92,16 +92,16 @@ function fire(g: MacGrant) {
   listener?.(g);
 }
 
+/** The person's grants for the phone: every open and live one (End now) and the last 20 others, newest first. */
 export function macGrantsOf(person: string | null): MacGrant[] {
   sweep();
-  return load()
-    .filter((g) => g.person === key(person))
-    .slice(-20)
-    .reverse();
+  const mine = load().filter((g) => g.person === key(person));
+  const over = new Set(mine.filter((g) => g.state !== 'pending' && g.state !== 'active').slice(-20));
+  return mine.filter((g) => g.state === 'pending' || g.state === 'active' || over.has(g)).reverse();
 }
 export const getMacGrant = (id: string) => load().find((g) => g.id === id);
 
-const SCOPE_TEXT: Record<GuardScope, string> = { shell: 'commands and files', session: 'a whole task session', tools: 'tools like Cua Driver' };
+const SCOPE_TEXT: Record<GuardScope, string> = { shell: 'commands and files', session: 'a whole chat session', tools: 'tools like Cua Driver' };
 
 const revOf = (g: MacGrant) => g.rev ?? 1;
 /** What the Mac's dialog shows for a request (its revision: a newer one replaces the dialog there). */

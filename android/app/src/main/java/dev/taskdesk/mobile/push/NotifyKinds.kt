@@ -9,11 +9,11 @@ object NotifyKinds {
 
     /** Title and detail in the app's language (a getter: they follow a change). */
     val all get() = listOf(
-        Kind("question", tr("Questions"), tr("A task asks you something or waits for your reply")),
+        Kind("question", tr("Questions"), tr("A chat asks you something or waits for your reply")),
         Kind("approval", tr("Approvals"), tr("Fingerprint or face requests: protected accounts, your computer, logins, cards, SMS codes, passkeys")),
-        Kind("done", tr("Done"), tr("A task finished and shows its result")),
-        Kind("problem", tr("Errors and limits"), tr("A task stopped with an error or hit a usage limit")),
-        Kind("reminder", tr("Back from Later"), tr("A task you put away comes back")),
+        Kind("done", tr("Done"), tr("A chat finished and shows its result")),
+        Kind("problem", tr("Errors and limits"), tr("A chat stopped with an error or hit a usage limit")),
+        Kind("reminder", tr("Back from Later"), tr("A chat in Later comes back")),
         Kind("todo", tr("To-do reminders"), tr("A reminder you set on a to-do")),
         Kind("account", tr("Logins and handovers"), tr("A login or connector broke, a Bot is handed over to you")),
     )

@@ -194,7 +194,7 @@ export async function handleIncomingWebhook(
       if (hit) return replyTask(ctx, hit.taskId, { prompt: formatWebhookPrompt(rec.name, payload, hit.link), webhookName: rec.name });
       if (payload.taskId) {
         if (!rec.allowReply) {
-          return { status: 403, body: { error: 'This webhook is not allowed to reply to existing tasks.' } };
+          return { status: 403, body: { error: 'This webhook is not allowed to reply to existing chats.' } };
         }
         return replyTask(ctx, payload.taskId, { prompt, webhookName: rec.name });
       }

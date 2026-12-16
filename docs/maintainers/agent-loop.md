@@ -86,13 +86,18 @@ before each of its tool calls (`guard` in `LoopOptions`, `loopGuard`):
   the call run. Stop starts no hook after it.
 - A Bot's level always, also without the team profile: `levelBlock` from `kit/hooks/merge-needs-green.mjs` (below level
   2 no PR merge, below 3 no deploy or publish command).
+- A connector call through `connectors.call_tool` is checked twice: as itself and as the target tool with its
+  `arguments` (`unwrapCallTool` in `kit/lib/pretool.mjs`; the hook Codex runs, `kit/hooks/engine-guard.mjs`, does the
+  same). `arguments` must be an object: `enginemcp.ts` refuses JSON text or a list, whose content no hook would see.
 - On a Linux server the heavy-job slots wrap a heavy Bash command (`heavyInput`), as for Claude Code.
 
 ## Instructions files
 
 The system prompt ends with the instructions Claude Code would load (`loopInstructions` in `loopturn.ts`): the
 person's `~/.claude/CLAUDE.md`, then each `CLAUDE.md` and `AGENTS.md` from the repository root down to the task folder,
-with `@path` imports resolved. Capped (`INSTRUCTIONS_MAX`: 24k characters for the person's, 48k for the project's);
+with `@path` imports resolved as Claude Code reads them (anywhere in the text, "See @README.md for …" too, relative to
+the file, `\ ` for a space; none in a code span, a fenced code block or quotes; four hops deep; a line that is only an
+import is replaced by the file, the files of the others follow the text). Capped (`INSTRUCTIONS_MAX`: 24k characters for the person's, 48k for the project's);
 a cut file says so and names the file to read for the rest.
 - Errors: 402, 429 and quota texts → a limit (the existing fallback to the next provider); 401/403 → "check the key";
   others → the turn's error.

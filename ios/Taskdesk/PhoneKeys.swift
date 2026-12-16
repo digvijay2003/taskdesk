@@ -16,14 +16,14 @@ enum PhoneKeys {
     }
 
     static let all: [Key] = [
-        Key(id: "tasks.new", label: "New task", keys: ["⌘N", "C"]), // i18n-ignore
-        Key(id: "tasks.next", label: "Next task", keys: ["J"]), // i18n-ignore
-        Key(id: "tasks.previous", label: "Previous task", keys: ["K"]), // i18n-ignore
+        Key(id: "tasks.new", label: "New chat", keys: ["⌘N", "C"]), // i18n-ignore
+        Key(id: "tasks.next", label: "Next chat", keys: ["J"]), // i18n-ignore
+        Key(id: "tasks.previous", label: "Previous chat", keys: ["K"]), // i18n-ignore
         Key(id: "reply.open", label: "Write a reply", keys: ["↵", "R"]), // i18n-ignore
         Key(id: "reply.send", label: "Send", keys: ["⌘↵"]), // i18n-ignore
         Key(id: "cards.pick", label: "Pick an option, next step or command", keys: (1 ... 9).map(String.init)), // i18n-ignore
         Key(id: "task.archive", label: "Archive / unarchive", keys: ["E"]), // i18n-ignore
-        Key(id: "task.remind", label: "Remind: hide until a time", keys: ["H"]), // i18n-ignore
+        Key(id: "task.remind", label: "Remind me later…", keys: ["H"]), // i18n-ignore
         Key(id: "task.undo", label: "Undo archive or reminder", keys: ["Z"]), // i18n-ignore
         Key(id: "taskdesk.settings", label: "Settings", keys: ["⌘,"]), // i18n-ignore
     ]
@@ -66,7 +66,7 @@ enum KeyHints {
     static let gap = 5 * 60_000.0, same = 24 * 3_600_000.0, shows = 5, learned = 3
     /// The key and what it does, per hint (HINTS in web/keyhints.ts).
     static let hints: [String: (key: String, say: String)] = [
-        "archive": ("E", "to archive"), "later": ("H", "for Later"), "new": ("C", "for a new task"), // i18n-ignore
+        "archive": ("E", "to archive"), "later": ("H", "for Later"), "new": ("C", "for a new chat"), // i18n-ignore
         "option": ("1", "to pick it"), "undo": ("Z", "to undo"), // i18n-ignore
     ]
 
@@ -225,7 +225,7 @@ struct KeybindingsView: View {
             Section {
                 Toggle(tr(SettingsTree.Keys.hints), isOn: $hintsOn)
             } footer: {
-                Text(tr("After a tap on a main action (Archive, Later, New task, …) with a keyboard connected, its key shows for a moment; rarely, and no more once you use the key; this device"))
+                Text(tr("After a tap on a main action (Archive, Later, New chat, …) with a keyboard connected, its key shows for a moment; rarely, and no more once you use the key; this device"))
             }
             Section {
                 ForEach(PhoneKeys.all, id: \.id) { k in

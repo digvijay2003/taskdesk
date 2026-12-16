@@ -151,8 +151,8 @@ struct EnvDeviceLabel: View {
     private var state: String? {
         switch device.state {
         case .working:
-            if compact { device.tasks == 1 ? tr("1 session") : tr("{n} sessions", ["n": device.tasks]) }
-            else { device.tasks == 1 ? tr("Working · 1 session") : tr("Working · {n} sessions", ["n": device.tasks]) }
+            if compact { device.tasks == 1 ? tr("1 chat") : tr("{n} chats", ["n": device.tasks]) }
+            else { device.tasks == 1 ? tr("Working · 1 chat") : tr("Working · {n} chats", ["n": device.tasks]) }
         case .online: tr("Online")
         case .offline: tr("Offline")
         case .unknown: nil

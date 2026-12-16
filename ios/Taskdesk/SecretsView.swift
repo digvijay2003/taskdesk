@@ -55,9 +55,11 @@ extension API {
     func secretsNeeds() async throws -> Int { try JSONDecoder().decode(SecretsNeeds.self, from: await send("/api/secrets/needs", timeout: 15)).secrets }
     func secrets() async throws -> SecretsPage { try JSONDecoder().decode(SecretsPage.self, from: await send("/api/secrets", timeout: 20)) }
     /// The vault it went into.
-    func secretSet(_ name: String, _ value: String, service: String? = nil, level: String? = nil) async throws -> String {
+    /// `title`: the key's title in the vault (Settings › To-dos › Import's Linear key, as the web's).
+    func secretSet(_ name: String, _ value: String, service: String? = nil, level: String? = nil, title: String? = nil) async throws -> String {
         var b: [String: Any] = ["name": name, "value": value]
         if let service { b["service"] = service }
+        if let title { b["title"] = title }
         if let level { b["level"] = level }
         return try JSONDecoder().decode(SecretVault.self, from: await send("/api/secrets/set", method: "POST", body: b, timeout: 30)).vault
     }
@@ -88,7 +90,7 @@ extension API {
 enum SecretWords {
     static let levels: [(id: String, label: String, tip: String)] = [
         ("free", "Fills at once", "Taskdesk and your agents use it without asking you"), // i18n-ignore: tr() where shown
-        ("approval", "Asks you", "A task asks you first, on your phone or computer (face or fingerprint)"), // i18n-ignore: tr() where shown
+        ("approval", "Asks you", "A chat asks you first, on your phone or computer (face or fingerprint)"), // i18n-ignore: tr() where shown
         ("never", "Never for agents", "Only you, on your own devices"), // i18n-ignore: tr() where shown
     ]
     static func level(_ id: String?) -> String { tr(levels.first { $0.id == id }?.label ?? "") }
@@ -200,7 +202,7 @@ struct SecretsView: View {
                     }
                 }
             } else if error == nil {
-                Section { SkeletonRows(count: 3) }
+                Section { SkeletonRows(count: 3, leading: .icon, trailing: .value) }
             }
             if let error { Section { Text(error).foregroundStyle(.red) } }
         }

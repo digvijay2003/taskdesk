@@ -637,8 +637,8 @@ test('a site without a known item: the approval lists the vault once and fetches
 });
 
 test('setup routes: the person or their own agent (a task tool), never another person\'s agent', () => {
-  assert.equal(_personOf({ person: null, actor: { kind: 'system' } }, true), '');
-  assert.equal(_personOf({ person: null, actor: { kind: 'system' }, via: 't1' }, true), '');
+  assert.equal(_personOf({ person: null, actor: { kind: 'system' } }), '');
+  assert.equal(_personOf({ person: null, actor: { kind: 'system' }, via: 't1' }), '');
 });
 
 test('review fixes: the approval is the one the phone showed, a deny during the fetch wins, only the setup\'s token opens a vault', async () => {
@@ -890,4 +890,67 @@ test('free-vault fill history survives a service restart and subsequent saves', 
   sl.setPhoneKey('alice', phone.pub, undefined);
   sl._restart();
   assert.equal(sl.freeFillsOf('alice').length, 2);
+});
+
+test('a site that locks server sign-ins (Meta): a warning card first, the fill only after the person chose Sign in anyway; the own browser is never warned', async () => {
+  await setup();
+  const store = await import('./store.ts');
+  const task = store.createTask({ prompt: 'Post in Meta Business Suite', cwd: os.tmpdir(), model: 'sonnet' });
+  const c = { ...ctx, taskId: task.id };
+  const b = browser('https://business.facebook.com/login');
+  const server: import('./loginflow.ts').FlowDeps = { ...b.deps, tab: async () => b.state.tab && { ...b.state.tab, where: 'server' as const } };
+  type Ask = Extract<import('./store.ts').ChatEvent, { kind: 'ask' }>;
+  const cards = () => store.getEvents(task.id).filter((e): e is Ask => e.kind === 'ask' && e.proposal?.kind === 'risky-login');
+
+  const r = await flow.loginFill(c, { reason: 'Post the update' }, 'login', server);
+  assert.ok(!r.isError);
+  assert.match(r.text, /Not filled: Meta often locks/);
+  assert.equal(b.state.fills.length, 0, 'nothing filled');
+  assert.equal(opCalls.length, 0, 'not even the password manager was asked');
+  assert.equal(cards().length, 1);
+  assert.equal((cards()[0].proposal as { site?: string }).site, 'facebook.com');
+  assert.deepEqual(cards()[0].options.map((o) => o.reply), ['risky-yes', 'risky-setup', 'risky-no']);
+
+  // Asked again while the card is open: no second card.
+  const again = await flow.loginFill(c, { reason: 'Post the update' }, 'login', server);
+  assert.match(again.text, /still open/);
+  assert.equal(cards().length, 1);
+
+  // Not from the server: the card is answered but nothing is allowed.
+  store.patchEvent(task.id, cards()[0].id, { answered: true, proposal: { ...cards()[0].proposal, ok: false } });
+  await flow.loginFill(c, { reason: 'Post the update' }, 'login', server);
+  assert.equal(cards().length, 2, 'a new warning; the no did not allow it');
+
+  // Sign in anyway (the person's click, answerProposal): the flow goes on for that site in that task.
+  store.patchEvent(task.id, cards()[1].id, { answered: true, proposal: { ...cards()[1].proposal, ok: true } });
+  const go = await flow.loginFill(c, { reason: 'Post the update' }, 'login', server);
+  assert.doesNotMatch(go.text, /Not filled: Meta/);
+  assert.match(go.text, /No login for business\.facebook\.com/, 'it went on to the vaults');
+  assert.equal(cards().length, 2);
+
+  // The person's own Chrome (browser_mac) is no server: no warning there.
+  const other = store.createTask({ prompt: 'x', cwd: os.tmpdir(), model: 'sonnet' });
+  const computer: import('./loginflow.ts').FlowDeps = { ...b.deps, tab: async () => b.state.tab && { ...b.state.tab, where: 'computer' as const } };
+  const own = await flow.loginFill({ ...ctx, taskId: other.id }, { reason: 'x', browser: 'computer' }, 'login', computer);
+  assert.doesNotMatch(own.text, /Not filled: Meta/);
+  assert.equal(store.getEvents(other.id).filter((e) => e.kind === 'ask').length, 0);
+
+  // Other sites are not on the list.
+  const { riskyOf } = await import('./hardsites.ts');
+  assert.equal(riskyOf('github.com'), null);
+  assert.equal(riskyOf('instagram.com'), 'Meta');
+  assert.equal(riskyOf('linkedin.com'), 'LinkedIn');
+  assert.equal(riskyOf('paypal.com'), 'PayPal');
+  assert.equal(riskyOf('whatsapp.com'), null);
+
+  // A server with a home IP (here its own settings name the careful exit, like Taskdesk Cloud) never warns again.
+  process.env.TASKDESK_BROWSER_EXITS = 'careful=http://127.0.0.1:9';
+  try {
+    const later = store.createTask({ prompt: 'x', cwd: os.tmpdir(), model: 'sonnet' });
+    const lr = await flow.loginFill({ ...ctx, taskId: later.id }, { reason: 'x' }, 'login', server);
+    assert.doesNotMatch(lr.text, /Not filled/);
+    assert.equal(store.getEvents(later.id).filter((e) => e.kind === 'ask').length, 0);
+  } finally {
+    delete process.env.TASKDESK_BROWSER_EXITS;
+  }
 });

@@ -69,11 +69,11 @@ class BotsTodosTest {
 
     @Test fun newTask() {
         repeat(50) { assertTrue(NewTaskRules.newId().matches(Regex("^[0-9a-f]{8}$"))) }
-        assertEquals("New task", NewTaskRules.title("  \n"))
+        assertEquals("New chat", NewTaskRules.title("  \n"))
         assertEquals("Fix the login", NewTaskRules.title("Fix the login\nand the tests"))
         assertEquals("Fix the login", NewTaskRules.title("[image #1] [image #2] Fix the login"))
         assertEquals("Fix the login", NewTaskRules.title("[image #1]\n\nFix the login"))
-        assertEquals("New task", NewTaskRules.title("[image #1]"))
+        assertEquals("New chat", NewTaskRules.title("[image #1]"))
         assertEquals("x".repeat(77) + "…", NewTaskRules.title("x".repeat(100)))
     }
 
@@ -96,13 +96,18 @@ class BotsTodosTest {
         assertFalse(NewTaskRules.notYet(500, "a1b2c3d4", started, 1_500L))
         assertFalse(NewTaskRules.notYet(404, "ffffffff", started, 1_500L))
         assertFalse(NewTaskRules.notYet(404, null, started, 1_500L))
+
+        // While a new task's create call is still in flight, the open chat does not fire GET /events yet.
+        assertFalse(NewTaskRules.canRead("a1b2c3d4", setOf("a1b2c3d4")))
+        assertTrue(NewTaskRules.canRead("a1b2c3d4", emptySet()))
+        assertFalse(NewTaskRules.canRead(null, emptySet()))
     }
 
     /** #1106: an error line a read left goes with the next read that works; an action's error stays. */
     @Test fun errorLineAfterGoodRead() {
-        assertNull(NewTaskRules.afterGoodRead("No such task", "No such task"))
+        assertNull(NewTaskRules.afterGoodRead("No such chat", "No such chat"))
         assertEquals("Only the owner can do this.", NewTaskRules.afterGoodRead("Only the owner can do this.", null))
-        assertEquals("Not sent", NewTaskRules.afterGoodRead("Not sent", "No such task"))
+        assertEquals("Not sent", NewTaskRules.afterGoodRead("Not sent", "No such chat"))
         assertNull(NewTaskRules.afterGoodRead(null, null))
     }
 

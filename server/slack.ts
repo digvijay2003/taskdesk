@@ -1,5 +1,5 @@
 // Slack: the person talks to their Taskdesk agent in a direct message with a Slack app of their own (channels.ts is
-// the chat). The person makes the app from our manifest (Settings › Chat apps › Slack has the link), adds an app-level token
+// the chat). The person makes the app from our manifest (Settings › Messenger apps › Slack has the link), adds an app-level token
 // (Socket Mode) and installs it to their workspace; Taskdesk keeps a WebSocket to Slack, so nothing needs a public
 // address. Only Slack users on the person's allowlist reach the agent: a new user joins by sending the bot a one-time
 // code (TD-…) in a direct message. Channels, group DMs, other users and other bots are ignored without an answer.

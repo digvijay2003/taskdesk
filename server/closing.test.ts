@@ -173,7 +173,7 @@ for (const sh of [...shells, 'sh']) {
     assert.equal(git(origin, 'show', `${r.result.branch}:b.txt`), 'base');
     assert.equal(git(origin, 'show', `${r.result.branch}:c.txt`), 'base', "not the other task's staged change");
     assert.equal(git(dir, 'status', '--porcelain'), status, 'the checkout stays as it was');
-    assert.match(wipLine(r.result, dir), /Another task works in this folder too.*2 other changed files stay there.*1 new file/);
+    assert.match(wipLine(r.result, dir), /Another chat works in this folder too.*2 other changed files stay there.*1 new file/);
     // The other task's own run takes its file, not this one's.
     const [o] = runAll(new Map([[dir, [path.join(dir, 'b.txt')]]]), [dir], 'sh2', sh);
     assert.equal(git(origin, 'show', `${o.result.branch}:b.txt`), 'theirs');

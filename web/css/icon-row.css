@@ -1,0 +1,8 @@
+/* IconRow (web/ui/parts.tsx): an icon, dot, status mark or avatar next to text, centred on the text's FIRST line. One
+   line: a flex row, centred. Text that may wrap (`wrap`): the lead sits in a box one line high (1lh of the row's own
+   text), at the top. No hand nudges (margin-top: 1px, vertical-align: -3px, translateY) next to icons. */
+.icon-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.icon-row > .icon-row-lead { flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.icon-row > .icon-row-text { min-width: 0; }
+.icon-row.wrap { align-items: flex-start; }
+.icon-row.wrap > .icon-row-lead { height: 1lh; }

@@ -310,9 +310,11 @@ test('a removed provider waits with a hint instead of an error (#1369)', async (
   assert.equal(t.status, 'input');
   assert.equal(t.pending, 'limit', 'waiting, not Error');
   const evs = store.getEvents(task.id);
-  const hint = evs.find((e) => e.kind === 'status');
-  assert.ok(hint?.kind === 'status' && /was removed/.test(hint.text) && /Pick another model/.test(hint.text), 'plain hint as the status line');
-  assert.ok(!evs.some((e) => e.kind === 'error'), 'no red error line');
+  // An error row in the chat (it never folds away), while the task only waits (no error state, no report offer).
+  const hint = evs.find((e) => e.kind === 'error');
+  assert.ok(hint?.kind === 'error' && /was removed/.test(hint.text) && /Pick another model/.test(hint.text), 'the hint as an error row');
+  assert.equal(hint.tone, 'danger');
+  assert.equal(hint.labelKey, 'The provider "{provider}" of this task was removed. Pick another model: ⌘⇧M (⌘K → Model…).');
   assert.ok(!evs.some((e) => e.kind === 'ask' && e.proposal?.kind === 'bug'), 'no bug-report card for a setup state');
   assert.equal(t.limitRemoved, 'gone-provider');
   store.deleteTask(task.id);
@@ -586,6 +588,24 @@ test('recover: a Codex turn attached again records the owner\'s place', async (t
   assert.deepEqual(store.getEvents(task.id).filter(e => e.kind === 'error'), []);
 });
 
+test('recover: Stop before the session is attached again ends the agent', async (t) => {
+  codexFallback(t);
+  for (const provider of ['claude', 'codex-fb']) {
+    const task = store.createTask({ prompt: 'p', cwd: work, model: '', provider, owner: 'sam' });
+    const unit = unitForTask(task.id);
+    fs.writeFileSync(path.join(log, `${unit}.events`), '');
+    const run = { mode: 'continue', fresh: false, scheduled: false, person: 'sam', tools: [], toolEvents: [], unread: [], outcome: { ask: null, done: null, lastText: '', error: null, aborted: false, limit: null } };
+    const engine = provider === 'claude' ? undefined : { kind: 'codex', lines: 0, metered: false };
+    store.updateTask(task.id, { busy: true, status: 'working', relay: { unit, offset: 0, pending: [], at: Date.now(), run, engine } as never });
+    recover();
+    stop(task.id);
+    await until('the turn ended', () => !store.getTask(task.id)?.busy);
+    assert.ok(fs.existsSync(path.join(log, 'stop')) && fs.readFileSync(path.join(log, 'stop'), 'utf8').includes(unit), `${provider}: the unit is stopped`);
+    assert.equal(store.getTask(task.id)?.pending, 'stopped');
+    assert.equal(store.getEvents(task.id).filter((e) => e.kind === 'activity' && e.text === 'Stopped').length, 1);
+  }
+});
+
 test('a failed turn with no other subscription ends in the error card and never runs again (#2867)', async (t) => {
   const { resumeOnFallback } = await import('./runner.ts');
   const { loadCare } = await import('./care.ts');
@@ -634,6 +654,20 @@ const codexWorks = (id: string) =>
     { type: 'item.completed', item: { type: 'agent_message', id: 'i1', text: 'Done' } },
     { type: 'turn.completed', usage: { input_tokens: 1, cached_input_tokens: 0, output_tokens: 1 } },
   ].map((e) => JSON.stringify(e)).join('\n') + '\n');
+
+test('a limited Codex account yields to a higher provider before another Codex account', async (t) => {
+  const { resumeOnFallback } = await import('./runner.ts');
+  codexFallback(t);
+  fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([
+    { id: 'codex', kind: 'codex', name: 'Codex', models: [''] },
+    { id: 'codex-2', kind: 'codex', name: 'Second account', models: [''] },
+  ]));
+  const task = ownTask('sam');
+  store.updateTask(task.id, { provider: 'codex', model: '', status: 'input', pending: 'limit', brief: 'Resume', providerRetryAt: { codex: Date.now() + 60_000 } });
+  assert.equal(await resumeOnFallback(), 1);
+  assert.equal(task.provider, undefined, 'Claude is first and has room');
+  await until('the resumed turn settles', () => !task.busy);
+});
 
 test('a waiting Codex re-login skips the target login and can resume on a different Codex account', async (t) => {
   const { resumeLimited, resumeOnFallback, returnFromLimit } = await import('./runner.ts');
@@ -722,6 +756,24 @@ test('a signed-out Codex account resumes itself after signing in again', async (
   assert.notEqual(current.pending, 'limit');
   assert.equal(current.limitSignedOut, null);
   assert.equal(store.getEvents(task.id).filter((e) => e.kind === 'error').length, 0);
+});
+
+test('a manual account choice ("Use for new chats") ends at its limit and preserves saved fallback order and approval modes (#3824, #3865)', async (t) => {
+  const { getSettings, saveSettings } = await import('./settings.ts');
+  const { noteProviderStatus } = await import('./runner.ts');
+  codexFallback(t);
+  const previous = getSettings('kim');
+  const fallback = { by: 'order' as const, order: ['claude', 'openrouter', 'codex-fb'], modes: { openrouter: 'ask' as const, 'codex-fb': 'auto' as const } };
+  saveSettings({ fallback, preferredAccount: { agent: 'codex-fb', account: 'codex-fb' } }, 'kim');
+  t.after(() => {
+    saveSettings({ fallback: previous.fallback, preferredAccount: previous.preferredAccount ?? null }, 'kim');
+  });
+  noteProviderStatus('kim', { id: 'codex-fb', kind: 'codex', name: 'Codex', models: [''], ready: true, usage: [{ pct: 40, resetsAt: Date.now() + 60_000 }] });
+  assert.deepEqual(getSettings('kim').preferredAccount, { agent: 'codex-fb', account: 'codex-fb' });
+  // Exhausting the manually selected account clears preferredAccount while leaving fallback order and approval modes intact.
+  noteProviderStatus('kim', { id: 'codex-fb', kind: 'codex', name: 'Codex', models: [''], ready: true, usage: [{ pct: 100, resetsAt: Date.now() + 60_000 }] });
+  assert.equal(getSettings('kim').preferredAccount, null);
+  assert.deepEqual(getSettings('kim').fallback, fallback);
 });
 
 test('the failed-turn wait never runs the failed provider by itself (#2867)', async (t) => {
@@ -1353,7 +1405,7 @@ test('removed provider: matched, never a bug report (#1369)', async () => {
   const { notABug } = await import('./bugreport.ts');
   const error = 'The provider "openrouter" of this task was removed. Pick another model: ⌘K → Change the model of this task.';
   assert.ok(REMOVED_PROVIDER.test(error));
-  assert.ok(!REMOVED_PROVIDER.test('The place "x" of this task was removed. Pick another one: ⌘K → Run this task on….'), 'a removed place is another case');
+  assert.ok(!REMOVED_PROVIDER.test('The place "x" of this task was removed. Pick another one: ⌘K → Run this chat on….'), 'a removed place is another case');
   assert.ok(notABug(error));
   assert.ok(!notABug('The provider "openrouter" of this task failed with code 1.'), 'a real provider crash still reports');
 });
@@ -1390,7 +1442,7 @@ test('a task on the Mac waits for it when the session ended because the Mac was 
 test('failOverAllowed: only a task on the Mac place of a server, never incognito or when turned off', async () => {
   const { failOverAllowed, macFailoverIn } = await import('./runner.ts');
   assert.ok(failOverAllowed({ place: 'my-mac' }, true, {}));
-  assert.ok(!failOverAllowed({ place: 'my-mac' }, false, {}), "a Mac's own Taskdesk (also its private sessions) never moves a task");
+  assert.ok(!failOverAllowed({ place: 'my-mac' }, false, {}), "a Mac's own Taskdesk never moves a task");
   assert.ok(!failOverAllowed({ place: 'my-mac', incognito: true }, true, {}));
   assert.ok(!failOverAllowed({ place: 'my-mac' }, true, { TASKDESK_MAC_FAILOVER: '0' }));
   assert.ok(!failOverAllowed({ place: undefined }, true, {}), 'already on the server');
@@ -1479,6 +1531,55 @@ test('cutBetweenTurns: a restart while the orchestrator decided (or the placemen
   assert.equal(cutBetweenTurns({ ...base, placeWait: { since: 1, reason: 'busy', text: 'x', mode: 'continue' } } as never), false, 'waits for room on purpose');
 });
 
+test('canResumeJudge: repeats only a recent interrupted stop-check and leaves manual stops, open approvals and stacks alone', async () => {
+  const { canResumeJudge } = await import('./runner.ts');
+  const now = 1_700_000_000_000;
+  const t = ownTask('sam');
+  store.updateTask(t.id, { status: 'working', busy: false, sessionId: 's-1', judgingStop: now - 5_000 });
+  const base = store.getTask(t.id)!;
+  assert.equal(canResumeJudge(base, now), true);
+  assert.equal(canResumeJudge({ ...base, judgingStop: null }, now), false, 'not marked as an interrupted stop-check');
+  assert.equal(canResumeJudge({ ...base, judgingStop: now - 31 * 60_000 }, now), false, 'stale stop-check waits for the person');
+  assert.equal(canResumeJudge({ ...base, status: 'input' }, now), false, 'manual stop or waiting task is untouched');
+  assert.equal(canResumeJudge({ ...base, status: 'archived' }, now), false);
+  assert.equal(canResumeJudge({ ...base, busy: true }, now), false);
+  assert.equal(canResumeJudge({ ...base, lastMode: 'wait' }, now), false);
+  assert.equal(canResumeJudge({ ...base, incognito: true }, now), false);
+  assert.equal(canResumeJudge({ ...base, channel: 'inbox' }, now), false);
+  assert.equal(canResumeJudge({ ...base, freshRun: { jobId: 'j', sessionId: 'fs', lastUuid: null, startedAt: now } }, now), false);
+
+  // An open approval / question card prevents re-judging.
+  const withApproval = ownTask('sam');
+  store.updateTask(withApproval.id, { status: 'working', busy: false, sessionId: 's-2', judgingStop: now - 1_000 });
+  store.addEvent(withApproval.id, {
+    kind: 'ask',
+    question: 'Approve production deploy?',
+    options: [{ label: 'Approve' }],
+    links: [],
+    commands: [],
+    approval: { url: 'https://example.com/approve', label: 'Deploy' },
+  });
+  assert.equal(canResumeJudge(store.getTask(withApproval.id)!, now), false, 'open approval card stays untouched');
+
+  // An open decision stack prevents re-judging.
+  const withStack = ownTask('sam');
+  store.updateTask(withStack.id, { status: 'working', busy: false, sessionId: 's-3', judgingStop: now - 1_000 });
+  store.addEvent(withStack.id, {
+    kind: 'stack',
+    title: 'PRs',
+    cards: [{ id: 'c1', question: 'Merge PR #1?', links: [], options: [{ label: 'Merge' }], state: 'open', rev: 1 }],
+  });
+  assert.equal(canResumeJudge(store.getTask(withStack.id)!, now), false, 'open decision stack stays untouched');
+
+  // Leaving Working or starting a turn clears judgingStop automatically in the store.
+  store.updateTask(t.id, { status: 'input', pending: 'stopped' });
+  assert.equal(store.getTask(t.id)!.judgingStop, undefined);
+  store.updateTask(t.id, { status: 'working', busy: false, judgingStop: now });
+  assert.equal(store.getTask(t.id)!.judgingStop, now);
+  store.updateTask(t.id, { busy: true });
+  assert.equal(store.getTask(t.id)!.judgingStop, undefined);
+});
+
 test('an incognito task runs in its box: no Taskdesk prompt, tools or name; Taskdesk\'s own messages become one neutral line', async () => {
   const { boxFor, incognitoAvailable, INCOGNITO_CONTINUE } = await import('./incognito.ts');
   assert.equal(incognitoAvailable(), true);
@@ -1510,6 +1611,42 @@ test('an incognito task runs in its box: no Taskdesk prompt, tools or name; Task
     const r = await settings.asPerson('sam', () => callApi(agentCtx(task), 'POST', `/api/tasks/${task.id}/${action}`, { place: 'mac' }));
     assert.equal(r.status, 400, action);
   }
+});
+
+for (const engine of ['Codex', 'Claude']) test(`Send now during a ${engine} upload includes the queued reply in the first prompt once`, async (t) => {
+  const { sendNow } = await import('./runner.ts');
+  const task = ownTask('sam');
+  if (engine === 'Codex') {
+    codexFallback(t);
+    store.updateTask(task.id, { provider: 'codex-fb', model: '' });
+    codexWorks(task.id);
+  } else {
+    fs.writeFileSync(path.join(log, 'read-stdin'), '');
+    t.after(() => fs.rmSync(path.join(log, 'read-stdin'), { force: true }));
+  }
+  const unit = path.join(log, unitForTask(task.id));
+  const file = path.join(data, 'uploads', 'people', 'sam', 'd', 'slow.txt');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, 'x');
+  const [hold, held, release] = ['hold-upload', 'upload-held', 'release-upload'].map((m) => path.join(log, m));
+  fs.writeFileSync(hold, '');
+  t.after(() => { for (const m of [hold, held, release]) fs.rmSync(m, { force: true }); });
+  const first = send(task.id, `original request, see ${file}`, 'continue', 'person', undefined, { person: 'sam' });
+  try {
+    await until('the upload holds', () => fs.existsSync(held));
+    await send(task.id, 'urgent correction', 'continue', 'person', undefined, { person: 'sam' });
+    const ev = store.getEvents(task.id).find((e) => e.kind === 'user' && e.text === 'urgent correction');
+    assert.ok(ev?.kind === 'user' && ev.queued);
+    await sendNow(task.id, ev.id);
+    await sendNow(task.id, ev.id);
+  } finally {
+    fs.writeFileSync(release, '');
+    await first;
+  }
+  if (engine === 'Codex') assert.equal(fs.readFileSync(unit + '.codex-starts', 'utf8').trim(), 'start');
+  const prompt = fs.readFileSync(unit + (engine === 'Codex' ? '.codex-stdin' : '.stdin'), 'utf8');
+  assert.match(prompt, /original request[\s\S]*urgent correction/);
+  assert.equal(prompt.split('urgent correction').length, 2);
 });
 
 test("a line sent while a turn starts reaches Claude Code after the task's text (#2946)", async () => {
@@ -1612,8 +1749,18 @@ test('all Claude accounts already limited before a turn starts: falls back to a 
     assert.equal(store.getTask(stuck.id)!.provider, 'codex-fb');
     assert.deepEqual(store.getTask(stuck.id)!.limitFrom, { provider: 'claude', model: 'opus' });
 
-    // Every subscription goes back the same way: a task that left Codex at its limit returns once Codex has room.
+    // Strictly from the top: a task on Claude (first in the default order) does not go down to Codex, where it started;
+    // the way back is dropped.
     const { returnFromLimit } = await import('./runner.ts');
+    const settings = await import('./settings.ts');
+    const down = ownTask('sam');
+    store.updateTask(down.id, { provider: undefined, model: 'opus', limitFrom: { provider: 'codex-fb', model: 'gpt-test' } });
+    returnFromLimit();
+    assert.equal(store.getTask(down.id)!.provider, undefined, 'stays on Claude, higher in the order');
+    assert.equal(store.getTask(down.id)!.limitFrom, null);
+
+    // With Codex first in Sam's order, a task that left Codex at its limit returns once Codex has room.
+    settings.saveSettings({ fallback: { by: 'order', order: ['codex-fb', 'claude'], modes: {} } }, 'sam');
     const left = ownTask('sam');
     store.updateTask(left.id, { provider: undefined, model: 'opus', limitFrom: { provider: 'codex-fb', model: 'gpt-test' } });
     returnFromLimit();
@@ -1638,6 +1785,7 @@ test('all Claude accounts already limited before a turn starts: falls back to a 
     if (beforeSecrets === undefined) delete process.env.TASKDESK_SECRETS_DIR;
     else process.env.TASKDESK_SECRETS_DIR = beforeSecrets;
     accounts.accountWorked('test');
+    (await import('./settings.ts')).saveSettings({ fallback: { by: 'order', order: [], modes: {} } }, 'sam');
   }
 });
 
@@ -1667,7 +1815,9 @@ test('a task moved to the person\'s computer after a limit does not go back to a
     assert.equal(t.provider, undefined, 'still on Claude');
     assert.deepEqual(t.limitFrom, { provider: 'codex-fb', model: 'gpt-test' }, 'remembers Codex for later');
 
-    // Back on the server: it returns to Codex as before.
+    // Back on the server: it returns to Codex as before (Codex first in Sam's order: a way back only goes up).
+    const settings = await import('./settings.ts');
+    settings.saveSettings({ fallback: { by: 'order', order: ['codex-fb', 'claude'], modes: {} } }, 'sam');
     store.updateTask(task.id, { place: undefined });
     returnFromLimit();
     t = store.getTask(task.id)!;
@@ -1677,6 +1827,7 @@ test('a task moved to the person\'s computer after a limit does not go back to a
     fs.rmSync(path.join(data, 'providers.json'), { force: true });
     fs.rmSync(path.join(data, 'mac.json'), { force: true });
     delete process.env.TASKDESK_CODEX_SYSTEM_CHECK;
+    (await import('./settings.ts')).saveSettings({ fallback: { by: 'order', order: [], modes: {} } }, 'sam');
   }
 });
 
@@ -1822,7 +1973,7 @@ test('freshRun: moving to another provider starts a new session instead of resum
     const args = fs.readFileSync(path.join(log, `${unitForTask(task.id)}.args`), 'utf8');
     const stdin = fs.readFileSync(path.join(log, `${unitForTask(task.id)}.stdin`), 'utf8');
     assert.ok(!args.includes('old-codex-a-session'), 'does not resume the previous provider session id');
-    assert.ok(stdin.includes('this task moved to Codex B'), 'hands over the fresh run to the new provider');
+    assert.ok(stdin.includes('this chat moved to Codex B'), 'hands over the fresh run to the new provider');
     assert.ok(stdin.includes('original fresh job prompt'), 'includes the fresh run transcript since startedAt');
   } finally {
     store.deleteTask(task.id);
@@ -1892,4 +2043,91 @@ test('Codex leaves out the connectors the person\'s own Codex loads, listed once
   assert.equal(cachedServerNames(cache, 't1', 's1'), own);
   assert.equal(cachedServerNames(cache, 't1', 's1'), own);
   assert.equal(cachedServerNames(cache, 't1', 's2'), undefined);
+});
+
+test('a verified account resumes its owner’s signed-out chat once and leaves other waits alone', async () => {
+  const { resumeAfterSignIn } = await import('./runner.ts');
+  const { getProvider } = await import('./providers.ts');
+  const p = getProvider('claude');
+  const stopped = (owner: string, signedOut: boolean, provider = p.id) => {
+    const t = ownTask(owner);
+    store.updateTask(t.id, { provider, pending: 'limit', status: 'input', limitSignedOut: signedOut });
+    return t.id;
+  };
+  const id = stopped('sam', true);
+  const others = [stopped('bob', true), stopped('sam', false), stopped('sam', true, 'codex')];
+  resumeAfterSignIn(p, 'sam', [{ pct: 100 }]);
+  assert.equal(store.getTask(id)?.limitSignedOut, true);
+  resumeAfterSignIn(p, 'sam');
+  resumeAfterSignIn(p, 'sam');
+  const continuations = () => store.getEvents(id).filter(e => e.kind === 'user' && e.text.startsWith('The account is signed in again.'));
+  await until('the chat resumes', () => continuations().length > 0);
+  assert.equal(continuations().length, 1);
+  for (const other of others) assert.equal(store.getTask(other)?.pending, 'limit');
+  await until('the test turn ends', () => !store.getTask(id)?.busy);
+});
+
+test('external verification resumes after the exact subscription becomes ready, even with no dialog open', async () => {
+  const { checkWaitingSignIns } = await import('./runner.ts');
+  const { addProvider, removeProvider } = await import('./providers.ts');
+  const p = addProvider({ kind: 'antigravity' });
+  const t = ownTask('sam');
+  store.updateTask(t.id, { provider: p.id, pending: 'limit', status: 'input', limitSignedOut: true });
+  const check = (ready: boolean, sharedFrom?: string) => checkWaitingSignIns(async (provider, person) => {
+    const own = provider.id === p.id && person === 'sam';
+    return { ...provider, ready: own && ready, sharedFrom, status: 'test' };
+  });
+  try {
+    await check(true);
+    await check(false);
+    await check(true, 'kim');
+    assert.equal(store.getTask(t.id)?.limitSignedOut, true);
+    await check(true);
+    assert.ok(!store.getTask(t.id)?.limitSignedOut);
+    await until('the test turn ends', () => !store.getTask(t.id)?.busy);
+  } finally {
+    removeProvider(p.id);
+  }
+});
+
+test('Google can list models throughout verification: wait for a successful prompt from that account', async () => {
+  const { checkWaitingSignIns, confirmGoogleVerification, googleVerificationAt, resumeAfterSignIn } = await import('./runner.ts');
+  const { addProvider, removeProvider } = await import('./providers.ts');
+  const p = addProvider({ kind: 'antigravity' });
+  const t = ownTask('sam');
+  const wait = (at: number) => store.updateTask(t.id, { provider: p.id, pending: 'limit', status: 'input', limitSignedOut: true, googleVerificationAt: at });
+  wait(1);
+  let attempts = 0;
+  const check = (ok: boolean, sharedFrom?: string, pct = 10) => checkWaitingSignIns(
+    async (provider, person) => ({ ready: provider.id === p.id && person === 'sam', sharedFrom, usage: [{ pct, group: 'Google', window: 'week', resetsAt: null }] }),
+    async (provider, person) => {
+      assert.equal(provider.id, p.id);
+      assert.equal(person, 'sam');
+      attempts++;
+      return ok;
+    },
+  );
+  try {
+    resumeAfterSignIn(p, 'sam');
+    await check(true, 'another');
+    await check(true, undefined, 100);
+    assert.equal(attempts, 0);
+    await check(false);
+    await check(true);
+    assert.equal(attempts, 1);
+    assert.equal(store.getTask(t.id)?.limitSignedOut, true);
+    wait(2);
+    await Promise.all([check(true), check(true)]);
+    assert.equal(attempts, 2);
+    assert.ok(!store.getTask(t.id)?.limitSignedOut);
+    await until('the test turn ends', () => !store.getTask(t.id)?.busy);
+    wait(10);
+    assert.equal(googleVerificationAt(p, 'sam'), 10);
+    confirmGoogleVerification(p, 'sam', 9);
+    assert.equal(googleVerificationAt(p, 'sam'), 10);
+    confirmGoogleVerification(p, 'sam', 10);
+    assert.equal(googleVerificationAt(p, 'sam'), 0);
+  } finally {
+    removeProvider(p.id);
+  }
 });

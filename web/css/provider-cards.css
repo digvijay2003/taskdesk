@@ -40,11 +40,3 @@
 /* Sign in again: a real button (border, tint), in the warning color, so it reads as something to click. */
 .settings .pcard .pcard-signin { justify-self: start; color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); background: color-mix(in srgb, var(--warn) 8%, transparent); }
 .settings .pcard .pcard-signin:hover { background: color-mix(in srgb, var(--warn) 16%, transparent); }
-/* An agent's accounts (ProviderAccounts.tsx): low rows under the agent's own card, indented to its name, each with its
-   place in the order (new tasks take the first with room) where the logo would be. */
-.pcard.pcard-account .pcard-pick { padding-left: 40px; }
-.settings .pcard.pcard-account .pcard-pick { padding-left: 42px; }
-.settings .pcard + .pcard.pcard-account { background: linear-gradient(var(--line), var(--line)) 42px 0 / calc(100% - 42px) 1px no-repeat, var(--set-box); }
-.mcards > .pcard + .pcard.pcard-account { border-top: 0; background: linear-gradient(var(--line), var(--line)) 40px 0 / calc(100% - 40px) 1px no-repeat; }
-.acct-head > .pcard-acct-num { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; box-shadow: 0 0 0 1px var(--line); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; color: var(--ink-faint); }
-.pcard.pcard-account.current .pcard-acct-num { box-shadow: 0 0 0 1px var(--ink-faint); color: var(--ink-muted); }

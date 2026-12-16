@@ -86,6 +86,6 @@ test("palette: every '⌘K → …' in server messages and docs names a command 
   const refs = references();
   assert.ok(named.length > 50, "commands with a label");
   assert.ok(refs.some((r) => r.where.startsWith("server/")) && refs.some((r) => r.where.includes(".md:")), "references found");
-  assert.ok(found("Model…") && found("Run this task on…") && !found("Change the model of this task"), "the matching rule");
+  assert.ok(found("Model…") && found("Run this chat on…") && !found("Change the model of this chat"), "the matching rule");
   assert.deepEqual(refs.filter((r) => !found(r.phrase)).map((r) => `${r.where}: ⌘K → ${r.phrase}`), []);
 });

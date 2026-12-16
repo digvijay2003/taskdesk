@@ -1,3 +1,7 @@
+// EXPERIMENTAL BETA — NOT READY TO USE:
+// The Inbox is an experimental beta feature and is NOT ready for general use. It is hidden by default for new users
+// and gated behind an explicit opt-in setting in Settings › App › Advanced (web/features.ts).
+//
 // The Inbox's pure rules (docs/inbox.md), shared by the service (server/inbox.ts) and the page (web/InboxPage.tsx).
 // Not web/inbox.ts: that one is the "Up next" rule of the task list.
 
@@ -48,6 +52,8 @@ export type InboxThread = {
   url?: string;
   summary?: string;
   messages: InboxMessage[];
+  /** List responses only. Full threads have the messages themselves. */
+  searchParticipants?: { from: string; to: string; sent: boolean; received: boolean };
   state: ThreadState;
   draft?: InboxDraft;
   unread?: boolean;

@@ -12,8 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * (default), a Custom Tab over the app with an X at the top to close it again, the server browser's live view (only
  * where the server has one, like the web's), or Ask each time: a small chooser on every tap, as the web's link popup
  * (web/LinkChoice.tsx). Every link of a card and a message follows it (the root's `LocalUriHandler` in MainActivity);
- * holding a link chip on a card opens it another way once. And the Quick link: one page a tap away in the task
- * list's bar, always in a Custom Tab (it keeps its sign-ins).
+ * holding a link chip on a card opens it another way once.
  */
 object LinkOpening {
     const val BROWSER = "browser"
@@ -26,7 +25,6 @@ object LinkOpening {
     val where = MutableStateFlow(BROWSER)
     /** In the app (a Custom Tab): kept with [where] for the callers that only know the phone's two. */
     val inApp = MutableStateFlow(false)
-    val quickLink = MutableStateFlow("")
     /** Whether this server has a browser (MainActivity, from Store.hasBrowser). */
     val serverBrowser = MutableStateFlow(false)
     /** Opens a page in the server browser's live view (MainActivity sets it); true when it took it. */
@@ -44,7 +42,6 @@ object LinkOpening {
         val p = prefs(ctx)
         where.value = stored(p.getString("linksOpenIn", null), p.getBoolean("linksInApp", false))
         inApp.value = where.value == APP
-        quickLink.value = p.getString("quickLink", "").orEmpty()
     }
 
     /** Keeps the old Bool too (true only for In the app), so an older build reads the same choice. */
@@ -52,7 +49,6 @@ object LinkOpening {
         where.value = w; inApp.value = w == APP
         prefs(ctx).edit().putString("linksOpenIn", w).putBoolean("linksInApp", w == APP).apply()
     }
-    fun setQuickLink(ctx: Context, s: String) { quickLink.value = s; prefs(ctx).edit().putString("quickLink", s).apply() }
 
     /**
      * Links of the server itself (NetLinks.kt: a share link, a task's files, and on the Taskdesk network a page on

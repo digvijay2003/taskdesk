@@ -18,6 +18,15 @@ class RemindTimesTest {
         assertEquals(ms(2026, 12, 7, 9), p[3].at)
     }
 
+    @Test fun preview() {
+        val now = ms(2026, 12, 4, 15, 30)
+        assertEquals("+2h", RemindTimes.preview("+2h", (now + 60000).toDouble(), now))
+        assertEquals("fri 9:00", RemindTimes.preview("fri 9:00", now.toDouble(), now))
+        assertEquals(null, RemindTimes.preview(null, null, now))
+        val future = now + 3600000
+        assertEquals(RemindTimes.text(future, now), RemindTimes.preview("in an hour", future.toDouble(), now))
+    }
+
     @Test fun text() {
         val now = ms(2026, 12, 4, 15, 30)
         assertEquals("18:30", RemindTimes.text(ms(2026, 12, 4, 18, 30), now, zone))

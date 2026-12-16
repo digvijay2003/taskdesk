@@ -17,15 +17,15 @@ export type Slash = { name: string; description: string; argumentHint?: string; 
 /** Claude Code's commands that are a button in Taskdesk. With arguments, /compact goes to the agent (custom instructions). */
 const MAPPED: Record<string, { run: SlashRun; description: string; aliases?: string[] }> = {
   compact: { run: { kind: "command", id: "compact" }, description: "Compact the conversation; add instructions to say what to keep" }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
-  model: { run: { kind: "command", id: "model" }, description: "Pick the model of this task" }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
-  clear: { run: { kind: "clear" }, description: "Start a new conversation in this task (the chat stays)", aliases: ["reset", "new"] }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
-  context: { run: { kind: "output" }, description: "How much of the context window this task uses" }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
-  status: { run: { kind: "output" }, description: "Model, account, folder, branch, session and context of this task" }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
+  model: { run: { kind: "command", id: "model" }, description: "Pick the model of this chat" }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
+  clear: { run: { kind: "clear" }, description: "Start a new conversation in this chat (its messages stay)", aliases: ["reset", "new"] }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
+  context: { run: { kind: "output" }, description: "How much of the context window this chat uses" }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
+  status: { run: { kind: "output" }, description: "Model, account, folder, branch, session and context of this chat" }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
   todos: { run: { kind: "output" }, description: "The agent's step list" }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
-  agents: { run: { kind: "output" }, description: "Subagents of this task" }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
-  usage: { run: { kind: "output" }, description: "The provider's limits and what this task used", aliases: ["cost", "stats"] }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
+  agents: { run: { kind: "output" }, description: "Subagents of this chat" }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
+  usage: { run: { kind: "output" }, description: "The provider's limits and what this chat used", aliases: ["cost", "stats"] }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
   rewind: { run: { kind: "command", id: "rewind" }, description: "Go back to an earlier message (code and/or conversation)", aliases: ["checkpoint", "undo"] }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
-  resume: { run: { kind: "command", id: "search" }, description: "Find another task", aliases: ["continue"] }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
+  resume: { run: { kind: "command", id: "search" }, description: "Find another chat", aliases: ["continue"] }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
   mcp: { run: { kind: "command", id: "connectors" }, description: "Connectors (MCP servers)" }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
   login: { run: { kind: "command", id: "account" }, description: "AI accounts and providers" }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
   logout: { run: { kind: "command", id: "account" }, description: "AI accounts and providers" }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
@@ -35,7 +35,7 @@ const MAPPED: Record<string, { run: SlashRun; description: string; aliases?: str
   help: { run: { kind: "command", id: "help" }, description: "Keyboard shortcuts and help" }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
   bug: { run: { kind: "command", id: "report-bug" }, description: "Report a bug", aliases: ["feedback"] }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
   doctor: { run: { kind: "command", id: "setup" }, description: "Check the setup" }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
-  terminal: { run: { kind: "command", id: "terminal" }, description: "A terminal in the task's folder" }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
+  terminal: { run: { kind: "command", id: "terminal" }, description: "A terminal in the chat's folder" }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
 };
 
 /** Before a session lists its commands (a new task, another engine): Claude Code's commands that run in the agent. */

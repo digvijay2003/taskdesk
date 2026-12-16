@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { featureOfSection, featureOn, featuresOf, passwordsEntry } from './features.ts';
+import { FEATURES, featureOfSection, featureOn, featuresOf, passwordsEntry } from './features.ts';
+import { KEYMAP } from './keymap.data.ts';
 
 test('a side product is off until it is in use, and the own switch wins', () => {
   assert.equal(featureOn('inbox', {}, {}), false);
@@ -38,4 +39,16 @@ test('a section or page of a module names that module, so opening it turns the m
   for (const m of ['whatsapp', 'telegram', 'slack', 'discord', 'email']) assert.equal(featureOfSection(m), 'assistant');
   assert.equal(featureOfSection('general'), null);
   assert.equal(featureOfSection('logins'), null);
+});
+
+test('Inbox is marked experimental beta (not ready to use) and gated behind when: inbox in keymap', () => {
+  const inbox = FEATURES.find((f) => f.id === 'inbox');
+  assert.ok(inbox, 'inbox feature exists');
+  assert.match(inbox.about, /experimental beta/i);
+  assert.match(inbox.about, /not ready to use/i);
+  const openInbox = KEYMAP.find((a) => a.id === 'tasks.inbox');
+  assert.equal(openInbox?.when, 'inbox');
+  const inboxActions = KEYMAP.filter((a) => a.group === 'Inbox');
+  assert.ok(inboxActions.length > 0);
+  for (const a of inboxActions) assert.equal(a.when, 'inbox', `${a.id} must be gated behind when: 'inbox'`);
 });
