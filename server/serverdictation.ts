@@ -96,7 +96,7 @@ export function proposeDictation(taskId: string): string {
   addEvent(taskId, {
     kind: 'ask',
     question: 'Install local speech to text on this server?',
-    context: 'Taskdesk builds whisper.cpp and downloads its model (about 600 MB, a few minutes) as root, then the mic works in every app without a key. If speech to text was turned off here, Taskdesk restarts once; working tasks resume.',
+    context: 'Taskdesk builds whisper.cpp and downloads its model (about 600 MB, a few minutes) as root, then the mic works in every app without a key. If speech to text was turned off here, Taskdesk restarts once; working chats resume.',
     options: [
       { label: 'Install it', reply: 'dictation-yes' },
       { label: 'Not now', reply: 'dictation-no' },
@@ -105,5 +105,5 @@ export function proposeDictation(taskId: string): string {
     commands: [],
     proposal: { kind: 'dictation' },
   });
-  return 'Only an admin decides this: Taskdesk put a card up for it in this task. Do not ask again; Taskdesk tells you the answer.';
+  return 'Only an admin decides this: Taskdesk put a card up for it in this chat. Do not ask again; Taskdesk tells you the answer.';
 }

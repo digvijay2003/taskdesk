@@ -317,7 +317,7 @@ export async function startSetupToken(opts: { startedBy: string; onToken: (token
       out = '';
       try {
         f.accountId = opts.onToken(token);
-        endFlow(f, 'done', 'Saved. New tasks can use this account now.');
+        endFlow(f, 'done', 'Saved. New chats can use this account now.');
       } catch (e) {
         endFlow(f, 'failed', (e as Error).message);
       }

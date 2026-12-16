@@ -3,8 +3,8 @@
 // so the release only waits for the short tail, or for nothing when the live text already heard it.
 // A short tap on fn does nothing (hold to talk); the toggle key (⌃⌥D) starts hands-free mode and ends it. Esc cancels.
 // fn comes from a small Swift helper (taskdesk-fn); speech is turned into text by the Taskdesk service
-// (whisper.cpp on this Mac). In Taskdesk the live text streams straight into the text box at the cursor; for other
-// apps a small overlay at the bottom of the screen shows it, and the text is pasted at the end.
+// (whisper.cpp on this Mac). Hold to talk and hands-free run only while Taskdesk is the front app, and the text
+// goes only into the reply box. The overlay window stays hidden: it is the microphone, not a bar on the screen.
 const appleSpeech = require('./applespeech.cjs');
 const { execFile } = require('node:child_process');
 const { PASTE_SCRIPT, powershellArgs } = require('./platform.cjs');
@@ -251,10 +251,11 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
   async function post(samples, r) {
     if (onMac()) {
       const system = typeof app?.getPreferredSystemLanguages === 'function' ? app.getPreferredSystemLanguages() : [];
-      // The language is open until the first piece set it: then each of the person's languages is tried.
-      const { text, locale } = await apple.transcribe(wav(samples), [r?.lang, ...languages, ...system, 'en'], r?.lang ? [] : languages);
-      if (r && !r.lang) r.lang = locale.split(/[-_]/)[0].toLowerCase();
-      return text;
+      // Always let Apple Speech score all configured languages on the fly (never lock one for the whole recording).
+      const res = await apple.transcribe(wav(samples), [...languages, ...system, 'en'], languages);
+      const code = res.locale ? res.locale.split(/[-_]/)[0].toLowerCase() : '';
+      if (r && res.text && code) r.lastLang = code;
+      return res.text;
     }
     const res = await fetch(`${serviceUrl}/api/dictate?lang=${r?.lang || 'auto'}`, {
       method: 'POST',
@@ -330,6 +331,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
   async function partial(r) {
     const n = r.chunks.length;
     if (r.busy || r.ended || n === r.sentChunks || sampleAt(r, n) - sampleAt(r, r.cutChunk) < RATE * 0.4) return;
+    if (peakIn(r.peaks, r.cutChunk, n) < quietLevel(r.peak)) return;
     r.busy = true;
     r.sentChunks = n;
     r.sentAt = Date.now();
@@ -348,6 +350,13 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
 
   async function start(mode, forceTarget) {
     if (rec || starting || voiceOff) return;
+    const main = getMainWindow();
+    const focused = !!(main && !main.isDestroyed() && main.isFocused());
+    // Hold to talk and hands-free only while Taskdesk is in front. A call that already names taskdesk (the page)
+    // may start while the window is still coming forward. Checked first, so fn in another app never opens the mic.
+    if (!forceTarget && !focused) return void log('dictation ignored: Taskdesk is not the front app');
+    const target = forceTarget || 'taskdesk';
+    if (target !== 'taskdesk') return void log('dictation ignored: only the Taskdesk chat');
     if (onMac()) void readVoice(1500); // the languages, fresh before the first piece is written down
     if (!overlay) makeOverlay();
     if (askMic && process.platform === 'darwin' && systemPreferences.getMediaAccessStatus('microphone') !== 'granted') {
@@ -355,25 +364,38 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
       const ok = await systemPreferences.askForMediaAccess('microphone').finally(() => (starting = false));
       if (!ok) return void log('dictation: no microphone access');
     }
-    const main = getMainWindow();
-    // Where the text goes: the Taskdesk page when it has focus, else the app in front (paste).
-    const target = forceTarget || (main && !main.isDestroyed() && main.isFocused() ? 'taskdesk' : 'front');
     rec = { id: `${Date.now()}-${++recNo}`, mode, downAt: mode === 'hold' && key.held ? key.downAt : Date.now(), chunks: [], peaks: [], samples: 0, peak: 0, target, busy: false, sentChunks: 0, sentAt: 0, pieces: [], cutChunk: 0, text: '', ended: false };
     rec.timer = setInterval(() => rec && tick(rec), TICK_MS);
     place();
     send('dict:start', { mode, mic: micChoice(), mics: Array.isArray(config.mics) ? config.mics : [] });
     const r = rec;
-    // In Taskdesk the text box itself shows the live text; the bar is for other apps.
-    if (target === 'taskdesk')
-      pageLive('start', '', r.id).then((res) => {
-        log('page start', res);
-        // Where the box comes a moment later, ask again.
-        if (res === 'opening') setTimeout(() => readPage().then((s) => log('page attach', s)), 600);
-      });
-    else
-      setTimeout(() => {
-        if (rec === r) overlay?.showInactive();
-      }, SHOW_AFTER_MS);
+    // The reply box shows the recording pill. Anywhere else (another field, no task): stop at once, no bar.
+    const accept = (res) => {
+      if (rec !== r) return;
+      if (res === 'composer' || res === 'opening') return;
+      log('dictation not in the chat', res);
+      cancel();
+    };
+    pageLive('start', '', r.id).then((res) => {
+      log('page start', res);
+      if (res === 'opening') {
+        setTimeout(() => {
+          if (rec !== r) return;
+          readPage().then((s) => {
+            log('page attach', s);
+            let st = '';
+            try {
+              st = JSON.parse(s)?.res || '';
+            } catch {
+              st = '';
+            }
+            accept(st);
+          });
+        }, 700);
+        return;
+      }
+      accept(res);
+    });
     pageState('rec');
     log('dictation start', mode, target, `focused=${main ? main.isFocused() : 'none'}`, `visible=${main ? main.isVisible() : 'none'}`);
     // The key went up while this started (the microphone prompt): a tap listens on, a hold ends now.
@@ -384,6 +406,20 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
   }
 
   // Tell the Taskdesk page the state, so its mic button shows it: rec | busy | idle.
+  // The reply box draws the same waveform as the mic button. A level at most every 80 ms.
+  let levelAt = 0;
+  function pageLevel(peak) {
+    const now = Date.now();
+    if (now - levelAt < 80) return;
+    levelAt = now;
+    const main = getMainWindow();
+    if (!main || main.isDestroyed()) return;
+    const n = Math.max(0, Math.min(1, Number(peak) || 0));
+    main.webContents
+      .executeJavaScript(`window.dispatchEvent(new CustomEvent('taskdesk:hold-level',{detail:${n}}))`)
+      .catch(() => {});
+  }
+
   function pageState(state) {
     const main = getMainWindow();
     if (!main || main.isDestroyed()) return;
@@ -513,7 +549,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
       say('dict:text', { text });
       say('dict:state', { state: 'polishing' });
       if (inTaskdesk) pageLive('polish', text, r.id);
-      text = await polish(text, r.lang);
+      text = await polish(text, r.lang || r.lastLang);
     }
     say('dict:text', { text, final: true });
     (deliver || insert)(text, r.target, r.id);
@@ -633,6 +669,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     rec.peaks.push(peak);
     rec.samples += chunk.length;
     rec.peak = Math.max(rec.peak, peak);
+    if (rec.target === 'taskdesk') pageLevel(peak);
   });
   ipcMain.on('dict:ended', (e) => {
     if (overlay && e.sender === overlay.webContents) {
@@ -823,6 +860,9 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
       helper?.stdin.write('ask\n');
     },
     toggle: (target) => (rec ? stop() : start('free', target)),
+    /** The reply box's ✓ and × (the same pill as the mic button). */
+    stop: () => void stop(),
+    cancel: () => cancel(),
     /** Settings › Voice: Apple Speech on this Mac ({available, why, locales, on}) and turning it on or off. */
     appleSpeech: async () => ({ ...(await apple.status()), on: onMac() }),
     setAppleSpeech: (on) => saveConfig({ speech: on ? 'apple' : 'service' }),
@@ -904,8 +944,8 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
           ]
         : []),
       { label: L('Start / Stop Dictation'), accelerator: config.toggle, click: () => (rec ? stop() : start('free')) },
-      // fn and the extra key come from the Mac's helper (taskdesk-fn); elsewhere the shortcut above works in every app
-      // (Windows pastes the text there, Linux leaves it on the clipboard).
+      // fn and the extra key come from the Mac's helper (taskdesk-fn). Hold and hands-free run only in the Taskdesk
+      // reply box, on every platform.
       ...(process.platform !== 'darwin' ? [...micMenu()] : macKeys()),
     ],
     quit: () => {

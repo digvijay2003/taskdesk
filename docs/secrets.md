@@ -4,14 +4,14 @@ Settings › Passwords and keys › Keys holds what programs and agents use: API
 
 ## What a secret is
 
-A vault item of kind `secret` (`server/pwstore.ts`): a name for scripts (`LINEAR_API_KEY`, the names `taskdesk secret` always had), a service (`taskdesk` for the kit's own keys; another one for Keychain-style keys such as a deploy token), a sealed `value` (max 64 KB), its history and an optional title. Next to the item, never sealed and never a value: its last check (`ok`, when, a short reason), its last use (when, by what, which task) and where it came from in the move (`keychain`, `kit`, `server`).
+A vault item of kind `secret` (`server/pwstore.ts`): a name for scripts (`LINEAR_API_KEY`, the names `taskdesk secret` always had), a service (`taskdesk` for the kit's own keys; another one for Keychain-style keys such as a deploy token), a sealed `value` (max 64 KB), its history and an optional title. Next to the item, never sealed and never a value: its last check (`ok`, when, a short reason), its last use (when, by what, which chat) and where it came from in the move (`keychain`, `kit`, `server`).
 
 Secrets go into the person's vaults named after their level:
 
 | Level | Vault | Who opens a value |
 | --- | --- | --- |
 | Fills at once | Keys | Taskdesk itself and every program of the person, at once |
-| Asks you | Keys (asks you) | a task, after the person approves on their phone or computer (Face ID, Touch ID); per task, until it ends |
+| Asks you | Keys (asks you) | a chat, after the person approves on their phone or computer (Face ID, Touch ID); per chat, until it ends |
 | Never for agents | Keys (never for agents) | only the person, on their phone or computer |
 
 The levels are the same as for passwords. A secret moves to "Asks you" or "Never" only once the person has a device (the phone app or this computer, Settings › Passwords and keys › Your devices): only those can open such a vault. It comes back to "Fills at once" from there. Taskdesk itself (model providers, voice, messengers) uses only "Fills at once" keys; the Secrets page says so on a key it uses at another level.
@@ -53,7 +53,7 @@ face, fingerprint or the device code right before the call (iPhone: LocalAuthent
 Every reader goes through one function, which knows the levels:
 
 - In the service: `serverSecret(person, name)` (`server/secrets.ts`): model providers (`providers.ts` `readKey`/`readKeyFor`), voice, messenger bot tokens (`channels.ts`), the Secrets page's check. Only "Fills at once".
-- In the kit (`kit/lib/secrets.mjs`): `taskdesk secret get/set/rm/list/check`, `taskdesk headers`, `taskdesk run`, the connector gateway and the providers' `apiKeyHelper` (`taskdesk secret get NAME`). The kit asks the service over loopback (`/kitapi/secret/*`, `server/kitlink.ts`), with the person's own kit key. "Asks you" goes along with the session's `TASKDESK_TASK` and `TASKDESK_TASK_KEY` (the task's own key, the same one its MCP calls carry, `server/authz.ts` `mcpTokenFor`; a task's id alone is not enough; on a shared server it reaches the session as the unit's secret `TASKDESK_MCP_TOKEN`, never argv) and waits for the approval (about 40 s); without them it is refused with the reason, and so is "Never for agents".
+- In the kit (`kit/lib/secrets.mjs`): `taskdesk secret get/set/rm/list/check`, `taskdesk headers`, `taskdesk run`, the connector gateway and the providers' `apiKeyHelper` (`taskdesk secret get NAME`). The kit asks the service over loopback (`/kitapi/secret/*`, `server/kitlink.ts`), with the person's own kit key. "Asks you" goes along with the session's `TASKDESK_TASK` and `TASKDESK_TASK_KEY` (the chat's own key, the same one its MCP calls carry, `server/authz.ts` `mcpTokenFor`; a chat's id alone is not enough; on a shared server it reaches the session as the unit's secret `TASKDESK_MCP_TOKEN`, never argv) and waits for the approval (about 40 s); without them it is refused with the reason, and so is "Never for agents".
 
 The kit's link (`TASKDESK_KIT_VAULT` in its own store: the Keychain on a Mac, `secrets.json` elsewhere) holds the service's loopback address and the person's key; the service keeps only the key's hash (`<data>/kit-links.json`). The service checks it at once at every start (key and address; `taskdesk secret link --hash` prints both) and writes a new one when either differs: on a computer into its own user's store, on a shared server through each person's kit (`taskdesk secret link --stdin`), never as root into their files. Only the service on the default port (5270) hands out links, so a second instance cannot take the kit over; `TASKDESK_KIT_LINK=on|off` overrides (a real install on another port sets `on`).
 

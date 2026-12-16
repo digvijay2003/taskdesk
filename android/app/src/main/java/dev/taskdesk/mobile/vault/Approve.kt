@@ -23,7 +23,7 @@ import java.text.DateFormat
 import java.util.Date
 
 /** What to tell the person after a decision. */
-data class Note(val ok: Boolean, val text: String)
+data class Note(val ok: Boolean, val text: String, val retryable: Boolean = false)
 
 /**
  * What each kind of approval does on Approve and Deny, in one place (ios ApproveActions.swift): the approval popup
@@ -161,6 +161,10 @@ object Approve {
             s.card?.let { c -> return tr("Pay on {sites} with {card}: {reason}", "sites" to s.sites.orEmpty().joinToString(", ") + (if (c.amount.isEmpty()) "" else " (${c.amount})"), "card" to (s.items?.firstOrNull()?.label ?: tr("a card")), "reason" to s.reason) }
             return tr("Login for {sites} ({vaults}): {reason}", "sites" to s.sites.orEmpty().joinToString(", "), "vaults" to s.items.orEmpty().map { s.vaultName(it.vault) }.toSortedSet().joinToString(", ") + (if (g.opens.isEmpty()) "" else "; " + tr("opens {vaults}", "vaults" to g.opens.joinToString(", "))), "reason" to s.reason)
         }
+        g.mint?.let { m ->
+            if (m.reveal == true) return tr("Hand {name} back to the server?", "name" to m.name) + " " + tr("Its sign-in goes back to the server, readable by it.")
+            return tr("Use {sites}?", "sites" to g.sites.joinToString(", ")) + " " + g.reason
+        }
         if (g.kind == "secret") return tr("Use {sites}?", "sites" to g.sites.joinToString(", ")) + " " + g.reason
         return if (g.kind == "card") tr("Pay on {sites} with {card}: {reason}", "sites" to g.sites.joinToString(", ") + (g.amount?.let { " ($it)" } ?: ""), "card" to (g.items.firstOrNull()?.title ?: tr("a card")), "reason" to g.reason)
         else tr("Login for {sites} ({vaults}): {reason}", "sites" to g.sites.joinToString(", "), "vaults" to tr("opens {vaults}", "vaults" to g.opens.joinToString(", ")), "reason" to g.reason)
@@ -191,7 +195,14 @@ object Approve {
         }
         try {
             sig = if (g.signText != null && !api.demo) GuardKey.prepare() else null
-            Auth.confirm(if (g.kind == "change") tr("Change in 1Password") else if (g.kind == "card") tr("Pay with a card") else tr("Website login"), loginReason(g), crypto = sig)
+            val title = when {
+                g.mint?.reveal == true -> tr("Hand {name} back to the server?", "name" to g.mint.name)
+                g.mint != null -> tr("Connector sign-in")
+                g.kind == "change" -> tr("Change in 1Password")
+                g.kind == "card" -> tr("Pay with a card")
+                else -> tr("Website login")
+            }
+            Auth.confirm(title, loginReason(g), crypto = sig)
         } catch (e: Cancelled) {
             return null
         } catch (e: Exception) {
@@ -221,6 +232,25 @@ object Approve {
                     body["text"] = text
                     body["signature"] = GuardKey.finish(sig, Signed.shownBytes(text))
                 }
+            } else if (g.mint != null) {
+                val tokens = mutableMapOf<String, String>()
+                for ((slug, s) in g.sealed.orEmpty()) {
+                    s ?: throw IllegalStateException(tr("{vault} is not set up for this phone: run the setup on the computer again.", "vault" to (g.vaultNames?.get(slug) ?: slug)))
+                    tokens[slug] = LoginsKey.open(s, SealPurpose.RELEASE, page.person, slug, g.vaultNames?.get(slug) ?: slug)
+                }
+                val vaultToken = LoginsKey.open(g.mint.keep, SealPurpose.KEEP, page.person, g.mint.vault, g.mint.name.ifBlank { g.mint.vault })
+                val targetToken = g.mint.moveTo?.let { mv -> LoginsKey.open(mv.keep, SealPurpose.KEEP, page.person, mv.vault, mv.vault) }
+                // Claim before refreshing so only one device uses a rotating refresh token. If another device claimed it
+                // first, return without calling /fail (which would abort the other device's approval).
+                try {
+                    api.call("$path/claim", "POST", mapOf("rev" to (g.rev ?: 1)))
+                } catch (e: Exception) {
+                    return Note(false, e.message ?: tr("Approved on another device."))
+                }
+                val minted = ConnMint.mintFromAsk(page.person, g.mint, vaultToken, targetToken)
+                if (minted.held != null) MintHolder.hold(g.id, minted.held, g.minutes)
+                body["tokens"] = tokens
+                body["mint"] = minted.answer
             } else {
                 val tokens = mutableMapOf<String, String>()
                 for ((slug, s) in g.sealed.orEmpty()) {
@@ -258,6 +288,9 @@ object Approve {
             if (g.kind == "change") {
                 result?.let { r -> return if ((r["ok"] as? JsonPrimitive)?.booleanOrNull == true) Note(true, tr("Done in 1Password.")) else Note(false, tr("1Password refused the change: {error}", "error" to (r["error"]?.jsonPrimitive?.contentOrNull ?: tr("unknown")))) }
                 return if (state == "approving" || state == "ended") Note(true, tr("Approved. Your computer makes the change.")) else Note(false, tr("The change could not be handed to the computer."))
+            }
+            if (g.mint?.reveal == true) {
+                return if (state == "active" || state == "ended") Note(true, tr("Handed back to the server.")) else Note(false, tr("Could not hand the sign-in back to the server."))
             }
             if (state == "active") Note(true, if (g.kind == "card") tr("Approved for one payment.") else tr("Approved for {n} hours.", "n" to g.minutes / 60))
             else Note(false, if (g.kind == "card") tr("Approved, but the card could not be read.") else tr("Approved, but no login could be fetched."))
@@ -349,9 +382,9 @@ object Approve {
     suspend fun mac(api: Api, g: MacGrant, window: Int): Note? = try {
         val text = Signed.grant(g.id, g.mac, g.reason, g.taskId, g.scopes, window)
         val signature = if (window == 0) GuardKey.sign(text, tr("Let the server use your computer"), tr("{scope}, this step", "scope" to g.scopeText), g.reason)
-        else GuardKey.sign(text, tr("Open your computer to the server"), tr("Every kind of access, all tasks, for {time}", "time" to Signed.windowText(window)), g.reason)
+        else GuardKey.sign(text, tr("Open your computer to the server"), tr("Every kind of access, all chats, for {time}", "time" to Signed.windowText(window)), g.reason)
         api.call("/api/vault/mac/${g.id}/approve", "POST", mapOf("text" to text, "signature" to signature), long = true)
-        Note(true, if (window == 0) tr("Approved for this step.") else tr("Your computer is open for all tasks until {time}.", "time" to time(window)))
+        Note(true, if (window == 0) tr("Approved for this step.") else tr("Your computer is open for all chats until {time}.", "time" to time(window)))
     } catch (e: Cancelled) {
         null
     } catch (e: Exception) {
@@ -360,23 +393,18 @@ object Approve {
 
     // Failed (the approval passed, the rest did not)
 
-    /** Requests whose failure Taskdesk says can be tried again, by path. */
-    val retryable = mutableSetOf<String>()
-
     /** The approval passed but this phone could not do it: Taskdesk ends the request with why (never a denial) and
      *  returns the text to show (server/vaulterrors.ts). Offline, the phone's own error. */
     suspend fun failed(api: Api, path: String, error: String): Note {
-        retryable.remove(path)
         val o = runCatching { obj(api.call("$path/fail", "POST", mapOf("error" to error))) }.getOrNull() ?: return Note(false, error)
-        if ((o["retry"] as? JsonPrimitive)?.booleanOrNull != false) retryable.add(path)
-        return Note(false, (o["grant"] as? JsonObject)?.get("error")?.jsonPrimitive?.contentOrNull ?: error)
+        return Note(false, (o["grant"] as? JsonObject)?.get("error")?.jsonPrimitive?.contentOrNull ?: error,
+            retryable = (o["retry"] as? JsonPrimitive)?.booleanOrNull == true)
     }
 
     /** "Try again" after a failure: Taskdesk opens the same request once more. The new id, or the error. */
     suspend fun retry(api: Api, path: String): Result<String> = runCatching {
         val id = (obj(api.call("$path/retry", "POST", emptyMap()))["grant"] as? JsonObject)?.get("id")?.jsonPrimitive?.contentOrNull
             ?: throw IllegalStateException(tr("Taskdesk did not open the request again."))
-        retryable.remove(path)
         id
     }
 

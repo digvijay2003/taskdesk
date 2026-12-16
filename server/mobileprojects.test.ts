@@ -11,4 +11,7 @@ test('the phone reads projects and a project’s chats, and changes none', () =>
   assert.equal(allowed('GET', ['api', 'projects', 'p1', 'files']), false);
   assert.equal(allowed('POST', ['api', 'projects', 'p1', 'files']), false);
   assert.equal(allowed('POST', ['api', 'settings']), false);
+  // The list's filter menu sets only how it sorts.
+  assert.equal(allowed('POST', ['api', 'settings', 'sidebar-sort']), true);
+  assert.equal(allowed('GET', ['api', 'settings', 'sidebar-sort']), false);
 });

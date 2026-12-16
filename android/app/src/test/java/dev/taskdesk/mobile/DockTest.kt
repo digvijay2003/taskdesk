@@ -48,6 +48,11 @@ class DockTest {
         assertNull(both.proposal)
         assertEquals(q.id, both.ask?.id)
         assertEquals(Dock(), Cards.dockOf(listOf(user("a"), q), false))
+        // A takeover offered to me stays on an archived task (web/dock.test.ts).
+        val offer = ask("Take over X?", proposal = Proposal("takeover", to = "ben"))
+        assertEquals(offer.id, Cards.dockOf(listOf(user("a"), q, offer), false, "ben").proposal?.id)
+        assertNull(Cards.dockOf(listOf(user("a"), q, offer), false, "ana").proposal)
+        assertNull(Cards.dockOf(listOf(user("a"), q, offer), false).proposal)
     }
 
     @Test fun doneCardStaysThroughSideQuestions() {

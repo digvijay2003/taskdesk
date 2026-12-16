@@ -1,22 +1,66 @@
-// Subscriptions are equals: Claude, ChatGPT (Codex signed in with a plan) and Google (Antigravity), xAI (Grok Build signed in). When the one a task
-// runs on is out of quota (or signed out), the task moves to the next subscription that is ready, in the person's own
-// order or to the one with the most room left (their choice, Settings › AI providers), and goes back when its own has room
-// again. Pay-per-use providers (OpenRouter, an API key, a custom endpoint) and local models never take over by
-// themselves: only when the person picks them. A limited provider is skipped until its reset (or an hour).
-// Pure, tested in fallback.test.ts.
+// Providers are equals, subscription or API key: Claude, ChatGPT (Codex), Google (Antigravity), xAI (Grok Build), OpenRouter,
+// keys, custom endpoints, local models. One order the person sets (default: Claude, OpenAI, Google, Grok, the rest by
+// name) and one switch per account: `auto` (Taskdesk may move a task there by itself) or `ask` (only after the person
+// approved it). Subscriptions default to auto, everything paid per use or local to ask; both can be changed per account.
+// When the provider a task runs on is out of quota (or signed out), the task walks down the order to the next auto
+// provider with room (or the one with the most room left, the person's choice) and stops at the first provider that
+// needs approval. Every switch walks from the top, so a provider higher up comes first again once it has room. A limited provider is skipped until its reset
+// (or an hour). Pure, tested in fallback.test.ts.
 import { agentSpec } from './acpagents.ts';
+import type { Engine } from './engines.ts';
 import type { Kind } from './providers.ts';
+import { providerRank } from '../web/vendors.ts';
 
-/** How the next subscription is picked: the person's own order, or the one with the most room left. */
+/** How the next provider is picked: the person's own order, or the one with the most room left. */
 export type FallbackBy = 'order' | 'room';
-export type FallbackSettings = { by: FallbackBy; order: string[] };
+/** Per account: `auto` = Taskdesk may move a task there by itself (at a limit, Automatic's start); `ask` = only after the
+ *  person approved it (they pick it, or press its button on the limit banner). */
+export type SwitchMode = 'auto' | 'ask';
+export type FallbackSettings = { by: FallbackBy; order: string[]; modes: Record<string, SwitchMode> };
 export const fallbackOf = (v: unknown): FallbackSettings => {
-  const o = (v && typeof v === 'object' ? v : {}) as { by?: unknown; order?: unknown };
+  const o = (v && typeof v === 'object' ? v : {}) as { by?: unknown; order?: unknown; modes?: unknown };
+  const modes: Record<string, SwitchMode> = {};
+  if (o.modes && typeof o.modes === 'object')
+    for (const [k, m] of Object.entries(o.modes as Record<string, unknown>)) if (k.trim() && (m === 'auto' || m === 'ask')) modes[k.trim()] = m;
   return {
     by: o.by === 'room' ? 'room' : 'order',
-    order: Array.isArray(o.order) ? [...new Set(o.order.filter((x): x is string => typeof x === 'string' && !!x.trim()).map((x) => x.trim()))].slice(0, 50) : [],
+    order: Array.isArray(o.order) ? [...new Set(o.order.filter((x): x is string => typeof x === 'string' && !!x.trim()).map((x) => x.trim()))].slice(0, 200) : [],
+    modes,
   };
 };
+
+/**
+ * Whether Taskdesk may move a task to this provider by itself. The person's own setting per provider wins; the default
+ * is the only difference between a subscription (auto) and everything paid per use or local (ask first, like an
+ * OpenRouter key always was).
+ */
+export const switchModeOf = (id: string, subscription: boolean, fb: Pick<FallbackSettings, 'modes'>): SwitchMode => fb.modes?.[id] ?? (subscription ? 'auto' : 'ask');
+
+/**
+ * The automatic walk down the person's order (providers equal, only the order and each one's mode count): `ordered` are
+ * every provider in the person's order, `usable` the ones that can take the task now (ready, not limited, fit the task,
+ * not the one it leaves). Every switch walks from the top, so a provider higher up always comes first again once it has
+ * room. The task goes to the first usable one if it is `auto`; when the first usable one is `ask`, Taskdesk stops there
+ * and the person approves it (limit banner), so nothing further down is taken behind it.
+ * Returns the auto providers Taskdesk may pick from now (in order) and the provider it stopped at, if any.
+ */
+export function walkOrder<T extends { id: string; mode: SwitchMode; usable: boolean }>(ordered: T[]): { auto: T[]; stoppedAt: T | null } {
+  const usable = ordered.filter((c) => c.usable);
+  const stop = usable.findIndex((c) => c.mode === 'ask');
+  return stop < 0 ? { auto: usable, stoppedAt: null } : { auto: usable.slice(0, stop), stoppedAt: usable[stop]! };
+}
+
+/**
+ * Where a task that moved because of a limit goes now (returnFromLimit), strictly from the top: the highest provider
+ * above the one it is on (`current`) that fits the task and has room. If that first usable provider asks for
+ * approval, stay put. Never skip past it to a lower automatic provider.
+ * Null: it stays.
+ */
+export function moveUpTarget(order: string[], current: string, fits: (id: string) => boolean, automatic: (id: string) => boolean): string | null {
+  const here = order.indexOf(current);
+  const first = (here < 0 ? order : order.slice(0, here)).find(fits);
+  return first && automatic(first) ? first : null;
+}
 
 /**
  * A subscription: a plan paid by the month, not per use. Claude (its accounts), Antigravity (a Google sign-in) and
@@ -31,17 +75,17 @@ export function isSubscription(p: { kind: Kind; baseUrl?: string; agent?: string
 }
 
 /**
- * The person's order of their subscriptions: the saved order first, then their default provider (⇧A), then the rest by
- * name. Never a fixed vendor ranking.
+ * The person's order of their providers: the saved order first, then the rest in the fixed default order (Claude, OpenAI,
+ * Google, Grok, then by name; web/vendors.ts `providerRank`). The same order everywhere a list shows providers.
  */
-export function orderSubscriptions<T extends { id: string; name: string }>(subs: T[], saved: string[], first?: string | null): T[] {
+export function orderSubscriptions<T extends { id: string; name: string; kind?: Kind; agent?: string }>(subs: T[], saved: string[]): T[] {
   const rank = (s: T) => {
     const i = saved.indexOf(s.id);
-    if (i >= 0) return i;
-    return s.id === first ? saved.length : saved.length + 1;
+    return i >= 0 ? i : saved.length;
   };
   const key = (s: string) => s.toLowerCase().replace(/\s+/g, '');
-  return [...subs].sort((a, b) => rank(a) - rank(b) || key(a.name).localeCompare(key(b.name)));
+  const vendor = (s: T) => (s.kind ? providerRank({ kind: s.kind, agent: s.agent }) : 0);
+  return [...subs].sort((a, b) => rank(a) - rank(b) || vendor(a) - vendor(b) || key(a.name).localeCompare(key(b.name)));
 }
 
 // Room left and the "most room left" order: one rule for the server and the Models page's live order (web/suborder.ts).
@@ -62,16 +106,36 @@ export function exhaustedUntil(windows: { pct: number; resetsAt?: number | null 
   return Math.min(Math.min(...resets), now + maxMs);
 }
 
-export type Candidate = { id: string; ready: boolean };
+/** A usage cap per window (whole percents; serveraccounts.ts UsageCap): Taskdesk uses an account only up to it. */
+export type WindowCap = { fiveHour?: number | null; sevenDay?: number | null };
 
-/**
- * Like Claude's accounts: a task whose Codex or Antigravity account is out moves to the next account of the same kind
- * first (in the given order), then to the other subscriptions. `kind`: the kind of the provider it leaves.
- */
-export function sameKindFirst<T extends { kind: string }>(subs: T[], kind: string | undefined): T[] {
-  if (!kind) return subs;
-  return [...subs.filter((p) => p.kind === kind), ...subs.filter((p) => p.kind !== kind)];
+/** The window of a Codex or Antigravity account whose use is at or past its cap now (like a Claude account's
+ *  `overCap`): `5h` counts against `fiveHour`, `week` against `sevenDay`, the fullest model group of each. A window
+ *  whose reset passed is over. Null without a cap, usage or a window at its cap. */
+export function overWindowCap(windows: { window?: string; pct: number; resetsAt?: number | null }[] | null | undefined, cap: WindowCap | null | undefined, now = Date.now()): { window: 'fiveHour' | 'sevenDay'; pct: number; cap: number; resetsAt: number | null } | null {
+  if (!cap || !windows?.length) return null;
+  let hit: ReturnType<typeof overWindowCap> = null;
+  for (const [key, name] of [['fiveHour', '5h'], ['sevenDay', 'week']] as const) {
+    const c = cap[key];
+    if (!c) continue;
+    for (const w of windows) {
+      if (w.window !== name || w.pct < c || (typeof w.resetsAt === 'number' && w.resetsAt <= now)) continue;
+      const resetsAt = typeof w.resetsAt === 'number' ? w.resetsAt : null;
+      if (!hit || (resetsAt ?? Infinity) > (hit.resetsAt ?? Infinity)) hit = { window: key, pct: w.pct, cap: c, resetsAt };
+    }
+  }
+  return hit;
 }
+
+/** Until when an account at its cap is skipped (`exhaustedUntil` for a cap): its reset, at most `maxMs` ahead so a
+ *  changed cap or a fresh check counts soon. Null while it has room under its cap. */
+export function cappedUntil(windows: Parameters<typeof overWindowCap>[0], cap: WindowCap | null | undefined, now = Date.now(), maxMs = 3 * 60_000): number | null {
+  const hit = overWindowCap(windows, cap, now);
+  if (!hit) return null;
+  return Math.min(hit.resetsAt ?? now + 60_000, now + maxMs);
+}
+
+export type Candidate = { id: string; ready: boolean };
 
 /** The subscriptions a limited task may move to, in the given order: ready, not `from`, not limited. */
 export function rankFallbacks(from: string, ordered: Candidate[], limited: (id: string) => boolean): string[] {
@@ -97,15 +161,17 @@ export function tierModels(kind: Kind, models: TierModel[]): { strong: string; f
   const list = nonOrch.length ? nonOrch : all;
   const text = (m: TierModel) => `${m.id} ${m.label ?? ''} ${m.description ?? ''}`;
   const idLabel = (m: TierModel) => `${m.id} ${m.label ?? ''}`;
+  const fastName = /flash|\bcarbon\b|\bmini\b|\blite\b|\bhydrogen\b|\bfast\b/i;
   const strong =
     list.find((m) => /most capable|strongest|complex/i.test(m.description ?? '')) ??
-    list.find((m) => /\b(pro|ultra|neon|max)\b/i.test(text(m)) && !/flash|\bmini\b|\blite\b|\bfast\b/i.test(idLabel(m)));
+    list.find((m) => /\b(pro|ultra|neon|max)\b/i.test(text(m)) && !fastName.test(idLabel(m)));
   const def = list.find((m) => m.isDefault);
+  const main = strong ?? (def && !fastName.test(idLabel(def)) ? def : undefined) ?? list.find((m) => !fastName.test(idLabel(m))) ?? def;
   const fast =
-    (def && def.id !== strong?.id ? def : undefined) ??
-    list.find((m) => /flash|\bcarbon\b|\bmini\b|\blite\b|\bhydrogen\b/i.test(idLabel(m)) && m.id !== strong?.id) ??
-    list.find((m) => /\bfast\b/i.test(m.description ?? '') && m.id !== strong?.id);
-  return { strong: strong?.id ?? def?.id ?? '', fast: fast?.id ?? def?.id ?? strong?.id ?? '' };
+    (def && def.id !== main?.id ? def : undefined) ??
+    list.find((m) => fastName.test(idLabel(m)) && m.id !== main?.id) ??
+    list.find((m) => /\bfast\b/i.test(m.description ?? '') && m.id !== main?.id);
+  return { strong: main?.id ?? '', fast: fast?.id ?? main?.id ?? '' };
 }
 
 /**
@@ -139,13 +205,31 @@ export function resetsIn(text: string): number | null {
   return Math.round(ms) || null;
 }
 
-/**
- * An agent engine (Antigravity, Codex) that says its quota is gone as the turn's last text instead of an error
- * ("⚠ Third-party quota reached. … Resets in 4h55m16s."). Only a short last text counts, not the agent's work.
- */
+/** A short text that says a quota or the credits are gone. The same words can be an agent's answer about something else
+ *  ("the bucket's quota exceeded its 5 GB"), so in a chat text only `limitNote` decides. */
 export function quotaText(text: string | undefined): boolean {
   const t = (text ?? '').trim();
   return t.length > 0 && t.length < 500 && /quota (reached|exceeded|exhausted)|out of (credits|quota)|upgrade your (subscription|plan) to increase|RESOURCE_EXHAUSTED/i.test(t);
+}
+
+/**
+ * How an agent's own limit shows in the chat when the turn ends without an error: never (`none`: it fails the turn),
+ * on a last line that starts with the agent's mark ("⚠ Third-party quota reached. …", "Error: 402 You have run out of
+ * credits."), or not known (`unmarked`: the whole last text counts).
+ */
+export type LimitMark = 'none' | 'unmarked' | '⚠ ' | 'Error: ';
+
+/** Antigravity and some ACP agents (acpagents.ts) say it in the chat; Codex and the own loop fail the turn. */
+export const limitMarkOf = (engine: Engine, agent?: string): LimitMark =>
+  engine === 'antigravity' ? '⚠ ' : engine === 'acp' ? (agentSpec(agent)?.limitMark ?? 'unmarked') : 'none';
+
+/** The agent's own words that its quota is gone, from the turn's last text. Null: the text is its answer. */
+export function limitNote(lastText: string | undefined, mark: LimitMark): string | null {
+  if (mark === 'none') return null;
+  const t = (lastText ?? '').trim();
+  if (mark === 'unmarked') return quotaText(t) ? t : null;
+  const line = t.slice(t.lastIndexOf('\n') + 1);
+  return line.startsWith(mark) && quotaText(line) ? line : null;
 }
 
 /**

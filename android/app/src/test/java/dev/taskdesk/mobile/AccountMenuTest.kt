@@ -98,7 +98,7 @@ class AccountMenuTest {
         assertEquals("Usage cap (5 h 80 %)", AccountMenu.capLabel(AccountUsage(cap = AccountUsage.Cap(80, null))))
         assertEquals("Usage cap", AccountMenu.capLabel(AccountUsage()))
         assertEquals("A: no usage cap", AccountMenu.capSaved("A", null))
-        assertEquals("A: tasks stop using it at week 70 %", AccountMenu.capSaved("A", AccountUsage.Cap(null, 70)))
+        assertEquals("A: chats stop using it at week 70 %", AccountMenu.capSaved("A", AccountUsage.Cap(null, 70)))
     }
 
     @Test fun extraText() {

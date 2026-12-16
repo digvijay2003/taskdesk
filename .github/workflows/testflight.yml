@@ -2,7 +2,8 @@ name: TestFlight
 
 # Builds the iPhone/iPad app (ios/) and uploads it to TestFlight, so nobody needs a Mac, a cable or Xcode to update
 # it: the TestFlight app on the iPhone installs each new build. Runs when ios/ (or what the app bundles) changes on
-# master, and by hand (Actions › TestFlight › Run workflow, or `gh workflow run testflight.yml`).
+# master (at most once an hour, with the newest change), and by hand (Actions › TestFlight › Run workflow, or
+# `gh workflow run testflight.yml`, which builds at once).
 # Secrets of the environment "testflight" (Settings › Environments; deployments from master only, so forks and pull
 # requests never see them): ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8_B64 (an App Store Connect API key with the Admin
 # role, base64 of the .p8), APPLE_TEAM_ID and IOS_BUNDLE_ID; IOS_DEV_CERT_P12_B64 and IOS_DEV_CERT_PASSWORD (the one CI
@@ -18,7 +19,9 @@ name: TestFlight
 # (the beta channel; testFlightInternalTestingOnly stays false so it can) or the App Store (stable).
 on:
   push:
-    branches: [master, 'release/*']
+    # Not master: a build is a macOS runner for about an hour and the organization has 5, so one per merge piled up.
+    # master gets its build from the hourly run below; by hand (Run workflow) it builds at once.
+    branches: ['release/*']
     paths:
       - 'ios/**'
       - 'server/vaultops.cjs'
@@ -28,9 +31,9 @@ on:
       - 'mesh/**'
       - '.github/workflows/testflight.yml'
   workflow_dispatch:
-  # The catch-up: when the newest app change on master has no build yet (its run was replaced, or GitHub gave up on it:
+  # The hourly build also retries the latest app change if GitHub dropped its previous run:
   # "The job was not acquired by Runner of type hosted even after multiple attempts", which happens after about an hour
-  # in the queue while the organization's 5 macOS runners are busy), build master's head. The job "decide" says whether.
+  # in the queue while the organization's 5 macOS runners are busy). The job "decide" checks whether to build.
   schedule:
     - cron: '17 * * * *'
 
@@ -68,12 +71,10 @@ jobs:
     if: needs.decide.outputs.build == 'true'
     name: Build and upload
     concurrency:
-      # One group for all builds, like the other macOS jobs (#1017): at most one build runs and one waits, the newest
-      # commit. A started build always finishes; a waiting build of an older commit drops out when a newer one comes,
-      # since the newer build carries its change too. So the queue never grows, and the catch-up above makes sure the
-      # newest change still gets its build when GitHub drops a waiting one.
+      # Serialize uploads and keep manual requests waiting. The hourly decision skips a build
+      # while another run is active.
       group: ios-testflight
-      cancel-in-progress: false
+      queue: max
     environment: testflight
     # The Xcode 27 image: App Store uploads need the iOS 27 SDK from April 2027 (ITMS-90725).
     runs-on: xcode-27
@@ -152,10 +153,16 @@ jobs:
           grep -q "MARKETING_VERSION: \"$VERSION\"" project.yml || echo "::warning::ios/project.yml MARKETING_VERSION is not package.json's $VERSION; the build uses $VERSION."
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           set -o pipefail
-          xcodebuild -project Taskdesk.xcodeproj -scheme Taskdesk -configuration Release -destination 'generic/platform=iOS' \
+          if ! xcodebuild -project Taskdesk.xcodeproj -scheme Taskdesk -configuration Release -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/Taskdesk.xcarchive" -allowProvisioningUpdates \
             -authenticationKeyPath "$ASC_KEY_FILE" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
-            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD" archive | tail -40
+            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD" archive > "$RUNNER_TEMP/archive.log" 2>&1; then
+            # Swift diagnostics often scroll past the final archive summary.
+            awk '/(^|: )error:/ && !seen[$0]++ { print "::error::" $0 }' "$RUNNER_TEMP/archive.log"
+            tail -40 "$RUNNER_TEMP/archive.log"
+            exit 1
+          fi
+          tail -40 "$RUNNER_TEMP/archive.log"
       - name: Upload to TestFlight
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}

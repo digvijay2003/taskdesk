@@ -23,7 +23,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The shared parts (Notice, Chip, Dot, Progress in ui/Theme.kt) against web/ui/parts.cases.json, the spec
+/** The shared parts (Notice, Progress in ui/Theme.kt; Chip, Dot in ui/Parts.kt) against web/ui/parts.cases.json, the spec
  *  web/ui/parts.test.ts checks the web's CSS with and the iPhone's PartsTests its parts. */
 class PartsTest {
     private val spec: JsonObject = Json.parseToJsonElement(

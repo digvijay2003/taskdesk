@@ -23,7 +23,7 @@ no claims we cannot show. Name the thing (card, Face ID, server, browser), say w
 ```
 Taskdesk runs your AI agents in the background, on your own computer or server. This app is where they reach you, and only when they need you: a decision, a sign-in, or your OK for a payment.
 
-Most of a task never needs you. The agent writes the code, runs the tests and opens the pull request. When it stops to ask "should I continue?", Taskdesk answers for it. What is left comes to your phone.
+Most of the work never needs you. The agent writes the code, runs the tests and opens the pull request. When it stops to ask "should I continue?", Taskdesk answers for it. What is left comes to your phone.
 
 A question is one card
 The agent's recommendation comes first. Tap it, pick another option or add a sentence of your own. You can also answer by voice.
@@ -35,17 +35,17 @@ Sign in for your agent
 Some sites want a person. Open the agent's browser live on your phone, sign in or pass the check, and hand it back.
 
 Done means done
-A finished task tells you what changed and what is left for you. Pick the next steps with one tap, or archive it.
+A finished chat tells you what changed and what is left for you. Pick the next steps with one tap, or archive it.
 
 Bots for ongoing work
 Give a Bot a whole job with a budget, like your releases or the support inbox. It wakes up on its own and tells you only what is new.
 
 Your server, your data
-The app talks only to your own Taskdesk. There is no account with us, no ads and no tracking. Notifications are end-to-end encrypted: Apple and our relay see only "A task needs you".
+The app talks only to your own Taskdesk. There is no account with us, no ads and no tracking. Notifications are end-to-end encrypted: Apple and our relay see only "A chat needs you".
 
 Taskdesk is open source under the MIT license and works with Claude Code, Codex and other agents. Set up your server at taskdesk.dev.
 
-No server yet? Tap "Try the demo" to see the app with sample tasks. Nothing leaves your phone.
+No server yet? Tap "Try the demo" to see the app with sample chats. Nothing leaves your phone.
 ```
 
 **Screenshot captions:** store/shots.json (iPhone 6.9" 9 shots with the iPhone Duo slide, iPad 13" 8 shots, and the iPhone Duo series of 6 in its own App Store slot, which gives the "Made for iPhone Duo" badge).
@@ -61,7 +61,7 @@ No server yet? Tap "Try the demo" to see the app with sample tasks. Nothing leav
 ```
 Taskdesk runs your AI agents in the background, on your own computer or server. This app is where they reach you, and only when they need you: a decision, a sign-in, or your OK for a payment.
 
-Most of a task never needs you. The agent writes the code, runs the tests and opens the pull request. When it stops to ask "should I continue?", Taskdesk answers for it. What is left comes to your phone.
+Most of the work never needs you. The agent writes the code, runs the tests and opens the pull request. When it stops to ask "should I continue?", Taskdesk answers for it. What is left comes to your phone.
 
 A question is one card
 The agent's recommendation comes first. Tap it, pick another option or add a sentence of your own. Answer from the notification without opening the app.
@@ -73,17 +73,17 @@ Sign in for your agent
 Some sites want a person. Open the agent's browser live on your phone, sign in or pass the check, and hand it back.
 
 Done means done
-A finished task tells you what changed and what is left for you. Pick the next steps with one tap, or archive it.
+A finished chat tells you what changed and what is left for you. Pick the next steps with one tap, or archive it.
 
 Bots for ongoing work
 Give a Bot a whole job with a budget, like your releases or the support inbox. It wakes up on its own and tells you only what is new.
 
 Your server, your data
-The app talks only to your own Taskdesk. There is no account with us, no ads and no tracking. Notifications are end-to-end encrypted: Google and our relay see only "A task needs you".
+The app talks only to your own Taskdesk. There is no account with us, no ads and no tracking. Notifications are end-to-end encrypted: Google and our relay see only "A chat needs you".
 
 Taskdesk is open source under the MIT license and works with Claude Code, Codex and other agents. Set up your server at taskdesk.dev.
 
-No server yet? Tap "Try the demo" to see the app with sample tasks. Nothing leaves your phone.
+No server yet? Tap "Try the demo" to see the app with sample chats. Nothing leaves your phone.
 ```
 
 **Phone screenshots:** 7, 1080 × 1920 (store/shots.json, `android`). **Feature graphic:** 1024 × 500 (`compose.py … feature`).

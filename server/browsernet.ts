@@ -24,7 +24,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { siteHost } from './browserproxy.ts';
 
-const PROXY = /^(socks5|socks5h|http|https):\/\/[A-Za-z0-9.-]+:\d{1,5}$/;
+// A proxy may carry a login (`user:pass@`): the home IP set up in the app (homeip.ts). Only the local proxy
+// (browserproxy.ts) can use one; a PAC script cannot, so those routes stay out of it.
+const PROXY = /^(socks5|socks5h|http|https):\/\/([A-Za-z0-9._~%-]+:[A-Za-z0-9._~%-]+@)?[A-Za-z0-9.-]+:\d{1,5}$/;
+const noLogin = (p: string | null): p is string => !!p && !p.includes('@');
 const ZONE = /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){1,2}$|^UTC$/;
 const LANG = /^[a-z]{2,3}(-[A-Z]{2})?$/;
 
@@ -72,13 +75,14 @@ export function browserNetworkArgs(env: NodeJS.ProcessEnv = process.env, siteRou
   const routes = allRoutes(env, siteRoutes);
   if (port && proxyConfig(env)) {
     out.push(`--proxy-server=http://127.0.0.1:${port}`, BYPASS);
-  } else if (routes.length) {
+  } else if (routes.some((r) => noLogin(r.proxy))) {
     // A default exit (or direct) plus per-site exceptions, picked per host by a PAC script.
-    out.push(`--proxy-pac-url=data:application/x-ns-proxy-autoconfig;base64,${Buffer.from(routedPac(proxy, routes)).toString('base64')}`);
-  } else if (proxy && sites.length) {
+    const pac = routedPac(noLogin(proxy) ? proxy : null, routes.filter((r) => noLogin(r.proxy)));
+    out.push(`--proxy-pac-url=data:application/x-ns-proxy-autoconfig;base64,${Buffer.from(pac).toString('base64')}`);
+  } else if (noLogin(proxy) && sites.length) {
     // Only the listed sites: a PAC script picks the proxy per host (tested 2026-11-21 with Chrome 158).
     out.push(`--proxy-pac-url=data:application/x-ns-proxy-autoconfig;base64,${Buffer.from(proxyPac(proxy, sites)).toString('base64')}`);
-  } else if (proxy) {
+  } else if (noLogin(proxy)) {
     // Chrome resolves host names through a SOCKS5 proxy itself: DNS goes the proxy's way too.
     out.push(`--proxy-server=${proxy.replace(/^socks5h:/, 'socks5:')}`);
     out.push(BYPASS);
@@ -141,7 +145,58 @@ export function browserExits(env: NodeJS.ProcessEnv = process.env): Record<strin
     const proxy = part.slice(i + 1).trim();
     if (/^[a-z][a-z0-9-]{0,30}$/.test(name) && PROXY.test(proxy)) out[name] = proxy;
   }
+  // The home IP set up in the app is the careful exit, unless the server's own settings name one (Taskdesk Cloud does).
+  if (!out.careful) {
+    const up = loadHomeIp(env).upstream;
+    if (up && PROXY.test(up)) out.careful = up;
+  }
   return out;
+}
+
+/**
+ * The home IP's settings, `<data>/browser/home-ip.json` (service only, 600): its proxy with the login when it was set
+ * up in the app (homeip.ts), whether every site goes through it (`always`), the recommended sites an admin turned off
+ * (`off`) and which version of the recommended list was put on it (`seeded`). Read only for the service's own
+ * environment or one that names its data folder (tests), never a home folder's by accident.
+ */
+export type HomeIpFile = { upstream?: string; always?: boolean; off?: string[]; seeded?: number; setAt?: string; setBy?: string; /** sites tried through the home IP from a blocked-site card, until when (siteblock.ts) */ trials?: Record<string, number> };
+
+export function homeIpFile(env: NodeJS.ProcessEnv = process.env): string {
+  return path.join(env.TASKDESK_DATA ?? path.join(os.homedir(), '.taskdesk'), 'browser', 'home-ip.json');
+}
+
+let homeIpCache: { file: string; mtime: number; value: HomeIpFile } | null = null;
+
+export function loadHomeIp(env: NodeJS.ProcessEnv = process.env): HomeIpFile {
+  if (env !== process.env && !env.TASKDESK_DATA) return {};
+  const file = homeIpFile(env);
+  try {
+    const mtime = fs.statSync(file).mtimeMs;
+    if (homeIpCache && homeIpCache.file === file && homeIpCache.mtime === mtime) return homeIpCache.value;
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as HomeIpFile;
+    const value: HomeIpFile = {
+      upstream: typeof raw.upstream === 'string' && PROXY.test(raw.upstream) ? raw.upstream : undefined,
+      always: raw.always === true,
+      off: Array.isArray(raw.off) ? raw.off.map((x) => normalSite(String(x))).filter((x): x is string => !!x) : [],
+      seeded: Number(raw.seeded) || 0,
+      setAt: typeof raw.setAt === 'string' ? raw.setAt : undefined,
+      setBy: typeof raw.setBy === 'string' ? raw.setBy : undefined,
+      trials: raw.trials && typeof raw.trials === 'object' ? Object.fromEntries(Object.entries(raw.trials as Record<string, unknown>).filter(([k, v]) => normalSite(k) === k && typeof v === 'number')) as Record<string, number> : {},
+    };
+    homeIpCache = { file, mtime, value };
+    return value;
+  } catch {
+    return {};
+  }
+}
+
+export function saveHomeIp(value: HomeIpFile, env: NodeJS.ProcessEnv = process.env) {
+  const file = homeIpFile(env);
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  const clean = Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined));
+  fs.writeFileSync(file + '.tmp', JSON.stringify(clean, null, 2), { mode: 0o600 });
+  fs.renameSync(file + '.tmp', file);
+  homeIpCache = null;
 }
 
 /** Sites moved to a named exit at run time: site → exit name. */
@@ -260,18 +315,27 @@ export function routedPac(fallback: string | null, routes: ProxyRoute[]): string
 
 /** The proxy, when one is set and valid. */
 function proxyOf(env: NodeJS.ProcessEnv): string | null {
+  // "Every site through the home IP": the careful exit is the default for every site.
+  if (loadHomeIp(env).always) {
+    const careful = browserExits(env).careful;
+    if (careful) return careful;
+  }
   const proxy = env.TASKDESK_BROWSER_PROXY?.trim();
   return proxy && PROXY.test(proxy) ? proxy : null;
 }
 
 /**
- * With a proxy, WebRTC must not use UDP outside it: else a STUN request shows the server's real IP next to the
- * proxy's (also with TASKDESK_BROWSER_PROXY_SITES: tested, no candidates on listed or direct sites). Chrome 158 ignores the old --force-webrtc-ip-handling-policy flag, so this sets the profile preference
- * webrtc.ip_handling_policy before Chrome starts (tested 2026-11-21: no ICE candidates with it, the real IPv4 and
- * IPv6 without). Without a proxy it removes the value again. Returns true when the file changed.
+ * With a proxy, a route or a named exit (a site can move to one at any time, without a Chrome restart), WebRTC must
+ * not use UDP outside it: else a STUN request shows the server's real IP next to the proxy's (also with
+ * TASKDESK_BROWSER_PROXY_SITES: tested, no candidates on listed or direct sites). The live view's video needs such
+ * UDP too: it then stays on pictures. Chrome 158 ignores the old --force-webrtc-ip-handling-policy flag, so this sets
+ * the profile preference webrtc.ip_handling_policy before Chrome starts (tested 2026-11-21: no ICE candidates with it,
+ * the real IPv4 and IPv6 without). When the browser takes no exit at all it removes the value again. Returns true
+ * when the file changed.
  */
 export function applyWebRtcPolicy(profileDir: string, env: NodeJS.ProcessEnv = process.env): boolean {
-  const want = proxyOf(env) ? 'disable_non_proxied_udp' : null;
+  // Any exit at all (also only the careful one for some sites): a STUN request must not show the server's own IP.
+  const want = proxyConfig(env) ? 'disable_non_proxied_udp' : null;
   const file = path.join(profileDir, 'Default', 'Preferences');
   let prefs: Record<string, unknown> = {};
   try {

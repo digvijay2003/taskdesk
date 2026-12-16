@@ -26,6 +26,25 @@ test('language and time zone', () => {
   assert.equal(browserTimeZone({}), null);
 });
 
+test('routes or named exits alone (no default proxy) get the WebRTC policy too', () => {
+  for (const env of [
+    { TASKDESK_BROWSER_EXITS: 'careful=http://127.0.0.1:25346' },
+    { TASKDESK_BROWSER_PROXY_ROUTES: 'socks5://127.0.0.1:25344=openai.com' },
+  ]) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-webrtc-'));
+    const policy = () => JSON.parse(fs.readFileSync(path.join(dir, 'Default', 'Preferences'), 'utf8')).webrtc.ip_handling_policy;
+    try {
+      assert.equal(applyWebRtcPolicy(dir, env), true);
+      assert.equal(policy(), 'disable_non_proxied_udp');
+      assert.equal(applyWebRtcPolicy(dir, env), false, 'set already');
+      assert.equal(applyWebRtcPolicy(dir, {}), true, 'no exit any more: it goes again');
+      assert.equal(policy(), undefined);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
 test('with a proxy the profile gets the WebRTC policy; without one it goes again; other prefs stay', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-webrtc-'));
   const file = path.join(dir, 'Default', 'Preferences');

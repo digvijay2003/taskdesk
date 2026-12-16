@@ -29,8 +29,8 @@ test('translate: German text, English fallback, placeholders filled', () => {
   assert.equal(translate('de', 'Settings'), 'Einstellungen');
   assert.equal(translate('de', 'Not in the list'), 'Not in the list');
   assert.equal(translate('en', 'Settings'), 'Settings');
-  assert.equal(translate('de', 'No task here matches “{q}”.', { q: 'x' }), 'Keine Aufgabe hier passt zu „x“.');
-  assert.equal(translate('en', 'No task here matches “{q}”.', { q: 'x' }), 'No task here matches “x”.');
+  assert.equal(translate('de', 'No chat here matches “{q}”.', { q: 'x' }), 'Kein Chat hier passt zu „x“.');
+  assert.equal(translate('en', 'No chat here matches “{q}”.', { q: 'x' }), 'No chat here matches “x”.');
 });
 
 test('translate: key hints inside a text read Ctrl, Alt and Shift outside the Mac; values in vars stay as they are', () => {

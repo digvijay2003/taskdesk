@@ -139,6 +139,20 @@ test('day of week: forms that already worked read the same', async (t) => {
   });
 });
 
+test('schedule-title changes only the named routine, never its time or shell gate', async () => {
+  const t = store.createTask({ prompt: 'Check', cwd: dir, model: 'sonnet' });
+  addJob(t.id, { cron: '15 * * * *', title: 'Check', prompt: 'Check', tz: 'UTC' });
+  const job = () => store.getTask(t.id)!.workflow!.jobs[0];
+  const before = { ...job() };
+  const edit = (patch: Record<string, unknown>) => callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/schedule-title`, { jobId: before.id, title: 'New', ...patch });
+  for (const patch of [{ gate: 'echo bad' }, { cron: '0 * * * *' }, { jobId: '' }, { title: null }]) {
+    assert.equal((await edit(patch)).status, 400);
+    assert.deepEqual(job(), before);
+  }
+  assert.equal((await edit({})).status, 200);
+  assert.deepEqual(job(), { ...before, title: 'New' });
+});
+
 test('schedule tool: a job made fresh with the same cron gets no connectors, as the tool says (#3728)', async () => {
   const t = store.createTask({ prompt: 'p', cwd: dir, model: 'sonnet' });
   const schedule = taskdeskTools(t.id, () => ({ ask: null, done: null }) as never).find((x) => x.name === 'schedule')!;

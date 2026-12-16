@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChatEvent, KitConnector, Task } from './api.ts';
@@ -28,12 +29,28 @@ test('multiplayer: owner-only actions on a teammate’s task are refused with wh
   asBen();
   assert.equal(canDo(task('a', 'ben'), 'archive'), true);
   assert.equal(canDo(task('a', 'ana'), 'terminal'), false);
-  assert.equal(onlyText(task('a', 'ana'), 'archive'), 'Only Ana can archive this task.');
+  assert.equal(onlyText(task('a', 'ana'), 'archive'), 'Only Ana can archive this chat.');
   // A task without an owner (from before multiplayer) is the admin's.
   assert.equal(isMine(task('old')), false);
-  assert.equal(onlyText(task('old'), 'rename'), 'Only the admin can rename this task.');
+  assert.equal(onlyText(task('old'), 'rename'), 'Only the admin can rename this chat.');
   asAna();
   assert.equal(isMine(task('old')), true);
+});
+
+test('multiplayer: a Bot’s manager and team can archive/unarchive (Back to Bots), not other owner-only actions', () => {
+  asBen();
+  const teamBot = { ...task('b1', 'ana'), bot: { team: ['ben'] } };
+  const managedBot = { ...task('b2', 'ana'), bot: { manager: 'ben' } };
+  const otherBot = { ...task('b3', 'ana'), bot: { team: [] } };
+  const channelBot = { ...task('b4', 'ana'), channel: 'whatsapp' as const, bot: { team: ['ben'], manager: 'ben' } };
+  assert.equal(canDo(teamBot, 'archive'), true);
+  assert.equal(canDo(teamBot, 'unarchive'), true);
+  assert.equal(canDo(teamBot, 'schedule'), false);
+  assert.equal(canDo(teamBot, 'delete'), false);
+  assert.equal(canDo(managedBot, 'archive'), true);
+  assert.equal(canDo(managedBot, 'unarchive'), true);
+  assert.equal(canDo(otherBot, 'archive'), false);
+  assert.equal(canDo(channelBot, 'archive'), false);
 });
 
 test('the Mine filter keeps my tasks; Everyone keeps all', () => {
@@ -58,6 +75,18 @@ test('Mine keeps only what I own or a Bot that asks me; Everyone keeps all', () 
   assert.deepEqual(filterTasks(list, 'all').map((t) => t.id), ['a', 'b', 'x', 'y', 'z']);
   assert.equal(nextWho('mine'), 'all');
   assert.equal(nextWho('all'), 'mine');
+});
+
+test('Mine also keeps a teammate’s task offered to me, until I take it', () => {
+  asBen();
+  const offered = { ...task('o', 'ana'), status: 'input', ownerOffer: { to: 'ben', from: 'ana', at: 1 } } as unknown as Task;
+  const toAna = { ...task('p', 'ana'), status: 'input', ownerOffer: { to: 'ana', from: 'ana', at: 1 } } as unknown as Task;
+  const taken = { ...task('q', 'ana'), status: 'working', ownerOffer: { to: 'ben', from: 'ana', at: 1, taken: true } } as unknown as Task;
+  const offeredBot = { ...task('r', 'ana'), status: 'working', bot: { name: 'r', team: ['ben'] }, ownerOffer: { to: 'ben', from: 'ana', at: 1 } } as unknown as Task;
+  const list = [task('b', 'ben'), offered, toAna, taken, offeredBot];
+  assert.deepEqual(filterTasks(list, 'mine').map((t) => t.id), ['b', 'o', 'r']);
+  asAna();
+  assert.deepEqual(filterTasks(list, 'mine').map((t) => t.id), ['o', 'p', 'q', 'r'], 'the owner still sees it in Mine');
 });
 
 test('answered by: the first person message after the answered card', () => {
@@ -142,4 +171,14 @@ test("a teammate's message that is not on the service yet (or still queued) name
   assert.equal(authorOf({ ...queued, person: undefined, queued: false }, task), 'ana');
   single();
   assert.equal(localMessage('local-2', 'hi', 'continue', undefined, null).person, undefined);
+});
+
+test('main and side chats check permissions without flashing a warning during render (React #301)', () => {
+  const app = readFileSync(new URL('./App.tsx', import.meta.url), 'utf8');
+  const controls = app.match(/on(?:OpenChanges|MoveTask)=\{[^?\n]+\?/g) ?? [];
+  assert.ok(controls.length >= 4);
+  for (const control of controls) {
+    assert.doesNotMatch(control, /\bdenied\(/);
+    assert.match(control, control.startsWith('onMoveTask') ? /canDo\(\w+, "place"\)/ : /canDo\(\w+, "terminal"\)/);
+  }
 });

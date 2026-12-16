@@ -16,13 +16,13 @@ export function Toast({ toast, nextShortcut = true, onUndo, onOpen, onNext }: { 
         </Button>
       )}
       {toast.open && (
-        <Button variant="ghost" size="sm" className="toast-btn go" onClick={onOpen} tip={tr("Open that task")}>
+        <Button variant="ghost" size="sm" className="toast-btn go" onClick={onOpen} tip={tr("Open that chat")}>
           {tr("Open it")}
         </Button>
       )}
       {toast.next && (
-        <Button variant="ghost" size="sm" className="toast-btn go" onClick={onNext} tip={nextShortcut ? tr("Next task that needs you · →") : tr("Next task")} data-hint={nextShortcut ? "next" : undefined} kbd={nextShortcut ? "→" : undefined}>
-          {tr("Next task")}
+        <Button variant="ghost" size="sm" className="toast-btn go" onClick={onNext} tip={nextShortcut ? tr("Next chat that needs you · →") : tr("Next chat")} data-hint={nextShortcut ? "next" : undefined} kbd={nextShortcut ? "→" : undefined}>
+          {tr("Next chat")}
         </Button>
       )}
     </div>

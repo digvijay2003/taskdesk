@@ -846,6 +846,15 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
       return preview.url;
     }
   };
+  const copyPreviewLink = async () => {
+    try {
+      // Share the portable link rather than the address of this client's mesh proxy.
+      await navigator.clipboard.writeText(given.url.startsWith("taskdesk://netshare/") ? given.url : current());
+      flashNote(tr("Link copied"));
+    } catch {
+      flashNote(tr("Could not copy the link."));
+    }
+  };
 
   // A widget page (the agent's `widget` tool): its title instead of the address bar and no back/forward (one page).
   const widgetPage = isWidgetPreview(preview.url);
@@ -853,7 +862,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
     <aside className={`preview${full ? " full" : ""}`} hidden={hidden}>
       <div className="preview-head">
         {onList ? (
-          <IconButton size="sm" onClick={onList} tip={tr("All pages and dev servers of this task")} label={tr("All pages and dev servers of this task")}>
+          <IconButton size="sm" onClick={onList} tip={tr("All pages and dev servers of this chat")} label={tr("All pages and dev servers of this chat")}>
             <I.listView />
           </IconButton>
         ) : (
@@ -937,6 +946,9 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
             <I.server />
           </IconButton>
         )}
+        <IconButton tip={tr("Copy link")} label={tr("Copy link")} onClick={() => void copyPreviewLink()}>
+          <I.copy />
+        </IconButton>
         <IconButton disabled={!ready} onClick={() => reload()} tip={tr("Reload")} label={tr("Reload")}>
           <I.reload />
         </IconButton>
@@ -1032,7 +1044,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
           >
             {!dev && (
               <>
-                {why === "stopped" && tr("Nothing answers at its address any more. The task that started it may have stopped it when it was done.")}
+                {why === "stopped" && tr("Nothing answers at its address any more. The chat that started it may have stopped it when it was done.")}
                 {why === "local" && tr("Is its server still running?")}
               </>
             )}

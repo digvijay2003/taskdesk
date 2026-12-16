@@ -32,6 +32,24 @@ export function acpBin(spec: AcpAgentSpec): string | null {
   return fs.existsSync(spec.system) ? spec.system : null;
 }
 
+/**
+ * When a local ACP CLI sits next to its own `node` (e.g. under nvm, fnm, volta or mise), put that folder first on
+ * `PATH` so `#!/usr/bin/env node` uses the companion Node instead of a different one earlier on PATH.
+ */
+function binRuntimePath(bin: string, basePath: string): string {
+  const dir = path.dirname(bin);
+  const node = path.join(dir, 'node');
+  try {
+    if (!fs.statSync(node).isFile()) return basePath;
+    fs.accessSync(node, fs.constants.X_OK);
+  } catch {
+    return basePath;
+  }
+  const norm = dir.length > 1 ? dir.replace(/\/+$/, '') : dir;
+  const parts = basePath.split(':').filter((p) => p && (p.length > 1 ? p.replace(/\/+$/, '') : p) !== norm);
+  return [dir, ...parts].join(':');
+}
+
 /** The person's home, where a shared server's agent starts when no folder is given. */
 const homeOf = (linuxUser: string) => path.join(process.env.TASKDESK_PEOPLE_HOME ?? '/home', linuxUser);
 
@@ -41,22 +59,25 @@ export type AcpProcess = AcpChild & { exitCode: number | null; signalCode: NodeJ
  * Starts the agent's ACP server: as `person` through the wrapper (shared server; the wrapper sets its env and starts
  * its pinned file), else as this user with the service's keys left out. `args` default to the spec's.
  */
-export function acpSpawn(spec: AcpAgentSpec, person: string | null | undefined, o: { cwd?: string; unit?: string; args?: string[]; env?: Record<string, string>; zone?: Record<string, string>; relay?: boolean } = {}): AcpProcess {
+export function acpSpawn(spec: AcpAgentSpec, person: string | null | undefined, o: { cwd?: string; unit?: string; args?: string[]; env?: Record<string, string>; zone?: Record<string, string>; relay?: boolean; sharedFrom?: string } = {}): AcpProcess {
   const args = o.args ?? spec.args;
   if (perPerson()) {
     const who = person ? getPerson(person) : undefined;
     if (!who) throw new Error('No person to run as.');
+    const shared = o.sharedFrom ? { sharedFrom: o.sharedFrom } : {};
     // A turn under the relay (runner.ts acpFlavor): the agent outlives a restart of the service.
-    if (o.relay && o.unit) return engineRelay(who, wrapperMode(spec.id), args, { cwd: o.cwd ?? homeOf(who.linuxUser), unit: o.unit, env: o.zone, ...(o.env ? { secrets: o.env } : {}) }) as unknown as AcpProcess;
+    if (o.relay && o.unit) return engineRelay(who, wrapperMode(spec.id), args, { cwd: o.cwd ?? homeOf(who.linuxUser), unit: o.unit, env: o.zone, ...(o.env ? { secrets: o.env } : {}), ...shared }) as unknown as AcpProcess;
     // `o.env`: the person's own key for this agent (providers.ts agentKeyEnv), a secret on stdin, never argv.
-    return runAs(who, wrapperMode(spec.id), args, { cwd: o.cwd ?? homeOf(who.linuxUser), env: o.zone, ...(o.unit ? { unit: o.unit } : {}), ...(o.env ? { secrets: o.env } : {}) }) as RunAsChild;
+    // `sharedFrom`: another member's sign-in, copied by the wrapper into this person's unit.
+    return runAs(who, wrapperMode(spec.id), args, { cwd: o.cwd ?? homeOf(who.linuxUser), env: o.zone, ...(o.unit ? { unit: o.unit } : {}), ...(o.env ? { secrets: o.env } : {}), ...shared }) as RunAsChild;
   }
   const bin = acpBin(spec);
   if (!bin) throw new Error(notInstalled(spec));
   const base = Object.fromEntries(Object.entries(cleanEnv()).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^CLAUDE_CODE_OAUTH|^OPENAI_/.test(k))) as Record<string, string>;
   // `o.env`: the provider's own API key (KIRO_API_KEY, …; providers.ts agentKeyEnv).
   // `o.zone`: the person's TZ for an agent turn (runner.ts sessionZoneEnv, #2864).
-  const env = { ...base, ...agentEnv(spec, base.PATH ?? ''), ...(o.zone ?? {}), ...(o.env ?? {}) };
+  const basePath = binRuntimePath(bin, base.PATH ?? '');
+  const env = { ...base, ...(basePath ? { PATH: basePath } : {}), ...agentEnv(spec, basePath), ...(o.zone ?? {}), ...(o.env ?? {}) };
   return spawn(bin, args, { cwd: o.cwd ?? os.homedir(), env, stdio: ['pipe', 'pipe', 'pipe'] });
 }
 

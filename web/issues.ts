@@ -3,12 +3,19 @@
 
 import type { Issue, IssueFields } from './api.ts';
 import { clip } from './imagerefs.ts';
+import { matches as searchMatches } from './search.ts';
 import { BUCKETS, bucketOf, byDue, cleanGroupName, DAY_TIME, hasTime, type Bucket } from './todos.ts';
 export const ISSUE_STATUSES = ['backlog', 'todo', 'progress', 'review', 'done', 'canceled'] as const;
 export type IssueStatus = (typeof ISSUE_STATUSES)[number];
 // The names stay English here (the server uses them); the web translates them where it shows them.
 export const STATUS_NAMES: Record<IssueStatus, string> = { backlog: 'Backlog', todo: 'To do', progress: 'Doing', review: 'To check', done: 'Done', canceled: "Won't do" };
 export const PRIORITY_NAMES = ['No priority', 'Urgent', 'High', 'Medium', 'Low'];
+
+/** The To-dos page's filter, ordering, grouping and display events (App.tsx ⌘K -> Issues.tsx). */
+export const TODOS_WHO = 'taskdesk:todos-who';
+export const TODOS_ORDER = 'taskdesk:todos-order';
+export const TODOS_GROUP = 'taskdesk:todos-group';
+export const TODOS_DISPLAY = 'taskdesk:todos-display';
 
 /** A label's name: one line, at most 30 characters, never half an emoji (clip). */
 export function cleanLabel(v: unknown): string | null {
@@ -93,6 +100,11 @@ export function lanesFor(who: Who): LaneId[] {
   if (who === 'mine') return ['people', 'done'];
   return LANES.map((l) => l.id);
 }
+/** The board's lanes as shown, on the web and the phones alike (web/issues.cases.json "lanes"): with several people
+ *  (`team`, whoShown) Mine has no backlog, since what nobody does yet is never mine; alone, every lane. */
+export const boardLaneIds = (who: Who, team: boolean): LaneId[] => lanesFor(team ? who : 'all');
+/** The people's lane's name: "We do it" with several people under Everyone (it holds the whole team's), else "I do it". */
+export const peopleLaneName = (who: Who, team: boolean): 'We do it' | 'I do it' => (team && who !== 'mine' ? 'We do it' : 'I do it'); // i18n-ignore: translated where shown
 /** Where the quick add puts a new to-do: under Mine, or always in simple mode, to me (else it would vanish from the
  *  list), else the backlog. */
 export const quickAddHow = (who: Who, how: 'backlog' | 'me', simple = false): 'backlog' | 'me' => (simple || who === 'mine' ? 'me' : how);
@@ -346,6 +358,17 @@ export const DEFAULT_DONE_WINDOW: DoneWindow = '14d';
 /** The saved window; anything unknown is the default (14 days). */
 export const doneWindowOf = (v: unknown): DoneWindow => (DONE_WINDOWS.some((w) => w.id === v) ? (v as DoneWindow) : DEFAULT_DONE_WINDOW);
 export const doneWindowMs = (w: DoneWindow): number => DONE_WINDOWS.find((x) => x.id === w)!.ms;
+
+/** What AI agents may do with the person's own to-dos (`agentTodos` in settings, Settings › To-dos › AI agents). */
+export type AgentTodos = 'auto' | 'ask' | 'off';
+export const AGENT_TODOS: AgentTodos[] = ['auto', 'ask', 'off'];
+export const AGENT_TODO_MODES: { id: AgentTodos; name: string; tip: string }[] = [
+  { id: 'auto', name: 'Automatically', tip: 'AI agents add and edit to-dos you need to do on their own' }, // i18n-ignore: translated where shown
+  { id: 'ask', name: 'Only when I ask', tip: 'AI agents add or edit your to-dos only when you tell them to or approve it' }, // i18n-ignore: translated where shown
+  { id: 'off', name: 'Never', tip: "AI agents can't add, edit or tick your to-dos" }, // i18n-ignore: translated where shown
+];
+export const DEFAULT_AGENT_TODOS: AgentTodos = 'ask';
+export const agentTodosOf = (v: unknown): AgentTodos => (AGENT_TODOS.includes(v as AgentTodos) ? (v as AgentTodos) : DEFAULT_AGENT_TODOS);
 export const recentEnough = (i: { status: string; doneAt?: number; updatedAt: number }, now: number, windowMs: number = RECENT_DONE_MS) => (i.status !== 'done' && i.status !== 'canceled') || now - (i.doneAt ?? i.updatedAt) < windowMs;
 
 /** Groups with a matching row in Mine, including Done only while it is visible. */
@@ -353,6 +376,12 @@ export function visibleGroupIds(items: (Parameters<typeof recentEnough>[0] & { g
   const ids = new Set<string>();
   for (const i of items) if (recentEnough(i, now, windowMs)) ids.add(i.group || 'none');
   return ids;
+}
+/** The group chips under the filter (web/issues.cases.json "mineGroups", also run by the phone apps): with several
+ *  people Mine offers only the groups with a visible row of mine, so a group only someone else's to-dos use never
+ *  shows; Everyone, or alone, every group (null). */
+export function mineGroupIds(items: (Parameters<typeof recentEnough>[0] & { group?: string; assignee: string | null })[], who: Who, me: string, team: boolean, simple: boolean, now: number, windowMs: number): Set<string> | null {
+  return team && who === 'mine' ? visibleGroupIds(items.filter((i) => shownFor(i, who, me, team, simple)), now, windowMs) : null;
 }
 
 /** Display properties: what a row or card shows besides its title (Linear's chips). All on by default. */
@@ -364,7 +393,7 @@ export const PROPS: { id: Prop; name: string }[] = [
   { id: 'due', name: 'Due date' }, // i18n-ignore: translated where shown
   { id: 'group', name: 'Group' }, // i18n-ignore: translated where shown
   { id: 'assignee', name: 'Who does it' }, // i18n-ignore: translated where shown
-  { id: 'task', name: 'Task' }, // i18n-ignore: translated where shown
+  { id: 'task', name: 'Chat' }, // i18n-ignore: translated where shown
 ];
 /** The hidden properties as saved (comma list, `issues:hide`); unknown names are dropped. */
 export const cleanHidden = (v: string | null | undefined): Prop[] => (v ?? '').split(',').filter((x): x is Prop => PROPS.some((p) => p.id === x));
@@ -386,13 +415,10 @@ export const byDone = <T extends { doneAt?: number; updatedAt: number }>(a: T, b
 /** The list view's sections by status: active work first. */
 export const LIST_ORDER: IssueStatus[] = ['progress', 'review', 'todo', 'backlog', 'done', 'canceled'];
 
-/** Search: every word must be in the key, the title, the notes or a label. */
-export function matches(i: { key: string; text: string; notes?: string; labels: string[] }, q: string): boolean {
-  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  if (!words.length) return true;
-  const hay = `${i.key} ${i.text} ${i.notes ?? ''} ${i.labels.join(' ')}`.toLowerCase();
-  return words.every((w) => hay.includes(w));
-}
+/** Search (web/search.ts, docs/search.md): every term in the title, the key, the notes or a label, in any order;
+ *  case and accents do not count. The list keeps its own order. */
+export const issueFields = (i: { key: string; text: string; notes?: string; labels: string[] }) => [i.text, i.key, i.notes, ...i.labels];
+export const matches = (i: { key: string; text: string; notes?: string; labels: string[] }, q: string): boolean => searchMatches(issueFields(i), q);
 
 /** The fields that put an issue back as it was before `f` changed it (undo.ts). */
 export function issueBack(i: Issue, f: IssueFields): IssueFields {

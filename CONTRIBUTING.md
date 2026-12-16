@@ -11,7 +11,7 @@ You do not need to write code to help: **an issue is enough.** The Taskdesk team
 
 ## Report with your agent (the preferred way)
 
-Taskdesk is built with coding agents, and the easiest way to report a bug or an idea is to let one do it. In Taskdesk, Report a bug (⇧Q) › Take it to GitHub, or Report it on an error card, starts a task that does the steps below with your GitHub login. Any other agent can follow them too:
+Taskdesk is built with coding agents, and the easiest way to report a bug or an idea is to let one do it. In Taskdesk, Report a bug (⇧Q) › Take it to GitHub, or Report it on an error card, starts a chat that does the steps below with your GitHub login. Any other agent can follow them too:
 
 1. Search open and closed issues and pull requests first. Already there: add what is new as a comment instead of a new issue.
 2. Open the issue with the matching template (bug report or feature request), with steps to reproduce, expected and actual behavior, versions and relevant error details.
@@ -47,10 +47,10 @@ You need Node 22.18 or newer and pnpm (`pnpm install`, then `pnpm typecheck` and
 | You changed | Do this |
 | --- | --- |
 | `web/` | keep `pnpm watch` running: every save rebuilds `dist/` and the open app reloads |
-| `server/` | `pnpm restart` (working tasks resume by themselves) |
+| `server/` | `pnpm restart` (working chats resume by themselves) |
 | `electron/` or the app icon | `./scripts/install.sh` |
 
-Try things without touching your real tasks on a second instance:
+Try things without touching your real chats on a second instance:
 
 ```bash
 env -u TASKDESK_SOCKET -u TASKDESK_ADMIN_SOCKET TASKDESK_DATA=/tmp/td-test TASKDESK_PORT=5271 node server/index.ts   # then open http://127.0.0.1:5271

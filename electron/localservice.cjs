@@ -3,8 +3,8 @@
 // so a person who only downloads the app gets Taskdesk with nothing else installed.
 //
 // macOS: the service is the launchd job dev.taskdesk.service, as scripts/install.sh makes it (always on, starts at
-// login, restarts after a crash, keeps running while the app is closed; the private window and the link to a server,
-// server/macagent.ts, need it too). Its plist names the app's own Node and service and carries TASKDESK_DESKTOP, so a
+// login, restarts after a crash, keeps running while the app is closed; the link to a server, server/macagent.ts, needs
+// it too). Its plist names the app's own Node and service and carries TASKDESK_DESKTOP, so a
 // plist of install.sh (a Mac that runs a checkout) is never touched. A new app version writes a new plist (the version
 // is in it) and the job is loaded again, so the service updates with the app. An app started from the disk image or a
 // translocated copy (Gatekeeper) has no lasting path: the service then runs as a child of the app.
@@ -163,16 +163,15 @@ function mayRestart({ quitting, lastStart, now, gapMs = 10_000 }) {
 
 /**
  * Whether the app starts its own service when it starts: always while it shows that service (no server set,
- * `selfService`); on the Mac also while it shows a server (`privateUrl`), in the background without a window, since
- * the Mac's link to the server (server/macagent.ts, "Connect your computer") and the private side run in it. Before,
- * only the Private window started it, so the Mac channel came up only after ⌥⌘P. Linux needs none with a server: its
- * link to the server runs inside the app (computeragent.cjs) and it has no private side. The smoke test with a server
- * makes no launchd job.
+ * `selfService`); on the Mac also while it shows a server (`beside`), in the background without a window, since
+ * the Mac's link to the server (server/macagent.ts, "Connect your computer") runs in it. Linux needs none with a
+ * server: its link to the server runs inside the app (computeragent.cjs). The smoke test with a server makes no
+ * launchd job.
  */
-function shouldStart({ bundle, selfService, platform = process.platform, privateUrl, smoke = false }) {
+function shouldStart({ bundle, selfService, platform = process.platform, beside, smoke = false }) {
   if (!bundle) return false;
   if (selfService) return true;
-  return platform === 'darwin' && !!privateUrl && !smoke;
+  return platform === 'darwin' && !!beside && !smoke;
 }
 
 /**

@@ -76,7 +76,7 @@ fun ProjectScreen(
         containerColor = p.bg,
         floatingActionButton = {
             if (!offline) ExtendedFloatingActionButton(onClick = onNew, containerColor = p.ink, contentColor = p.onInk,
-                icon = { Icon(Icons.Filled.Add, null) }, text = { Text(tr("New task"), fontWeight = FontWeight.SemiBold) })
+                icon = { Icon(Icons.Filled.Add, null) }, text = { Text(tr("New chat"), fontWeight = FontWeight.SemiBold) })
         },
         topBar = {
             TopAppBar(

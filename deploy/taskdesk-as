@@ -86,6 +86,26 @@ usage() {
 # A sign-in file of a person, read as that person (never by root through a path they control: a link swapped in after
 # the checks would let root read any file), at most 1 MB, within 10 s (a FIFO there must not hold the wrapper).
 read_as_owner() { timeout 10 setpriv --reuid="$1" --regid="$2" --clear-groups --no-new-privs -- head -c 1048576 -- "$3"; }
+# $1 home, $2 path under it, $3 owner uid. True when that file is a regular file of that user and no parent is a link.
+auth_owned() {
+  [ ! -L "$1" ] || return 1
+  local path="$1" rest="$2" part
+  # Reject anything outside a relative path of these characters (a glob, a space, `..`, an absolute path).
+  [[ $rest == /* || $rest == *..* || $rest == *' '* || $rest == *[^A-Za-z0-9._/-]* ]] && return 1
+  while [ -n "$rest" ]; do
+    part=${rest%%/*}
+    [[ $part == '' || $part == . || $part == .. ]] && return 1
+    path="$path/$part"
+    [ ! -L "$path" ] || return 1
+    if [ "$rest" = "$part" ]; then
+      [ -f "$path" ] && [ "$(stat -c %u -- "$path")" = "$3" ]
+      return
+    fi
+    [ -d "$path" ] || return 1
+    rest=${rest#*/}
+  done
+  return 1
+}
 valid_unit() { [[ $1 =~ ^td-[a-z0-9-]{1,60}$ ]]; }
 valid_dev_unit() { [[ $1 =~ ^td-dev-[a-z0-9-]{1,53}$ ]]; }
 valid_box() { [[ $1 =~ ^[a-z0-9][a-z0-9-]{0,59}$ ]]; }
@@ -364,7 +384,7 @@ while [ $# -gt 0 ]; do
     --shared-from)
       [ $# -ge 2 ] || usage
       shared_from=$2; shift 2
-      case "$mode" in codex|agy) ;; *) die "--shared-from is for the modes codex and agy" ;; esac
+      case "$mode" in codex|agy|acp-*) ;; *) die "--shared-from is for the modes codex, agy and acp-*" ;; esac
       valid_person "$shared_from" && grep -qxF -- "$shared_from" "$ALLOW" || die "shared-from person not allowed: $shared_from"
       ;;
     --relay)
@@ -668,6 +688,35 @@ if [ -n "$shared_from" ] && [ "$mode" = codex ]; then
 elif [ -n "$account" ] && { [ "$mode" = codex ] || { [ "$mode" = pty ] && [[ $account != antigravity-* ]]; }; }; then
   run+=(-E "CODEX_HOME=$home/.codex-accounts/$account")
 fi
+# ACP shared sign-in: the same private home, but only the files named in server/acpagents.ts (`authFiles`).
+# A mode with no line here has no known sign-in file; copying anything else could take the wrong secret.
+if [[ $mode == acp-* ]] && [ -n "$shared_from" ]; then
+  src_pw=$(getent passwd "$shared_from") || die "no such user: $shared_from"
+  IFS=: read -r _ _ src_uid _ _ src_home _ <<<"$src_pw"
+  [ "$src_uid" -ge 1000 ] && [ "$src_uid" -lt 60000 ] || die "refusing uid $src_uid for $shared_from"
+  auth_files=()
+  case "$mode" in
+    acp-opencode)   auth_files=(".local/share/opencode/auth.json") ;;
+    acp-gemini)     auth_files=(".gemini/oauth_creds.json") ;;
+    acp-grok-build) auth_files=(".grok/auth.json") ;;
+    acp-qwen-code)  auth_files=(".qwen/oauth_creds.json") ;;
+    *) die "no shared auth file for $mode" ;;
+  esac
+  [ "${#auth_files[@]}" -gt 0 ] || die "no shared auth file for $mode"
+  install -d -m 0711 -o root -g root "$ACCOUNTS" "$ACCOUNTS/$person"
+  agy_home=$ACCOUNTS/$person/shared-$shared_from
+  [ -e "$agy_home" ] || [ -L "$agy_home" ] || install -d -m 0700 -o "$person" -g "$(id -g "$person")" "$agy_home"
+  [ -d "$agy_home" ] && [ ! -L "$agy_home" ] && [ "$(stat -c %u -- "$agy_home")" = "$uid" ] || die "$agy_home must be the person's own folder"
+  src_gid=$(id -g "$src_uid")
+  for rel in "${auth_files[@]}"; do
+    auth_owned "$src_home" "$rel" "$src_uid" || die "shared auth missing or invalid for $shared_from"
+    read_as_owner "$src_uid" "$src_gid" "$src_home/$rel" | setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs -- \
+      /bin/sh -c 'umask 077; dir=$(dirname -- "$1/$2"); mkdir -p -- "$dir" && cat > "$1/$2.tmp" && mv -f -- "$1/$2.tmp" "$1/$2"' \
+      _ "$agy_home" "$rel" || die "could not copy the shared sign-in of $shared_from"
+  done
+  [ "$sandbox" = 1 ] && run+=(-p "ReadWritePaths=$agy_home")
+  run+=(-E "TASKDESK_REAL_HOME=$home" -E "HOME=$agy_home")
+fi
 
 child=("$exe")
 { [ "$mode" = pty ] || [ "$mode" = dev ]; } && child+=(-l)
@@ -678,9 +727,9 @@ if [ -n "$account" ] && { [ "$mode" = codex ] || { [ "$mode" = pty ] && [[ $acco
   child=(/bin/sh -c '/bin/mkdir -p -m 0700 -- "$CODEX_HOME" && exec "$@"' codex-home "${child[@]}")
 fi
 # The agent's tools keep the person's git, GitHub, SSH and npm settings: links into the real home, made by the
-# person's own process inside the account's home (never by root).
+# person's own process inside the private home (never by root). Antigravity and an ACP shared sign-in both use it.
 # shellcheck disable=SC2016  # expanded inside the unit, not here
-if [ "$mode" = agy ] && [ -n "$agy_home" ]; then
+if { [ "$mode" = agy ] || [[ $mode == acp-* ]]; } && [ -n "$agy_home" ]; then
   child=(/bin/sh -c 'for f in .gitconfig .git-credentials .ssh .npmrc .netrc .docker .config/gh .config/git; do
       [ -e "$TASKDESK_REAL_HOME/$f" ] && [ ! -e "$HOME/$f" ] && [ ! -L "$HOME/$f" ] && { /bin/mkdir -p -m 0700 -- "$(dirname -- "$HOME/$f")"; /bin/ln -s -- "$TASKDESK_REAL_HOME/$f" "$HOME/$f"; }
     done; exec "$@"' agy-home "${child[@]}")

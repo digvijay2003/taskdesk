@@ -1,10 +1,8 @@
-/* IconButton size xs (CloseX in web/ui/parts.tsx): the small × that closes a panel or removes an item. It replaced
-   .up-close, .apps-x, .star-x, .attach-x, .sp-tab-x, .side-tab-x and .bp-x; tabs keep their class only to show it on
-   hover and to space it. */
-/* In Tailwind's components layer: the shadcn part (web/components/ui/) wins over it; a page's own rule wins over both. */
-@layer components {
-.icon-btn.xs { flex: none; width: 20px; height: 20px; border-radius: var(--radius-xs); color: var(--ink-faint); }
-.icon-btn.xs svg { width: 12px; height: 12px; }
-.icon-btn.xs:hover { background: var(--surface-hover); color: var(--ink); }
-.icon-btn.xs:focus-visible { outline: 2px solid var(--action); outline-offset: 0; }
-}
+/* CloseX (web/ui/parts.tsx): the small × that closes a panel or removes an item, an IconButton of size sm (24 px)
+   with a quiet 12 px ×. It replaced .up-close, .apps-x, .star-x, .attach-x, .sp-tab-x, .side-tab-x and .bp-x; tabs
+   keep their class only to show it on hover and to space it. Outside the layers: it must win over the sm button's
+   16 px icon utility. */
+.icon-btn.close-x { flex: none; border-radius: var(--radius-xs); color: var(--ink-faint); }
+.icon-btn.close-x svg { width: 12px; height: 12px; }
+.icon-btn.close-x:hover { background: var(--surface-hover); color: var(--ink); }
+.icon-btn.close-x:focus-visible { outline: 2px solid var(--action); outline-offset: 0; }

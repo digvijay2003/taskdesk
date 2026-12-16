@@ -12,7 +12,7 @@ what checks them.
 | The tokens as CSS variables | `web/tokens.css`, generated: `node scripts/tokens.mjs` (never edit it by hand) |
 | shadcn components (Radix + Tailwind v4 on our tokens) | `web/components/ui/`: button, badge, toggle, toggle-group, tabs, switch, checkbox, radio-group, select, dropdown-menu, context-menu, popover, dialog, tooltip, input, textarea, label, separator, collapsible, card; `cn()` in `web/lib/utils.ts` |
 | Tailwind's theme | `web/tailwind.css`: shadcn's colour names and Tailwind's type, radius and shadow steps point at the tokens; layers below the app's own CSS, so a page's rule still wins; only the parts are scanned (`@source`) |
-| Shared React parts (the app's props over the shadcn components) | `web/ui.tsx`: `Button`, `IconButton` (sizes xs, sm, md; `glass` over photos and videos), `CloseX` (the × that closes or removes), `Badge` (status labels: tones neutral, outline, ok, bad, warn, now; `sm`), `Dot` (status dots: ok, wait, bad, info, warn, prio, muted, accent; `pulse`), `Progress` (a bar from 0 to 100: tones neutral, muted, accent, ok, info, warn, bad; sizes xs, sm, md; `moving`, `meter`), `Empty` (empty and loading states: md, `sm`, `center`, `boxed`, `page` with icon, title and actions), `Chip` (a round toggle or small action in a row of choices: `on`, `tab`, `sm`, `square`), `Segmented` (one pick out of a few, or `tabs` over one view; `count` per option), `Card` (a surface for content, or with `onClick` a whole card that is a choice: `sm`, `selected`), `Menu` + `MenuSep` (a popover of plain buttons: ⋯ menus, sort, context menus; `up`, `.menu-label` for a heading, `danger` items, a `<Kbd hint>` at the right; placement stays with the caller), `Notice` (tones neutral, info, warn, danger; `inline` for an error under a field), `Kbd` (inside a control use `hint` and put `aria-keyshortcuts` on the control, or use `Button kbd`), `Switch`, `Icon`, `Spinner`, `Select`, `InfoTip`, `Dialog`, `CloseButton` |
+| Shared React parts (the app's props over the shadcn components) | `web/ui.tsx`: `Button`, `IconButton` (sizes xs, sm, md; `glass` over photos and videos), `CloseX` (the × that closes or removes), `Badge` (status labels: tones neutral, outline, ok, bad, warn, now; `sm`), `Dot` (status dots: ok, wait, bad, info, warn, prio, muted, accent; `pulse`), `Progress` (a bar from 0 to 100: tones neutral, muted, accent, ok, info, warn, bad; sizes xs, sm, md; `moving`, `meter`), `Empty` (empty and loading states: md, `sm`, `center`, `boxed`, `page` with icon, title and actions), `Chip` (a round toggle or small action in a row of choices: `on`, `tab`, `sm`, `square`), `Segmented` (one pick out of a few, or `tabs` over one view; `count` per option), `Card` (a surface for content, or with `onClick` a whole card that is a choice: `sm`, `selected`), `Menu` + `MenuSep` (a popover of plain buttons: ⋯ menus, sort, context menus; `up`, `.menu-label` for a heading, `danger` items, a `<Kbd hint>` at the right; placement stays with the caller), `Notice` (tones neutral, info, warn, danger; `inline` for an error under a field), `Kbd` (inside a control use `hint` and put `aria-keyshortcuts` on the control, or use `Button kbd`), `SidebarRow` (full-width navigation and section-head rows in the sidebar, with aligned 16 px icons, trailing counts, optional hover actions and `sm` / `open` for folded drawers), `Switch`, `Icon`, `Spinner`, `Select`, `InfoTip`, `Dialog`, `CloseButton` |
 | Their class names (tested) | `web/ui/classes.ts` |
 | Icons | `web/icons.tsx`, used by name: `<Icon name="archive" />` |
 | The app's own CSS | `web/styles.css` (base rules), one file per feature in `web/css/`; the old part classes (`.btn`, `.chip-btn`, `.badge`, `.seg`) sit in `@layer components` for the hook classes pages still restyle |
@@ -24,6 +24,11 @@ what checks them.
 1. Look at the gallery (`#/design`) first. Use a shared part when there is one: `<Button variant="ghost" kbd="esc">`,
    not a `<button className="btn ghost">` with its own styles. An icon-only button is `<IconButton label="…">`, so it
    always has a name for screen readers.
+   Use small icon-only buttons for recurring actions in rows, cards and toolbars, including run now, pause,
+   resume, stop and settings. Give each control a localized accessible name and a tooltip describing what it
+   does in its current state. Distinguish the scope of similar actions, such as pausing checks and pausing
+   optimization. Keep keyboard focus visible and the touch target easy to hit. Spell out commitments and
+   destructive consequences in the confirmation step. Keep command names searchable in the command palette.
 2. Style with tokens only: `var(--ink-muted)`, `var(--fs-sm)`, `var(--radius-sm)`, `var(--space-3)`,
    `var(--z-popover)`. No hex or rgb colors, no pixel font sizes or radii, no z-index of 10 or more as a number.
 3. New CSS goes into a file of its own in `web/css/` (loaded by itself, `web/featurestyles.ts`), not at the end of
@@ -58,7 +63,7 @@ problem fails; a fixed one asks you to lower the baseline (`--update`), so it ca
 | --- | --- | --- | --- |
 | Tokens: web, iOS and Android match `design/tokens.json` | `node scripts/tokens.mjs --check` | none (must match) | CI, `pnpm design:check` |
 | Design lint: raw colors, sizes, radii, z-index, inline styles, raw buttons and dialogs, unknown tokens (web, Swift, Kotlin); one-off parts: buttons with their own class, hand-written part classes, `all: unset`, selectors defined twice, new rules in `web/styles.css` | `node scripts/design-lint.mjs` | `design/lint-baseline.json` | CI, `pnpm design:check` |
-| Design audit: every main page and the main dialogs in headless Chrome, desktop, 760 px and phone width, light and dark: axe-core (WCAG 2.2 AA), colors, sizes and radii on screen that are no token, sideways overflow, page errors | `pnpm build && pnpm design:audit` | `design/audit-baseline.json` | workflow "Design audit" on PRs that touch the web UI |
+| Design audit: every main page and the main dialogs in headless Chrome, desktop, 760 px and phone width, light and dark: axe-core (WCAG 2.2 AA), colors, sizes and radii on screen that are no token, sideways overflow, page errors | `pnpm build && pnpm design:audit` | `design/audit-baseline.json` | workflow "Design audit" after merges that touch the web UI |
 | Screenshots: each page compared with master's newest ones | `pnpm design:audit --shots <dir> --compare <old dir>` | none (for the reviewer) | the same workflow: changed screens in the job summary, images in the artifact |
 
 `--list` on the lint and the audit prints every finding with its place. Details: [ui.md](ui.md), "Design lint" and
@@ -68,8 +73,8 @@ problem fails; a fixed one asks you to lower the baseline (`--update`), so it ca
 
 - The phone apps use the web's zinc colors. Their page background is the web's `--sidebar` tone, so white cards
   stand off it. The named differences (each with its reason in `design/tokens.json`, `mobile`): the amber of priority
-  tasks (`prio`, `prio-soft`), darker on the phones, because there the ⚡ and the time left are small text; `live`,
-  the phones' green for a running task; `action`, ink on the phones (no blue accent there).
+  chats (`prio`, `prio-soft`), darker on the phones, because there the ⚡ and the time left are small text; `live`,
+  the phones' green for a running chat; `action`, ink on the phones (no blue accent there).
 - On the phones the status dots, usage bars, error notes and loading states use the parts (loading:
   `ios/Taskdesk/Loading.swift`, `android/…/ui/Loading.kt`, docs/ui.md "Loading and motion"). Still drawn by hand on
   purpose: the animated dots of a working row, the voice recorder's light and player bar, and colour swatches of

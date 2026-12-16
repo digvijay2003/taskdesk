@@ -163,7 +163,7 @@ test('Merge: the state goes to the other task, this one is archived with its cha
   assert.ok(handover?.kind === 'user');
   assert.equal(handover.handover, true, 'the note moves the work on like the person\'s message (the done card closes)');
   assert.equal(handover.mode, 'continue', 'the agent works on: never a question only');
-  for (const part of ['merged the task “Pricing copy”', 'Goal: Do: Pricing copy', 'Done: Copy for the three plans is written.', 'branch feature', 'Changed on feature: src/pricing.ts', 'PR #7 https://example.com/pr/7']) {
+  for (const part of ['merged the chat “Pricing copy”', 'Goal: Do: Pricing copy', 'Done: Copy for the three plans is written.', 'branch feature', 'Changed on feature: src/pricing.ts', 'PR #7 https://example.com/pr/7']) {
     assert.ok(handover.text.includes(part), `handover has "${part}"`);
   }
   assert.equal((await reply(gone.id, 'merge', card.id)).status, 409, 'answered once');
@@ -285,8 +285,8 @@ test('Split: one card per part, no repeat of an open one; Split starts the task 
   assert.equal(r1.isError, undefined);
   assert.equal(store.listTasks().length, before, 'no task yet: only the card');
   const card = cards(t.id)[0];
-  assert.equal(card.question, 'Split “Billing export” into its own task?');
-  assert.match(card.context ?? '', /The new task's brief: Build the CSV export of invoices in src\/billing\./);
+  assert.equal(card.question, 'Split “Billing export” into its own chat?');
+  assert.match(card.context ?? '', /The new chat's brief: Build the CSV export of invoices in src\/billing\./);
   assert.deepEqual(card.options.map((o: { reply?: string }) => o.reply), ['split', 'together']);
   const again = await split.handler({ title: 'Billing export', brief: 'x', reason: 'y' });
   assert.equal(again.isError, true, 'the same part is not asked twice while its card is open');
@@ -299,7 +299,7 @@ test('Split: one card per part, no repeat of an open one; Split starts the task 
   assert.equal(next.owner, 'ann');
   assert.equal(next.cwd, t.cwd);
   assert.equal(next.parentTaskId, t.id);
-  assert.match(next.prompt, /^Build the CSV export of invoices in src\/billing\.\n\n\(Split off from the Taskdesk task “Website and billing”/);
+  assert.match(next.prompt, /^Build the CSV export of invoices in src\/billing\.\n\n\(Split off from the Taskdesk chat “Website and billing”/);
   assert.deepEqual(acts(t.id).map((e) => [e.act, e.text, e.ref?.id]), [['split', 'Split off', next.id]], 'a split row in this task');
   assert.deepEqual(acts(next.id).map((e) => [e.act, e.text, e.ref?.id]), [['split', 'Split off from', t.id]], 'and in the new one');
   await settle();
@@ -316,11 +316,11 @@ test('Keep together: remembered for that part of that task', async () => {
   const card = cards(t.id)[0];
   assert.equal((await reply(t.id, 'together', card.id)).status, 200);
   assert.equal(cards(t.id)[0].answered, true);
-  assert.deepEqual(acts(t.id).map((e) => [e.act, e.text]), [['kept', 'Kept “Docs site” in this task (no split)']]);
+  assert.deepEqual(acts(t.id).map((e) => [e.act, e.text]), [['kept', 'Kept “Docs site” in this chat (no split)']]);
   s.resetStreams(); // also after a restart (the decision is on disk)
   const again = await split.handler({ title: 'docs site', brief: 'Write the docs site.', reason: 'Docs are another area.' });
   assert.equal(again.isError, true);
-  assert.match(again.content[0].text, /keeps “docs site” in this task/);
+  assert.match(again.content[0].text, /keeps “docs site” in this chat/);
 });
 
 test('Follow-ups in the same task (a setting of the person): no split card, and a "new" next step goes on here', async () => {
@@ -331,7 +331,7 @@ test('Follow-ups in the same task (a setting of the person): no split card, and 
     const tools = taskdeskTools(t.id, () => ({ ask: null, done: null }));
     const r = await tools.find((x) => x.name === 'propose_split')!.handler({ title: 'Test box', brief: 'Build it.', reason: 'Product work.' });
     assert.equal(r.isError, true);
-    assert.match(r.content[0].text, /keeps follow-ups in the same task/);
+    assert.match(r.content[0].text, /keeps follow-ups in the same chat/);
     assert.equal(cards(t.id).length, 0, 'no card');
     await tools.find((x) => x.name === 'report_done')!.handler({
       summary: 'Done.',
@@ -428,7 +428,7 @@ test('Move to the Mac: a card while the setting is off, at once (and logged) whi
   const b = await post(t.id, 'place', { place: 'my-mac' }, agentCtx);
   assert.equal(b.status, 200);
   assert.equal(store.getTask(t.id)?.place, 'my-mac');
-  assert.match(mc.macLog('ann')[0].command, /move the task to/);
+  assert.match(mc.macLog('ann')[0].command, /move the chat to/);
   // An agent of another person's task never moves Ann's task without the card.
   const t2 = work('Ann again');
   const bobAgent = { person: 'bob', actor: { kind: 'agent' as const, taskId: 'x', person: 'bob' } };

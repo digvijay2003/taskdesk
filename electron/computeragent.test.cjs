@@ -52,14 +52,14 @@ test('the hello says the platform; only Linux offers task sessions (spawn)', () 
   const w = a.helloOf({ platform: 'windows', host: 'alice-pc', agent: 'x', home: os.homedir() });
   assert.equal(w.t, 'hello');
   assert.equal(w.platform, 'windows');
-  assert.deepEqual(w.caps, ['resume', 'chrome-extra']);
+  assert.deepEqual(w.caps, ['resume', 'chrome-extra', 'chrome-store']);
   assert.equal(w.host, 'alice-pc');
   assert.ok(w.memTotalMb > 0 && w.cpus > 0);
-  assert.deepEqual(a.helloOf({ platform: 'linux', agent: 'x' }).caps, ['spawn', 'resume', 'chrome-extra']);
+  assert.deepEqual(a.helloOf({ platform: 'linux', agent: 'x' }).caps, ['spawn', 'resume', 'chrome-extra', 'chrome-store']);
   assert.ok(!a.helloOf({ platform: 'linux' }).caps.includes('guard'), 'no Mac guard here');
   // With Cua Driver here: `cua` (Windows: still no general spawn).
-  assert.deepEqual(a.helloOf({ platform: 'windows', agent: 'x', cua: true }).caps, ['resume', 'chrome-extra', 'cua']);
-  assert.deepEqual(a.helloOf({ platform: 'linux', agent: 'x', cua: true }).caps, ['spawn', 'resume', 'chrome-extra', 'cua']);
+  assert.deepEqual(a.helloOf({ platform: 'windows', agent: 'x', cua: true }).caps, ['resume', 'chrome-extra', 'chrome-store', 'cua']);
+  assert.deepEqual(a.helloOf({ platform: 'linux', agent: 'x', cua: true }).caps, ['spawn', 'resume', 'chrome-extra', 'chrome-store', 'cua']);
 });
 
 test('Windows starts one process for the server: Cua Driver\'s MCP server, by its full path, nothing else', () => {
@@ -94,7 +94,7 @@ test('the agent runs only in the desktop app outside macOS, with a server', () =
 test('the local question names the task and the exact command', () => {
   const t = a.confirmText({ task: { id: 't1', title: 'Fix the printer' }, command: 'Get-Printer', kind: 'run' });
   assert.match(t.message, /run a command on this computer/);
-  assert.match(t.detail, /Task: Fix the printer/);
+  assert.match(t.detail, /Chat: Fix the printer/);
   assert.match(t.detail, /Get-Printer/);
   assert.match(a.confirmText({ task: { id: 't1' }, command: 'claude -p', kind: 'spawn' }).message, /agent chat/);
   assert.match(a.confirmText({ task: { id: 'mcp' }, command: 'cua-driver mcp', kind: 'spawn' }).message, /use the apps on this computer in the background \(Cua Driver\)/);});
@@ -340,6 +340,22 @@ test("commands find the app's own command line first (Linux, Mac); Windows keeps
   assert.equal(env.CLAUDE_CONFIG_DIR, undefined);
 });
 
+test('the Chrome Web Store page of the extension opens in Chrome, else the default browser; never another address', () => {
+  const ext = 'abcdefghijklmnopabcdefghijklmnop';
+  const calls = [];
+  const spawnFn = (bin, args) => (calls.push([bin, ...args]), { on() {}, unref() {} });
+  const r = a.openChromeStore(ext, { platform: 'win32', spawnFn, find: () => 'C:\\Chrome\\chrome.exe' });
+  assert.deepEqual(calls, [['C:\\Chrome\\chrome.exe', `https://chromewebstore.google.com/detail/${ext}`]]);
+  assert.equal(r.openedChrome, true);
+  calls.length = 0;
+  const l = a.openChromeStore(ext, { platform: 'linux', spawnFn, find: () => null });
+  assert.deepEqual(calls, [['xdg-open', `https://chromewebstore.google.com/detail/${ext}`]]);
+  assert.equal(l.openedChrome, false);
+  assert.equal(l.openedBrowser, true);
+  for (const bad of ['https://evil.example/', 'ABCDEFGHIJKLMNOPABCDEFGHIJKLMNOP', `${ext} --x`, 42, undefined]) assert.throws(() => a.openChromeStore(bad, { spawnFn, find: () => 'chrome' }));
+  assert.equal(calls.length, 1);
+});
+
 test('openFolder spawns the platform opener, unrefs it, and handles async and sync spawn errors', async () => {
   const calls = [];
   const fakeChild = () => {
@@ -411,4 +427,23 @@ test('openFolder spawns the platform opener, unrefs it, and handles async and sy
     });
   });
   assert.equal(realErr.code, 'ENOENT');
+});
+
+test('Update now from the phone or the web: the app’s own update answers as the action’s result; the hello says it can', () => {
+  assert.deepEqual(JSON.parse(a.updateResult('downloading').output), { state: 'started' });
+  assert.deepEqual(JSON.parse(a.updateResult('restarting').output), { state: 'started' });
+  assert.deepEqual(JSON.parse(a.updateResult('latest').output), { state: 'latest' });
+  assert.deepEqual(JSON.parse(a.updateResult('package').output), { state: 'package' }, 'a .deb or .rpm: the package manager');
+  assert.match(a.updateResult('off').error, /does not update itself/);
+  assert.match(a.updateResult('error').error, /GitHub/);
+  assert.equal(a.updateResult('error').exitCode, 1);
+  assert.ok(a.capsFor('windows', false, false, false, true).includes('update-now'));
+  assert.ok(!a.capsFor('windows').includes('update-now'));
+  assert.equal(a.jobText({ t: 'action', name: 'taskdesk.update' }), 'Update Taskdesk on this computer');
+  const feed = { where: 'windows', phase: 'downloading', received: 1, total: 2, at: Date.now() };
+  const hello = a.helloOf({ platform: 'windows', host: 'PC', version: '1.0.0', agent: 'x', home: 'C:\\Users\\ann', update: { now: async () => 'latest', feed: () => feed, available: () => true } });
+  assert.ok(hello.caps.includes('update-now'));
+  assert.deepEqual(hello.update, feed);
+  assert.equal(hello.available, true);
+  assert.deepEqual(a.updateFields({ feed: () => ({ ...feed, at: Date.now() - 3600_000 }), available: () => null }), {}, 'an old step and an unknown state stay out');
 });

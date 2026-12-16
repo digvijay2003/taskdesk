@@ -91,6 +91,18 @@ enum TodoRules {
         }
     }
 
+    static func changingDay(_ date: Date, to day: Date) -> Date {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return Calendar.current.date(bySettingHour: c.hour ?? 9, minute: c.minute ?? 0, second: 0, of: day) ?? day
+    }
+    static func nextMonday(_ date: Date) -> Date {
+        let days = (8 - Calendar.current.component(.weekday, from: date)) % 7 + 1
+        return Calendar.current.date(byAdding: .day, value: days, to: date) ?? date
+    }
+    static func dueString(_ date: Date, timed: Bool) -> String {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return dayString(date) + (timed ? String(format: "T%02d:%02d", c.hour ?? 0, c.minute ?? 0) : "")
+    }
     static func dayString(_ d: Date) -> String {
         let c = Calendar.current.dateComponents([.year, .month, .day], from: d)
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
@@ -109,6 +121,8 @@ struct TodoEntry: Identifiable, Equatable {
     var own: OwnTodo?
     var task: TaskItem?
     var index: Int?
+    /// The task an agent does it in ("Let an agent do it").
+    var agentTask: String? = nil
     /// 0 none, 1 urgent … 4 low (own to-dos; a done card's have none).
     var priority: Int = 0
 }
@@ -117,10 +131,10 @@ extension Store {
     /// My open to-dos, own and from done cards, earliest due first; the ones without a date after them, newest first.
     /// Read through `Store.todoEntries`, which keeps the result until the list or the to-dos change.
     func makeTodoEntries() -> [TodoEntry] {
-        var out = ownTodos.filter { $0.done != true }.map { TodoEntry(id: "own:\($0.id)", text: $0.text, notes: $0.notes, due: $0.due, remind: $0.remind ?? [], group: $0.group, at: $0.at, own: $0, task: $0.taskId.flatMap { task($0) }, priority: $0.priority ?? 0) }
+        var out = ownTodos.filter { $0.done != true }.map { TodoEntry(id: "own:\($0.id)", text: $0.text, notes: $0.notes, due: $0.due, remind: $0.remind ?? [], group: $0.group, at: $0.at, own: $0, task: $0.taskId.flatMap { task($0) }, agentTask: $0.agentTask, priority: $0.priority ?? 0) }
         for t in tasks where !isTeammates(t) {
             for td in t.openTodos ?? [] {
-                out.append(TodoEntry(id: "\(t.id)#\(td.i)", text: td.text, due: td.due, remind: td.remind ?? [], group: td.group, at: t.updatedAt, task: t, index: td.i))
+                out.append(TodoEntry(id: "\(t.id)#\(td.i)", text: td.text, due: td.due, remind: td.remind ?? [], group: td.group, at: t.updatedAt, task: t, index: td.i, agentTask: td.agentTask))
             }
         }
         // Each due date parsed once, not on every comparison.
@@ -158,6 +172,26 @@ extension Store {
         }
     }
 
+    /// The live task an agent does this to-do in: in the list and not archived.
+    func agentTask(of e: TodoEntry) -> TaskItem? { e.agentTask.flatMap { task($0) }.flatMap { $0.status == "archived" ? nil : $0 } }
+
+    /// "Let an agent do it" (web/Todos.tsx): a new task does the to-do and ticks it when done. Returns its id to open.
+    func handTodoToAgent(_ e: TodoEntry, note: String? = nil) async -> String? {
+        guard let api else { return nil }
+        let todo: [String: Any]
+        if let own = e.own { todo = ["id": own.id] }
+        else if let t = e.task, let i = e.index { todo = ["task": t.id, "index": i] }
+        else { return nil }
+        do {
+            let t = try await api.todoTask(todo, note: note)
+            await refresh()
+            return t.id
+        } catch {
+            notice = error.localizedDescription
+            return nil
+        }
+    }
+
     func tickTodo(_ e: TodoEntry, done: Bool) async {
         guard let api else { return }
         do {
@@ -186,6 +220,21 @@ struct TodoGroupChips: View {
     @State private var adding = false
     @State private var name = ""
 
+    @State private var changing: TodoGroup?
+    private func saveGroup(_ group: TodoGroup, name: String, color: String) {
+        Task {
+            guard let api = store.api else { return }
+            do {
+                try await api.editTodoGroup(group.id, name: name, color: color)
+                await store.refresh()
+                store.issueUndo(tr("Saved")) { api in
+                    try await api.editTodoGroup(group.id, name: group.name, color: group.color)
+                    await store.refresh()
+                }
+            } catch { store.notice = error.localizedDescription }
+        }
+    }
+
     init(filter: Binding<String>) { _filter = filter }
 
     var body: some View {
@@ -196,6 +245,12 @@ struct TodoGroupChips: View {
                     Button { filter = filter == g.id ? "all" : g.id } label: { GroupTag(group: g).padding(.horizontal, 10).frame(height: 28) }
                         .buttonStyle(ChipStyle(on: filter == g.id))
                         .contextMenu {
+                            Button(tr("Rename")) { changing = g; name = g.name }
+                            Button(tr("Next colour")) {
+                                let colors = TodoImportWords.colors
+                                let next = ((colors.firstIndex(of: g.color) ?? -1) + 1) % colors.count
+                                saveGroup(g, name: g.name, color: colors[next])
+                            }
                             Button(role: .destructive) { Task { try? await store.api?.deleteTodoGroup(g.id); if filter == g.id { filter = "all" }; await store.refresh() } } label: { Label(tr("Remove group (its to-dos stay)"), systemImage: "trash") }
                         }
                 }
@@ -204,6 +259,12 @@ struct TodoGroupChips: View {
             }
             .font(.footnote)
             .padding(.horizontal, 16)
+        }
+        .alert(tr("Rename"), isPresented: Binding(get: { changing != nil }, set: { if !$0 { changing = nil } }), presenting: changing) { g in
+            TextField(tr("Name"), text: $name)
+            Button(tr("Save")) { saveGroup(g, name: name, color: g.color); name = "" }
+                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Button(tr("Cancel"), role: .cancel) { name = "" }
         }
         .alert(tr("New group"), isPresented: $adding) {
             TextField(tr("Name, e.g. Private"), text: $name)
@@ -276,6 +337,11 @@ struct TodoEditor: View {
                     Button(tr("New group…")) { newGroup = true }
                 }
                 Section {
+                    HStack {
+                        Button(tr("Today")) { quickDay(Date()) }
+                        Button(tr("Tomorrow")) { quickDay(Calendar.current.date(byAdding: .day, value: 1, to: Date())!) }
+                        Button(tr("Next Monday")) { quickDay(TodoRules.nextMonday(Date())) }
+                    }.buttonStyle(.borderless)
                     Toggle(tr("Due date"), isOn: $hasDue.animation())
                     if hasDue {
                         DatePicker(tr("Day"), selection: $date, displayedComponents: .date)
@@ -302,8 +368,18 @@ struct TodoEditor: View {
                 }
                 if let e = entry {
                     Section {
+                        if let openTask {
+                            if let agent = store.agentTask(of: e) {
+                                Button(tr("Open the agent's chat")) { dismiss(); openTask(agent.id) }
+                            } else {
+                                Button {
+                                    Task { await handOff(e) }
+                                } label: { Label(tr("Let an agent do it"), systemImage: "play") }
+                                .disabled(busy)
+                            }
+                        }
                         if let t = e.task, let openTask {
-                            Button(tr("Open the task")) { dismiss(); openTask(t.id) }
+                            Button(tr("Open the chat")) { dismiss(); openTask(t.id) }
                         }
                         if let own = e.own {
                             Button(tr("Delete"), role: .destructive) {
@@ -311,7 +387,12 @@ struct TodoEditor: View {
                             }
                         }
                     } footer: {
-                        if e.own == nil, let t = e.task { Text(tr("From the done card of “{title}”.", ["title": t.title])) }
+                        VStack(alignment: .leading, spacing: 4) {
+                            if store.agentTask(of: e) == nil && openTask != nil {
+                                Text(e.own == nil ? tr("A new chat does this to-do and ticks it when done.") : tr("A new chat does this to-do and ticks it when done; the notes go along."))
+                            }
+                            if e.own == nil, let t = e.task { Text(tr("From the done card of “{title}”.", ["title": t.title])) }
+                        }
                     }
                 }
             }
@@ -350,6 +431,21 @@ struct TodoEditor: View {
         }
     }
 
+    /// Hands it to a new task and opens that task. Changed notes of an own to-do go along (the web does the same).
+    private func handOff(_ e: TodoEntry) async {
+        busy = true
+        defer { busy = false }
+        let changed = notes.trimmingCharacters(in: .whitespacesAndNewlines) != (e.notes ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let id = await store.handTodoToAgent(e, note: e.own != nil && changed ? notes : nil) else { return }
+        dismiss()
+        openTask?(id)
+    }
+
+    private func quickDay(_ day: Date) {
+        hasDue = true
+        date = TodoRules.changingDay(date, to: day)
+    }
+
     private func save() async {
         busy = true
         var due: Any = NSNull()
@@ -383,8 +479,8 @@ struct TodoRowView: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Button(action: tick) {
-                Image(systemName: done ? "checkmark.square.fill" : "square").font(.system(size: 20)).foregroundStyle(done ? Palette.inkFaint : Palette.inkMuted)
-                    .frame(width: 28, height: 28).contentShape(Rectangle())
+                Checkbox(on: done)
+                    .frame(minWidth: 28, minHeight: 28).contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
             .accessibilityLabel(done ? tr("Not done: {text}", ["text": entry.text]) : tr("Done: {text}", ["text": entry.text]))
@@ -403,7 +499,7 @@ struct TodoRowView: View {
                         // The priority, like the To-dos page's rows (urgent spelled out in red).
                         if entry.priority > 0 && !done {
                             HStack(spacing: 3) {
-                                Image(systemName: IssueRules.priorityIcon(entry.priority))
+                                PriorityGlyph(priority: entry.priority, size: 11)
                                 if entry.priority == 1 { Text(tr("Urgent")).fontWeight(.medium) }
                             }
                             .foregroundStyle(entry.priority == 1 ? Palette.danger : Palette.inkMuted)

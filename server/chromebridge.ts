@@ -829,7 +829,7 @@ async function extTabs(b: PersonBridge): Promise<ExtTab[]> {
 
 const view = (b: PersonBridge, taskId: string, t: ExtTab): ChromeTabView => {
   const holder = t.claimedBy ? b.clients.get(t.claimedBy.cid) : undefined;
-  const claimedBy = t.claimedBy ? (holder?.taskId === taskId ? 'this task' : t.claimedBy.label || holder?.label || 'another agent') : undefined;
+  const claimedBy = t.claimedBy ? (holder?.taskId === taskId ? 'this chat' : t.claimedBy.label || holder?.label || 'another agent') : undefined;
   const owner = b.shareOwner.get(t.id);
   return { id: t.id, title: b.redactor.scrubValue(t.title), url: b.redactor.scrubValue(t.url), active: t.active, ...(t.asleep ? { asleep: true } : {}), shared: owner === taskId, ...(owner && owner !== taskId ? { sharedWithOtherTask: true } : {}), ...(claimedBy ? { claimedBy } : {}) };
 };
@@ -850,12 +850,12 @@ export async function shareChromeTab(person: string | null | undefined, taskId: 
   if (!t || !t.targetId) throw status(`No tab ${tabId}: it is closed, or Chrome does not let an agent control it (chrome:// and extension pages). List the tabs again.`, 404);
   const tab = view(b, taskId, t);
   const owner = b.shareOwner.get(tabId);
-  if (owner && owner !== taskId) throw status(`Tab "${tab.title || tab.url}" is shared with another task. It can use it until that task unshares it.`, 409);
+  if (owner && owner !== taskId) throw status(`Tab "${tab.title || tab.url}" is shared with another chat. It can use it until that chat unshares it.`, 409);
   // A tab another task's agent opened (or a popup of its shared tab) stays that task's, whatever its claim says.
   for (const c of b.clients.values()) {
     if (c.taskId !== taskId && (c.own.has(t.targetId) || c.via.has(t.targetId))) throw status(`Tab "${tab.title || tab.url}" belongs to another agent (${c.label}). Share one of the person's own tabs.`, 409);
   }
-  if (tab.claimedBy && tab.claimedBy !== 'this task') throw status(`Tab "${tab.title || tab.url}" is in use by another agent (${tab.claimedBy}). Share another tab or wait until it finishes.`, 409);
+  if (tab.claimedBy && tab.claimedBy !== 'this chat') throw status(`Tab "${tab.title || tab.url}" is in use by another agent (${tab.claimedBy}). Share another tab or wait until it finishes.`, 409);
   // A tab Chrome put to sleep runs no page script until it loads again; the extension reloads it first (1.1.1+).
   if (t.asleep) await ctlRequest(b, { wakeTab: tabId }).catch(() => {});
   let map = b.shares.get(taskId);
@@ -877,7 +877,7 @@ export async function shareChromeTab(person: string | null | undefined, taskId: 
 export async function unshareChromeTab(person: string | null | undefined, taskId: string, tabId: number): Promise<{ ok: true; wasShared: boolean }> {
   const b = bridgeOf(person);
   const owner = b.shareOwner.get(tabId);
-  if (owner && owner !== taskId) throw status('This tab is shared with another task; only that task can unshare it.', 403);
+  if (owner && owner !== taskId) throw status('This tab is shared with another chat; only that chat can unshare it.', 403);
   const targetId = b.shares.get(taskId)?.get(tabId);
   const wasShared = !!owner;
   for (const c of b.clients.values()) {

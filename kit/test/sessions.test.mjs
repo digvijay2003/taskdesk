@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import zlib from 'node:zlib'
-import { listSessions, ownAgy, readClaude, readCodex, showSession, splitSteps } from '../lib/sessions.mjs'
+import { listSessions, ownAgy, readClaude, readCodex, rolloutIds, showSession, splitSteps } from '../lib/sessions.mjs'
 
 const j = (o) => JSON.stringify(o)
 
@@ -76,6 +76,7 @@ test('agy offsets and bodies stored as bytes (BLOB) split the same; more own cal
   assert.equal(ownAgy('You summarize task requests in one plain sentence.'), true)
   assert.equal(ownAgy('Reply with exactly: Signed in to Antigravity.'), true)
   assert.equal(ownAgy('You pick the working folder for a new task of a coding agent.'), true)
+  assert.equal(ownAgy('You pick the working folder for a new chat of a coding agent.'), true)
   assert.equal(ownAgy('You summarized my notes wrong'), false)
 })
 
@@ -114,6 +115,48 @@ test('Codex: compressed rollouts (.jsonl.zst) are listed and shown; the list rea
   const shown = await showSession('codex', 'gggggggg-7777', { home })
   assert.deepEqual(shown.messages.map((m) => m.text), ['Fix the footer', 'Done.\n\nLast answer.'])
   assert.equal((await showSession('codex', 'hhhhhhhh-8888', { home })).title, 'Tidy the CSS')
+})
+
+test('Codex rollout names give the thread and the rollout', () => {
+  assert.deepEqual(rolloutIds('/s/rollout-2026-12-13T12-35-05-tttttttt-1111.jsonl'), { thread: 'tttttttt-1111', rollout: 'tttttttt-1111' })
+  assert.deepEqual(rolloutIds('/s/rollout-2026-12-13T12-35-05-tttttttt-1111_rrrrrrrr-2222.jsonl.zst'), { thread: 'tttttttt-1111', rollout: 'rrrrrrrr-2222' })
+  assert.equal(rolloutIds('/s/notes.jsonl'), null)
+})
+
+test('Codex: a thread spanning several rollouts is one session, read from its current rollout back to its start', async () => {
+  const home = fakeHome()
+  const day = path.join(home, '.codex', 'sessions', '2026', '12', '13')
+  fs.mkdirSync(day, { recursive: true })
+  const T = 'tttttttt-1111'
+  let ord = 0
+  const meta = (id, extra = {}) => ({ type: 'session_meta', ordinal: ord++, timestamp: '2026-12-13T08:00:00.000Z', payload: { id, cwd: '/Users/a/shop', originator: 'codex-tui', history_mode: 'paginated', ...extra } })
+  const say = (role, text) => ({ type: 'response_item', ordinal: ord++, timestamp: '2026-12-13T08:00:01.000Z', payload: { type: 'message', role, content: [{ type: role === 'user' ? 'input_text' : 'output_text', text }] } })
+  const write = (name, entries, at, zst = false) => {
+    const f = path.join(day, `rollout-${name}.jsonl${zst ? '.zst' : ''}`)
+    const body = Buffer.from(entries.map(j).join('\n'))
+    fs.writeFileSync(f, zst ? zlib.zstdCompressSync(body) : body)
+    fs.utimesSync(f, new Date(at), new Date(at))
+  }
+  // The thread's first rollout (compressed by now): ordinals 0–4.
+  write(`2026-12-13T08-00-00-${T}`, [meta(T), say('user', 'Add a cart'), say('assistant', 'Cart added.'), say('user', 'Make it blue'), say('assistant', 'It is blue.')], '2026-12-13T08:10:00Z', true)
+  // A revert to before "Make it blue": continues the first rollout up to ordinal 3 (exclusive).
+  ord = 3
+  write(`2026-12-13T09-00-00-${T}_rrrrrrrr-0001`, [meta(T, { history_base: { thread_id: T, end_ordinal_exclusive: 3 } }), say('user', 'Make it green'), say('assistant', 'It is green.')], '2026-12-13T09:10:00Z')
+  // The next page after that: continues the revert's rollout to its end.
+  ord = 6
+  write(`2026-12-13T10-00-00-${T}_rrrrrrrr-0002`, [meta(T, { history_base: { thread_id: 'rrrrrrrr-0001', end_ordinal_exclusive: 6 } }), say('user', 'Add checkout'), say('assistant', 'Checkout added.')], '2026-12-13T10:10:00Z')
+  // A fork of the thread after "Cart added.": a thread of its own that starts with that history.
+  ord = 3
+  write('2026-12-13T11-00-00-ffffffff-3333', [meta('ffffffff-3333', { forked_from_id: T, history_base: { thread_id: T, end_ordinal_exclusive: 3 } }), say('user', 'Try a red cart')], '2026-12-13T11:10:00Z')
+
+  const now = Date.parse('2026-12-14T00:00:00Z')
+  const codex = (await listSessions({ home, now })).filter((s) => s.engine === 'codex' && s.id !== 'cccccccc-3333')
+  assert.deepEqual(codex.map((s) => [s.id, s.title]), [['ffffffff-3333', 'Add a cart'], [T, 'Add a cart']], 'one row per thread, titled from where it began')
+  assert.equal(codex.find((s) => s.id === T).at, Date.parse('2026-12-13T10:10:00Z'))
+
+  const texts = async (id) => (await showSession('codex', id, { home })).messages.map((m) => m.text)
+  assert.deepEqual(await texts(T), ['Add a cart', 'Cart added.', 'Make it green', 'It is green.', 'Add checkout', 'Checkout added.'], 'the reverted "Make it blue" is not part of it')
+  assert.deepEqual(await texts('ffffffff-3333'), ['Add a cart', 'Cart added.', 'Try a red cart'])
 })
 
 test('list and show across all three stores', async () => {

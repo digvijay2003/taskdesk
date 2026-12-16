@@ -1,7 +1,7 @@
 # Google Play listing assets
 
 - `screenshots/`: the phone screenshots (1080 × 1920, 9:16 as Play wants at most 2:1), taken in the app's demo
-  ("Try the demo" on the pairing screen), so they show only sample tasks. In order: the task list, a question card,
+  ("Try the demo" on the pairing screen), so they show only sample chats. In order: the chat list, a question card,
   a card that opens the server browser, the live view of the server browser, a done card, the to-dos.
 - `feature-graphic.png`: 1024 × 500, rendered from `feature.html` (headless Chrome, window 1024,500).
 - `icon-512.png`: the 512 × 512 app icon as a full square (Play rounds it), `python3 scripts/make-icon.py android/play/icon-512.png --full --size 512`.

@@ -45,7 +45,8 @@ final class PartsTests: XCTestCase {
 
     func testChip() throws {
         let c = obj(try spec()["chip"])
-        let sizes = obj(c["sizes"])
+        // The phones' chips are taller than the web's (a finger, not a pointer): `phone` when the spec names it.
+        let sizes = obj(c["phone"] ?? ["md": 32, "sm": 28])
         XCTAssertEqual(Set(sizes.keys), Set(PartSize.allCases.map(\.rawValue)))
         for s in PartSize.allCases { XCTAssertEqual(Double(Chip<EmptyView>.height(s)), num(sizes[s.rawValue]), s.rawValue) }
         let on = obj(c["on"]), off = obj(c["off"])
@@ -57,6 +58,28 @@ final class PartsTests: XCTestCase {
         for t in [on["fill"], on["text"], off["fill"], off["text"], off["border"]] {
             XCTAssertNotNil(PartColor.of(t as? String ?? ""), "\(String(describing: t))")
         }
+    }
+
+    func testBadgeAndCount() {
+        XCTAssertEqual(Badge.height(.md), 22)
+        XCTAssertEqual(Badge.height(.sm), 18)
+        XCTAssertEqual(Badge.radius, 6) // the xs radius token
+        XCTAssertEqual(Set(BadgeTone.allCases.map(\.rawValue)), ["neutral", "outline", "ok", "bad", "warn", "now"])
+    }
+
+    func testStatusMarkColours() {
+        // Green only for working, red only for failed; asks you `info`, approve `ink`, everything else muted.
+        for k in StatusKind.allCases {
+            switch k {
+            case .working: XCTAssertEqual(k.color, Palette.live)
+            case .failed: XCTAssertEqual(k.color, Palette.danger)
+            default:
+                XCTAssertNotEqual(k.color, Palette.live, k.rawValue)
+                XCTAssertNotEqual(k.color, Palette.danger, k.rawValue)
+            }
+        }
+        XCTAssertEqual(StatusKind.ask.color, Palette.info)
+        XCTAssertEqual(StatusKind.approve.color, Palette.ink)
     }
 
     func testNotice() throws {

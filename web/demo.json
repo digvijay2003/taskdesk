@@ -1,0 +1,147 @@
+{
+  "_about": [
+    "The demo's sample tasks: one file for every app (the desktop app's and the web's demo, web/demo.ts; the welcome tour's practice, demo.html?practice=1 with web/practice.ts; the iPhone's Demo.swift; Android's Demo.kt). Change them here, and every app shows the change.",
+    "Times are relative, so the demo always looks fresh: `ago` (ms before now) gives `updatedAt` of a task and `at` of a to-do or an issue (and its `updatedAt`); `remindInDays` puts a task in Later until 08:00 UTC that many days from today; `pinnedAgo` pins a task since then; `dueInDays` (+ `dueTime`, HH:MM) is a local date that many days from today; `doneAgo` gives `doneAt`.",
+    "A task's `folder` is a folder under `dir`. `working` lists the tasks that work when the demo starts, with how long (ms) before they come back with the `done` card. Every reply or picked next step makes a task work for `workMs`, then the `done` card comes.",
+    "`open` is the task the desktop app's and the web's demo open first.",
+    "`practice` is the welcome tour's practice (web/practice.ts): four tasks of the demo, each with the one key it teaches; the coach (web/PracticeCoach.tsx) runs on the real app."
+  ],
+  "dir": "/home/alice/Source/",
+  "person": { "id": "demo", "name": "Alice" },
+  "workMs": 6000,
+  "open": "t1",
+  "tasks": [
+    { "id": "t1", "title": "Upgrade to Postgres 17", "folder": "api", "ago": 120000, "preview": "Where should the new database run?", "pending": "ask", "asking": true },
+    { "id": "t2", "title": "Register for VAT", "folder": "admin", "ago": 540000, "preview": "Filed. The VAT ID comes by letter.", "pending": "done", "openTodos": [{ "i": 0, "text": "Wait for the tax office's letter" }] },
+    { "id": "t3", "title": "Translate the pricing page", "folder": "docs", "ago": 1260000, "preview": "Which languages first?", "pending": "ask", "asking": true },
+    { "id": "t12", "title": "Renew the domain", "folder": "infra", "ago": 900000, "preview": "Pay the registrar once you approve.", "pending": "ask", "asking": true },
+    { "id": "t4", "title": "Fix the flaky login test", "folder": "web-app", "ago": 30000, "status": "working", "busy": true, "now": { "text": "Running the login suite", "step": 3, "of": 5 }, "plan": [{ "id": "1", "content": "Reproduce the failure", "status": "completed", "at": 2 }, { "id": "2", "content": "Find the race in the session setup", "status": "completed", "at": 4 }, { "id": "3", "content": "Run the login suite 50 times", "activeForm": "Running the login suite", "status": "in_progress", "at": 5 }, { "id": "4", "content": "Fix the token refresh", "status": "pending" }, { "id": "5", "content": "Add a regression test", "status": "pending" }] },
+    { "id": "t5", "title": "Add rate limiting to the public API", "folder": "api", "ago": 70000, "status": "working", "busy": true, "now": { "text": "Writing the middleware" } },
+    { "id": "t6", "title": "Nightly dependency check", "folder": "infra", "ago": 25200000, "pinnedAgo": 86400000, "preview": "No updates needed tonight.", "workflow": { "jobs": [{ "cron": "0 3 * * *", "id": "j1", "prompt": "Check the dependencies for updates and security fixes every night." }] } },
+    { "id": "t7", "title": "Rotate the staging keys", "folder": "infra", "ago": 10800000, "preview": "Staging keys rotated. Production next week.", "pending": "done", "remindInDays": 1 },
+    { "id": "t8", "title": "Review the onboarding emails", "folder": "docs", "ago": 93600000, "preview": "Five emails drafted, waiting for a read.", "pending": "done", "remindInDays": 3 }
+  ],
+  "events": {
+    "t1": [
+      { "id": "a1", "at": 1, "kind": "user", "text": "Upgrade the database to Postgres 17 and move it to managed hosting.", "by": "person", "mode": "continue" },
+      { "id": "a2", "at": 2, "kind": "assistant", "text": "The upgrade runs cleanly on a copy of production. All 312 migrations pass and the slow report query is 4x faster.\n\nOne decision is left before I switch over." },
+      {
+        "id": "a3", "at": 5, "kind": "ask", "question": "Where should the new database run?",
+        "context": "Most of your customers are in the US. Both regions cost the same.",
+        "options": [
+          { "label": "US · Virginia (Recommended)", "reply": "US", "description": "Closest to most customers" },
+          { "label": "EU · Frankfurt", "reply": "EU", "description": "Next to the analytics jobs" },
+          { "label": "Ask me tomorrow", "kind": "remind", "at": "tomorrow 9:00" }
+        ],
+        "links": [], "commands": []
+      }
+    ],
+    "t2": [
+      { "id": "c1", "at": 1, "kind": "user", "text": "Register the company for VAT.", "by": "person", "mode": "continue" },
+      { "id": "c2", "at": 2, "kind": "assistant", "text": "The registration form is filled in with the company's details and filed online. The tax office confirmed the receipt." },
+      {
+        "id": "c3", "at": 4, "kind": "done",
+        "summary": "**Filed with the tax office.** The VAT ID comes by letter in about two weeks.",
+        "links": [], "todos": [{ "text": "Wait for the tax office's letter" }],
+        "nextSteps": [
+          { "label": "Add the VAT ID to invoices", "kind": "here", "description": "As soon as the letter is here" },
+          { "label": "Draft the first VAT return", "kind": "here" },
+          { "label": "Check for the letter", "kind": "remind", "at": "+2w" }
+        ]
+      }
+    ],
+    "t3": [
+      { "id": "b1", "at": 1, "kind": "user", "text": "Translate the pricing page", "by": "person", "mode": "continue" },
+      { "id": "b2", "at": 2, "kind": "ask", "question": "Which languages first?", "multi": true, "options": [{ "label": "German" }, { "label": "French" }, { "label": "Spanish" }, { "label": "Japanese" }], "links": [], "commands": [] }
+    ],
+    "t12": [
+      { "id": "r1", "at": 1, "kind": "user", "text": "Renew example.com before it expires on Friday.", "by": "person", "mode": "continue" },
+      { "id": "r1p", "at": 2, "kind": "activity", "act": "page", "text": "Opened a page", "url": "https://registrar.example.com/checkout", "label": "Renew example.com", "where": "browser" },
+      { "id": "r1w", "at": 2, "kind": "activity", "act": "widget", "text": "Made a visual: Domain costs", "title": "Domain costs", "url": "/preview/demo/widget/r1w" },
+      { "id": "r2", "at": 2, "kind": "assistant", "text": "The registrar wants **$12.00** for one more year. The checkout is open in the server browser; I'll pay with the company card once you approve." }
+    ],
+    "t4": [
+      { "id": "d1", "at": 1, "kind": "user", "text": "The login test fails about once in ten runs. Find out why and fix it.", "by": "person", "mode": "continue" },
+      { "id": "dp0", "at": 2, "kind": "tool", "name": "TaskCreate", "quiet": true, "summary": "Reproduce the failure", "args": "{\"subject\":\"Reproduce the failure\",\"activeForm\":\"Reproducing the failure\"}", "result": "Task #1 created successfully" },
+      { "id": "dp1", "at": 2, "kind": "tool", "name": "TaskCreate", "quiet": true, "summary": "Find the race in the session setup", "args": "{\"subject\":\"Find the race in the session setup\",\"activeForm\":\"Finding the race\"}", "result": "Task #2 created successfully" },
+      { "id": "dp2", "at": 2, "kind": "tool", "name": "TaskCreate", "quiet": true, "summary": "Run the login suite 50 times", "args": "{\"subject\":\"Run the login suite 50 times\",\"activeForm\":\"Running the login suite\"}", "result": "Task #3 created successfully" },
+      { "id": "dp3", "at": 2, "kind": "tool", "name": "TaskCreate", "quiet": true, "summary": "Fix the token refresh", "args": "{\"subject\":\"Fix the token refresh\",\"activeForm\":\"Fixing the token refresh\"}", "result": "Task #4 created successfully" },
+      { "id": "dp4", "at": 2, "kind": "tool", "name": "TaskCreate", "quiet": true, "summary": "Add a regression test", "args": "{\"subject\":\"Add a regression test\",\"activeForm\":\"Adding a regression test\"}", "result": "Task #5 created successfully" },
+      { "id": "du1a", "at": 2, "kind": "tool", "name": "TaskUpdate", "quiet": true, "summary": "{\"taskId\":\"1\",\"status\":\"in_progress\"}", "args": "{\"taskId\":\"1\",\"status\":\"in_progress\"}" },
+      { "id": "du1b", "at": 2, "kind": "tool", "name": "TaskUpdate", "quiet": true, "summary": "{\"taskId\":\"1\",\"status\":\"completed\"}", "args": "{\"taskId\":\"1\",\"status\":\"completed\"}" },
+      { "id": "du2a", "at": 2, "kind": "tool", "name": "TaskUpdate", "quiet": true, "summary": "{\"taskId\":\"2\",\"status\":\"in_progress\"}", "args": "{\"taskId\":\"2\",\"status\":\"in_progress\"}" },
+      { "id": "du2b", "at": 2, "kind": "tool", "name": "TaskUpdate", "quiet": true, "summary": "{\"taskId\":\"2\",\"status\":\"completed\"}", "args": "{\"taskId\":\"2\",\"status\":\"completed\"}" },
+      { "id": "du3", "at": 2, "kind": "tool", "name": "TaskUpdate", "quiet": true, "summary": "{\"taskId\":\"3\",\"status\":\"in_progress\"}", "args": "{\"taskId\":\"3\",\"status\":\"in_progress\"}" },
+      { "id": "d2", "at": 2, "kind": "tool", "name": "Bash", "summary": "pnpm test login --repeat 50" }
+    ],
+    "t5": [
+      { "id": "e1", "at": 1, "kind": "user", "text": "Add rate limiting to the public API, 100 requests a minute per key.", "by": "person", "mode": "continue" },
+      { "id": "e2", "at": 2, "kind": "assistant", "text": "The middleware is in. Should the limit also apply to the admin keys?" },
+      { "id": "e3", "at": 3, "kind": "user", "text": "[Replying to the agent's message]\n> The middleware is in. Should the limit also apply to the admin keys?\n\nNo, admin keys stay unlimited.", "by": "person", "mode": "continue" }
+    ],
+    "t6": [{ "id": "f1", "at": 2, "kind": "assistant", "text": "No updates needed tonight. All 214 packages are current." }],
+    "t7": [{ "id": "g1", "at": 2, "kind": "assistant", "text": "Staging keys rotated. Production next week." }],
+    "t8": [{ "id": "h1", "at": 2, "kind": "assistant", "text": "Five emails drafted, waiting for a read." }]
+  },
+  "working": { "t4": 20000, "t5": 20000 },
+  "done": {
+    "summary": "**Done.** This is the demo, so nothing ran. On your own Taskdesk an agent does the work on your computer or server and reports back here.",
+    "preview": "Done.",
+    "nextSteps": [
+      { "label": "Open a pull request", "kind": "here" },
+      { "label": "Check it again tomorrow", "kind": "remind", "at": "tomorrow 9:00" }
+    ]
+  },
+  "workingNow": "Working on it",
+  "newTaskNow": "Reading the code",
+  "explain": "Option {n}, in more detail: on your own Taskdesk the agent explains its option here, and the card stays open until you pick one.",
+  "todoGroups": [
+    { "id": "g1", "name": "Home", "color": "#2f855a" },
+    { "id": "g2", "name": "Work", "color": "#2b6cb0" }
+  ],
+  "todos": [
+    { "id": "o1", "text": "Post the signed contract to Acme", "ago": 9000, "group": "g2", "dueInDays": 0, "dueTime": "17:00", "remind": [60] },
+    { "id": "o2", "text": "Sign the lease", "ago": 8000, "group": "g1", "dueInDays": 1, "dueTime": "10:00", "remind": [1440, 60] },
+    { "id": "o3", "text": "Meet the tax advisor", "ago": 7000, "group": "g2", "dueInDays": 2 },
+    { "id": "o7", "text": "Get new passport photos taken", "ago": 6000, "group": "g2" },
+    { "id": "o5", "text": "Pick up the parcel at the post office", "ago": 5000 },
+    { "id": "o6", "text": "Water the neighbours' plants", "ago": 4000, "notes": "Until Sunday" },
+    { "id": "o4", "text": "Renew the passport", "ago": 9000, "group": "g1", "done": true, "doneAgo": 86400000 }
+  ],
+  "issueGroups": [
+    { "id": "ig1", "name": "Company", "color": "#2b6cb0", "key": "CO", "shared": true },
+    { "id": "ig2", "name": "API", "color": "#9f7aea", "key": "API", "shared": true }
+  ],
+  "issueLabels": [
+    { "name": "bug", "color": "#e5484d" },
+    { "name": "ui", "color": "#8b5cf6" },
+    { "name": "in person", "color": "#10b981" },
+    { "name": "post", "color": "#f59e0b" },
+    { "name": "infra", "color": "#0ea5e9" }
+  ],
+  "issues": [
+    { "id": "i-CO-9", "key": "CO-9", "text": "Wait for the VAT ID letter from the tax office", "status": "todo", "priority": 1, "group": "ig1", "assignee": "demo", "labels": ["post"], "ago": 3600000, "dueInDays": 0, "remind": [60] },
+    { "id": "i-CO-7", "key": "CO-7", "text": "Pick up the new SIM cards at the shop", "status": "todo", "priority": 4, "group": "ig1", "assignee": "demo", "labels": ["in person"], "ago": 93600000, "dueInDays": 3, "notes": "Bring your ID." },
+    { "id": "i-CO-10", "key": "CO-10", "text": "Sign the office lease at the landlord's", "status": "todo", "priority": 2, "group": "ig1", "assignee": "demo", "labels": ["in person"], "ago": 18000000, "dueInDays": 1 },
+    { "id": "i-CO-11", "key": "CO-11", "text": "Show your passport at the bank branch", "status": "todo", "priority": 2, "group": "ig1", "assignee": "demo", "labels": ["in person"], "ago": 28800000, "dueInDays": 2, "remind": [60] },
+    { "id": "i-CO-12", "key": "CO-12", "text": "Meet the tax advisor", "status": "progress", "priority": 3, "group": "ig1", "assignee": "demo", "labels": [], "ago": 72000000 },
+    { "id": "i-CO-13", "key": "CO-13", "text": "Post the signed contract to Acme", "status": "todo", "priority": 3, "group": "ig1", "assignee": "demo", "labels": ["post"], "ago": 108000000 },
+    { "id": "i-CO-14", "key": "CO-14", "text": "Collect the registered letter at the post office", "status": "todo", "priority": 4, "group": "ig1", "assignee": "demo", "labels": ["post"], "ago": 172800000 },
+    { "id": "i-API-10", "key": "API-10", "text": "Upgrade to Postgres 17", "status": "review", "priority": 2, "group": "ig2", "assignee": "demo", "labels": ["infra"], "ago": 7200000 },
+    { "id": "i-API-12", "key": "API-12", "text": "Fix the flaky login test", "status": "progress", "priority": 2, "group": "ig2", "assignee": "demo", "labels": ["bug"], "ago": 2400000, "dueInDays": 5 },
+    { "id": "i-API-9", "key": "API-9", "text": "Rate limit the public API", "status": "todo", "priority": 3, "group": "ig2", "assignee": "demo", "labels": [], "ago": 3000000 },
+    { "id": "i-API-11", "key": "API-11", "text": "Dark mode for the settings page", "status": "backlog", "priority": 3, "group": "ig2", "assignee": null, "labels": ["ui"], "ago": 259200000 },
+    { "id": "i-API-8", "key": "API-8", "text": "Retry webhooks with backoff", "status": "backlog", "priority": 0, "group": "ig2", "assignee": null, "labels": [], "ago": 432000000 },
+    { "id": "i-API-7", "key": "API-7", "text": "Export invoices as CSV", "status": "backlog", "priority": 4, "group": "ig2", "assignee": null, "labels": [], "ago": 518400000 },
+    { "id": "i-CO-8", "key": "CO-8", "text": "Register the company for VAT", "status": "done", "priority": 2, "group": "ig1", "assignee": "demo", "labels": [], "ago": 86400000, "doneAgo": 3600000 },
+    { "id": "i-API-6", "key": "API-6", "text": "Rotate the staging keys", "status": "done", "priority": 3, "group": "ig2", "assignee": "demo", "labels": ["infra"], "ago": 259200000, "doneAgo": 172800000 },
+    { "id": "i-CO-4", "key": "CO-4", "text": "Sign the bank's account forms", "status": "done", "priority": 0, "group": "ig1", "assignee": "demo", "labels": ["in person"], "ago": 3456000000, "doneAgo": 2592000000 },
+    { "id": "i-API-5", "key": "API-5", "text": "Drop the v1 endpoints", "status": "canceled", "priority": 4, "group": "ig2", "assignee": null, "labels": [], "ago": 2592000000, "doneAgo": 1728000000 }
+  ],
+  "practice": [
+    { "task": "t2", "need": "archive" },
+    { "task": "t1", "need": "option" },
+    { "task": "t12", "need": "later" },
+    { "task": "t3", "need": "reply" }
+  ]
+}

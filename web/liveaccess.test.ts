@@ -34,7 +34,7 @@ test("names and lines say what it opens, for which task, how long and where it w
   assert.equal(liveLine(rows[1], tr, time), "Pay · until it is used");
   assert.equal(liveName(rows[2], tr), "Outlook (someone@example.com) (read and write)");
   assert.equal(liveName(rows[3], tr), "Your computer: commands and files, tools");
-  assert.equal(liveLine(rows[3], tr, time), "All tasks · until 14:30 · approved on the computer");
+  assert.equal(liveLine(rows[3], tr, time), "All chats · until 14:30 · approved on the computer");
   assert.equal(liveLine(rows[4], tr, time), "Build · for one step");
   assert.equal(liveName({ ...rows[2], name: "" }, tr), "A connector that asks you (read and write)");
 });

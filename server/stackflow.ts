@@ -28,7 +28,7 @@ export function changeStack(taskId: string, ch: Change & { title?: string; fresh
   const named = [...(ch.update ?? []), ...(ch.withdraw ?? []), ...(ch.status ?? [])].map((c) => c.id);
   if (ev && named.length && !ch.add?.length && !ch.order?.length) ev = stacksOf(taskId).findLast((e) => !e.closed && named.every((id) => e.cards.some((c) => c.id === id))) ?? ev;
   const any = ch.add?.length || ch.update?.length || ch.withdraw?.length || ch.order?.length || ch.status?.length;
-  if (!ev && !ch.add?.length) return any ? { text: 'No open stack. Start one with `add` (and a `title`).', error: true } : { text: 'No decision stack in this task yet. Start one with `add` and a `title`.' };
+  if (!ev && !ch.add?.length) return any ? { text: 'No open stack. Start one with `add` (and a `title`).', error: true } : { text: 'No decision stack in this chat yet. Start one with `add` and a `title`.' };
   const base: Stack = ev ? asStack(ev) : { title: clip((ch.title ?? '').trim(), 80) || 'Decisions', cards: [] };
   if (ev && ch.title?.trim()) base.title = clip(ch.title.trim(), 80);
   const r = applyChange(base, ch);
@@ -49,7 +49,7 @@ export type PickOutcome = { ok: true; card: StackCard } | { ok: false; status: n
 /** The person's pick of an option on a card. */
 export function pickCard(taskId: string, stackId: string, p: PickInput, now = Date.now()): PickOutcome {
   const ev = stackById(taskId, stackId);
-  if (!ev) return { ok: false, status: 404, error: 'No such stack in this task.' };
+  if (!ev) return { ok: false, status: 404, error: 'No such stack in this chat.' };
   const r = pick(asStack(ev), p, now, (x) => nameOf(x));
   if ('error' in r) return { ok: false, status: r.status, error: r.error, ...(r.card ? { card: r.card } : {}) };
   patchEvent(taskId, ev.id, { cards: r.stack.cards });
@@ -60,7 +60,7 @@ export function pickCard(taskId: string, stackId: string, p: PickInput, now = Da
 /** Undo (or change) a pick. Not sent yet: it is gone. Sent: the agent hears it was taken back. */
 export async function undoCard(taskId: string, stackId: string, cardId: string, who: string): Promise<PickOutcome | { ok: true; kind: string }> {
   const ev = stackById(taskId, stackId);
-  if (!ev) return { ok: false, status: 404, error: 'No such stack in this task.' };
+  if (!ev) return { ok: false, status: 404, error: 'No such stack in this chat.' };
   const r = undo(asStack(ev), cardId);
   if ('error' in r) return { ok: false, status: r.status, error: r.error };
   if (r.kind !== 'ask') patchEvent(taskId, ev.id, { cards: r.stack.cards });
@@ -157,7 +157,7 @@ export function closeStacks(taskId: string, why: string) {
 /** The person closes one open stack without deciding the rest (or reopens it on Undo). */
 export function closeStack(taskId: string, stackId: string, who: string, reopen = false): { ok: true; already?: boolean; reopened?: boolean } | { ok: false; status: number; error: string } {
   const ev = stackById(taskId, stackId);
-  if (!ev) return { ok: false, status: 404, error: 'No such stack in this task.' };
+  if (!ev) return { ok: false, status: 404, error: 'No such stack in this chat.' };
   if (reopen) {
     if (!ev.closed) return { ok: true, already: true };
     patchEvent(taskId, ev.id, { closed: undefined });

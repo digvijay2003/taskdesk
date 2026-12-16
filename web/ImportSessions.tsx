@@ -177,8 +177,8 @@ export function ImportSessions({ tour = false, onDone, onSkip, onBack, bindKeys,
           {result.imported === 0
             ? tr('Nothing was brought in.')
             : result.imported === 1
-              ? tr('Brought in 1 chat. It waits in your task list: write to it and it goes on where it stopped.')
-              : tr('Brought in {n} chats. They wait in your task list: write to one and it goes on where it stopped.', { n: result.imported })}
+              ? tr('Brought in 1 chat. It waits in your chat list: write to it and it goes on where it stopped.')
+              : tr('Brought in {n} chats. They wait in your chat list: write to one and it goes on where it stopped.', { n: result.imported })}
         </p>
         {!!result.failed.length && <p className="imp-err">{tr('{n} could not be read: {why}', { n: result.failed.length, why: [...new Set(result.failed.map((f) => f.error))].join('; ') })}</p>}
         {onFoot ? null : tour ? (

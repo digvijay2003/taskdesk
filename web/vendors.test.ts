@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { byVendor, fullest, minutesText, vendorOrder, providerGroups, providerLimit, providerWins, vendorOf } from './vendors.ts';
+import { providerRank, byVendor, fullest, minutesText, vendorOrder, providerGroups, providerLimit, providerWins, vendorOf } from './vendors.ts';
 
 test('providers group by vendor: Google, OpenAI, open source; empty sections are left out', () => {
   assert.equal(vendorOf('antigravity'), 'google');
@@ -108,4 +108,21 @@ test('Claude first, ready or not; then ready sections, then the rest, each by na
 
 test('minutesText: the time until a reset, short enough for a bar', () => {
   assert.deepEqual([130, 120, 45, 0].map(minutesText), ['2h 10m', '2h', '45m', '0m']);
+});
+
+test('Claude, OpenAI, Google, Grok first, then the rest by name (Settings and the model picker)', () => {
+  const order = (xs: { id: 'claude' | 'google' | 'openai' | 'xai' | 'open' | 'cursor'; label: string; ready: boolean }[]) => vendorOrder(xs).map((x) => x.id);
+  assert.deepEqual(
+    order([
+      { id: 'cursor', label: 'Cursor', ready: true },
+      { id: 'xai', label: 'xAI', ready: true },
+      { id: 'google', label: 'Google', ready: true },
+      { id: 'open', label: 'Open source', ready: true },
+      { id: 'openai', label: 'OpenAI', ready: true },
+      { id: 'claude', label: 'Claude', ready: true },
+    ]),
+    ['claude', 'openai', 'google', 'xai', 'cursor', 'open'],
+  );
+  const kinds = [{ kind: 'openrouter' }, { kind: 'acp', agent: 'grok-build' }, { kind: 'antigravity' }, { kind: 'codex' }, { kind: 'claude' }] as const;
+  assert.deepEqual([...kinds].sort((a, b) => providerRank(a) - providerRank(b)).map((p) => p.kind), ['claude', 'codex', 'antigravity', 'acp', 'openrouter']);
 });

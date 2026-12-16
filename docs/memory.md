@@ -1,6 +1,6 @@
 # Memory
 
-Taskdesk keeps one memory per person that every model shares: Claude Code, OpenAI Codex, Google Antigravity, OpenRouter and local models. A note one model saves, the next one reads, also when a task switches model in the middle or a new task starts on another one.
+Taskdesk keeps one memory per person that every model shares: Claude Code, OpenAI Codex, Google Antigravity, OpenRouter and local models. A note one model saves, the next one reads, also when a chat switches model in the middle or a new chat starts on another one.
 
 ## What it is
 
@@ -15,7 +15,7 @@ A folder of plain Markdown files in the person's home, by default `~/.taskdesk/m
   metadata:
     type: feedback          # user | feedback | project | reference
     updated: 2026-12-07
-    source: task:abc123     # who wrote it: a task, the person, claude-code (imported)
+    source: task:abc123     # who wrote it: a chat, the person, claude-code (imported)
     project: /home/alice/Source/app   # optional: the note only matters in this folder
   ---
 
@@ -42,7 +42,7 @@ This is exactly the format of Claude Code's own auto memory, so Claude Code uses
 | Engine | Reads | Writes |
 | --- | --- | --- |
 | Claude Code on this server or computer | natively: its sessions get `autoMemoryDirectory` = the store, so Claude Code loads `MEMORY.md` and its own memory rules as usual | natively, or with `memory_save` |
-| Codex, Antigravity, Claude Code on another place (SSH, the person's computer) | the index at the start of every turn (`memoryNote` in `server/prompts.ts`, at most 4 KB: notes of the task's folder first, then feedback and user notes, then the newest) and `memory_search` / `memory_read` | `memory_save`, `memory_forget` |
+| Codex, Antigravity, Claude Code on another place (SSH, the person's computer) | the index at the start of every turn (`memoryNote` in `server/prompts.ts`, at most 4 KB: notes of the chat's folder first, then feedback and user notes, then the newest) and `memory_search` / `memory_read` | `memory_save`, `memory_forget` |
 
 The four tools are taskdesk tools (`server/tools.ts`), so every engine has them, also after a switch. `memory_save` checks what a note may hold:
 
@@ -83,14 +83,14 @@ Picking "each model its own" or "off" gives Claude Code its own folder back at o
 
 `TASKDESK_MEMORY=off|native` sets it for everyone of a service; `TASKDESK_MEMORY_DIR` moves the store (single user only); `TASKDESK_MEMORY_IMPORT=off` stops the import timer.
 
-Private sessions (the computer's private side) keep their own folder (`<data>/private-memory`) and never touch the store: Settings › Memory there shows that folder, and the private side neither imports nor points Claude Code anywhere. Incognito tasks have no memory.
+Incognito chats have no memory.
 
 ## The nightly run keeps it right
 
 The nightly retro (server mode, `kit/retro/NIGHTLY.md` step 5) works on the memory every night, with the same tools on any model:
 
 1. reads `GET /api/memory` (notes, `lint`: duplicates, notes over the limits, missing types or index lines, paths that are gone, the index size) and imports Claude Code's memory;
-2. captures: `GET /api/memory/day?since=` gives the person's messages of the day across their tasks, each with the agent's text before it; corrections, confirmed ways of working, preferences, decisions and lasting facts become notes (an existing note is updated, not doubled);
+2. captures: `GET /api/memory/day?since=` gives the person's messages of the day across their chats, each with the agent's text before it; corrections, confirmed ways of working, preferences, decisions and lasting facts become notes (an existing note is updated, not doubled);
 3. cleans up: merges duplicates, fixes contradictions (the newer fact wins), removes stale notes (a path or tool that is gone, a finished one-off), splits notes over the limits; a rule for every project goes to the morning card as a proposal for the person's rules;
 4. keeps the index under 4 KB;
 5. says on the morning card what changed. Every change can be undone (the trash).

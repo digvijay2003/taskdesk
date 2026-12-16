@@ -195,8 +195,8 @@ export function Omnibox({ value, history, tabs = [], onGo, onForget, onDone, pla
               {r.kind === "tab" && <span className="omnibox-badge">{tr("Switch to tab")}</span>}
               {r.kind === "history" && onForget && (
                 <IconButton
-                  size="xs"
-                  className="omnibox-x"
+                  size="sm"
+                  className="close-x omnibox-x"
                   tabIndex={-1}
                   label={tr("Remove from history")}
                   tip={tr("Remove from history · Shift+Delete")}

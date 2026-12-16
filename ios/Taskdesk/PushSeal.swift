@@ -6,7 +6,7 @@ import UserNotifications
 /// End-to-end sealed notifications (server/pushrelay.ts, push-relay/README.md). The public app is reached through the
 /// Taskdesk push relay when its server has no Apple push key: this phone makes a random AES-256 key for each saved server
 /// and gives it only to that server (Push.send), which seals every notification with it. Apple and the relay only see
-/// "Taskdesk / A task needs you" and the blob `e`; the notification service extension (TaskdeskNotify) opens it here,
+/// "Taskdesk / A chat needs you" and the blob `e`; the notification service extension (TaskdeskNotify) opens it here,
 /// as a notification of the server whose key opened it (`open(_:keys:shared:oldServers:)`): one server cannot make
 /// notifications of another. Shared by the app and the extension: the keys live in a Keychain group both have
 /// (`TDPushKeychainGroup`).

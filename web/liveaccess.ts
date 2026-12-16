@@ -18,7 +18,7 @@ const SCOPE: Record<string, string> = {
   // i18n-ignore: translated at render
   shell: "commands and files",
   // i18n-ignore: translated at render
-  session: "task sessions",
+  session: "chat sessions",
   // i18n-ignore: translated at render
   tools: "tools",
 };
@@ -44,7 +44,7 @@ export function liveName(a: LiveAccess, tr: Tr): string {
 
 /** The line under a row: its task, how long it lasts and where it was approved. `time` formats a clock time. */
 export function liveLine(a: LiveAccess, tr: Tr, time: (ms: number) => string): string {
-  const parts = [a.taskId ? a.taskTitle : tr("All tasks")];
+  const parts = [a.taskId ? a.taskTitle : tr("All chats")];
   parts.push(a.once ? tr("for one step") : a.until ? tr("until {time}", { time: time(a.until) }) : tr("until it is used"));
   if (a.by) parts.push(tr(a.by === "phone" ? "approved on the phone" : "approved on the computer"));
   return parts.join(" · ");

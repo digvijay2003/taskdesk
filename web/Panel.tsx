@@ -16,8 +16,7 @@ import { isServerMode } from './mode.ts';
 import { isMine } from './team.ts';
 import { JobButtons, pausedTip } from './jobs.tsx';
 import { ArtifactsPanel } from './Artifacts.tsx';
-import { WorkPanel } from './WorkList.tsx';
-import { planOfList, showPlan } from './plan.ts';
+import { showPlan } from './plan.ts';
 import { StepsPanel } from './Steps.tsx';
 import { t, uiLocale, useT } from './i18n.ts';
 import { cronText } from './cron.ts';
@@ -544,7 +543,8 @@ export function JobsPanel({ task }: { task: Task }) {
 export function Panel({ task, events, info, onConnectors, onPreview, fullContext = false }: PanelProps) {
   const tr = useT();
   const outputs = useMemo(() => collectOutputs(events ?? []).reverse(), [events]);
-  const steps = useMemo(() => planOfList(events ?? []), [events]);
+  // The step list as the server keeps it (Task.plan, server/store.ts syncPlan).
+  const steps = task.plan ?? null;
   const linear = useLinear(task.id, events?.length ?? 0);
   const [filter, setFilter] = useState('all');
   const kinds = FILTERS.find((f) => f.id === filter)?.kinds ?? [];
@@ -558,7 +558,7 @@ export function Panel({ task, events, info, onConnectors, onPreview, fullContext
       {showPlan(steps) && <StepsPanel plan={steps} live={!!task.busy} />}
       <Movable
         sections={{
-          work: task.bot && !task.channel ? <WorkPanel key={`w${task.id}`} task={task} /> : <Scheduled task={task} />,
+          work: <Scheduled task={task} />,
           linear: <LinearRows key={`i${task.id}`} issues={linear} />,
           outputs: outputs.length > 0 && (
             <section>
@@ -603,7 +603,7 @@ export function schedTitle(prompt: string) {
 }
 
 
-/** The scheduled runs of this task's workflow, each with its own delete button (the whole workflow: ⌘K "End this workflow"). */
+/** The scheduled runs of this task's workflow, each with its own delete button (the whole workflow: ⌘K "End this schedule"). */
 function Scheduled({ task }: { task: Task }) {
   const tr = useT();
   const jobs = task.workflow?.jobs ?? [];
@@ -622,8 +622,8 @@ function Scheduled({ task }: { task: Task }) {
               className="sched-prompt"
               onDoubleClick={() => {
                 if (!isMine(task)) return;
-                const t = window.prompt(tr('Name of this scheduled job'), j.title || schedTitle(j.prompt));
-                if (t !== null) (record(tr('Renamed the job “{name}”', { name: j.title || schedTitle(j.prompt) }), () => api.nameJob(task.id, j.id, j.title ?? '')), void api.nameJob(task.id, j.id, t));
+                const t = window.prompt(tr('Name of this schedule'), j.title || schedTitle(j.prompt));
+                if (t !== null) (record(tr('Renamed the schedule “{name}”', { name: j.title || schedTitle(j.prompt) }), () => api.nameJob(task.id, j.id, j.title ?? '')), void api.nameJob(task.id, j.id, t));
               }}
               title={[j.prompt, j.fresh ? tr('Each run is a short chat of its own') : '', j.model ? tr('Model: {model}', { model: j.model }) : '', j.gate ? (j.skips ? tr('Gate: {gate} ({n} skipped)', { gate: j.gate, n: j.skips }) : tr('Gate: {gate}', { gate: j.gate })) : '', j.connectors?.length ? tr('Connectors: {list}', { list: j.connectors.join(', ') }) : '', j.tally ? tr('Since {date}: {checks} checks, {runs} runs, {quiet} quiet', { date: new Date(j.tally.since).toLocaleDateString(uiLocale()), checks: j.tally.checks, runs: j.tally.runs, quiet: j.tally.quiet }) : '', tr('Double-click to rename')].filter(Boolean).join('\n')}
             >
@@ -638,7 +638,7 @@ function Scheduled({ task }: { task: Task }) {
                 {j.paused ? tr('Paused') : tr('Next {when}', { when: nextRunText(j.nextRunAt) })}
               </span>
               {!j.paused && j.failures ? (
-                <Badge tone="warn" tip={tr('Runs in a row that ended with Failed:; at 3 the job pauses')}>{tr('{n} failed', { n: j.failures })}</Badge>
+                <Badge tone="warn" tip={tr('Runs in a row that ended with Failed:; at 3 the schedule pauses')}>{tr('{n} failed', { n: j.failures })}</Badge>
               ) : null}
             </div>
             <JobButtons task={task} job={j} />

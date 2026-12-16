@@ -17,11 +17,18 @@ import { clip } from './channels.ts';
 import { DATA_DIR } from './store.ts';
 import { setAside } from './setaside.ts';
 
-/** One browser's subscription (PushSubscription.toJSON()), the person it belongs to (single-user: null). */
-export type WebSub = { endpoint: string; p256dh: string; auth: string; person: string | null; name?: string; at: number };
+/** One browser's subscription (PushSubscription.toJSON()), the person it belongs to (single-user: null). off: the kinds
+ *  of notifications this browser does not want (push.ts `NOTIFY_KINDS`, Settings › Notifications › What reaches this
+ *  device), like a phone's `off`: each browser has its own. */
+export type WebSub = { endpoint: string; p256dh: string; auth: string; person: string | null; name?: string; at: number; off?: string[] };
 
 /** What a notification shows and does (web/sw.js reads the same fields). */
-export type WebNote = { title: string; body?: string; tag?: string; taskId?: string; url?: string; urgent?: boolean };
+export type WebNote = { title: string; body?: string; tag?: string; taskId?: string; url?: string; urgent?: boolean;
+  taskVersion?: string;
+  actions?: { action: 'answer' | 'reply' | 'remind' | 'archive'; title: string }[];
+  askId?: string;
+  answer?: string;
+};
 
 const SUBS_FILE = path.join(DATA_DIR, 'webpush-subs.json');
 const KEY_FILE = path.join(DATA_DIR, 'webpush-vapid.json');
@@ -72,7 +79,7 @@ function saveSubs(list: WebSub[]) {
 }
 
 /** A browser subscribed (on every start of the web app: the endpoint can change). One entry per endpoint. */
-export function addWebSub(input: { endpoint?: unknown; keys?: unknown; name?: unknown }, person: string | null, now = Date.now()): WebSub {
+export function addWebSub(input: { endpoint?: unknown; keys?: unknown; name?: unknown; off?: string[] }, person: string | null, now = Date.now()): WebSub {
   const endpoint = typeof input.endpoint === 'string' ? input.endpoint : '';
   if (endpoint.length > 2000 || !endpointAllowed(endpoint)) throw new Error('This push service is not supported');
   const keys = (input.keys ?? {}) as { p256dh?: unknown; auth?: unknown };
@@ -81,10 +88,26 @@ export function addWebSub(input: { endpoint?: unknown; keys?: unknown; name?: un
   if (!B64URL_RE.test(p256dh) || unb64(p256dh).length !== 65 || unb64(p256dh)[0] !== 4) throw new Error('Bad p256dh key');
   if (!B64URL_RE.test(auth) || unb64(auth).length !== 16) throw new Error('Bad auth secret');
   const name = typeof input.name === 'string' ? input.name.slice(0, 80) : undefined;
-  const sub: WebSub = { endpoint, p256dh, auth, person, ...(name ? { name } : {}), at: now };
+  const list = webSubscriptions();
+  // The kinds turned off stay with the endpoint across the start-up subscribes (the same person's); a new endpoint of
+  // the same browser (a new VAPID key) brings them along in `off`.
+  const was = list.find((s) => s.endpoint === endpoint && s.person === person);
+  const off = input.off ?? was?.off ?? [];
+  const sub: WebSub = { endpoint, p256dh, auth, person, ...(name ? { name } : {}), at: now, ...(off.length ? { off } : {}) };
   // An endpoint is one browser profile: whoever subscribes it last owns it.
-  saveSubs([...webSubscriptions().filter((s) => s.endpoint !== endpoint), sub]);
+  saveSubs([...list.filter((s) => s.endpoint !== endpoint), sub]);
   return sub;
+}
+
+/** The kinds this browser does not want (only the person's own subscription). False: no such subscription. */
+export function setWebSubOff(endpoint: string, person: string | null, off: string[]): boolean {
+  const list = webSubscriptions();
+  const i = list.findIndex((s) => s.endpoint === endpoint && s.person === person);
+  if (i < 0) return false;
+  const { off: _old, ...rest } = list[i];
+  list[i] = { ...rest, ...(off.length ? { off } : {}) };
+  saveSubs(list);
+  return true;
 }
 
 /** The browser unsubscribed (notifications off) or the push service says it is gone. Only the person's own. */

@@ -1,7 +1,7 @@
 # Setting Taskdesk up from the phone
 
 The phone app (iPhone and Android) sets Taskdesk up as fully as the desktop app does (issue TAS-291): a fresh app can
-create a server, follow its install, join it, run the welcome tour and the setup session with its checklist, through
+create a server, follow its install, join it, run the welcome tour and the setup chat with its checklist, through
 the same setup wizard as the desktop app (TAS-279). The phone
 is only a companion where a computer is really needed, and it says so: computer use (Cua Driver), the import from a
 computer, Chrome for agents, keeping a computer awake and the desktop app itself. For those items the checklist shows
@@ -17,7 +17,7 @@ it leads to, where Back goes, the hosting company and the phase bar). The rule: 
 
 What a phone leaves out, and why (`PHONE_WHY` in `web/setupflow.ts`):
 
-- **P0, the practice**: it teaches the desktop app's keys; a phone has no keyboard. After the join the phone starts at
+- **P0, the keyboard demo**: it teaches the desktop app's keys; a phone has no keyboard. After the join the phone starts at
   P1, the name.
 - **Only on this computer** on S1: agents cannot run on a phone.
 - **P4 Bring your work, P5 computer use, P6 the macOS permissions**: they are about a computer. The setup checklist
@@ -109,7 +109,7 @@ After the join the app runs the server's welcome tour (`GET`/`POST /api/onboardi
 (hello, use, model, github, intro), the model step adds a Claude account or an OpenRouter key with the same flow as
 Settings › AI providers, and
 GitHub signs in by device code (`POST /api/github/login`, then `GET /api/github/login/<id>` for the one-time code,
-`server/ghdevice.ts`). Finishing starts the setup session (`then: "agent"`), and its chat has the checklist
+`server/ghdevice.ts`). Finishing starts the setup chat (`then: "agent"`), which has the checklist
 (`GET /api/setup-items`) as a sheet: per item I did it, Later and No; an item with `phone` (`server/setupitems.ts`)
 shows its reason and a computer join code (`POST /api/mesh/join`). The phone listener allows these calls
 (`allowed` in `server/mobile.ts`).

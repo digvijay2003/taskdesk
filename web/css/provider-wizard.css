@@ -11,8 +11,6 @@
 .wiz-n { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: var(--radius-full); box-shadow: 0 0 0 1px var(--line); font-size: var(--fs-xs); }
 .wiz-steps li.on .wiz-n { background: var(--action); color: var(--on-action); box-shadow: none; }
 .wiz-loading { display: flex; align-items: center; gap: var(--space-2); color: var(--ink-muted); font-size: var(--fs-sm); padding: var(--space-4) 0; }
-.wiz-search { height: var(--control-h); border: 0; border-radius: var(--radius-sm); box-shadow: 0 0 0 1px var(--line); background: var(--surface); padding: 0 10px; font: inherit; font-size: var(--fs-sm); color: var(--ink); outline: none; }
-.wiz-search:focus { box-shadow: 0 0 0 1.5px var(--action); }
 .wiz-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--space-2); max-height: 52vh; overflow-y: auto; padding: 2px; }
 .wiz-card { display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 10px; text-align: left; font-size: var(--fs-sm); }
 .wiz-card-top { display: flex; align-items: center; gap: var(--space-2); }
@@ -24,7 +22,6 @@
 .wiz-entry { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .wiz-entry-name { font-weight: 500; }
 .wiz-entry-hint { flex-basis: 100%; color: var(--ink-muted); font-size: var(--fs-xs); }
-.wiz-status { color: var(--ink-muted); font-size: var(--fs-xs); min-width: 0; overflow-wrap: anywhere; }
 .wiz-field { display: flex; flex-direction: column; gap: 4px; }
 .wiz-label { font-size: var(--fs-xs); color: var(--ink-muted); }
 .wiz-hint { color: var(--ink-faint); font-size: var(--fs-xs); }
@@ -41,3 +38,21 @@
 }
 .wiz .dialog-bar a { text-decoration: none; }
 .wiz-host { color: var(--ink-faint); }
+
+.wiz-steps li.done .wiz-n { background: var(--surface-hover); box-shadow: none; }
+.wiz-account { display: flex; align-items: center; gap: var(--space-3); padding-block: var(--space-1); }
+.wiz-account > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.wiz-email { color: var(--ink-muted); font-size: var(--fs-sm); }
+.wiz-status { align-items: center; flex-wrap: wrap; font-size: var(--fs-sm); }
+.wiz-status.warn { color: var(--ink); }
+.wiz-status > .notice-body { flex-basis: 18em; }
+.wiz-status > .notice-acts { margin-left: auto; }
+.wiz-signin .wiz-methods { align-self: stretch; margin: 0; }
+.wiz-methods button { white-space: normal; height: auto; min-height: 32px; }
+.wiz-start > button { width: 100%; }
+.wiz-signin + .dialog-bar { border-top: 1px solid var(--line); padding-top: var(--space-3); }
+@media (max-width: 480px) {
+  .wiz-signin + .dialog-bar { gap: var(--space-1); }
+  .wiz-signin + .dialog-bar .btn { padding-inline: var(--space-2); }
+  .wiz-steps { flex-wrap: wrap; }
+}

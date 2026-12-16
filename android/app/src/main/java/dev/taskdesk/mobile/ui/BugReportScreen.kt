@@ -138,7 +138,7 @@ fun BugReportScreen(
             }
             Part(tr("Versions and system"), tr("This app, your phone and your Taskdesk's versions."), system) { system = it }
             Part(tr("Errors and logs"), tr("The last errors of this app and of your Taskdesk."), errors) { errors = it }
-            if (sheet.task != null) Part(tr("This task's steps"), tr("Tool names, failed steps and statuses, never what you or the agent wrote."), steps) { steps = it }
+            if (sheet.task != null) Part(tr("This chat's steps"), tr("Tool names, failed steps and statuses, never what you or the agent wrote."), steps) { steps = it }
             Text(tr("Keys, emails, phone numbers, addresses and names are masked before anything leaves."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
             if (offline) Text(tr("Offline · view only"), color = p.inkFaint, style = MaterialTheme.typography.bodySmall)
             if (error != null) Text(error, color = p.danger, style = MaterialTheme.typography.bodySmall)

@@ -130,6 +130,13 @@ export function heavyMarks(dir = HEAVY_DIR, isAlive = alive): HeavyMark[] {
   } catch {
     return [];
   }
+  // Every person can write here: a marker that is a link to a file elsewhere is not read with the service's rights.
+  let root: string;
+  try {
+    root = fs.realpathSync(dir);
+  } catch {
+    return [];
+  }
   const out: HeavyMark[] = [];
   for (const n of names) {
     const m = /^(wait|run)\.(\d+)$/.exec(n);
@@ -139,7 +146,7 @@ export function heavyMarks(dir = HEAVY_DIR, isAlive = alive): HeavyMark[] {
     let line = '';
     try {
       // Without blocking (safefile.ts): the folder is open to every person, and a FIFO there would hang the service.
-      const text = readTextSafe(path.join(dir, n), { maxBytes: 4096 });
+      const text = readTextSafe(path.join(dir, n), { roots: [root], maxBytes: 4096 });
       if (text === null) continue;
       line = text.split('\n')[0];
     } catch {

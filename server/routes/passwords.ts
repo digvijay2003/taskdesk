@@ -1,6 +1,8 @@
 // Taskdesk's own password manager (server/pwstore.ts, docs/passwords.md): Settings › Passwords and keys.
 //   GET  /api/passwords                     { available, vaults, formats, phone, computers, viewer, connected }
 //   GET  /api/passwords/switch              { phone, viewer, computers }: the one-time switch to the bound key
+//   POST /api/passwords/switch-phone        { mac }: a push to the person's phone that opens linking that computer again
+//                                           (the switch's last step; the person only)
 //   GET  /api/passwords/<slug>/items        the items of a vault, no secrets (a free vault's usernames)
 //   GET  /api/passwords/<slug>/suggestions  a free vault's items that look like banking, shopping or cards (Move to a protected vault…)
 //   POST /api/passwords/vault               { name, level }: a new vault
@@ -26,33 +28,28 @@
 // password is the person's own click in the app only (never an agent, never a request from this server itself).
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
-import type { Ctx } from '../ctx.ts';
+import { personOf } from '../requestperson.ts';
+import { byAgent, type Ctx } from '../ctx.ts';
 import { isMultiplayer } from '../people.ts';
 import { isServer } from '../mode.ts';
 import { fromThisMachine } from '../identity.ts';
 import { broadcast } from '../store.ts';
 import { callerComputer, computerPlatform, execOnMac, macAutoRuns, pairedComputers, resolveMac } from '../macchannel.ts';
 import { needsSwitch } from '../../web/bindswitch.ts';
-import { computersOf, macLinked, phoneKeyOf, vaultsOf } from '../sitelogins.ts';
+import { computersOf, keyAfterSwitch, macLinked, phoneKeyOf, vaultsOf } from '../sitelogins.ts';
 import { keyCode } from '../sealed.ts';
 import { macHasCap } from '../macchannel.ts';
 import { computerTrusted } from '../loginsonmac.ts';
 import { FORMATS, type ImportFormat, parseImport } from '../pwimport.ts';
 import { OWN_FILES, WIN_FILE, readWindowsFile, recycleWindowsFile } from '../winfile.ts';
 import { checkMoveItems, copyConnected, createVault, deleteItem, deleteVault, generatePassword, importItems, itemsOf, moveItem, moveItems, overviewOf, putItem, renameVault, restoreItem, revealItem, itemCode, setLevel, splitSuggestionsOf, stopSync, storedVaults, syncDue, macShareNeeds } from '../pwstore.ts';
+import { computerLabel } from '../../web/device.ts';
 
 // What an agent may do here (the setup agent makes the person's first vault, only while there is none, and imports into it, after the person said
 // yes on its card). It only adds: a vault, items, an import. Deleting, renaming, a lower level, revealing and copying
 // stay the person's (and changing an item is login_change, which keeps the old values).
 const AGENT_OK = new Set(['vault', 'item', 'import', 'preview', 'generate']);
 
-function personOf(ctx: Ctx): string | null {
-  if (!isMultiplayer()) return '';
-  if (!ctx.person) return null;
-  if (ctx.actor.kind === 'person' && ctx.actor.person === ctx.person) return ctx.person;
-  return ctx.actor.kind === 'agent' && ctx.actor.person === ctx.person ? ctx.person : null;
-}
-const byAgent = (ctx: Ctx) => ctx.actor.kind === 'agent' || !!ctx.via;
 const changed = (p: string) => broadcast({ type: 'site-logins', ...(p ? { person: p } : {}) });
 const MAX_FILE = 30 * 1024 * 1024;
 const formatOf = (body: Record<string, unknown>) =>
@@ -80,7 +77,7 @@ export function macTrashScript(p: string): string {
 export async function readMacFile(person: string | null, taskId: string, macPath: unknown, mac?: unknown, agent = false): Promise<{ name: string; data: Buffer }> {
   const p = typeof macPath === 'string' ? macPath.trim() : '';
   if (!p || p.length > 1024 || !(p.startsWith('/') || p.startsWith('~/') || WIN_FILE.test(p)) || /[\0\n\r]/.test(p)) throw new Error('macPath: an absolute path on the computer (or ~/…).');
-  // Taskdesk's own files there (the guard and logins keys, tokens, private sessions) are never read this way.
+  // Taskdesk's own files there (the guard and logins keys, tokens, its own tasks) are never read this way.
   if (OWN_FILES.test(p)) throw new Error('Taskdesk\'s own files on the computer stay there.');
   const m = resolveMac(person, typeof mac === 'string' ? mac : null);
   if (!m.ok) throw new Error(m.error);
@@ -133,20 +130,32 @@ const fileOf = async (ctx: Ctx, p: string, body: Record<string, unknown>) => {
  *  waits until the phone has them too); `bound`: its key lives with Taskdesk's signed helper (a Mac); `trusted`: its
  *  approvals count now (loginsonmac.ts computerTrusted); `here`: the request came from it (`callerComputer`);
  *  `switchKey`: it still needs the one-time switch to the bound key (web/bindswitch.ts, the phones' notice). */
-function computersView(p: string, here: string[]) {
+export function computersView(p: string, here: string[]) {
   const vaults = overviewOf(p);
   const paired = isServer() ? pairedComputers(p || null) : [];
-  return computersOf(p).map((m) => {
+  // Pairing moves the newly signed key to the end of the list. Never let the old
+  // file key take its place in the dialog or trigger another switch after pairing.
+  const keys = computersOf(p);
+  const replaced = new Map(keys.map((m) => {
+    const next = keyAfterSwitch(p, m);
+    return [m, next && m.node && next.node && next.node !== m.node ? undefined : next];
+  }));
+  const replacements = new Set(replaced.values());
+  return keys.filter((m) => !replaced.get(m)).map((m) => {
     const code = keyCode(m.publicKey);
     const node = paired.find((x) => x.id === m.node) ?? (!m.node ? paired.find((x) => x.primary) : undefined);
     const c = {
       publicKey: m.publicKey,
       host: m.host,
+      // The name people see (CLAUDE.md "Rules"): the paired computer's own display name, else its hostname made readable.
+      label: node?.label ?? computerLabel({ host: m.host }),
       mac: node?.id ?? m.node ?? null,
       online: !!node?.online,
       linked: macLinked(p, m.publicKey),
       toShare: macShareNeeds(p, m).length,
       bound: m.bound === true,
+      // Resume at the phone step even if the app closed after Touch ID.
+      switchKey: replacements.has(m) && !!phoneKeyOf(p) && !m.signature,
       onlyHere: vaults.filter((v) => !v.onPhone && v.onComputers.length === 1 && v.onComputers[0] === code).length,
       platform: m.platform ?? 'mac',
       store: m.store ?? null,
@@ -198,7 +207,7 @@ export function register(router: Router) {
             const legacy = set.some((m) => !m.node);
             return pairedComputers(p || null)
               .filter((x) => x.online && x.caps.includes('logins-key') && !set.some((m) => m.node === x.id) && !(legacy && x.primary))
-              .map((x) => ({ mac: x.id, name: x.name, platform: x.platform }));
+              .map((x) => ({ mac: x.id, name: x.label, platform: x.platform }));
           })(),
           // Whether any computer is paired at all (the hint says how to connect one).
           anyComputer: isServer() && pairedComputers(p || null).length > 0,
@@ -222,6 +231,16 @@ export function register(router: Router) {
       if (what === 'item' && byAgent(ctx) && body.id !== undefined) return json(res, 403, { error: 'Change an item with login_change: it keeps the old values in the history.' });
       if ((what === 'reveal' || what === 'code') && isMultiplayer() && fromThisMachine(req)) return json(res, 403, { error: 'Passwords are shown in the app only.' });
       switch (what) {
+        // The security switch's last step (web/BindSwitch.tsx): the phone gets a notification whose tap opens linking
+        // that computer again at once (Settings › Your computer starts it by itself, relinkOf in sitelogins.ts).
+        case 'switch-phone': {
+          const c = computersView(p, []).find((x) => x.mac === body.mac) ?? null;
+          if (!c) return json(res, 404, { error: 'No such computer.' });
+          if (!phoneKeyOf(p)) return json(res, 200, { sent: 0, phone: false });
+          const { notifyVault } = await import('../push.ts');
+          const sent = await notifyVault(p || null, `Link ${c.label} again`, 'Tap to finish the security switch: one tap here, then Trust on your computer.', `relink-${c.mac}`, 'mac');
+          return json(res, 200, { sent, phone: true });
+        }
         case 'vault': {
           // An agent makes only the person's first vault (the setup agent, after a yes on its card); more are the person's.
           if (byAgent(ctx) && storedVaults(p).length > 0) return json(res, 403, { error: `There is a vault already (${storedVaults(p).map((v) => v.name).join(', ')}): import into it, or the person makes another one in Settings › Passwords and keys.` });

@@ -2,16 +2,18 @@ import { ProviderEmailForm } from './ProviderEmail.tsx';
 import { useAntigravitySignIn } from './AntigravitySignIn.tsx';
 import { ariaKeys, keyText, modKey } from './keys.ts';
 import { paletteKeys } from './keymap.ts';
+import { fold, rankBy } from './search.ts';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Logo } from './Logo.tsx';
-import { ProviderWizard } from './ProviderWizard.tsx';
+import { lazyPage } from './lazypage.tsx';
 import { mergeProvider } from './providerwizard.ts';
+const ProviderWizard = lazyPage(() => import('./ProviderWizard.tsx').then((m) => m.ProviderWizard), false);
 import { I } from './icons.tsx';
-import { Badge, Button, Empty, InfoTip, Notice, Progress, Shimmer, Skeleton, Kbd } from './ui.tsx';
-import { api, logoKey, signsIn, type Account, type Fallback, type Model, type ProviderKind, type ProviderStatus, type ProviderStub, type ServerAccount, type Task, type Use, type UsageWindow } from './api.ts';
-import { record, recordCant } from './undo.ts';
+import { Badge, Button, Empty, Highlight, InfoTip, Notice, Progress, SearchEmpty, SearchField, Shimmer, Skeleton, Kbd } from './ui.tsx';
+import { api, logoKey, signsIn, type Account, type Fallback, type Model, type ProviderKind, type ProviderStatus, type ProviderStub, type SwitchMode, type Task, type Use, type UsageWindow } from './api.ts';
+import { record } from './undo.ts';
 import { ModelPicker } from './ModelPicker.tsx';
-import { AUTO_PICK, modelName, refreshModels, setCachedUse, useModels } from './Models.tsx';
+import { AUTO_PICK, isAutoPick, modelName, refreshModels, setCachedUse, useModels } from './Models.tsx';
 import { amAdmin, isMultiplayer } from './team.ts';
 import type { ReactNode } from 'react';
 import { at, DAY, nextWeekday, suggestWhen, tomorrowAt } from './when.ts';
@@ -28,8 +30,10 @@ import { SubscriptionOrder, type OrderHandle } from './SubscriptionOrder.tsx';
 import { serverText, uiLocale, t, useT, whenAt } from './i18n.ts';
 import { useConfirm } from './ConfirmDialog.tsx';
 import { inOverlay } from './typing.ts';
-import { accountLabel, statusLoader } from './provideraccount.ts';
-import { ProviderAccounts } from './ProviderAccounts.tsx';
+import { accountLabel, agentIdOf, capHit, statusLoader } from './provideraccount.ts';
+import { inUseFromStatuses, rowInUse, type InUse } from './inuse.ts';
+import { roomOf } from './suborder.ts';
+import { ProviderAccounts, addAccountLabel, showsAccounts } from './ProviderAccounts.tsx';
 
 const inElectron = navigator.userAgent.includes('Electron');
 
@@ -126,7 +130,7 @@ export function UsageBars({ usage }: { usage: NonNullable<Account['usage']> }) {
  *  a quiet "No … limit" in the other column, so every row's week sits under every other row's week. Each bar says when
  *  it resets on a line of its own, also while the account is far from its limit; every window with its reset time is
  *  the tooltip of both. Nothing when it reports none. */
-export function LimitBars({ wins }: { wins: Win[] }) {
+export function LimitBars({ wins, noFiveHour }: { wins: Win[]; noFiveHour?: boolean }) {
   const tr = useT();
   const fullest = (list: Win[]) => list.reduce<Win | null>((best, x) => (!best || x.pct > best.pct ? x : best), null);
   const short = fullest(wins.filter((x) => !x.long));
@@ -137,8 +141,8 @@ export function LimitBars({ wins }: { wins: Win[] }) {
   const bar = (w: Win) => <Bar label={cap(w.name)} w={{ pct: w.pct, resetsAt: w.resetsAt }} tip={tip} resetBelow />;
   return (
     <span className="acct-bars">
-      {short ? bar(short) : <span className="ubar-nolimit">{tr('No 5-hour limit')}</span>}
-      {long ? bar(long) : <span className="ubar-nolimit">{tr('No weekly limit')}</span>}
+      {short ? bar(short) : noFiveHour ? <span className="ubar-nolimit">{tr('No 5-hour limit')}</span> : <span aria-hidden="true" />}
+      {long ? bar(long) : null}
     </span>
   );
 }
@@ -179,7 +183,7 @@ export const KIND_INFO: { kind: ProviderKind; label: string; hint: string; baseU
   { kind: 'anthropic', label: 'Custom endpoint', hint: 'Any Anthropic-compatible API: a LiteLLM proxy, a gateway, the Anthropic API.', baseUrl: '', keyOptional: true }, // i18n-ignore: tr() at render
 ];
 
-type Row = { type: 'acct'; a: Account } | { type: 'prov'; p: ProviderStatus };
+type Row = { type: 'acct'; a: Account } | { type: 'prov'; p: ProviderStatus } | { type: 'pacct'; p: ProviderStatus; a: ProviderStatus };
 
 /** ⇧A: the Claude accounts with their usage, the other providers (OpenRouter, Codex, local models), and adding one. */
 export function AccountSwitch({
@@ -192,11 +196,8 @@ export function AccountSwitch({
   onStartTerminal,
   server = false,
   providersOnly = false,
-  privateSide = false,
 }: {
   server?: boolean;
-  /** The private window: the Taskdesk server's Claude accounts come first (shown, not picked); this computer's own after them. */
-  privateSide?: boolean;
   /** Shared server: the Claude accounts have their own page (Team.tsx); this one shows only the other providers. */
   providersOnly?: boolean;
   waiting: number;
@@ -212,12 +213,13 @@ export function AccountSwitch({
 }) {
   const tr = useT();
   const [accounts, setAccounts] = useState<Account[] | null>(null);
-  const [fromServer, setFromServer] = useState<{ on: boolean; reachable: boolean; accounts: ServerAccount[] } | null>(null);
   const [stubs, setStubs] = useState<ProviderStub[] | null>(null);
   const [providers, setProviders] = useState<ProviderStatus[]>([]);
   const [loadedIds, setLoadedIds] = useState<Set<string>>(() => new Set());
+  const [preferred, setPreferred] = useState<InUse | null>();
   const [fastSubs, setFastSubs] = useState<string[] | undefined>(undefined);
   const [fastFallback, setFastFallback] = useState<Fallback | undefined>(undefined);
+  const [fastModes, setFastModes] = useState<Record<string, SwitchMode>>({});
   const [providersLoading, setProvidersLoading] = useState(true);
   const loadSeq = useRef(0);
   const [use, setUse] = useState<Use>(null);
@@ -261,7 +263,8 @@ export function AccountSwitch({
   const others = vendorSections.flatMap((s) => (s.loading ? [] : s.list));
   const shownAccounts = providersOnly ? [] : (accounts ?? []);
   const claudeRows: Row[] = shownAccounts.map((a) => ({ type: 'acct' as const, a }));
-  const provRows: Row[] = others.map((p) => ({ type: 'prov' as const, p }));
+  // An agent with several accounts shows its accounts only (ProviderAccounts), one row each.
+  const provRows: Row[] = others.flatMap((p): Row[] => (showsAccounts(p) ? (p.accounts?.length ? p.accounts : [p]).map((a) => ({ type: 'pacct' as const, p, a })) : [{ type: 'prov' as const, p }]));
   // The cards in the order they show; 1–9 and ↑ ↓ follow it. Adding is the head's button (A) and the Claude head's (N).
   // Claude first (vendors.ts `vendorOrder`), then the other vendors.
   const rows: Row[] = [...claudeRows, ...provRows];
@@ -279,8 +282,10 @@ export function AccountSwitch({
         if (seq !== loadSeq.current) return;
         setStubs(fast.providers);
         setUse(fast.use);
+        setPreferred(fast.preferredAccount);
         setFastSubs(fast.subscriptions ?? []);
         setFastFallback(fast.fallback);
+        if (fast.switchModes) setFastModes(fast.switchModes);
         const validIds = new Set(fast.providers.map((p) => p.id));
         setProviders((prev) => prev.filter((p) => validIds.has(p.id)));
         const claudeStub = fast.providers.find((p) => p.id === 'claude');
@@ -324,8 +329,10 @@ export function AccountSwitch({
             setProviders(r.providers);
             setLoadedIds(new Set(r.providers.map((p) => p.id)));
             setCheckingIds([]);
+            setPreferred(r.preferredAccount);
             setFastSubs(r.subscriptions ?? []);
             setFastFallback(r.fallback);
+            if (r.switchModes) setFastModes(r.switchModes);
             setUse(r.use);
           })
           .catch((e) => {
@@ -342,7 +349,6 @@ export function AccountSwitch({
     setError(null);
     setAccountsLoading(true);
     loadProviders();
-    if (privateSide) api.serverAccounts().then(setFromServer).catch(() => setFromServer(null));
     api
       .accounts()
       .finally(() => setAccountsLoading(false))
@@ -359,30 +365,46 @@ export function AccountSwitch({
   }, [loadProviders]);
   useEffect(load, [load]);
 
-  // The active Claude account is clickable while another provider is the default: it makes Claude the default again.
-  // Switching to another Claude account keeps the default provider.
-  const acctUsable = (a: Account) => !a.expired && (!a.active || !!use);
+  // "In use": the one account across every agent that new tasks take (inuse.ts, the server's rule), worked out once
+  // every status is in; while one is still loading the last answer stays.
+  const lastInUse = useRef<InUse | null | undefined>(undefined);
+  if (!providersLoading && accounts && (stubs ?? []).every((x) => loadedIds.has(x.id))) {
+    const now = accounts.find((a) => a.active)?.usage;
+    const claudeRoom = now ? roomOf([now.fiveHour, now.sevenDay].filter((w): w is NonNullable<typeof w> => !!w)) : null;
+    lastInUse.current = inUseFromStatuses(providers, use && !isAutoPick(use) ? use : null, fastSubs ?? [], fastFallback?.by ?? 'order', claudeRoom, Date.now(), preferred, { ...fastModes, ...(fastFallback?.modes ?? {}) });
+  }
+  const inUseNow = lastInUse.current ?? null;
+  const claudeInUse = (a: Account) => rowInUse(inUseNow, { claude: true, active: !!a.active }, !!a.active && !(use && !isAutoPick(use) && agentIdOf(use.provider, providers) !== 'claude'));
+  // Every Claude account but the one in use is clickable: "Use for new chats".
+  const acctUsable = (a: Account) => !a.expired && !a.limitedUntil && !claudeInUse(a);
 
-  // Instant: the dialog closes at once; the result (or the error) is flashed when the switch is done.
+  // A single-user install switches its active Claude login before recording the temporary pick.
+  const useForNew = (agent: string, account: string, name: string, first: (() => Promise<unknown>) | undefined, undoFirst: (() => Promise<unknown>) | undefined) => {
+    const wasUse = use;
+    record(tr('New chats use {name}', { name }), async () => {
+      await undoFirst?.();
+      if (preferred) await api.useForNew(preferred.agent, preferred.account);
+      else if (wasUse && !isAutoPick(wasUse)) await api.use(wasUse.provider, wasUse.model);
+      else await api.use('auto', 'auto');
+      void refreshModels();
+      loadProviders();
+    });
+    onSwitched(tr('Switching to {email}…', { email: name }));
+    onClose();
+    (first ? first() : Promise.resolve())
+      .then(() => api.useForNew(agent, account))
+      .then((r) => (setPreferred({ agent, account }), setUse(r.use), load(), void refreshModels(), onSwitched(`${tr('New chats use {name}.', { name })}${r.resumed ? ` ${tr(r.resumed > 1 ? '{n} chats go on.' : '{n} chat goes on.', { n: r.resumed })}` : ''}`)))
+      .catch((e) => (load(), void refreshModels(), onSwitched(tr('Could not switch: {error}', { error: (e as Error).message }))));
+  };
   const pickAccount = (a: Account) => {
     if (busy) return;
     if (a.expired && !server) return a.token ? undefined : signIn(a.email, false);
     if (!acctUsable(a)) return;
-    if (a.active) setCachedUse(AUTO_PICK);
-    // Z switches back: to the account that was active, or to the provider that was the default.
     const was = accounts?.find((x) => x.active && x.email !== a.email);
-    const wasUse = use;
-    if (a.active ? wasUse : was)
-      record(a.active ? tr('New tasks back on Automatic') : tr('Switched to {email}', { email: a.email }), () =>
-        a.active && wasUse ? api.use(wasUse.provider, wasUse.model) : was ? api.switchAccount(was.email, chrome && !server) : undefined,
-      );
-    else recordCant(a.active ? tr('New tasks back on Automatic') : tr('Switched to {email}', { email: a.email }), tr('The account before it is not known here; switch with ⇧A.'));
-    const req = a.active ? api.use('auto', 'auto').then((r) => ({ message: tr('New tasks run on Automatic again ({email}).', { email: a.email }), resumed: r.resumed })) : api.switchAccount(a.email, chrome && !server);
-    onSwitched(a.active ? tr('Switching new tasks back to Automatic…') : tr('Switching to {email}…', { email: a.email }));
-    onClose();
-    req
-      .then((r) => (void refreshModels(), onSwitched(r.resumed ? `${r.message} ${tr(r.resumed > 1 ? '{n} tasks go on.' : '{n} task goes on.', { n: r.resumed })}` : r.message)))
-      .catch((e) => (void refreshModels(), onSwitched(tr('Could not switch: {error}', { error: (e as Error).message }))));
+    useForNew('claude', a.email, a.email, isMultiplayer() || a.active ? undefined : () => api.switchAccount(a.email, chrome && !server), !isMultiplayer() && was ? () => api.switchAccount(was.email, chrome && !server) : undefined);
+  };
+  const useAgentAccount = (p: ProviderStatus, a: ProviderStatus) => {
+    useForNew(p.id, a.id, accountLabel(a), undefined, undefined);
   };
 
   /** A terminal for a key or a sign-in: opens at once where the app can (onStartTerminal), else when the call answers. */
@@ -400,7 +422,7 @@ export function AccountSwitch({
   };
 
   const googleLogin = useAntigravitySignIn((provider) => {
-    setCheckingIds((ids) => (ids.includes(provider.id) ? ids : [...ids, provider.id]));
+    onSwitched(tr('{name} connected.', { name: provider.email ?? provider.name }));
     load();
   });
   const terminal = (p: ProviderStatus, what: 'key' | 'login') => {
@@ -422,7 +444,7 @@ export function AccountSwitch({
   // An account added with setup-token (the phone's Add account): ⌫ or Remove asks first, then forgets it and its token.
   // Instant: the row goes at once; a failure brings it back with the error. Was it the active one, new tasks use the
   // computer's own login again.
-  const accountNote = (a: Account) => `${tr('Its token is forgotten.')}${a.active ? ` ${tr("New tasks then use this computer's own login.")}` : ''}`;
+  const accountNote = (a: Account) => `${tr('Its token is forgotten.')}${a.active ? ` ${tr("New chats then use this computer's own login.")}` : ''}`;
   const providerNote = (p: ProviderStatus) => (p.key ? tr('Its key stays on Settings › Passwords and keys › Keys.') : undefined);
   const removeAccount = (a: Account) => void ask({ title: tr('Remove {name}?', { name: a.email }), body: accountNote(a), action: tr('Remove') }).then((yes) => yes && removeAccountNow(a));
   const removeProvider = (p: ProviderStatus) => void ask({ title: tr('Remove {name}?', { name: p.name }), body: providerNote(p), action: tr('Remove') }).then((yes) => yes && removeProviderNow(p));
@@ -495,19 +517,21 @@ export function AccountSwitch({
   const pickModel = (p: ProviderStatus, model: string) => {
     setChoose(null);
     setCachedUse({ provider: p.id, model });
-    const message = tr('New tasks run on {model}.', { model: modelName(models, providers, { provider: p.id, model }) });
+    const message = tr('New chats run on {model}.', { model: modelName(models, providers, { provider: p.id, model }) });
     onSwitched(message);
     onClose();
     api
       .use(p.id, model)
-      .then((r) => (void refreshModels(), r.resumed && onSwitched(`${message} ${tr(r.resumed > 1 ? '{n} tasks go on.' : '{n} task goes on.', { n: r.resumed })}`)))
+      .then((r) => (void refreshModels(), r.resumed && onSwitched(`${message} ${tr(r.resumed > 1 ? '{n} chats go on.' : '{n} chat goes on.', { n: r.resumed })}`)))
       .catch((e) => (void refreshModels(), onSwitched(tr('Could not switch: {error}', { error: (e as Error).message }))));
   };
 
   const pick = (r: Row | undefined) => {
     if (!r) return;
     if (r.type === 'acct') pickAccount(r.a);
-    else pickProvider(r.p);
+    else if (r.type === 'pacct') {
+      if (r.a.ready && !providerLimit(r.a) && !capHit(r.a) && !rowInUse(inUseNow, { id: r.a.id }, false)) useAgentAccount(r.p, r.a);
+    } else pickProvider(r.p);
   };
 
   useEffect(() => {
@@ -516,7 +540,7 @@ export function AccountSwitch({
       if (keyAway() || rowMenuOpen() || inOverlay(e)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const cur = rows[active];
-      const prov = cur?.type === 'prov' ? cur.p : null;
+      const prov = cur?.type === 'prov' || cur?.type === 'pacct' ? cur.p : null;
       const acct = cur?.type === 'acct' && !server ? cur.a : null;
       const tokenAcct = acct?.token ? acct : null;
       if (/^[1-9]$/.test(e.key)) pick(rows[Number(e.key) - 1]);
@@ -526,9 +550,13 @@ export function AccountSwitch({
       else if (e.key === 'c' && !server) setChrome((c) => !c);
       else if (e.key === 'o' && !providersOnly) orderRef.current?.toggle();
       else if (e.key === 'a') setAdding(true);
-      else if (e.key === 'u' && (prov ? accountKinds.includes(prov.kind) : accountAgents.length > 0)) setAdding(prov && accountKinds.includes(prov.kind) ? prov.kind : accountAgents.length === 1 ? accountAgents[0].kind : true);
+      // N adds an account in the section under the keyboard: another Codex or Antigravity sign-in on its rows, else a
+      // Claude account (one key for every agent with accounts).
+      else if (e.key === 'n' && prov && accountKinds.includes(prov.kind)) setAdding(prov.kind);
       else if (e.key === 'n' && canAddAccount) setNewEmail('');
+      else if (e.key === 'n' && accountAgents.length > 0) setAdding(accountAgents.length === 1 ? accountAgents[0].kind : true);
       else if (e.key === 'y' && prov?.key) terminal(prov, 'key');
+      else if (e.key === 's' && cur?.type === 'pacct' && cur.a.loginCommand) terminal(cur.a, 'login');
       else if (e.key === 's' && prov?.loginCommand && !prov.accounts) terminal(prov, 'login');
       else if (e.key === 's' && acct && !acct.token) signIn(acct.email, false);
       else if (e.key === 'Backspace' && tokenAcct) removeAccount(tokenAcct);
@@ -553,6 +581,7 @@ export function AccountSwitch({
           setAdding(false);
           if (result?.provider) {
             const updated = result.provider;
+            if (result.connected) onSwitched(result.message ?? tr('{name} connected.', { name: updated.email ?? updated.name }));
             setProviders((l) => mergeProvider(l, updated));
             if (result.checking && !updated.ready) {
               setCheckingIds((ids) => (ids.includes(updated.id) ? ids : [...ids, updated.id]));
@@ -574,8 +603,8 @@ export function AccountSwitch({
       <Badge tone="bad">
         {tr('Limited')} · {resetText(a.limitedUntil)}
       </Badge>
-    ) : a.active ? (
-      <Badge tone={use ? undefined : 'now'}>{use ? tr('Signed in') : tr('In use')}</Badge>
+    ) : claudeInUse(a) ? (
+      <Badge tone="now">{tr('In use')}</Badge>
     ) : (
       <Badge tone="ok">{tr('Ready')}</Badge>
     );
@@ -585,7 +614,7 @@ export function AccountSwitch({
     <>
       {(shownAccounts.length > 0 || newEmail !== null) && (
         <div className="acct-section pcards-vendor">
-          <span>{privateSide && fromServer?.on ? tr('On this computer') : 'Claude'}</span>
+          <span>Claude</span>
           {canAddAccount && newEmail === null && (
             <Button variant="ghost" size="sm" icon={<I.plus />} kbd="N" onClick={() => setNewEmail('')} tip={tr('Sign in in the browser · N')}>
               {tr('Add a Claude account')}
@@ -600,12 +629,13 @@ export function AccountSwitch({
           : a.token
             ? [{ label: tr('Remove'), keys: '⌫', danger: true, confirm: accountNote(a), run: () => removeAccountNow(a) }]
             : [{ label: tr('Sign in again'), keys: 'S', run: () => signIn(a.email, false) }];
+        if (acctUsable(a)) items.unshift({ label: tr('Use for new chats'), run: () => pickAccount(a) });
         return (
           <ProviderCard
             key={a.email}
             num={i}
             on={i === active}
-            current={a.active}
+            current={claudeInUse(a)}
             disabled={!(acctUsable(a) || (a.expired && !server && !a.token)) || !!busy}
             onHover={() => setActive(i)}
             onPick={() => pickAccount(a)}
@@ -614,11 +644,12 @@ export function AccountSwitch({
             badges={
               <>
                 {accountBadge(a)}
+                {claudeInUse(a) && (a.expired || a.limitedUntil) && <Badge tone="now">{tr('In use')}</Badge>}
                 {busy === a.email && <Badge><Shimmer>{tr('Switching…')}</Shimmer></Badge>}
               </>
             }
             aside={a.usage && a.source === 'cached' ? tr('checked {when}', { when: minutesAgo(a.usage.at) }) : undefined}
-            sub={[a.org, a.plan, a.token ? tr('added in the app, for tasks only') : ''].filter(Boolean).join(' · ')}
+            sub={[a.org, a.plan, a.token ? tr('added in the app, for chats only') : ''].filter(Boolean).join(' · ')}
             note={
               a.usage
                   ? undefined
@@ -679,7 +710,7 @@ export function AccountSwitch({
           {tr('Several Claude accounts')}
           <InfoTip>
             {server
-              ? tr('To use several Claude accounts on this server, add one token per account as TASKDESK_ACCOUNT_<LABEL>_TOKEN in /etc/taskdesk/env (claude setup-token) and restart the service. At a usage limit new tasks then move to the next account.')
+              ? tr('To use several Claude accounts on this server, add one token per account as TASKDESK_ACCOUNT_<LABEL>_TOKEN in /etc/taskdesk/env (claude setup-token) and restart the service. At a usage limit new chats then move to the next account.')
               : tr('To switch between several Claude accounts, add each one here (N); they then show here with their usage.')}
           </InfoTip>
         </p>
@@ -690,7 +721,15 @@ export function AccountSwitch({
     <>
       {vendorSections.map((sec) => (
         <Fragment key={sec.id}>
-          <div className="acct-section pcards-vendor">{tr(sec.label)}</div>
+          <div className="acct-section pcards-vendor">
+            <span>{tr(sec.label)}</span>
+            {/* Like "Add a Claude account": an agent that signs in with accounts (Codex, Antigravity) adds one here. */}
+            {!sec.loading && sec.list.filter((p) => accountKinds.includes(p.kind)).slice(0, 1).map((p) => (
+              <Button key={p.id} variant="ghost" size="sm" icon={<I.plus />} kbd="N" onClick={() => setAdding(p.kind)} tip={tr('Sign in to one more account · N')}>
+                {addAccountLabel(p.kind, tr)}
+              </Button>
+            ))}
+          </div>
           {sec.loading ? (
             <div role="status" aria-busy="true" aria-label={tr('Loading…')}>
               {sec.stubs.map((s, k) => (
@@ -709,8 +748,36 @@ export function AccountSwitch({
             </div>
           ) : (
             sec.list.map((p) => {
+              if (showsAccounts(p)) {
+                // Codex, Antigravity: one card per account, like the Claude accounts, and no card of the agent above them.
+                return (
+                  <Fragment key={p.id}>
+                    <ProviderAccounts
+                      provider={p}
+                      inUse={inUseNow}
+                      onUse={(a) => useAgentAccount(p, a)}
+                      checking={checkingIds}
+                      canRemove={admin}
+                      items={() => [
+                        ...(p.ready ? [{ label: tr('Choose a model'), keys: '↵', run: () => pickProvider(p) }] : []),
+                        ...(accountKinds.includes(p.kind) ? [{ label: tr('Add account'), keys: 'N', run: () => setAdding(p.kind) }] : []),
+                        ...(p.key ? [{ label: p.ready && !/sign|ChatGPT/i.test(p.status) ? tr('Replace key') : tr('Enter key'), keys: 'Y', run: () => terminal(p, 'key') }] : []),
+                      ]}
+                      card={() => {
+                        const j = num() - 1;
+                        return { num: j, on: j === active, onHover: () => setActive(j), disabled: !!busy };
+                      }}
+                      onOrder={(order) => saveAccountOrder(p, order)}
+                      onSignIn={(a) => terminal(a, 'login')}
+                      onRemove={(a) => removeAccountOf(p, a)}
+                      onEmail={(a) => setEmailFor(a.id)}
+                      more={(a) => emailFor === a.id && <ProviderEmailForm provider={a} onClose={() => setEmailFor(null)} onSaved={loadProviders} />}
+                    />
+                  </Fragment>
+                );
+              }
               const i = num() - 1;
-              const isUse = use?.provider === p.id;
+              const isUse = rowInUse(inUseNow, { id: p.id }, use?.provider === p.id);
               const wins = p.ready ? providerWins(p.usage) : [];
               const limit = p.ready ? providerLimit(p) : null;
               const kindLabel = KIND_INFO.find((k) => k.kind === p.kind)?.label;
@@ -718,14 +785,14 @@ export function AccountSwitch({
               const keyLabel = p.ready && !/sign|ChatGPT/i.test(p.status) ? tr('new key') : tr('enter key');
               const loginLabel = p.signIn ? tr('sign in with {how}', { how: p.signIn }) : tr('sign in');
               // One provider per agent: its accounts are rows of their own under it (ProviderAccounts).
-              const folded = (p.accounts?.length ?? 0) > 1;
               const items: Item[] = [
-                ...(!folded && !p.emailReported ? [{ label: tr('Account email'), run: () => setEmailFor(p.id) }] : []),
+                ...(!p.emailReported ? [{ label: tr('Account email'), run: () => setEmailFor(p.id) }] : []),
+                ...(p.ready && !limit && !isUse ? [{ label: tr('Use for new chats'), run: () => useAgentAccount(p, p) }] : []),
                 ...(p.ready ? [{ label: tr('Choose a model'), keys: '↵', run: () => pickProvider(p) }] : []),
-                ...(!folded && p.loginCommand ? [{ label: p.signIn ? tr('Sign in with {with}', { with: p.signIn }) : tr('Sign in'), keys: 'S', run: () => terminal(p, 'login') }] : []),
+                ...(p.loginCommand ? [{ label: p.signIn ? tr('Sign in with {with}', { with: p.signIn }) : tr('Sign in'), keys: 'S', run: () => terminal(p, 'login') }] : []),
                 ...(accountKinds.includes(p.kind) ? [{ label: tr('Add account'), keys: 'U', run: () => setAdding(p.kind) }] : []),
                 ...(p.key ? [{ label: p.ready && !/sign|ChatGPT/i.test(p.status) ? tr('Replace key') : tr('Enter key'), keys: 'Y', run: () => terminal(p, 'key') }] : []),
-                ...(admin && !folded ? [{ label: tr('Remove'), keys: '⌫', danger: true, confirm: providerNote(p) ?? true, run: () => removeProviderNow(p) }] : []),
+                ...(admin ? [{ label: tr('Remove'), keys: '⌫', danger: true, confirm: providerNote(p) ?? true, run: () => removeProviderNow(p) }] : []),
               ];
               const card = (
                 <ProviderCard
@@ -741,21 +808,21 @@ export function AccountSwitch({
                   name={p.name}
                   badges={
                     <>
-                      {!p.ready && checkingIds.includes(p.id) ? <Badge><Shimmer>{tr('Checking…')}</Shimmer></Badge> : !p.ready ? <Badge tone="bad">{tr('Not ready')}</Badge> : limit ? <Badge tone="bad">{tr('Limited')}{limit.resetsAt ? ` · ${resetText(limit.resetsAt)}` : ''}</Badge> : <Badge tone="ok">{tr('Ready')}</Badge>}
-                      {isUse && <Badge tone="now">{tr('New tasks')} · {modelName(models, providers, use!).split(' · ')[0]}</Badge>}
+                      {!p.ready && checkingIds.includes(p.id) ? <Badge><Shimmer>{tr('Checking…')}</Shimmer></Badge> : !p.ready ? <Badge tone="bad">{tr('Not ready')}</Badge> : limit ? <Badge tone="bad">{tr('Limited')}{limit.resetsAt ? ` · ${resetText(limit.resetsAt)}` : ''}</Badge> : isUse ? <Badge tone="now">{tr('In use')}</Badge> : <Badge tone="ok">{tr('Ready')}</Badge>}
+                      {isUse && (!p.ready || limit) && <Badge tone="now">{tr('In use')}</Badge>}
                       {busy === p.id && <Badge>{tr('Switching…')}</Badge>}
                     </>
                   }
-                  sub={folded ? tr('{n} accounts · new tasks take the first one with room', { n: p.accounts!.length }) : [p.email, sub].filter(Boolean).join(' · ')}
-                  note={folded ? undefined : !p.ready && checkingIds.includes(p.id) ? <Shimmer>{tr('Sign-in complete. Checking your connection…')}</Shimmer> : !p.ready ? serverText(p.status) : undefined}
-                  noteBad={!folded && !p.ready && !checkingIds.includes(p.id)}
-                  bars={folded ? undefined : <WinBars wins={wins} />}
+                  sub={[p.email, sub].filter(Boolean).join(' · ')}
+                  note={!p.ready && checkingIds.includes(p.id) ? <Shimmer>{tr('Sign-in complete. Checking your connection…')}</Shimmer> : !p.ready ? serverText(p.status) : undefined}
+                  noteBad={!p.ready && !checkingIds.includes(p.id)}
+                  bars={<WinBars wins={wins} />}
                   keys={[
                     ...(p.ready ? [['↵', tr('choose a model')] as KeyHint] : []),
-                    ...(!folded && p.loginCommand ? [['S', loginLabel] as KeyHint] : []),
-                    ...(accountKinds.includes(p.kind) ? [['U', tr('add account')] as KeyHint] : []),
+                    ...(p.loginCommand ? [['S', loginLabel] as KeyHint] : []),
+                    ...(accountKinds.includes(p.kind) ? [['N', tr('add account')] as KeyHint] : []),
                     ...(p.key ? [['Y', keyLabel] as KeyHint] : []),
-                    ...(admin && !folded ? [['⌫', tr('remove')] as KeyHint] : []),
+                    ...(admin ? [['⌫', tr('remove')] as KeyHint] : []),
                   ]}
                   items={items}
                 >
@@ -764,25 +831,10 @@ export function AccountSwitch({
                       <SecretLink name={p.key} />
                     </div>
                   )}
-                  {!folded && emailFor === p.id && <ProviderEmailForm provider={p} onClose={() => setEmailFor(null)} onSaved={loadProviders} />}
+                  {emailFor === p.id && <ProviderEmailForm provider={p} onClose={() => setEmailFor(null)} onSaved={loadProviders} />}
                 </ProviderCard>
               );
-              if (!folded) return card;
-              return (
-                <Fragment key={p.id}>
-                  {card}
-                  <ProviderAccounts
-                    provider={p}
-                    checking={checkingIds}
-                    canRemove={admin}
-                    onOrder={(order) => saveAccountOrder(p, order)}
-                    onSignIn={(a) => terminal(a, 'login')}
-                    onRemove={(a) => removeAccountOf(p, a)}
-                    onEmail={(a) => setEmailFor(a.id)}
-                    more={(a) => emailFor === a.id && <ProviderEmailForm provider={a} onClose={() => setEmailFor(null)} onSaved={loadProviders} />}
-                  />
-                </Fragment>
-              );
+              return card;
             })
           )}
         </Fragment>
@@ -799,19 +851,19 @@ export function AccountSwitch({
         sub={
           noModel && noModel === waiting
             ? waiting > 1
-              ? tr('No AI model is connected yet, so {n} tasks wait. Connect one below, then reply to go on.', { n: waiting })
-              : tr('No AI model is connected yet, so 1 task waits. Connect one below, then reply to go on.')
+              ? tr('No AI model is connected yet, so {n} chats wait. Connect one below, then reply to go on.', { n: waiting })
+              : tr('No AI model is connected yet, so 1 chat waits. Connect one below, then reply to go on.')
             : loginExpired && loginExpired === waiting
               ? waiting > 1
-                ? tr('The Claude login expired, so {n} tasks wait. Sign in again (S on the account) or pick another account, then reply to go on.', { n: waiting })
-                : tr('The Claude login expired, so 1 task waits. Sign in again (S on the account) or pick another account, then reply to go on.')
+                ? tr('The Claude login expired, so {n} chats wait. Sign in again (S on the account) or pick another account, then reply to go on.', { n: waiting })
+                : tr('The Claude login expired, so 1 chat waits. Sign in again (S on the account) or pick another account, then reply to go on.')
               : waiting
                 ? waiting > 1
-                  ? tr('{n} tasks wait for a usage limit. Pick an account or a model and they go on.', { n: waiting })
-                  : tr('{n} task waits for a usage limit. Pick an account or a model and it goes on.', { n: waiting })
+                  ? tr('{n} chats wait for a usage limit. Pick an account or a model and they go on.', { n: waiting })
+                  : tr('{n} chat waits for a usage limit. Pick an account or a model and it goes on.', { n: waiting })
                 : providersOnly
-                  ? tr('Google Antigravity, OpenAI Codex, OpenRouter, local models or a custom endpoint. Pick one and new tasks run on it.')
-                  : tr('New tasks run on the account or provider you pick.')
+                  ? tr('Google Antigravity, OpenAI Codex, OpenRouter, local models or a custom endpoint. Pick one and new chats run on it.')
+                  : tr('New chats run on the account or provider you pick.')
         }
       >
         <span className="pcards-head-acts">
@@ -841,34 +893,6 @@ export function AccountSwitch({
               </div>
             ))}
           </div>
-        )}
-        {privateSide && fromServer?.on && !providersOnly && (
-          <>
-            <div className="acct-section pcards-vendor">{tr('From your Taskdesk server')}</div>
-            {!fromServer.reachable ? (
-              <p className="acct-note acct-server-note">{tr("The server is not reachable right now. Private chats use this computer's accounts below until it is back.")}</p>
-            ) : !fromServer.accounts.length ? (
-              <p className="acct-note acct-server-note">{tr("The server has no Claude account for you. Private chats use this computer's accounts below.")}</p>
-            ) : (
-              fromServer.accounts.map((a) => (
-                <ProviderCard
-                  key={a.id}
-                  className="server-acct"
-                  logo={<Logo kind="claude" />}
-                  name={a.name}
-                  badges={
-                    <>
-                      {a.state === 'problem' && <Badge tone="bad" tip={a.problem ?? undefined}>{tr('Not usable')}</Badge>}
-                      {a.state === 'limited' && <Badge tone="bad">{tr('Limited')}{a.until ? ` · ${resetText(a.until)}` : ''}</Badge>}
-                    </>
-                  }
-                  sub={a.plan}
-                  note={a.usage ? undefined : tr('Usage shows after its first chat')}
-                  bars={a.usage ? <UsageBars usage={a.usage} /> : undefined}
-                />
-              ))
-            )}
-          </>
         )}
         {claudeBlock()}
         {providerBlock()}
@@ -906,7 +930,7 @@ export function AccountSwitch({
         </div>
       )}
       {error && <Notice tone="danger">{error}</Notice>}
-      {!providersOnly && accounts && accounts.length > 1 && server && <p className="acct-note">{tr('New tasks use the account in use; running tasks keep theirs. At a usage limit Taskdesk moves on to the next account by itself.')}</p>}
+      {!providersOnly && accounts && accounts.length > 1 && server && <p className="acct-note">{tr('New chats use the account in use; running chats keep theirs. At a usage limit Taskdesk moves on to the next account by itself.')}</p>}
       {accounts && accounts.length > 1 && !server && (
         <div className="acct-opts">
           <span className="acct-opt">
@@ -915,7 +939,7 @@ export function AccountSwitch({
           </span>
         </div>
       )}
-      {!providersOnly && !privateSide && (
+      {!providersOnly && (
         <SubscriptionOrder section ref={orderRef} providers={providers} claudeReady={!!accounts?.some((a) => !a.expired)} rev={providers} initialSubs={fastSubs} initialFallback={fastFallback} onSaved={onSwitched} onError={(e) => setError((e as Error).message)} />
       )}
       <div className="dialog-bar">
@@ -925,7 +949,7 @@ export function AccountSwitch({
           <span className="hint-item"><Kbd>A</Kbd> {tr('add a provider')}</span>
           {!server && (<><span className="hint-item"><Kbd>S</Kbd> {tr('sign in again')}</span><span className="hint-item"><Kbd>N</Kbd> {tr('new account')}</span></>)}
           <span className="hint-item"><Kbd>R</Kbd> {tr('refresh')}</span>
-          {!providersOnly && !privateSide && <span className="hint-item"><Kbd>O</Kbd> {tr('next subscription')}</span>}
+          {!providersOnly && <span className="hint-item"><Kbd>O</Kbd> {tr('next subscription')}</span>}
         </span>
         <span style={{ flex: 1 }} />
         <CloseButton onClose={() => !busy && onClose()} />
@@ -953,8 +977,8 @@ export function TaskModel({ task, onClose, onDone }: { task: Task; onClose: () =
   const { models, providers } = useModels();
   return (
     <Surface className="acct-dialog" onClose={onClose}>
-        <h2>{tr('Model of this task')}</h2>
-        <p className="dialog-lede">{tr('Now: {model}.', { model: task.route && !task.provider ? (task.route.pick === 'pending' ? tr('Automatic') : tr('Automatic ({model})', { model: modelName(models, providers, { provider: 'claude', model: task.model }) })) : modelName(models, providers, { provider: task.provider ?? 'claude', model: task.model }) })} {task.incognito ? tr('An incognito task stays in its box: only agents that have one are listed.') : tr('Another provider starts a new chat with a handover of the chat.')}</p>
+        <h2>{tr('Model of this chat')}</h2>
+        <p className="dialog-lede">{tr('Now: {model}.', { model: task.route ? (task.route.pick === 'pending' ? tr('Automatic') : tr('Automatic ({model})', { model: modelName(models, providers, { provider: task.provider ?? 'claude', model: task.model }) })) : modelName(models, providers, { provider: task.provider ?? 'claude', model: task.model }) })} {task.incognito ? tr('An incognito chat stays in its box: only agents that have one are listed.') : tr('Another provider starts a new chat with a handover of the chat.')}</p>
         <div className="acct-models static">
           <ModelPicker
             className="pick"
@@ -963,12 +987,12 @@ export function TaskModel({ task, onClose, onDone }: { task: Task; onClose: () =
             incognito={task.incognito}
             place={task.place}
             auto
-            current={task.route && !task.provider ? AUTO_PICK : { provider: task.provider ?? 'claude', model: task.model }}
+            current={task.route ? AUTO_PICK : { provider: task.provider ?? 'claude', model: task.model }}
             onClose={onClose}
             onPick={(m) => {
               // Instant: closes and says so at once; a failure is flashed.
               onDone(tr('Model: {model}.', { model: modelName(models, providers, m) }));
-              const was = task.route && !task.provider ? { provider: 'auto', model: 'auto' } : { provider: task.provider ?? 'claude', model: task.model };
+              const was = task.route ? { provider: 'auto', model: 'auto' } : { provider: task.provider ?? 'claude', model: task.model };
               record(tr('Model {model} for “{title}”', { model: modelName(models, providers, m), title: task.title.slice(0, 40) }), () => api.setModel(task.id, was.provider, was.model));
               api.setModel(task.id, m.provider, m.model).catch((e) => onDone(tr('Could not change the model: {error}', { error: (e as Error).message })));
             }}
@@ -990,30 +1014,26 @@ export function TaskModel({ task, onClose, onDone }: { task: Task; onClose: () =
 
 export type PaletteCommand = { id: string; label: string; group: string; keys?: string; hint?: string };
 
-const norm = (s: string) => s.toLowerCase().normalize('NFKD');
-function score(cmd: PaletteCommand, q: string): number {
-  if (!q) return 1;
-  const label = norm(cmd.label);
-  const words = norm(q).split(/\s+/).filter(Boolean);
-  if (!words.every((w) => label.includes(w) || norm(cmd.group).includes(w) || norm(cmd.hint ?? '').includes(w))) return 0;
-  return label.startsWith(words[0]) ? 3 : label.split(/\s+/).some((w) => w.startsWith(words[0])) ? 2 : 1;
-}
-
 export function CommandPalette({ commands, extra, onRun, onClose, placeholder }: { commands: PaletteCommand[]; extra?: (q: string) => PaletteCommand[]; onRun: (id: string) => void; onClose: () => void; /** The field's hint (G S: "Switch to a server"); default "Search commands". */ placeholder?: string }) {
   const tr = useT();
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
   const shown = useMemo(() => {
-    const hits = commands.map((c, i) => ({ c, i, s: score(c, q.trim()) })).filter((x) => x.s > 0);
-    // Typed: best match first. Empty: one block per group, in the order the groups first appear.
-    const order = [...new Set(commands.map((c) => c.group))];
-    if (q.trim()) hits.sort((a, b) => b.s - a.s || a.i - b.i);
-    else hits.sort((a, b) => order.indexOf(a.c.group) - order.indexOf(b.c.group) || a.i - b.i);
-    // Typed: the settings that fit come after the commands (Settings › … in the hint), never twice the same label.
-    const more = q.trim() && extra ? extra(q.trim()).filter((m) => !hits.some((x) => norm(x.c.label) === norm(m.label))) : [];
-    return [...hits.map((x) => x.c), ...more];
+    const query = q.trim();
+    if (!query) {
+      // Keep each group together in the order it first appears.
+      const order = [...new Set(commands.map((c) => c.group))];
+      return order.flatMap((group) => commands.filter((c) => c.group === group));
+    }
+    const hits = rankBy(commands, query, (c) => [c.label, c.group, c.hint]);
+    // Settings and PR results follow the commands, with duplicate labels removed.
+    const labels = new Set(hits.map((c) => fold(c.label)));
+    const more = extra?.(query).filter((c) => !labels.has(fold(c.label))) ?? [];
+    return [...hits, ...more];
   }, [commands, extra, q]);
+  useEffect(() => searchRef.current?.focus(), []);
   useEffect(() => setActive(0), [q]);
   useEffect(() => {
     listRef.current?.querySelector('.pal-row.on')?.scrollIntoView({ block: 'nearest' });
@@ -1027,13 +1047,16 @@ export function CommandPalette({ commands, extra, onRun, onClose, placeholder }:
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (keyAway()) return;
+      if (e.isComposing || e.defaultPrevented) return;
       const down = e.key === 'ArrowDown' || (e.ctrlKey && e.key === 'n');
       const up = e.key === 'ArrowUp' || (e.ctrlKey && e.key === 'p');
-      if (down) setActive((i) => Math.min(shown.length - 1, i + 1));
+      if (down) setActive((i) => Math.max(0, Math.min(shown.length - 1, i + 1)));
       else if (up) setActive((i) => Math.max(0, i - 1));
-      else if (e.key === 'Enter') run(shown[active]);
-      else if (e.key === 'Escape' || (modKey(e) && e.key.toLowerCase() === 'k')) onClose();
+      else if (e.key === 'Enter' && (e.target === searchRef.current || !(e.target instanceof HTMLButtonElement))) run(shown[active]);
+      else if (e.key === 'Escape' && q) {
+        setQ('');
+        searchRef.current?.focus();
+      } else if (e.key === 'Escape' || (modKey(e) && e.key.toLowerCase() === 'k')) onClose();
       else return;
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -1045,10 +1068,13 @@ export function CommandPalette({ commands, extra, onRun, onClose, placeholder }:
   let lastGroup = '';
   return (
     <Surface className="palette" onClose={onClose} aria-label={tr('Command palette')}>
-        <Input bare autoFocus className="pal-input" value={q} onChange={(e) => setQ(e.target.value)} placeholder={placeholder ?? tr('Search commands')} aria-label={placeholder ?? tr('Search commands')} spellCheck={false}
+        <SearchField ref={searchRef} className="pal-search" value={q} onChange={setQ} placeholder={placeholder ?? tr('Search commands')}
           role="combobox" aria-expanded={shown.length > 0} aria-controls="palette-list" aria-activedescendant={shown[active] ? `palette-row-${active}` : undefined} aria-autocomplete="list" />
         <div className="pick-list pal-list" ref={listRef} id="palette-list" role={shown.length > 0 ? 'listbox' : undefined} aria-label={placeholder ?? tr('Search commands')}>
-          {shown.length === 0 && <Empty center>{tr('No command matches.')}</Empty>}
+          {!shown.length && (q.trim() ? <SearchEmpty query={q} things={tr('commands')} onClear={() => {
+            setQ('');
+            searchRef.current?.focus();
+          }} /> : <Empty center>{tr('No command matches.')}</Empty>)}
           {shown.map((c, i) => {
             // Typed: one head above the tasks found by a PR and the settings found (they follow the commands).
             const head = c.group !== lastGroup && (!q.trim() || c.id.startsWith('setting:') || c.id.startsWith('pr-task:')) ? c.group : null;
@@ -1057,7 +1083,7 @@ export function CommandPalette({ commands, extra, onRun, onClose, placeholder }:
               <div key={c.id}>
                 {head && <div className="pal-group">{head}</div>}
                 <button type="button" id={`palette-row-${i}`} role="option" aria-selected={i === active} tabIndex={-1} className={`pal-row ${i === active ? 'on' : ''}`} onMouseMove={() => setActive(i)} onClick={() => run(c)} aria-keyshortcuts={ariaKeys(c.keys ? paletteKeys(c.keys) ?? undefined : undefined)}>
-                  <span className="pal-label">{c.label}</span>
+                  <span className="pal-label"><Highlight text={c.label} query={q} /></span>
                   {c.hint && (i === active || c.id.startsWith('setting:')) && <span className="pal-hint">{keyText(c.hint)}</span>}
                   {c.keys && paletteKeys(c.keys) && (
                     <span className="pal-keys" aria-hidden="true">
@@ -1099,6 +1125,11 @@ function presets(nowMs: number): { label: string; at: number }[] {
 }
 
 /** H everywhere: a task's reminder, and the Inbox's snooze (InboxPage.tsx) with its own `heading`, `lede` and clear row. */
+function localMinute(at: number): string {
+  const d = new Date(at);
+  return new Date(at - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
 export function RemindDialog({ title, current, onPick, onClear, onClose, heading, lede, clear }: {
   title: string;
   current: number | null;
@@ -1115,6 +1146,8 @@ export function RemindDialog({ title, current, onPick, onClear, onClose, heading
   const tr = useT();
   const [now] = useState(() => Date.now());
   const [custom, setCustom] = useState('');
+  const [picked, setPicked] = useState(() => current ? localMinute(current) : '');
+  const picker = useRef<HTMLFormElement>(null);
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const q = custom.trim().toLowerCase();
@@ -1139,6 +1172,12 @@ export function RemindDialog({ title, current, onPick, onClear, onClose, heading
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (keyAway()) return;
+      if (picker.current?.contains(e.target as Node) && e.key !== 'Escape') return;
+      if (e.key === 'Tab' && !e.shiftKey && e.target === inputRef.current) {
+        e.preventDefault();
+        picker.current?.querySelector('input')?.focus();
+        return;
+      }
       // ⌘ (Ctrl outside the Mac) keys belong to the app; Ctrl+N/P/J/K move the pick only on the Mac, where Ctrl is free.
       if (modKey(e) || e.altKey) return;
       if (e.key === 'Escape') {
@@ -1180,6 +1219,14 @@ export function RemindDialog({ title, current, onPick, onClear, onClose, heading
           />
           {q && rows.length === 0 && <span className="remind-preview bad">{tr('Not a time')}</span>}
         </div>
+        <form ref={picker} className="flex items-center gap-2 my-2" onSubmit={(e) => {
+          e.preventDefault();
+          const at = Date.parse(picked);
+          if (at > Date.now() && localMinute(at) === picked) onPick(at);
+        }}>
+          <Input type="datetime-local" aria-label={tr("Date and time")} min={localMinute(now + 60000)} value={picked} onChange={(e) => setPicked(e.target.value)} />
+          <Button type="submit" size="sm" disabled={!(Date.parse(picked) > Date.now()) || localMinute(Date.parse(picked)) !== picked}>{tr("Set reminder")}</Button>
+        </form>
         <div className="pick-list remind-list">
           {rows.map((r, i) => (
             <button type="button" key={r.key} className={`pal-row ${i === sel ? 'on' : ''}`} onMouseMove={() => setActive(i)} onClick={r.run}>

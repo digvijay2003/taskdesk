@@ -23,6 +23,9 @@ struct PwOverview: Decodable {
         var platform: String?
         /// It still needs the one-time switch to the bound key (web/bindswitch.ts); done on that computer, not here.
         var switchKey: Bool?
+        /// Its display name (the only name shown; ComputerName.swift).
+        var label: String?
+        var shown: String { ComputerName.label(label, host) }
         var id: String { publicKey }
     }
     struct ToSetUp: Decodable, Identifiable { var mac: String; var name: String; var platform: String?; var id: String { mac } }
@@ -192,9 +195,7 @@ struct PwImportView: View {
     /// The apps in the web's order, the one used last time first; a search keeps those whose name or id matches.
     private var shown: [PwApp] {
         let apps = PwApps.all.sorted { ($0.id == last ? 0 : 1) < ($1.id == last ? 0 : 1) }
-        let needle = q.trimmingCharacters(in: .whitespaces).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-        guard !needle.isEmpty else { return apps }
-        return apps.filter { tr($0.name).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).contains(needle) || $0.name.lowercased().contains(needle) || $0.id.contains(needle) }
+        return SearchMatch.rank(apps, q) { [tr($0.name), $0.name, $0.id] }
     }
 
     var body: some View {
@@ -217,13 +218,13 @@ struct PwImportView: View {
 
     private var chooser: some View {
         List {
-            if let result { Section { Label(result, systemImage: "checkmark.circle.fill").foregroundStyle(.green).font(.subheadline) } }
+            if let result { Section { ResultLabel(text: result, ok: true) } }
             Section {
                 ForEach(shown) { a in
                     Button { choose(a) } label: {
                         HStack(spacing: 12) {
                             PwAppLogo(app: a)
-                            Text(tr(a.name)).foregroundStyle(.primary)
+                            Text(tr(a.name), highlighting: q).foregroundStyle(.primary)
                             Spacer()
                             if a.id == last && q.isEmpty { Text(tr("last time")).font(.caption).foregroundStyle(.secondary) }
                         }
@@ -232,8 +233,9 @@ struct PwImportView: View {
                 if shown.isEmpty { Text(tr("No match. Pick Other (CSV) when your app exports a CSV file.")).font(.subheadline).foregroundStyle(.secondary) }
             } header: { Text(tr("Which password manager do you use?")) }
         }
-        .searchable(text: $q, prompt: tr("Search password managers"))
-        .onSubmit(of: .search) { if let first = shown.first { choose(first) } }
+        .pinnedSearch($q, prompt: tr("Search password managers")) {
+            if let first = shown.first { choose(first) }
+        }
     }
 
     private func steps(_ app: PwApp) -> some View {
@@ -349,7 +351,7 @@ struct PwDevicesSection: View {
 
     var body: some View {
         Section {
-            if let note { Label(note.text, systemImage: note.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill").foregroundStyle(note.ok ? Color.green : Color.red).font(.subheadline) }
+            if let note { ResultLabel(text: note.text, ok: note.ok) }
             if let overview {
                 LabeledContent(tr(P.phone), value: overview.phone == true ? tr("Ready") : tr("Not set up"))
                 let computers = overview.computers ?? []
@@ -363,7 +365,7 @@ struct PwDevicesSection: View {
             if let mac { ComputerLoginsRows(mac: mac, logins: logins, reload: reload) }
         } header: {
             Text(tr(P.devices))
-                .confirmationDialog(tr("Remove {host}?", ["host": removing?.host ?? ""]), isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
+                .confirmationDialog(tr("Remove {host}?", ["host": removing?.shown ?? ""]), isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
                     Button(tr("Remove"), role: .destructive) { if let c = removing { Task { await remove(c) } } }
                 } message: { Text(tr("Remove this computer: its copies of your vaults go, your other devices keep theirs")) }
         } footer: {
@@ -373,13 +375,13 @@ struct PwDevicesSection: View {
 
     private func computerRow(_ c: PwOverview.Computer) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(c.host).font(.subheadline.weight(.medium))
+            Text(c.shown).font(.subheadline.weight(.medium))
             Text([c.online ? tr("Online") : tr("Offline"), c.linked ? tr("Linked with your phone") : tr("Not linked with your phone"), c.toShare > 0 ? tr("{n} vaults only there", ["n": c.toShare]) : ""].filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary) // i18n-ignore
             HStack(spacing: 16) {
                 if c.linked && c.toShare > 0 {
                     Button { Task { await share(c) } } label: {
                         if busy == "share-" + c.publicKey {
-                            Text(tr("Waiting for {host}…", ["host": c.host])).shimmer()
+                            Text(tr("Waiting for {host}…", ["host": c.shown])).shimmer()
                         } else { Text(tr("Give phone {n} vaults", ["n": c.toShare])) }
                     }
                     .disabled(busy != nil || !c.online)
@@ -389,11 +391,11 @@ struct PwDevicesSection: View {
             .font(.caption.weight(.semibold))
             .buttonStyle(.borderless)
             if c.linked && c.toShare > 0 && !c.online {
-                Text(tr("{host} is offline: open Taskdesk there to give your phone its vaults.", ["host": c.host])).font(.caption).foregroundStyle(.orange)
+                Text(tr("{host} is offline: open Taskdesk there to give your phone its vaults.", ["host": c.shown])).font(.caption).foregroundStyle(.orange)
             }
             // The one-time switch to the bound key runs on that computer (Touch ID there); the phone only says so.
             if c.switchKey == true {
-                Label(tr("{host} needs a one-time security switch; open Taskdesk on it", ["host": c.host]), systemImage: "lock.shield").font(.caption).foregroundStyle(.orange)
+                Label(tr("{host} needs a one-time security switch; open Taskdesk on it", ["host": c.shown]), systemImage: "lock.shield").font(.caption).foregroundStyle(.orange)
             }
         }
     }
@@ -443,7 +445,7 @@ struct PwDevicesSection: View {
         defer { busy = nil }
         do {
             let r = try await api.computerShare(mac: c.mac)
-            if let e = r.error { note = (false, e) } else if r.shared > 0 { note = (true, tr("Your phone has the vaults of {host} now.", ["host": c.host])) } else { note = (false, tr("{host} did not give any vault. Approve it there, then try again.", ["host": c.host])) }
+            if let e = r.error { note = (false, e) } else if r.shared > 0 { note = (true, tr("Your phone has the vaults of {host} now.", ["host": c.shown])) } else { note = (false, tr("{host} did not give any vault. Approve it there, then try again.", ["host": c.shown])) }
             await reload()
         } catch { note = (false, error.localizedDescription) }
     }
@@ -452,12 +454,12 @@ struct PwDevicesSection: View {
         removing = nil
         guard let api = store.api else { return }
         // A destructive change of the vaults' keys: the phone's owner confirms it ({biometry} or the passcode).
-        do { try await LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: tr("Remove {host} from your vaults", ["host": c.host])) } catch { return }
+        do { try await LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: tr("Remove {host} from your vaults", ["host": c.shown])) } catch { return }
         busy = "remove-" + c.publicKey
         defer { busy = nil }
         do {
             try await api.siteLoginsRemoveMac(publicKey: c.publicKey)
-            note = (true, tr("{host} removed: its copies are gone, your other devices keep approving.", ["host": c.host]))
+            note = (true, tr("{host} removed: its copies are gone, your other devices keep approving.", ["host": c.shown]))
             await reload()
         } catch { note = (false, error.localizedDescription) }
     }
@@ -480,7 +482,7 @@ struct PwCopyInSection: View {
         let vaults = overview.vaults ?? []
         let syncing = vaults.filter { $0.from?.sync == true }
         Section {
-            if let note { Label(note.text, systemImage: note.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill").foregroundStyle(note.ok ? Color.green : Color.red).font(.subheadline) }
+            if let note { ResultLabel(text: note.text, ok: note.ok) }
             if free.isEmpty || vaults.isEmpty {
                 Text(free.isEmpty ? tr("No connected vault that fills at once.") : tr("No vault yet")).foregroundStyle(.secondary)
             } else {

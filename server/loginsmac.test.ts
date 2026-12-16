@@ -25,6 +25,7 @@ const onMac = await import('./loginsonmac.ts');
 const mac = await import('./loginsmac.ts');
 const sig = await import('./macguardsig.ts');
 const flow = await import('./loginflow.ts');
+const { until } = await import('./testuntil.ts');
 
 const keep = setInterval(() => {}, 1000);
 after(() => clearInterval(keep));
@@ -104,7 +105,7 @@ test('adding the Mac: only the key the pairing covered, only signed by that pair
   sl.notePairing('alice', { phoneKey: phoneGuard.pub, loginsKey: null, host: 'alices-mac' });
   assert.throws(() => sl.setMacKey('alice', { publicKey: macKey.pub, text, signature: phoneGuard.sign(text), sealed: {} }), /Pair this phone/);
   sl.notePairing('alice', { phoneKey: phoneGuard.pub, loginsKey: macKey.pub, host: 'alices-mac' });
-  assert.deepEqual(sl.overview('alice').macToAdd, { host: 'alices-mac' });
+  assert.deepEqual(sl.overview('alice').macToAdd, { host: 'alices-mac', label: 'alices-mac' });
   const other = key();
   // A key the pairing did not cover (an agent on the Mac, or the server, swapped one in) is refused, even signed.
   assert.throws(() => sl.setMacKey('alice', { publicKey: other.pub, text: sl.macKeyText(other.pub), signature: phoneGuard.sign(sl.macKeyText(other.pub)), sealed: {} }), /not the logins key/);
@@ -363,4 +364,53 @@ test('the helper: the signed bundle is preferred over the one built here; logins
     else process.env.TASKDESK_LOGINS_HELPER = saved;
     fs.rmSync(home, { recursive: true, force: true });
   }
+});
+
+test("a sealed connector on the Mac: one Touch ID opens its vault for this Mac's own use, the Mac claims, refreshes and hands over only the access token", async () => {
+  const cm = (await import('node:module')).createRequire(import.meta.url)('../electron/connmint.cjs');
+  const calls: string[] = [];
+  mac._setMintFetch((async (_u: string, init: { body: string }) => {
+    calls.push(new URLSearchParams(init.body).get('refresh_token')!);
+    return { ok: true, status: 200, json: async () => ({ access_token: `AT-${calls.length}`, expires_in: 3600 }) };
+  }) as unknown as typeof fetch);
+  mac._setNotify(() => {});
+  const shown: Record<string, unknown>[] = [];
+  // The helper as native/loginskey.swift: `keep` boxes open for "keep" only, printed as `kept`.
+  let keepsHere = false;
+  mac._setHelper(async (args, input) => {
+    if (args[0] === 'pubkey') return { publicKey: macKey.pub, bound: true, canBind: true, ...(keepsHere ? { keep: true } : {}) };
+    const req = JSON.parse(input ?? '{}');
+    shown.push(req);
+    const kept = Object.fromEntries(Object.entries((req.keep ?? {}) as Record<string, import('./sealed.ts').Sealed>).map(([slug, b]) => [slug, sealed.open(macKey.priv, macKey.pub, b, sealed.aadFor('keep', 'alice', slug))]));
+    return { ok: true, tokens: {}, kept };
+  });
+  const v = key();
+  const vk = Buffer.alloc(32);
+  v.priv.copy(vk, 32 - v.priv.length);
+  const token = `tdv_${Buffer.from(JSON.stringify({ p: 'alice', v: 'connector-sign-ins', k: vk.toString('base64url') })).toString('base64url')}`;
+  const item = 'b'.repeat(26);
+  const bundle = { v: 1, mint: { kind: 'oauth', tokenUrl: 'https://login.provider.example/token', clientId: 'cid', refreshToken: 'RT-1' } };
+  const ask = { t: 'logins-ask', id: 'login_dddddddddddd', rev: 1, person: 'alice', taskTitle: 'Mail triage', reason: 'search_mail', sites: ['gmail (read only)'], items: [], minutes: 30, sealed: {}, vaultNames: {}, kind: 'secret', mint: { vault: 'connector-sign-ins', item, name: 'gmail sign-in', box: sealed.seal(v.pub, JSON.stringify(bundle), cm.fieldAad('alice', 'connector-sign-ins', item, 'value')), keep: sealed.seal(macKey.pub, token, sealed.aadFor('keep', 'alice', 'connector-sign-ins')) } };
+  const sent: Record<string, unknown>[] = [];
+  const send = (m: Record<string, unknown>) => void sent.push(m);
+  // A helper from before (no `keep`): the hello has no logins-mint and no such dialog shows.
+  await mac.refreshBind();
+  assert.equal(mac.canMintHere(), false);
+  assert.equal(mac.loginsAskHere(ask, () => assert.fail('answered'), send), false);
+  keepsHere = true;
+  await mac.refreshBind();
+  assert.equal(mac.canMintHere(), true);
+  assert.ok(mac.loginsAskHere(ask, () => assert.fail('a plain answer'), send));
+  const claim = await until('the claim', () => sent.find((m) => m.t === 'logins-claim'));
+  assert.equal(claim.id, 'login_dddddddddddd');
+  assert.match(String(shown[0].info), /refreshes the sign-in itself/);
+  assert.equal(calls.length, 0);
+  assert.ok(mac.loginsMintHere({ t: 'logins-claimed', id: 'login_dddddddddddd', ok: true }, send));
+  const local = await until('the answer', () => sent.find((m) => m.t === 'logins-local'));
+  assert.equal((local.mint as { minted: { accessToken: string } }).minted.accessToken, 'AT-1');
+  assert.ok(!JSON.stringify(sent).includes('RT-1'), 'the refresh token stays on the Mac');
+  mac.loginsMintHere({ t: 'logins-remint', id: 'login_dddddddddddd' }, send);
+  const re = await until('the refresh', () => sent.find((m) => m.t === 'logins-minted'));
+  assert.equal((re.minted as { accessToken: string }).accessToken, 'AT-2');
+  mac.loginsMintHere({ t: 'logins-forget', id: 'login_dddddddddddd' }, send);
 });

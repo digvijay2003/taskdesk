@@ -1,18 +1,18 @@
 {
-  "Previous task": "Vorherige Aufgabe",
+  "Previous chat": "Vorheriger Chat",
   "Write a reply": "Antwort schreiben",
   "Pick an option, next step or command": "Option, nächsten Schritt oder Befehl wählen",
   "Archive / unarchive": "Archivieren / zurückholen",
-  "Remind: hide until a time": "Erinnern: bis zu einer Uhrzeit ausblenden",
+  "Remind me later…": "Später erinnern…",
   "Undo archive or reminder": "Archivieren oder Erinnerung rückgängig machen",
   "Keybindings": "Tastenkürzel",
   "Shortcut hints": "Hinweise zu Tastenkürzeln",
   "Next time: {key} {say}": "Nächstes Mal: {key} {say}",
   "to archive": "zum Archivieren",
   "for Later": "für Später",
-  "for a new task": "für eine neue Aufgabe",
+  "for a new chat": "für einen neuen Chat",
   "to pick it": "zum Auswählen",
   "to undo": "zum Rückgängigmachen",
-  "After a tap on a main action (Archive, Later, New task, …) with a keyboard connected, its key shows for a moment; rarely, and no more once you use the key; this device": "Nach einem Tippen auf eine Hauptaktion (Archivieren, Später, Neue Aufgabe, …) mit angeschlossener Tastatur erscheint kurz ihre Taste; selten, und nicht mehr, sobald du die Taste nutzt; dieses Gerät",
+  "After a tap on a main action (Archive, Later, New chat, …) with a keyboard connected, its key shows for a moment; rarely, and no more once you use the key; this device": "Nach einem Tippen auf eine Hauptaktion (Archivieren, Später, Neuer Chat, …) mit angeschlossener Tastatur erscheint kurz ihre Taste; selten, und nicht mehr, sobald du die Taste nutzt; dieses Gerät",
   "A key without Ctrl does nothing while you type in a text field. Meta+/ lists the keys too.": "Eine Taste ohne Strg tut nichts, während du in einem Textfeld schreibst. Meta+/ listet die Tasten auch auf."
 }

@@ -34,7 +34,7 @@ test("a key press reads as its step, on the Mac and elsewhere", () => {
 
 test("the keydown sent for a step reads back as the same step", () => {
   for (const mac of [true, false]) {
-    for (const t of ["⌘K", "⇧⌘,", "⌘\\", "⇧⌘\\", "⇧⌘↵", "⇧←", "⇧A", "E", "?", "/", "↵", "⇧↵", "⌃⌥R", "#", "+", "-", "⌥⌘P", "↓", "esc", "⌫"]) {
+    for (const t of ["⌘K", "⇧⌘,", "⌘\\", "⇧⌘\\", "⇧⌘↵", "⇧←", "⇧A", "E", "?", "/", "↵", "⇧↵", "⌃⌥R", "#", "+", "-", "⌥⌘L", "↓", "esc", "⌫"]) {
       const q = parseSeq(t)!;
       const init = eventInit(q[0], mac);
       // Outside the Mac ⌃ is Ctrl, the command key: it reads back as ⌘.
@@ -52,10 +52,10 @@ test("the keydown sent for a step reads back as the same step", () => {
 });
 
 const LIST: KeyAction[] = [
-  { id: "t.palette", group: "Tasks", label: "All commands", keys: ["⌘K"] },
-  { id: "t.archive", group: "This task", label: "Archive", keys: ["E"] },
-  { id: "t.todos", group: "Tasks", label: "To-dos", keys: ["G T"] },
-  { id: "t.new", group: "Tasks", label: "New task", keys: ["C", "⌘N"] },
+  { id: "t.palette", group: "Chats", label: "All commands", keys: ["⌘K"] },
+  { id: "t.archive", group: "This chat", label: "Archive", keys: ["E"] },
+  { id: "t.todos", group: "Chats", label: "To-dos", keys: ["G T"] },
+  { id: "t.new", group: "Chats", label: "New chat", keys: ["C", "⌘N"] },
   { id: "inbox.new", group: "Inbox", label: "New mail", keys: ["C"], where: "inbox" },
   { id: "t.picks", group: "Cards", label: "Pick an option", keys: [], fixed: "1 – 9" },
   { id: "reply.send", group: "Reply", label: "Send", keys: ["↵"], inText: true, where: "reply" },

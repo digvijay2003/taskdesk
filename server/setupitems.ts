@@ -120,9 +120,9 @@ export const SETUP_ITEMS: SetupItem[] = [
         '1. The machine: the person signs up at the provider of their pick and rents it (their own step, with their payment): give the exact sign-up and create page links of that provider only.',
         '2. The walkthrough of docs/deploy.md: the person opens File › Set Up a New Server… › Make a setup token (in a browser: taskdesk.dev/setup/); it shows the user data with the token inside, made on their device (never ask for it in the chat). One card with the provider\'s link and exact path to the user data field from the table in docs/deploy.md section 1; Ubuntu 24.04, 4 vCPU and 8 GB RAM (2 vCPU and 4 GB at least), a region near them. Hostinger and other VPS without a user data field: the one-line variant the page shows, pasted into the provider\'s browser terminal.',
         '3. The install takes 10 to 15 minutes: the setup page shows each step, checks 443/tcp and 3478/udp from this computer and says which ports to open in the provider\'s firewall (docs/deploy.md, the firewall table). Go on with the next checklist items meanwhile and come back to this one when the page shows the invite link.',
-        '4. Before connecting, say plainly what moves over: the desktop app moves the setup to the server by itself when it connects (server/joinhandover.ts): the name and settings, the welcome tour (done there, not asked again), the checklist, connectors with their keys, memory and CLAUDE.md, and this setup session itself, which goes on there with this chat. Claude and GitHub sign in once more on the server (their logins belong to this computer). Other tasks so far stay on this computer (the desktop app keeps them as private sessions, this computer only); new tasks run on the server.',
+        '4. Before connecting, say plainly what moves over: the desktop app moves the setup to the server by itself when it connects (server/joinhandover.ts): the name and settings, the welcome tour (done there, not asked again), the checklist, connectors with their keys, memory and CLAUDE.md, and this setup session itself, which goes on there with this chat. Claude and GitHub sign in once more on the server (their logins belong to this computer). Other chats so far stay on this computer; new chats run on the server.',
         '5. Connecting: the desktop app asks "Connect to <host>?" with the server\'s address; the person confirms. Tick this item right before (note: the provider and the server\'s address), then stop here without report_done: this session goes on on the server. If the app could not move it (an older server), the server\'s Import from your computer brings the rest over.',
-        '"I already have a server": Ubuntu 24.04 with root SSH. With SSH access you were given, run `curl -fsSL https://taskdesk.dev/install.sh | sudo bash` there yourself; it prints an invite link at the end (`sudo taskdesk-join` makes a new one): the person pastes it into File › Server › Add Server…, then steps 4 and 5. Or keep agents here and add the machine as a place to run tasks on over SSH (`POST /api/places`).',
+        '"I already have a server": Ubuntu 24.04 with root SSH. With SSH access you were given, run `curl -fsSL https://taskdesk.dev/install.sh | sudo bash` there yourself; it prints an invite link at the end (`sudo taskdesk-join` makes a new one): the person pastes it into File › Server › Add Server…, then steps 4 and 5. Or keep agents here and add the machine as a place to run chats on over SSH (`POST /api/places`).',
       ].join('\n     '),
       you: 'Choose; for a server: rent the machine at the cloud provider and paste the user data, then confirm connecting',
       check: '`GET /api/setup-items`: place done (the desktop app has a server, or a place is online); on the server, its welcome tour opens',
@@ -164,8 +164,8 @@ export const SETUP_ITEMS: SetupItem[] = [
     id: 'folders',
     title: 'Folders and repos',
     optional: true,
-    about: 'The folders tasks start in: your git repos under ~/Source.',
-    manual: { label: 'Show steps', steps: ['Clone your repos into ~/Source (gh repo clone <owner>/<repo> ~/Source/<repo>).', 'New tasks pick the folder by themselves (Auto), or you pick one.'] },
+    about: 'The folders chats start in: your git repos under ~/Source.',
+    manual: { label: 'Show steps', steps: ['Clone your repos into ~/Source (gh repo clone <owner>/<repo> ~/Source/<repo>).', 'New chats pick the folder by themselves (Auto), or you pick one.'] },
     agent: {
       how: 'Ask which repos the person works on (one card, input). Clone each into ~/Source with `gh repo clone` (sign in to GitHub first with `taskdesk github login` in the embedded terminal if needed; a repo it cannot reach: the person adds it to Taskdesk Agents at github.com/settings/installations).',
       you: 'Name the repos; sign in to GitHub once',
@@ -250,18 +250,18 @@ export const SETUP_ITEMS: SetupItem[] = [
   {
     id: 'mail',
     title: 'Mail and calendar',
-    about: 'Gmail and Google Calendar or Microsoft 365 for the agents. Its sign-in stays on the server; set it to “Asks you” and each task asks you on your phone first.',
+    about: 'Gmail and Google Calendar or Microsoft 365 for the agents. Its sign-in stays on the server; set it to “Asks you” and each chat asks you on your phone first.',
     optional: true,
     manual: {
       open: 'connectors',
       label: 'Open connectors',
       steps: [
-        'Settings › Connectors › Connect a service › Google Workspace (or Microsoft 365) › Connect, also in the phone app. A task connects it with you.',
-        'On a server: its level “Asks you” if each task should ask you first.',
+        'Settings › Connectors › Connect a service › Google Workspace (or Microsoft 365) › Connect, also in the phone app. A chat connects it with you.',
+        'On a server: its level “Asks you” if each chat should ask you first.',
       ],
     },
     agent: {
-      how: 'Ask which mail and calendar the person uses (Google or Microsoft, which addresses). Then follow the brief of `api` GET /api/connectors/prompt?id=google (or id=ms365): it adds each as a connector through the kit and the person signs in (Google in the browser, Microsoft with a device code); for Google it uses a client already here first and never starts a Google Cloud project without the person\'s yes on a card. Every sign-in stays on the server. On a shared server ask whether each task should ask first: then the person sets its level to "Asks you" in Connectors (only the person sets a level, never you). "Asks you" protects it against agents, not against root on the server.',
+      how: 'Ask which mail and calendar the person uses (Google or Microsoft, which addresses). Then follow the brief of `api` GET /api/connectors/prompt?id=google (or id=ms365): it adds each as a connector through the kit and the person signs in (Google in the browser, Microsoft with a device code); for Google it uses a client already here first and never starts a Google Cloud project without the person\'s yes on a card. Every sign-in stays on the server. On a shared server ask whether each chat should ask first: then the person sets its level to "Asks you" in Connectors (only the person sets a level, never you). "Asks you" protects it against agents, not against root on the server.',
       you: 'Sign in to the mail account, and pick its level',
       check: '`GET /api/setup-items`: mail done (a Google or Microsoft connector); one read-only call (list the calendars) works',
     },
@@ -277,7 +277,7 @@ export const SETUP_ITEMS: SetupItem[] = [
     // cannot show) never came back as something the setup session offers to install.
     manual: { label: 'Show steps', steps: ['After your yes to computer use (the welcome tour\'s permissions screen, or Settings › Your computer › Computer use: on), the desktop app installs Cua Driver and its connector and keeps it up to date. On a Mac that needs an admin account (the first account of every Mac). If it is still missing, open the welcome tour again (⌘K › Welcome tour) and let it install what is missing.', 'In a terminal: cua-driver permissions grant. It walks you through Accessibility and Screen Recording for Cua Driver in System Settings › Privacy & Security.', 'Then: taskdesk add cua-driver.'] },
     agent: {
-      how: 'Never install Cua Driver, turn computer use on or ask for its permissions without the person\'s explicit yes in this chat (a card answer): a yes in the welcome tour followed by Skip on its permissions screen is "not now" (computer use stays off, this item is Later), so only offer it. Ask first, in one card, whether agents should use apps on this computer at all (for apps without a website; most tasks need none). A no: turn computer use off (`POST /api/settings` with `{features: {computerUse: false}}`), decline this item and ask for no permission. A yes: before each macOS prompt, say in one sentence what it is for (Accessibility: Cua Driver presses buttons and types; Screen Recording: it sees the app). A yes also turns computer use on (`POST /api/settings` with `{features: {computerUse: true}}`): only then does the desktop app install Cua Driver (electron/cuadriver.cjs: Cua AI\'s signed release into /Applications/CuaDriver.app with ~/.local/bin/cua-driver, plus its connector, within about a minute; it keeps an installed one up to date without asking; a standard macOS account cannot write /Applications, then the app\'s log says so and nothing is installed). To install it now, start the welcome tour\'s install: `POST /api/install` with `{only: ["cua"]}`, then `GET /api/install` until it is ready (an item that failed shows its error); on the desktop app\'s own service that install is the app\'s (it must be open), never a second installer. Without its connector, add it (`taskdesk add cua-driver`). Read the two permissions with `cua-driver permissions status --json`; when one is off, run `cua-driver permissions grant` (opens a guide window).',
+      how: 'Never install Cua Driver, turn computer use on or ask for its permissions without the person\'s explicit yes in this chat (a card answer): a yes in the welcome tour followed by Skip on its permissions screen is "not now" (computer use stays off, this item is Later), so only offer it. Ask first, in one card, whether agents should use apps on this computer at all (for apps without a website; most chats need none). A no: turn computer use off (`POST /api/settings` with `{features: {computerUse: false}}`), decline this item and ask for no permission. A yes: before each macOS prompt, say in one sentence what it is for (Accessibility: Cua Driver presses buttons and types; Screen Recording: it sees the app). A yes also turns computer use on (`POST /api/settings` with `{features: {computerUse: true}}`): only then does the desktop app install Cua Driver (electron/cuadriver.cjs: Cua AI\'s signed release into /Applications/CuaDriver.app with ~/.local/bin/cua-driver, plus its connector, within about a minute; it keeps an installed one up to date without asking; a standard macOS account cannot write /Applications, then the app\'s log says so and nothing is installed). To install it now, start the welcome tour\'s install: `POST /api/install` with `{only: ["cua"]}`, then `GET /api/install` until it is ready (an item that failed shows its error); on the desktop app\'s own service that install is the app\'s (it must be open), never a second installer. Without its connector, add it (`taskdesk add cua-driver`). Read the two permissions with `cua-driver permissions status --json`; when one is off, run `cua-driver permissions grant` (opens a guide window).',
       you: 'Switch on Accessibility and Screen Recording for Cua Driver once in System Settings',
       check: '`GET /api/mac-permissions`: accessibility and screenRecording are true; `GET /api/setup-items`: cua done',
     },
@@ -294,7 +294,7 @@ export const SETUP_ITEMS: SetupItem[] = [
         ],
       },
       agent: {
-        how: 'Ask first, in one card, whether agents should use apps on the person\'s computer at all (for apps without a website; most tasks need none), unless the welcome tour already got a yes (`GET /api/settings`: `features.computerUse` true; the tour on a server skips its permissions screen, so this item is where it gets installed). A no: turn computer use off (`POST /api/settings` with `{features: {computerUse: false}}`) and decline this item. A yes: turn it on (`POST /api/settings` with `{features: {computerUse: true}}`); the desktop app on the person\'s computer then installs Cua Driver by itself (electron/cuadriver.cjs, about a minute; the app must be open and connected to this server). It needs the person\'s computer: when none is paired, say so and leave the item open until the desktop app joined. On a Mac check it with `run_on_mac`: `test -x ~/.local/bin/cua-driver && ~/.local/bin/cua-driver permissions status --json`. Missing after a few minutes: the Mac account may not be an admin (it cannot write /Applications); say so. Installed: before the macOS prompts, say in one sentence what each is for (Accessibility: Cua Driver presses buttons and types; Screen Recording: it sees the app), then run `~/.local/bin/cua-driver permissions grant` with `run_on_mac` (opens a guide window there) and check the status again until both are true. Windows: the desktop app installs and runs it, no permissions. Linux: the person installs Cua Driver themselves. Then mark the item done (`POST /api/setup-items/cua` with `{action: "done"}`).',
+        how: 'Ask first, in one card, whether agents should use apps on the person\'s computer at all (for apps without a website; most chats need none), unless the welcome tour already got a yes (`GET /api/settings`: `features.computerUse` true; the tour on a server skips its permissions screen, so this item is where it gets installed). A no: turn computer use off (`POST /api/settings` with `{features: {computerUse: false}}`) and decline this item. A yes: turn it on (`POST /api/settings` with `{features: {computerUse: true}}`); the desktop app on the person\'s computer then installs Cua Driver by itself (electron/cuadriver.cjs, about a minute; the app must be open and connected to this server). It needs the person\'s computer: when none is paired, say so and leave the item open until the desktop app joined. On a Mac check it with `run_on_mac`: `test -x ~/.local/bin/cua-driver && ~/.local/bin/cua-driver permissions status --json`. Missing after a few minutes: the Mac account may not be an admin (it cannot write /Applications); say so. Installed: before the macOS prompts, say in one sentence what each is for (Accessibility: Cua Driver presses buttons and types; Screen Recording: it sees the app), then run `~/.local/bin/cua-driver permissions grant` with `run_on_mac` (opens a guide window there) and check the status again until both are true. Windows: the desktop app installs and runs it, no permissions. Linux: the person installs Cua Driver themselves. Then mark the item done (`POST /api/setup-items/cua` with `{action: "done"}`).',
         you: 'Switch on Accessibility and Screen Recording for Cua Driver once in System Settings (Mac)',
         check: '`run_on_mac`: `cua-driver permissions status --json` shows accessibility and screen_recording true (Mac), or the computer says it has Cua Driver (Windows); then `POST /api/setup-items/cua` done',
       },
@@ -325,7 +325,7 @@ export const SETUP_ITEMS: SetupItem[] = [
       steps: [
         `Install the desktop app on the computer: ${DESKTOP_DOWNLOADS}.`,
         'Make an invite link here (Settings › Environments › Taskdesk network › C) and paste it on the app\'s first page (on a Mac the welcome tour\'s first screen, "I already have a server › Taskdesk is already on it", or File › Server › Add Server…).',
-        'Connecting is your OK: the app connects the computer as yours while it is open, Settings › Your computer (⇧D) shows it. On Windows and Linux the app also asks once per task before an agent runs something there.',
+        'Connecting is your OK: the app connects the computer as yours while it is open, Settings › Your computer (⇧D) shows it. On Windows and Linux the app also asks once per chat before an agent runs something there.',
       ],
     },
     agent: {
@@ -338,7 +338,7 @@ export const SETUP_ITEMS: SetupItem[] = [
     id: 'iphone',
     title: 'Phone app',
     optional: true,
-    about: 'Answer cards from your phone, approve sign-ins, payments and jobs on your computer, and get a push when a task needs you.',
+    about: 'Answer cards from your phone, approve sign-ins, payments and jobs on your computer, and get a push when a chat needs you.',
     manual: {
       open: 'phone',
       label: 'Show QR code',
@@ -371,7 +371,7 @@ export const SETUP_ITEMS: SetupItem[] = [
     id: 'awake',
     phone: 'This keeps your computer awake: turn it on there.',
     title: 'Keep awake',
-    about: 'This computer does not sleep while a task works, also with the lid closed.',
+    about: 'This computer does not sleep while a chat works, also with the lid closed.',
     only: 'mac',
     // pmset: the Linux desktop app's own service is 'mac' too, but has no such switch.
     macosOnly: true,
@@ -387,7 +387,7 @@ export const SETUP_ITEMS: SetupItem[] = [
     id: 'notify',
     title: 'Notifications',
     optional: true,
-    about: 'A notification when a task needs you.',
+    about: 'A notification when a chat needs you.',
     manual: { open: 'notifications', label: 'Open notifications', steps: ['Settings › Notifications: allow notifications in this browser.', 'On the phone: allow them when the phone app asks.'] },
     agent: {
       how: 'This needs a click in the person\'s browser: ask them to open Settings › Notifications and allow them. With the phone paired, send a test push (`POST /api/push/test`).',
