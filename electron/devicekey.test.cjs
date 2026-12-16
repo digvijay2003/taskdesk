@@ -445,3 +445,74 @@ test('Windows Hello comes to the front: the app window first, its handle to the 
   assert.match(script, /\$v::RequestVerificationAsync/);
   assert.doesNotMatch(dk.helloScript('check'), /ForWindow/);
 });
+
+test('a sealed connector: the computer claims, refreshes the sign-in itself and hands over only the access token; again when asked; nothing after the end', async () => {
+  const cm = require('./connmint.cjs');
+  const calls = [];
+  const fakeFetch = async (url, init) => {
+    const b = new URLSearchParams(init.body);
+    calls.push({ url, rt: b.get('refresh_token') });
+    return { ok: true, status: 200, json: async () => ({ access_token: `AT-${calls.length}`, expires_in: 3600, ...(calls.length === 1 ? { refresh_token: 'RT-2' } : {}) }) };
+  };
+  const dir = tmp();
+  const asked = [];
+  const d = dk.createDevice({
+    platform: 'linux',
+    host: 'box',
+    keyStore: dk.createKeyStore({ platform: 'linux', file: path.join(dir, 'k.json'), safeStorage: fakeSafeStorage() }),
+    presence: dk.createPresence({ platform: 'linux', dialog: async (o) => (asked.push(o), true) }),
+    pairFile: path.join(dir, 'p.json'),
+    fetch: fakeFetch,
+  });
+  const reg = await d.register();
+  // The vault "Connector sign-ins": its key only in this computer's keep box.
+  const v = key();
+  const vk = Buffer.alloc(32);
+  v.priv.copy(vk, 32 - v.priv.length);
+  const token = `tdv_${Buffer.from(JSON.stringify({ p: 'alice', v: 'connector-sign-ins', k: vk.toString('base64url') })).toString('base64url')}`;
+  const item = 'a'.repeat(26);
+  const bundle = { v: 1, def: 'abcd1234', mint: { kind: 'oauth', tokenUrl: 'https://login.provider.example/token', clientId: 'cid', refreshToken: 'RT-1', account: 'alice@example.com' } };
+  const ask = (id) => ({ id, rev: 1, person: 'alice', taskTitle: 'Mail triage', reason: 'search_mail', sites: ['gmail (read only)'], items: [], minutes: 30, sealed: {}, vaultNames: {}, kind: 'secret', mint: { vault: 'connector-sign-ins', item, name: 'gmail sign-in', box: dk.seal(v.pub, JSON.stringify(bundle), cm.fieldAad('alice', 'connector-sign-ins', item, 'value')), keep: dk.seal(reg.publicKey, token, dk.aadFor('keep', 'alice', 'connector-sign-ins')) } });
+  const sent = [];
+  const send = (m) => sent.push(m);
+  // Another computer's keep box: not shown here.
+  const other = key();
+  const foreign = ask('login_bbbbbbbbbbbb');
+  foreign.mint.keep = dk.seal(other.pub, token, dk.aadFor('keep', 'alice', 'connector-sign-ins'));
+  assert.equal(d.ask(foreign, () => assert.fail('answered'), send), false);
+  // Ours: the dialog says the computer refreshes it itself, then the claim goes out before any refresh.
+  assert.ok(d.ask(ask('login_aaaaaaaaaaaa'), () => assert.fail('a plain answer'), send));
+  const claim = await until('the claim', () => sent.find((m) => m.t === 'logins-claim'));
+  assert.match(asked[0].info, /refreshes the sign-in itself/);
+  assert.deepEqual(claim, { t: 'logins-claim', id: 'login_aaaaaaaaaaaa', rev: 1 });
+  assert.equal(calls.length, 0, 'nothing refreshed before the claim');
+  assert.ok(d.mintMessage({ t: 'logins-claimed', id: 'login_aaaaaaaaaaaa', ok: true }, send));
+  const local = await until('the answer', () => sent.find((m) => m.t === 'logins-local'));
+  assert.equal(local.mint.minted.accessToken, 'AT-1');
+  assert.equal(local.mint.minted.account, 'alice@example.com');
+  assert.equal(local.mint.def, 'abcd1234');
+  assert.deepEqual(calls, [{ url: 'https://login.provider.example/token', rt: 'RT-1' }]);
+  // The rotated refresh token is sealed again to the vault, for every device.
+  const again = JSON.parse(dk.open(vk, v.pub, local.mint.resealed, cm.fieldAad('alice', 'connector-sign-ins', item, 'value')));
+  assert.equal(again.mint.refreshToken, 'RT-2');
+  assert.ok(!JSON.stringify(local).includes('RT-'), 'no refresh token in the clear');
+  // Later in the approval: a new access token with the newest refresh token.
+  d.mintMessage({ t: 'logins-remint', id: 'login_aaaaaaaaaaaa' }, send);
+  const re = await until('the refresh', () => sent.find((m) => m.t === 'logins-minted'));
+  assert.equal(re.minted.accessToken, 'AT-2');
+  assert.equal(calls[1].rt, 'RT-2');
+  // The end: it holds nothing; a late ask gets an empty answer and nothing is refreshed.
+  d.mintMessage({ t: 'logins-forget', id: 'login_aaaaaaaaaaaa' }, send);
+  d.mintMessage({ t: 'logins-remint', id: 'login_aaaaaaaaaaaa' }, send);
+  const empty = await until('the empty answer', () => sent.filter((m) => m.t === 'logins-minted')[1]);
+  assert.equal(empty.minted, undefined);
+  assert.equal(calls.length, 2);
+  // Approved on another device first: the claim is refused and nothing is refreshed or answered.
+  assert.ok(d.ask(ask('login_cccccccccccc'), () => assert.fail('answered'), send));
+  await until('the second claim', () => sent.find((m) => m.t === 'logins-claim' && m.id === 'login_cccccccccccc'));
+  d.mintMessage({ t: 'logins-claimed', id: 'login_cccccccccccc', ok: false, error: 'Approved on another device.' }, send);
+  await until('dialog closes after refused claim', () => d._state().showing === null);
+  assert.equal(sent.filter((m) => m.t === 'logins-local').length, 1);
+  assert.equal(calls.length, 2);
+  assert.ok(dk.DEVICE_CAPS.includes('logins-mint'));
+});

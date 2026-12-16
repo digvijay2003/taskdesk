@@ -1,0 +1,33 @@
+/* The demo's bar (web/demo.tsx): what this is and the way back, on top of the app, out of the way of its controls. */
+.demo-bar {
+  position: fixed;
+  bottom: 12px;
+  right: 12px;
+  z-index: var(--z-tooltip);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 6px 5px 14px;
+  border-radius: var(--radius-full);
+  background: var(--pill-bg);
+  color: var(--pill-ink);
+  font: 500 var(--fs-sm) / 1.2 var(--font-sans);
+  box-shadow: var(--shadow-pop);
+  pointer-events: auto;
+}
+.demo-bar button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  border-radius: var(--radius-full);
+  padding: 4px 10px;
+  background: var(--action);
+  color: var(--on-action);
+  font: inherit;
+  cursor: pointer;
+}
+.demo-bar kbd {
+  font: 500 var(--fs-xs) var(--font-sans);
+  opacity: 0.8;
+}

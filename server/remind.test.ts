@@ -61,7 +61,11 @@ test('report_done: a remind step needs a valid at; it is stored with the card', 
   const ok = await tool('report_done').handler({ summary: 'Waiting on Telnyx', next_steps: [{ label: 'Check Monday', description: 'When the review window ends', kind: 'remind', at: '+2d', reply: 'Check the Telnyx ticket again' }] });
   assert.notEqual(ok.isError, true);
   const done = store.getEvents(t.id).find((e) => e.kind === 'done') as Extract<ReturnType<typeof store.getEvents>[number], { kind: 'done' }>;
-  assert.deepEqual(done.nextSteps?.[0], { label: 'Check Monday', description: 'When the review window ends', kind: 'remind', reply: 'Check the Telnyx ticket again', prompt: undefined, at: '+2d' });
+  const { atMs, ...step } = done.nextSteps![0];
+  assert.deepEqual(step, { label: 'Check Monday', description: 'When the review window ends', kind: 'remind', reply: 'Check the Telnyx ticket again', prompt: undefined, at: '+2d' });
+  // The time the server read when the card went up: the phone apps' label ("Remind me Thu 9:00").
+  assert.equal(new Date(atMs!).getHours(), 9);
+  assert.ok(atMs! > Date.now());
 });
 
 test('picking a remind step hides the task, keeps the card open; when due the agent goes on with the reply', async () => {
@@ -128,6 +132,10 @@ test('ask_user: a remind option; its reply answers the card when due; unremind d
   assert.equal((await tool('ask_user').handler({ question: 'Q', options: [{ label: 'Later', kind: 'remind' }] })).isError, true);
   await tool('ask_user').handler({ question: 'Telnyx replied?', options: [{ label: 'Yes' }, { label: 'Monday 9:00', kind: 'remind', at: 'mon 9:00', reply: 'Look at the ticket' }] });
   const ask = store.getEvents(t.id).find((e) => e.kind === 'ask')!;
+  // Words only web/when.ts reads ("mon 9:00") come with the time read here, for the phone apps' label; other options get none.
+  const opts = (ask as { options: { atMs?: number }[] }).options;
+  assert.equal(opts[0].atMs, undefined);
+  assert.equal(new Date(opts[1].atMs!).getDay(), 1);
   assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/remind`, { askId: ask.id, option: 0 })).status, 400); // not a remind option
   assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/remind`, { askId: ask.id, option: 1 })).status, 200);
   const task = store.getTask(t.id)!;
@@ -338,7 +346,7 @@ test('task_action remind on a workflow task needs text; schedule refuses a one-d
   assert.equal(bare.isError, true);
   const ok = await tool('task_action').handler({ action: 'remind', until: Date.now() + H, text: 'Check the deploy window' });
   assert.notEqual(ok.isError, true);
-  assert.match(JSON.stringify(ok), /task of its own/);
+  assert.match(JSON.stringify(ok), /chat of its own/);
   const once = await tool('schedule').handler({ cron: '0 10 4 12 *', prompt: 'switch day' });
   assert.equal(once.isError, true);
   const monthly = await tool('schedule').handler({ cron: '0 10 3 * *', prompt: 'monthly check' });

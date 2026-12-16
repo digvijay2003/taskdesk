@@ -12,9 +12,25 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { slugOf } from './onepass.ts';
-import { type Sealed, SEALED_V, aadFor, seal } from './sealed.ts';
+import { type Sealed, SEALED_V, aadFor, open, seal } from './sealed.ts';
 import { cardLine, loginLine, secretLine, sourceOf } from './macprompt.ts';
+
+/** A sealed connector's approval on this Mac (docs/security-model.md "Connector sign-ins: the device mints the access
+ *  token"): the same code as the desktop app's (electron/connmint.cjs). */
+type Mint = { vault: string; item: string; box: Sealed; keep: Sealed; name: string; moveTo?: { vault: string; item: string; keep: Sealed }; reveal?: true };
+type Minter = {
+  use(send: (m: Record<string, unknown>) => void): void;
+  approve(o: { id: string; rev: number; person: string; mint: Mint; minutes: number; vaultToken: string; targetToken?: string; tokens: Record<string, string> }): Promise<boolean>;
+  onMessage(m: Record<string, unknown>): boolean;
+};
+const connmint = createRequire(import.meta.url)('../electron/connmint.cjs') as {
+  readMint(m: unknown): Mint | null;
+  createMinter(o: { open: typeof open; seal: typeof seal; fetch?: typeof fetch; log?: (s: string) => void }): Minter;
+};
+let minter: Minter = connmint.createMinter({ open, seal, log: (s) => console.log(`[logins] ${s}`) });
+export const _setMintFetch = (f: typeof fetch) => void (minter = connmint.createMinter({ open, seal, fetch: f, log: () => {} }));
 
 /** The signed helper of a release (install.sh fetches it: TaskdeskLogins.app, whose keychain group binds the key to
  *  it; docs/logins.md "Bound to the signed helper"), else the one built on this Mac. */
@@ -29,11 +45,36 @@ export const hasLoginsHelper = () => fs.existsSync(loginsHelperPath());
 /** Whether the helper here carries the keychain group (the signed bundle of a release: a new key is bound to it), as
  *  its `pubkey` says; the hello then names `logins-bind`. Read once per connection (`refreshBind`). */
 let bindable = false;
+/** Whether the helper here opens a sealed connector's vault for this Mac's own use (`keep` in `open`): the hello then
+ *  names `logins-mint`. A helper from before gets no such request. */
+let keeps = false;
 export const canBindHere = () => bindable;
+export const canMintHere = () => keeps;
 export async function refreshBind(): Promise<boolean> {
-  if (!hasLoginsHelper()) return (bindable = false);
+  seenHelper = helperStamp();
+  if (!hasLoginsHelper()) return (bindable = keeps = false);
   const r = await helper(['pubkey'], null, () => {});
+  keeps = r.keep === true;
   return (bindable = r.canBind === true);
+}
+/** Which helper file `refreshBind` last read (path, size, change time): install.sh replaces the signed helper after it
+ *  decided whether the service restarts, so a new helper (one that mints) can arrive while this connection stays. */
+let seenHelper = '';
+const helperStamp = () => {
+  const p = loginsHelperPath();
+  try {
+    const st = fs.statSync(p);
+    return `${p}:${st.size}:${st.ctimeMs}:${st.ino}`;
+  } catch {
+    return `${p}:none`;
+  }
+};
+/** Reads the helper again when its file changed since the last read; true when it did (the stats then carry the new
+ *  caps, `capsHere` in macagent.ts). */
+export async function refreshBindIfChanged(): Promise<boolean> {
+  if (helperStamp() === seenHelper) return false;
+  await refreshBind().catch(() => false);
+  return true;
 }
 
 /** Runs the helper: `input` on stdin, the first JSON line of stdout. `keep`: resolve on the first line and let it run
@@ -87,7 +128,7 @@ export async function loginsKeyForPairing(): Promise<string | null> {
   return typeof r.publicKey === 'string' ? r.publicKey : null;
 }
 
-export type LoginsAsk = { id: string; rev: number; person: string; taskTitle: string; reason: string; sites: string[]; items: { title: string; host: string; vault: string }[]; minutes: number; sealed: Record<string, Sealed>; vaultNames: Record<string, string>; managers?: Record<string, string>; kind?: 'card' | 'secret'; amount?: string; submit?: boolean };
+export type LoginsAsk = { id: string; rev: number; person: string; taskTitle: string; reason: string; sites: string[]; items: { title: string; host: string; vault: string }[]; minutes: number; sealed: Record<string, Sealed>; vaultNames: Record<string, string>; managers?: Record<string, string>; kind?: 'card' | 'secret'; amount?: string; submit?: boolean; mint?: Mint };
 export type LoginsAnswer = { id: string; rev: number; ok: boolean; tokens?: Record<string, string> };
 
 const ID = /^login_[a-f0-9]{12}$/;
@@ -103,7 +144,10 @@ export function readAsk(m: Record<string, unknown>): LoginsAsk | null {
     if (!SLUG.test(slug) || !s || s.v !== SEALED_V || typeof s.epk !== 'string' || typeof s.box !== 'string' || s.box.length > 8000 || s.epk.length > 200) return null;
     sealed[slug] = { v: SEALED_V, epk: s.epk, box: s.box, kid: str(s.kid, 40) };
   }
-  if (!Object.keys(sealed).length) return null;
+  // A sealed connector's sign-in: opened with this Mac's own copy of its vault's key.
+  const mint = m.mint === undefined ? null : connmint.readMint(m.mint);
+  if (m.mint !== undefined && !mint) return null;
+  if (!Object.keys(sealed).length && !mint) return null;
   // The dialog names every vault Touch ID would open (not only what the items say).
   const names = m.vaultNames && typeof m.vaultNames === 'object' ? (m.vaultNames as Record<string, unknown>) : {};
   const vaultNames: Record<string, string> = {};
@@ -120,15 +164,19 @@ export function readAsk(m: Record<string, unknown>): LoginsAsk | null {
   const managers: Record<string, string> = {};
   for (const slug of Object.keys(sealed)) if (typeof given2[slug] === 'string' && /^[a-z]{2,20}$/.test(given2[slug] as string)) managers[slug] = given2[slug] as string;
   const items = (Array.isArray(m.items) ? m.items : []).slice(0, 20).map((i) => ({ title: str((i as { title?: unknown }).title, 120), host: str((i as { host?: unknown }).host, 253), vault: str((i as { vault?: unknown }).vault, 100) }));
-  return { id: m.id, rev: m.rev, person: m.person, taskTitle: str(m.taskTitle, 120), reason: str(m.reason, 600), sites: (Array.isArray(m.sites) ? m.sites : []).slice(0, 10).map((x) => str(x, 253)), items, minutes: Math.max(1, Math.min(1440, Number(m.minutes) || 120)), sealed, vaultNames, ...(Object.keys(managers).length ? { managers } : {}), ...(m.kind === 'secret' ? { kind: 'secret' as const } : {}), ...(m.kind === 'card' ? { kind: 'card' as const, submit: m.submit === true, ...(typeof m.amount === 'string' && m.amount ? { amount: str(m.amount, 40) } : {}) } : {}) };
+  return { id: m.id, rev: m.rev, person: m.person, taskTitle: str(m.taskTitle, 120), reason: str(m.reason, 600), sites: (Array.isArray(m.sites) ? m.sites : []).slice(0, 10).map((x) => str(x, 253)), items, minutes: Math.max(1, Math.min(1440, Number(m.minutes) || 120)), sealed, vaultNames, ...(Object.keys(managers).length ? { managers } : {}), ...(m.kind === 'secret' || mint ? { kind: 'secret' as const } : {}), ...(mint ? { mint } : {}), ...(m.kind === 'card' ? { kind: 'card' as const, submit: m.submit === true, ...(typeof m.amount === 'string' && m.amount ? { amount: str(m.amount, 40) } : {}) } : {}) };
 }
 
 /** The Touch ID sheet's text (macprompt.ts): the site first, then who asks, how long, from which vault. */
 export function askText(a: LoginsAsk): { title: string; info: string } {
-  const source = sourceOf(Object.entries(a.vaultNames).map(([slug, name]) => ({ name, manager: a.managers?.[slug] })));
+  const source = sourceOf([...Object.entries(a.vaultNames).map(([slug, name]) => ({ name, manager: a.managers?.[slug] })), ...(a.mint ? [{ name: a.mint.name }] : [])]);
   if (a.kind === 'card') return cardLine({ sites: a.sites, amount: a.amount, card: a.items.map((i) => i.title).join(', '), taskTitle: a.taskTitle, submit: a.submit, source });
   // A connector's sign-in or a key (connseal.ts, `taskdesk secret get`): no site, nothing typed into a page.
-  if (a.kind === 'secret') return secretLine({ sites: a.sites, taskTitle: a.taskTitle, minutes: a.minutes, source });
+  if (a.mint?.reveal) return { title: `Taskdesk: hand the ${a.mint.name} back to the server?`, info: `Every chat can then use it without asking.\n${[a.reason, source].filter(Boolean).join(' · ')}` };
+  if (a.kind === 'secret') {
+    const base = secretLine({ sites: a.sites, taskTitle: a.taskTitle, minutes: a.minutes, source });
+    return a.mint ? { title: base.title, info: `${base.info}\nThis computer refreshes the sign-in itself; the server gets only an access token that ends within an hour.` } : base;
+  }
   return loginLine({ sites: a.sites, items: a.items, taskTitle: a.taskTitle, minutes: a.minutes, source });
 }
 
@@ -146,7 +194,7 @@ function notify(title: string, text: string) {
 let notifier = notify;
 export const _setNotify = (fn: typeof notify) => void (notifier = fn);
 
-type Pending = { a: LoginsAsk; proc?: ChildProcess; gone?: boolean; cancel?: () => void };
+type Pending = { a: LoginsAsk; proc?: ChildProcess; gone?: boolean; cancel?: () => void; send?: (m: Record<string, unknown>) => void };
 const queue: Pending[] = [];
 let showing: Pending | null = null;
 
@@ -165,24 +213,34 @@ async function run(p: Pending, answer: (a: LoginsAnswer) => void) {
   if (p.gone) return;
   const t = askText(p.a);
   notifier(t.title, `${p.a.taskTitle}: ${p.a.reason}`);
-  const input = JSON.stringify({ title: t.title, info: t.info, person: p.a.person, sealed: p.a.sealed });
+  const m = p.a.mint;
+  const keep = m ? { [m.vault]: m.keep, ...(m.moveTo ? { [m.moveTo.vault]: m.moveTo.keep } : {}) } : undefined;
+  const input = JSON.stringify({ title: t.title, info: t.info, person: p.a.person, sealed: p.a.sealed, ...(keep ? { keep } : {}) });
   const r = await Promise.race([helper(['open'], input, (proc) => (p.proc = proc)), new Promise<Record<string, unknown>>((resolve) => (p.cancel = () => resolve({ ok: false, gone: true })))]);
   if (p.gone) return;
   const tokens = r.ok === true && r.tokens && typeof r.tokens === 'object' ? (r.tokens as Record<string, unknown>) : null;
   if (!tokens) return answer({ id: p.a.id, rev: p.a.rev, ok: false });
   const clean: Record<string, string> = {};
   for (const slug of Object.keys(p.a.sealed)) if (typeof tokens[slug] === 'string') clean[slug] = tokens[slug] as string;
-  answer({ id: p.a.id, rev: p.a.rev, ok: true, tokens: clean });
+  if (!m) return answer({ id: p.a.id, rev: p.a.rev, ok: true, tokens: clean });
+  const kept = r.kept && typeof r.kept === 'object' ? (r.kept as Record<string, unknown>) : {};
+  const vaultToken = kept[m.vault];
+  const targetToken = m.moveTo ? kept[m.moveTo.vault] : undefined;
+  // No answer (not a no): the phone may still approve it.
+  if (typeof vaultToken !== 'string' || (m.moveTo && typeof targetToken !== 'string')) return void console.log(`[logins] ${p.a.id}: the sign-in's vault did not open on this Mac`);
+  if (p.send) minter.use(p.send);
+  await minter.approve({ id: p.a.id, rev: p.a.rev, person: p.a.person, mint: m, minutes: p.a.minutes, vaultToken, ...(typeof targetToken === 'string' ? { targetToken } : {}), tokens: clean });
 }
 
 /** A request of the server, shown here. A newer revision of the same request replaces the one shown. */
-export function loginsAskHere(m: Record<string, unknown>, answer: (a: LoginsAnswer) => void): boolean {
+export function loginsAskHere(m: Record<string, unknown>, answer: (a: LoginsAnswer) => void, send?: (m: Record<string, unknown>) => void): boolean {
   const a = readAsk(m);
   if (!a || !hasLoginsHelper()) return false;
+  if (a.mint && !keeps) return false;
   const same = [...queue, ...(showing ? [showing] : [])].find((q) => q.a.id === a.id);
   if (same && same.a.rev >= a.rev) return true;
   if (same) loginsDismissHere(a.id);
-  queue.push({ a });
+  queue.push({ a, ...(send ? { send } : {}) });
   next(answer);
   return true;
 }
@@ -197,6 +255,12 @@ export function loginsDismissHere(id: unknown) {
     if (showing === p) showing = null;
   }
   for (let i = queue.length - 1; i >= 0; i--) if (queue[i].a.id === id) queue.splice(i, 1);
+}
+
+/** The server's messages about a sealed connector's approval on this Mac (claimed, refresh again, forget). */
+export function loginsMintHere(m: Record<string, unknown>, send: (m: Record<string, unknown>) => void): boolean {
+  minter.use(send);
+  return minter.onMessage(m);
 }
 
 /** For tests. */

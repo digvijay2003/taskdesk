@@ -21,7 +21,6 @@ private typealias Obj = MutableMap<String, Any?>
 object Demo {
     const val HOST = "demo.taskdesk.invalid"
     private const val S = "/home/alice/Source/"
-    private const val WORK_MS = 6_000L
     /** How long the demo agent takes to answer a question on a card (tests set 0). */
     internal var answerMs = 2_500L
     /** The demo's task files (`/preview/…`) load from the app itself under this address; nothing goes out. */
@@ -40,17 +39,54 @@ object Demo {
 
     private var state: State? = null
 
+    /**
+     * Where web/demo.json comes from: the app's assets (the build copies the one file there, app/build.gradle.kts
+     * `demoAssets`; [init] points here), else the class path (unit tests have web/ as a test resource folder).
+     */
+    private var source: () -> String? = { Demo::class.java.classLoader?.getResourceAsStream("demo.json")?.use { it.bufferedReader().readText() } }
+    private var parsed: JsonObject? = null
+
+    /** At app start: read the shared samples from the app's assets. */
+    fun init(ctx: android.content.Context) {
+        val app = ctx.applicationContext
+        synchronized(this) { source = { app.assets.open("demo.json").use { it.bufferedReader().readText() } }; parsed = null }
+    }
+
+    /** The shared samples as fresh, changeable maps and lists; a missing or broken file is an empty demo (logged), never a crash. */
+    @Suppress("UNCHECKED_CAST")
+    private fun sample(): Map<String, Any?> {
+        val doc = parsed ?: runCatching { kotlinx.serialization.json.Json.parseToJsonElement(source() ?: error("no demo.json")) as JsonObject }
+            .onFailure { runCatching { android.util.Log.w("Demo", "No demo samples: ${it.message}") } }.getOrNull()?.also { parsed = it }
+        return (doc?.let { fresh(it) } as? Map<String, Any?>).orEmpty()
+    }
+
+    private fun fresh(e: JsonElement): Any? = when (e) {
+        is JsonObject -> e.entries.associateTo(mutableMapOf<String, Any?>()) { (k, v) -> k to fresh(v) }
+        is JsonArray -> e.mapTo(mutableListOf()) { fresh(it) }
+        else -> plain(e)
+    }
+
     private class State(now: Long) {
         val tasks = mutableListOf<Obj>()
         val events = mutableMapOf<String, MutableList<Obj>>()
         val todos = mutableListOf<Obj>()
         val issues = mutableListOf<Obj>()
-        val issueGroups = listOf<Obj>(mutableMapOf("id" to "ig1", "name" to "Company", "color" to "#2b6cb0", "key" to "CO"), mutableMapOf("id" to "ig2", "name" to "API", "color" to "#9f7aea", "key" to "API"))
-        val issueLabels = listOf<Obj>(mutableMapOf("name" to "bug", "color" to "#e5484d"), mutableMapOf("name" to "ui", "color" to "#8b5cf6"),
-            mutableMapOf("name" to "in person", "color" to "#10b981"), mutableMapOf("name" to "post", "color" to "#f59e0b"), mutableMapOf("name" to "infra", "color" to "#0ea5e9"))
-        val issueSeq = mutableMapOf("CO" to 14, "API" to 13, "I" to 0)
-        val groups = mutableListOf<Obj>(mutableMapOf("id" to "g1", "name" to "Home", "color" to "#2f855a"), mutableMapOf("id" to "g2", "name" to "Work", "color" to "#2b6cb0"))
-        val me: Obj = mutableMapOf("person" to "demo", "name" to "Alice", "multiplayer" to false, "workingChip" to false, "voice" to false, "incognito" to true, "namesInAppLanguage" to false)
+        val issueGroups = mutableListOf<Obj>()
+        val issueLabels = mutableListOf<Obj>()
+        /** The next number per issue key prefix (the highest key of the samples, then counted up). */
+        val issueSeq = mutableMapOf("I" to 0)
+        val groups = mutableListOf<Obj>()
+        /** The demo person (web/demo.json `person`). */
+        var person = "demo"
+        var personName = "Alice"
+        val me: Obj = mutableMapOf("person" to "demo", "name" to "Alice", "multiplayer" to false, "workingChip" to false, "voice" to false, "incognito" to true, "namesInAppLanguage" to false, "chatSteps" to "fold")
+        /** How long a task works after a reply or a picked step, the done card it then comes back with, the Now lines and
+         *  the sample answer to an option's "?" (web/demo.json `workMs`, `done`, `workingNow`, `newTaskNow`, `explain`). */
+        var workMs = 6_000L
+        var done: Map<String, Any?> = emptyMap()
+        var workingNow = "Working on it"
+        var newTaskNow = "Reading the code"
+        var explain: String? = null
         /** The demo Bot's settings (GET /api/bots reads them; the Bot sheet changes them). */
         val bot: Obj = mutableMapOf("name" to "Scout", "face" to "🔭", "job" to "Finds new customers on forums and drafts a short reply for each.", "budget" to 50.0, "level" to 1,
             "company" to "Acme", "unit" to "Growth / Forums", "team" to listOf("td-bob"), "notify" to "manager")
@@ -84,36 +120,19 @@ object Demo {
             fun at9(d: Int) = day0 + d * 86_400_000L + 8 * 3_600_000L
             fun task(id: String, title: String, dir: String, ago: Long, vararg extra: Pair<String, Any?>) =
                 tasks.add(mutableMapOf("id" to id, "title" to title, "cwd" to S + dir, "status" to "input", "busy" to false, "pending" to null, "updatedAt" to now - ago, *extra))
-            task("t1", "Upgrade to Postgres 17", "api", 2 * 60_000L, "preview" to "Where should the new database run?", "pending" to "ask", "asking" to true)
-            task("t9", "Weekly signups report", "docs", 5 * 60_000L, "preview" to "Sign in to Analytics in the server browser.", "pending" to "ask", "asking" to true)
-            task("t2", "Register for VAT", "admin", 9 * 60_000L, "preview" to "Filed. The VAT ID comes by letter.", "pending" to "done")
-            task("t13", "Open the business bank account", "admin", 3 * 60_000L, "preview" to "The bank wants a photo of your ID.", "pending" to "ask", "asking" to true)
-            task("t3", "Translate the pricing page", "docs", 21 * 60_000L, "preview" to "Which languages first?", "pending" to "ask", "asking" to true)
-            task("t12", "Renew the domain", "infra", 15 * 60_000L, "preview" to "Pay the registrar once you approve.", "pending" to "ask", "asking" to true)
-            task("t4", "Fix the flaky login test", "web-app", 30_000L, "status" to "working", "busy" to true, "now" to mutableMapOf("text" to "Running the login suite", "step" to 3, "of" to 5))
-            task("t5", "Add rate limiting to the public API", "api", 70_000L, "status" to "working", "busy" to true, "now" to mutableMapOf("text" to "Writing the middleware"))
-            task("t6", "Nightly dependency check", "infra", 7 * 3_600_000L, "pins" to mutableMapOf("" to now - 86_400_000), "preview" to "No updates needed tonight.", "workflow" to mutableMapOf("jobs" to listOf(mutableMapOf("cron" to "0 3 * * *", "id" to "j1"))))
-            task("t7", "Rotate the staging keys", "infra", 3 * 3_600_000L, "preview" to "Staging keys rotated. Production next week.", "pending" to "done", "remindAt" to at9(1))
-            task("t8", "Review the onboarding emails", "docs", 26 * 3_600_000L, "preview" to "Five emails drafted, waiting for a read.", "pending" to "done", "remindAt" to at9(3))
-            task("t11", "Release notes", "docs", 40 * 60_000L, "preview" to "Notes for v2.4 are drafted.", "bot" to mutableMapOf("name" to "Scribe"), "workflow" to mutableMapOf("jobs" to listOf(mutableMapOf("cron" to "0 */6 * * *", "id" to "j2"))))
-            task("t10", "Build the release APK", "android", 4 * 60_000L, "status" to "working", "placeWait" to mutableMapOf("since" to now - 4 * 60_000L, "reason" to "the server is busy and your computer is offline"))
             fun user(id: String, text: String): Obj = mutableMapOf("id" to id, "at" to 1, "kind" to "user", "text" to text, "by" to "person", "mode" to "continue")
             fun said(id: String, text: String): Obj = mutableMapOf("id" to id, "at" to 2, "kind" to "assistant", "text" to text)
             fun option(label: String, vararg extra: Pair<String, Any?>): Obj = mutableMapOf("label" to label, *extra)
-            events["t1"] = mutableListOf(
-                user("a1", "Upgrade the database to Postgres 17 and move it to managed hosting."),
-                said("a2", "The upgrade runs cleanly on a copy of production. All 312 migrations pass and the slow report query is 4x faster.\n\nOne decision is left before I switch over."),
-                mutableMapOf(
-                    "id" to "a3", "at" to 5, "kind" to "ask", "question" to "Where should the new database run?",
-                    "context" to "Most of your customers are in the US. Both regions cost the same.",
-                    "options" to listOf(
-                        option("US · Virginia (Recommended)", "reply" to "US", "description" to "Closest to most customers"),
-                        option("EU · Frankfurt", "reply" to "EU", "description" to "Next to the analytics jobs"),
-                        option("Ask me tomorrow", "kind" to "remind", "at" to "tomorrow 9:00"),
-                    ),
-                    "links" to listOf<Any>(), "commands" to listOf<Any>(),
-                ),
-            )
+            // The shared sample tasks, events, to-dos and issues of every app (web/demo.json).
+            shareSamples(sample(), now)
+            // Android's own samples on top, next to the shared tasks they belong with in the list.
+            fun after(id: String, t: Obj) { val i = tasks.indexOfFirst { it["id"] == id }; tasks.add(if (i < 0) tasks.size else i + 1, t) }
+            fun own(id: String, title: String, dir: String, ago: Long, vararg extra: Pair<String, Any?>): Obj =
+                mutableMapOf("id" to id, "title" to title, "cwd" to S + dir, "status" to "input", "busy" to false, "pending" to null, "updatedAt" to now - ago, *extra)
+            after("t1", own("t9", "Weekly signups report", "docs", 5 * 60_000L, "preview" to "Sign in to Analytics in the server browser.", "pending" to "ask", "asking" to true))
+            after("t2", own("t13", "Open the business bank account", "admin", 3 * 60_000L, "preview" to "The bank wants a photo of your ID.", "pending" to "ask", "asking" to true))
+            task("t11", "Release notes", "docs", 40 * 60_000L, "preview" to "Notes for v2.4 are drafted.", "bot" to mutableMapOf("name" to "Scribe"), "workflow" to mutableMapOf("jobs" to listOf(mutableMapOf("cron" to "0 */6 * * *", "id" to "j2"))))
+            task("t10", "Build the release APK", "android", 4 * 60_000L, "status" to "working", "placeWait" to mutableMapOf("since" to now - 4 * 60_000L, "reason" to "the server is busy and your computer is offline"))
             events["t9"] = mutableListOf(
                 user("e1", "Pull last week's signups and churn from the analytics dashboard into the weekly report."),
                 said("e2", "The dashboard has no API for these numbers, so I'll read them in the server browser. It asks for a sign-in first."),
@@ -122,19 +141,6 @@ object Demo {
                     "context" to "The sign-in page is open. Sign in there once; I'll go on when you're back.",
                     "options" to listOf(option("I'm signed in", "reply" to "Signed in, go on"), option("Skip the dashboard this week")),
                     "browser" to DemoLive.SIGN_IN, "links" to listOf<Any>(), "commands" to listOf<Any>(),
-                ),
-            )
-            events["t2"] = mutableListOf(
-                user("c1", "Register the company for VAT."),
-                mutableMapOf(
-                    "id" to "c3", "at" to 4, "kind" to "done",
-                    "summary" to "**Filed with the tax office.** The VAT ID comes by letter in about two weeks.",
-                    "links" to listOf<Any>(), "todos" to mutableListOf<Obj>(mutableMapOf("text" to "Wait for the tax office's letter")),
-                    "nextSteps" to listOf(
-                        option("Add the VAT ID to invoices", "kind" to "here", "description" to "As soon as the letter is here"),
-                        option("Draft the first VAT return", "kind" to "here"),
-                        option("Check for the letter", "kind" to "remind", "at" to "+2w"),
-                    ),
                 ),
             )
             events["t13"] = mutableListOf(
@@ -147,78 +153,12 @@ object Demo {
                     "browser" to DemoLive.IDENTITY, "links" to listOf<Any>(), "commands" to listOf<Any>(),
                 ),
             )
-            events["t12"] = mutableListOf(
-                user("r1", "Renew example.com before it expires on Friday."),
-                said("r2", "The registrar wants **$12.00** for one more year. The checkout is open in the server browser; I'll pay with the company card once you approve."),
-            )
-            events["t3"] = mutableListOf(
-                user("b1", "Translate the pricing page"),
-                mutableMapOf("id" to "b2", "at" to 2, "kind" to "ask", "question" to "Which languages first?", "multi" to true,
-                    "options" to listOf(option("German"), option("French"), option("Spanish"), option("Japanese")), "links" to listOf<Any>(), "commands" to listOf<Any>()),
-            )
-            // The agent's step list (PlanRules.kt): step 3 of 5 in progress, as the phone listener sends it.
-            fun step(id: String, name: String, args: String, result: String? = null, summary: String = args): Obj =
-                mutableMapOf<String, Any?>("id" to id, "at" to 2, "kind" to "tool", "name" to name, "summary" to summary, "args" to args).also { if (result != null) it["result"] = result }
-            val plan = listOf("Reproduce the failure" to "Reproducing the failure", "Find the race in the session setup" to "Finding the race",
-                "Run the login suite 50 times" to "Running the login suite", "Fix the token refresh" to "Fixing the token refresh",
-                "Add a regression test" to "Adding a regression test")
-            val t4 = mutableListOf<Obj>(user("d1", "The login test fails about once in ten runs. Find out why and fix it."))
-            plan.forEachIndexed { i, (subject, form) -> t4.add(step("dp$i", "TaskCreate", "{\"subject\":\"$subject\",\"activeForm\":\"$form\"}", "Task #${i + 1} created successfully", subject)) }
-            for (n in listOf("1", "2")) {
-                t4.add(step("du${n}a", "TaskUpdate", "{\"taskId\":\"$n\",\"status\":\"in_progress\"}"))
-                t4.add(step("du${n}b", "TaskUpdate", "{\"taskId\":\"$n\",\"status\":\"completed\"}"))
-            }
-            t4.add(step("du3", "TaskUpdate", "{\"taskId\":\"3\",\"status\":\"in_progress\"}"))
-            t4.add(mutableMapOf("id" to "d2", "at" to 2, "kind" to "tool", "name" to "Bash", "summary" to "pnpm test login --repeat 50"))
-            events["t4"] = t4
-            events["t5"] = mutableListOf(
-                user("e1", "Add rate limiting to the public API, 100 requests a minute per key."),
-                said("e2", "The middleware is in. Should the limit also apply to the admin keys?"),
-                user("e3", "[Replying to the agent's message]\n> The middleware is in. Should the limit also apply to the admin keys?\n\nNo, admin keys stay unlimited."),
-            )
             events["t10"] = mutableListOf(user("k1", "Build the release APK and attach it to the draft release."))
-            events["t6"] = mutableListOf(said("f1", "No updates needed tonight. All 214 packages are current."))
-            events["t7"] = mutableListOf(said("g1", "Staging keys rotated. Production next week."))
-            events["t8"] = mutableListOf(said("h1", "Five emails drafted, waiting for a read."))
-            val day = java.time.LocalDate.now()
-            todos.add(mutableMapOf("id" to "o1", "text" to "Post the signed contract to Acme", "at" to now - 9000, "group" to "g2", "due" to day.toString() + "T17:00", "remind" to listOf(60)))
-            todos.add(mutableMapOf("id" to "o2", "text" to "Sign the lease", "at" to now - 8000, "group" to "g1", "due" to day.plusDays(1).toString() + "T10:00", "remind" to listOf(1440, 60)))
-            todos.add(mutableMapOf("id" to "o3", "text" to "Meet the tax advisor", "at" to now - 7000, "group" to "g2", "due" to day.plusDays(2).toString()))
-            todos.add(mutableMapOf("id" to "o7", "text" to "Get new passport photos taken", "at" to now - 6000, "group" to "g2"))
-            todos.add(mutableMapOf("id" to "o5", "text" to "Pick up the parcel at the post office", "at" to now - 5000))
-            todos.add(mutableMapOf("id" to "o6", "text" to "Water the neighbours' plants", "at" to now - 4000, "notes" to "Until Sunday"))
-            for (id in listOf("t4", "t5")) workUntil[id] = now + 20_000
-            (tasks.first { it["id"] == "t3" })["previews"] = listOf(
+            tasks.firstOrNull { it["id"] == "t3" }?.set("previews", listOf(
                 mutableMapOf("url" to "/preview/demo/checkout.html", "label" to "Pricing page", "at" to now - 4 * 60_000),
                 mutableMapOf("url" to "http://localhost:5173/pricing", "label" to "Pricing dev server", "at" to now - 50 * 60_000),
-            )
-            // The To-dos tab: a small product's tracker (to-dos are things people do: none is an agent's).
-            val today = java.time.LocalDate.now()
-            var order = 0
-            fun issue(key: String, text: String, status: String, priority: Int, assignee: String?, labels: List<String>, ago: Long, vararg extra: Pair<String, Any?>) =
-                issues.add(mutableMapOf("id" to "i-$key", "key" to key, "text" to text, "status" to status, "priority" to priority, "assignee" to assignee,
-                    "labels" to labels, "group" to if (key.startsWith("CO")) "ig1" else "ig2", "creator" to "me", "order" to (order++).toDouble(),
-                    "at" to now - ago, "updatedAt" to now - ago, "done" to (status == "done"), *extra))
-            issue("CO-9", "Wait for the VAT ID letter from the tax office", "todo", 1, "me", listOf("post"), 3_600_000L, "due" to today.toString(), "remind" to listOf(60))
-            issue("CO-7", "Pick up the new SIM cards at the shop", "todo", 4, "me", listOf("in person"), 26 * 3_600_000L, "due" to today.plusDays(3).toString(), "notes" to "Bring your ID.")
-            issue("CO-10", "Sign the office lease at the landlord's", "todo", 2, "me", listOf("in person"), 5 * 3_600_000L, "due" to today.plusDays(1).toString())
-            issue("CO-11", "Show your passport at the bank branch", "todo", 2, "me", listOf("in person"), 8 * 3_600_000L, "due" to today.plusDays(2).toString(), "remind" to listOf(60))
-            issue("CO-12", "Meet the tax advisor", "progress", 3, "me", emptyList(), 20 * 3_600_000L)
-            issue("CO-13", "Post the signed contract to Acme", "todo", 3, "me", listOf("post"), 30 * 3_600_000L)
-            issue("CO-14", "Collect the registered letter at the post office", "todo", 4, "me", listOf("post"), 2 * 86_400_000L)
-            issue("API-10", "Upgrade to Postgres 17", "review", 2, "me", listOf("infra"), 2 * 3_600_000L)
-            issue("API-12", "Fix the flaky login test", "progress", 2, "me", listOf("bug"), 40 * 60_000L, "due" to today.plusDays(5).toString())
-            issue("API-9", "Rate limit the public API", "todo", 3, "me", emptyList(), 50 * 60_000L)
-            issue("API-11", "Dark mode for the settings page", "backlog", 3, null, listOf("ui"), 3 * 86_400_000L)
-            issue("API-8", "Retry webhooks with backoff", "backlog", 0, null, emptyList(), 5 * 86_400_000L)
-            issue("API-7", "Export invoices as CSV", "backlog", 4, null, emptyList(), 6 * 86_400_000L)
-            issue("CO-8", "Register the company for VAT", "done", 2, "me", emptyList(), 86_400_000L, "doneAt" to now - 3_600_000L)
-            issue("API-6", "Rotate the staging keys", "done", 3, "me", listOf("infra"), 3 * 86_400_000L, "doneAt" to now - 2 * 86_400_000L)
-            issue("CO-4", "Sign the bank's account forms", "done", 0, "me", listOf("in person"), 40 * 86_400_000L, "doneAt" to now - 30 * 86_400_000L)
-            issue("API-5", "Drop the v1 endpoints", "canceled", 4, null, emptyList(), 30 * 86_400_000L, "doneAt" to now - 20 * 86_400_000L)
-            (tasks.first { it["id"] == "t2" })["openTodos"] = listOf(mutableMapOf("i" to 0, "text" to "Wait for the tax office's letter"))
-            (tasks.first { it["id"] == "t2" })["doneTodos"] = listOf(mutableMapOf("i" to 1, "text" to "Sign the VAT form", "at" to now - 600_000))
-            todos.add(mutableMapOf("id" to "o4", "text" to "Renew the passport", "at" to now - 9000, "group" to "g1", "done" to true, "doneAt" to now - 86_400_000))
+            ))
+            tasks.firstOrNull { it["id"] == "t2" }?.set("doneTodos", listOf(mutableMapOf("i" to 1, "text" to "Sign the VAT form", "at" to now - 600_000)))
             // A Bot with two routines and a work list (the Bot sheet).
             task("b1", "🔭 Scout", "docs", 40 * 60_000L, "preview" to "Two new threads worth a reply.", "owner" to "demo", "bot" to mutableMapOf("name" to "Scout", "team" to listOf("td-bob")),
                 "workflow" to mutableMapOf("jobs" to listOf(
@@ -243,6 +183,49 @@ object Demo {
                     "options" to listOf(option("Take it over", "reply" to "takeover-yes"), option("No", "reply" to "takeover-no")),
                     "links" to listOf<Any>(), "commands" to listOf<Any>()),
             )
+        }
+        /** The samples every app shares (web/demo.json, read by [sample]): relative times as its `_about` says. */
+        @Suppress("UNCHECKED_CAST")
+        private fun shareSamples(d: Map<String, Any?>, now: Long) {
+            fun objs(k: String, from: Map<String, Any?> = d) = (from[k] as? List<*>).orEmpty().filterIsInstance<MutableMap<String, Any?>>()
+            fun num(v: Any?) = (v as? Number)?.toLong()
+            val dir = d["dir"] as? String ?: S
+            val day0 = now / 86_400_000 * 86_400_000
+            val today = java.time.LocalDate.now()
+            (d["person"] as? Map<String, Any?>)?.let { p -> (p["id"] as? String)?.let { person = it }; (p["name"] as? String)?.let { personName = it } }
+            me["person"] = person; me["name"] = personName
+            num(d["workMs"])?.let { workMs = it }
+            (d["done"] as? Map<String, Any?>)?.let { done = it }
+            (d["workingNow"] as? String)?.let { workingNow = it }
+            (d["newTaskNow"] as? String)?.let { newTaskNow = it }
+            explain = d["explain"] as? String
+            /** `dueInDays` (+ `dueTime`) as the local date (and time) the apps read. */
+            fun due(o: Obj) { num(o.remove("dueInDays"))?.let { n -> o["due"] = today.plusDays(n).toString() + ((o["dueTime"] as? String)?.let { "T$it" } ?: "") }; o.remove("dueTime") }
+            fun ago(o: Obj, vararg into: String) { num(o.remove("ago"))?.let { a -> for (k in into) o[k] = now - a } }
+            fun doneAgo(o: Obj) { num(o.remove("doneAgo"))?.let { o["doneAt"] = now - it } }
+            for (t in objs("tasks")) {
+                val o: Obj = mutableMapOf("id" to t["id"], "title" to t["title"], "cwd" to dir + (t.remove("folder") ?: ""), "status" to "input", "busy" to false, "pending" to null)
+                ago(t, "updatedAt")
+                num(t.remove("remindInDays"))?.let { o["remindAt"] = day0 + it * 86_400_000L + 8 * 3_600_000L }
+                num(t.remove("pinnedAgo"))?.let { o["pins"] = mutableMapOf("" to now - it) }
+                o.putAll(t)
+                tasks.add(o)
+            }
+            (d["events"] as? Map<String, Any?>)?.forEach { (id, list) -> events[id] = (list as? List<*>).orEmpty().filterIsInstance<Obj>().toMutableList() }
+            (d["working"] as? Map<String, Any?>)?.forEach { (id, ms) -> num(ms)?.let { workUntil[id] = now + it } }
+            groups.addAll(objs("todoGroups"))
+            for (t in objs("todos")) { ago(t, "at"); due(t); doneAgo(t); todos.add(t) }
+            issueGroups.addAll(objs("issueGroups"))
+            issueLabels.addAll(objs("issueLabels"))
+            for ((i, x) in objs("issues").withIndex()) {
+                ago(x, "at", "updatedAt"); due(x); doneAgo(x)
+                x.putAll(mapOf("creator" to person, "order" to i.toDouble(), "done" to (x["status"] == "done")))
+                issues.add(x)
+                val key = x["key"] as? String ?: continue
+                val n = key.substringAfterLast('-').toIntOrNull() ?: continue
+                val prefix = key.substringBeforeLast('-')
+                if (n > (issueSeq[prefix] ?: 0)) issueSeq[prefix] = n
+            }
         }
     }
 
@@ -287,13 +270,16 @@ object Demo {
         if (method == "GET") {
             return when {
                 url == "/api/tasks" && "project=" in path -> path.substringAfter("project=").substringBefore('&').let { want -> encode(s.tasks.filter { s.taskProjects[it["id"]] == want }) }
+                url == "/api/tasks" && "archived=none" in path -> encode(s.tasks.filter { it["status"] != "archived" })
                 url == "/api/tasks" -> encode(s.tasks)
                 url == "/api/projects" -> encode(mapOf("sort" to "folders", "projects" to s.projects, "taskProjects" to s.taskProjects))
                 url == "/api/tasks/archive" -> encode(mapOf("tasks" to s.tasks.filter { it["status"] == "archived" }, "next" to null))
+                p.size == 3 && p[1] == "tasks" -> encode(s.tasks.firstOrNull { it["id"] == p[2] }
+                    ?: throw dev.taskdesk.mobile.api.ApiException(404, tr("No such chat")))
                 url == "/api/me" -> encode(s.me)
                 url == "/api/models" -> encode(listOf(model("claude", "claude-opus-5-5", "Opus 5.5") + ("isDefault" to true) + ("options" to OPUS_OPTIONS), model("claude", "claude-sonnet-5-5", "Sonnet 5.5")))
                 url == "/api/todos" -> encode(mapOf("todos" to s.todos, "groups" to s.groups))
-                url == "/api/issues" -> encode(mapOf("issues" to s.issues, "groups" to s.issueGroups, "labels" to s.issueLabels, "people" to listOf(mapOf("id" to "me", "name" to "You")), "me" to "me"))
+                url == "/api/issues" -> encode(mapOf("issues" to s.issues, "groups" to s.issueGroups, "labels" to s.issueLabels, "people" to listOf(mapOf("id" to s.person, "name" to s.personName)), "me" to s.person))
                 url == "/api/bots" -> encode(listOf(mapOf(
                     "id" to "t11", "title" to "Release notes", "spent" to 12.4, "budget" to 50, "budgetState" to "ok", "shipped" to 3,
                     "nextWake" to now + 5 * 3_600_000L, "working" to false,
@@ -347,6 +333,7 @@ object Demo {
             }
             url == "/api/settings/working-chip" -> { s.me["workingChip"] = b["on"] == true; return encode(mapOf("on" to s.me["workingChip"])) }
             url == "/api/settings/voice" -> return encode(mapOf("on" to false))
+            url == "/api/settings/chat-steps" -> { val m = b["mode"] as? String; s.me["chatSteps"] = m ?: "fold"; s.me["chatStepsSet"] = m; return encode(mapOf("mode" to m, "effective" to s.me["chatSteps"])) }
             url == "/api/settings/personal" -> { b.forEach { (k, v) -> s.me[k] = v }; return encode(personal(s)) }
             url == "/api/speech/prefs" -> { b.forEach { (k, v) -> s.me["speech." + k] = v }; return encode(mapOf("prefs" to speechPrefs(s))) }
             url == "/api/settings/favorites" -> { s.me["favorites"] = b["favorites"] ?: emptyList<Any>(); return encode(mapOf("favorites" to s.me["favorites"])) }
@@ -404,7 +391,7 @@ object Demo {
                 val key = "$prefix-${(s.issueSeq[prefix] ?: 0) + 1}".also { s.issueSeq[prefix] = (s.issueSeq[prefix] ?: 0) + 1 }
                 val i: Obj = mutableMapOf("id" to "i-$key", "key" to key, "text" to (b["title"] ?: b["text"] ?: ""), "notes" to b["notes"],
                     "status" to (b["status"] ?: "backlog"), "priority" to (b["priority"] ?: 0), "assignee" to b["assignee"], "labels" to (b["labels"] ?: emptyList<String>()),
-                    "group" to g?.get("id"), "creator" to "me", "order" to -(s.issues.size.toDouble()), "at" to now, "updatedAt" to now)
+                    "group" to g?.get("id"), "creator" to s.person, "order" to -(s.issues.size.toDouble()), "at" to now, "updatedAt" to now)
                 s.issues.add(0, i)
                 return encode(i)
             }
@@ -419,23 +406,23 @@ object Demo {
                 return encode(i)
             }
             url == "/api/tasks" -> {
-                val prompt = (b["prompt"] as? String).orEmpty().ifBlank { "New task" } // i18n-ignore: demo data, English like the demo's other tasks
+                val prompt = (b["prompt"] as? String).orEmpty().ifBlank { "New chat" } // i18n-ignore: demo data, English like the demo's other tasks
                 // The app picks the id (it opens the task at once); the same id again is the same task.
                 (b["id"] as? String)?.let { want -> s.tasks.firstOrNull { it["id"] == want }?.let { return encode(it) } }
                 val cwd = (b["cwd"] as? String)?.takeIf { it.isNotBlank() && it != "auto" } ?: s.projects.firstOrNull { it["id"] == b["projectId"] }?.get("cwd") as? String ?: (S + "api")
                 val t: Obj = mutableMapOf("id" to ((b["id"] as? String) ?: "t${++s.n}"), "title" to prompt.lineSequence().first().take(48), "cwd" to cwd, "incognito" to (b["incognito"] == true),
-                    "status" to "working", "busy" to true, "pending" to null, "updatedAt" to now, "now" to mutableMapOf("text" to "Reading the code"))
+                    "status" to "working", "busy" to true, "pending" to null, "updatedAt" to now, "now" to mutableMapOf("text" to s.newTaskNow))
                 s.tasks.add(0, t)
                 (b["projectId"] as? String)?.takeIf { want -> s.projects.any { it["id"] == want } }?.let { s.taskProjects[t["id"] as String] = it }
                 s.events[t["id"] as String] = mutableListOf(mutableMapOf("id" to "u${s.n}", "at" to now, "kind" to "user", "text" to prompt, "by" to "person", "mode" to "continue"))
-                s.workUntil[t["id"] as String] = now + WORK_MS
+                s.workUntil[t["id"] as String] = now + s.workMs
                 return encode(t)
             }
         }
-        val t = s.tasks.firstOrNull { it["id"] == p.getOrNull(2) } ?: throw dev.taskdesk.mobile.api.ApiException(404, tr("No such task"))
+        val t = s.tasks.firstOrNull { it["id"] == p.getOrNull(2) } ?: throw dev.taskdesk.mobile.api.ApiException(404, tr("No such chat"))
         val id = t["id"] as String
         val list = s.events.getOrPut(id) { mutableListOf() }
-        fun work() { t.putAll(mapOf("busy" to true, "status" to "working", "pending" to null, "asking" to false, "remindAt" to null, "now" to mutableMapOf("text" to "Working on it"))); s.workUntil[id] = now + WORK_MS }
+        fun work() { t.putAll(mapOf("busy" to true, "status" to "working", "pending" to null, "asking" to false, "remindAt" to null, "now" to mutableMapOf("text" to s.workingNow))); s.workUntil[id] = now + s.workMs }
         fun lastDone() = list.lastOrNull { it["kind"] == "done" }
         when (p.getOrNull(3)) {
             // Read or unread for the demo person (server `seen`): only the mark changes, not the task's news time; a newer
@@ -548,7 +535,7 @@ object Demo {
             "send-now" -> { list.firstOrNull { it["id"] == b["eventId"] }?.remove("queued"); work() }
             "cancel-queued" -> list.removeAll { it["id"] == b["eventId"] }
             "place" -> t["place"] = b["place"]
-            "compact" -> list.add(mutableMapOf("id" to "c${++s.n}", "at" to now, "kind" to "assistant", "text" to "The session was compacted. I keep the summary and go on from there."))
+            "compact" -> list.add(mutableMapOf("id" to "c${++s.n}", "at" to now, "kind" to "assistant", "text" to "The chat was compacted. I keep the summary and go on from there."))
         }
         t["updatedAt"] = now
         return OK
@@ -561,7 +548,7 @@ object Demo {
         s.tasks.add(0, mutableMapOf("id" to id, "title" to "Bug report on GitHub", "cwd" to S + "taskdesk", "status" to "working", "busy" to true,
             "pending" to null, "updatedAt" to now, "now" to mutableMapOf("text" to "Searching for the same issue")))
         s.events[id] = mutableListOf(mutableMapOf("id" to "u${++s.n}", "at" to now, "kind" to "user", "text" to prompt, "by" to "person", "mode" to "continue"))
-        s.workUntil[id] = now + WORK_MS
+        s.workUntil[id] = now + s.workMs
         return id
     }
 
@@ -577,7 +564,11 @@ object Demo {
                 val due = s.answerAt[q["id"]]
                 if (due == null || due > now) q else {
                     s.answerAt.remove(q["id"])
-                    q.toMutableMap().apply { put("a", "In the demo nothing runs, so this is a sample answer. On your own Taskdesk the agent answers your question right here in the card, with a screenshot when that shows it better, and the card stays open until you decide."); put("aAt", now.toDouble()) }
+                    // An option's "?": the shared sample answer (web/demo.json `explain`); a question of one's own: Android's card answer.
+                    val option = (q["option"] as? Number)?.toInt()
+                    val a = s.explain?.takeIf { option != null }?.replace("{n}", "${option!! + 1}")
+                        ?: "In the demo nothing runs, so this is a sample answer. On your own Taskdesk the agent answers your question right here in the card, with a screenshot when that shows it better, and the card stays open until you decide." // i18n-ignore: demo data, English like the shared samples
+                    q.toMutableMap().apply { put("a", a); put("aAt", now.toDouble()) }
                 }
             }
             s.tasks.firstOrNull { it["id"] == tid }?.set("updatedAt", now)
@@ -591,13 +582,14 @@ object Demo {
             s.workUntil.remove(id)
             val t = s.tasks.firstOrNull { it["id"] == id } ?: continue
             if (t["busy"] != true) continue
+            // The shared done card (web/demo.json `done`); the bug report's task offers no next steps.
+            @Suppress("UNCHECKED_CAST") val steps = (s.done["nextSteps"] as? List<Map<String, Any?>>).orEmpty()
             s.events.getOrPut(id) { mutableListOf() }.add(mutableMapOf(
-                "id" to "r${++s.n}", "at" to now, "kind" to "done",
-                "summary" to "**Done.** This is the demo, so nothing ran. On your own Taskdesk an agent does the work on your computer or server and reports back here.",
+                "id" to "r${++s.n}", "at" to now, "kind" to "done", "summary" to (s.done["summary"] ?: ""),
                 "links" to listOf<Any>(), "todos" to mutableListOf<Obj>(),
-                "nextSteps" to if (t["title"] == "Bug report on GitHub") emptyList<Obj>() else listOf(mutableMapOf("label" to "Open a pull request", "kind" to "here"), mutableMapOf("label" to "Check it again tomorrow", "kind" to "remind", "at" to "tomorrow 9:00")),
+                "nextSteps" to if (t["title"] == "Bug report on GitHub") emptyList<Obj>() else steps.map { it.toMutableMap() },
             ))
-            t.putAll(mapOf("busy" to false, "status" to "input", "pending" to "done", "now" to null, "preview" to "Done.", "updatedAt" to now))
+            t.putAll(mapOf("busy" to false, "status" to "input", "pending" to "done", "now" to null, "preview" to (s.done["preview"] ?: "Done."), "updatedAt" to now)) // i18n-ignore: demo data
         }
     }
 

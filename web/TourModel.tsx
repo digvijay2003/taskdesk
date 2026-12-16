@@ -383,6 +383,7 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
               spec={login.spec}
               tab={login.tab}
               terminal={showTerminal}
+              onHideTerminal={() => setShowTerminal(false)}
               // Claude and Codex already open the local computer's browser from their login commands.
               openAutomatically={server || login.provider === 'antigravity' || !navigator.userAgent.includes('Electron')}
               computer={login.provider === 'claude' ? null : computer}

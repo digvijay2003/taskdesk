@@ -24,7 +24,7 @@ The website's privacy policy says what it keeps (`privacy.html#push-relay` in th
 4. The relay passes on only the blob (`e`), the badge number and an opaque collapse id (an HMAC of the task id with
    the phone's key; on a phone with several servers the HMAC of `<sid8>:<task id>`, so two servers' tasks never
    collapse into one). The phone's id for the server (`sid`) rides inside the blob only, the relay never sees it.
-   - Apple gets `{aps: {alert: "Taskdesk / A task needs you", mutable-content: 1, badge}, e}`; the notification service
+   - Apple gets `{aps: {alert: "Taskdesk / A chat needs you", mutable-content: 1, badge}, e}`; the notification service
      extension (`ios/TaskdeskNotify`) opens `e` and shows the real text.
    - Google gets a data message `{data: {e}, android: {priority: high, collapse_key, ttl}}`, no `notification` block:
      Firebase shows nothing by itself, the app (`push/TaskdeskMessaging.kt`) opens `e` and builds the notification.

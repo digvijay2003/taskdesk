@@ -19,14 +19,14 @@ object PhoneKeys {
     data class Key(val id: String, val label: String, val keys: List<String>)
 
     val all: List<Key> = listOf(
-        Key("tasks.new", "New task", listOf("⌘N", "C")), // i18n-ignore
-        Key("tasks.next", "Next task", listOf("J")), // i18n-ignore
-        Key("tasks.previous", "Previous task", listOf("K")), // i18n-ignore
+        Key("tasks.new", "New chat", listOf("⌘N", "C")), // i18n-ignore
+        Key("tasks.next", "Next chat", listOf("J")), // i18n-ignore
+        Key("tasks.previous", "Previous chat", listOf("K")), // i18n-ignore
         Key("reply.open", "Write a reply", listOf("↵", "R")), // i18n-ignore
         Key("reply.send", "Send", listOf("⌘↵")), // i18n-ignore
         Key("cards.pick", "Pick an option, next step or command", (1..9).map { "$it" }), // i18n-ignore
         Key("task.archive", "Archive / unarchive", listOf("E")), // i18n-ignore
-        Key("task.remind", "Remind: hide until a time", listOf("H")), // i18n-ignore
+        Key("task.remind", "Remind me later…", listOf("H")), // i18n-ignore
         Key("task.undo", "Undo archive or reminder", listOf("Z")), // i18n-ignore
         Key("taskdesk.settings", "Settings", listOf("⌘,")), // i18n-ignore
     )
@@ -96,7 +96,7 @@ object KeyHints {
 
     /** The key and what it does, per hint (HINTS in web/keyhints.ts). */
     val hints: Map<String, Pair<String, String>> = mapOf(
-        "archive" to ("E" to "to archive"), "later" to ("H" to "for Later"), "new" to ("C" to "for a new task"), // i18n-ignore
+        "archive" to ("E" to "to archive"), "later" to ("H" to "for Later"), "new" to ("C" to "for a new chat"), // i18n-ignore
         "option" to ("1" to "to pick it"), "undo" to ("Z" to "to undo"), // i18n-ignore
     )
 

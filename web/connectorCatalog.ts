@@ -85,9 +85,9 @@ export const logoOf = (e: CatalogEntry) => `/connectors/${e.logo ?? `${e.id}.svg
 
 export const HOW_TEXT: Record<CatalogEntry["how"], string> = {
   login: "Sign in in a small window",
-  key: "A Taskdesk task gets the API key for you",
-  app: "A Taskdesk task sets up the sign-in for you",
-  account: "A Taskdesk task signs in the account with you",
+  key: "A Taskdesk chat gets the API key for you",
+  app: "A Taskdesk chat sets up the sign-in for you",
+  account: "A Taskdesk chat signs in the account with you",
   none: "No sign-in needed",
 };
 

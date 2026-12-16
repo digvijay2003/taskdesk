@@ -36,7 +36,7 @@ internal fun KeybindingsPage(onBack: () -> Unit) {
     SettingsPage(tr(SettingsTree.section("keybindings").key), onBack) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             item { Spacer8() }
-            item { SwitchRow(tr(SettingsTree.Keys.HINTS), tr("After a tap on a main action (Archive, Later, New task, …) with a keyboard connected, its key shows for a moment; rarely, and no more once you use the key; this device"), hints, true) { KeyHints.setOn(ctx, it) } }
+            item { SwitchRow(tr(SettingsTree.Keys.HINTS), tr("After a tap on a main action (Archive, Later, New chat, …) with a keyboard connected, its key shows for a moment; rarely, and no more once you use the key; this device"), hints, true) { KeyHints.setOn(ctx, it) } }
             PhoneKeys.all.forEach { k ->
                 item(key = k.id) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {

@@ -2,6 +2,12 @@
 // brief cut (server/tasklist.ts ARCHIVED_TEXT) while the service searches them whole, so the app's own filter
 // must not hide what it found. Pure, tested in tasksearch.test.ts.
 
+import { matches } from './search.ts';
+
+/** Same terms as the server archive search, over the fields already in the chat list. */
+export const taskMatches = (t: { title: string; cwd: string; prompt: string; brief?: string }, q: string) =>
+  matches([t.title, t.cwd, t.prompt, t.brief], q);
+
 /** What the service found in the archive for one search. */
 export type ArchiveFound = { q: string; ids: ReadonlySet<string> };
 

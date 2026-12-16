@@ -34,7 +34,7 @@ ledger.days[day] = { metrics, categories: cats, patterns: today };
 fs.writeFileSync(ledgerFile, JSON.stringify(ledger, null, 2));
 
 const avoid = labels.filter((l) => l.avoidable === 'yes').length;
-const out = [`# Retro ${day}`, '', metrics ? `Tasks ${metrics.tasks} · cards ${metrics.asks} · done ${metrics.dones} · cards per done ${metrics.asksPerDone} · corrections after done ${metrics.corrections} · service restarts in turns ${metrics.restarts}` : '',
+const out = [`# Retro ${day}`, '', metrics ? `Chats ${metrics.tasks} · cards ${metrics.asks} · done ${metrics.dones} · cards per done ${metrics.asksPerDone} · corrections after done ${metrics.corrections} · service restarts in turns ${metrics.restarts}` : '',
   `Interruptions labeled: ${labels.length}, avoidable: ${avoid}`, '', '## Categories',
   ...Object.entries(cats).sort((a, b) => b[1] - a[1]).map(([k, v]) => `- ${k}: ${v}`), '', '## Top patterns (all time, open or regressed)',
   ...Object.entries(ledger.patterns).filter(([, p]) => p.status !== 'fixed' && p.status !== 'wontfix')

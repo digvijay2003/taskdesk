@@ -195,10 +195,10 @@ internal fun EnvDeviceLabel(device: EnvMap.EnvDevice, inMap: Boolean = false, co
     val p = LocalPalette.current
     val state = when (device.state) {
         "working" -> when {
-            compact && device.tasks == 1 -> tr("1 session")
-            compact -> tr("{n} sessions", "n" to device.tasks)
-            device.tasks == 1 -> tr("Working · 1 session")
-            else -> tr("Working · {n} sessions", "n" to device.tasks)
+            compact && device.tasks == 1 -> tr("1 chat")
+            compact -> tr("{n} chats", "n" to device.tasks)
+            device.tasks == 1 -> tr("Working · 1 chat")
+            else -> tr("Working · {n} chats", "n" to device.tasks)
         }
         "online" -> tr("Online")
         "offline" -> tr("Offline")

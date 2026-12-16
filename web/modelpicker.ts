@@ -2,6 +2,7 @@
 // first tab, and the picks per model this device keeps (T3 Code's sticky options).
 import type { Model, ProviderStatus } from './api.ts';
 import type { Traits } from './modeloptions.ts';
+import { matches, score, terms } from './search.ts';
 
 export const FAV = '★';
 export type Fav = { provider: string; model: string };
@@ -36,8 +37,8 @@ export function kindTags(ps: { id: string; kind: string; agent?: string }[]): Ma
   return out;
 }
 
-/** Kinds whose providers are accounts of one service (several ChatGPT, Google or Grok sign-ins): the server already
- *  moves a task to the next account of the same kind (fallback.ts sameKindFirst), so the picker shows them as one
+/** Kinds whose providers are accounts of one service (several ChatGPT, Google or Grok sign-ins): the server expands
+ *  them in the saved provider and account order (providersInOrder), so the picker shows them as one
  *  provider, like Claude's accounts. OpenRouter keys and custom endpoints stay apart (different keys, bills or services). */
 const ACCOUNT_KINDS = new Set(['codex', 'antigravity', 'acp']);
 const accountKey = (p: { id: string; kind: string; agent?: string }) => (ACCOUNT_KINDS.has(p.kind) ? `${p.kind}:${p.agent ?? ''}` : `id:${p.id}`);
@@ -83,27 +84,6 @@ export function initialTab(o: { providers: Pick<ProviderStatus, 'id' | 'ready'>[
   return cur?.id ?? o.providers[0]?.id ?? FAV;
 }
 
-/** How well a model matches a search: lower is better, null = no match. Every word must match a field; exact >
- *  prefix > word start > anywhere; favourites a little higher (T3 Code's modelSearch, simplified). */
-export function score(words: string[], fields: string[], fav: boolean): number | null {
-  let total = 0;
-  const all = fields.join(' ').toLowerCase();
-  for (const w of words) {
-    let best: number | null = null;
-    fields.forEach((f, i) => {
-      const s = f.toLowerCase();
-      const at = s.indexOf(w);
-      if (at < 0) return;
-      const v = (s === w ? 0 : at === 0 ? 10 : /[\s\-_./:]/.test(s[at - 1] ?? '') ? 20 : 30) + i * 2;
-      if (best === null || v < best) best = v;
-    });
-    if (best === null && !all.includes(w)) return null;
-    total += best ?? 40;
-  }
-  if (fields[0]?.toLowerCase() === words.join(' ')) total -= 1000;
-  return total - (fav ? 24 : 0);
-}
-
 export function rowsFor(o: {
   models: Model[];
   providers: (Pick<ProviderStatus, 'id' | 'name' | 'kind'> & { ready?: boolean })[];
@@ -114,6 +94,7 @@ export function rowsFor(o: {
   q: string;
   open: Set<string>;
   auto: boolean;
+  automaticLabel?: string;
   current: Fav;
 }): PickRow[] {
   const ids = new Set(o.providers.map((p) => p.id));
@@ -124,17 +105,15 @@ export function rowsFor(o: {
   const models = allModels.filter((m) => m.id || !defaults.has(m.provider));
   const isAntigravity = (id: string) => o.providers.find((p) => p.id === id)?.kind === 'antigravity';
   const row = (m: Model): PickRow => ({ kind: 'model', provider: m.provider, id: m.id, label: m.label || m.id, ...(m.isDefault || (!m.id && defaults.has(m.provider)) ? { isDefault: true } : {}) });
-  const needle = o.q.trim().toLowerCase();
-  if (needle) {
-    const words = needle.split(/\s+/);
+  if (terms(o.q).length) {
     const name = (id: string) => o.providers.find((p) => p.id === id)?.name ?? id;
     const hits = models
-      .map((m, i) => ({ m, i, s: score(words, [m.label, m.id, name(m.provider), o.providers.find((p) => p.id === m.provider)?.kind ?? ''], isFav(m)) }))
+      .map((m, i) => ({ m, i, s: score([m.label, m.id, name(m.provider), o.providers.find((p) => p.id === m.provider)?.kind], o.q) }))
       .filter((h): h is { m: Model; i: number; s: number } => h.s !== null)
-      .sort((a, b) => a.s - b.s || a.i - b.i)
+      .sort((a, b) => a.s - b.s || Number(isFav(b.m)) - Number(isFav(a.m)) || a.i - b.i)
       .slice(0, 60)
       .map((h) => row(h.m));
-    const auto = o.auto && 'automatic auto'.includes(needle) ? [AUTO_ROW] : [];
+    const auto = o.auto && matches(['automatic', 'auto', o.automaticLabel], o.q) ? [AUTO_ROW] : [];
     // A typed id the lists do not have: use it on the provider in view (or the current model's), never Claude.
     const target = o.tab !== FAV && o.tab !== 'claude' ? o.tab : o.current.provider !== 'claude' && ids.has(o.current.provider) ? o.current.provider : undefined;
     const raw = o.q.trim();
@@ -223,9 +202,9 @@ export function saveSticky(p: Fav, t: Traits) {
 
 /** Automatic's modes (server/modelroute.ts, RouteMode): the Models page's setting and the picker's column for one task. */
 export const ROUTE_MODE_INFO: Record<'economy' | 'balanced' | 'quality', { label: string; tip: string }> = {
-  economy: { label: 'Economy', tip: 'More tasks on the fast model (Sonnet, the Codex default, Gemini Flash): only clearly hard work gets the strong one' }, // i18n-ignore: translated where shown
-  balanced: { label: 'Balanced', tip: 'The fast model only when the router is sure the task is small; in doubt the strong one (Opus, the most capable GPT, Gemini Pro)' }, // i18n-ignore: translated where shown
-  quality: { label: 'Quality', tip: 'Every task on the strong model (Opus, the most capable GPT, Gemini Pro)' }, // i18n-ignore: translated where shown
+  economy: { label: 'Economy', tip: 'More chats on the fast model, Low or Medium effort (never High)' }, // i18n-ignore: translated where shown
+  balanced: { label: 'Balanced', tip: 'The fast model only when sure; Low, Medium (preferred for standard tasks) or High effort' }, // i18n-ignore: translated where shown
+  quality: { label: 'Quality', tip: 'Every chat on the strong model, Medium or High effort (never Low)' }, // i18n-ignore: translated where shown
 };
 /** The id of Automatic's mode as a picker option (it lives in Task.route.mode, not in Task.traits). */
 export const ROUTE_MODE_ID = 'routeMode';

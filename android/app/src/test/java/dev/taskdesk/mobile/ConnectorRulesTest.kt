@@ -79,8 +79,8 @@ class ConnectorRulesTest {
         assertFalse(ConnectorRules.loosens("free", "approval"))
         assertFalse(ConnectorRules.loosens("approval", "never"))
         assertFalse(ConnectorRules.loosens("free", "free"))
-        assertEquals("github: Asks you. Tasks get it from their next turn.", ConnectorRules.levelNote("github", "approval", false))
-        assertEquals("github is turned off for agents. Tasks get it again once you set another level.", ConnectorRules.levelNote("github", "never", false))
+        assertEquals("github: Asks you. Chats get it from their next turn.", ConnectorRules.levelNote("github", "approval", false))
+        assertEquals("github is turned off for agents. Chats get it again once you set another level.", ConnectorRules.levelNote("github", "never", false))
         assertEquals("github: the service accepted the sign-in.", ConnectorRules.checkNote(github, emptyList()))
         assertEquals("stripe: STRIPE_API_KEY works.", ConnectorRules.checkNote(stripe, listOf("STRIPE_API_KEY works")))
     }

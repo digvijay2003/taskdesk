@@ -25,7 +25,7 @@ How it works
 • The extension asks you: "Allow agents on <your Taskdesk> to see and control your Chrome tabs?" Nothing happens before you click Connect.
 • Agents work in background tabs and never take your focus. Several agents can work at once; each tab belongs to one agent at a time.
 • Chrome shows its "started debugging this browser" bar while an agent controls a tab.
-• The toolbar button shows which Taskdesk you are connected to, how many tabs are visible and which tasks use a tab. Disconnect with one click.
+• The toolbar button shows which Taskdesk you are connected to, how many tabs are visible and which chats use a tab. Disconnect with one click.
 
 Privacy
 • The extension talks only to the Taskdesk server you connect it to, over an encrypted WebSocket (wss://).

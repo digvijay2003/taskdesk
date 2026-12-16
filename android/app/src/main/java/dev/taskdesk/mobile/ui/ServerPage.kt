@@ -306,7 +306,7 @@ internal fun LazyListScope.updatesBlock(up: ServerUpdates, offline: Boolean, fal
     val v = u?.version ?: s?.version
     item { Spacer8() }
     if (s == null) {
-        item { if (fallback != null) InfoRow(tr(SettingsTree.Care.UPDATES), fallback) else if (!up.loaded) SkeletonRows(2) }
+        item { if (fallback != null) InfoRow(tr(SettingsTree.Care.UPDATES), fallback) else if (!up.loaded) SkeletonRows(2, trailing = SkeletonTrailing.VALUE) }
         return
     }
     item { InfoRow(tr(SettingsTree.Care.UPDATES), u?.let { ServerInfo.updateLabel(it)?.text } ?: ServerInfo.behindLabel(v?.behind?.commits) ?: fallback ?: tr("Up to date")) }
@@ -318,10 +318,10 @@ internal fun LazyListScope.updatesBlock(up: ServerUpdates, offline: Boolean, fal
     u.checkedAt?.let { at -> item { InfoRow(tr("Last check"), DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(at.toLong()))) } }
     if (u.installed && up.canAsk) item {
         SettingsRow(
-            if (u.state == "waiting") tr("Update now, tasks resume") else tr("Update now"),
+            if (u.state == "waiting") tr("Update now, chats resume") else tr("Update now"),
             value = if (up.busy) "…" else null, chevron = false,
             enabled = !up.busy && !offline && u.pending != true && u.state != "updating" && (up.progress?.let { CareRules.ended(it) } ?: true),
-        ) { if (up.canFollow) up.updateNow() else up.ask(mapOf("now" to true), tr("Update started. Working tasks resume after the restart.")) }
+        ) { if (up.canFollow) up.updateNow() else up.ask(mapOf("now" to true), tr("Update started. Working chats resume after the restart.")) }
     }
     if (!u.installed) item { SetFoot(tr("Automatic updates are not set up on this server yet. Once as root on the server: sudo /opt/taskdesk-deploy/scripts/update-server.sh. After that every update goes through Taskdesk.")) }
 }
@@ -376,7 +376,7 @@ internal fun LazyListScope.updateSettingsBlock(up: ServerUpdates, offline: Boole
     }
     if (u != null && u.installed) item {
         SetFoot(
-            if (u.admin == true) tr("Checks every 5 minutes and installs a new version by itself. While tasks work, a restart waits: at most one every 45 minutes") + ". " +
+            if (u.admin == true) tr("Checks every 5 minutes and installs a new version by itself. While chats work, a restart waits: at most one every 45 minutes") + ". " +
                 (ServerInfo.channels.firstOrNull { it.first == ServerInfo.channelId(u.channel) }?.third ?: "")
             else u.admins?.takeIf { it.isNotEmpty() }?.let { tr("{names} can change the channel and automatic updates.", "names" to it.joinToString(", ")) } ?: tr("An admin of the server can change the channel and automatic updates."),
         )
@@ -387,8 +387,7 @@ internal fun LazyListScope.updateSettingsBlock(up: ServerUpdates, offline: Boole
  * The network blocks at the end of Settings › Environments (DevicesScreen; the web's NetworkPage in web/Network.tsx, the
  * iPhone's NetworkSections), in the groups of web/settings.cases.json (SettingsTree.Places): the Taskdesk network (a
  * one-time code for another phone, a QR code, or a computer, text to paste into the desktop app; only the person makes a
- * code; the code shows right below; while the network is off, Add a phone shows the person's own Tailscale pairing link
- * as a QR code, GET /api/mobile/pair), the Connection (the server this phone is connected to: address, the saved servers
+ * code; the code shows right below), the Connection (the server this phone is connected to: address, the saved servers
  * to switch, add or remove (web/servers.ts), how it is reached, Disconnect: the current one is removed, the next saved
  * one takes over) and Shared links under Advanced, folded like the web's. In the demo only Leave the demo.
  * The state lives here (`rememberNetworkBlocks`), so a code survives scrolling; `networkBlocks` puts the items into the
@@ -408,18 +407,6 @@ class NetworkBlocks internal constructor(private val api: Api, private val scope
     var advanced by mutableStateOf(false)
 
     suspend fun loadMesh() { runCatching { api.mesh() }.onSuccess { mesh = it; error = null }.onFailure { error = it.message } }
-
-    /** Add a phone while the Taskdesk network is off: the QR code of the person's own Tailscale pairing link. */
-    fun pairPhone() = scope.launch {
-        busy = true
-        runCatching { api.mobilePair() }
-            .onSuccess { r ->
-                if (r.url != null) { join = MeshJoinCode("pair", r.url, null); copied = false; error = null }
-                else error = tr("Tailscale is not running on this server, so the phone cannot reach it.")
-            }
-            .onFailure { error = it.message }
-        busy = false
-    }
 
     fun add(kind: String) = scope.launch {
         busy = true
@@ -450,7 +437,7 @@ internal fun LazyListScope.networkInvite(b: NetworkBlocks) {
     // The code (or an error) right below the buttons, where the tap was.
     b.error?.let { e -> item { Text(e, color = LocalPalette.current.danger, modifier = Modifier.padding(16.dp)) } }
     b.join?.let { j ->
-        val forPhone = j.kind == "phone" || j.kind == "pair"
+        val forPhone = j.kind == "phone"
         item { Head(if (forPhone) tr("Scan it with the other phone's Taskdesk app") else tr("Paste it into the desktop app on the computer")) }
         item {
             val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
@@ -474,9 +461,7 @@ internal fun LazyListScope.networkInvite(b: NetworkBlocks) {
                 TextButton(onClick = { b.join = null; b.copied = false }) { Text(tr("Done")) }
             }
         }
-        // The Tailscale pairing link does not expire: it is this phone's own sign-in.
-        if (j.kind == "pair") item { Foot(tr("The other phone needs Tailscale on, signed in to the same tailnet. Keep it private: whoever scans it acts as you.")) }
-        else item {
+        item {
             val until = j.expires?.let { java.time.format.DateTimeFormatter.ofPattern("HH:mm").withZone(java.time.ZoneId.systemDefault()).format(it) }
             Foot((if (until != null) tr("Valid once, until {time}. Keep it private: whoever uses it acts as you.", "time" to until) else tr("Valid once. Keep it private: whoever uses it acts as you.")) + if (j.kind == "phone") "" else " " + tr("On the computer: the desktop app's start page, or its menu File › Server › Add Server…"))
         }
@@ -492,9 +477,9 @@ internal fun LazyListScope.networkAdvanced(b: NetworkBlocks, api: Api, pairing: 
 
     // Advanced: Shared links, folded like the web's (CarePage's fold).
     item {
-        Row(Modifier.fillMaxWidth().clickable { b.advanced = !b.advanced }, verticalAlignment = Alignment.CenterVertically) {
-            Head(tr("Advanced"))
-            Text(if (b.advanced) "▾" else "▸", color = LocalPalette.current.inkFaint, modifier = Modifier.padding(start = 6.dp, top = 18.dp)) // i18n-ignore: a fold mark
+        Row(Modifier.fillMaxWidth().clickable { b.advanced = !b.advanced }.padding(start = 16.dp, top = 24.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("Advanced"), style = MaterialTheme.typography.labelLarge, color = LocalPalette.current.inkFaint)
+            Disclosure(b.advanced, Modifier.padding(start = 6.dp))
         }
     }
     if (b.advanced) sharedLinksBlock(api)
@@ -512,9 +497,9 @@ internal fun NetworkDialogs(b: NetworkBlocks, me: Me?, onDisconnect: () -> Unit,
             title = { Text(tr("Remove {name}?", "name" to e.label)) },
             text = {
                 Text(
-                    if (last) tr("Your tasks stay on the server. This phone forgets it and shows the connect screen; connect again any time.")
-                    else if (e.id == servers?.current) tr("Your tasks stay on the server. This phone forgets it and switches to the next server in the list.")
-                    else tr("Your tasks stay on the server. This phone forgets it; connect again any time."),
+                    if (last) tr("Your chats stay on the server. This phone forgets it and shows the connect screen; connect again any time.")
+                    else if (e.id == servers?.current) tr("Your chats stay on the server. This phone forgets it and switches to the next server in the list.")
+                    else tr("Your chats stay on the server. This phone forgets it; connect again any time."),
                 )
             },
             confirmButton = { TextButton(onClick = { b.removing = null; if (last) onDisconnect() else onRemove(e.id) }) { Text(tr("Remove"), color = p.danger) } },
@@ -525,7 +510,7 @@ internal fun NetworkDialogs(b: NetworkBlocks, me: Me?, onDisconnect: () -> Unit,
     if (b.disconnecting) AlertDialog(
         onDismissRequest = { b.disconnecting = false },
         title = { Text(if (isServer) tr("Disconnect from the server?") else tr("Disconnect from Taskdesk?")) },
-        text = { Text(if (isServer) tr("Your tasks stay on the server. Connect this phone again, or to another server, any time.") else tr("Your tasks stay in Taskdesk. Connect this phone again, or to another server, any time.")) },
+        text = { Text(if (isServer) tr("Your chats stay on the server. Connect this phone again, or to another server, any time.") else tr("Your chats stay in Taskdesk. Connect this phone again, or to another server, any time.")) },
         confirmButton = { TextButton(onClick = { b.disconnecting = false; onDisconnect() }) { Text(tr("Disconnect"), color = p.danger) } },
         dismissButton = { TextButton(onClick = { b.disconnecting = false }) { Text(tr("Cancel")) } },
     )
@@ -535,7 +520,7 @@ internal fun NetworkDialogs(b: NetworkBlocks, me: Me?, onDisconnect: () -> Unit,
 internal data class MeshJoinCode(val kind: String, val code: String, val expires: java.time.Instant?)
 
 private fun waitLine(u: ServerUpdate): String {
-    var s = u.working?.let { if (it == 1) tr("1 task works") else tr("{n} tasks work", "n" to it) } ?: tr("Waits for no task working")
+    var s = u.working?.let { if (it == 1) tr("1 chat works") else tr("{n} chats work", "n" to it) } ?: tr("Waits for no chat working")
     u.waitUntil?.let { s += ", " + tr("by {time} at the latest", "time" to DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it.toLong()))) }
     return s
 }

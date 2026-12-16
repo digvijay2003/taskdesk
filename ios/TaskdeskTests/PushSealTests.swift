@@ -23,7 +23,7 @@ final class PushSealTests: XCTestCase {
         XCTAssertEqual(opened["taskId"] as? String, payload["taskId"] as? String)
         let content = UNMutableNotificationContent()
         content.title = "Taskdesk"
-        content.body = "A task needs you"
+        content.body = "A chat needs you"
         content.userInfo = ["e": c.sealed]
         PushSeal.apply(opened, to: content)
         XCTAssertEqual(content.title, "Fix the login")

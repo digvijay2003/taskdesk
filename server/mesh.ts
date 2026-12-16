@@ -16,6 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Ctx } from './ctx.ts';
 import { isMultiplayer } from './people.ts';
+import { prettyHost } from '../web/device.ts';
 
 export const MESH_DOMAIN = 'taskdesk.invalid';
 /** The Headscale user of the single person of a server without people.json. */
@@ -248,6 +249,9 @@ export async function meshDevices(ctx: Ctx): Promise<MeshDevice[]> {
   if (!user || !meshConfig()) return [];
   const nodes = ((await headscale(['nodes', 'list'])) as HsNode[] | null) ?? [];
   const keys = allKeys();
+  // A computer shows with its display name (CLAUDE.md "Rules"): the paired computer's own, else its network name made readable.
+  const paired = await import('./macchannel.ts').then((m) => ({ list: m.macStatus(ctx.person ?? null).macs, same: m.sameComputer })).catch(() => null);
+  const shown = (name: string, kind: DeviceKind) => (kind === 'phone' ? name : (paired?.list.find((m) => paired.same(m, { name }))?.label ?? prettyHost(name)));
   return nodes
     .filter((n) => n.user?.name === user && !(n.tags ?? []).length)
     .map((n) => {
@@ -257,7 +261,7 @@ export async function meshDevices(ctx: Ctx): Promise<MeshDevice[]> {
       const keyId = (n.pre_auth_key ?? n.preAuthKey)?.id;
       const note = keyId != null ? keys[String(keyId)] : undefined;
       const kind = deviceKind(name, note?.user === user ? note.kind : null);
-      return { id: String(n.id), name, ip: (n.ip_addresses ?? n.ipAddresses ?? [])[0] ?? null, online: deviceOnline(kind, n.online === true, lastSeen), lastSeen, kind };
+      return { id: String(n.id), name: shown(name, kind), ip: (n.ip_addresses ?? n.ipAddresses ?? [])[0] ?? null, online: deviceOnline(kind, n.online === true, lastSeen), lastSeen, kind };
     });
 }
 

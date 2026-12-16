@@ -20,14 +20,14 @@ test('an older server without caps: everything shows as before', () => {
 
 test('a plain Mac in a browser: no iPhone, no Taskdesk Chrome, no voice, no update, no Mac app keys', () => {
   const c = make({ ...serverCaps({ serverLinked: false, mobile: false, push: false, dictation: false, awakeReady: false }) });
-  for (const k of ['⇧I', '⇧B', '⌃⌥T', '⇧U', '⌥⌘P', '⇧D']) assert.equal(helpRowShown(k, c), false, k);
+  for (const k of ['⇧I', '⇧B', '⌃⌥T', '⇧U', '⇧D']) assert.equal(helpRowShown(k, c), false, k);
   assert.equal(helpRowShown('⇧W', c), true);
   assert.equal(helpRowShown('⌘K', c), true);
 });
 
 test('our shared server: everything it has shows', () => {
   const c = make({ server: true, electron: true, updater: true, multiplayer: true, incognito: true });
-  for (const k of ['⇧I', '⇧B', '⇧V', '⌃⌥T', '⇧U', '⌥⌘P', '⇧D']) assert.equal(helpRowShown(k, c), true, k);
+  for (const k of ['⇧I', '⇧B', '⇧V', '⌃⌥T', '⇧U', '⇧D']) assert.equal(helpRowShown(k, c), true, k);
   assert.equal(helpRowShown('⇧W', c), false);
   assert.equal(has('incognito', c), true);
   assert.equal(has('logins', c), true);

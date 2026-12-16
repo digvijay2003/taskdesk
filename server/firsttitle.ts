@@ -28,19 +28,19 @@ export function promptTitle(prompt: string): string {
       .split('\n')
       .map((l) => l.replace(/[ \t]+/g, ' ').trim())
       .find(Boolean) ?? '';
-  return cutLine(first, 80) || 'New task';
+  return cutLine(first, 80) || 'New chat';
 }
 
 /** The small model's instructions: one title line and one summary line. */
-export const BRIEF_TITLE_SYSTEM = 'You name and summarize task requests for a task list. Reply with exactly two lines and nothing else.';
+export const BRIEF_TITLE_SYSTEM = 'You name and summarize requests for a chat list. Reply with exactly two lines and nothing else.';
 
 /** `lang`: the language to write both lines in (the person's setting "Task names in the app's language"); without it
  *  both follow the language the task is written in, like an agent's answer. */
 export function briefTitlePrompt(owner: string, prompt: string, lang?: string): string {
-  const inLang = lang ? `Write it in ${lang}.` : 'Write it in the language the task is written in.';
-  return `Task as ${owner} wrote it:\n${prompt.slice(0, 6000)}\n\nReply with exactly two lines:
-Title: a short title for the task list, 3 to 5 words, at most 38 characters so it fits the sidebar in one line, sentence case (only the first word and names capitalized), no quotes, no emoji, no period at the end. Say what the task does, starting with a verb when it fits (e.g. "Fix login redirect on mobile", "Explain task naming", "Plan trip to Lisbon"). ${inLang}
-Summary: one short sentence (max 25 words) that says what the task is. ${inLang}`;
+  const inLang = lang ? `Write it in ${lang}.` : 'Write it in the language the request is written in.';
+  return `Request as ${owner} wrote it:\n${prompt.slice(0, 6000)}\n\nReply with exactly two lines:
+Title: a short title for the chat list, 3 to 5 words, at most 38 characters so it fits the sidebar in one line, sentence case (only the first word and names capitalized), no quotes, no emoji, no period at the end. Say what the chat does, starting with a verb when it fits (e.g. "Fix login redirect on mobile", "Explain task naming", "Plan trip to Lisbon"). ${inLang}
+Summary: one short sentence (max 25 words) that says what the request is. ${inLang}`;
 }
 
 /** A title without Markdown's marks, but with the same characters where they belong to the text: `user_id`, `C#`, `#123`,

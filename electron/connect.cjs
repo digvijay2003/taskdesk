@@ -6,18 +6,20 @@ const { t: L, esc, getLang } = require('./i18n.cjs');
 const RETRY_URL = 'taskdesk-retry://now';
 /** The address the start page navigates to with a server address the person typed (?url=…); main.cjs catches it. */
 const SERVER_URL = 'taskdesk-server://set';
-/** The address the offline page navigates to when the person clicks "Use this Mac"; main.cjs opens the private window. */
-const LOCAL_URL = 'taskdesk-local://open';
 /** The address the offline page navigates to when the person clicks "Change server"; main.cjs shows the address field. */
 const CHANGE_URL = 'taskdesk-change://open';
 /** The address the start page navigates to for "Set up a new server" (the tour's setup wizard, web/ServerWizard.tsx; docs/deploy.md "Without SSH"). */
 const SETUP_URL = 'taskdesk-setup://open';
+/** The start page's "Try the demo" (D) and the demo page's "Leave the demo" (web/demolink.ts keeps the same two):
+ *  main.cjs opens the demo (web/demo.html: the app with sample tasks, answered in the page) and goes back from it. */
+const DEMO_URL = 'taskdesk-demo://open';
+const DEMO_LEAVE_URL = 'taskdesk-demo://leave';
 /** The start page's "Taskdesk Cloud (hosted)" (edge channel only; main.cjs sets `cloud`): the cloud sign-in page. */
 const { OPEN_URL: CLOUD_URL } = require('./cloudpage.cjs');
 
 /**
  * What a navigation of the main window to one of the start page's own addresses does: 'retry', 'setup', 'server',
- * 'change', 'local', 'ignore', or null for any other address. Only the app's own page (`own`: the start page, the
+ * 'change', 'demo', 'leave-demo', 'ignore', or null for any other address. Only the app's own page (`own`: the start page, the
  * tour's Where page, the server wizard) may set or change the server, open the local window or start a setup: a
  * server's page that navigates there gets 'ignore', so it cannot switch the app to another server or network.
  * Retry is harmless from any page.
@@ -25,8 +27,8 @@ const { OPEN_URL: CLOUD_URL } = require('./cloudpage.cjs');
 function pageAction(url, own) {
   const u = String(url || '');
   if (u.startsWith(RETRY_URL)) return 'retry';
-  const actions = [[SETUP_URL, 'setup'], [SERVER_URL, 'server'], [CHANGE_URL, 'change'], [LOCAL_URL, 'local']];
-  if (!['taskdesk-setup:', 'taskdesk-server:', 'taskdesk-change:', 'taskdesk-local:'].some((s) => u.startsWith(s))) return null;
+  const actions = [[SETUP_URL, 'setup'], [SERVER_URL, 'server'], [CHANGE_URL, 'change'], [DEMO_URL, 'demo'], [DEMO_LEAVE_URL, 'leave-demo']];
+  if (!['taskdesk-setup:', 'taskdesk-server:', 'taskdesk-change:', 'taskdesk-local:', 'taskdesk-demo:'].some((s) => u.startsWith(s))) return null;
   if (!own) return 'ignore';
   return actions.find(([prefix]) => u.startsWith(prefix))?.[1] || 'ignore';
 }
@@ -81,13 +83,13 @@ const TEXT = {
   // A server on the Taskdesk network (docs/mesh.md): no Tailscale, the app's own helper connects.
   meshdown: {
     title: 'Can’t reach the Taskdesk server',
-    body: 'Your network is on, but the server does not answer over the Taskdesk network. Your tasks keep running on the server.',
+    body: 'Your network is on, but the server does not answer over the Taskdesk network. Your chats keep running on the server.',
   },
   joining: { title: 'Connecting to the Taskdesk network…', body: 'This computer is connecting to your server’s network. This takes a few seconds.' },
-  offline: { title: 'You are offline', body: 'Taskdesk connects again by itself when your network is back. Your tasks keep running on the server.' },
+  offline: { title: 'You are offline', body: 'Taskdesk connects again by itself when your network is back. Your chats keep running on the server.' },
   unreachable: {
     title: 'Can’t reach the Taskdesk server',
-    body: 'Your network is on, but the server does not answer. Check that Tailscale (or your VPN) is connected. Your tasks keep running on the server.',
+    body: 'Your network is on, but the server does not answer. Check that Tailscale (or your VPN) is connected. Your chats keep running on the server.',
   },
   error: { title: 'The Taskdesk server has a problem', body: 'It answered with an error. It is probably restarting after an update.' },
 };
@@ -98,9 +100,8 @@ function textOf(state) {
   return { title: L(t.title), body: state.kind === 'error' && state.status ? `${body} (HTTP ${state.status})` : body };
 }
 
-/** The page state the offline page renders: everything it shows, as plain JSON. `privateSide`: this Mac has its own
- *  Taskdesk service besides the server (the private window), so a server that is down need not stop the person. */
-function pageState({ url, reason, nextAt = null, attempt = 0, mac = true, privateSide = false, changing = false, mesh = null, ask = null, selfService = false }) {
+/** The page state the offline page renders: everything it shows, as plain JSON. */
+function pageState({ url, reason, nextAt = null, attempt = 0, mac = true, changing = false, mesh = null, ask = null, selfService = false }) {
   // Without a service of its own (Windows, a Linux app without one) nothing starts a local service: ask for the
   // server's address instead of waiting for one. `selfService`: the app carries the service and starts it
   // (electron/localservice.cjs), so the page waits for it and offers a server only as the second choice.
@@ -120,7 +121,7 @@ function pageState({ url, reason, nextAt = null, attempt = 0, mac = true, privat
   // The check names the exact cause (no internet, DNS, Tailscale off, refused, …): it wins over the general text.
   if (net && net.verdict !== 'ok' && reason.kind !== 'error') {
     title = net.title;
-    body = `${net.hint} ${L('Taskdesk connects again by itself. Your tasks keep running on the server.')}`;
+    body = `${net.hint} ${L('Taskdesk connects again by itself. Your chats keep running on the server.')}`;
   }
   let host = url;
   try {
@@ -143,8 +144,6 @@ function pageState({ url, reason, nextAt = null, attempt = 0, mac = true, privat
     // Add Server… can be left again: Cancel goes back to the server this app showed.
     cancel: Boolean(changing),
     server: url,
-    // The server is down or unreachable: the Mac's own Taskdesk still runs its local tasks, so offer it.
-    useMac: Boolean(mac && privateSide && (mesh || !isLocal(url)) && ['error', 'unreachable', 'offline', 'meshdown'].includes(reason.kind)),
     // The server cannot be reached: offer another one right here (the same as File › Server › Add Server…), so nobody has
     // to catch the menu between two tries. Not while the field is already there, and not for this Mac's own service.
     change: Boolean(!(ask ?? ((!mac && !selfService) || changing)) && (mesh || !isLocal(url)) && ['error', 'unreachable', 'offline', 'meshdown'].includes(reason.kind)),
@@ -225,10 +224,10 @@ function offlinePage(state) {
   <div class="checks" id="k" hidden></div>
   <div class="next" id="n"></div>
   <button id="r" type="button">${h('Retry now')}<kbd>↵</kbd></button>
-  <div id="m" hidden><p class="alt">${h('Tasks on this Mac don’t need the server.')}</p><button id="mb" type="button" class="alt-btn">${h('Use this Mac')}<kbd>M</kbd></button></div>
   <form id="f" hidden><input id="u" type="text" placeholder="taskdesk://join?…" spellcheck="false" autocomplete="off" aria-label="${h('Invite link of your Taskdesk server')}" title="${h('The invite link from your server’s setup.')}"><button type="submit">${h('Connect')}</button></form>
   <div id="su" hidden><p class="alt">${h('No server yet? One with any cloud provider sets itself up, no SSH needed.')}</p><button id="sub" type="button" class="alt-btn">${h('Set up a new server')}<kbd>N</kbd></button></div>
   <div id="cl" hidden><p class="alt">${h('Or let Taskdesk run the server for you, with a Taskdesk Cloud plan.')}</p><button id="clb" type="button" class="alt-btn" title="${h('Sign in to Taskdesk Cloud, the hosted version, and connect to the server it runs for you (C)')}">${h('Taskdesk Cloud (hosted)')}<kbd>C</kbd></button></div>
+  <div id="dm" hidden><p class="alt">${h('Just looking? Try Taskdesk with sample chats first, no server needed.')}</p><button id="dmb" type="button" class="alt-btn" title="${h('Try Taskdesk with sample chats. Nothing leaves this computer (D)')}">${h('Try the demo')}<kbd>D</kbd></button></div>
   <button id="c" type="button" class="alt-btn" hidden>${h('Cancel')}<kbd>Esc</kbd></button>
   <div id="cs" hidden><button id="csb" type="button" class="alt-btn" title="${h('Connect to another server with its invite link or address')}">${h('Change server')}<kbd>S</kbd></button></div>
   <div id="s2" hidden><p class="alt">${h('Taskdesk runs on a server already? Connect to it with its address or an invite link.')}</p><button id="s2b" type="button" class="alt-btn">${h('Connect to a server instead')}<kbd>S</kbd></button></div>
@@ -248,9 +247,9 @@ function offlinePage(state) {
     $('f').hidden = !s.ask;
     $('su').hidden = !s.ask;
     $('cl').hidden = !(s.ask && s.cloud);
+    $('dm').hidden = !(s.ask && s.demo);
     if (s.setupLabel) $('sub').firstChild.textContent = s.setupLabel;
     $('c').hidden = !s.cancel;
-    $('m').hidden = !s.useMac;
     $('cs').hidden = !s.change;
     $('s2').hidden = !s.server2;
     $('k').hidden = !s.checks;
@@ -266,8 +265,6 @@ function offlinePage(state) {
   }
   window.tdState = (next) => { s = next; retrying = false; render(); };
   $('r').onclick = retry;
-  const useMac = () => { location.href = ${JSON.stringify(LOCAL_URL)}; };
-  $('mb').onclick = useMac;
   const change = () => { location.href = ${JSON.stringify(CHANGE_URL)}; };
   $('csb').onclick = change;
   $('s2b').onclick = change;
@@ -275,9 +272,11 @@ function offlinePage(state) {
   $('sub').onclick = setup;
   const cloud = () => { location.href = ${JSON.stringify(CLOUD_URL)}; };
   $('clb').onclick = cloud;
+  const demo = () => { location.href = ${JSON.stringify(DEMO_URL)}; };
+  $('dmb').onclick = demo;
   $('c').onclick = retry;
   $('f').onsubmit = (e) => { e.preventDefault(); const v = $('u').value.trim(); if (v) location.href = ${JSON.stringify(SERVER_URL)} + '?url=' + encodeURIComponent(v); };
-  addEventListener('keydown', (e) => { if (s.cancel && e.key === 'Escape') return retry(); if (e.target === $('u')) return; if (e.key === 'Enter' || e.key === 'r') retry(); if (s.useMac && e.key === 'm') useMac(); if ((s.change || s.server2) && e.key === 's') change(); if (s.ask && e.key === 'n') setup(); if (s.ask && s.cloud && e.key === 'c') cloud(); });
+  addEventListener('keydown', (e) => { if (s.cancel && e.key === 'Escape') return retry(); if (e.target === $('u')) return; if (e.key === 'Enter' || e.key === 'r') retry(); if ((s.change || s.server2) && e.key === 's') change(); if (s.ask && e.key === 'n') setup(); if (s.ask && s.cloud && e.key === 'c') cloud(); if (s.ask && s.demo && e.key === 'd') demo(); });
   addEventListener('online', retry);
   setInterval(render, 250);
   render();
@@ -329,4 +328,4 @@ function wantsNetCheck(reason, mesh = false) {
   return Boolean(mesh && reason.kind === 'error' && [502, 503, 504].includes(reason.status));
 }
 
-module.exports = { START_WATCH_MS, watchesStart, MESH_WAIT_MS, DRAW_MS, LIVE_MS, WATCH_MS, loadTimeout, afterLoad, wantsNetCheck, mayRetry, RETRY_URL, SERVER_URL, LOCAL_URL, CHANGE_URL, SETUP_URL, pageAction, backoff, isLocal, reasonOf, pageState, offlinePage };
+module.exports = { START_WATCH_MS, watchesStart, MESH_WAIT_MS, DRAW_MS, LIVE_MS, WATCH_MS, loadTimeout, afterLoad, wantsNetCheck, mayRetry, RETRY_URL, SERVER_URL, CHANGE_URL, SETUP_URL, DEMO_URL, DEMO_LEAVE_URL, pageAction, backoff, isLocal, reasonOf, pageState, offlinePage };

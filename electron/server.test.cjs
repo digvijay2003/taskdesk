@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { DEFAULT_URL, normalize, read, write, resolve, privateUrl } = require('./server.cjs');
+const { DEFAULT_URL, normalize, read, write, resolve, localBeside } = require('./server.cjs');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-app-server-'));
 const file = path.join(dir, 'settings', 'server.json');
@@ -38,20 +38,10 @@ test('only server root addresses without credentials are accepted', () => {
   assert.equal(normalize('http://127.0.0.1:5270'), DEFAULT_URL);
 });
 
-test('private sessions: the local service, only while the app shows a server', () => {
-  assert.equal(privateUrl('https://myserver.tailxxxx.ts.net'), DEFAULT_URL);
-  assert.equal(privateUrl(DEFAULT_URL), null);
-  assert.equal(privateUrl('http://localhost:5271'), null);
-});
-
-test('a private task from the server finds the same folder under ~/Source on the Mac', () => {
-  const { privateCwd } = require('./server.cjs');
-  const have = new Set(['/Users/j/Source/acme/app']);
-  const exists = (p) => have.has(p);
-  assert.equal(privateCwd('/home/td-j/Source/acme/app', '/Users/j', exists), '/Users/j/Source/acme/app');
-  assert.equal(privateCwd('/home/td-j/Source/other', '/Users/j', exists), 'auto');
-  assert.equal(privateCwd('auto', '/Users/j', exists), 'auto');
-  assert.equal(privateCwd('/srv/x', '/Users/j', exists), 'auto');
+test('the local service runs beside a server, only while the app shows one', () => {
+  assert.equal(localBeside('https://myserver.tailxxxx.ts.net'), DEFAULT_URL);
+  assert.equal(localBeside(DEFAULT_URL), null);
+  assert.equal(localBeside('http://localhost:5271'), null);
 });
 
 test('a server on the Taskdesk network: its proxy is the address, the mesh entry says which server', () => {
@@ -72,9 +62,9 @@ test('a server on the Taskdesk network: its proxy is the address, the mesh entry
   // A plain address saved later replaces the mesh entry.
   write(f, 'https://other.example.com');
   assert.equal(readMesh(f), null);
-  // The proxy is on 127.0.0.1, yet the Mac's own service is still the private side.
-  assert.equal(privateUrl('http://127.0.0.1:31234'), null);
-  assert.equal(privateUrl('http://127.0.0.1:31234', true), DEFAULT_URL);
+  // The proxy is on 127.0.0.1, yet the Mac's own service still runs beside it.
+  assert.equal(localBeside('http://127.0.0.1:31234'), null);
+  assert.equal(localBeside('http://127.0.0.1:31234', true), DEFAULT_URL);
 });
 
 test('a server this app created: provider and id stay with it (never a token), and go with another server', () => {

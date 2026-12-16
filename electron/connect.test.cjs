@@ -90,22 +90,6 @@ test('Add Server…: every computer, the Mac too, gets the address field and a C
   assert.equal(c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind: 'starting' }, mac: false }).cancel, false);
 });
 
-test('on a Mac with its own service, a server that is down offers "Use this Mac"', () => {
-  const server = 'https://host.tailXXXX.ts.net';
-  for (const reason of [{ kind: 'error', status: 502 }, { kind: 'unreachable' }, { kind: 'offline' }]) {
-    const s = c.pageState({ url: server, reason, privateSide: true });
-    assert.equal(s.useMac, true, reason.kind);
-    const page = decodeURIComponent(c.offlinePage(s).split(',')[1]);
-    assert.match(page, /Use this Mac/);
-    assert.ok(page.includes(JSON.stringify(c.LOCAL_URL)));
-  }
-  // Not while the server is only connecting, not for the local service itself, not outside the Mac.
-  assert.equal(c.pageState({ url: server, reason: { kind: 'connecting' }, privateSide: true }).useMac, false);
-  assert.equal(c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind: 'starting' }, privateSide: true }).useMac, false);
-  assert.equal(c.pageState({ url: server, reason: { kind: 'unreachable' }, mac: false, privateSide: true }).useMac, false);
-  assert.equal(c.pageState({ url: server, reason: { kind: 'unreachable' } }).useMac, false);
-});
-
 test('a server on the Taskdesk network: never "starting", names the server, not the proxy', () => {
   const mesh = { control: 'https://mesh.example.com', target: 'taskdesk.mesh.internal:80', port: 31234 };
   const url = 'http://127.0.0.1:31234';
@@ -121,8 +105,6 @@ test('a server on the Taskdesk network: never "starting", names the server, not 
   assert.equal(c.pageState({ url, reason: { kind: 'starting' }, mac: true }).ask, false);
   assert.equal(c.pageState({ url, reason: { kind: 'starting' }, mac: true, ask: true }).ask, true);
   assert.match(c.offlinePage(s), /join%20code|taskdesk%3A%2F%2Fjoin/);
-  // The network is down: the Mac's own Taskdesk is still there.
-  assert.equal(c.pageState({ url, reason: { kind: 'unreachable' }, mesh, privateSide: true }).useMac, true);
 });
 
 test('a server that cannot be reached offers Change server on the page itself', () => {
@@ -221,8 +203,8 @@ test('the start page recovers after a service swap, even after a manual retry (#
         ${retryLoop}
         ({ load, retryNow, waiting: () => Boolean(retryTimer) })
       `, {
-        connect: c, URL: url, MAC: true, SELF_SERVICE: true, PRIVATE_URL: null, MESH: null,
-        PROBE_MS: 6000, setupOpen: false, joining: false, meshNode: null, local: null,
+        connect: c, URL: url, MAC: true, SELF_SERVICE: true, MESH: null,
+        PROBE_MS: 6000, setupOpen: false, demoOpen: false, joining: false, meshNode: null, local: null,
         process: { platform: 'darwin' }, AbortSignal, net: { isOnline: () => true },
         win: { loadURL: async (address) => pages.push(address) }, showOffline: (page) => pages.push(page.title),
         ensureMesh: async () => {}, verifyLocalOwner: () => true, meshHeaders: () => ({}),
@@ -339,12 +321,26 @@ test('start page actions: setting, changing the server and the local window only
   const join = `${c.SERVER_URL}?url=${encodeURIComponent('taskdesk://join?c=x')}`;
   assert.equal(c.pageAction(set, true), 'server');
   assert.equal(c.pageAction(c.CHANGE_URL, true), 'change');
-  assert.equal(c.pageAction(c.LOCAL_URL, true), 'local');
   assert.equal(c.pageAction(c.SETUP_URL, true), 'setup');
   // A server's page (or a script on it) navigating the main window there does nothing.
-  for (const url of [set, join, c.CHANGE_URL, c.LOCAL_URL, c.SETUP_URL, 'taskdesk-setup://other']) assert.equal(c.pageAction(url, false), 'ignore', url);
+  for (const url of [set, join, c.CHANGE_URL, c.SETUP_URL, 'taskdesk-setup://other']) assert.equal(c.pageAction(url, false), 'ignore', url);
   // Retry is harmless from any page; other links are not these actions.
   assert.equal(c.pageAction(c.RETRY_URL, false), 'retry');
   assert.equal(c.pageAction('https://example.com/', false), null);
   assert.equal(c.pageAction('https://example.com/', true), null);
+});
+
+test('the demo: Try the demo (D) and Leave the demo are the app’s own actions, never a server page’s', () => {
+  assert.equal(c.pageAction(c.DEMO_URL, true), 'demo');
+  assert.equal(c.pageAction(c.DEMO_LEAVE_URL, true), 'leave-demo');
+  for (const url of [c.DEMO_URL, c.DEMO_LEAVE_URL, 'taskdesk-demo://other']) assert.equal(c.pageAction(url, false), 'ignore', url);
+  // The same two addresses as the web's demo page and the welcome tour's first screen (web/demolink.ts).
+  const web = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'web', 'demolink.ts'), 'utf8');
+  assert.ok(web.includes(`'${c.DEMO_URL}'`) && web.includes(`'${c.DEMO_LEAVE_URL}'`));
+  // The start page offers it only where the app has the demo page (main.cjs sets `demo`), and names its key.
+  const state = { ...c.pageState({ url: 'http://127.0.0.1:9', reason: { kind: 'noservice' }, mac: false }), demo: true };
+  const page = decodeURIComponent(c.offlinePage(state).split(',')[1]);
+  assert.match(page, /Try the demo<kbd>D<\/kbd>/);
+  assert.match(page, /s\.ask && s\.demo && e\.key === 'd'/);
+  assert.match(page, /\$\('dm'\)\.hidden = !\(s\.ask && s\.demo\)/);
 });

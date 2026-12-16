@@ -146,6 +146,11 @@ export function ServerBrowser({
   /** The element the picture is on: the video while it plays, else the image. */
   const surface = () => (videoOnRef.current && video.current ? video.current : img.current);
   const stage = useRef<HTMLDivElement>(null);
+  const viewport = useRef<HTMLDivElement>(null);
+  const MAX_ZOOM = 4;
+  const [zoom, setZoom] = useState(1);
+  const zoomRef = useRef(1);
+  zoomRef.current = zoom;
   const kbd = useRef<HTMLTextAreaElement>(null);
   const addr = useRef<HTMLInputElement>(null);
   const page = useRef({ w: 1280, h: 800 });
@@ -180,7 +185,7 @@ export function ServerBrowser({
     const sh = st.clientHeight;
     const { w, h } = page.current;
     if (!sw || !sh || !w || !h) return;
-    const k = Math.min(sw / w, sh / h);
+    const k = Math.min(sw / w, sh / h) * zoomRef.current;
     const W = Math.round(w * k);
     const H = Math.round(h * k);
     if (W === shown.current.w && H === shown.current.h) return;
@@ -334,7 +339,7 @@ export function ServerBrowser({
           setError(null);
           if (fitRef.current) setTimeout(() => sendFit(true), 50);
           const r = stage.current?.getBoundingClientRect();
-          if (r && r.width > 0) s.send(JSON.stringify({ t: 'size', ack: true, w: Math.round(r.width), h: Math.round(r.height), dpr: window.devicePixelRatio || 1 }));
+          if (r && r.width > 0) s.send(JSON.stringify({ t: 'size', ack: true, w: Math.round(r.width), h: Math.round(r.height), dpr: window.devicePixelRatio || 1, zoom: zoomRef.current }));
           // Preloaded (parked): the server holds the pictures until the view shows.
           if (parkedRef.current) s.send(JSON.stringify({ t: 'park', on: true }));
           else if (!fitRef.current || videoFitRef.current) startVideo(s);
@@ -458,27 +463,49 @@ export function ServerBrowser({
     } else if (video && !pc.current && !parkedRef.current) startVideo(s);
   }, [fit, videoFit, startVideo, stopVideo]);
 
+  const tellSize = useCallback(
+    (z = zoomRef.current) => {
+      const r = stage.current?.getBoundingClientRect();
+      if (r && r.width > 0) send({ t: 'size', ack: true, w: Math.round(r.width), h: Math.round(r.height), dpr: window.devicePixelRatio || 1, zoom: z });
+    },
+    [send],
+  );
+  const applyZoom = useCallback(
+    (next: number) => {
+      const z = next <= 1.05 ? 1 : Math.min(MAX_ZOOM, Math.round(next * 100) / 100);
+      zoomRef.current = z;
+      setZoom(z);
+      layoutPic();
+      tellSize(z);
+      if (z === 1 && viewport.current) {
+        viewport.current.scrollLeft = 0;
+        viewport.current.scrollTop = 0;
+      }
+    },
+    [layoutPic, tellSize],
+  );
+  const resetZoom = useCallback(() => applyZoom(1), [applyZoom]);
+  useEffect(() => {
+    if (zoomRef.current > 1.01) resetZoom();
+  }, [state?.active, resetZoom]);
+
   // Tell the server how big the picture is shown, so it sends frames no larger than that (much less data on a slow link).
   useEffect(() => {
     if (!stage.current) return;
     let t: ReturnType<typeof setTimeout> | undefined;
-    const tell = () => {
-      const r = stage.current?.getBoundingClientRect();
-      if (r && r.width > 0) send({ t: 'size', ack: true, w: Math.round(r.width), h: Math.round(r.height), dpr: window.devicePixelRatio || 1 });
-    };
     const ro = new ResizeObserver(() => {
       if (t) clearTimeout(t);
-      t = setTimeout(tell, 200);
+      t = setTimeout(() => tellSize(), 200);
     });
     ro.observe(stage.current);
-    const again = setInterval(tell, 10_000); // after a reconnect too
-    tell();
+    const again = setInterval(() => tellSize(), 10_000); // after a reconnect too
+    tellSize();
     return () => {
       if (t) clearTimeout(t);
       clearInterval(again);
       ro.disconnect();
     };
-  }, [send]);
+  }, [tellSize]);
 
   // Docking turns Fit on (the page then fills the pane); the resize observer below follows the size.
   const wasDocked = useRef(docked);
@@ -666,8 +693,13 @@ export function ServerBrowser({
       const dy = d.cy - e.clientY;
       if (d.moved || Math.abs(dx) + Math.abs(dy) > 8) {
         d.moved = true;
-        const r = surface()!.getBoundingClientRect();
-        send({ t: 'wheel', x: d.x, y: d.y, dx: (dx * page.current.w) / r.width, dy: (dy * page.current.h) / r.height });
+        if (zoomRef.current > 1.01 && viewport.current) {
+          viewport.current.scrollLeft += dx;
+          viewport.current.scrollTop += dy;
+        } else {
+          const r = surface()!.getBoundingClientRect();
+          send({ t: 'wheel', x: d.x, y: d.y, dx: (dx * page.current.w) / r.width, dy: (dy * page.current.h) / r.height });
+        }
         d.cx = e.clientX;
         d.cy = e.clientY;
       }
@@ -855,10 +887,10 @@ export function ServerBrowser({
     >
       <div className="bp-bar">
         <IconButton onClick={() => send({ t: 'back' })} tip={tr('Back · ⌘[')} label={tr('Back')}>
-          ←
+          <I.back />
         </IconButton>
         <IconButton className="hide-narrow bp-fwd" onClick={() => send({ t: 'forward' })} tip={tr('Forward · ⌘]')} label={tr('Forward')}>
-          →
+          <I.forward />
         </IconButton>
         <IconButton onClick={() => send({ t: 'reload' })} tip={tr('Reload')} label={tr('Reload')}>
           ↻
@@ -920,6 +952,22 @@ export function ServerBrowser({
         >
           <I.camera />
         </IconButton>
+        <IconButton
+          disabled={zoom <= 1.01}
+          onClick={() => applyZoom(zoom / 1.5)}
+          tip={tr('Zoom out')}
+          label={tr('Zoom out')}
+        >
+          −
+        </IconButton>
+        <IconButton
+          disabled={zoom >= MAX_ZOOM - 0.01}
+          onClick={() => applyZoom(zoom * 1.5)}
+          tip={tr('Zoom in')}
+          label={tr('Zoom in')}
+        >
+          +
+        </IconButton>
         <Button
           variant={fit ? 'primary' : 'outline'} size="sm" className="bp-opt"
           onClick={() => {
@@ -950,10 +998,10 @@ export function ServerBrowser({
       {(
         <div className="bp-tabs">
           {tabs.map((t) => (
-            <span key={t.id} className={`bp-tab ${t.id === state?.active ? 'on' : ''} ${t.task && t.task !== taskId ? 'other' : ''}`} title={t.task && t.task !== taskId ? tr('A tab of another task') : undefined}>
+            <span key={t.id} className={`bp-tab ${t.id === state?.active ? 'on' : ''} ${t.task && t.task !== taskId ? 'other' : ''}`} title={t.task && t.task !== taskId ? tr('A tab of another chat') : undefined}>
               {t.signin && (
                 <IconButton
-                  size="xs"
+                  size="sm"
                   className={`bp-lock ${t.signin}`}
                   label={tr(t.signin === 'filled' ? 'Login filled' : 'Sign-in page')}
                   tip={tr(t.signin === 'filled' ? 'Login filled: ready to sign in' : 'Sign-in page, login not filled yet')}
@@ -1025,7 +1073,7 @@ export function ServerBrowser({
               <span className="bp-activity-text">
                 {state.paused
                   ? tr('Agents are paused')
-                  : `${tr(state.agentAction && state.agentAction.task !== taskId ? 'Agent of another task' : 'Agent')}: ${toolLabel(state.agentAction?.tool)}`}
+                  : `${tr(state.agentAction && state.agentAction.task !== taskId ? 'Agent of another chat' : 'Agent')}: ${toolLabel(state.agentAction?.tool)}`}
               </span>
               <Button
                 variant="ghost"
@@ -1042,35 +1090,52 @@ export function ServerBrowser({
             </div>
           )}
         </div>
-        <img
-          ref={img}
-          alt={tr('Server browser')}
-          draggable={false}
-          style={videoOn ? { display: 'none' } : undefined}
-          onPointerDown={onDown}
-          onPointerMove={onMove}
-          onPointerUp={onUp}
-          onWheel={(e) => send({ t: 'wheel', ...pos(e), dx: e.deltaX, dy: e.deltaY })}
-        />
-        <video
-          ref={video}
-          className="bp-video"
-          muted
-          playsInline
-          autoPlay
-          style={videoOn ? undefined : { opacity: 0, pointerEvents: 'none' }}
-          onPlaying={() => {
-            if (videoOnRef.current) return;
-            setVideoOn(true);
-            framedRef.current = true;
-            setFramed(true);
-            send({ t: 'rtc-playing', on: true });
-          }}
-          onPointerDown={onDown}
-          onPointerMove={onMove}
-          onPointerUp={onUp}
-          onWheel={(e) => send({ t: 'wheel', ...pos(e), dx: e.deltaX, dy: e.deltaY })}
-        />
+        <div ref={viewport} className={`bp-viewport${zoom > 1.01 ? ' zoomed' : ''}`}>
+          <img
+            ref={img}
+            alt={tr('Server browser')}
+            draggable={false}
+            style={videoOn ? { display: 'none' } : undefined}
+            onPointerDown={onDown}
+            onPointerMove={onMove}
+            onPointerUp={onUp}
+            onWheel={(e) => {
+              if (zoomRef.current <= 1.01) send({ t: 'wheel', ...pos(e), dx: e.deltaX, dy: e.deltaY });
+            }}
+          />
+          <video
+            ref={video}
+            className="bp-video"
+            muted
+            playsInline
+            autoPlay
+            style={videoOn ? undefined : { opacity: 0, pointerEvents: 'none' }}
+            onPlaying={() => {
+              if (videoOnRef.current) return;
+              setVideoOn(true);
+              framedRef.current = true;
+              setFramed(true);
+              send({ t: 'rtc-playing', on: true });
+            }}
+            onPointerDown={onDown}
+            onPointerMove={onMove}
+            onPointerUp={onUp}
+            onWheel={(e) => {
+              if (zoomRef.current <= 1.01) send({ t: 'wheel', ...pos(e), dx: e.deltaX, dy: e.deltaY });
+            }}
+          />
+        </div>
+        {zoom > 1.01 && (
+          <Button
+            size="sm"
+            variant="primary"
+            className="bp-zoom-reset"
+            onClick={resetZoom}
+            tip={tr('Show the whole page')}
+          >
+            {`${zoom.toFixed(1)}×`} {tr('Whole page')}
+          </Button>
+        )}
         <Textarea
           bare
           ref={kbd}
@@ -1143,7 +1208,7 @@ export function ServerBrowser({
                     <Button size="sm" onClick={() => send({ t: 'getdownload', id: d.id })} tip={tr('Save the file on this device')}>
                       {tr('Save')}
                     </Button>
-                    <Button variant="primary" size="sm" disabled={!taskId || dlSent.has(d.id)} onClick={() => void sendDownload(d)} tip={tr(taskId ? 'Tell this task’s agent where the file is' : 'Open a task first')}>
+                    <Button variant="primary" size="sm" disabled={!taskId || dlSent.has(d.id)} onClick={() => void sendDownload(d)} tip={tr(taskId ? 'Tell this chat’s agent where the file is' : 'Open a chat first')}>
                       {tr(dlSent.has(d.id) ? 'Sent' : 'Send to agent')}
                     </Button>
                   </>
@@ -1209,7 +1274,7 @@ export function ServerBrowser({
                   }
                 }}
               />
-              <Button variant="primary" size="sm" onClick={handBack} tip={tr("The agents go on; your note goes to the agent's task")}>
+              <Button variant="primary" size="sm" onClick={handBack} tip={tr("The agents go on; your note goes to the agent's chat")}>
                 {tr('Hand back')}
               </Button>
             </div>
@@ -1224,8 +1289,8 @@ export function ServerBrowser({
                   <span key={p.id} className="bp-pin" title={p.note || tr('(no note)')}>
                     <b>{p.n}</b>
                     <span className="bp-pin-note">{p.note || tr('(no note)')}</span>
-                    <IconButton size="xs" label={tr('Pin {n} is fixed', { n: p.n })} tip={tr('Fixed: remove this pin')} onClick={() => send({ t: 'unpin', id: p.id })}>
-                      ✓
+                    <IconButton size="sm" label={tr('Pin {n} is fixed', { n: p.n })} tip={tr('Fixed: remove this pin')} onClick={() => send({ t: 'unpin', id: p.id })}>
+                      <I.check />
                     </IconButton>
                   </span>
                 ))}
@@ -1244,7 +1309,7 @@ export function ServerBrowser({
               <Button size="sm" onClick={() => setNotes([])}>
                 {tr('Clear')}
               </Button>
-              <Button variant="primary" size="sm" onClick={() => void sendNotes(notes)} disabled={!taskId} tip={tr(taskId ? 'Send them to this task’s agent · ⌘↵' : 'Open a task first')}>
+              <Button variant="primary" size="sm" onClick={() => void sendNotes(notes)} disabled={!taskId} tip={tr(taskId ? 'Send them to this chat’s agent · ⌘↵' : 'Open a chat first')}>
                 {tr('Send to agent')}
               </Button>
             </div>
@@ -1405,7 +1470,7 @@ function PickBox({ picked, stage, canSend, onCancel, onAdd }: { picked: Picked; 
         <Button size="sm" onClick={() => onAdd(note, false)} tip={tr('Add it; pick more, then send them together · ↵')}>
           {tr('Add')}
         </Button>
-        <Button variant="primary" size="sm" disabled={!canSend} onClick={() => onAdd(note, true)} tip={tr(canSend ? 'Send to this task’s agent now · ⌘↵' : 'Open a task first')}>
+        <Button variant="primary" size="sm" disabled={!canSend} onClick={() => onAdd(note, true)} tip={tr(canSend ? 'Send to this chat’s agent now · ⌘↵' : 'Open a chat first')}>
           {tr('Send')}
         </Button>
       </div>

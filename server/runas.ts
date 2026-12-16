@@ -131,7 +131,7 @@ export function runAsCommand(person: RunAsPerson, mode: RunAsMode, argv: string[
   if (opts.engine !== undefined && (mode !== 'incognito' || !(['claude', 'agy', 'codex'].includes(engine) || (WRAPPER_MODES as string[]).includes(engine)))) throw new Error(`runAs: bad engine ${opts.engine} for mode ${mode}`);
   const accountOk = ['codex', 'agy', 'pty'].includes(mode) || (mode === 'incognito' && engine === 'agy');
   if (opts.account !== undefined && (!accountOk || !(ACCOUNT_ID.test(opts.account) || (mode === 'codex' && SHARED_CODEX_HOME.test(opts.account))))) throw new Error(`runAs: bad account ${opts.account} for mode ${mode}`);
-  if (opts.sharedFrom !== undefined && (!['codex', 'agy'].includes(mode) || !USER.test(opts.sharedFrom))) throw new Error(`runAs: bad sharedFrom ${opts.sharedFrom} for mode ${mode}`);
+  if (opts.sharedFrom !== undefined && (!(mode === 'codex' || mode === 'agy' || mode.startsWith('acp-')) || !USER.test(opts.sharedFrom))) throw new Error(`runAs: bad sharedFrom ${opts.sharedFrom} for mode ${mode}`);
   const envArgs: string[] = [];
   for (const [k, v] of Object.entries(opts.env ?? {})) {
     if (SECRET_KEY.has(k) || SECRET_LIKE.test(k)) throw new Error(`runAs: ${k} is a secret: pass it in opts.secrets`);

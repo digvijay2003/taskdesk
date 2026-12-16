@@ -82,7 +82,7 @@ export function LinkPicker({ links, onClose }: { links: Link[]; onClose: () => v
     <Dialog className="links-dialog" onClose={onClose}>
         <h2>{tr('Links')}</h2>
         {links.length === 0 ? (
-          <p className="muted">{tr('This task has no links yet.')}</p>
+          <p className="muted">{tr('This chat has no links yet.')}</p>
         ) : (
           <div className="pick-list">
             {links.map((l, i) => (

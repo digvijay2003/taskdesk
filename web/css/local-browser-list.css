@@ -1,10 +1,16 @@
-/* preview-list: the Preview tab's list of pages and dev servers (PreviewList.tsx). One line per row, rows grouped in a
-   stack of outline buttons (shadcn's outline), like the panel's tabs. */
-.pl { display: flex; flex-direction: column; min-height: 100%; }
-/* The address bar on top, as on a page (Artifact.tsx): an address opens in the preview, words search Google. */
-.pl .sp-bar { padding-left: 8px; }
+/* local-browser-list: the Local browser tab's list of pages and dev servers (LocalBrowserList.tsx). One line per row,
+   rows grouped in a stack of outline buttons (shadcn's outline), like the panel's tabs. */
+.pl { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+/* The address bar on top, as on a page (Artifact.tsx): an address opens in the local browser, words search Google. */
+.pl .sp-bar { flex: none; padding-left: 8px; }
 .pl .sp-bar .preview-address { flex: 1; min-width: 80px; }
 .pl .sp-bar .preview-address .omnibox-input { height: 28px; font-size: var(--fs-sm); }
+/* Content sits vertically centered in the pane (`margin: auto 0`) and scrolls cleanly from the top when taller than it. */
+.pl-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+.pl-inner { margin: auto 0; width: 100%; padding: 12px 0; }
+.pl-empty { padding: 24px 20px; }
+.pl-empty .empty-title { font-size: var(--fs-md); }
+.pl-empty .empty-text { max-width: 300px; }
 /* The rows stop at a readable width in a wide or full-screen panel; centered under the bar. */
 .pl-sec { box-sizing: border-box; width: 100%; max-width: 720px; margin: 0 auto; padding: 10px 10px 2px; }
 .pl-sec h3 { display: flex; align-items: center; gap: 6px; margin: 0 4px 6px; font-size: var(--fs-xs); font-weight: 600; color: var(--ink-muted); }

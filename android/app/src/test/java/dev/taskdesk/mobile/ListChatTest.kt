@@ -48,7 +48,7 @@ class ListChatTest {
         val now = 1_000_000.0
         assertEquals("archive" to "Archive", rowActionsOf(task("a"), now).trailing)
         assertEquals("remind" to "Remind 1h", rowActionsOf(task("a"), now).leading)
-        assertEquals("archive" to "To Workflows", rowActionsOf(task("a", "workflow" to true), now).trailing)
+        assertEquals("archive" to "To Scheduled", rowActionsOf(task("a", "workflow" to true), now).trailing)
         assertEquals("unremind" to "Unremind", rowActionsOf(task("a", "remindAt" to now + 1), now).leading)
         val archived = rowActionsOf(task("a", "status" to "archived"), now)
         assertEquals("unarchive" to "Unarchive", archived.trailing)

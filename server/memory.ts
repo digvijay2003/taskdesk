@@ -13,11 +13,10 @@ import { personZone } from './cronzone.ts';
 import { kitJson } from './kit.ts';
 import { isMultiplayer, testInstance } from './mode.ts';
 import { getPerson, listPeople } from './people.ts';
-import { privateMemoryDir, privateMode } from './private.ts';
 import { getSettings, type MemoryMode } from './settings.ts';
 
-/** Whose memory: a person on a shared server (null: the one user of this computer); priv: the private side's folder. */
-export type MemoryWho = { person: string | null; priv: boolean };
+/** Whose memory: a person on a shared server (null: the one user of this computer). */
+export type MemoryWho = { person: string | null };
 
 /** TASKDESK_MEMORY=off|native turns Taskdesk's memory off or to native for everyone of this service. */
 export function memoryMode(person: string | null, env: NodeJS.ProcessEnv = process.env): MemoryMode {
@@ -26,10 +25,9 @@ export function memoryMode(person: string | null, env: NodeJS.ProcessEnv = proce
   return getSettings(person).memory;
 }
 
-/** The memory of a task's owner. Private sessions (the Mac's private side) keep their own folder. */
+/** The memory of a task's owner. */
 export const whoOf = (task: { owner?: string | null; incognito?: boolean }): MemoryWho => ({
   person: isMultiplayer() ? (task.owner ?? null) : null,
-  priv: !isMultiplayer() && privateMode(),
 });
 
 export type MemoryList = { dir: string; notes: NoteMeta[]; lint: Lint; trash: { name: string; at: number }[] };
@@ -50,23 +48,23 @@ export async function memoryOp(who: MemoryWho, op: string, input: Record<string,
     if (!p) throw new Error('This memory has no person on this server.');
     return kitJson(p, ['memory', op], { stdin: JSON.stringify(input), timeoutMs: op === 'import' ? 120_000 : 30_000 });
   }
-  return runOp(op, input, { home: os.homedir(), dir: who.priv ? privateMemoryDir() : null });
+  return runOp(op, input, { home: os.homedir(), dir: null });
 }
 
 /** What a Claude Code session of the task gets in its settings: the store as its auto memory (taskdesk mode). */
 export function claudeMemorySettings(who: MemoryWho): { autoMemoryDirectory: string } | null {
-  if (who.priv || memoryMode(who.person) !== 'taskdesk') return null;
+  if (memoryMode(who.person) !== 'taskdesk') return null;
   return { autoMemoryDirectory: isMultiplayer() ? STORE_SETTING : (process.env.TASKDESK_MEMORY_DIR || STORE_SETTING) };
 }
 
 /** Env of a Claude Code session: off turns Claude Code's own auto memory off too. */
-export const claudeMemoryEnv = (who: MemoryWho): Record<string, string> => (!who.priv && memoryMode(who.person) === 'off' ? { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' } : {});
+export const claudeMemoryEnv = (who: MemoryWho): Record<string, string> => (memoryMode(who.person) === 'off' ? { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' } : {});
 
 /** The index for a turn's prompt (engines without the native memory), cached 30 s per person and folder. */
 const briefs = new Map<string, { at: number; brief: Brief }>();
 export async function memoryBrief(who: MemoryWho, project: string | null): Promise<Brief | null> {
   if (memoryMode(who.person) !== 'taskdesk') return null;
-  const key = `${who.person ?? ''}|${who.priv}|${project ?? ''}`;
+  const key = `${who.person ?? ''}|${project ?? ''}`;
   const hit = briefs.get(key);
   if (hit && Date.now() - hit.at < 30_000) return hit.brief;
   try {
@@ -80,23 +78,21 @@ export async function memoryBrief(who: MemoryWho, project: string | null): Promi
 }
 /** A save or forget shows in the next turn's index at once. */
 export const memoryChanged = (who: MemoryWho) => {
-  for (const k of briefs.keys()) if (k.startsWith(`${who.person ?? ''}|${who.priv}|`)) briefs.delete(k);
+  for (const k of briefs.keys()) if (k.startsWith(`${who.person ?? ''}|`)) briefs.delete(k);
 };
 
 /**
  * Imports Claude Code's memory folders into the store of every person in taskdesk mode and points Claude Code at it; in
- * the other modes Claude Code gets its own folder back (unadopt). Never on the private side (its own folder, no store).
+ * the other modes Claude Code gets its own folder back (unadopt).
  */
 export async function importAll(): Promise<void> {
-  if (!isMultiplayer() && privateMode()) return;
   const people: (string | null)[] = isMultiplayer() ? listPeople().map((p) => p.id) : [null];
   for (const person of people) await applyMode(person);
 }
 
 /** One person's mode on disk: taskdesk imports and adopts, native and off only give Claude Code its folder back. */
 export async function applyMode(person: string | null): Promise<void> {
-  if (!isMultiplayer() && privateMode()) return;
-  const who: MemoryWho = { person, priv: false };
+  const who: MemoryWho = { person };
   try {
     // A test instance shares the developer's ~/.claude: it imports, but never points Claude Code anywhere (#2964).
     const own = !testInstance();

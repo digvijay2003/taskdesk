@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.lifecycle.lifecycleScope
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -106,7 +107,12 @@ class MainActivity : ComponentActivity() {
         I18n.init(this) // the app's language before the first frame (I18n.kt)
         enableEdgeToEdge()
         LinkOpening.net = netHook
-        handle(intent)
+        // Android gives a recreated activity its original launch intent. A tap (especially a reply) is one-shot.
+        if (savedInstanceState == null) handle(intent)
+        else if (savedInstanceState.getString(EXTRA_SID) == store.currentServer.value) {
+            subpage.value = savedInstanceState.getString(EXTRA_OPEN)
+            savedInstanceState.getString(EXTRA_TASK)?.let { if (store.openTask.value == null) store.open(it) }
+        }
         Push.register(this)
         // A server setup this phone started goes on (setup/PhoneSetupEngine.kt).
         PhoneSetup.resume()
@@ -121,6 +127,8 @@ class MainActivity : ComponentActivity() {
                 // Notifications are asked once the phone is paired with a real Taskdesk, never before it or in the demo
                 // (it sends none): the same moment as on the iPhone (Store.swift start).
                 LaunchedEffect(pairing) { if (pairing?.isDemo == false) askForNotifications() }
+                // A computer waits to be linked again after its security switch: Your computer opens by itself.
+                LaunchedEffect(Unit) { store.vault.askRelink.collect { if (it) { store.vault.askRelink.value = false; store.setTab(Store.Tab.SETTINGS); subpage.value = "mac" } } }
                 val tasks by store.tasks.collectAsState()
                 val archiveMore by store.archiveMore.collectAsState()
                 val loaded by store.loaded.collectAsState()
@@ -137,6 +145,7 @@ class MainActivity : ComponentActivity() {
                 val places by store.places.collectAsState()
                 val models by store.models.collectAsState()
                 val todosLoaded by store.todosLoaded.collectAsState()
+                val handingTodo by store.handingTodo.collectAsState()
                 val modelsLoaded by store.modelsLoaded.collectAsState()
                 val newTaskLoading by store.newTaskLoading.collectAsState()
                 val offline by store.offline.collectAsState()
@@ -187,6 +196,7 @@ class MainActivity : ComponentActivity() {
                 val updating by store.updating.collectAsState()
                 val accounts by store.accounts.collectAsState()
                 val providers by store.providers.collectAsState()
+                val inUse by store.inUse.collectAsState()
                 val favorites by store.favorites.collectAsState()
                 val usageRefreshing by store.usageRefreshing.collectAsState()
                 val usageLoaded by store.usageLoaded.collectAsState()
@@ -247,33 +257,31 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(shared) { if (shared != null && pairing != null) { store.loadNewTask(); newTask = true } }
                 LaunchedEffect(sharePick) { if (sharePick != null && pairing != null) store.setTab(Store.Tab.TASKS) }
                 // A pairing or invite link from outside: connect only after the person says so (Pairing.offer).
+                // Keep each AlertDialog in its own unconditionally-called composable: Kotlin 2.1's Compose
+                // compiler omits the replace group around one-armed conditional AlertDialog calls, so
+                // rememberComposableLambda reads the next sibling's slot (ClassCastException on recomposition).
                 val offer by linkOffer.collectAsState()
-                offer?.let { link ->
-                    androidx.compose.material3.AlertDialog(
-                        onDismissRequest = { linkOffer.value = null },
-                        title = { Text(tr("Connect to this Taskdesk?")) },
-                        text = { Text(tr("Taskdesk at {address}. Connect only to your own Taskdesk or your team's server.", "address" to (Pairing.offer(link) ?: ""))) },
-                        confirmButton = { TextButton(onClick = {
-                            linkOffer.value = null
-                            // An invite link shows its progress and error in the pairing screen (Store.join).
-                            val ok = store.pair(link)
-                            if (link.startsWith("taskdesk://pair")) Toast.makeText(this@MainActivity, if (ok) tr("Connected.") else tr("Not a Taskdesk connection link."), Toast.LENGTH_LONG).show()
-                        }) { Text(tr("Connect")) } },
-                        dismissButton = { TextButton(onClick = { linkOffer.value = null }) { Text(tr("Cancel")) } },
-                    )
-                }
+                PairOfferDialog(
+                    link = offer,
+                    onDismiss = { linkOffer.value = null },
+                    onConnect = { link ->
+                        linkOffer.value = null
+                        // An invite link shows its progress and error in the pairing screen (Store.join).
+                        val ok = store.pair(link)
+                        if (link.startsWith("taskdesk://pair")) Toast.makeText(this@MainActivity, if (ok) tr("Connected.") else tr("Not a Taskdesk connection link."), Toast.LENGTH_LONG).show()
+                    },
+                )
                 // A new task that did not start (like the iPhone): its text and files go back into New task on a tap.
                 val notStarted by store.notStarted.collectAsState()
-                notStarted?.let { ns ->
-                    androidx.compose.material3.AlertDialog(
-                        onDismissRequest = { store.notStarted.value = null },
-                        title = { Text(tr("Not started")) },
-                        text = { Text(ns.why) },
+                NotStartedDialog(
+                    info = notStarted,
+                    onDismiss = { store.notStarted.value = null },
+                    onOpenNew = {
+                        store.notStarted.value = null
                         // An open New task keeps the text being typed; the draft waits for the next one.
-                        confirmButton = { TextButton(onClick = { store.notStarted.value = null; if (!newTask) { store.loadNewTask(); newTaskProject = null; newTask = true } }) { Text(tr("Open New task")) } },
-                        dismissButton = { TextButton(onClick = { store.notStarted.value = null }) { Text(tr("Later")) } },
-                    )
-                }
+                        if (!newTask) { store.loadNewTask(); newTaskProject = null; newTask = true }
+                    },
+                )
                 // A wide window (a tablet, an opened foldable, a phone turned): rail, list and chat side by side (Wide.kt).
                 val frame = dev.taskdesk.mobile.ui.isWideWindow() && pairing != null
                 val fullWidthDefault by Wide.fullWidth(this@MainActivity).collectAsState()
@@ -293,23 +301,35 @@ class MainActivity : ComponentActivity() {
                 // cannot work: the list shows its shadow rows and no count, instead of everyone's tasks for a moment
                 // before it switches to mine.
                 val listMe = me ?: savedMe
-                val listTasks = if (listMe == null) emptyList() else tasks
+                val listTasks = remember(listMe, tasks) { if (listMe == null) emptyList() else ChatHistory.rollUp(tasks) }
                 val listLoaded = loaded && listMe != null
                 val needs = TeamRule.needsMe(listTasks, Viewer.of(listMe)).size
                 // To-dos: the board (IssuesScreen) when this Taskdesk has it for the phone (GET /api/issues answers), else the plain list.
                 val todosTab = if (issues != null) Store.Tab.ISSUES else Store.Tab.TODOS
-                // Bots for the person (Show Bots and the server's flag): the Bots tab shows, else idle Bots list under Scheduled.
+                // Bots for the person (Show Bots and the server's flag): the Bots tab shows unless hidden on this device.
                 val botsOn = personal.botsOn(me?.caps?.bots)
-                LaunchedEffect(botsOn) { if (!botsOn && tab == Store.Tab.BOTS) store.setTab(Store.Tab.TASKS) }
+                val hiddenSections by SideHide.hidden.collectAsState()
+                val showInbox = personal.inboxOn && pairing?.isDemo == false
+                LaunchedEffect(showInbox, tab) { if (!showInbox && tab == Store.Tab.INBOX) store.setTab(Store.Tab.TASKS) }
+                val showBotsTab = botsOn
+                val showTodosTab = SideHide.isShown(hiddenSections, SideRow.TODOS)
+                val showLaterTile = SideHide.isShown(hiddenSections, SideRow.LATER)
+                val showScheduledTile = SideHide.isShown(hiddenSections, SideRow.SCHEDULED)
+                LaunchedEffect(showBotsTab) { if (!showBotsTab && tab == Store.Tab.BOTS) store.setTab(Store.Tab.TASKS) }
+                LaunchedEffect(showTodosTab) { if (!showTodosTab && (tab == Store.Tab.TODOS || tab == Store.Tab.ISSUES)) store.setTab(Store.Tab.TASKS) }
+                LaunchedEffect(showLaterTile, showScheduledTile, segment) {
+                    if ((segment == Segment.LATER && !showLaterTile) || (segment == Segment.FLOWS && !showScheduledTile)) store.setSegment(Segment.ACTIVE)
+                }
                 // Chats · Bots · To-dos · Settings (the desktop sidebar's). The server browser is no tab: the Chats
                 // screen's globe, a card's sign-in button and Settings open its live view over everything (`liveUrl`).
                 val navTabs = listOfNotNull(
                     NavTab(tr("Chats"), dev.taskdesk.mobile.ui.Glyphs.ChatTab, tab == Store.Tab.TASKS, needs) { store.setTab(Store.Tab.TASKS) },
-                    if (botsOn) NavTab(tr("Bots"), dev.taskdesk.mobile.ui.Glyphs.BotTab, tab == Store.Tab.BOTS,
+                    if (showBotsTab) NavTab(tr("Bots"), dev.taskdesk.mobile.ui.Glyphs.BotTab, tab == Store.Tab.BOTS,
                         bots.count { it.needsYou && it.channel == null }) { store.setTab(Store.Tab.BOTS) } else null,
                     // The plain list counts its open to-dos (the iPhone's badge); the board has none.
-                    NavTab(tr("To-dos"), dev.taskdesk.mobile.ui.Glyphs.TodosTab, tab == Store.Tab.TODOS || tab == Store.Tab.ISSUES,
-                        if (issues != null) 0 else TodoRules.entries(todos.todos, tasks, me?.person).size) { store.setTab(todosTab) },
+                    if (showTodosTab) NavTab(tr("To-dos"), dev.taskdesk.mobile.ui.Glyphs.TodosTab, tab == Store.Tab.TODOS || tab == Store.Tab.ISSUES,
+                        if (issues != null) 0 else TodoRules.entries(todos.todos, tasks, me?.person).size) { store.setTab(todosTab) } else null,
+                    if (showInbox) NavTab(tr("Inbox"), dev.taskdesk.mobile.ui.Glyphs.InboxTab, tab == Store.Tab.INBOX, 0) { store.setTab(Store.Tab.INBOX) } else null,
                     NavTab(tr("Settings"), dev.taskdesk.mobile.ui.Glyphs.SettingsTab, tab == Store.Tab.SETTINGS, alert = brokenLogins > 0) { store.setTab(Store.Tab.SETTINGS) },
                 )
                 // A hardware keyboard (Wide.kt `Shortcuts`; the iPad's keys with Ctrl for ⌘).
@@ -344,7 +364,7 @@ class MainActivity : ComponentActivity() {
                             // The rows as the list shows them: Pinned on top, then the segment's order.
                             val viewer = Viewer.of(listMe)
                             val shown = TeamRule.filter(listTasks, who, viewer).filter { it.id !in hiddenRows }
-                            val rows = dev.taskdesk.mobile.ui.listFor(shown, segment, workingChip = me?.workingChip == true, smartOrder = personal.smartOrder, botsOn = botsOn)
+                            val rows = dev.taskdesk.mobile.ui.listFor(shown, segment, workingChip = me?.workingChip == true, smartOrder = personal.smartOrder, botsOn = botsOn, viewer = viewer)
                             val ids = dev.taskdesk.mobile.ui.sectionsWithPins(rows, shown, segment, viewer.person ?: "").flatMap { it.rows }.map { it.second.id }.distinct()
                             PhoneKeys.step(ids, open, if (id == "tasks.next") 1 else -1)?.let { to ->
                                 newTask = false; store.setTab(Store.Tab.TASKS); store.open(to); true
@@ -379,10 +399,12 @@ class MainActivity : ComponentActivity() {
                         tailscaleNotice = ServerInfo.tailscaleNotice(pairing?.overTailscale == true),
                         // Two servers or more: the current one's name in the top bar, with the others to switch to.
                         servers = if (pick == null && servers.size >= 2) dev.taskdesk.mobile.ui.ServerChoice.of(servers, serverKey, onSwitch = { store.switchServer(it) }, onAdd = { store.addingServer.value = true }) else null,
-                        projects = projectsInfo, foldedProjects = foldedProjects, onFoldProject = store::toggleProject,
+                        projects = projectsInfo, foldedProjects = foldedProjects, onFoldProject = store::toggleProject, onSort = store::setListSort,
                         onOpenProject = { pid -> newTask = false; store.open(null); projectPage = pid },
                         onNewInProject = { pid -> store.loadNewTask(pid); newTaskProject = pid; newTask = true },
                         onBrowser = if (pick == null && hasBrowser) ({ liveUrl = "" }) else null,
+                        showLater = showLaterTile,
+                        showScheduled = showScheduledTile,
                     )
                 }
                 val taskList: @Composable () -> Unit = { taskListFor(null) }
@@ -429,8 +451,8 @@ class MainActivity : ComponentActivity() {
                             onFinish = { task -> tour = false; tourReplay = false; if (task != null) { store.setTab(Store.Tab.TASKS); store.refresh(); store.open(task) } },
                         )
                         preview != null && pairing != null && (split == null || open == null) ->
-                            dev.taskdesk.mobile.ui.PreviewScreen(preview!!, pairing!!.takeUnless { it.isDemo }?.let { Api(it) }, pairing!!.isDemo) { preview = null }
-                        liveUrl != null -> dev.taskdesk.mobile.ui.LiveBrowserScreen(Api(pairing!!), pairing!!.isDemo, liveUrl!!.ifEmpty { null }) { liveUrl = null }
+                            dev.taskdesk.mobile.ui.PreviewScreen(preview!!, pairing!!.takeUnless { it.isDemo }?.let { Api(it) }, pairing!!.isDemo, taskId = open) { preview = null }
+                        liveUrl != null -> dev.taskdesk.mobile.ui.LiveBrowserScreen(Api(pairing!!), pairing!!.isDemo, liveUrl!!.ifEmpty { null }, taskId = open) { liveUrl = null }
                         bugSheet != null -> {
                             BackHandler { store.closeBugReport() }
                             dev.taskdesk.mobile.ui.BugReportScreen(
@@ -450,8 +472,12 @@ class MainActivity : ComponentActivity() {
                         }
                         accountSwitch != null && pairing != null -> {
                             BackHandler { accountSwitch = null }
+                            // "login:<task>" / "limit:<task>" from a task's limit row, "settings" from Settings.
+                            val switchKind = accountSwitch!!.substringBefore(':')
+                            val switchTask = accountSwitch!!.substringAfter(':', "").ifEmpty { null }
                             dev.taskdesk.mobile.ui.AccountSwitchScreen(
-                                Api(pairing!!), login = when (accountSwitch) { "login" -> true; "limit" -> false; else -> null }, offline = offline,
+                                Api(pairing!!), login = when (switchKind) { "login" -> true; "limit" -> false; else -> null }, offline = offline,
+                                taskId = switchTask, taskProvider = switchTask?.let { t -> tasks.firstOrNull { it.id == t }?.provider },
                                 onSwitched = { store.refresh(); store.loadUsage() }, onBack = { accountSwitch = null },
                             )
                         }
@@ -499,6 +525,7 @@ class MainActivity : ComponentActivity() {
                                 developer = personal.developer,
                                 onBack = close,
                                 onDictate = store::dictate,
+                                hireApi = if (me?.caps?.bots == true && pairing != null && !pairing!!.isDemo) dev.taskdesk.mobile.api.Api(pairing!!) else null, bots = bots,
                                 onStart = { n -> store.newTask(n.prompt, n.cwd, n.place, n.provider, n.modelId, n.files, n.voice, n.incognito, n.traits, n.projectId) { newTask = false } },
                                 onOpenTask = { tid -> close(); store.refresh(); store.open(tid) },
                                 project = (newTaskProject ?: shared?.projectId)?.let { pid -> projectsInfo?.projects?.firstOrNull { it.id == pid } },
@@ -514,7 +541,25 @@ class MainActivity : ComponentActivity() {
                                 ChatScreen(
                                     tasks.firstOrNull { it.id == id }, events, sending, error,
                                     boxId = id,
+                                    openTask = { tid -> store.setTab(Store.Tab.TASKS); store.open(tid) },
+                                    tabs = remember(id, tasks) { tasks.find { it.id == id }?.let { ChatHistory.tabs(it, tasks) }.orEmpty() },
+                                    own = tasks.find { it.id == id }?.let { TeamRule.isMine(it, Viewer.of(me)) } == true,
+                                    fullContext = personal.fullContext,
+                                    people = people.values.toList(),
+                                    openChat = store::open,
+                                    archiveSide = store::archiveSide,
+                                    branch = { eventId -> store.branch(id, eventId) },
+                                    deleteChat = { store.deleteChat(id) },
+                                    navigate = { page ->
+                                        store.open(null)
+                                        if (page != "search") {
+                                            store.setTab(Store.Tab.SETTINGS)
+                                            if (page == "connectors") subpage.value = page
+                                            else dev.taskdesk.mobile.ui.SettingsNav.page = page.takeIf { it.isNotBlank() }
+                                        }
+                                    },
                                     chatLoaded = chatLoaded,
+                                    chatSteps = me?.chatSteps,
                                     loadError = chatLoadError,
                                     onRetryLoad = store::reloadChat,
                                     sharedIn = sharedInto?.takeIf { it.first == id }?.second,
@@ -539,7 +584,7 @@ class MainActivity : ComponentActivity() {
                                     },
                                     nameOf = { pid -> PeopleRules.name(pid, people) },
                                     owner = tasks.firstOrNull { it.id == id }?.let { PeopleRules.teammate(it, Viewer.of(me), people) },
-                                    onAccounts = { login -> accountSwitch = if (login) "login" else "limit" },
+                                    onAccounts = { login -> accountSwitch = (if (login) "login" else "limit") + ":" + id },
                                     actions = TaskActions(
                                         later = { store.remind(id, it) },
                                         archive = { store.archive(id) },
@@ -549,6 +594,12 @@ class MainActivity : ComponentActivity() {
                                         rename = { store.rename(id, it) },
                                         model = { prov, m -> store.setModel(id, prov, m) },
                                         traits = { t -> store.setTraits(id, t) },
+                                        routeMode = { m -> store.setRouteMode(id, m) },
+                                        pin = { on -> tasks.firstOrNull { it.id == id }?.let { store.setPin(it, on) } },
+                                        continueOn = { offer, done -> store.continueOn(id, offer, done) },
+                                        personRouteMode = personal.routeMode ?: "balanced",
+                                        loadLinear = store::linearIssues,
+                                        loadLimitOffers = store::limitOffers,
                                         loadModels = store::loadModels,
                                         reportBug = { store.askBugReport(id) },
                                         exportMarkdown = { store.exportMarkdown(id) },
@@ -579,7 +630,9 @@ class MainActivity : ComponentActivity() {
                                     setupAction = pairing?.takeUnless { it.isDemo }?.let { pr -> { SetupChecklistButton(Api(pr), id) } },
                                     approvals = {
                                         val mine = store.vault.pending(vaultPage).filter { it.taskId == id }
-                                        dev.taskdesk.mobile.ui.ApprovalsCard(mine, onShow = store.vault::show)
+                                        val busy by store.vault.busy.collectAsState()
+                                        dev.taskdesk.mobile.ui.ApprovalsCard(mine, onShow = store.vault::show,
+                                            denyFromCard = store.vault::deny, busy = busy)
                                     },
                                 )
                             }
@@ -588,7 +641,7 @@ class MainActivity : ComponentActivity() {
                                 dev.taskdesk.mobile.ui.BesideLayout(split, chat) {
                                     // key: another page starts its own WebView.
                                     androidx.compose.runtime.key(pv.url, pv.at) {
-                                        dev.taskdesk.mobile.ui.PreviewScreen(pv, pairing!!.takeUnless { it.isDemo }?.let { Api(it) }, pairing!!.isDemo, beside = true) { preview = null }
+                                        dev.taskdesk.mobile.ui.PreviewScreen(pv, pairing!!.takeUnless { it.isDemo }?.let { Api(it) }, pairing!!.isDemo, beside = true, taskId = id) { preview = null }
                                     }
                                 }
                             } else chat()
@@ -622,6 +675,12 @@ class MainActivity : ComponentActivity() {
                                 when (if (tab == Store.Tab.TODOS && issues != null) Store.Tab.ISSUES else tab) {
                                     // Wide: the list is in its column; the right one waits for a task.
                                     Store.Tab.TASKS -> if (frame) dev.taskdesk.mobile.ui.NoTaskOpen() else taskList()
+                                    Store.Tab.INBOX -> if (showInbox) androidx.compose.runtime.key(pairing) {
+                                        dev.taskdesk.mobile.ui.InboxScreen(remember(pairing) { Api(pairing!!) }, store.inboxChannels, offline) { id ->
+                                            store.setTab(Store.Tab.TASKS)
+                                            store.open(id)
+                                        }
+                                    }
                                     Store.Tab.TODOS -> TodosScreen(
                                         TodoRules.entries(todos.todos, tasks, me?.person), todos.groups, offline, error,
                                         TodoActions(
@@ -631,27 +690,40 @@ class MainActivity : ComponentActivity() {
                                             openTask = { tid -> store.setTab(Store.Tab.TASKS); store.open(tid) },
                                             untick = { d -> if (d.ownId != null) store.setTodoDone(d.ownId, false) else if (d.taskId != null && d.index != null) store.action(d.taskId, "todo", mapOf("index" to d.index, "done" to false)) },
                                             addGroup = store::addTodoGroup,
+                                            editGroup = { g, name, color -> store.editTodoGroup(g, name, color) },
                                             removeGroup = { store.deleteTodoGroup(it) },
+                                            handOff = store::todoToAgent,
                                         ),
+                                        agentStatus = { id -> tasks.firstOrNull { it.id == id }?.status },
+                                        handing = handingTodo,
                                         done = { f -> TodoRules.done(todos.todos, tasks, me?.person, f) },
                                         loading = !todosLoaded,
                                     )
-                                    Store.Tab.ISSUES -> issues?.let { list ->
-                                        dev.taskdesk.mobile.ui.IssuesScreen(
-                                            list, tasks, issueView, offline, personal.todoSimple,
-                                            dev.taskdesk.mobile.ui.IssueActions(
-                                                view = store::setIssueView,
-                                                edit = { i, f -> store.editIssue(i, f) },
-                                                done = store::issueDone,
-                                                add = store::addIssue,
-                                                openTask = { tid -> store.setTab(Store.Tab.TASKS); store.open(tid) },
-                                                refresh = store::loadIssues,
-                                                setStyle = store::setTodoStyle,
-                                            ),
-                                        )
+                                    Store.Tab.ISSUES -> {
+                                        val list = issues
+                                        if (list != null) {
+                                            dev.taskdesk.mobile.ui.IssuesScreen(
+                                                list, tasks, issueView, offline, personal.todoSimple,
+                                                dev.taskdesk.mobile.ui.IssueActions(
+                                                    view = store::setIssueView,
+                                                    edit = { i, f -> store.editIssue(i, f) },
+                                                    done = store::issueDone,
+                                                    add = store::addIssue,
+                                                    delete = store::deleteIssue,
+                                                    newGroup = store::newIssueGroup,
+                                                    changeTag = store::changeTag,
+                                                    openTask = { tid -> store.setTab(Store.Tab.TASKS); store.open(tid) },
+                                                    refresh = store::loadIssues,
+                                                    setStyle = store::setTodoStyle,
+                                                    handOff = store::issueToAgent,
+                                                ),
+                                                handing = handingTodo,
+                                                doneMs = personal.doneWindowMs,
+                                            )
+                                        }
                                     }
                                     Store.Tab.BOTS -> dev.taskdesk.mobile.ui.BotsScreen(
-                                        bots,
+                                        bots, pairing = pairing!!, person = me?.person,
                                         // Ended Bots: the archived Bots (the task list always carries Bots), newest first.
                                         ended = tasks.filter { it.bot != null && it.status == "archived" }.sortedByDescending { it.archivedTime },
                                         loaded = loaded, offline = offline, refreshing = refreshing,
@@ -664,6 +736,7 @@ class MainActivity : ComponentActivity() {
                                             autoNext = store::setAutoNext,
                                             workingChip = store::setWorkingChip,
                                             voice = store::setVoice,
+                                            setChatSteps = store::setChatSteps,
                                             refreshUsage = { store.loadUsage(refresh = true) },
                                             unpair = store::unpair,
                                             reportBug = { store.askBugReport(null) },
@@ -724,26 +797,39 @@ class MainActivity : ComponentActivity() {
                                         pairing = pairing,
                                         computerOnline = macPage?.online,
                                         usageLoaded = usageLoaded,
+                                        inUse = inUse,
                                     )
                                 }
                             }
                         }
                     }
                     if (pairing != null) dev.taskdesk.mobile.ui.ApprovalPopup(store.vault)
+                    val editing = newTask || sharePick != null || bugSheet != null || addAccount || accountSwitch != null || addingServer
+                    NotificationDestination(store, editing) { page ->
+                        preview = null
+                        liveUrl = null
+                        usageReport = false
+                        addAccount = false
+                        accountSwitch = null
+                        subpage.value = page?.takeIf { it == "vault" || it == "mac" }
+                        newTask = false
+                    }
                     // A priority task entered Needs you while its chat is not open: the banner at the top. Below it, a voice
                     // recording whose box no screen shows (another task, the list, New task closed): it goes on until the
                     // person ends it (Recordings).
                     androidx.compose.foundation.layout.Column(Modifier.align(Alignment.TopCenter).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         val banner = headsUp?.takeIf { pairing != null && liveUrl == null }
-                        banner?.let { t ->
+                        if (banner != null) {
                             dev.taskdesk.mobile.ui.PriorityBanner(
-                                t,
-                                onOpen = { newTask = false; subpage.value = null; usageReport = false; store.setTab(Store.Tab.TASKS); store.open(t.id) },
+                                banner,
+                                onOpen = { store.notificationTap.value = Store.NotificationTap(null, banner.id) },
                                 onLater = store::laterHeadsUp,
+                                peek = dev.taskdesk.mobile.ui.PeekActions(store::openAskOf) { text, askId -> store.quickAnswer(banner, text, askId) },
+                                offline = offline,
                             )
                         }
                         if (pairing != null) dev.taskdesk.mobile.ui.RecordingPill(
-                            title = { box -> if (box == RecordOwner.NEW_TASK) tr("New task") else tasks.firstOrNull { it.id == box }?.title?.ifBlank { null } ?: tr("Reply") },
+                            title = { box -> if (box == RecordOwner.NEW_TASK) tr("New chat") else tasks.firstOrNull { it.id == box }?.title?.ifBlank { null } ?: tr("Reply") },
                             modifier = if (banner == null) Modifier.statusBarsPadding() else Modifier,
                             onOpen = { box ->
                                 subpage.value = null; usageReport = false; liveUrl = null
@@ -755,7 +841,10 @@ class MainActivity : ComponentActivity() {
                     }
                     // The shortcut hint after a tap on a main action with a keyboard connected (PhoneKeys.kt).
                     dev.taskdesk.mobile.ui.KeyHintPill(Modifier.align(Alignment.BottomCenter))
-                    toast?.let { t -> ToastBar(t, Modifier.align(Alignment.BottomCenter), onNext = { n -> store.toast.value = null; store.open(n) }, onDone = { if (store.toast.value === t) store.toast.value = null }) }
+                    val activeToast = toast
+                    if (activeToast != null) {
+                        ToastBar(activeToast, Modifier.align(Alignment.BottomCenter), onNext = { n -> store.toast.value = null; store.open(n) }, onDone = { if (store.toast.value === activeToast) store.toast.value = null })
+                    }
                 }
                 }
                 }
@@ -763,8 +852,58 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // A passkey belongs to the site's origin. The browser handles the Custom Tab, and only the
+    // activity launched for this request can be dismissed. No permission to control other tabs.
+    private val approvalRequest = 7134
+    private var approvalWatch: kotlinx.coroutines.Job? = null
+
+    @Suppress("DEPRECATION")
+    private fun openApproval(taskId: String, card: dev.taskdesk.mobile.api.ChatEvent) {
+        val approval = card.approval ?: return
+        if (approval.gone() || Uri.parse(approval.url).scheme != "https") return
+        val paired = store.pairing.value ?: return
+        val page = Intent(Intent.ACTION_VIEW, Uri.parse(approval.url))
+            .putExtras(Bundle().apply { putBinder("android.support.customtabs.extra.SESSION", null) })
+        try {
+            startActivityForResult(page, approvalRequest)
+        } catch (_: android.content.ActivityNotFoundException) {
+            Toast.makeText(this, tr("Could not open the link."), Toast.LENGTH_LONG).show()
+            return
+        }
+        approvalWatch?.cancel()
+        approvalWatch = lifecycleScope.launch {
+            val api = Api(paired)
+            // MainActivity stops its list poll under the tab. Read only this chat until the card
+            // closes or the person leaves the page. A lost connection never counts as approval.
+            while (store.pairing.value == paired) {
+                delay(3000)
+                val updated = runCatching { api.events(taskId) }.getOrNull()
+                    ?.firstOrNull { it.id == card.id && it.approval?.url == approval.url }
+                if (approval.gone() || updated?.answered == true || updated?.closed != null ||
+                    updated?.approval?.done != null || updated?.approval?.gone() == true) {
+                    finishActivity(approvalRequest)
+                    break
+                }
+            }
+        }
+    }
+
+    @Deprecated("Only the Custom Tab uses the legacy request id to call finishActivity")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == approvalRequest) approvalWatch?.cancel()
+    }
+
     private fun cardActions(id: String, openBrowser: (String?) -> Unit) = CardActions(
-        pick = store::pick,
+        pick = { card, indices ->
+            store.pick(card, indices) {
+                store.open(null)
+                store.setTab(Store.Tab.SETTINGS)
+                dev.taskdesk.mobile.ui.SettingsNav.page = "home-ip"
+            }
+        },
+        openApproval = { card -> openApproval(id, card) },
         explain = { cardId, i, text -> store.explain(cardId, i, text) },
         remindOption = { card, i -> store.remindFrom(id, mapOf("askId" to card.id, "option" to i)) },
         remindStep = { i -> store.remindFrom(id, mapOf("step" to i)) },
@@ -779,6 +918,7 @@ class MainActivity : ComponentActivity() {
         stackUndo = { st, c -> store.stackUndo(id, st, c) },
         stackAsk = { st, c, text, i, done -> store.stackAsk(id, st, c, text, i, done) },
         stackClose = { st -> store.stackClose(id, st) },
+        tick = { card, on -> store.cardTick(id, card, on) },
     )
 
     /** Ctrl shortcuts reach the screen before any text field (Ctrl+Enter is the reply box's own, Composer.kt). A plain
@@ -806,6 +946,13 @@ class MainActivity : ComponentActivity() {
             k.keys.mapNotNull { press -> PhoneKeys.helperKey(press)?.let { (code, mods) -> android.view.KeyboardShortcutInfo(if (k.id == "cards.pick") tr(k.label) + " " + press else tr(k.label), code, mods) } }
         }
         data.add(android.view.KeyboardShortcutGroup("Taskdesk", keys + Shortcuts.listed.map { (label, key, mods) -> android.view.KeyboardShortcutInfo(label, key, mods) }))
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(EXTRA_SID, store.currentServer.value)
+        outState.putString(EXTRA_OPEN, subpage.value)
+        outState.putString(EXTRA_TASK, store.openTask.value)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -887,36 +1034,32 @@ class MainActivity : ComponentActivity() {
             subpage.value = "connectors"
             store.loadTeam()
         }
-        // A notification of another saved server: switch to it first (a voice message on its way keeps the app here).
+        val task = intent?.getStringExtra(EXTRA_TASK)?.takeIf { it.isNotBlank() }
+        val page = intent?.getStringExtra(EXTRA_OPEN)
         val sid = intent?.getStringExtra(EXTRA_SID)
-        // One of a server this phone no longer has: nothing of it may act on the current server.
         if (sid != null && store.servers.value.none { it.id == sid }) return
-        if (sid != null && sid != store.currentServer.value && !store.switchServer(sid)) return
-        intent?.getStringExtra(EXTRA_ACTION)?.let { action ->
-            val task = intent.getStringExtra(EXTRA_TASK) ?: return@let
+        if (intent != null && (task != null || page == "vault" || page == "mac" || page == "todos")) {
+            val action = intent.getStringExtra(EXTRA_ACTION)
             val typed = if (action == dev.taskdesk.mobile.push.NotificationActions.REPLY)
                 androidx.core.app.RemoteInput.getResultsFromIntent(intent)?.getCharSequence(dev.taskdesk.mobile.push.NotificationActions.REPLY_TEXT)?.toString()?.trim() else null
-            store.notificationAction(action, task, intent.getStringExtra(dev.taskdesk.mobile.push.NotificationActions.ASK), intent.getStringExtra(dev.taskdesk.mobile.push.NotificationActions.TEXT), typed, sid)
+            store.notificationTap.value = Store.NotificationTap(
+                sid, task, page, grant = intent.getStringExtra(EXTRA_GRANT), action = action,
+                ask = intent.getStringExtra(dev.taskdesk.mobile.push.NotificationActions.ASK),
+                answer = intent.getStringExtra(dev.taskdesk.mobile.push.NotificationActions.TEXT), reply = typed,
+            )
+            return
         }
-        intent?.getStringExtra(EXTRA_TASK)?.let { store.open(it) }
-        // A protected request's notification (push.ts `open: vault|mac`, `grant`): its page, the request in front.
-        when (intent?.getStringExtra(EXTRA_OPEN)) {
-            "vault", "mac" -> {
-                subpage.value = intent.getStringExtra(EXTRA_OPEN)
-                store.vault.refresh()
-                intent.getStringExtra(EXTRA_GRANT)?.let { g -> store.vault.showGrant(g) }
-            }
-            // A to-do reminder (push.ts `notifyTodo`, `open: todos`): the to-do list (Issues on a server that has them).
-            "todos" -> store.openTodos()
+        if (sid != null && !store.switchServer(sid)) return
+        when (page) {
             // An agent's text for the clipboard (push.ts `notifyClipboard`): Copy, or a tap on the notification.
-            "clipboard" -> intent.getStringExtra(EXTRA_CLIP)?.let { store.copyClip(it) }
+            "clipboard" -> intent?.getStringExtra(EXTRA_CLIP)?.let { store.copyClip(it) }
             // Settings › Connectors (with Connect a service), e.g. for screenshots: `am start … --es open connectors`.
             "connectors" -> { store.setTab(Store.Tab.SETTINGS); subpage.value = "connectors" }
             // Settings › Environments (the map; for screenshots too). The old pages Network, Updates and system and the
             // phone app's page land here too (their blocks are on Environments now).
             "devices", "places", "network", "general", "server", "phone" -> { store.setTab(Store.Tab.SETTINGS); subpage.value = "devices" }
             // Any other page of Settings by its spec id (an old one opens where its rows are now, SettingsTree.moved).
-            else -> intent?.getStringExtra(EXTRA_OPEN)?.takeIf { id -> id == SettingsTree.profile.id || SettingsTree.pages.containsKey(SettingsTree.moved[id] ?: id) }?.let { id ->
+            else -> page?.takeIf { id -> id == SettingsTree.profile.id || SettingsTree.pages.containsKey(SettingsTree.moved[id] ?: id) }?.let { id ->
                 store.setTab(Store.Tab.SETTINGS); dev.taskdesk.mobile.ui.SettingsNav.page = id
             }
         }
@@ -953,6 +1096,24 @@ private class NavTab(val label: String, val icon: ImageVector, val selected: Boo
     @Composable fun Icon() = BadgedBox(badge = { if (alert) Badge { Text("!") } else if (badge > 0) Badge { Text("$badge") } }) { Icon(icon, null) }
 }
 
+/** Keep the editor in place while the person decides. Only a successful visit can dismiss it. */
+@Composable
+private fun NotificationDestination(store: Store, editing: Boolean, onOpen: (String?) -> Unit) {
+    val pending by store.notificationTap.collectAsState()
+    val tap = pending ?: return
+    fun cancel() { store.notificationTap.compareAndSet(tap, null) }
+    fun visit() { if (store.openNotification(tap)) onOpen(tap.page) }
+    if (editing) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = ::cancel,
+            title = { Text(tr("Open notification?")) },
+            text = { Text(tr("You may lose unsaved changes if you leave this screen.")) },
+            confirmButton = { TextButton(onClick = ::visit) { Text(tr("Open")) } },
+            dismissButton = { TextButton(onClick = ::cancel) { Text(tr("Cancel")) } },
+        )
+    } else LaunchedEffect(tap) { visit() }
+}
+
 /** What just happened, for 6 s, with Undo (where the action has one) and Next task (the oldest in Needs you). */
 @Composable
 private fun ToastBar(t: Store.Toast, modifier: Modifier, onNext: (String) -> Unit, onDone: () -> Unit) {
@@ -964,7 +1125,38 @@ private fun ToastBar(t: Store.Toast, modifier: Modifier, onNext: (String) -> Uni
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(t.text, color = p.onInk, modifier = Modifier.weight(1f))
-        t.undo?.let { u -> val ctx = androidx.compose.ui.platform.LocalContext.current; TextButton(onClick = { KeyHints.tapped(ctx, "undo"); u(); onDone() }) { Text(tr("Undo"), color = p.onInk) } }
-        t.next?.let { n -> TextButton(onClick = { onNext(n) }) { Text(tr("Next task"), color = p.onInk) } }
+        val undo = t.undo
+        if (undo != null) {
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            TextButton(onClick = { KeyHints.tapped(ctx, "undo"); undo(); onDone() }) { Text(tr("Undo"), color = p.onInk) }
+        }
+        val next = t.next
+        if (next != null) {
+            TextButton(onClick = { onNext(next) }) { Text(tr("Next chat"), color = p.onInk) }
+        }
     }
+}
+
+@Composable
+private fun PairOfferDialog(link: String?, onDismiss: () -> Unit, onConnect: (String) -> Unit) {
+    if (link == null) return
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(tr("Connect to this Taskdesk?")) },
+        text = { Text(tr("Taskdesk at {address}. Connect only to your own Taskdesk or your team's server.", "address" to (Pairing.offer(link) ?: ""))) },
+        confirmButton = { TextButton(onClick = { onConnect(link) }) { Text(tr("Connect")) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel")) } },
+    )
+}
+
+@Composable
+private fun NotStartedDialog(info: Store.NotStarted?, onDismiss: () -> Unit, onOpenNew: () -> Unit) {
+    if (info == null) return
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(tr("Not started")) },
+        text = { Text(info.why) },
+        confirmButton = { TextButton(onClick = onOpenNew) { Text(tr("Open New chat")) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Later")) } },
+    )
 }

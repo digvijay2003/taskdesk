@@ -88,7 +88,8 @@ export async function approveOnPhone(person: string, grantId: string, body: Reco
     if (live.ok === true && live.items && typeof live.items === 'object') items = { ...items, ...(live.items as Record<string, unknown>) };
     else console.log(`[logins] ${grantId}: read on the computer failed (${String(live.error ?? 'no answer').slice(0, 120)})`);
   }
-  return approveLogin(person, grantId, body.tokens, body.rev, undefined, 'phone', items);
+  // A sealed connector's sign-in: the access token the phone minted after its claim (sitelogins.ts claimLogin).
+  return approveLogin(person, grantId, body.tokens, body.rev, undefined, 'phone', items, g.mint ? body.mint : undefined, 'phone');
 }
 
 /** Why the person's Mac cannot take a phone-signed text, or null. From the Mac's own hello: it has no iPhone key

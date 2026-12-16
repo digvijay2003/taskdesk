@@ -174,7 +174,7 @@ object CareRules {
 
     private fun lineOf(phase: String): String = when (phase) {
         "starting" -> tr("Looking for the newest version…")
-        "waiting" -> tr("Waiting for a moment without a working task…")
+        "waiting" -> tr("Waiting for a moment without a working chat…")
         "downloading" -> tr("Downloading the new version…")
         "installing" -> tr("Installing packages…")
         "building" -> tr("Building the new version…")
@@ -253,7 +253,7 @@ object CareRules {
         if (wasRunning != null && s.running != null && s.running != wasRunning && (s.state == "updated" || s.state == "current")) return UpdateFeed("server", "ready", message = s.message)
         if (s.state == "waiting") {
             val parts = mutableListOf<String>()
-            s.working?.takeIf { it != 0 }?.let { parts += if (it == 1) tr("{n} task working", "n" to it) else tr("{n} tasks working", "n" to it) }
+            s.working?.takeIf { it != 0 }?.let { parts += if (it == 1) tr("{n} chat working", "n" to it) else tr("{n} chats working", "n" to it) }
             s.waitUntil?.takeIf { it != 0.0 }?.let { parts += tr("by {time} at the latest", "time" to DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it.toLong()))) }
             return UpdateFeed("server", "waiting", message = if (parts.isEmpty()) s.message else parts.joinToString(" · "))
         }

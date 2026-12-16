@@ -206,7 +206,7 @@ export function AddAccount({ again, upgrade, openBrowser = false, dialog = false
     return () => clearTimeout(t);
   }, [flow, state, busy]);
   useEffect(() => {
-    if (state === 'done') onDone(again ? tr('{name} is signed in again.', { name: again.name }) : connectors ? tr('{email} added. Your tasks now get your claude.ai connectors.', { email: (upgrade?.email ?? emailNow()).trim().toLowerCase() }) : tr("{email} added. Everyone's tasks can use it.", { email: emailNow().trim().toLowerCase() }));
+    if (state === 'done') onDone(again ? tr('{name} is signed in again.', { name: again.name }) : connectors ? tr('{email} added. Your chats now get your claude.ai connectors.', { email: (upgrade?.email ?? emailNow()).trim().toLowerCase() }) : tr("{email} added. Everyone's chats can use it.", { email: emailNow().trim().toLowerCase() }));
   }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
   const cancel = () => {
     loginTab.current?.close();
@@ -269,10 +269,10 @@ export function AddAccount({ again, upgrade, openBrowser = false, dialog = false
         </div>
       )}
       {!flow && !again && !upgrade && own && (
-        <p className="team-connectors">{tr('Your own account, with the connectors you connected on claude.ai (Microsoft 365, Google Drive, …). Only your tasks use it.')}</p>
+        <p className="team-connectors">{tr('Your own account, with the connectors you connected on claude.ai (Microsoft 365, Google Drive, …). Only your chats use it.')}</p>
       )}
       {!flow && !again && !upgrade && !own && (
-        <div className="team-connectors" data-tip={tr('A full sign-in of your own account. Your tasks then use the connectors you connected on claude.ai (Microsoft 365, Google Drive, …), with no new sign-in and no new admin approval. The account stays yours alone.')}>
+        <div className="team-connectors" data-tip={tr('A full sign-in of your own account. Your chats then use the connectors you connected on claude.ai (Microsoft 365, Google Drive, …), with no new sign-in and no new admin approval. The account stays yours alone.')}>
           <Checkbox id={connectorsId} checked={connectors} onCheckedChange={(v) => setConnectors(v === true)} />
           <Label htmlFor={connectorsId}>{tr('Bring my claude.ai connectors')}</Label>
         </div>

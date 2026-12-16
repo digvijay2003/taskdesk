@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from './store.ts';
-import type { RouteLogRow } from './modelroute.ts';
+import type { RouteEffort, RouteLogRow } from './modelroute.ts';
 
 const dir = () => path.join(DATA_DIR, 'route');
 const dayOf = (at: number) => new Date(at).toISOString().slice(0, 10);
@@ -46,17 +46,18 @@ export function readRoutes(since: number, until: number, owner: string | null): 
   return rows;
 }
 
-export type RouteOutcome = { task: string; title?: string; mode: string; start: 'opus' | 'sonnet'; startReason: string; up?: string; turns?: number; verdict: 'under-pick' | 'ok' | 'check' };
+export type RouteOutcome = { task: string; title?: string; mode: string; start: 'opus' | 'sonnet'; startEffort?: RouteEffort; startReason: string; up?: string; upEffort?: RouteEffort; turns?: number; verdict: 'under-pick' | 'ok' | 'check' };
 
 /** Per task: the start pick and what came after. A Sonnet start that moved up is an under-pick (except "you asked");
  *  an Opus start with at most `shortTurns` turns is one to check (maybe Sonnet was enough). `turnsOf`: the task's turns. */
 export function routeOutcomes(rows: RouteLogRow[], turnsOf: (task: string) => number | undefined, shortTurns = 2): RouteOutcome[] {
   const byTask = new Map<string, RouteOutcome>();
   for (const r of rows) {
-    if (r.event === 'pick') byTask.set(r.task, { task: r.task, title: r.title, mode: r.mode, start: r.model, startReason: r.reason, verdict: 'ok' });
+    if (r.event === 'pick') byTask.set(r.task, { task: r.task, title: r.title, mode: r.mode, start: r.model, ...(r.effort ? { startEffort: r.effort } : {}), startReason: r.reason, verdict: 'ok' });
     const o = byTask.get(r.task);
     if (o && r.event === 'up') {
       o.up = r.reason;
+      if (r.effort) o.upEffort = r.effort;
       if (!/asked for opus/i.test(r.reason)) o.verdict = 'under-pick';
     }
   }

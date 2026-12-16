@@ -105,6 +105,40 @@ object Crypto {
         return KeyFactory.getInstance("EC").generatePublic(ECPublicKeySpec(ECPoint(x, y), p256)) as ECPublicKey
     }
 
+    /** Derives the uncompressed x9.63 public key (base64) of a 32-byte P-256 private scalar (d * G). */
+    fun publicKeyFromPrivate(privBytes: ByteArray): String {
+        val k = BigInteger(1, privBytes)
+        val n = p256.order
+        require(k > BigInteger.ZERO && k < n) { "Not a P-256 private key." }
+        val p = (p256.curve.field as java.security.spec.ECFieldFp).p
+        val a = p256.curve.a
+        fun add(p1: ECPoint?, p2: ECPoint?): ECPoint? {
+            if (p1 == null) return p2
+            if (p2 == null) return p1
+            val x1 = p1.affineX; val y1 = p1.affineY
+            val x2 = p2.affineX; val y2 = p2.affineY
+            val lam = if (x1 == x2) {
+                if (y1 != y2 || y1 == BigInteger.ZERO) return null
+                x1.multiply(x1).multiply(BigInteger.valueOf(3)).add(a).mod(p)
+                    .multiply(y1.shiftLeft(1).modInverse(p)).mod(p)
+            } else {
+                y2.subtract(y1).mod(p).multiply(x2.subtract(x1).mod(p).modInverse(p)).mod(p)
+            }
+            val x3 = lam.multiply(lam).subtract(x1).subtract(x2).mod(p)
+            val y3 = lam.multiply(x1.subtract(x3)).subtract(y1).mod(p)
+            return ECPoint(x3, y3)
+        }
+        var res: ECPoint? = null
+        var cur: ECPoint? = p256.generator
+        for (bit in 0 until k.bitLength()) {
+            if (k.testBit(bit)) res = add(res, cur)
+            cur = add(cur, cur)
+        }
+        val pt = res ?: error("Point at infinity.")
+        val pub = KeyFactory.getInstance("EC").generatePublic(ECPublicKeySpec(pt, p256)) as ECPublicKey
+        return b64(x963(pub))
+    }
+
     /** HKDF-SHA256 (RFC 5869), as node's hkdfSync and CryptoKit's hkdfDerivedSymmetricKey. */
     fun hkdf(ikm: ByteArray, salt: ByteArray, info: ByteArray, length: Int = 32): ByteArray {
         val mac = Mac.getInstance("HmacSHA256")

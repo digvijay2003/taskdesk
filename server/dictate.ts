@@ -12,7 +12,7 @@ import { SPEECH_MODELS, effectiveLanguage, setupModel, speechModel, type SpeechM
 import { cloudReady, cloudTranscribe, CLOUD_LABELS, DEFAULT_MODELS } from './speech/cloud.ts';
 import { BENCH_SECONDS, WHISPER_CPP, benchOf, benchWav, isSlow, measure, recordBench, tooSlow } from './speech/bench.ts';
 import { abortError, engineSupported, localTranscribe as modelTranscribe, speechTier } from './speech/engine.ts';
-import { mainCleanupModel, providerCleanup } from './speech/llm.ts';
+import { autoCleanupModels, providerCleanup } from './speech/llm.ts';
 import { DEFAULT_CLEANUP_PROMPT, allWords, automaticEngines, languagesOf, speechPrefs, spokenLanguage, type SpeechPrefs } from './speech/prefs.ts';
 import { download, ensureSilero, installedPath, isReady, sileroPath } from './speech/store.ts';
 import { openaiUrl } from './speech/openaibase.ts';
@@ -823,11 +823,12 @@ export async function cleanup(raw: string, person?: string | null, draft?: BoxDr
   if (!p.cleanup.on) return done(text);
   if (text.split(/\s+/).length < 4) return done(text); // a few words: nothing to clean, no wait
   const names = [...p.words.map((w) => w.term), VOCAB].join(', ');
-  // The person's pick, else a cheap model of their main provider (Haiku on Claude, the fast model of Codex or
-  // Antigravity); the older automatic path (the
-  // local Qwen on a Mac, OpenAI with the server's key) only when the main provider has no quick call or it failed.
-  const choice = p.cleanup.model ?? (await mainCleanupModel(person));
-  if (choice) {
+  // The person's pick, else Automatic: a cheap model of their main provider (Haiku on Claude, the fast model of Codex or
+  // Antigravity), and when that fails (out of quota, signed out) the next subscription's in their fallback order
+  // (`autoCleanupModels`, at most two more tries); the older automatic path (the local Qwen on a Mac, OpenAI with the
+  // server's key) only when none of them answered.
+  const choices = p.cleanup.model ? [p.cleanup.model] : await autoCleanupModels(person);
+  for (const choice of choices) {
     // On a shared server a Claude clean-up runs on the server's shared login (no task, no account of the person's own):
     // there it only ever cleans up, with the default instructions and a dictation's length, so it is no free model call.
     const shared = isMultiplayer() && listProviders().find((x) => x.id === choice.provider)?.kind === 'claude';

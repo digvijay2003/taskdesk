@@ -326,9 +326,16 @@ const AUTO_DOMAIN = /@(reply\.github\.com|users\.noreply\.github\.com)$/i
  *  mail never suggests it as a recipient (routes/inbox.ts contacts). */
 export const isAutoAddress = email => AUTO_FROM.test(String(email ?? '')) || AUTO_DOMAIN.test(String(email ?? '').trim())
 
+/** A Gmail thread's messages without the person's unsent drafts: Gmail lists them too, but a draft is no answer and
+ *  nobody to reply to. A thread that is nothing but a draft (a search finds one) keeps it. */
+const sentOf = th => {
+  const sent = (th?.messages ?? []).filter(m => !(m.labelIds ?? []).includes('DRAFT'))
+  return sent.length ? sent : th?.messages ?? []
+}
+
 /** One Gmail thread (threads.get, format full) → the Inbox's thread, or null when it is not for the Inbox. */
 export function gmailThread(th, me, { any = false } = {}) {
-  const msgs = th?.messages ?? []
+  const msgs = sentOf(th)
   if (!msgs.length) return null
   // `any`: a thread the person opened from a search of the whole mailbox (fetchThread), also when it is not in the inbox.
   if (!any && !msgs.some(m => (m.labelIds ?? []).includes('INBOX'))) return null
@@ -530,16 +537,24 @@ export async function syncGmail(src, c, { fetcher = fetch, dir = CONFIG_DIR, now
   if (src.cursor) {
     try {
       ids = new Set()
-      let page = ''
-      let done = false
-      for (let i = 0; i < 5; i++) {
-        const h = await get(`/history?startHistoryId=${encodeURIComponent(src.cursor)}&historyTypes=messageAdded&labelId=INBOX&maxResults=500${page ? `&pageToken=${page}` : ''}`, GMAIL_COST.history)
-        for (const e of h.history ?? []) for (const a of e.messagesAdded ?? []) if (a.message?.threadId) ids.add(a.message.threadId)
-        if (!h.nextPageToken) {
-          done = true
-          break
+      let done = true
+      // Gmail's labels are per message: the person's own answer, written in Gmail itself (the phone's Gmail app), is
+      // SENT and never INBOX, so the INBOX history alone missed it, and the conversation stayed in Needs you though
+      // it was answered (answeredToDone in server/inbox.ts). SENT brings its thread in too; one not in the inbox
+      // reads as nothing (gmailThread). One label per history request, so two walks from the same cursor.
+      for (const label of ['INBOX', 'SENT']) {
+        let page = ''
+        let walked = false
+        for (let i = 0; i < 5; i++) {
+          const h = await get(`/history?startHistoryId=${encodeURIComponent(src.cursor)}&historyTypes=messageAdded&labelId=${label}&maxResults=500${page ? `&pageToken=${page}` : ''}`, GMAIL_COST.history)
+          for (const e of h.history ?? []) for (const a of e.messagesAdded ?? []) if (a.message?.threadId) ids.add(a.message.threadId)
+          if (!h.nextPageToken) {
+            walked = true
+            break
+          }
+          page = h.nextPageToken
         }
-        page = h.nextPageToken
+        if (!walked) done = false
       }
       // More than one run can read (a long outage, a mail burst): a catch-up of the newest threads instead.
       if (!done || ids.size > MAX_THREADS) ids = null
@@ -886,14 +901,18 @@ export async function readable({ fetcher = fetch, dir = CONFIG_DIR } = {}) {
 
 // ---- sending (the person's Send: exactly the approved text, in the same conversation) ----
 
-/** "A <a@x>, \"B, C\" <b@x>" → its addresses, commas inside quotes kept. */
+/** "A <a@x>, \"B, C\" <b@x>" → its addresses, commas inside quotes kept. A semicolon separates too, as Outlook copies
+ *  a list ("a@x; b@x"), so what New mail accepts (web/mailview.ts splitAddressList) is also what it sends. A group
+ *  (RFC 5322: "Team: a@x, b@x;", and "undisclosed-recipients:;" of a mail sent only in Bcc) gives its members: the
+ *  label before the colon is no address, and the semicolon ends the group. */
 export function splitAddresses(v) {
   const out = []
   let cur = ''
   let quoted = false
   for (const ch of String(v ?? '')) {
     if (ch === '"') quoted = !quoted
-    if (ch === ',' && !quoted) {
+    if (ch === ':' && !quoted && !/[@<]/.test(cur)) cur = ''
+    else if ((ch === ',' || ch === ';') && !quoted) {
       if (cur.trim()) out.push(cur.trim())
       cur = ''
     } else cur += ch
@@ -923,7 +942,7 @@ export function forwardBlock(m) {
  */
 /** The message a reply or forward is about: `msg` when it is in the thread, else the newest from someone else. Pure. */
 export function pickMessage(th, me, msg) {
-  const msgs = th?.messages ?? []
+  const msgs = sentOf(th)
   const mine = m => (m.labelIds ?? []).includes('SENT') || parseAddress(header(m.payload, 'From')).email === me
   return (msg && msgs.find(m => m.id === msg)) || [...msgs].reverse().find(m => !mine(m)) || msgs.at(-1)
 }
@@ -1306,6 +1325,8 @@ export async function readMail(a, { fetcher = fetch, dir = CONFIG_DIR } = {}) {
         html: html ?? undefined,
         text: html ? undefined : clip(tidyText(parts.text ?? '')) || undefined,
         from: header(m.payload, 'From').slice(0, 400),
+        // Where a reply goes (gmailReply answers Reply-To before From): the compose shows it in To.
+        replyTo: header(m.payload, 'Reply-To').slice(0, 400) || undefined,
         to: header(m.payload, 'To').slice(0, 2000) || undefined,
         cc: header(m.payload, 'Cc').slice(0, 2000) || undefined,
         files: parts.files.slice(0, 30).map(f => ({ name: f.name, size: f.size, mime: f.mime })),
@@ -1375,7 +1396,7 @@ async function inBatches(items, n, fn) {
 
 /** One Gmail thread read as metadata (format=metadata) → a search result. Pure. */
 export function gmailHit(th, me) {
-  const msgs = th?.messages ?? []
+  const msgs = sentOf(th)
   if (!msgs.length) return null
   const last = msgs.at(-1)
   const labels = new Set(msgs.flatMap(m => m.labelIds ?? []))

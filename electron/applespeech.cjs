@@ -218,7 +218,6 @@ function create(o = {}) {
     let pcmBytes = 0;
     let lastFallbackBytes = 0;
     let fallbackBusy = false;
-    let fallbackLang = null;
     let fallbackTimer = null;
     let fallbackInFlight = null;
     let stopPromise = null;
@@ -237,10 +236,9 @@ function create(o = {}) {
       fallbackBusy = true;
       lastFallbackBytes = pcmBytes;
       const wav = pcmToWav(Buffer.concat(pcmChunks));
-      const p = transcribe(wav, fallbackLang ? [fallbackLang] : wanted, fallbackLang ? [] : detect)
+      const p = transcribe(wav, wanted, detect)
         .then((r) => {
           if (stopped) return;
-          if (r?.locale) fallbackLang = r.locale;
           if (r?.text) onText(r.text);
         })
         .catch(() => {})

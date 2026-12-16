@@ -26,8 +26,8 @@ your coding agent to do it). Either way it shows the install live and connects b
 the start page › **Set up a new server** (File › Set Up a New Server… on every computer, or
 [taskdesk.dev/setup/](https://taskdesk.dev/setup/)). It gives you the user data for step 1
 with a setup token inside, shows the install live and ends with your **invite link** (`taskdesk://join?…`), which the app
-connects by itself ([Without SSH](#without-ssh)). That link is all your other devices need too: no `root@`, host name or
-Tailscale address to type anywhere. The plain user data below works as well; then you fetch the invite link over SSH
+connects by itself ([Without SSH](#without-ssh)). That link is all your other devices need too: no `root@` or host name
+to type anywhere. The plain user data below works as well; then you fetch the invite link over SSH
 (step 2).
 
 ## 1. The machine
@@ -75,8 +75,8 @@ A code is good for one device for 30 minutes. Every SSH login shows a fresh one 
 `sudo taskdesk-join` makes one any time. Your next devices: Settings › Environments › Taskdesk network in the app (C a computer, P a
 phone). Someone else connects as their own person:
 `sudo /srv/taskdesk/app/scripts/add-person.sh <id> --login <id>@taskdesk.invalid`, then `sudo taskdesk-join <id>`
-([SETUP.md](../SETUP.md), "Several people"). An admin can also do this in the app: Settings › Team (name, and on a
-Tailscale server their login) shows the invite link at the end; the ⋯ menu of a person's row there changes their role
+([SETUP.md](../SETUP.md), "Several people"). An admin can also do this in the app: Settings › Team (their name) shows the
+invite link at the end; the ⋯ menu of a person's row there changes their role
 or removes them from the server (`scripts/remove-person.sh` by hand).
 
 Watching the install: the same SSH, `tail -f /var/log/taskdesk-bootstrap.log`.
@@ -150,7 +150,7 @@ How it works and what it keeps:
   (plain http only on your own computer, for tests).
 - A release channel whose release has no reporter yet: the install stays on the release, sends one last report "this
   release cannot report its setup; join over SSH" (your page says so), and you join with `ssh` and `sudo taskdesk-join`.
-- It works on a new server with the Taskdesk network only, not with Tailscale or for a machine image.
+- It works on a new server only, not for a machine image.
 - No certificate (the usual sign of a closed 443/tcp): the install says so in its log and on the page, and Headscale
   keeps trying; open the ports and it goes on.
 
@@ -225,7 +225,7 @@ the one you pick up with Ubuntu 24.04 and Taskdesk's script as its post-install 
 install; its output is `/post_install.log` on the VPS). The script holds the setup token, so the app deletes it from
 your Hostinger account once the server reported that it started.
 
-**From the setup session:** the setup agent opens this page for the person with the app call `openCreateServer`
+**From the setup chat:** the setup agent opens this page for the person with the app call `openCreateServer`
 (`POST /api/setup/create-server`, `{ provider?, size? }`, size `small`, `rec` or `team`): the open desktop app shows
 the page with that provider's token step and that size picked ahead; the person still pastes the token and clicks
 Create. With no desktop app window open the call answers 409, and the agent walks the person through "Without SSH"
@@ -265,17 +265,11 @@ needed; the certificate comes from Let's Encrypt). With a domain of yours, point
 days; after many reinstalls on one IP the install takes `<the IP>.nip.io` by itself, or name another one, e.g.
 `… | sudo TASKDESK_MESH_HOST=203.0.113.7.nip.io bash`.
 
-## With Tailscale instead
+## A server set up on Tailscale
 
-If you already use Tailscale, the server can live on your tailnet instead: generate an auth key at
-[Tailscale › Settings › Passwords and keys › Keys](https://login.tailscale.com/admin/settings/keys) ("Pre-approved" on, "Reusable" and
-"Ephemeral" off, no tags) and put `TASKDESK_NETWORK=tailscale` and `TS_AUTHKEY=tskey-auth-…` into the user data's env
-lines (or `curl -fsSL https://taskdesk.dev/install.sh | sudo TS_AUTHKEY=tskey-auth-… bash`; with
-`TASKDESK_NETWORK=tailscale` and no key, in a terminal, it prints a sign-in link). The web UI is then at
-`https://taskdesk.<your tailnet>.ts.net/`, the tailnet's owner is the first person, and SSH goes over Tailscale SSH
-([scripts/server/tailnet.sh](../scripts/server/tailnet.sh)). With Tailnet Lock on, sign the new machine afterwards. A
-server keeps the network it was set up with; both can run side by side
-(`sudo /opt/taskdesk-deploy/scripts/server/mesh.sh` adds the Taskdesk network to a tailnet server).
+A server set up on a tailnet before gets the Taskdesk network with `sudo /opt/taskdesk-deploy/scripts/server/mesh.sh`;
+`sudo taskdesk-join <id>` then makes each person's invite link. Devices still on Tailscale see a banner and move to the
+Taskdesk network.
 
 ## What the install does
 
@@ -294,8 +288,8 @@ server keeps the network it was set up with; both can run side by side
 Afterwards:
 
 - **Updates come by themselves.** A timer checks every 5 minutes and installs the newest version of your channel
-  (stable: releases, beta: tested builds a few days before a release, edge: every merge). A new version that restarts the service is bundled: while tasks work, at most one
-  restart every 45 minutes (also for a deploy run by hand; Update now goes at once); working tasks resume after the restart. An admin changes it in the app, no root shell:
+  (stable: releases, beta: tested builds a few days before a release, edge: every merge). A new version that restarts the service is bundled: while chats work, at most one
+  restart every 45 minutes (also for a deploy run by hand; Update now goes at once); working chats resume after the restart. An admin changes it in the app, no root shell:
   Settings › Maintenance › Server updates (Update now, ⇧U; the channel; pause). Agents can do the same through
   `POST /api/server-update`. By hand: `sudo /opt/taskdesk-deploy/scripts/update-server.sh`.
 - **Check:** `sudo /srv/taskdesk/app/scripts/doctor-server.sh`.
@@ -329,9 +323,5 @@ the timer off.
   blocked by a firewall in front of the server; open it there. `sudo /srv/taskdesk/app/scripts/doctor-server.sh`
   checks the rest (certificate copy, listener, ufw).
 - **Install errors:** `/var/log/taskdesk-bootstrap.log`. Running the one-liner again is safe.
-- **Tailscale:** the machine is not in your tailnet after 15 minutes: the key was used, expired or needs approval (device
-  approval or Tailnet Lock). SSH in with the public address and run `sudo /opt/taskdesk-deploy/scripts/server/tailnet.sh`:
-  it prints a sign-in link instead. A tagged machine (an auth key with tags) has no owner: run
-  `sudo TASKDESK_OWNER_LOGIN=<your Tailscale login> /opt/taskdesk-deploy/scripts/server/tailnet.sh`.
 
 Every step by hand, with all options: [SETUP.md](../SETUP.md), "Server".

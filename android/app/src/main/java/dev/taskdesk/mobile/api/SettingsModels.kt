@@ -2,7 +2,7 @@ package dev.taskdesk.mobile.api
 
 import kotlinx.serialization.Serializable
 
-// The answers of the Settings pages Memory, Chat apps (and the module switches on top of their pages), Keys, Webhooks, Agent browser and Team, the same
+// The answers of the Settings pages Memory, Messenger apps (and the module switches on top of their pages), Keys, Webhooks, Agent browser and Team, the same
 // calls as the web (web/api.ts). Secrets never come back to the phone: Keys lists names, levels and checks only.
 
 /** GET/POST /api/settings/personal: the part the module switches and Memory read (`features`: the person's own switches;
@@ -35,7 +35,7 @@ import kotlinx.serialization.Serializable
 @Serializable data class MemoryImport(val imported: List<String> = emptyList(), val updated: List<String> = emptyList())
 @Serializable data class NameAnswer(val name: String = "")
 
-/** Settings › Chat apps: the assistant chat's messengers (GET /api/chat) and WhatsApp's short state (GET /api/whatsapp). */
+/** Settings › Messenger apps: the assistant chat's messengers (GET /api/chat) and WhatsApp's short state (GET /api/whatsapp). */
 @Serializable data class ChatChannel(val id: String = "", val label: String = "", val linked: Boolean = false, val live: Boolean = false)
 @Serializable data class ChatSummary(val taskId: String? = null, val channels: List<ChatChannel> = emptyList())
 @Serializable data class WhatsAppSummary(val available: Boolean = false, val linked: Boolean = false, val state: String = "off", val number: String? = null)
@@ -84,9 +84,21 @@ import kotlinx.serialization.Serializable
 @Serializable data class WebhookCreated(val webhook: WebhookItem = WebhookItem(), val url: String = "", val public: Boolean? = null)
 @Serializable data class WebhookUpdated(val webhook: WebhookItem = WebhookItem())
 
-/** Settings › Agent browser (GET /api/browser/routes, GET /api/browser/sensitive). */
+/** Settings › Agent browser (GET /api/browser/routes, GET /api/browser/sensitive, GET /api/browser/home-ip). */
 @Serializable data class BrowserRoutes(val defaultExit: String = "", val exits: List<String> = emptyList(), val sites: Map<String, String> = emptyMap())
 @Serializable data class SensitiveSites(val sites: List<String> = emptyList(), val canEditSites: Boolean = false)
+@Serializable data class HomeIpProvider(val name: String = "", val product: String = "", val url: String = "")
+@Serializable data class HomeIpSite(val site: String = "", val who: String = "", val why: String = "", val on: Boolean = false)
+@Serializable data class HomeIpStatus(
+    val set: Boolean = false,
+    val source: String? = null,
+    val host: String? = null,
+    val always: Boolean = false,
+    val canEdit: Boolean = false,
+    val provider: HomeIpProvider = HomeIpProvider(),
+    val sites: List<HomeIpSite> = emptyList(),
+    val ip: String? = null,
+)
 
 /** Settings › Team (GET /api/people-admin): who is on this server and how far adding the last person got. */
 /** `invited`: added here and not joined yet (no sign-in, no device); `setup`: root is still at it ("account", "gateway",

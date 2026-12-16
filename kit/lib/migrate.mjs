@@ -26,6 +26,10 @@ const OLD_CACHE = path.join(HOME, '.cache', OLD)
 const OLD_LINK = path.join(HOME, 'Source', OLD)
 const OLD_BIN = path.join(HOME, '.local', 'bin', OLD)
 const MAC = process.platform === 'darwin'
+/** The keys are in the Keychain: macOS, unless TASKDESK_KIT_SECRETS=file picks the file store (tests), as in secrets.mjs.
+ *  With the file store `security` never runs and the old services' Keychain items stay as they are (the kit reads none
+ *  then); a later start with the Keychain moves them only while something of the old layout is left (needsMigration). */
+const KEYCHAIN = MAC && process.env.TASKDESK_KIT_SECRETS !== 'file'
 /** The old names keep working until this day (a few releases); then `ensureCompat` takes them away again. */
 export const COMPAT_UNTIL = '2027-06-30'
 const SHIM_MARK = 'taskdesk-compat-shim'
@@ -218,7 +222,7 @@ function migrateStores(done) {
 
 /** macOS: Keychain items of the old services copied to the new ones, then the old ones deleted. */
 function migrateKeychain(done) {
-  if (!MAC) return
+  if (!KEYCHAIN) return
   const dump = tryRun('security', ['dump-keychain']).out
   const items = []
   let acct = null

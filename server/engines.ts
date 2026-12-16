@@ -36,13 +36,13 @@ export type EngineCaps = {
 
 export const ENGINES: Record<Engine, EngineCaps> = {
   claude: { label: 'Claude Code', rewind: true, forkSession: true, compact: true, liveMessages: true, incognito: true, elsewhere: true, ssh: true, sharedServer: true, contextSize: true },
-  codex: { label: 'OpenAI Codex', rewind: true, forkSession: true, compact: true, liveMessages: false, incognito: true, elsewhere: true, ssh: true, sharedServer: true, contextSize: true },
-  antigravity: { label: 'Google Antigravity', rewind: true, forkSession: false, compact: true, liveMessages: false, incognito: true, elsewhere: true, ssh: true, sharedServer: true, contextSize: true },
+  codex: { label: 'OpenAI Codex', rewind: true, forkSession: true, compact: true, liveMessages: true, incognito: true, elsewhere: true, ssh: true, sharedServer: true, contextSize: true },
+  antigravity: { label: 'Google Antigravity', rewind: true, forkSession: false, compact: true, liveMessages: true, incognito: true, elsewhere: true, ssh: true, sharedServer: true, contextSize: true },
   // Any ACP agent: one process per turn as the owner (the wrapper's acp-<id> mode), the session resumed or loaded when
   // the agent can. Manual compaction summarizes into a fresh session; rewind resets to the conversation before that message.
   acp: { label: 'ACP agent', rewind: true, forkSession: false, compact: true, liveMessages: false, incognito: true, elsewhere: true, ssh: true, sharedServer: true, contextSize: true },
   // Runs in the service's own process: its tools run as the service user, so not on a shared server (no run-as yet).
-  loop: { label: 'Taskdesk agent', rewind: true, forkSession: true, compact: true, liveMessages: false, incognito: false, elsewhere: false, ssh: false, sharedServer: false, contextSize: true },
+  loop: { label: 'Taskdesk agent', rewind: true, forkSession: true, compact: true, liveMessages: true, incognito: false, elsewhere: false, ssh: false, sharedServer: false, contextSize: true },
 };
 
 /** What an engine that runs on the person's own computer (`elsewhere`) starts there through the computer channel, and
@@ -67,7 +67,7 @@ export function unsupported(e: Engine, cap: Exclude<keyof EngineCaps, 'label'>, 
   const on = `${name} (${ENGINES[e].label})`;
   switch (cap) {
     case 'rewind':
-      return `${on} keeps no checkpoints of the code or the conversation, so Taskdesk cannot go back to a message. Fork the task instead.`;
+      return `${on} keeps no checkpoints of the code or the conversation, so Taskdesk cannot go back to a message. Fork the chat instead.`;
     case 'forkSession':
       return `${on} cannot copy its session: the fork starts a new session with a handover of the chat.`;
     case 'compact':
@@ -75,7 +75,7 @@ export function unsupported(e: Engine, cap: Exclude<keyof EngineCaps, 'label'>, 
     case 'liveMessages':
       return `${on} reads new messages when its turn ends.`;
     case 'incognito':
-      return `${on} runs in this service's own process, so it has no empty box of its own for an incognito task.`;
+      return `${on} runs in this service's own process, so it has no empty box of its own for an incognito chat.`;
     case 'elsewhere':
       return `${on} runs only on this server or computer, not on the person's own computer as a place.`;
     case 'ssh':

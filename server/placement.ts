@@ -81,9 +81,9 @@ export function macCpu(m: Pick<MacState, 'cpuPct' | 'load' | 'cpus'>): number | 
 
 /** Why the person's computer has no room now, in words; null when it has. */
 export function macRoom(m: MacState, lim = LIMITS): string | null {
-  if (!m.paired) return 'no computer that runs tasks is paired';
+  if (!m.paired) return 'no computer that runs chats is paired';
   if (!m.online) return 'your computer is offline';
-  if (!m.canSpawn) return 'your computer cannot run tasks';
+  if (!m.canSpawn) return 'your computer cannot run chats';
   if (m.memAvailableMb !== undefined && m.memTotalMb) {
     const used = 100 * (1 - m.memAvailableMb / m.memTotalMb);
     if (used >= lim.macMemPct) return `your computer uses ${Math.round(used)} % of its memory`;
@@ -91,7 +91,7 @@ export function macRoom(m: MacState, lim = LIMITS): string | null {
   const cpu = macCpu(m);
   if (cpu !== null && cpu >= lim.macCpuPct) return `your computer's CPU is ${Math.round(cpu)} % busy`;
   const max = m.maxTasks === undefined ? lim.macTasks : m.maxTasks;
-  if (max !== null && m.tasks >= max) return `${m.tasks} of ${max} tasks already work on your computer`;
+  if (max !== null && m.tasks >= max) return `${m.tasks} of ${max} chats already work on your computer`;
   return null;
 }
 
@@ -114,10 +114,10 @@ const pending = (f: Folder) => f.changed > 0 || f.ahead > 0 || !f.upstream;
 /** Why this task must run on the server, in words; null when it may go to the computer. `notReady`: why its agent
  *  cannot run on the computer (not installed or signed in there, agentready.ts), null when it can or nobody knows. */
 export function serverNeed(t: Pick<Task, 'workflow' | 'bot' | 'channel' | 'incognito' | 'systemFix' | 'sessionId' | 'prompt' | 'freshRun'>, folder: Folder, engineOk: boolean, text = '', work: Work = NO_WORK, notReady: string | null = null): string | null {
-  if (t.incognito) return 'an incognito task stays on the server';
+  if (t.incognito) return 'an incognito chat stays on the server';
   if (t.bot) return 'a Bot stays on the server';
   if (t.channel) return 'the chat stays on the server';
-  if (t.workflow?.jobs?.length || t.freshRun) return 'a workflow stays on the server';
+  if (t.workflow?.jobs?.length || t.freshRun) return 'a scheduled chat stays on the server';
   if (t.systemFix) return 'it works on the server itself';
   if (!engineOk) return 'its model runs only on the server';
   if (notReady) return notReady.replace(/\.$/, '');
@@ -303,5 +303,5 @@ export const placementDeps = {
 /** The line in the chat while a task waits. */
 export const waitText = (reason: string, cap = placeWaitMs()) =>
   reason === MEMORY_WAIT
-    ? `Waiting for room: ${reason}. This task starts automatically when memory pressure drops. You can also choose Start now in the chat.`
-    : `Waiting for room: ${reason}. This task starts by itself as soon as the server or your computer has room (on the server after ${Math.round(cap / 60_000)} min at the latest), or start it now on the server (Start now in the chat).`;
+    ? `Waiting for room: ${reason}. This chat starts automatically when memory pressure drops. You can also choose Start now in the chat.`
+    : `Waiting for room: ${reason}. This chat starts by itself as soon as the server or your computer has room (on the server after ${Math.round(cap / 60_000)} min at the latest), or start it now on the server (Start now in the chat).`;

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { ProviderAccountSharing } from './providersharing.ts';
+import { ProviderAccountSharing, pickCredential } from './providersharing.ts';
 
 const admin = { id: 'alice', admin: true };
 const bob = { id: 'bob', admin: false };
@@ -44,10 +44,14 @@ test('grants stay bound to the exact provider and preserve sharing when email is
   const current = () => registry.list('antigravity-2', admin, people)[0];
   const id = current().id;
   registry.change('antigravity-2', id, admin, people, { owner: admin.id, sharedWith: ['bob'] });
-  // Learning the email later (or missing it on a later check) updates in place and keeps sharing intact.
+  // Learning the email later (or missing it on a later check, or different casing) updates in place and keeps sharing intact.
   registry.observe('antigravity-2', admin.id, 'first@example.com');
   assert.equal(current().id, id);
   assert.equal(current().email, 'first@example.com');
+  assert.deepEqual(current().sharedWith, ['bob']);
+  registry.observe('antigravity-2', admin.id, ' First@Example.COM ');
+  assert.equal(current().id, id);
+  assert.equal(current().owner, admin.id);
   assert.deepEqual(current().sharedWith, ['bob']);
   registry.observe('antigravity-2', admin.id);
   assert.equal(current().id, id);
@@ -89,4 +93,12 @@ test('a member selects a granted company account with their preferred order and 
   assert.deepEqual(registry.orderedFor('codex', carol, people).map((a) => a.id), []);
   registry.change('codex', company.id, admin, people, { sharedWith: ['carol'] });
   assert.deepEqual(registry.orderedFor('codex', carol, people).map((a) => a.source), [admin.id]);
+});
+
+test('pickCredential: the first grant with room, else the first; one block does not drop the other record', () => {
+  assert.equal(pickCredential([]), null);
+  const grants = [{ source: 'janik' }, { source: 'tim' }];
+  assert.equal(pickCredential(grants)?.source, 'janik');
+  assert.equal(pickCredential(grants, (g) => g.source === 'janik')?.source, 'tim');
+  assert.equal(pickCredential(grants, () => true)?.source, 'janik');
 });

@@ -33,7 +33,7 @@ export const BUNDLE_V = 1;
 
 /** The settings that are the person's own and mean the same on a server. Not: keep awake, the default model (the
  *  server's providers differ), Mac-only switches, the sidebar's own folders (task ids differ). */
-export const MOVED_SETTINGS = ['language', 'namesInAppLanguage', 'features', 'routeMode', 'voice', 'fullContext', 'quietFyi', 'defaultFolder', 'sameTask', 'smartOrder', 'workingChip', 'onlyMine', 'bots', 'bugOffers', 'careRepair', 'careReports', 'fallback', 'doneWindow', 'todoStyle'] as const;
+export const MOVED_SETTINGS = ['language', 'namesInAppLanguage', 'features', 'routeMode', 'voice', 'fullContext', 'quietFyi', 'defaultFolder', 'sameTask', 'smartOrder', 'workingChip', 'onlyMine', 'bots', 'bugOffers', 'careRepair', 'careReports', 'fallback', 'doneWindow', 'todoStyle', 'chatSteps'] as const;
 export type MovedSetting = (typeof MOVED_SETTINGS)[number];
 
 /** One message of the setup session as it moves: what the person and the agent said, and the cards (answered). */
@@ -212,7 +212,7 @@ export function movedNote(o: { name: string; from: string; result: Omit<MoveResu
     '',
     `[Taskdesk: ${who} set up Taskdesk on ${o.from} first; that setup session helped set up this server, and the desktop app has joined it. Taskdesk moved the setup over: this is the same setup session, now on the server, with the chat so far. The welcome tour counts as done here: never start it again and never ask ${who} again for what the chat already settled (the name, how they use Taskdesk, the choices on the cards).`,
     `What came over: ${o.result.moved.length ? o.result.moved.join('; ') : 'nothing besides the chat'}.${o.result.failed.length ? ` Did not come over: ${o.result.failed.join('; ')} (offer Import from your computer for it, \`POST /api/import-computer/open\`).` : ''}`,
-    `${o.from} stays linked: it is ${who}'s private side (its own tasks stay there) and a place agents can use when ${who} allows it. Tasks so far stay on ${o.from}; new tasks run here.`,
+    `${o.from} stays linked: it is a place agents can use when ${who} allows it. Chats so far stay on ${o.from}; new chats run here.`,
   ];
   const sign: string[] = [];
   const claude = o.result.signIn.find((s) => s.id === 'claude');

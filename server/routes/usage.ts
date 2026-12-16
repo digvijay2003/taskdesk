@@ -5,11 +5,10 @@
 import { setImmediate, setTimeout } from 'node:timers/promises';
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
-import { SOURCES, VENDORS, detectPlan, feeRows, googlePlanOf, loadPicks, planPrices, savePick, type FeeRow, type Sub } from '../fees.ts';
-import { KINDS, accountOf, codexPlan, getProvider, listProviders, type Kind } from '../providers.ts';
+import { SOURCES, VENDORS, detectPlan, feeRows, loadPicks, planPrices, savePick, type FeeRow, type Sub } from '../fees.ts';
+import { KINDS, accountEmailOf, accountOf, codexPlan, googleAccountPlan, getProvider, listProviders, type Kind } from '../providers.ts';
 import { agentSpec } from '../acpagents.ts';
 import { kitJson } from '../kit.ts';
-import { googlePlan } from '../../kit/lib/plans.mjs';
 import { planTokenOf } from '../accounts.ts';
 import { DATA_DIR, listTasks } from '../store.ts';
 import { accountName, loadRegistry } from '../serveraccounts.ts';
@@ -49,28 +48,31 @@ async function engineSubs(ctx: Ctx, all: boolean): Promise<Sub[]> {
   const providers = listProviders();
   const kinds = new Set(providers.map((p) => p.kind));
   const codexAccounts = providers.filter((p) => p.kind === 'codex' && accountOf(p));
+  const agyAccounts = providers.filter((p) => p.kind === 'antigravity');
   if (!kinds.has('codex') && !kinds.has('antigravity')) return [];
   const people: (string | null)[] = !isMultiplayer() ? [null] : all ? listPeople().map((p) => p.id) : ctx.person ? [ctx.person] : [];
   const nameOf = (p: string | null) => (p ? (getPerson(p)?.name ?? p) : null);
+  // An account reads by its email, like a Claude account; without one known, by its provider's name.
+  const named = (p: string | null, a: { id: string; name: string }) => {
+    const label = accountEmailOf(p, a.id) ?? a.name;
+    return p ? `${nameOf(p)} · ${label}` : label;
+  };
   const jobs: Promise<Sub | null>[] = [];
   for (const p of people) {
     if (kinds.has('codex')) {
       jobs.push(
-        codexPlan(p).then((plan) => (plan ? { id: `openai:${p ?? 'me'}`, vendor: 'openai', label: p ? `${nameOf(p)} · Codex` : 'Codex', ...(p ? { owner: p } : {}), plan } : null)),
+        codexPlan(p).then((plan) => (plan ? { id: `openai:${p ?? 'me'}`, vendor: 'openai', label: named(p, { id: 'codex', name: 'Codex' }), ...(p ? { owner: p } : {}), plan } : null)),
       );
       // Every other Codex account (providers.ts accountOf) is a plan of its own.
       for (const c of codexAccounts)
         jobs.push(
-          codexPlan(p, accountOf(c)).then((plan) => (plan ? { id: `openai:${p ?? 'me'}:${c.id}`, vendor: 'openai', label: p ? `${nameOf(p)} · ${c.name}` : c.name, ...(p ? { owner: p } : {}), plan } : null)),
+          codexPlan(p, accountOf(c)).then((plan) => (plan ? { id: `openai:${p ?? 'me'}:${c.id}`, vendor: 'openai', label: named(p, c), ...(p ? { owner: p } : {}), plan } : null)),
         );
     }
-    if (kinds.has('antigravity'))
+    // Every Antigravity sign-in is a Google AI plan of its own: the person's own and each further account.
+    for (const g of agyAccounts)
       jobs.push(
-        googlePlanOf(p ?? '', async () => {
-          if (!p) return googlePlan();
-          const who = getPerson(p);
-          return who ? ((await kitJson(who, ['plans'], { timeoutMs: 45_000 })) as { google?: { id: string; name: string } | null }).google ?? null : null;
-        }).then((g) => (g ? { id: `google:${p ?? 'me'}`, vendor: 'google', label: p ? `${nameOf(p)} · Antigravity` : 'Antigravity', ...(p ? { owner: p } : {}), plan: g.id, planName: g.name } : null)),
+        googleAccountPlan(p, accountOf(g)).then((plan) => (plan ? { id: `google:${p ?? 'me'}${accountOf(g) ? `:${g.id}` : ''}`, vendor: 'google', label: named(p, g), ...(p ? { owner: p } : {}), plan: plan.id, planName: plan.name } : null)),
       );
   }
   const results = await Promise.allSettled(jobs);
@@ -93,7 +95,7 @@ function subscriptionSnapshot(ctx: Ctx, all: boolean, accounts: ReturnType<typeo
   const entry = snapshot;
   entry.pending = setImmediate().then(async () => {
     const [claude, engines] = await Promise.all([
-      Promise.allSettled(accounts.map(async (a) => [a.id, await detectPlan(a.id, planTokenOf(a.id))] as const)),
+      Promise.allSettled(accounts.map(async (a) => [a.id, await detectPlan(a.id, await planTokenOf(a.id))] as const)),
       engineSubs(ctx, all),
     ]);
     entry.value = { detected: Object.fromEntries(claude.flatMap((r) => r.status === 'fulfilled' ? [r.value] : [])), engines };

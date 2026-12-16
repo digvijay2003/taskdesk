@@ -90,14 +90,14 @@ test('register: the relay keeps the token, this server only its hash and the han
   assert.equal(relayCalls.length, before);
 });
 
-test('a notification reaches Apple as "A task needs you" plus a blob only the phone opens', async () => {
+test('a notification reaches Apple as "A chat needs you" plus a blob only the phone opens', async () => {
   apple.length = 0;
   relayCalls.length = 0;
   const r = await notifyTest('ann');
   assert.equal(r.sent, 1);
   assert.equal(apple.length, 1);
   const { aps, e } = apple[0].body;
-  assert.deepEqual(aps.alert, { title: 'Taskdesk', body: 'A task needs you' });
+  assert.deepEqual(aps.alert, { title: 'Taskdesk', body: 'A chat needs you' });
   assert.equal(aps['mutable-content'], 1);
   assert.deepEqual(open(Buffer.from(KEY, 'base64'), e!), { aps: { alert: { title: 'Taskdesk', body: 'Notifications work.' }, sound: 'default' } });
   assert.ok(!relayCalls.join('').includes('Notifications work'));

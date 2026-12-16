@@ -1,0 +1,239 @@
+{
+  "interface.list.refresh": {
+    "on": [
+      "ios",
+      "android"
+    ],
+    "why": "a pull gesture of a touch list; the web reloads itself over its live connection",
+    "reviewWhen": "The web gains a manual refresh or the live connection changes.",
+    "watch": [
+      "refreshable",
+      "pullToRefresh",
+      "new WebSocket(",
+      "refreshTasks("
+    ],
+    "decision": "Main interface review 2026-12-16, exc-touch / list.refresh",
+    "review": "Home IP settings on iOS uses pull-to-refresh. The web task list still updates over its live connection without a manual pull gesture. InboxView adds touch pull-to-refresh on iOS; the web still reloads over its live connection without a pull gesture. Moved the iOS Bots list .refreshable modifier into BotsBoardView."
+  },
+  "interface.row.swipe": {
+    "on": [
+      "ios",
+      "android"
+    ],
+    "why": "a swipe is a touch gesture; on the web the same actions are buttons on the row (hover), keys and the row menu",
+    "reviewWhen": "Row gestures or the equivalent menu actions change.",
+    "watch": [
+      "swipeActions",
+      "SwipeToDismissBox",
+      "SessionMenu(",
+      "TaskRowMenu("
+    ],
+    "decision": "Main interface review 2026-12-16, exc-touch / row.swipe"
+  },
+  "interface.search.palette": {
+    "on": [
+      "web"
+    ],
+    "why": "The computer has a keyboard command palette. Each command must still be reachable on the phones.",
+    "reviewWhen": "The phones gain a command menu or keyboard shortcuts.",
+    "watch": [
+      "setPalette",
+      "CommandPalette",
+      "command palette",
+      ".keyboardShortcut(",
+      "Key.MetaLeft"
+    ],
+    "decision": "Main interface review 2026-12-16, exc-palette / search.palette",
+    "review": "2026-12-16: TaskListView adds a hardware-keyboard tab shortcut for Inbox; the phones still have no command palette and expose Inbox actions directly in the UI."
+  },
+  "interface.chat.share": {
+    "on": [
+      "ios",
+      "android"
+    ],
+    "why": "the phone's share sheet; the desktop app saves the file instead",
+    "reviewWhen": "Export or the system share sheet becomes available on more clients.",
+    "watch": [
+      "navigator.share",
+      "ActivityView",
+      "ACTION_SEND",
+      "ShareLink"
+    ],
+    "decision": "Main interface review 2026-12-16, exc-share-secret / chat.share"
+  },
+  "interface.approval.connector": {
+    "on": [
+      "ios",
+      "android"
+    ],
+    "why": "Only the phone signs an unlinked grant. Sealed Asks you credentials use the shared key approval flow.",
+    "reviewWhen": "A sign-in moves to device sealing or the phone grant path is retired.",
+    "watch": [
+      "connseal",
+      "phoneOnly",
+      "vault/grants",
+      "PHONE_HELD",
+      "phoneHeld",
+      "linkedGrant",
+      "Use {sites}?"
+    ],
+    "decision": "Main interface review 2026-12-16, exc-phone-keys / approval.connector",
+    "review": "Web now supports local Later dismissal for approval prompts. Unlinked phone grants still require the phone vault key; sealed credentials still offer shared approval."
+  },
+  "interface.approval.sms": {
+    "on": [
+      "ios",
+      "android"
+    ],
+    "why": "the code arrives on the phone (a Shortcuts automation keeps it there); the computer has no SMS",
+    "reviewWhen": "Another device can receive or relay the code.",
+    "watch": [
+      "Code from the SMS",
+      "smscode",
+      "vault/sms",
+      "SmsRetriever"
+    ],
+    "decision": "Main interface review 2026-12-16, exc-phone-keys / approval.sms"
+  },
+  "interface.approval.mac": {
+    "on": [
+      "ios",
+      "android"
+    ],
+    "why": "The phone signs with its device key. The computer uses its own unlock dialog.",
+    "reviewWhen": "The guard changes which devices can sign a request.",
+    "watch": [
+      "vault/mac",
+      "MacGuard",
+      "Pending.Mac"
+    ],
+    "decision": "Main interface review 2026-12-16, exc-phone-keys / approval.mac",
+    "review": "The chat card now includes guard requests. Denying one needs no signature. Approving still requires the paired signing key."
+  },
+  "interface.approval.ask-phone": {
+    "on": [
+      "web"
+    ],
+    "why": "it sends the request to the phone; on the phone the request is already there",
+    "reviewWhen": "The approving device is selected or contacted differently.",
+    "watch": [
+      "siteLoginsAskPhone",
+      "approvalWays",
+      "site-logins/ask-phone"
+    ],
+    "decision": "Main interface review 2026-12-16, exc-phone-keys / approval.ask-phone",
+    "review": "Web now supports local Later dismissal for approval prompts. Pushing a request to the phone still applies only from a computer where the phone is a separate device."
+  },
+  "interface.browser.long-press": {
+    "on": [
+      "ios",
+      "android"
+    ],
+    "why": "a long press stands in for the right click; on the computer the right click goes to the page, which shows its own menu",
+    "reviewWhen": "The browser handles touch or context clicks differently.",
+    "watch": [
+      "Copy image address",
+      "longPress",
+      "longClick"
+    ],
+    "decision": "Main interface review 2026-12-16, exc-touch / browser.long-press",
+    "review": "Search unification across web, iOS and Android did not change browser touch gestures or desktop context clicks; the exception still applies."
+  },
+  "settings.passwords.bind-key": {
+    "on": [
+      "web"
+    ],
+    "why": "the key is bound to the signed helper on that computer and confirmed with Touch ID there; a phone could only start it",
+    "reviewWhen": "The helper can bind a key remotely.",
+    "watch": [
+      "Bind key",
+      "bind-key",
+      "bindKey"
+    ],
+    "decision": "Previously approved in settings.actions.json at 1d3cab0e2"
+  },
+  "settings.browser.chrome-download": {
+    "on": [
+      "web"
+    ],
+    "why": "the .zip is a file to unpack and load in Chrome on the computer itself, and the phone has no desktop Chrome to load it into; on the phones Developer install on your computer writes the same files there",
+    "reviewWhen": "Extension installation changes.",
+    "watch": [
+      "Download extension",
+      "chrome-extension.zip",
+      "Developer install"
+    ],
+    "decision": "Previously approved in settings.actions.json at 1d3cab0e2"
+  },
+  "settings.places.phone-pair": {
+    "on": [
+      "web"
+    ],
+    "why": "the Tailscale pairing link; Tailscale leaves Taskdesk (TAS-298), phones join through the Taskdesk network",
+    "reviewWhen": "Pairing links or supported transports change.",
+    "watch": [
+      "/api/mobile/pair",
+      "pairLink",
+      "PairPhone"
+    ],
+    "decision": "Previously approved in settings.actions.json at 1d3cab0e2"
+  },
+  "settings.places.disconnect-web": {
+    "on": [
+      "ios",
+      "android"
+    ],
+    "why": "the plain browser shows the server itself, nothing to forget; the desktop app has it in Settings",
+    "reviewWhen": "A browser can join or forget a server.",
+    "watch": [
+      "forgetServer",
+      "removeServer",
+      "Disconnect from server"
+    ],
+    "decision": "Previously approved in settings.actions.json at 1d3cab0e2"
+  },
+  "settings.places.share-sheet": {
+    "on": [
+      "ios",
+      "android"
+    ],
+    "why": "the phone's own share sheet; the computer copies the code",
+    "reviewWhen": "The computer can share a join code through the system share sheet.",
+    "watch": [
+      "navigator.share",
+      "ShareLink",
+      "ACTION_SEND",
+      "ActivityView"
+    ],
+    "decision": "Previously approved in settings.actions.json at 1d3cab0e2"
+  },
+  "settings.places.leave-demo": {
+    "on": [
+      "ios",
+      "android"
+    ],
+    "why": "the demo exists only in the phone apps",
+    "reviewWhen": "Another client can enter or leave the demo.",
+    "watch": [
+      "Leave demo",
+      "Leave the demo",
+      "leaveDemo"
+    ],
+    "decision": "Previously approved in settings.actions.json at 1d3cab0e2"
+  },
+  "settings.care.update-computer": {
+    "on": [
+      "web"
+    ],
+    "why": "it restarts the desktop app or reloads the web page it runs in; the phone apps update through their store",
+    "reviewWhen": "The client update or release channel changes.",
+    "watch": [
+      "updateNow",
+      "update:now",
+      "Update Now",
+      "Restart to update",
+      "Load it now"
+    ],
+    "decision": "Previously approved in settings.actions.json at 1d3cab0e2"
+  }
+}

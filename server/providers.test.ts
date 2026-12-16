@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { accountOf, antigravityErrorStatus, cannotRunText, catalogExisting, claudeCannotRun, defaultKeyName, inferProvider, probeAntigravity, refusedModel, nearAddress, needsKey, parseCodexRateLimits, parseOpenRouterUsage, withCustomKey, type Provider } from './providers.ts';
+import { accountOf, antigravityErrorStatus, cannotRunText, catalogExisting, claudeCannotRun, defaultKeyName, firstWorking, inferProvider, pickKey, probeAntigravity, refusedModel, takesCap, nearAddress, needsKey, parseCodexRateLimits, parseOpenRouterUsage, withCustomKey, type Provider } from './providers.ts';
 
 const claude: Provider = { id: 'claude', kind: 'claude', name: 'Claude', models: ['opus', 'sonnet'] };
 const openrouter: Provider = { id: 'openrouter', kind: 'openrouter', name: 'OpenRouter', models: ['moonshotai/kimi-k3.1-pro', 'shared/model'] };
@@ -251,6 +251,9 @@ test('probeAntigravity runs models before /usage sequentially and skips /usage o
     return { ok: false, out: 'timeout' };
   });
   assert.deepEqual(usageFail, { ok: true, usage: [] });
+  const challenge = 'VALIDATION_REQUIRED: verify your Google account';
+  const verify = await probeAntigravity(async (args) => ({ ok: true, out: args[0] === 'models' ? 'gemini-4-neon-high\tGemini 4 Neon' : challenge }));
+  assert.deepEqual(verify, { ok: false, out: challenge });
 });
 
 test('antigravityErrorStatus only says Not signed in for auth errors or empty output', () => {
@@ -266,4 +269,88 @@ test('antigravityErrorStatus only says Not signed in for auth errors or empty ou
   );
   assert.equal(antigravityErrorStatus('ETIMEDOUT contacting cloudcode-pa.googleapis.com'), 'ETIMEDOUT contacting cloudcode-pa.googleapis.com');
   assert.equal(antigravityErrorStatus('x'.repeat(200)).length, 160);
+});
+
+test('takesCap: the subscription sign-ins take a usage cap like a Claude account (Codex, Antigravity, Grok Build)', () => {
+  assert.equal(takesCap({ kind: 'codex' }), true);
+  assert.equal(takesCap({ kind: 'antigravity' }), true);
+  assert.equal(takesCap({ kind: 'acp', agent: 'grok-build' }), true);
+  assert.equal(takesCap({ kind: 'acp', agent: 'kiro' }), false);
+  assert.equal(takesCap({ kind: 'openrouter' }), false);
+});
+
+test('pickKey: a working own key stays private; a missing or refused own key uses a shared key', () => {
+  const shared = [{ key: 'shared-key', source: 'tim', refused: false }];
+  assert.deepEqual(pickKey('own-key', false, shared), { key: 'own-key' });
+  assert.deepEqual(pickKey('own-key', true, shared), { key: 'shared-key', sharedFrom: 'tim' });
+  assert.deepEqual(pickKey(null, false, shared), { key: 'shared-key', sharedFrom: 'tim' });
+  assert.deepEqual(pickKey('own-key', true, [{ key: 'shared-key', source: 'tim', refused: true }]), { key: 'own-key' });
+  assert.deepEqual(pickKey('own-key', true, []), { key: 'own-key' });
+  assert.deepEqual(pickKey(null, false, []), { key: null });
+  assert.deepEqual(
+    pickKey(null, false, [{ key: 'bad', source: 'a', refused: true }, { key: 'ok', source: 'b', refused: false }]),
+    { key: 'ok', sharedFrom: 'b' },
+  );
+});
+
+test('firstWorking: a viewer with no grant is checked; a grant is not hidden by a dead or full own sign-in', async () => {
+  const none = await firstWorking([], 'janik', async (source) => ({ ok: source === 'janik' }));
+  assert.equal(none.source, 'janik');
+  assert.equal(none.shared, false);
+  assert.deepEqual(none.hits, []);
+
+  const seen: (string | null | undefined)[] = [];
+  const onlyShared = await firstWorking([{ source: 'tim' }], 'janik', async (source) => {
+    seen.push(source);
+    return { ok: true, usage: [{ pct: 10 }] };
+  });
+  assert.deepEqual(seen, ['tim']);
+  assert.equal(onlyShared.source, 'tim');
+  assert.equal(onlyShared.shared, true);
+
+  const ownDead = await firstWorking([{ source: 'janik' }, { source: 'tim' }], 'janik', async (source) => (
+    source === 'janik' ? { ok: false } : { ok: true, usage: [{ pct: 40 }] }
+  ));
+  assert.equal(ownDead.source, 'tim');
+  assert.equal(ownDead.shared, true);
+
+  const soon = Date.now() + 3_600_000;
+  const ownFull = await firstWorking([{ source: 'janik' }, { source: 'tim' }], 'janik', async (source) => (
+    source === 'janik' ? { ok: true, usage: [{ pct: 100, resetsAt: soon }] } : { ok: true, usage: [{ pct: 10 }] }
+  ));
+  assert.equal(ownFull.source, 'tim');
+  assert.deepEqual(ownFull.hits.map((h) => h.person), ['janik']);
+
+  const allFull = await firstWorking([{ source: 'janik' }, { source: 'tim' }], 'janik', async () => ({ ok: true, usage: [{ pct: 100, resetsAt: soon }] }));
+  assert.equal(allFull.source, 'janik');
+  assert.equal(allFull.shared, false);
+  assert.deepEqual(allFull.hits.map((h) => h.person), ['tim']);
+
+  const allFail = await firstWorking([{ source: 'janik' }, { source: 'tim' }], 'janik', async (source) => ({ ok: false, out: source }));
+  assert.equal(allFail.source, 'janik');
+  assert.equal(allFail.result.ok, false);
+  assert.deepEqual(allFail.hits, []);
+});
+
+test('fallbackUsage preserves recent non-expired windows when live usage is empty', async () => {
+  const { fallbackUsage, USAGE_FALLBACK_MS, mapLimit } = await import('./providers.ts');
+  const now = 1_700_000_000_000;
+  const fresh = { group: 'Gemini', window: '5h' as const, pct: 35, resetsAt: now + 3_600_000 };
+  const expired = { group: 'Gemini', window: 'week' as const, pct: 100, resetsAt: now - 1_000 };
+  assert.deepEqual(fallbackUsage([], { at: now - 30_000, usage: [fresh, expired] }, now), [fresh]);
+  assert.deepEqual(fallbackUsage([], { at: now - USAGE_FALLBACK_MS - 1, usage: [fresh] }, now), []);
+  const live = [{ group: 'Gemini', window: '5h' as const, pct: 40, resetsAt: now + 3_600_000 }];
+  assert.deepEqual(fallbackUsage(live, { at: now - 10_000, usage: [fresh] }, now), live);
+
+  let active = 0;
+  let peak = 0;
+  const out = await mapLimit([1, 2, 3, 4, 5, 6], 2, async (n) => {
+    active++;
+    peak = Math.max(peak, active);
+    await new Promise<void>((r) => queueMicrotask(r));
+    active--;
+    return n * 10;
+  });
+  assert.deepEqual(out, [10, 20, 30, 40, 50, 60]);
+  assert.ok(peak <= 2);
 });

@@ -39,6 +39,7 @@ struct ProviderSignInState: Codable, Equatable {
     var url: String?
     var code: String?
     var pasteCode: Bool
+    var verify: Bool?
     var done: Bool
     var ok: Bool
     var error: String?
@@ -53,7 +54,7 @@ enum ProviderWizard {
         var label: String {
             switch self {
             case .provider: return tr("Provider")
-            case .identity: return tr("Name")
+            case .identity: return tr("Account email")
             case .config: return tr("Settings")
             case .signin: return tr("Sign in")
             }
@@ -86,23 +87,9 @@ enum ProviderWizard {
         kind == "codex" || kind == "antigravity"
     }
 
-    private static func fold(_ s: String) -> String {
-        s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
-    }
-
     static func visibleEntries(_ entries: [CatalogEntry], more: Bool, query: String) -> [CatalogEntry] {
-        let words = fold(query).split(whereSeparator: { $0.isWhitespace }).map(String.init)
-        if !words.isEmpty {
-            let hits = entries.filter { e in
-                let hay = fold([e.label, e.hint, e.vendor ?? "", e.agent ?? e.kind].joined(separator: " "))
-                return words.allSatisfy { hay.contains($0) }
-            }
-            return hits.enumerated().sorted { a, b in
-                let sa = fold(a.element.label).hasPrefix(words[0])
-                let sb = fold(b.element.label).hasPrefix(words[0])
-                if sa != sb { return sa }
-                return a.offset < b.offset
-            }.map(\.element)
+        if !SearchMatch.terms(query).isEmpty {
+            return SearchMatch.rank(entries, query) { [$0.label, $0.hint, $0.vendor, $0.agent ?? $0.kind] }
         }
         return entries.filter { more || mainKinds.contains($0.kind) }
     }
@@ -196,7 +183,7 @@ enum ProviderWizard {
 
     static func stepsOf(_ entry: CatalogEntry) -> [Step] {
         if entry.kind == "claude" { return [.provider, .signin] }
-        return [.provider, .identity] + (fieldsOf(entry.kind).isEmpty ? [] : [.config]) + [.signin]
+        return [.provider, fieldsOf(entry.kind).isEmpty ? .identity : .config, .signin]
     }
 
     static func nextStep(_ entry: CatalogEntry, from at: Step) -> Step? {
@@ -221,22 +208,17 @@ enum ProviderWizard {
         !entry.multi && entry.kind != "claude" && !existingOf(entry, in: existing).isEmpty
     }
 
-    static func suggestedName(_ entry: CatalogEntry, in existing: [ProviderStub]) -> String {
-        let n = existingOf(entry, in: existing).count
-        return n > 0 ? "\(entry.label) \(n + 1)" : entry.label
-    }
-
     static func parseModels(_ raw: String) -> [String] {
         raw.split(whereSeparator: { $0.isWhitespace || $0 == "," }).map(String.init).filter { !$0.isEmpty }
     }
 
-    static func addBody(_ entry: CatalogEntry, name: String, values: [String: String]) -> [String: Any] {
+    static func addBody(_ entry: CatalogEntry, email: String, values: [String: String]) -> [String: Any] {
         let fields = fieldsOf(entry.kind)
         func has(_ id: String) -> Bool { fields.contains { $0.id == id && fieldShown($0, values: values) } }
         var body: [String: Any] = ["kind": entry.kind]
         if let agent = entry.agent, !agent.isEmpty { body["agent"] = agent }
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty && trimmed != entry.label { body["name"] = trimmed }
+        let trimmed = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { body["email"] = trimmed }
         if has("baseUrl") { body["baseUrl"] = (values["baseUrl"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
         if entry.kind == "anthropic" {
             if values["auth"] == "none" {
@@ -267,10 +249,14 @@ enum ProviderMenu {
         case edit
         case key(replace: Bool)
         case remove
-        /// An account under its agent: put it first in the person's order (POST /api/providers/<agent>/account-order).
+        /// An account row: put it first in the person's order (POST /api/providers/<agent>/account-order).
         case useFirst
-        /// The agent's card: sign in one more account of it (the add-provider flow with the same kind: codex-N).
+        /// An account row: sign in one more account of its agent (the add-provider flow with the same kind: codex-N).
         case addAccount
+        /// An account row while it is limited or at its cap: check it again now (POST /api/providers/<id>/check).
+        case checkAgain
+        /// An account row: its usage cap, like a Claude account's (POST /api/providers/<id>/cap); `cap` its text now.
+        case cap(String)
 
         var disabled: Bool {
             switch self {
@@ -314,33 +300,50 @@ enum ProviderMenu {
         return out
     }
 
-    /// The ⋯ menu of an agent that lists its accounts under it: its place among the subscriptions, Add account, Edit.
-    /// Everything about one account (email, sign-in, key, sharing, remove) is on that account's own card.
-    static func agentItems(_ p: ProviderUsage, vendorSubs: [String], viewer v: AccountMenu.Viewer, adds: Bool) -> [Item] {
+    /// The ⋯ menu of one account row (web ProviderAccounts.tsx; `pos` its place in the person's order among the
+    /// agent's `accountRows`): Move up, Move down and Use first (with more than one account), Account email, Sign in /
+    /// Sign in again, then what the agent's card had (Add account, Edit, Replace / Enter key), Sharing, Use … first (a
+    /// shared server's grants), Remove. There is no card of the agent: every account carries the agent's items.
+    static func accountItems(_ a: ProviderUsage, pos: Int, agent: ProviderUsage, viewer v: AccountMenu.Viewer, personName: (String) -> String, adds: Bool = false, inUse: Bool? = nil) -> [Item] {
+        let count = agent.accountRows.count
+        let base = items(a, vendorSubs: [], viewer: v, personName: personName, order: agent.accountOrder, adds: adds)
+        func pick(_ f: (Item) -> Bool) -> [Item] { base.filter(f) }
         var out: [Item] = []
-        if let pos = vendorSubs.firstIndex(of: p.id), vendorSubs.count > 1 {
+        if count > 1 {
             out.append(.moveUp(disabled: pos == 0))
-            out.append(.moveDown(disabled: pos == vendorSubs.count - 1))
+            out.append(.moveDown(disabled: pos == count - 1))
+            if inUse == nil && pos > 0 { out.append(.useFirst) }
         }
-        if adds && ProviderUsage.takesAccounts(p.kind) { out.append(.addAccount) }
-        if canEdit(v) { out.append(.edit) }
+        // "Use for new chats" on every ready account but the one in use, like the web (web/inuse.ts).
+        if let inUse, a.ready, a.limit() == nil, a.capHit() == nil, !inUse { out.append(.useFirst) }
+        out += pick { if case .email = $0 { return true }; return false }
+        out += pick { if case .signIn = $0 { return true }; return false }
+        out += pick { $0 == .addAccount || $0 == .edit }
+        out += pick { if case .key = $0 { return true }; return false }
+        out += pick { $0 == .sharing }
+        out += pick { if case .preferGrant = $0 { return true }; return false }
+        // Like a Claude account: Check again while it is skipped (limited or at its cap), and its usage cap.
+        if managesAccount(a, v) {
+            if a.ready && (a.limit() != nil || a.capHit() != nil) { out.append(.checkAgain) }
+            out.append(.cap(AccountMenu.capText(a.cap)))
+        }
+        out += pick { $0 == .remove }
         return out
     }
 
-    /// The ⋯ menu of one account under its agent (`pos` its place in the person's order): Sharing, Use first, Account
-    /// email, Use … first (a shared server's grants), Sign in / Sign in again, Replace / Enter key, Remove.
-    static func accountItems(_ a: ProviderUsage, pos: Int, agent: ProviderUsage, viewer v: AccountMenu.Viewer, personName: (String) -> String) -> [Item] {
-        var out: [Item] = []
-        let grants = a.accountGrants ?? []
-        if v.admin && !grants.isEmpty { out.append(.sharing) }
-        if pos > 0 { out.append(.useFirst) }
-        out += items(a, vendorSubs: [], viewer: v, personName: personName, order: agent.accountOrder).filter { item in
-            switch item {
-            case .sharing, .edit, .moveUp, .moveDown, .addAccount, .useFirst: return false
-            default: return true
-            }
-        }
-        return out
+    /// Who may change an account's usage cap and check it again (web ModelsPage.tsx `managesAccount`): on a single
+    /// computer always, on a shared server an admin or the person whose sign-in it is (one of its grants is theirs).
+    static func managesAccount(_ a: ProviderUsage, _ v: AccountMenu.Viewer) -> Bool {
+        !v.multiplayer || v.admin || (a.sharedFrom == nil && (a.accountGrants ?? []).contains { v.me != nil && $0.owner == v.me })
+    }
+
+    /// An account row's second line, like a Claude account's: the plan and the usage cap.
+    static func accountSub(_ a: ProviderUsage) -> String {
+        var parts: [String] = []
+        if let p = a.plan, !p.isEmpty { parts.append(p) }
+        let c = AccountMenu.capText(a.cap)
+        if !c.isEmpty { parts.append(tr("Usage cap ({cap})", ["cap": c])) }
+        return parts.joined(separator: " · ")
     }
 
     static func items(
@@ -349,9 +352,11 @@ enum ProviderMenu {
         viewer v: AccountMenu.Viewer,
         personName: (String) -> String,
         order: [String]? = nil,
-        adds: Bool = false
+        adds: Bool = false,
+        inUse: Bool? = nil
     ) -> [Item] {
         var out: [Item] = []
+        if inUse == false && p.ready && p.limit() == nil && p.capHit() == nil { out.append(.useFirst) }
         let grants = p.accountGrants ?? []
         if v.admin && !grants.isEmpty { out.append(.sharing) }
         if let pos = vendorSubs.firstIndex(of: p.id), vendorSubs.count > 1 {
@@ -397,17 +402,21 @@ enum ProviderMenu {
         case .edit: return tr("Edit")
         case .key(let replace): return replace ? tr("Replace key") : tr("Enter key")
         case .remove: return tr("Remove")
-        case .useFirst: return tr("Use first")
+        case .useFirst: return tr("Use for new chats")
         case .addAccount: return tr("Add account")
+        case .checkAgain: return tr("Check again")
+        case .cap(let c): return c.isEmpty ? tr("Usage cap") : tr("Usage cap ({cap})", ["cap": c])
         }
     }
 
-    static func editBody(name: String, baseUrl: String, key: String, keyless: Bool, models: String, provider p: ProviderUsage) -> [String: Any] {
+    static func editBody(baseUrl: String, key: String, keyless: Bool, models: String, provider p: ProviderUsage) -> [String: Any] {
+        editBody(baseUrl: baseUrl, key: key, keyless: keyless, models: ProviderWizard.parseModels(models), provider: p)
+    }
+
+    static func editBody(baseUrl: String, key: String, keyless: Bool, models: [String], provider p: ProviderUsage) -> [String: Any] {
         var body: [String: Any] = [
-            "models": ProviderWizard.parseModels(models),
+            "models": models,
         ]
-        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmedName.isEmpty { body["name"] = trimmedName }
         if p.editableUrl == true {
             body["baseUrl"] = baseUrl.trimmingCharacters(in: .whitespacesAndNewlines)
         }
@@ -419,6 +428,76 @@ enum ProviderMenu {
             }
         }
         return body
+    }
+}
+
+/// Pure rules for editing a provider's pinned models (mirrors web/providermodels.ts).
+enum ProviderModels {
+    struct Option: Identifiable, Equatable {
+        let id: String
+        let label: String
+        let selected: Bool
+    }
+
+    private static let customIdChars = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.:/@-")
+
+    static func isValidId(_ raw: String) -> Bool {
+        let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !s.isEmpty && s.unicodeScalars.allSatisfy { customIdChars.contains($0) }
+    }
+
+    static func label(for id: String, in catalog: [ModelItem]) -> String {
+        if let m = catalog.first(where: { $0.id == id }) {
+            let n = m.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !n.isEmpty { return n }
+        }
+        return id
+    }
+
+    static func toggle(_ selected: [String], id: String) -> [String] {
+        let trimmed = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return selected }
+        if selected.contains(trimmed) {
+            return selected.filter { $0 != trimmed }
+        }
+        return selected + [trimmed]
+    }
+
+    static func move(_ selected: [String], index: Int, delta: Int) -> [String] {
+        let to = index + delta
+        guard index >= 0, index < selected.count, to >= 0, to < selected.count else { return selected }
+        var next = selected
+        next.swapAt(index, to)
+        return next
+    }
+
+    static func addCustom(_ selected: [String], raw: String) -> [String] {
+        let id = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isValidId(id), !selected.contains(id) else { return selected }
+        return selected + [id]
+    }
+
+    static func customCandidate(_ query: String, catalog: [ModelItem], selected: [String]) -> String? {
+        let raw = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isValidId(raw), !selected.contains(raw), !catalog.contains(where: { $0.id == raw }) else { return nil }
+        return raw
+    }
+
+    static func filter(catalog: [ModelItem], selected: [String], query: String, limit: Int = 60) -> [Option] {
+        let picked = Set(selected)
+        let items = catalog.filter { !$0.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        if SearchMatch.terms(query).isEmpty {
+            let unselected = items.filter { !picked.contains($0.id) }
+            let already = items.filter { picked.contains($0.id) }
+            return (unselected + already).prefix(limit).map { Option(id: $0.id, label: $0.name, selected: picked.contains($0.id)) }
+        }
+        return items.enumerated().compactMap { i, m -> (Option, Int, Int)? in
+            guard let s = ModelRows.score(query, [m.name, m.id], fav: picked.contains(m.id)) else { return nil }
+            return (Option(id: m.id, label: m.name, selected: picked.contains(m.id)), s, i)
+        }
+        .sorted { $0.1 != $1.1 ? $0.1 < $1.1 : $0.2 < $1.2 }
+        .prefix(limit)
+        .map(\.0)
     }
 }
 
@@ -435,7 +514,7 @@ struct ProviderWizardView: View {
     @State private var entry: CatalogEntry?
     @State private var query = ""
     @State private var more = false
-    @State private var name = ""
+    @State private var email = ""
     @State private var values: [String: String] = [:]
     @State private var created: ProviderUsage?
     @State private var prov: ProviderUsage?
@@ -458,7 +537,7 @@ struct ProviderWizardView: View {
                         Label(note, systemImage: "checkmark.circle").font(.footnote).foregroundStyle(Palette.inkMuted)
                     }
                     if let error {
-                        Label(error, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(Palette.danger)
+                        Label(error, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(Palette.danger)
                     }
                     if !store.addsAccounts {
                         Text(tr("Here accounts and keys are added on the computer (Settings › AI providers in the desktop app). Update Taskdesk there to add them from the phone too."))
@@ -477,6 +556,7 @@ struct ProviderWizardView: View {
                 .padding(16)
             }
             .background(Palette.bg)
+            .pinnedSearch($query, prompt: tr("Search providers and agents"), shows: step == .provider)
             .task { await loadCatalog() }
             .navigationTitle(tr("Add provider"))
             .navigationBarTitleDisplayMode(.inline)
@@ -498,17 +578,13 @@ struct ProviderWizardView: View {
     }
 
     @ViewBuilder private var providerStep: some View {
-        TextField(tr("Search providers and agents"), text: $query)
-            .textInputAutocapitalization(.never).autocorrectionDisabled()
-            .padding(10).background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.line))
         VStack(spacing: 8) {
             ForEach(shown) { e in
                 Button { choose(e) } label: {
                     HStack(alignment: .top, spacing: 10) {
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(spacing: 6) {
-                                Text(tr(e.label)).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                                Text(tr(e.label), highlighting: query).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
                                 if ProviderWizard.reuses(e, in: existing) {
                                     badge(tr("Added"), ok: true)
                                 }
@@ -517,7 +593,7 @@ struct ProviderWizardView: View {
                                 }
                             }
                             if !e.hint.isEmpty {
-                                Text(e.hint).font(.caption).foregroundStyle(Palette.inkMuted).fixedSize(horizontal: false, vertical: true)
+                                Text(e.hint, highlighting: query).font(.caption).foregroundStyle(Palette.inkMuted).fixedSize(horizontal: false, vertical: true)
                             }
                         }
                         Spacer(minLength: 4)
@@ -527,12 +603,11 @@ struct ProviderWizardView: View {
                 }
                 .buttonStyle(PressableStyle())
             }
-            if shown.isEmpty {
-                Text(tr("No provider or agent matches “{q}”.", ["q": query]))
-                    .font(.footnote).foregroundStyle(Palette.inkFaint).padding(.top, 8)
+            if shown.isEmpty && !SearchMatch.terms(query).isEmpty {
+                SearchEmptyView(query: query, things: tr("providers and agents")) { query = "" }
             }
         }
-        if query.isEmpty, let catalog, ProviderWizard.moreCount(catalog.entries) > 0 {
+        if SearchMatch.terms(query).isEmpty, let catalog, ProviderWizard.moreCount(catalog.entries) > 0 {
             Button { withAnimation(.snappy) { more.toggle() } } label: {
                 Text(more ? tr("Show fewer") : tr("Show more ({n})", ["n": ProviderWizard.moreCount(catalog.entries)]))
                     .font(.subheadline.weight(.medium)).foregroundStyle(Palette.ink)
@@ -548,18 +623,18 @@ struct ProviderWizardView: View {
         if let entry {
             Text(tr(entry.label)).font(.headline).foregroundStyle(Palette.ink)
             VStack(alignment: .leading, spacing: 6) {
-                Text(tr("Name")).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
-                TextField(tr(entry.label), text: $name)
-                    .textInputAutocapitalization(.words).autocorrectionDisabled()
+                Text(tr("Account email")).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
+                TextField(tr("Account email"), text: $email)
+                    .keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
                     .padding(10).background(Palette.surface, in: RoundedRectangle(cornerRadius: 8))
                     .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line))
             }
             let count = ProviderWizard.existingOf(entry, in: existing).count
             Text(entry.multi && count > 0
                  ? (entry.account == true
-                    ? tr("You have {n} of these already; this one is another account. Sign in with a different login next: when one account hits its limit, tasks go on with the other.", ["n": count])
+                    ? tr("You have {n} of these already; this one is another account. Sign in with a different login next: when one account hits its limit, chats go on with the other.", ["n": count])
                     : tr("You have {n} of these already; this one is added next to it.", ["n": count]))
-                 : tr("The name shows in the model picker and on every task that runs on it."))
+                 : "")
                 .font(.caption).foregroundStyle(Palette.inkFaint)
             Button { goForward() } label: {
                 wizardPill(busy ? tr("Adding…") : tr("Next##step"), primary: true)
@@ -611,15 +686,18 @@ struct ProviderWizardView: View {
                 AddClaudeCard { done in
                     let email = done.email
                     note = done.connectors
-                        ? tr("{email} added. Your tasks now get your claude.ai connectors.", ["email": email])
-                        : (store.multiplayer ? tr("{email} added. Everyone's tasks can use it.", ["email": email]) : tr("{email} added. New tasks use it now.", ["email": email]))
+                        ? tr("{email} added. Your chats now get your claude.ai connectors.", ["email": email])
+                        : (store.multiplayer ? tr("{email} added. Everyone's chats can use it.", ["email": email]) : tr("{email} added. New chats use it now.", ["email": email]))
+                    store.show(note ?? email, undo: nil, reopen: nil)
                     onChange()
+                    dismiss()
                 }
             } else if let p = prov {
                 if ProviderWizard.followsSignIn(p.kind) && p.signIn != nil {
                     ProviderSignInCard(provider: p) { updated in
                         prov = updated
-                        note = tr("{name} is ready.", ["name": updated.name])
+                        store.show(tr("{name} connected.", ["name": updated.email ?? updated.name]), undo: nil, reopen: nil)
+                        dismiss()
                         onChange()
                     }
                 } else if p.key != nil && p.keyless != true {
@@ -703,7 +781,7 @@ struct ProviderWizardView: View {
         error = nil
         note = nil
         values = ProviderWizard.initialValues(e.kind)
-        name = ProviderWizard.suggestedName(e, in: existing)
+        email = ""
         created = nil
         prov = nil
         keyInput = ""
@@ -725,6 +803,7 @@ struct ProviderWizardView: View {
 
     private func goForward() {
         guard !busy, let entry else { return }
+        if step == .identity, ["codex", "antigravity"].contains(entry.kind), email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { error = tr("Fill this in."); return }
         if step == .config {
             let problems = ProviderWizard.configProblems(kind: entry.kind, values: values)
             if let first = problems.first { error = first; return }
@@ -742,7 +821,7 @@ struct ProviderWizardView: View {
         guard let api = store.api else { return }
         busy = true
         error = nil
-        let body = ProviderWizard.addBody(entry, name: name, values: values)
+        let body = ProviderWizard.addBody(entry, email: email, values: values)
         Task {
             do {
                 let p = try await api.addProvider(body)
@@ -795,7 +874,7 @@ struct ProviderWizardView: View {
                 let st = try await api.setProviderKey(p.id, value: val)
                 prov = st
                 keyInput = ""
-                if st.ready { note = tr("{name}: key saved.", ["name": st.name]) }
+                if st.ready { store.show(tr("{name}: key saved.", ["name": st.name]), undo: nil, reopen: nil); dismiss() }
                 else { error = "\(st.name): \(st.status)" }
                 onChange()
             } catch {
@@ -832,13 +911,19 @@ struct ProviderSignInCard: View {
             } else if busy || state == nil || (state?.url == nil && state?.done != true) {
                 ShimmerText(tr("Getting the sign-in link…"), font: .footnote)
             } else if let s = state {
-                if s.done {
-                    if s.ok {
-                        Label(tr("Signed in."), systemImage: "checkmark.circle").font(.footnote).foregroundStyle(Palette.inkMuted)
-                    } else {
-                        Text(s.error?.isEmpty == false ? s.error! : tr("The sign-in did not finish.")).font(.footnote).foregroundStyle(Palette.danger)
-                        Button(action: start) { signInPill(tr("Try again"), primary: false) }.buttonStyle(PressableStyle())
+                if s.done && s.ok {
+                    ShimmerText(tr("Checking…"), font: .footnote)
+                } else if s.verify == true {
+                    if let url = s.url, let u = URL(string: url) {
+                        Button { openURL(u) } label: { signInPill(tr("Open sign-in page"), primary: true) }
+                            .buttonStyle(PressableStyle())
                     }
+                    Text(tr("Verify your Google account in your browser (Google may ask you to scan a QR code with your phone), then check again."))
+                        .font(.caption).foregroundStyle(Palette.inkMuted)
+                    Button(action: start) { signInPill(tr("Check again"), primary: false) }.buttonStyle(PressableStyle())
+                } else if s.done {
+                    Text(s.error?.isEmpty == false ? s.error! : tr("The sign-in did not finish.")).font(.footnote).foregroundStyle(Palette.danger)
+                    Button(action: start) { signInPill(tr("Try again"), primary: false) }.buttonStyle(PressableStyle())
                 } else {
                     if let url = s.url, let u = URL(string: url) {
                         Button { openURL(u) } label: { signInPill(tr("Open sign-in page"), primary: true) }
@@ -919,13 +1004,19 @@ struct ProviderSignInCard: View {
                     let s = try await api.providerLoginStatus(provider.id, terminalId: tid)
                     await MainActor.run { state = s }
                     if s.done {
-                        if s.ok, let updated = try? await api.providerStatus(provider.id) {
+                        if s.ok {
+                            let updated = try await api.providerStatus(provider.id)
+                            guard !Task.isCancelled else { return }
+                            guard updated.ready, updated.sharedFrom == nil else {
+                                await MainActor.run { terminalId = nil; error = updated.sharedFrom == nil ? updated.status : tr("The sign-in did not finish.") }
+                                return
+                            }
                             await MainActor.run { onDone(updated) }
                         }
                         return
                     }
                 } catch {
-                    await MainActor.run { self.error = error.localizedDescription }
+                    await MainActor.run { terminalId = nil; self.error = error.localizedDescription }
                     return
                 }
             }

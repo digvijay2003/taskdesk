@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { computerName, normPlatform, osOf } from "./device.ts";
+import { cleanLabel, computerLabel, computerName, normPlatform, osOf, prettyHost } from "./device.ts";
 
 test("osOf: the viewer's OS from the user agent", () => {
   assert.equal(osOf("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Electron/33 Safari/537.36"), "windows");
@@ -22,4 +22,19 @@ test("the paired computer's platform and its word", () => {
   assert.equal(computerName("windows"), "PC");
   assert.equal(computerName("linux"), "Linux computer");
   assert.equal(computerName(null), "computer");
+});
+
+test("computerLabel: the name people see, never the raw hostname", () => {
+  assert.equal(prettyHost("Alices-MacBook-Pro-2.fritz.box"), "Alices MacBook Pro");
+  assert.equal(prettyHost("Alices-MacBook-Pro.local"), "Alices MacBook Pro");
+  assert.equal(prettyHost("DESKTOP-7QK2F1M"), "DESKTOP-7QK2F1M");
+  assert.equal(prettyHost("192.0.2.4"), "192.0.2.4");
+  assert.equal(prettyHost("workstation"), "workstation");
+  assert.equal(computerLabel({ label: "Alice's MacBook Pro", hostName: "Alices-MacBook-Pro-2.fritz.box" }), "Alice's MacBook Pro");
+  assert.equal(computerLabel({ label: " ", host: "Alices-MacBook-Pro-2.fritz.box" }), "Alices MacBook Pro");
+  assert.equal(computerLabel({ name: "alices-macbook-pro-2" }), "alices-macbook-pro-2");
+  assert.equal(prettyHost("ip-10-0-131-212"), "ip-10-0-131-212");
+  assert.equal(cleanLabel("Alice's\nMacBook  Pro "), "Alice's MacBook Pro");
+  assert.equal(cleanLabel(""), undefined);
+  assert.equal(cleanLabel(3), undefined);
 });

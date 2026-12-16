@@ -159,7 +159,7 @@ test('two tasks in one folder each push only their own files; a worktree a task 
   assert.equal(rb.length, 1);
   assert.equal(git(origin2, 'show', `${rb[0].result.branch}:b.txt`), 'by B');
   assert.equal(git(origin2, 'show', `${rb[0].result.branch}:a.txt`), 'start', "A's change is not in B's push");
-  assert.ok(texts(a.id).some((x) => /Another task works in this folder too/.test(x) && x.includes(`\`${ra[1].result.branch}\``)), 'the chat names both pushes and the shared folder');
+  assert.ok(texts(a.id).some((x) => /Another chat works in this folder too/.test(x) && x.includes(`\`${ra[1].result.branch}\``)), 'the chat names both pushes and the shared folder');
   assert.equal(git(shared, 'status', '--porcelain'), 'M a.txt\n M b.txt', 'the checkout is as it was (git() trims)');
 });
 
@@ -245,7 +245,7 @@ test('a working agent hears it, is stopped when it does not end in time, and goe
   assert.ok(evs.some((e) => e.kind === 'user' && e.by === 'system' && /is closing the computer now.*Commit all your work in progress/.test(e.text)), 'the closing note');
   assert.ok(texts(t.id).some((x) => /moved to .*did not end within a minute and was stopped.*goes on here now/.test(x)));
   assert.ok(!evs.some((e) => e.kind === 'activity' && e.text === 'Stopped'), 'no plain "Stopped" row');
-  await until('the continue note', () => store.getEvents(t.id).some((e) => e.kind === 'user' && e.by === 'system' && /closed the computer, so this task moved to/.test(e.text)));
+  await until('the continue note', () => store.getEvents(t.id).some((e) => e.kind === 'user' && e.by === 'system' && /closed the computer, so this chat moved to/.test(e.text)));
   assert.equal(store.getTask(t.id)?.place, undefined, 'goes on on the server');
   runner.stop(t.id);
 });

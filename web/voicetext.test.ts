@@ -172,7 +172,7 @@ test('failed and empty recordings let the next words through', async (t) => {
   assert.equal(v.working('gap'), 0);
 });
 
-test('a failed transcription shows in the box until the next recording', async () => {
+test('a failed transcription shows in the box until dismissed', async () => {
   v._reset();
   (globalThis as { fetch?: unknown }).fetch = async () => ({ ok: false, status: 503, json: async () => ({ error: 'Speech to text is not set up on this Taskdesk.' }) });
   v.dictate('t3', recording);
@@ -180,6 +180,66 @@ test('a failed transcription shows in the box until the next recording', async (
   assert.equal(v.errorOf('t3'), 'Speech to text is not set up on this Taskdesk.');
   v.clearError('t3');
   assert.equal(v.errorOf('t3'), null);
+});
+
+test('a failed dictation retries the same recording and puts its text in the box', async (t) => {
+  v._reset();
+  const uploads: Blob[] = [];
+  let fail = true;
+  t.mock.method(api, 'voice', async (wav: Blob) => {
+    uploads.push(wav);
+    return { id: String(uploads.length), seconds: 2 };
+  });
+  t.mock.method(api, 'voiceText', async () => fail ? { state: 'failed', error: 'Transcription failed' } : { state: 'done', text: 'Recovered words' });
+  const got: string[] = [];
+  v.showBox('reply', (text) => got.push(text));
+  v.dictate('reply', recording);
+  for (let i = 0; i < 20 && v.working('reply'); i++) await tick();
+  assert.equal(v.errorOf('reply'), 'Transcription failed');
+  assert.deepEqual(got, []);
+
+  fail = false;
+  assert.equal(v.retryFailed('reply'), true);
+  for (let i = 0; i < 20 && v.working('reply'); i++) await tick();
+  assert.deepEqual(uploads, [recording.wav, recording.wav]);
+  assert.deepEqual(got, ['Recovered words']);
+  assert.equal(v.errorOf('reply'), null);
+});
+
+test('a new dictation keeps an older failed recording until Close discards it', async (t) => {
+  v._reset();
+  let calls = 0;
+  t.mock.method(api, 'voice', async () => {
+    if (++calls === 1) throw new Error('Upload failed');
+    return { id: String(calls), seconds: 2 };
+  });
+  t.mock.method(api, 'voiceText', async () => ({ state: 'done', text: 'New words' }));
+  const got: string[] = [];
+  v.showBox('new', (text) => got.push(text));
+  v.dictate('new', recording);
+  for (let i = 0; i < 20 && v.working('new'); i++) await tick();
+  assert.equal(v.errorOf('new'), 'Upload failed');
+
+  v.dictate('new', recording);
+  for (let i = 0; i < 20 && v.working('new'); i++) await tick();
+  assert.deepEqual(got, ['New words']);
+  assert.equal(v.errorOf('new'), 'Upload failed');
+  v.clearError('new');
+  assert.equal(v.errorOf('new'), null);
+  assert.equal(v.retryFailed('new'), false);
+});
+
+test('two failed dictations remain available in recording order', async (t) => {
+  const record = dictations(t);
+  const first = record('two');
+  const second = record('two');
+  await second(new Error('second failed'));
+  await first(new Error('first failed'));
+  assert.equal(v.errorOf('two'), 'first failed');
+  v.clearError('two');
+  assert.equal(v.errorOf('two'), 'second failed');
+  v.clearError('two');
+  assert.equal(v.errorOf('two'), null);
 });
 
 test("fitQuery: box text for the URL stays under 4 KB encoded, keeping the part next to the cursor", async () => {
@@ -201,4 +261,21 @@ test("fitQuery: a long text with emoji is cut between emoji, not through one", a
       assert.ok(t && encodeURIComponent(t).length <= 4000, `${keep}: ${t.length}`);
     }
   }
+});
+
+test('retry a sent dictation after a lost upload without silently skipping part of the message', async (t) => {
+  v._reset();
+  let uploads = 0;
+  t.mock.method(api, 'voice', async () => {
+    if (++uploads === 1) throw new TypeError('offline');
+    return { id: String(uploads), seconds: 2 };
+  });
+  t.mock.method(api, 'voiceText', async (id: string) => ({ state: 'done', text: id === '2' ? 'second' : 'first' }));
+  v.dictate('chat', recording);
+  v.dictate('chat', recording);
+  const send = v.takeWorking('chat')!;
+  await assert.rejects(send.text(), /offline/);
+  assert.equal(await send.text(), 'first second');
+  assert.equal(await send.text(), 'first second');
+  assert.equal(uploads, 3);
 });

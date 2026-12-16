@@ -13,6 +13,7 @@
 // On a shared server each agent runs as the task's owner through the run-as wrapper's mode `acp-<id>`, which starts
 // exactly `system` (root-owned, installed by scripts/install-acp-agent.sh from deploy/acp-agents.json); never a path
 // the service or a person gives. Pure, no imports with side effects. Tests: acpagents.test.ts.
+import type { LimitMark } from './fallback.ts';
 import { preferMedium, reasoningOf, type OptionChoice, type OptionDescriptor, type Traits } from '../web/modeloptions.ts';
 
 export type AcpVendor = 'google' | 'amazon' | 'meta' | 'cursor' | 'github' | 'xai' | 'alibaba' | 'open';
@@ -50,12 +51,16 @@ export type AcpAgentSpec = {
   docs?: string;
   /** An API key the agent reads from this environment variable instead of a sign-in (KIRO_API_KEY, CURSOR_API_KEY, …). */
   keyEnv?: string;
+  /** Sign-in files under the home. The run-as wrapper copies only these for `--shared-from` (deploy/taskdesk-as). */
+  authFiles?: string[];
   /** `_meta` of a turn's session/new, session/load and session/resume (Grok: `yoloMode`, full access without asking for
    *  each tool). Never sent by a one-shot, which stays read only. */
   turnMeta?: Record<string, unknown>;
   /** The agent tells the sign-in's plan and its usage over an ACP extension call (`method`, answer read by
    *  `readPlan(format, …)`). Such an agent signed in without an API key counts as a subscription (fallback.ts). */
   plan?: { method: string; format: 'xai-billing' };
+  /** How its own usage limit shows in the chat (fallback.ts `LimitMark`). */
+  limitMark: LimitMark;
 };
 
 /** A plan's usage window, the same shape as the other providers' (antigravity.ts `UsageWindow`). */
@@ -105,6 +110,8 @@ export const AGENTS: AcpAgentSpec[] = [
     hint: 'Amazon\'s Kiro agent: sign in with kiro-cli login (AWS Builder ID or your company login).',
     docs: 'https://kiro.dev/docs/cli/acp/',
     keyEnv: 'KIRO_API_KEY',
+    // Not seen yet how it ends a turn at a limit.
+    limitMark: 'unmarked',
   },
   {
     id: 'opencode',
@@ -116,6 +123,8 @@ export const AGENTS: AcpAgentSpec[] = [
     login: ['auth', 'login'],
     hint: 'The open-source OpenCode agent with the providers you connect in it (opencode auth login).',
     docs: 'https://opencode.ai/docs/',
+    limitMark: 'none',
+    authFiles: ['.local/share/opencode/auth.json'],
   },
   {
     id: 'cursor',
@@ -129,6 +138,7 @@ export const AGENTS: AcpAgentSpec[] = [
     hint: 'Cursor\'s coding agent with your Cursor plan (cursor-agent login).',
     docs: 'https://cursor.com/docs/cli/acp',
     keyEnv: 'CURSOR_API_KEY',
+    limitMark: 'Error: ',
   },
   {
     id: 'gemini',
@@ -143,6 +153,8 @@ export const AGENTS: AcpAgentSpec[] = [
     hint: 'Google\'s Gemini CLI: sign in with your Google account or a Gemini API key.',
     docs: 'https://geminicli.com',
     keyEnv: 'GEMINI_API_KEY',
+    limitMark: 'none',
+    authFiles: ['.gemini/oauth_creds.json'],
   },
   {
     id: 'github-copilot-cli',
@@ -154,6 +166,7 @@ export const AGENTS: AcpAgentSpec[] = [
     login: [],
     hint: 'GitHub Copilot\'s agent with your Copilot plan (start copilot and type /login).',
     docs: 'https://github.com/features/copilot/cli/',
+    limitMark: 'Error: ',
   },
   {
     id: 'grok-build',
@@ -173,6 +186,8 @@ export const AGENTS: AcpAgentSpec[] = [
     hint: 'xAI\'s Grok Build agent with your SuperGrok or X Premium plan (grok login), or an xAI API key.',
     docs: 'https://x.ai/cli',
     keyEnv: 'XAI_API_KEY',
+    limitMark: 'none',
+    authFiles: ['.grok/auth.json'],
   },
   {
     id: 'pi-acp',
@@ -188,6 +203,8 @@ export const AGENTS: AcpAgentSpec[] = [
     login: [],
     hint: 'The Pi coding agent through its ACP adapter (start pi and type /login).',
     docs: 'https://github.com/svkozak/pi-acp',
+    // pi-acp drops the error: the turn ends without a word of it.
+    limitMark: 'none',
   },
   {
     id: 'muse-code',
@@ -200,6 +217,8 @@ export const AGENTS: AcpAgentSpec[] = [
     login: ['login'],
     hint: 'Meta\'s Muse Code agent (muse login).',
     docs: 'https://dev.meta.ai/docs/muse-code',
+    // Not seen yet how it ends a turn at a limit.
+    limitMark: 'unmarked',
   },
   {
     id: 'goose',
@@ -214,6 +233,7 @@ export const AGENTS: AcpAgentSpec[] = [
     oneShot: false,
     hint: 'Block\'s open-source goose agent with the provider you set up in it (goose configure).',
     docs: 'https://block.github.io/goose/',
+    limitMark: 'none',
   },
   {
     id: 'qwen-code',
@@ -226,6 +246,8 @@ export const AGENTS: AcpAgentSpec[] = [
     fullAccessModes: ['yolo'],
     hint: 'Alibaba\'s Qwen Code agent: sign in with Qwen OAuth or an API key (start qwen).',
     docs: 'https://qwenlm.github.io/qwen-code-docs/en/users/overview',
+    limitMark: 'none',
+    authFiles: ['.qwen/oauth_creds.json'],
   },
 ];
 
@@ -378,14 +400,15 @@ function takes(o: AcpConfigOption, v: unknown): v is string | boolean {
 }
 
 /** The task's picks as set_config_option calls: only options the live session has, only values it lists, only changes. */
-export function traitCalls(s: AcpSession, sessionId: string, traits: Traits | undefined, spec?: Pick<AcpAgentSpec, 'fullAccess' | 'fullAccessModes'>): AcpCall[] {
+export function traitCalls(s: AcpSession, sessionId: string, traits: Traits | undefined, spec?: Pick<AcpAgentSpec, 'fullAccess' | 'fullAccessModes'>, routeEffort?: string): AcpCall[] {
   const reasoning = reasoningOf(sessionOptions(s, spec));
   const recommended = reasoning?.type === 'select' ? reasoning.options.find(o => o.isDefault)?.id : undefined;
   const calls: AcpCall[] = [];
   const mine = owned(s, spec);
   for (const o of s.configOptions ?? []) {
     if (!okId(o.id) || isModel(o) || o.category === 'model' || mine.has(o.id)) continue;
-    const v = traits?.[o.id] ?? (reasoning?.id === o.id ? recommended : undefined);
+    const fallback = reasoning?.id === o.id ? (routeEffort && takes(o, routeEffort) ? routeEffort : recommended) : undefined;
+    const v = traits?.[o.id] ?? fallback;
     if (v === undefined || !takes(o, v) || o.currentValue === v) continue;
     calls.push({ method: 'session/set_config_option', params: { sessionId, configId: o.id, value: v } });
   }

@@ -69,7 +69,7 @@ export function answerOnCard(taskId: string, id: string, text: string, media?: s
   const f = findQuestion(taskId, id);
   if (!f) {
     const open = openQuestionsOf(taskId);
-    return { ok: false, error: `No question "${id}" on a card of this task.${open.length ? ` Open ones: ${open.map((o) => `"${o.question.id}" (${o.question.q.slice(0, 80)})`).join(', ')}.` : ''}` };
+    return { ok: false, error: `No question "${id}" on a card of this chat.${open.length ? ` Open ones: ${open.map((o) => `"${o.question.id}" (${o.question.q.slice(0, 80)})`).join(', ')}.` : ''}` };
   }
   const list = answerQuestion(f.list, id, { text, ...(media?.length ? { media } : {}) })!;
   store(taskId, f, list);

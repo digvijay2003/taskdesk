@@ -111,10 +111,10 @@ function resolve({ env = process.env, file } = {}) {
 }
 
 /**
- * The Mac's own Taskdesk (the local service) as the private side, while the app shows a Taskdesk server: its address,
- * or null when the app already shows the local service (then there is no separate private side).
+ * The Mac's own Taskdesk service (the local service) while the app shows a Taskdesk server: its address, or null when
+ * the app already shows the local service. It runs in the background and carries the Mac's link to the server.
  */
-function privateUrl(mainUrl, mesh = false) {
+function localBeside(mainUrl, mesh = false) {
   // A server on the Taskdesk network shows at 127.0.0.1 too (its proxy), but it is a server.
   if (mesh) return DEFAULT_URL;
   try {
@@ -124,18 +124,6 @@ function privateUrl(mainUrl, mesh = false) {
     return null;
   }
   return DEFAULT_URL;
-}
-
-/**
- * The Mac folder for a private task started from the server's New task: the server's folder is not on the Mac, so the
- * same path below ~/Source here (…/Source/acme/app → ~/Source/acme/app), when it exists; else "auto".
- */
-function privateCwd(cwd, home, exists) {
-  if (!cwd || cwd === 'auto') return 'auto';
-  if (cwd.startsWith(home + '/') && exists(cwd)) return cwd;
-  const m = /\/Source\/(.+)$/.exec(cwd);
-  const here = m ? path.join(home, 'Source', m[1]) : null;
-  return here && exists(here) ? here : 'auto';
 }
 
 /**
@@ -196,4 +184,4 @@ function nameCurrent(file, name, opts = {}) {
   if (json !== was) writeJson(file, json);
 }
 
-module.exports = { DEFAULT_URL, normalize, read, write, readMesh, writeMesh, readCloud, resolve, privateUrl, privateCwd, migrate, savedServers, savedEntries, switchSaved, removeSaved, nameCurrent, readSmall, writeJson };
+module.exports = { DEFAULT_URL, normalize, read, write, readMesh, writeMesh, readCloud, resolve, localBeside, migrate, savedServers, savedEntries, switchSaved, removeSaved, nameCurrent, readSmall, writeJson };

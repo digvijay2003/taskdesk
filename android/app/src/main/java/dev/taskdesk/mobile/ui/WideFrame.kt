@@ -80,8 +80,8 @@ fun NoTaskOpen() {
     Box(Modifier.fillMaxSize().background(p.bg), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(32.dp)) {
             Icon(Icons.AutoMirrored.Filled.List, null, tint = p.inkFaint, modifier = Modifier.size(40.dp))
-            Text(tr("No task open"), style = MaterialTheme.typography.titleMedium, color = p.ink)
-            Text(tr("Pick a task on the left."), style = MaterialTheme.typography.bodyMedium, color = p.inkMuted, textAlign = TextAlign.Center)
+            Text(tr("No chat open"), style = MaterialTheme.typography.titleMedium, color = p.ink)
+            Text(tr("Pick a chat on the left."), style = MaterialTheme.typography.bodyMedium, color = p.inkMuted, textAlign = TextAlign.Center)
         }
     }
 }

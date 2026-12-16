@@ -121,9 +121,9 @@ class Phase3Test {
         val t = json.decodeFromString(TaskItem.serializer(), """{"id":"t","placeWait":{"since":1,"reason":"the server is busy","text":"x","mode":"wait"}}""")
         assertEquals("the server is busy", t.placeWait?.reason)
         assertEquals(null, json.decodeFromString(TaskItem.serializer(), """{"id":"t"}""").placeWait)
-        assertEquals("No task runs on your computer: close it whenever you like.", dev.taskdesk.mobile.vault.closingText(0, 0))
-        assertEquals("Moving 1 task to the server.", dev.taskdesk.mobile.vault.closingText(1, 0))
-        assertEquals("Moving 3 tasks to the server: working ones finish their step, push and go on there (up to a minute).", dev.taskdesk.mobile.vault.closingText(3, 2))
+        assertEquals("No chat runs on your computer: close it whenever you like.", dev.taskdesk.mobile.vault.closingText(0, 0))
+        assertEquals("Moving 1 chat to the server.", dev.taskdesk.mobile.vault.closingText(1, 0))
+        assertEquals("Moving 3 chats to the server: working ones finish their step, push and go on there (up to a minute).", dev.taskdesk.mobile.vault.closingText(3, 2))
     }
 
     @Test fun `bots group by company like the iPhone`() {
