@@ -5,11 +5,21 @@
 export type ButtonVariant = "outline" | "primary" | "ghost" | "danger" | "danger-solid";
 export type ButtonSize = "sm" | "md" | "lg";
 export type BadgeTone = "neutral" | "outline" | "ok" | "bad" | "warn" | "now";
-export type IconButtonSize = "xs" | "sm" | "md";
+export type IconButtonSize = "sm" | "md";
+export type CountTone = "neutral" | "strong";
+/** The states a status mark shows (StatusMark): asks you, failed, waits for an approval, works, later, scheduled,
+ *  archived, done, connected/passed (ok), at a limit, idle, and an issue's backlog, todo, in progress, review,
+ *  canceled; skipped and paused for steps and checks. */
+export type StatusState = "question" | "error" | "passkey" | "working" | "later" | "workflow" | "archived" | "done" | "ok" | "limit" | "idle" | "backlog" | "todo" | "progress" | "review" | "canceled" | "skipped" | "paused";
+export type StatusMarkSize = 16 | 20;
+/** The three icon sizes (docs/ui.md): 12 inside small text, chips and badges; 16 in rows, buttons, menus and inputs;
+ *  20 for status marks in big rows and toolbars. */
+export type IconSize = 12 | 16 | 20;
 export type DotTone = "ok" | "wait" | "bad" | "info" | "warn" | "prio" | "muted" | "accent";
 export type ProgressTone = "neutral" | "muted" | "accent" | "ok" | "info" | "warn" | "bad";
 export type ProgressSize = "xs" | "sm" | "md";
 export type NoticeTone = "neutral" | "info" | "warn" | "danger";
+export type SidebarRowSize = "sm" | "md";
 
 const join = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(" ");
 
@@ -19,8 +29,8 @@ export function buttonClass(variant: ButtonVariant = "outline", size: ButtonSize
   return join("btn", kind, size !== "md" && size, extra);
 }
 
-/** `.icon-btn`: 30 px square (sm: 22 px, xs: 20 px for a × that closes or removes something), `on` for a pressed
- *  toggle, `danger` for a destructive one. */
+/** `.icon-btn`: 30 px square, sm 24 px (a × that closes or removes something, an action inside a row), `on` for a
+ *  pressed toggle, `danger` for a destructive one. */
 export function iconButtonClass(size: IconButtonSize = "md", opts: { on?: boolean; danger?: boolean; glass?: boolean } = {}, extra?: string) {
   return join("icon-btn", size !== "md" && size, opts.on && "on", opts.danger && "danger", opts.glass && "glass", extra);
 }
@@ -29,6 +39,23 @@ export function iconButtonClass(size: IconButtonSize = "md", opts: { on?: boolea
  *  `sm` for a tighter row (18 px). */
 export function badgeClass(tone: BadgeTone = "neutral", extra?: string, size: "sm" | "md" = "md") {
   return join("badge", tone !== "neutral" && tone, size === "sm" && "sm", extra);
+}
+
+/** `.count`: a small number (16 px high, round): neutral (grey) or strong (ink fill) for what needs the person. Red
+ *  only in the system's own places (a tab bar, the dock), never inside the app. */
+export function countClass(tone: CountTone = "neutral", extra?: string) {
+  return join("count", tone === "strong" && "strong", extra);
+}
+
+/** `.smark`: a status mark (16 px, lg 20 px); its colour comes from its state (`data-state`). */
+export function statusMarkClass(size: StatusMarkSize = 16, extra?: string) {
+  return join("smark", size === 20 && "lg", extra);
+}
+
+/** `.icon-row`: an icon (or a dot, a mark, an avatar) next to text, centred on the text's first line; `wrap` when the
+ *  text may take several lines (the icon then sits in a box one line high). */
+export function iconRowClass(wrap = false, extra?: string) {
+  return join("icon-row", wrap && "wrap", extra);
 }
 
 /** `.notice` with a tone: a box with a soft background (neutral grey, info blue, warn amber, danger red), or `inline`:
@@ -73,6 +100,12 @@ export function cardClass(size: "sm" | "md" = "md", opts: { interactive?: boolea
   return join("card", size === "sm" && "sm", opts.interactive && "interactive", opts.selected && "selected", extra);
 }
 
+/** `.side-row`: a full-width row in the sidebar (30 px navigation rows like Inbox, To-dos and Bots; `sm` 26 px for the
+ *  folded Later/Scheduled/Archived section drawers). `selected` marks the active page; `open` marks an expanded drawer. */
+export function sidebarRowClass(opts: { size?: SidebarRowSize; selected?: boolean; open?: boolean } = {}, extra?: string) {
+  return join("side-row", opts.size === "sm" && "sm", opts.selected && "sel", opts.open && "open", extra);
+}
+
 /** How much of a Progress bar is filled: the value clamped to 0–100, and anything that is not a number empty. The
  *  phones have the same rule (web/ui/parts.cases.json). */
 export function progressValue(value: number | null | undefined): number {
@@ -91,7 +124,12 @@ export const BUTTON_VARIANTS: ButtonVariant[] = ["primary", "outline", "ghost", 
 export const BUTTON_SIZES: ButtonSize[] = ["sm", "md", "lg"];
 export const BADGE_TONES: BadgeTone[] = ["neutral", "outline", "ok", "bad", "warn", "now"];
 export const NOTICE_TONES: NoticeTone[] = ["neutral", "info", "warn", "danger"];
-export const ICON_BUTTON_SIZES: IconButtonSize[] = ["xs", "sm", "md"];
+export const ICON_BUTTON_SIZES: IconButtonSize[] = ["sm", "md"];
+export const COUNT_TONES: CountTone[] = ["neutral", "strong"];
+export const STATUS_STATES: StatusState[] = ["question", "error", "passkey", "working", "later", "workflow", "archived", "done", "ok", "limit", "idle", "backlog", "todo", "progress", "review", "canceled", "skipped", "paused"];
+export const STATUS_MARK_SIZES: StatusMarkSize[] = [16, 20];
+export const ICON_SIZES: IconSize[] = [12, 16, 20];
 export const DOT_TONES: DotTone[] = ["ok", "wait", "bad", "info", "warn", "prio", "muted", "accent"];
 export const PROGRESS_TONES: ProgressTone[] = ["neutral", "muted", "accent", "ok", "info", "warn", "bad"];
 export const PROGRESS_SIZES: ProgressSize[] = ["xs", "sm", "md"];
+export const SIDEBAR_ROW_SIZES: SidebarRowSize[] = ["sm", "md"];

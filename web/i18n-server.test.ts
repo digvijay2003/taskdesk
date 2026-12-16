@@ -40,7 +40,7 @@ test('English passes through unchanged, unknown text too', () => {
 
 test('German: exact texts, templates and translated parts', () => {
   assert.equal(serverTextIn('de', 'Archived'), 'Archiviert');
-  assert.equal(serverTextIn('de', 'Editing web/App.tsx'), 'Bearbeitet web/App.tsx');
+  assert.equal(serverTextIn('de', 'Orchestrator failed: no answer'), 'Orchestrator fehlgeschlagen: no answer');
   assert.equal(serverTextIn('de', 'Moved to server-1'), 'Verschoben nach server-1');
   assert.equal(serverTextIn('de', 'Moved to server-1: your computer went offline'), 'Verschoben nach server-1: dein Computer ist offline gegangen');
   assert.equal(serverTextIn('de', 'Moved to server-1: Alice is closing the computer'), 'Verschoben nach server-1: Alice klappt den Computer zu');
@@ -48,7 +48,7 @@ test('German: exact texts, templates and translated parts', () => {
   assert.equal(serverTextIn('de', 'by Alice'), 'von Alice');
   assert.equal(serverTextIn('de', 'Account switched from a@example.com to b@example.com: usage limit'), 'Konto gewechselt von a@example.com zu b@example.com: Nutzungslimit');
   assert.equal(serverTextIn('de', 'Moved from Claude to OpenAI Codex (gpt-6): Claude is out of quota; back to Claude when it has room'), 'Von Claude zu OpenAI Codex (gpt-6) verschoben: Claude hat kein Kontingent mehr; zurück zu Claude, sobald dort Platz ist');
-  assert.equal(serverTextIn('de', 'Asked for the computer (commands and files, a task session): run a build'), 'Computer angefragt (Befehle und Dateien, eine Aufgabensitzung): run a build');
+  assert.equal(serverTextIn('de', 'Asked for the computer (commands and files, a chat session): run a build'), 'Computer angefragt (Befehle und Dateien, eine Chat-Sitzung): run a build');
   assert.equal(serverTextIn('de', 'set the status to Doing'), 'hat den Status auf In Arbeit gesetzt');
   assert.equal(serverTextIn('de', 'Free up disk and memory on this server'), 'Speicherplatz und Arbeitsspeicher auf diesem Server freigeben');
   assert.equal(serverTextIn('de', 'Budget stays $40/month'), 'Budget bleibt bei $40/Monat');

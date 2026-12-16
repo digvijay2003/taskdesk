@@ -37,7 +37,7 @@ export function cleanRel(rel: unknown): string {
   const s = typeof rel === 'string' ? rel : '';
   if (s.includes('\0')) throw new FileError(400, 'Bad path.');
   const parts = s.split('/').filter((p) => p && p !== '.');
-  if (parts.some((p) => p === '..') || s.startsWith('/')) throw new FileError(400, 'The path must stay inside the task folder.');
+  if (parts.some((p) => p === '..') || s.startsWith('/')) throw new FileError(400, 'The path must stay inside the chat\'s folder.');
   return parts.join('/');
 }
 
@@ -172,7 +172,7 @@ export function afterMark(out: Buffer, marked: boolean): Buffer {
 }
 
 function scriptError(code: number | null): FileError {
-  if (code === 3) return new FileError(403, 'The path must stay inside the task folder.');
+  if (code === 3) return new FileError(403, 'The path must stay inside the chat\'s folder.');
   if (code === 4) return new FileError(404, 'Not found.');
   if (code === 5) return new FileError(400, 'Not a file you can open here.');
   if (code === 7) return new FileError(409, 'The file changed on disk since you opened it. Reload it first.');
@@ -207,7 +207,7 @@ function realIn(root: string, rel: string): string {
   } catch {
     throw new FileError(404, 'Not found.');
   }
-  if (!inside(rootReal, real)) throw new FileError(403, 'The path must stay inside the task folder.');
+  if (!inside(rootReal, real)) throw new FileError(403, 'The path must stay inside the chat\'s folder.');
   return real;
 }
 

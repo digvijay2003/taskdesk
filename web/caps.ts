@@ -62,7 +62,6 @@ export const getCaps = () => current;
 export type Feature =
   | 'awake' // ⇧W keep awake: the computer
   | 'mac' // ⇧D your computer: a server
-  | 'private' // ⌥⌘P private sessions: the desktop app showing a server
   | 'iphone' // ⇧I Connect phone: the phone listener, the linked server, or the Taskdesk network
   | 'browser' // ⇧B server browser, or the Taskdesk Chrome of a Mac linked to a server
   | 'voice' // voice input and transcription are set up
@@ -79,8 +78,6 @@ export function has(f: Feature, c: Caps): boolean {
       return !c.server;
     case 'mac':
       return c.server;
-    case 'private':
-      return c.electron && c.server;
     case 'iphone':
       return c.mobile || c.mesh === true;
     case 'browser':

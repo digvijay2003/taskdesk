@@ -65,7 +65,7 @@ final class ShareViewController: UIViewController {
         if open(URL(string: "taskdesk://share?id=\(id)")!) {
             extensionContext?.completeRequest(returningItems: nil)
         } else {
-            finish(tr("Added. Open Taskdesk to pick a task for it."))
+            finish(tr("Added. Open Taskdesk to pick a chat for it."))
         }
     }
 

@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 const MAX = 600;
 const short = (s, n = MAX) => { s = String(s ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + '…' : s; };
 // A person's own message. Notes from other tasks' agents come as by 'system' (or carry the note header).
-const isPerson = (e) => e.kind === 'user' && (e.by === 'person' || e.by === 'tim' || e.by === undefined) && !/^\[A note from the agent of the task /.test(e.text ?? '');
+const isPerson = (e) => e.kind === 'user' && (e.by === 'person' || e.by === 'tim' || e.by === undefined) && !/^\[A note from the agent of the (?:task|chat) /.test(e.text ?? '');
 
 /** tasks: [{id, title, cwd, owner}]; eventsOf(id) → the task's visible events, oldest first. */
 export function extract({ tasks, eventsOf, person = null, since, until = Date.now() }) {

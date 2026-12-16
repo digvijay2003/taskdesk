@@ -115,7 +115,10 @@ export function sweepSms(now = Date.now()) {
   for (const r of ended) {
     const n = (per.get(r.person) ?? 0) + 1;
     per.set(r.person, n);
-    if (n > 20 || now - (r.decidedAt ?? r.createdAt) > 24 * 3600_000) dropped = requests.delete(r.id) || dropped;
+    if (n > 20 || now - (r.decidedAt ?? r.createdAt) > 24 * 3600_000) {
+      dropped = requests.delete(r.id) || dropped;
+      endedInFill.delete(r.id);
+    }
   }
   if (dropped) save();
 }
@@ -139,7 +142,7 @@ export function requestSms(input: { person: string; taskId: string; taskTitle: s
     return { req: open, joined: true };
   }
   const recent = [...requests.values()].filter((r) => r.taskId === input.taskId && now - r.createdAt < 10 * 60_000).length;
-  if (recent >= MAX_REQUESTS_10MIN) throw new Error(`This task asked for SMS codes ${recent} times in 10 minutes. Wait for the answers on the phone.`);
+  if (recent >= MAX_REQUESTS_10MIN) throw new Error(`This chat asked for SMS codes ${recent} times in 10 minutes. Wait for the answers on the phone.`);
   const openOfTask = [...requests.values()].filter((r) => r.taskId === input.taskId && r.state === 'pending').sort((a, b) => a.createdAt - b.createdAt);
   for (const r of openOfTask.slice(0, Math.max(0, openOfTask.length - MAX_OPEN_PER_TASK + 1))) finish(r, 'expired', now, 'replaced');
   const reason = input.reason.trim().slice(0, 200);
@@ -155,8 +158,14 @@ export const getSms = (id: string) => all().get(id);
 /** The tasks with an open request or an approved code (for the check at start, taskapprovals.ts). */
 export const openSmsTaskIds = () => [...new Set([...all().values()].filter((r) => r.state === 'pending' || r.state === 'approved').map((r) => r.taskId))];
 
-/** The task is archived, deleted or handed over to another person: its open SMS code requests close. */
+/** Requests whose task ended while a fill had their code: the fill may not hand it back (returnCode). Memory only,
+ *  like the codes. */
+const endedInFill = new Set<string>();
+
+/** The task is archived, deleted or handed over to another person: its open SMS code requests close, and a code a
+ *  fill holds right now does not come back. */
 export function endTaskSms(taskId: string): number {
+  for (const r of all().values()) if (r.taskId === taskId && r.state === 'used') endedInFill.add(r.id);
   const open = [...all().values()].filter((r) => r.taskId === taskId && (r.state === 'pending' || r.state === 'approved'));
   for (const r of open) finish(r, 'expired', Date.now(), 'task');
   return open.length;
@@ -211,10 +220,10 @@ export function takeCode(id: string): string | null {
 }
 
 /** The fill typed nothing (no code field in any frame): the code is not spent, so it waits again for the rest of its
- *  time (CODE_MS from the approval). Only for a fill that put the code nowhere. */
+ *  time (CODE_MS from the approval), unless its task ended meanwhile. Only for a fill that put the code nowhere. */
 export function returnCode(id: string, code: string, now = Date.now()): boolean {
   const r = all().get(id);
-  if (!r || r.state !== 'used' || now - (r.decidedAt ?? r.createdAt) > CODE_MS) return false;
+  if (!r || r.state !== 'used' || endedInFill.has(id) || now - (r.decidedAt ?? r.createdAt) > CODE_MS) return false;
   r.state = 'approved';
   codes.set(r.id, code);
   save();
@@ -255,6 +264,7 @@ export function _resetSms() {
   all().clear();
   save();
   codes.clear();
+  endedInFill.clear();
   waiters.clear();
 }
 

@@ -173,7 +173,9 @@ test('clean-up choices: every subscription offers its fast and strong model', as
   const { cleanupChoices } = await import('./llm.ts');
   const prov = (id: string, kind: string, models: string[] = []) => ({ id, name: id, kind, models }) as never;
   const tiers = async (p: { kind: string }) => (p.kind === 'codex' ? { strong: 'gpt-big', fast: 'gpt-mini' } : { strong: '', fast: '' });
-  const out = await cleanupChoices(null, [prov('claude', 'claude'), prov('cx', 'codex'), prov('codex-2', 'codex'), prov('ag', 'antigravity'), prov('kiro', 'acp')], tiers);
+  const yes = () => true;
+  const noNames = async () => ({});
+  const out = await cleanupChoices(null, [prov('claude', 'claude'), prov('cx', 'codex'), prov('codex-2', 'codex'), prov('ag', 'antigravity'), prov('kiro', 'acp')], tiers, yes, noNames);
   assert.deepEqual(
     out.map((c) => [c.provider, c.models]),
     [
@@ -181,6 +183,53 @@ test('clean-up choices: every subscription offers its fast and strong model', as
       ['cx', ['gpt-mini', 'gpt-big']],
     ],
   );
+});
+
+test('clean-up choices: only ready providers, in vendor order, with display names', async () => {
+  const { cleanupChoices } = await import('./llm.ts');
+  const { learnNames, resetNames } = await import('../modelnames.ts');
+  resetNames({});
+  learnNames([{ id: 'moonshotai/kimi-k3.1-pro', name: 'MoonshotAI: Kimi K3.1 Pro' }]);
+  const prov = (id: string, kind: string, models: string[] = []) => ({ id, name: id, kind, models }) as never;
+  const tiers = async (p: { kind: string }) => (p.kind === 'codex' ? { strong: 'gpt-big', fast: 'gpt-mini' } : p.kind === 'antigravity' ? { strong: 'gemini-pro', fast: 'gemini-flash' } : { strong: '', fast: '' });
+  const names = async (p: { kind: string }): Promise<Record<string, string>> => (p.kind === 'codex' ? { 'gpt-mini': 'GPT Mini' } : {});
+  // Added in this order; the custom endpoint has no key.
+  const providers = [prov('claude', 'claude'), prov('or', 'openrouter', ['moonshotai/kimi-k3.1-pro', 'z-ai/glm-5.4']), prov('ag', 'antigravity'), prov('custom', 'anthropic', ['big']), prov('cx', 'codex')];
+  const out = await cleanupChoices(null, providers, tiers, (p) => (p as { id: string }).id !== 'custom', names);
+  assert.deepEqual(out.map((c) => c.provider), ['claude', 'cx', 'ag', 'or']);
+  assert.deepEqual(out[0].labels, { haiku: 'Haiku 5.5', sonnet: 'Sonnet 5.5' });
+  assert.deepEqual(out[1].labels, { 'gpt-mini': 'GPT Mini', 'gpt-big': 'gpt-big' });
+  // A name OpenRouter gave, else the id without its maker.
+  assert.deepEqual(out[3].labels, { 'moonshotai/kimi-k3.1-pro': 'Kimi K3.1 Pro', 'z-ai/glm-5.4': 'glm-5.4' });
+  resetNames(null);
+});
+
+test('clean-up Automatic: the main provider first, then the other subscriptions in order', async () => {
+  const { autoCleanupModels, mainCleanupModel } = await import('./llm.ts');
+  const prov = (id: string, kind: string, models: string[] = []) => ({ id, name: id, kind, models }) as never;
+  const tiers = async (p: { kind: string }) => (p.kind === 'codex' ? { strong: 'gpt-big', fast: 'gpt-mini' } : p.kind === 'antigravity' ? { strong: 'gemini-pro', fast: 'gemini-flash' } : { strong: '', fast: '' });
+  const claude = prov('claude', 'claude');
+  const cx = prov('cx', 'codex');
+  const ag = prov('ag', 'antigravity');
+  const or = prov('or', 'openrouter');
+  const all = [claude, or, cx, ag];
+  const cheap = { claude: 'haiku', ag: 'gemini-flash', cx: 'gpt-mini' } as Record<string, string>;
+  // The main provider (whatever this machine's default is) first, then the subscriptions in their order, each once.
+  const main = await mainCleanupModel(null, all, () => 'cheap/open', tiers);
+  assert.ok(main);
+  const expect = (order: string[], max = 3) => [main, ...order.filter((id) => id !== main.provider).map((id) => ({ provider: id, model: cheap[id] }))].slice(0, max);
+  assert.deepEqual(await autoCleanupModels(null, all, () => 'cheap/open', tiers, () => true, () => [claude, ag, cx]), expect(['claude', 'ag', 'cx']));
+  // A subscription that is not ready is skipped; at most `max`.
+  const notAg = (p: unknown) => (p as { id: string }).id !== 'ag' || main.provider === 'ag';
+  assert.deepEqual(await autoCleanupModels(null, all, () => 'cheap/open', tiers, notAg, () => [claude, ag, cx], 2), expect(['claude', 'cx'], 2));
+});
+
+test('model names: OpenRouter names without their maker prefix', async () => {
+  const { cleanName } = await import('../modelnames.ts');
+  assert.equal(cleanName('Z.ai: GLM 5.4'), 'GLM 5.4');
+  assert.equal(cleanName('DeepSeek: DeepSeek V4.1 Flash'), 'DeepSeek V4.1 Flash');
+  assert.equal(cleanName('Amazon Ergo'), 'Amazon Ergo');
+  assert.equal(cleanName('  Qwen: Qwen4 35B A3B (TEE) '), 'Qwen4 35B A3B (TEE)');
 });
 
 test('Taskdesk is always in the dictionary but never listed', async () => {

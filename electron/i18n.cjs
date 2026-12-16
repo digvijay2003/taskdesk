@@ -2,20 +2,20 @@
 // The page decides the language (web/i18n.ts: Settings › App › Language) and tells it through preload's setLanguage; main.cjs
 // keeps it in prefs.json, so the start page shown before any server answers speaks it too. English source strings are
 // the keys, as in web/i18n.ts; a key without German shows the English text. {name} marks are filled from `vars`.
-// The German words follow the web's dictionary (web/i18n/de.ts): Aufgabe, Braucht dich, Arbeitet, Archiv, Später, …
+// The German words follow the web's dictionary (web/i18n/de.ts): Chat, Braucht dich, Arbeitet, Archiviert, Später, …
 // Pure apart from the current language; tested in i18n.test.cjs (placeholders, and every key the app uses has German).
 
 const DE = {
   // Menus (main.cjs)
   File: 'Datei',
   Edit: 'Bearbeiten',
-  Task: 'Aufgabe',
+  Chat: 'Chat',
   Go: 'Gehe zu',
   View: 'Ansicht',
   Window: 'Fenster',
   Help: 'Hilfe',
   Dictation: 'Diktieren',
-  'New Task': 'Neue Aufgabe',
+  'New Chat': 'Neuer Chat',
   'Command Palette…': 'Befehlspalette …',
   'Settings…': 'Einstellungen …',
   'AI Providers…': 'KI-Anbieter …',
@@ -34,7 +34,7 @@ const DE = {
   Stopped: 'Gestoppt',
   'Needs you': 'Braucht dich',
   '(+{n} more)': '(+{n} weitere)',
-  'A task': 'Eine Aufgabe',
+  'A chat': 'Ein Chat',
   Remove: 'Entfernen',
   'This computer': 'Dieser Computer',
   'Remove This Server…': 'Diesen Server entfernen …',
@@ -44,7 +44,7 @@ const DE = {
   'Taskdesk forgets this server. Nothing on the server is deleted; you can add it again with a new invite link or its address.':
     'Taskdesk vergisst diesen Server. Auf dem Server wird nichts gelöscht; du kannst ihn mit einem neuen Einladungslink oder seiner Adresse wieder hinzufügen.',
   'Set Up a New Server…': 'Neuen Server einrichten …',
-  'Ask Again for Every Task': 'Bei jeder Aufgabe wieder fragen',
+  'Ask Again for Every Chat': 'Bei jedem Chat wieder fragen',
   'This computer: {state}': 'Dieser Computer: {state}',
   connected: 'verbunden',
   'waiting for your OK in Settings › Your computer': 'wartet auf dein OK unter Einstellungen › Dein Computer',
@@ -61,34 +61,31 @@ const DE = {
   'Download Taskdesk {version}… ({key})': 'Taskdesk {version} laden … ({key})',
   'Download Taskdesk… ({key})': 'Taskdesk laden … ({key})',
   'Keyboard Shortcuts': 'Tastenkürzel',
-  'New Private Task (Only This Computer)…': 'Neue private Aufgabe (nur dieser Computer) …',
   'Write a Reply': 'Antwort schreiben',
   'Ask a Question': 'Frage stellen',
   'Remind Me…': 'Erinnern …',
   'Remove Reminder': 'Erinnerung entfernen',
   'Archive / Unarchive': 'Archivieren / Zurückholen',
   'Stop Agent': 'Agent stoppen',
-  'End Workflow': 'Workflow beenden',
+  'End Schedule': 'Zeitplan beenden',
   'Rewind…': 'Zurückspulen …',
   'Model…': 'Modell …',
   'Run On…': 'Ausführen auf …',
   'Open a Link…': 'Link öffnen …',
-  'Terminal in Task Folder': 'Terminal im Aufgabenordner',
+  'Terminal in Chat Folder': 'Terminal im Ordner des Chats',
   'Rename…': 'Umbenennen …',
   'Needs You': 'Braucht dich',
   Working: 'Arbeitet',
-  Archive: 'Archiv',
+  Archived: 'Archiviert',
   Later: 'Später',
   Scheduled: 'Geplant',
-  'Next Task': 'Nächste Aufgabe',
-  'Previous Task': 'Vorherige Aufgabe',
-  'Search Tasks': 'Aufgaben suchen',
+  'Next Chat': 'Nächster Chat',
+  'Previous Chat': 'Vorheriger Chat',
+  'Search Chats': 'Chats suchen',
   'To-dos': 'To-dos',
   'Details Panel': 'Detailbereich',
   'Local Browser': 'Lokaler Browser',
-  'Private Chats (Only This Computer)': 'Private Chats (nur dieser Computer)',
   'Report a Bug…': 'Fehler melden …',
-  'Taskdesk · Private': 'Taskdesk · Privat',
   // Electron's own items, named only outside English (role() in main.cjs)
   'About Taskdesk': 'Über Taskdesk',
   'Hide Taskdesk': 'Taskdesk ausblenden',
@@ -163,8 +160,8 @@ const DE = {
   'Delete This Server at {provider}…': 'Diesen Server bei {provider} löschen …',
   'Open {provider}': '{provider} öffnen',
   'Delete this server at {provider}?': 'Diesen Server bei {provider} löschen?',
-  'Taskdesk does not delete it for you. This opens the server “{server}” in {provider}’s console, where you delete it. Everything on it (tasks, files, sign-ins) goes with it, and {provider} stops billing it.':
-    'Taskdesk löscht ihn nicht für dich. Das öffnet den Server „{server}“ in der Konsole von {provider}, wo du ihn löschst. Alles darauf (Aufgaben, Dateien, Anmeldungen) geht mit, und {provider} berechnet ihn nicht mehr.',
+  'Taskdesk does not delete it for you. This opens the server “{server}” in {provider}’s console, where you delete it. Everything on it (chats, files, sign-ins) goes with it, and {provider} stops billing it.':
+    'Taskdesk löscht ihn nicht für dich. Das öffnet den Server „{server}“ in der Konsole von {provider}, wo du ihn löschst. Alles darauf (Chats, Dateien, Anmeldungen) geht mit, und {provider} berechnet ihn nicht mehr.',
   'I deleted it': 'Ich habe ihn gelöscht',
   'A server Taskdesk created at {provider} is not connected yet: {server}': 'Ein Server, den Taskdesk bei {provider} erstellt hat, ist noch nicht verbunden: {server}',
   'Created {time}, id {id}. {provider} bills it until you delete it. Connect to it from File › Set Up a New Server…, or delete it in {provider}’s console.':
@@ -187,6 +184,9 @@ const DE = {
   '{n} h': '{n} Std.',
   '{n} min': '{n} Min.',
   'Taskdesk: let an agent use {sites}?': 'Taskdesk: einen Agenten {sites} nutzen lassen?',
+  'Taskdesk: hand the {name} back to the server?': 'Taskdesk: {name} wieder dem Server geben?',
+  'Every chat can then use it without asking.': 'Jeder Chat kann sie dann ohne Nachfrage nutzen.',
+  'This computer refreshes the sign-in itself; the server gets only an access token that ends within an hour.': 'Dieser Computer erneuert die Anmeldung selbst; der Server bekommt nur einen Zugangs-Token, der nach höchstens einer Stunde endet.',
   Approve: 'Freigeben',
   Deny: 'Ablehnen',
   'This computer could not keep a key: {why}': 'Dieser Computer konnte keinen Schlüssel aufbewahren: {why}',
@@ -199,7 +199,7 @@ const DE = {
   'Your phone then gets its own copy: it shows them, opens them and approves their logins too. Nothing is readable on the server.':
     'Dein Handy bekommt dann eine eigene Kopie: Es zeigt sie, öffnet sie und gibt ihre Logins auch frei. Auf dem Server ist nichts lesbar.',
   Give: 'Geben',
-  'Allow for this task': 'Für diese Aufgabe erlauben',
+  'Allow for this chat': 'Für diesen Chat erlauben',
   'Don’t allow': 'Nicht erlauben',
   'A Taskdesk agent wants to start an agent chat on this computer.': 'Ein Taskdesk-Agent möchte auf diesem Computer einen Agent-Chat starten.',
   'A Taskdesk agent wants to use the apps on this computer in the background (Cua Driver) on this computer.':
@@ -207,9 +207,9 @@ const DE = {
   'A Taskdesk agent wants to run a step on this computer.': 'Ein Taskdesk-Agent möchte auf diesem Computer einen Schritt ausführen.',
   'A Taskdesk agent wants to use a file on this computer.': 'Ein Taskdesk-Agent möchte auf diesem Computer eine Datei nutzen.',
   'A Taskdesk agent wants to run a command on this computer.': 'Ein Taskdesk-Agent möchte auf diesem Computer einen Befehl ausführen.',
-  'Task: {title}': 'Aufgabe: {title}',
+  'Chat: {title}': 'Chat: {title}',
   unknown: 'unbekannt',
-  'A yes counts for this task for {hours} hours.': 'Ein Ja gilt für diese Aufgabe {hours} Stunden lang.',
+  'A yes counts for this chat for {hours} hours.': 'Ein Ja gilt für diesen Chat {hours} Stunden lang.',
   'You started this in Taskdesk.': 'Das hast du in Taskdesk gestartet.',
   '(1 more line)': '(1 weitere Zeile)',
   '({n} more lines)': '({n} weitere Zeilen)',
@@ -278,28 +278,30 @@ const DE = {
   'Paste the invite link your server’s setup gave you (taskdesk://join?…). A new one: Settings › Environments › Taskdesk network on a device that is in already, or sudo taskdesk-join on the server. No server yet? Set one up below.':
     'Füge den Einladungslink aus der Einrichtung deines Servers ein (taskdesk://join?…). Einen neuen gibt es unter Einstellungen › Umgebungen › Taskdesk-Netzwerk auf einem Gerät, das schon drin ist, oder mit sudo taskdesk-join auf dem Server. Noch kein Server? Richte unten einen ein.',
   'Can’t reach the Taskdesk server': 'Taskdesk-Server nicht erreichbar',
-  'Your network is on, but the server does not answer over the Taskdesk network. Your tasks keep running on the server.':
-    'Dein Netzwerk ist an, aber der Server antwortet nicht über das Taskdesk-Netzwerk. Deine Aufgaben laufen auf dem Server weiter.',
+  'Your network is on, but the server does not answer over the Taskdesk network. Your chats keep running on the server.':
+    'Dein Netzwerk ist an, aber der Server antwortet nicht über das Taskdesk-Netzwerk. Deine Chats laufen auf dem Server weiter.',
   'Connecting to the Taskdesk network…': 'Verbinde mit dem Taskdesk-Netzwerk …',
   'This computer is connecting to your server’s network. This takes a few seconds.': 'Dieser Computer verbindet sich mit dem Netzwerk deines Servers. Das dauert ein paar Sekunden.',
   'You are offline': 'Du bist offline',
-  'Taskdesk connects again by itself when your network is back. Your tasks keep running on the server.':
-    'Taskdesk verbindet sich von selbst wieder, sobald dein Netzwerk zurück ist. Deine Aufgaben laufen auf dem Server weiter.',
-  'Your network is on, but the server does not answer. Check that Tailscale (or your VPN) is connected. Your tasks keep running on the server.':
-    'Dein Netzwerk ist an, aber der Server antwortet nicht. Prüfe, ob Tailscale (oder dein VPN) verbunden ist. Deine Aufgaben laufen auf dem Server weiter.',
+  'Taskdesk connects again by itself when your network is back. Your chats keep running on the server.':
+    'Taskdesk verbindet sich von selbst wieder, sobald dein Netzwerk zurück ist. Deine Chats laufen auf dem Server weiter.',
+  'Your network is on, but the server does not answer. Check that Tailscale (or your VPN) is connected. Your chats keep running on the server.':
+    'Dein Netzwerk ist an, aber der Server antwortet nicht. Prüfe, ob Tailscale (oder dein VPN) verbunden ist. Deine Chats laufen auf dem Server weiter.',
   'The Taskdesk server has a problem': 'Der Taskdesk-Server hat ein Problem',
   'It answered with an error. It is probably restarting after an update.': 'Er hat mit einem Fehler geantwortet. Wahrscheinlich startet er nach einem Update neu.',
   'The Taskdesk service on this computer is starting. The first start can take up to a minute.': 'Der Taskdesk-Dienst auf diesem Computer startet. Der erste Start kann bis zu einer Minute dauern.',
-  'Taskdesk connects again by itself. Your tasks keep running on the server.': 'Taskdesk verbindet sich von selbst wieder. Deine Aufgaben laufen auf dem Server weiter.',
+  'Taskdesk connects again by itself. Your chats keep running on the server.': 'Taskdesk verbindet sich von selbst wieder. Deine Chats laufen auf dem Server weiter.',
   'Retry now': 'Jetzt erneut versuchen',
-  'Tasks on this Mac don’t need the server.': 'Aufgaben auf diesem Mac brauchen den Server nicht.',
-  'Use this Mac': 'Diesen Mac nutzen',
   'Invite link of your Taskdesk server': 'Einladungslink deines Taskdesk-Servers',
   'The invite link from your server’s setup.':
     'Der Einladungslink aus der Einrichtung deines Servers.',
   Connect: 'Verbinden',
   'No server yet? One with any cloud provider sets itself up, no SSH needed.': 'Noch kein Server? Einer bei einem beliebigen Cloud-Anbieter richtet sich selbst ein, ganz ohne SSH.',
   'Set up a new server': 'Neuen Server einrichten',
+  // The start page's demo (connect.cjs; web/demo.html)
+  'Just looking? Try Taskdesk with sample chats first, no server needed.': 'Erst mal schauen? Probier Taskdesk mit Beispiel-Chats aus, ganz ohne Server.',
+  'Try Taskdesk with sample chats. Nothing leaves this computer (D)': 'Probier Taskdesk mit Beispiel-Chats aus. Nichts verlässt diesen Computer (D)',
+  'Try the demo': 'Demo ausprobieren',
   'Back to your server setup': 'Zurück zur Einrichtung deines Servers',
   'Connect to another server with its invite link or address': 'Mit einem anderen Server verbinden, per Einladungslink oder Adresse',
   'Change server': 'Server wechseln',

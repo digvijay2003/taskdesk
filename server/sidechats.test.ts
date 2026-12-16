@@ -34,7 +34,7 @@ test('the person opens an empty side chat: same folder, it waits for the first m
   assert.equal(s.title, 'Side chat 1');
   assert.equal(s.status, 'input');
   assert.equal(s.pending, null);
-  assert.match(s.notes?.[0] ?? '', new RegExp(`side chat of the task .*${main.id}`));
+  assert.match(s.notes?.[0] ?? '', new RegExp(`side chat of the chat .*${main.id}`));
 });
 
 test("a side chat's agent gets the main chat's conversation as context; the side chat starts empty", async () => {

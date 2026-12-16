@@ -3,8 +3,8 @@
 /**
  * `acceptFirstMouse`: on macOS a click on the window while another app (a browser next to it) is active only activated the
  * window and never reached the page, so a one-shot button such as a card's "Remind me" quick pick seemed to do nothing.
- * With it macOS gives the page the click but leaves the other app active; `activate-preload.cjs` brings Taskdesk
- * forward on that click.
+ * With it macOS gives the page the click but leaves the other app active; the preload (`window:clicked`) brings
+ * Taskdesk forward on that click.
  *
  * Windows and Linux keep the system's own title bar (with its minimize, maximize and close buttons): `hiddenInset` and
  * the traffic lights exist only on macOS, and without a frame there would be no buttons at all. The menu bar hides

@@ -14,7 +14,8 @@ process.on('exit', () => fs.rmSync(data, { recursive: true, force: true }));
 fs.writeFileSync(
   path.join(data, 'people.json'),
   JSON.stringify({
-    people: [{ id: 'ana', name: 'Ana', logins: ['ana@example.com'], linuxUser: 'td-ana', admin: true, git: { name: 'Ana', email: 'ana@example.com' }, gateway: { port: 7400 }, accountOrder: [], allowAgentWake: 'no' }],
+    people: [{ id: 'ana', name: 'Ana', logins: ['ana@example.com'], linuxUser: 'td-ana', admin: true, git: { name: 'Ana', email: 'ana@example.com' }, gateway: { port: 7400 }, accountOrder: [], allowAgentWake: 'no' },
+      { id: 'bob', name: 'Bob', logins: ['bob@example.com'], linuxUser: 'td-bob', admin: false, git: { name: 'Bob', email: 'bob@example.com' }, gateway: { port: 7401 }, accountOrder: [], allowAgentWake: 'no' }],
   }),
 );
 const people = await import('./people.ts');
@@ -91,6 +92,19 @@ test('doneWindow: 14 days by default, each person their own, unknown values fall
   assert.equal(back.doneWindow, '14d');
 });
 
+test('chatSteps: unset by default (the Developer switch decides), each person their own, unknown values unset', async () => {
+  const { chatStepsMode } = await import('../web/turnfold.ts');
+  assert.equal(settings.getSettings('ana').chatSteps, null);
+  settings.saveSettings({ chatSteps: 'all' }, 'ana');
+  assert.equal(settings.getSettings('ana').chatSteps, 'all');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(data, 'people', 'ana', 'settings.json'), 'utf8')).chatSteps, 'all');
+  assert.equal(settings.adoptSettings({ chatSteps: 'loud' }, 'ana').chatSteps, null);
+  settings.saveSettings({ chatSteps: null }, 'ana');
+  settings.saveSettings({ features: { developer: false } } as never, 'ana');
+  const s = settings.getSettings('ana');
+  assert.equal(chatStepsMode(s.chatSteps, s.features.developer), 'hide', 'not a developer and no choice: Hide steps');
+});
+
 test('captchaOnComputer: on by default, each person their own', () => {
   assert.equal(settings.getSettings('ana').captchaOnComputer, true);
   settings.saveSettings({ captchaOnComputer: false }, 'ana');
@@ -135,4 +149,12 @@ test("botsShown reads the person's own Show Bots, not the one of the scope it ru
   assert.equal(settings.asPerson('ana', () => settings.botsShown('ana')), false);
   settings.saveSettings({ bots: true }, 'ana');
   assert.equal(settings.botsShown('ana'), true);
+});
+
+test('two people using the same provider id keep independent usage caps', () => {
+  settings.saveSettings({ providerCaps: { codex: { fiveHour: 60 } } }, 'ana');
+  settings.saveSettings({ providerCaps: { codex: { fiveHour: 90 } } }, 'bob');
+  settings.saveSettings({ providerCaps: {} }, 'bob');
+  assert.equal(settings.getSettings('ana').providerCaps?.codex.fiveHour, 60);
+  assert.deepEqual(settings.getSettings('bob').providerCaps, {});
 });

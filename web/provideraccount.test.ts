@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { accountLabel, accountOf, agentIdOf, firstInOrder, movedOrder, providerOf, statusLoader } from './provideraccount.ts';
+import { accountLabel, accountOf, capHit, agentIdOf, firstInOrder, movedOrder, providerOf, statusLoader } from './provideraccount.ts';
 
 const codex2 = { id: 'codex-2', name: 'OpenAI Codex', email: 'b@example.com' };
 const codex3 = { id: 'codex-3', name: 'OpenAI Codex' };
@@ -66,4 +66,14 @@ test('a task on an account reads as its agent, never as the account id', async (
   const ready = [{ id: 'codex', kind: 'codex' as const, name: 'OpenAI Codex', ready: true, status: 'Signed in', accountIds: ['codex', 'codex-3'] }];
   assert.deepEqual(freeFallbacks(ready, 'codex-3'), []);
   assert.equal(freeFallbacks(ready, 'claude').length, 1);
+});
+
+test('capHit: an account at its usage cap until the window resets (server fallback.ts overWindowCap)', () => {
+  const now = 1_000;
+  const usage = [{ window: '5h', pct: 82, resetsAt: now + 500 }, { window: 'week', pct: 40, resetsAt: now + 9_000 }];
+  assert.equal(capHit({ usage }, now), null);
+  assert.equal(capHit({ usage, cap: { fiveHour: 90 } }, now), null);
+  assert.deepEqual(capHit({ usage, cap: { fiveHour: 80 } }, now), { until: now + 500 });
+  assert.deepEqual(capHit({ usage, cap: { fiveHour: 80, sevenDay: 40 } }, now), { until: now + 9_000 });
+  assert.equal(capHit({ usage: [{ window: '5h', pct: 99, resetsAt: now - 1 }], cap: { fiveHour: 50 } }, now), null);
 });

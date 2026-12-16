@@ -28,7 +28,7 @@ const BODY = Math.ceil(SCREENSHOT_MAX_BYTES * 1.4) + 64 * 1024;
 function inputOf(ctx: Ctx, body: Record<string, unknown>): BuildInput | { error: string; status: number } {
   const taskId = typeof body.task === 'string' && body.task ? body.task : null;
   const task = taskId ? getTask(taskId) : null;
-  if (taskId && (!task || !can(ctx, task, 'read'))) return { error: 'No such task.', status: 404 };
+  if (taskId && (!task || !can(ctx, task, 'read'))) return { error: 'No such chat.', status: 404 };
   const inc = (body.include && typeof body.include === 'object' ? body.include : {}) as Partial<Record<keyof Parts, unknown>>;
   const include: Partial<Parts> = {};
   for (const k of ['system', 'errors', 'steps', 'screenshot'] as const) if (typeof inc[k] === 'boolean') include[k] = inc[k] as boolean;
@@ -64,17 +64,17 @@ export function register(router: Router) {
       // "self": the asking agent's task; in single-user mode the actor is 'system' and `via` names the task.
       const taskId = raw === 'self' ? (ctx.actor.kind === 'agent' ? ctx.actor.taskId : ctx.via ?? '') : raw;
       const task = getTask(taskId);
-      if (!task || !can(ctx, task, 'reply')) return json(res, 404, { error: 'No such task.' });
+      if (!task || !can(ctx, task, 'reply')) return json(res, 404, { error: 'No such chat.' });
       // An agent's issue text (bug or idea) for the person to approve: a card with the text and Send (offerDraft).
       if (typeof body.text === 'string' && body.text.trim()) {
         // Only the task's own agent (or the person): another task's agent would replace this task's open card.
-        if (byOf(ctx, task.id).foreign) return json(res, 403, { ok: false, error: 'Only the agent of this task puts its card up.' });
+        if (byOf(ctx, task.id).foreign) return json(res, 403, { ok: false, error: 'Only the agent of this chat puts its card up.' });
         const r = offerDraft(task.id, body.kind === 'idea' ? 'idea' : 'bug', String(body.title ?? ''), body.text);
         if (!r.ok) return json(res, 400, { ok: false, error: `Not shown: ${r.why}.` });
         // One open card at a time: it replaces the agent's earlier open card (not one whose command waits for a computer).
         for (const a of openAsks(task.id)) if (a.id !== r.card && !waitsForComputer(a)) closeAsk(task.id, a.id, 'Replaced by a newer card.');
         updateTask(task.id, { status: 'input', pending: 'ask' });
-        return json(res, 200, { ok: true, report: r.id, text: `Shown to ${userName(task.owner ?? null) || 'the person'} on a card with the exact text and the buttons Report it (via GitHub) and Report it (via Email). End your turn now. Their click is the approval: via GitHub Taskdesk starts a task that posts it, via Email it goes to support@taskdesk.dev; either way you are told. A message from them means they want a change (put the new text up the same way).` });
+        return json(res, 200, { ok: true, report: r.id, text: `Shown to ${userName(task.owner ?? null) || 'the person'} on a card with the exact text and the buttons Report it (via GitHub) and Report it (via Email). End your turn now. Their click is the approval: via GitHub Taskdesk starts a chat that posts it, via Email it goes to support@taskdesk.dev; either way you are told. A message from them means they want a change (put the new text up the same way).` });
       }
       const summary = String(body.summary ?? '').trim().slice(0, 500);
       if (!summary) return json(res, 400, { error: 'summary: one sentence about what went wrong' });

@@ -531,6 +531,33 @@ export function putSealedItem(person: string, slug: unknown, input: { id?: unkno
 
 /** Everything the phone needs to read and change the vaults itself: the sealed fields and its own "keep" copy of each
  *  vault's key (never the key itself). The history stays on the server. */
+/**
+ * A connector's sign-in sealed on a device (connseal.ts, docs/security-model.md "Connector sign-ins: the device mints
+ * the access token"): written as it came, in place of the item's value (or as a new item with the id the device sealed
+ * it with), without history: a rotated refresh token's predecessor is never kept. Bigger than a typed secret (a
+ * Microsoft token cache), so not through `putSealedItem`.
+ */
+export function putSealedSignin(person: string, slug: string, input: { id: string; title: string; name: string; service: string; box: Sealed }, now = Date.now()): StoredItem {
+  const v = mustRead(person, slug);
+  if (!ID.test(input.id)) throw new Error('Bad item id.');
+  const s = input.box;
+  if (!s || s.v !== 2 || typeof s.epk !== 'string' || typeof s.box !== 'string' || s.box.length > 400_000 || s.kid !== keyCodeOf(v.publicKey)) throw new Error('The sign-in is not sealed to this vault.');
+  let it = v.items.find((i) => i.id === input.id);
+  if (!it) {
+    it = { id: input.id, kind: 'secret', title: input.title.slice(0, 200), urls: [], hosts: [], createdAt: now, updatedAt: now, fields: {}, secret: { name: input.name, service: input.service } };
+    v.items.push(it);
+  }
+  it.fields = { value: { v: 2, epk: s.epk, box: s.box, kid: s.kid } };
+  delete it.history;
+  delete it.archivedAt;
+  it.updatedAt = now;
+  write(person, v);
+  return it;
+}
+
+/** A new item id (the device seals a sign-in that moves to another vault with it, `moveTo`). */
+export const newItemId = (): string => newId();
+
 export function phoneVaultsOf(person: string) {
   return storedVaults(person).map((v) => ({
     slug: v.slug,

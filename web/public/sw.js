@@ -19,24 +19,42 @@ self.addEventListener('push', (e) => {
       renotify: !!tag,
       icon: '/icon-512.png',
       requireInteraction: !!n.urgent,
-      data: { taskId: n.taskId || null, url: n.url || (n.taskId ? `/?task=${encodeURIComponent(n.taskId)}` : '/') },
+      actions: n.actions?.slice(0, self.Notification?.maxActions ?? 3),
+      data: { taskId: n.taskId || null, url: n.url || (n.taskId ? `/?task=${encodeURIComponent(n.taskId)}` : '/'),
+        taskVersion: n.taskVersion, answer: n.answer, askId: n.askId },
     }),
   );
 });
 
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
-  const { taskId, url } = e.notification.data || {};
+  const { taskId, url, taskVersion, answer, askId } = e.notification.data || {};
   e.waitUntil(
     (async () => {
+      const action = e.action;
+      const body = action === 'answer' && answer && askId ? { text: answer, askId, mode: 'continue' }
+        : action === 'remind' ? { until: Date.now() + 3600000, tz: Intl.DateTimeFormat().resolvedOptions().timeZone }
+        : action === 'archive' ? {} : null;
+      if (body && taskVersion && taskId && /^[a-zA-Z0-9_-]+$/.test(taskId)) {
+        const method = action === 'answer' ? 'reply' : action;
+        try {
+          const result = await fetch('/api/tasks/' + taskId + '/' + method, {
+            method: 'POST', mode: 'same-origin', redirect: 'error',
+            headers: { 'x-taskdesk': '1', 'content-type': 'application/json' },
+            body: JSON.stringify({ ...body, taskVersion }),
+          });
+          if (result.ok && (await result.json()).ok) return;
+        } catch { /* Offline, signed out or stale: show the chat. Never retry a write blindly. */ }
+      }
+      const reply = action === 'reply';
       const tabs = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
       const tab = tabs.find((c) => new URL(c.url).origin === self.location.origin);
       if (tab) {
         await tab.focus();
-        tab.postMessage({ type: 'taskdesk-open', taskId, url });
+        tab.postMessage({ type: 'taskdesk-open', taskId, url, reply });
         return;
       }
-      await self.clients.openWindow(url || '/');
+      await self.clients.openWindow(reply && taskId ? '/?task=' + encodeURIComponent(taskId) + '&reply=1' : url || '/');
     })(),
   );
 });

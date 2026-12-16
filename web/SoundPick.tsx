@@ -31,7 +31,7 @@ export function SoundPick({ flash }: { flash: (text: string) => void }) {
     try {
       const s = await addOwnSound(f);
       playSound(s.id);
-      flash(tr("“{name}” plays when a task needs you, and everyone on this Taskdesk can pick it now.", { name: s.name }));
+      flash(tr("“{name}” plays when a chat needs you, and everyone on this Taskdesk can pick it now.", { name: s.name }));
     } catch (e) {
       flash((e as Error).message);
     }

@@ -46,7 +46,7 @@
  "Set it up in Taskdesk on this computer": "Richte es in Taskdesk auf diesem Computer ein",
  "{n} could not be read.": "{n} konnten nicht gelesen werden.",
  "{n} vaults only there": "{n} Tresore nur dort",
- "A lock: every task needs your approval first ({biometry}), on this page. Their sign-in stays on the server.": "Ein Schloss: Jede Aufgabe braucht zuerst deine Freigabe ({biometry}), auf dieser Seite. Ihre Anmeldung bleibt auf dem Server.",
+ "A lock: every chat needs your approval first ({biometry}), on this page. Their sign-in stays on the server.": "Ein Schloss: Jeder Chat braucht zuerst deine Freigabe ({biometry}), auf dieser Seite. Ihre Anmeldung bleibt auf dem Server.",
  "last time": "letztes Mal",
  "No match. Pick Other (CSV) when your app exports a CSV file.": "Kein Treffer. Wähle „Other (CSV)“, wenn deine App eine CSV-Datei exportiert.",
  "Which password manager do you use?": "Welchen Passwort-Manager nutzt du?",

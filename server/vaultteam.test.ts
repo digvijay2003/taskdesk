@@ -59,7 +59,7 @@ test('a Bot sees its manager’s and team’s connectors, under names of their o
 
 test('protected_access for a teammate’s account asks that teammate, not the owner', () => {
   const t = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm', owner: 'ann' });
-  assert.throws(() => askAhead(t.id, 'bob@acme.example', 'Read the AWS sign-up code', {}), /not a connector of this task that asks you/);
+  assert.throws(() => askAhead(t.id, 'bob@acme.example', 'Read the AWS sign-up code', {}), /not a connector of this chat that asks you/);
   store.updateTask(t.id, { bot: { ...bot, manager: 'bob', team: ['bob'] } });
   const r = askAhead(t.id, 'bob@acme.example', 'Read the AWS sign-up code', {});
   assert.equal(r.grant.person, 'bob');

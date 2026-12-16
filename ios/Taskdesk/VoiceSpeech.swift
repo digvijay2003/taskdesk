@@ -349,7 +349,7 @@ struct SpeechServiceView: View {
             if s.keysHere {
                 LabeledContent(tr("{name} key", ["name": c.label])) {
                     HStack(spacing: 8) {
-                        Badge(text: c.hasKey ? tr("Saved") : tr("Not set"), kind: "")
+                        Badge(c.hasKey ? tr("Saved") : tr("Not set"))
                         Button(c.hasKey ? tr("Change key…") : tr("Add key…")) { changeKey = true }.buttonStyle(.borderless)
                     }
                 }
@@ -490,34 +490,33 @@ struct VoiceAdvancedSection: View {
         }
     }
 
-    private static func modelName(_ m: String) -> String {
-        ["sonnet", "haiku", "opus"].contains(m) ? m.prefix(1).uppercased() + m.dropFirst() : m
+    /// The server's display name of a clean-up model, else (older servers) the id.
+    private static func modelName(_ m: String, _ labels: [String: String]? = nil) -> String {
+        if let l = labels?[m], !l.isEmpty { return l }
+        return ["sonnet", "haiku", "opus"].contains(m) ? m.prefix(1).uppercased() + m.dropFirst() : m
     }
 
-    /// Every quick model of the person's providers, the recommended one (a cheap model of the main provider)
-    /// preselected; picking it again goes back to automatic.
+    /// Automatic (nil: a cheap model of the main provider, then the next subscription when that one is out; the
+    /// server's `autoCleanupModels`) or one fixed model of the person's providers, as on the web.
     @ViewBuilder private func cleanupModel(_ s: SpeechStatus, _ p: DictationPrefs.Prefs) -> some View {
         let rec = s.cleanupDefault
-        let current = p.cleanup?.model ?? rec
+        let recName = rec.map { r in Self.modelName(r.model, s.cleanupChoices.first { $0.provider == r.provider }?.labels) }
         VStack(alignment: .leading, spacing: 2) {
-            Picker(tr(V.cleanupModel), selection: Binding<SpeechModelRef?>(get: { current }, set: { picked in
-                guard let picked else { return }
-                let auto = picked == rec
-                speech.prefs?.cleanup = SpeechCleanup(on: true, model: auto ? nil : picked)
-                let model: Any = auto ? NSNull() : ["provider": picked.provider, "model": picked.model]
+            Picker(tr(V.cleanupModel), selection: Binding<SpeechModelRef?>(get: { p.cleanup?.model }, set: { picked in
+                speech.prefs?.cleanup = SpeechCleanup(on: true, model: picked)
+                let model: Any = picked.map { ["provider": $0.provider, "model": $0.model] } ?? NSNull()
                 Task { await speech.save(["cleanup": ["model": model]]) }
             })) {
-                if current == nil { Text(tr("Not set")).tag(SpeechModelRef?.none) }
+                Text(recName.map { tr("Automatic · {model}", ["model": $0]) } ?? tr("Automatic")).tag(SpeechModelRef?.none)
                 ForEach(s.cleanupChoices, id: \.provider) { c in
                     Section(c.name) {
                         ForEach(c.models, id: \.self) { m in
-                            let ref = SpeechModelRef(provider: c.provider, model: m)
-                            Text(ref == rec ? tr("{model} (Recommended)", ["model": Self.modelName(m)]) : Self.modelName(m)).tag(SpeechModelRef?.some(ref))
+                            Text(Self.modelName(m, c.labels)).tag(SpeechModelRef?.some(SpeechModelRef(provider: c.provider, model: m)))
                         }
                     }
                 }
             }
-            Text(tr("Recommended: a cheap, fast model of your main AI provider.")).font(.footnote).foregroundStyle(.secondary)
+            Text(tr("Automatic: a cheap, fast model of your main AI provider, and the next of your subscriptions when it runs out.")).font(.footnote).foregroundStyle(.secondary)
         }
     }
 }
@@ -531,27 +530,17 @@ enum LanguageAdd {
 
     struct Row: Equatable, Identifiable { var code: String; var name: String; var native: String; var id: String { code } }
 
-    /// Lower case without accents, so "maori" finds "Māori" and "francais" finds "Français".
-    static func fold(_ s: String) -> String { s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).lowercased() }
-
-    /// How well a row matches: 0 best, -1 no match. Code and name starts beat word starts beat a match inside (from 3 letters).
+    /// Exact matches for the code or native name rank beside an exact display name.
     static func score(_ row: Row, _ query: String) -> Int {
-        let q = fold(query.trimmingCharacters(in: .whitespaces))
-        if q.isEmpty { return 0 }
-        let name = fold(row.name), native = fold(row.native)
-        if row.code == q || name == q || native == q { return 0 }
-        if name.hasPrefix(q) { return 1 }
-        if native.hasPrefix(q) { return 2 }
-        let words = "\(name) \(native)".split(whereSeparator: { " (),-".contains($0) || $0.isWhitespace })
-        if words.contains(where: { $0.hasPrefix(q) }) { return 3 }
-        if q.count >= 3 && (name.contains(q) || native.contains(q)) { return 4 }
-        return -1
+        let full = SearchMatch.terms(query).joined(separator: " ")
+        if full.isEmpty || SearchMatch.fold(row.code) == full || SearchMatch.fold(row.native) == full { return 0 }
+        return SearchMatch.score([row.name, row.native, row.code], query) ?? -1
     }
 
     /// Empty query: the suggested ones first (in their order), then the others A–Z. A query: best matches first, then A–Z.
     static func list(_ rows: [Row], _ query: String, suggested: [String]) -> (suggested: [Row], rest: [Row]) {
         let az = { (a: Row, b: Row) in a.name.localizedCompare(b.name) == .orderedAscending }
-        if query.trimmingCharacters(in: .whitespaces).isEmpty {
+        if SearchMatch.terms(query).isEmpty {
             let top = suggested.compactMap { c in rows.first { $0.code == c } }
             return (top, rows.filter { !suggested.contains($0.code) }.sorted(by: az))
         }

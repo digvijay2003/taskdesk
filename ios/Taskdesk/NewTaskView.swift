@@ -23,6 +23,7 @@ struct NewTaskView: View {
     @State private var models: [ModelItem] = []
     @State private var providers: [ProviderUsage] = []
     @State private var pickingModel = false
+    @State private var showHireBot = false
     @State private var error: String?
     /// The project of a draft that did not start and came back here (when New task opened outside a project).
     @State private var draftProject: String?
@@ -42,7 +43,7 @@ struct NewTaskView: View {
         NavigationStack {
             Form {
                 if store.offline { Section { OfflineNote() }.listRowBackground(Color.clear).listRowInsets(EdgeInsets()) }
-                Section(tr("Task")) {
+                Section(tr("Chat")) {
                     // As in the reply box: tap the mic to speak the task, live grey text shows while recording and
                     // transcribing, ✓ puts the cleaned text into the box to edit, and Start sends it once ready.
                     VoiceObserving(voice: voice, dictation: dictation) {
@@ -95,7 +96,7 @@ struct NewTaskView: View {
                     Section {
                         ForEach(voiceOutbox.unsentNewTasks) { it in unsentRow(it) }
                     } header: { Text(tr("Not started")) } footer: {
-                        Text(tr("These voice tasks could not start. The recordings are kept on this {device} until you send or delete them.", ["device": Device.name]))
+                        Text(tr("These new chats by voice could not start. The recordings are kept on this {device} until you send or delete them.", ["device": Device.name]))
                     }
                 }
                 if store.me?.incognito == true {
@@ -104,6 +105,16 @@ struct NewTaskView: View {
                             .tint(Palette.live) // the global tint (ink) is near white in dark mode: the white knob would vanish
                     } footer: {
                         Text(incognito ? tr("The agent runs in an empty box. It knows nothing of you, your files, memory or connectors, and nothing of the server.") : tr("An agent that knows nothing of you."))
+                    }
+                }
+                if store.me?.caps?.bots == true && !incognito && files.isEmpty && project == nil {
+                    Section {
+                        Button { showHireBot = true } label: {
+                            Label(tr("Hire a Bot"), systemImage: "person.badge.plus")
+                        }
+                        .disabled(store.offline)
+                    } footer: {
+                        Text(tr("A teammate with a job and its own schedule"))
                     }
                 }
                 // Developer off (Optional features): no folder, model or place here, like the web's New task; the task
@@ -121,7 +132,7 @@ struct NewTaskView: View {
                 } footer: {
                     if cwd == "auto", let f = project?.cwd, !f.isEmpty {
                         Text(tr("Default working folder: {folder}", ["folder": f]))
-                    } else if cwd == "auto" { Text(tr("Taskdesk picks the folder from the task, or makes a new one.")) }
+                    } else if cwd == "auto" { Text(tr("Taskdesk picks the folder from the chat, or makes a new one.")) }
                 }
                 }
                 if !incognito && store.developer { Section { modelField } }
@@ -143,7 +154,7 @@ struct NewTaskView: View {
                 if let error { Text(error).foregroundStyle(.red) }
                 // More drafts that did not start wait: one comes back each time New task opens empty (web NewSession).
                 if !store.waitingDrafts.isEmpty {
-                    Text(prompt.isEmpty ? tr("Reopen New task to recover the saved draft.") : tr("Send or clear this draft, then reopen New task to recover the previous one."))
+                    Text(prompt.isEmpty ? tr("Reopen New chat to recover the saved draft.") : tr("Send or clear this draft, then reopen New chat to recover the previous one."))
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
@@ -158,7 +169,14 @@ struct NewTaskView: View {
                     }
                 }
             }
-            .navigationTitle(project.map { tr("New task in {project}", ["project": $0.name]) } ?? tr("New task"))
+            .sheet(isPresented: $showHireBot) {
+                HireBotSheet(initial: prompt) { id in
+                    dismiss()
+                    onCreated(id)
+                }
+                .environmentObject(store)
+            }
+            .navigationTitle(project.map { tr("New chat in {project}", ["project": $0.name]) } ?? tr("New chat"))
             .scrollDismissesKeyboard(.interactively)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -310,15 +328,16 @@ struct NewTaskView: View {
                 Text(it.failed ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(2)
             }
             Spacer()
-            Button(tr("Delete")) { withAnimation { voiceOutbox.discard(it.id) } }.buttonStyle(.borderless).foregroundStyle(Palette.inkMuted)
-            Button(tr("Send")) {
+            // Two capsules, not two plain words: side by side they read as one line of text (CapsuleButton).
+            CapsuleButton(tr("Delete"), danger: true) { withAnimation { voiceOutbox.discard(it.id) } }
+            CapsuleButton(tr("Send"), primary: true) {
                 guard let n = it.newTask else { return }
-                store.add(pendingTask(id: it.taskId, text: it.typed, voice: true, cwd: n.cwd, place: n.place ?? "", incognito: n.incognito))
+                store.start(pendingTask(id: it.taskId, text: it.typed, voice: true, cwd: n.cwd, place: n.place ?? "", incognito: n.incognito))
                 voiceOutbox.retry(it.id, store: store)
                 dismiss()
                 onCreated(it.taskId)
             }
-            .buttonStyle(.borderless).fontWeight(.semibold).disabled(store.offline)
+            .disabled(store.offline)
         }
     }
 
@@ -330,7 +349,7 @@ struct NewTaskView: View {
             .map { $0.replacing(#/[ \t]+/#, with: " ").trimmingCharacters(in: .whitespaces) }
             .first(where: { !$0.isEmpty }) ?? ""
         // The server's title for a voice task until its transcript is in (routes/tasks.ts VOICE_TITLE).
-        let title = first.count > 80 ? String(first.prefix(77)) + "…" : (first.isEmpty ? (voice ? "Voice message" : "New task") : first)
+        let title = first.count > 80 ? String(first.prefix(77)) + "…" : (first.isEmpty ? (voice ? "Voice message" : "New chat") : first)
         return TaskItem(id: id, title: title, prompt: text, cwd: cwd == "auto" || incognito ? "~" : cwd, status: "working", busy: true, pending: nil, updatedAt: now, createdAt: now, place: place.isEmpty || incognito ? nil : place, owner: store.me?.person, incognito: incognito ? true : nil)
     }
 
@@ -355,7 +374,7 @@ struct NewTaskView: View {
         if let file {
             let st = store
             took = nil
-            store.add(t)
+            store.start(t)
             dismiss()
             onCreated(id)
             Task {
@@ -369,24 +388,26 @@ struct NewTaskView: View {
         }
         guard let api = store.api else { return }
         took = nil
-        store.add(t)
+        store.start(t)
         dismiss()
         onCreated(id)
         Task {
             do {
                 let full = await files.composeWhenReady(text)
-                _ = try await api.newTask(prompt: full, cwd: incognito ? "" : cwd, place: place.isEmpty ? nil : place, id: id, incognito: incognito,
+                let created = try await api.newTask(prompt: full, cwd: incognito ? "" : cwd, place: place.isEmpty ? nil : place, id: id, incognito: incognito,
                                        provider: pick?.provider, model: pick?.model, traits: picks, projectId: projectId)
+                store.finishStarting(id, task: created)
                 if projectId != nil { store.projectsDue() }
                 _ = await store.refresh()
             } catch {
                 // The answer may be what got lost: when the server knows the id, the task did start.
                 if await api.taskExists(id) == true {
+                    store.finishStarting(id)
                     _ = await store.refresh()
                     return
                 }
                 store.drop(id)
-                let why = tr("The task did not start: {message}", ["message": error.localizedDescription])
+                let why = tr("The chat did not start: {message}", ["message": error.localizedDescription])
                 store.waitingDrafts.append(WaitingDraft(text: text, id: id, projectId: incognito ? nil : projectId, error: why))
                 store.failure = why
             }
@@ -417,6 +438,9 @@ struct SettingsView: View {
     @AppStorage(Store.autoNextKey) private var autoNext = false
     /// Settings › Chats. `-demoBehavior 1` opens it (screenshots).
     @State private var showBehavior = UserDefaults.standard.bool(forKey: "demoBehavior")
+    /// `-demoTodos 1` (simulator shots): opens Settings › To-dos at once.
+    @State private var showTodos = UserDefaults.standard.bool(forKey: "demoTodos")
+    @State private var showDemoAccounts = UserDefaults.standard.string(forKey: "demoAccounts") != nil
     /// Settings › Environments (the map). `-demoEnvironments 1` opens it (screenshots).
     @State private var showEnvironments = UserDefaults.standard.bool(forKey: "demoEnvironments")
     /// Settings › Notifications. `-demoNotifications 1` opens it (screenshots).
@@ -430,7 +454,7 @@ struct SettingsView: View {
     @State private var updateLoaded = false
     /// SERVER = DESKTOP = MOBILE: set when this app is not on the server's channel (server/track.ts).
     @State private var track: TrackReport?
-    /// The side products' switches and use: the Chat apps row's state (Off while the personal assistant is off).
+    /// The side products' switches and use: the Messenger apps row's state (Off while the personal assistant is off).
     @State private var facts: FeatureFacts?
     /// Keys that need the person (a missing value, a failed check), for the Keys row.
     @State private var keysNeed = 0
@@ -471,6 +495,8 @@ struct SettingsView: View {
         .task { if !isDemo, let api = store.api { facts = try? await FeatureFacts.load(api) } }
         .task { if !isDemo, let api = store.api { keysNeed = (try? await api.secretsNeeds()) ?? 0 } }
         .navigationDestination(isPresented: $showBehavior) { BehaviorView() }
+        .navigationDestination(isPresented: $showTodos) { TodoSettingsView() }
+        .navigationDestination(isPresented: $showDemoAccounts) { AIModelsView() }
         .navigationDestination(isPresented: $showEnvironments) { DevicesView() }
         .navigationDestination(isPresented: $showNotifications) { NotificationsView() }
         .navigationBarTitleDisplayMode(inTab ? .large : .inline)
@@ -494,6 +520,8 @@ struct SettingsView: View {
         case "browser": return store.pairing != nil && !isDemo
         // Admins of a shared server only (GET/POST /api/people-admin refuse everyone else).
         case "people": return store.multiplayer && store.me?.admin == true && !isDemo
+        // To-dos: the person's style, groups and imports live on the server (the demo shows style and groups).
+        case "todos": return store.pairing != nil
         // Keys on a keyboard: only while one is connected (PhoneKeys.swift).
         case "keybindings": return keyboard.connected
         default: return true
@@ -504,6 +532,8 @@ struct SettingsView: View {
         switch e.id {
         case "behavior":
             NavigationLink { BehaviorView() } label: { rowLabel(e, value: behaviorSummary) }
+        case "todos":
+            NavigationLink { TodoSettingsView() } label: { rowLabel(e) }
         case "notifications":
             NavigationLink { NotificationsView() } label: { rowLabel(e, value: Push.shared.enabled ? nil : tr("Off")) }
         case "voice":
@@ -613,8 +643,8 @@ struct SettingsView: View {
     /// The Sessions row's hint: what differs from the defaults, else "Default".
     private var behaviorSummary: String {
         var on: [String] = []
-        if autoNext { on.append(tr("Next task")) }
-        if store.me?.workingChip == true { on.append(tr("Working chip")) }
+        if autoNext { on.append(tr("Next chat")) }
+        if store.me?.workingChip == true { on.append(tr("Working separately")) }
         return on.isEmpty ? tr("Default") : on.joined(separator: " · ")
     }
 }
@@ -673,12 +703,14 @@ struct ProfileView: View {
     }
 }
 
-/// Settings › Notifications: this phone's push (the main switch, its state, a test), then one switch per kind that
-/// reaches it. The web's Settings › Notifications has the browser's own switches in the same place
+/// Settings › Notifications: this phone's push (the main switch, its state, a test), the sound when a task needs you,
+/// then one switch per kind that reaches it. The web's Settings › Notifications has the browser's own switches in the same place
 /// (web/settings.cases.json).
 struct NotificationsView: View {
     @ObservedObject private var push = Push.shared
     @State private var testResult: String?
+    @State private var soundOn = PushSound.load().on
+    @State private var soundPick = PushSound.load().pick
     private typealias N = SettingsTree.Notifications
 
     var body: some View {
@@ -704,9 +736,28 @@ struct NotificationsView: View {
                     ? tr("This build of the app has no push notifications (it was built without a paid Apple developer team). Everything else works: open the app to see what needs you. For push, build it with a paid team and give Taskdesk an Apple push key (docs/iphone.md).")
                     : push.serverReady == false && push.enabled
                     ? tr("Taskdesk cannot reach this phone: it has no Apple push key for this app and its push relay is off or not reachable. Its admin adds a key with scripts/push-key.sh or leaves TASKDESK_PUSH_RELAY on (docs/iphone.md). Open the app to see what needs you.")
-                    : push.enabled ? tr("A tap opens the task or the request.") : tr("Off: Taskdesk sends this {device} no notifications. Requests for your computer and protected accounts still wait in the app.", ["device": Device.name])))
+                    : push.enabled ? tr("A tap opens the chat or the request.") : tr("Off: Taskdesk sends this {device} no notifications. Requests for your computer and protected accounts still wait in the app.", ["device": Device.name])))
             }
             if push.enabled && push.permission != .denied && !push.buildHasNoPush {
+                // Sound when a task needs you, like the web's switch and Sound picker (PushSound.swift): picking plays it.
+                Section {
+                    Toggle(tr(N.sound), isOn: Binding(get: { soundOn }, set: { on in
+                        soundOn = on
+                        PushSound.save(on: on, pick: soundPick)
+                    }))
+                    .tint(Palette.live)
+                    if soundOn {
+                        Picker(tr("Sound"), selection: Binding(get: { soundPick }, set: { id in
+                            soundPick = id
+                            PushSound.save(on: soundOn, pick: id)
+                            PushSound.preview(id)
+                        })) {
+                            ForEach(PushSound.builtins + [PushSound.system], id: \.self) { id in Text(PushSound.name(id)).tag(id) }
+                        }
+                    }
+                } footer: {
+                    Text(tr("Plays on a chat's notification, also while the app is open. System sound: this device's own. This device only."))
+                }
                 Section {
                     ForEach(Push.kinds) { k in
                         Toggle(isOn: Binding(get: { !push.off.contains(k.id) }, set: { on in Task { await push.setKind(k.id, on: on) } })) {
@@ -749,9 +800,10 @@ struct AppView: View {
     @EnvironmentObject var store: Store
     @ObservedObject private var l10n = L10n.shared
     @AppStorage(Store.chatFullscreenKey) private var chatFullscreen = false
+    @AppStorage(AppTheme.key) private var appThemeRaw = AppTheme.system.rawValue
     @AppStorage(LinkOpening.whereKey) private var linksWhere = ""
-    @AppStorage(QuickLink.key) private var quickLink = QuickLink.fallback
     @AppStorage(Haptics.key) private var haptics = true
+    @AppStorage(SideHide.key) private var hiddenSectionsRaw = ""
     @State private var showTour = false
     @State private var error: String?
     /// Agents may use the clipboard: the person's own, read from /api/settings/personal; nil until read (or an older server).
@@ -765,6 +817,11 @@ struct AppView: View {
                     Text("English").tag(Lang.en) // i18n-ignore: a language's own name, the same in every language
                     Text("Deutsch").tag(Lang.de) // i18n-ignore
                 }
+                Picker(tr(A.appearance), selection: Binding<AppTheme>(get: { AppTheme(rawValue: appThemeRaw) ?? .system }, set: { appThemeRaw = $0.rawValue })) {
+                    Text(tr("System")).tag(AppTheme.system)
+                    Text(tr("Light")).tag(AppTheme.light)
+                    Text(tr("Dark")).tag(AppTheme.dark)
+                }
                 if store.pairing != nil, store.pairing?.isDemo != true { FeatureSwitch(id: "developer") }
                 // clipboard_set (server/clipboard.ts): on all the person's devices; this phone copies while the app is open.
                 if let on = clipboard {
@@ -773,6 +830,19 @@ struct AppView: View {
                 }
             } footer: {
                 Text(error ?? tr("Language: on all your devices."))
+            }
+            Section {
+                ForEach(SideRow.sidebarGroup) { row in
+                    Toggle(tr(row.label), isOn: Binding(
+                        get: { SideHide.isShown(SideHide.read(hiddenSectionsRaw), row) },
+                        set: { on in
+                            hiddenSectionsRaw = SideHide.encode(SideHide.set(SideHide.read(hiddenSectionsRaw), row, hide: !on))
+                        }
+                    ))
+                    .tint(Palette.live)
+                }
+            } header: { Text(tr(A.sidebar)) } footer: {
+                Text(tr("These switches control which sections appear on this device."))
             }
             Section {
                 // The web's choices (Ask each time, Server browser) plus the phone's two; the server browser only where
@@ -791,18 +861,19 @@ struct AppView: View {
                     .tint(Palette.live)
                 Toggle(tr(A.haptics), isOn: $haptics)
                     .tint(Palette.live)
-                HStack {
-                    Text(tr(A.quickLink))
-                    TextField("https://…", text: $quickLink).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .multilineTextAlignment(.trailing)
-                }
             } header: { Text(tr(A.thisDevice)) } footer: {
-                Text(tr("Full width: on a wide screen a task opens with the chat over the whole width. Quick link: a page one tap away in the list, e.g. your intranet. This device only."))
+                Text(tr("Full width: on a wide screen a chat opens over the whole width. This device only."))
             }
             Section {
                 Button { showTour = true } label: { Label(tr(A.welcomeTour), systemImage: "hand.wave") }
                 Link(destination: Privacy.url) { Label(tr(A.privacy), systemImage: "hand.raised") }
             } header: { Text(tr(A.help)) }
+            if let api = store.api, !api.pairing.isDemo {
+                Section(tr(A.advanced)) {
+                    FeatureSwitch(id: "inbox")
+                    if store.inboxOn { UndoSendPicker(api: api) }
+                }
+            }
         }
         .navigationTitle(tr(SettingsTree.entry("app").key))
         .navigationBarTitleDisplayMode(.inline)
@@ -852,6 +923,7 @@ struct BehaviorView: View {
     @EnvironmentObject var store: Store
     @AppStorage(Store.autoNextKey) private var autoNext = false
     @State private var chipError: String?
+    @State private var stepsError: String?
     @State private var namesError: String?
     /// The person's own switches on the server (urgency, Bots, only my tasks, default folder, follow-ups, runs).
     @State private var personal: PersonalSettings?
@@ -875,17 +947,16 @@ struct BehaviorView: View {
                     }
                 }
             } header: { Text(tr(B.taskList)) } footer: {
-                Text(chipError ?? tr("Working: its own chip next to Needs you. Bots: off hides them for you, your Bots keep waking up. Only my chats: no Mine / Everyone switch. On all your devices."))
+                Text(chipError ?? tr("Working separately: a list of their own next to Needs you. Bots: off hides them for you, your Bots keep waking up. Only my chats: no Mine / Everyone switch. On all your devices."))
             }
-            // To-dos (web/issues.ts todoStyle): a plain checklist or the advanced page; an older server does not send it.
-            if let style = personal?.todoStyle {
+            // "Steps in the chat" (web/turnfold.ts): an older server does not send it, then the section stays hidden.
+            if let mode = store.me?.chatSteps {
                 Section {
-                    Picker(tr(B.todoStyle), selection: Binding(get: { IssueRules.simpleStyle(style) ? "simple" : "advanced" }, set: { v in Task { await setPersonal("todoStyle", v) } })) {
-                        Text(tr("Simple")).tag("simple")
-                        Text(tr("Advanced")).tag("advanced")
+                    Picker(tr(B.chatSteps), selection: Binding(get: { ChatSteps(rawValue: mode) ?? .fold }, set: { m in Task { await setChatSteps(m) } })) {
+                        ForEach(ChatSteps.allCases, id: \.self) { Text(tr($0.label)).tag($0) }
                     }
-                } header: { Text(tr(B.todos)) } footer: {
-                    Text(tr("Simple: a plain checklist by due date. Advanced: like Linear, with a board, status, priority and tags. Your own setting, on all your devices"))
+                } header: { Text(tr(B.inChat)) } footer: {
+                    Text(stepsError ?? tr("How much of the agent's work the chat shows: a finished turn as one line, every step, or only messages and cards"))
                 }
             }
             Section {
@@ -900,7 +971,7 @@ struct BehaviorView: View {
                         .tint(Palette.live)
                 }
             } header: { Text(tr(B.needsYou)) } footer: {
-                Text(personalError ?? tr("Urgency: the most important tasks in Needs you come first. Next task: after a decision, the next task that needs you opens by itself; this device only. Runs: a workflow run or a Bot's wake-up with only a low-impact report goes back to Scheduled or Bots; the report stays in its chat."))
+                Text(personalError ?? tr("Urgency: the most important chats in Needs you come first. Next chat: after a decision, the next chat that needs you opens by itself; this device only. Runs: a scheduled run or a Bot's wake-up with only a low-impact report goes back to Scheduled or Bots; the report stays in its chat."))
             }
             if personal != nil || store.me?.namesInAppLanguage != nil {
                 Section {
@@ -914,7 +985,7 @@ struct BehaviorView: View {
                             .tint(Palette.live)
                     }
                 } header: { Text(tr(B.newTasks)) } footer: {
-                    Text(namesError ?? tr("Default folder: new tasks with the Automatic folder start here when your message names no project. Follow-ups: agents start no new task for a follow-up and propose no splits. On all your devices."))
+                    Text(namesError ?? tr("Default folder: new chats with the Automatic folder start here when your message names no project. Follow-ups: agents start no new chat for a follow-up and propose no splits. On all your devices."))
                 }
             }
         }
@@ -952,6 +1023,22 @@ struct BehaviorView: View {
         } catch {
             personal = before
             personalError = error.localizedDescription
+        }
+    }
+
+    /// "Steps in the chat", the person's own setting on the server. Instant like the language: a failed call moves it back.
+    private func setChatSteps(_ next: ChatSteps) async {
+        guard let api = store.api, let before = store.me?.chatSteps, next.rawValue != before else { return }
+        let beforeSet = store.me?.chatStepsSet
+        stepsError = nil
+        store.me?.chatSteps = next.rawValue
+        store.me?.chatStepsSet = next.rawValue
+        do {
+            store.me?.chatSteps = try await api.setChatSteps(next.rawValue)
+        } catch {
+            store.me?.chatSteps = before
+            store.me?.chatStepsSet = beforeSet
+            stepsError = error.localizedDescription
         }
     }
 
@@ -1060,7 +1147,7 @@ struct VoiceView: View {
 
     /// The footer: what each row does, and the scope.
     private var note: String {
-        let s = tr("Voice input: the mic in the reply box and in New task. On all your devices.") + " " + tr("Speech service: who makes the final text. On this {device}, Apple's speech to text makes it and Taskdesk gets only the text; voice messages are always transcribed by Taskdesk. Live text: a quick preview in this language while you speak. This device only.", ["device": Device.name])
+        let s = tr("Voice input: the mic in the reply box and in New chat. On all your devices.") + " " + tr("Speech service: who makes the final text. On this {device}, Apple's speech to text makes it and Taskdesk gets only the text; voice messages are always transcribed by Taskdesk. Live text: a quick preview in this language while you speak. This device only.", ["device": Device.name])
         return SpeechToText.deviceAvailable ? s : s + " " + tr("Needs iOS 26.")
     }
 

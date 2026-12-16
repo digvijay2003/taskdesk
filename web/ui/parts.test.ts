@@ -4,10 +4,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { CHIP_SIZES, DOT_TONES, NOTICE_TONES, PROGRESS_SIZES, PROGRESS_TONES, noticeRole, progressValue } from "./classes.ts";
+import { CHIP_SIZES, COUNT_TONES, DOT_TONES, ICON_BUTTON_SIZES, ICON_SIZES, NOTICE_TONES, PROGRESS_SIZES, PROGRESS_TONES, STATUS_STATES, noticeRole, progressValue } from "./classes.ts";
 
 const spec = JSON.parse(fs.readFileSync(new URL("./parts.cases.json", import.meta.url), "utf8"));
-const css = ["dot", "progress", "chip", "notice"].map((f) => fs.readFileSync(new URL(`../css/${f}.css`, import.meta.url), "utf8")).join("\n");
+const css = ["dot", "progress", "chip", "notice", "count", "status-mark", "button"].map((f) => fs.readFileSync(new URL(`../css/${f}.css`, import.meta.url), "utf8")).join("\n");
 /** The declarations of the first rule whose selector is exactly `sel`. */
 const rule = (sel: string) => {
   const esc = sel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -81,4 +81,26 @@ test("parts spec: every colour is a token of design/tokens.json", () => {
 test("parts rules: a Progress value and a Notice's role", () => {
   for (const c of spec.progress.clamp) assert.equal(progressValue(c.in === null ? NaN : c.in), c.out, String(c.in));
   for (const c of spec.notice.role) assert.equal(noticeRole(c.tone), c.role, c.tone);
+});
+
+test("parts spec: Count, StatusMark, icon sizes and icon buttons are the web's", () => {
+  assert.deepEqual(keys(spec.count.tones), [...COUNT_TONES].sort());
+  const c = rule(".count");
+  assert.equal(px(c, "height"), spec.count.height);
+  assert.equal(px(c, "min-width"), spec.count.minWidth);
+  assert.match(c, /border-radius: var\(--radius-full\)/); // a pill: round at its 16 px height (spec.count.radius)
+  assert.equal(tokenOf(c, "background"), spec.count.tones.neutral.fill);
+  assert.equal(tokenOf(c, "color"), spec.count.tones.neutral.text);
+  assert.equal(tokenOf(rule(".count.strong"), "background"), spec.count.tones.strong.fill);
+  assert.deepEqual(keys(spec.statusMark.tones), [...STATUS_STATES].sort());
+  assert.equal(px(rule(".smark"), "width"), spec.statusMark.sizes.md);
+  assert.equal(tokenOf(rule(".smark"), "color"), "ink-faint");
+  for (const [state, token] of Object.entries<string>(spec.statusMark.tones)) {
+    if (token === "ink-faint") assert.doesNotMatch(css, new RegExp(`\\.smark\\[data-state="${state}"\\]`), state);
+    else assert.match(css, new RegExp(`\\.smark\\[data-state="${state}"\\][^{]*\\{ color: var\\(--${token}\\)`), state);
+  }
+  assert.deepEqual(spec.iconSizes.web, ICON_SIZES);
+  assert.deepEqual(keys(spec.iconButton.sizes), [...ICON_BUTTON_SIZES].sort());
+  assert.equal(px(rule(".icon-btn"), "width"), spec.iconButton.sizes.md);
+  assert.equal(px(rule(".icon-btn.sm"), "width"), spec.iconButton.sizes.sm);
 });

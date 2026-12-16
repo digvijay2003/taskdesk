@@ -1,6 +1,6 @@
 // Sealed connector credentials (lib/credseal.mjs) and the gateway's sealed calls (lib/gateway.mjs sealedCall): the
-// clear copies go once Taskdesk sealed them, an approval brings its credential along, a renewed token goes back to be
-// sealed again at once, and nothing of it stays on disk after the approval.
+// clear copies go once Taskdesk sealed them, the export carries what the approving device refreshes with, an approval
+// brings only the access token that device minted, and nothing of it stays on disk after the approval.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import http from 'node:http'
@@ -66,43 +66,89 @@ test('export, drop only what was sealed, import back; GitHub and phone-held ones
   assert.throws(() => cs.importCred('ms', { ...ms, env: {} }, b, { dir }), /changed since its sign-in was sealed/)
 })
 
-test('materialize puts the files into the approval folder; collect sees a renewal', () => {
-  const grant = fs.mkdtempSync(path.join(root, 'grant-'))
-  const b = { v: 1, files: [{ env: 'MS365_MCP_TOKEN_CACHE_PATH', content: 'C1' }, { env: 'WORKSPACE_MCP_CREDENTIALS_DIR', name: 'me@example.com.json', content: 'G1' }] }
-  const m = cs.materialize({ ...ms, env: { ...ms.env, ...google.env } }, b, grant)
-  assert.ok(m.env.MS365_MCP_TOKEN_CACHE_PATH.startsWith(grant))
-  assert.equal(fs.readFileSync(m.env.MS365_MCP_TOKEN_CACHE_PATH, 'utf8'), 'C1')
-  assert.equal(fs.readFileSync(path.join(m.env.WORKSPACE_MCP_CREDENTIALS_DIR, 'me@example.com.json'), 'utf8'), 'G1')
-  assert.equal(cs.collect(b, m.files), null)
-  fs.writeFileSync(m.env.MS365_MCP_TOKEN_CACHE_PATH, 'C2')
-  assert.equal(cs.collect(b, m.files).files[0].content, 'C2')
+test('mintOf: what the approving device refreshes with, for a remote OAuth entry, a Google file and a Microsoft cache', () => {
+  const remote = cs.mintOf({ type: 'http', url: 'https://mcp.example.com/mcp' }, { v: 1, logins: { accessToken: 'A', refreshToken: 'R', clientId: 'cid', clientSecret: 'reg-secret', tokenEndpoint: 'https://auth.example.com/token', resource: 'https://mcp.example.com/mcp' } })
+  assert.deepEqual(remote, { kind: 'oauth', tokenUrl: 'https://auth.example.com/token', clientId: 'cid', clientSecret: 'reg-secret', refreshToken: 'R', resource: 'https://mcp.example.com/mcp' })
+  // An own OAuth app: its secret from the key store, never a copy in the entry.
+  const own = cs.mintOf({ type: 'http', oauthClient: { id: 'app', secret: '${APP_SECRET}' } }, { v: 1, logins: { refreshToken: 'R', clientId: 'app', clientSecret: 'old', tokenEndpoint: 'https://auth.example.com/token' } }, { secret: n => (n === 'APP_SECRET' ? 'from-store' : null) })
+  assert.equal(own.clientSecret, 'from-store')
+  // No refresh token (tokens that do not expire): the token itself, like an API key.
+  assert.deepEqual(cs.mintOf({ type: 'http' }, { v: 1, logins: { accessToken: 'LONG', clientId: 'c' } }), { kind: 'static', accessToken: 'LONG' })
+  const g = cs.mintOf(google, { v: 1, files: [{ env: 'WORKSPACE_MCP_CREDENTIALS_DIR', name: 'me@example.com.json', content: JSON.stringify({ token: 'A', refresh_token: 'GR', token_uri: 'https://oauth2.googleapis.com/token', client_id: 'gid', client_secret: 'gsec', scopes: ['s1', 's2'] }) }] })
+  assert.deepEqual(g, { kind: 'oauth', tokenUrl: 'https://oauth2.googleapis.com/token', clientId: 'gid', clientSecret: 'gsec', refreshToken: 'GR', scope: 's1 s2', account: 'me@example.com' })
+  const cache = { Account: { a: { username: 'me@outlook.example' } }, AccessToken: { t: { target: 'Mail.Read User.Read openid profile' } }, RefreshToken: { r: { client_id: 'msid', secret: 'MR' } } }
+  const m = cs.mintOf({ ...ms, env: { ...ms.env, MS365_MCP_TENANT_ID: 'consumers' } }, { v: 1, files: [{ env: 'MS365_MCP_TOKEN_CACHE_PATH', content: JSON.stringify(cache) }] })
+  assert.deepEqual(m, { kind: 'oauth', tokenUrl: 'https://login.microsoftonline.com/consumers/oauth2/v2.0/token', clientId: 'msid', refreshToken: 'MR', scope: 'Mail.Read User.Read offline_access', account: 'me@outlook.example' })
+  assert.equal(cs.mintOf(ms, { v: 1, files: [{ env: 'MS365_MCP_TOKEN_CACHE_PATH', content: 'not json' }] }), null)
+  assert.equal(cs.withMint(ms, null), null)
+
+  // Multi-account MSAL cache: mintOf picks the matching account and refuses to mint another account's token.
+  const multi = {
+    Account: {
+      a1: { home_account_id: 'u1', username: 'alice@outlook.example' },
+      a2: { home_account_id: 'u2', username: 'bob@outlook.example' },
+    },
+    AccessToken: {
+      t1: { home_account_id: 'u1', target: 'Mail.Read openid' },
+      t2: { home_account_id: 'u2', target: 'Calendars.Read profile' },
+    },
+    RefreshToken: {
+      r1: { home_account_id: 'u1', client_id: 'cid-a', secret: 'RT-A' },
+      r2: { home_account_id: 'u2', client_id: 'cid-b', secret: 'RT-B' },
+    },
+  }
+  const bob = { ...ms, email: 'bob@outlook.example', env: { ...ms.env, MS365_MCP_EXPECTED_USERNAME: 'bob@outlook.example' } }
+  const bobMint = cs.mintOf(bob, { v: 1, files: [{ env: 'MS365_MCP_TOKEN_CACHE_PATH', content: JSON.stringify(multi) }] })
+  assert.deepEqual(bobMint, { kind: 'oauth', tokenUrl: 'https://login.microsoftonline.com/common/oauth2/v2.0/token', clientId: 'cid-b', refreshToken: 'RT-B', scope: 'Calendars.Read offline_access', account: 'bob@outlook.example' })
+  const carol = { ...ms, email: 'carol@outlook.example', env: { ...ms.env, MS365_MCP_EXPECTED_USERNAME: 'carol@outlook.example' } }
+  assert.equal(cs.mintOf(carol, { v: 1, files: [{ env: 'MS365_MCP_TOKEN_CACHE_PATH', content: JSON.stringify(multi) }] }), null)
 })
 
-test('materialize and collect keep token files strictly inside the approval folder', () => {
-  const grant = fs.mkdtempSync(path.join(root, 'grant-'))
-  const env = 'WORKSPACE_MCP_CREDENTIALS_DIR'
-  const bad = ['../escaped.json', '../../escaped.json', '..\\escaped.json', 'sub/inner.json', '..', '.', '']
-  const b = {
-    v: 1,
-    files: [
-      ...bad.map(name => ({ env, name, content: 'X' })),
-      { env: 'toString', name: 'proto.json', content: 'X' },
-      { env: 'MS365_MCP_TOKEN_CACHE_PATH', content: 'X' },
-      { env, name: 'me@example.com.json', content: 'G1' },
-    ],
+test('shared legacy MS365 cache: sealing one connector only drops its own account and leaves siblings intact', () => {
+  const dir = fs.mkdtempSync(path.join(root, 'kshared-'))
+  const work = { ...ms, email: 'work@outlook.example', env: { ...ms.env, MS365_MCP_EXPECTED_USERNAME: 'work@outlook.example' } }
+  const home = { ...ms, email: 'home@outlook.example', env: { ...ms.env, MS365_MCP_EXPECTED_USERNAME: 'home@outlook.example' } }
+  const connectors = { 'ms-work': work, 'ms-home': home }
+  fs.writeFileSync(path.join(dir, 'connectors.json'), JSON.stringify({ connectors }))
+  fs.mkdirSync(path.join(dir, 'ms365'))
+  const shared = {
+    Account: {
+      a1: { home_account_id: 'w1', username: 'work@outlook.example' },
+      a2: { home_account_id: 'h1', username: 'home@outlook.example' },
+    },
+    AccessToken: {
+      t1: { home_account_id: 'w1', target: 'Mail.Read' },
+      t2: { home_account_id: 'h1', target: 'Calendars.Read' },
+    },
+    RefreshToken: {
+      r1: { home_account_id: 'w1', client_id: 'cid', secret: 'RT-WORK' },
+      r2: { home_account_id: 'h1', client_id: 'cid', secret: 'RT-HOME' },
+    },
   }
-  const m = cs.materialize({ ...google, env: { ...google.env, MS365_MCP_TOKEN_CACHE_PATH: '..' } }, b, grant)
-  assert.deepEqual(m.files.map(f => f.name), ['me@example.com.json'])
-  assert.equal(m.env.toString, Object.prototype.toString)
-  assert.ok(!fs.existsSync(path.join(grant, 'escaped.json')))
-  assert.ok(!fs.existsSync(path.join(path.dirname(grant), 'escaped.json')))
-  assert.equal(fs.readFileSync(path.join(m.env[env], 'me@example.com.json'), 'utf8'), 'G1')
-  // A symlink planted at the token path is not followed on renewal.
-  const outside = path.join(root, 'outside-secret.json')
-  fs.writeFileSync(outside, 'SECRET')
-  fs.rmSync(m.files[0].path)
-  fs.symlinkSync(outside, m.files[0].path)
-  assert.equal(cs.collect(b, m.files), null)
+  const cacheFile = path.join(dir, 'ms365', 'token-cache.json')
+  const selFile = path.join(dir, 'ms365', 'selected.json')
+  fs.writeFileSync(cacheFile, JSON.stringify(shared))
+  fs.writeFileSync(selFile, JSON.stringify({ username: 'home@outlook.example' }))
+
+  const exported = cs.exportCred('ms-work', work, { dir })
+  assert.equal(exported.files.length, 1, 'selected.json belongs to ms-home, not exported with ms-work')
+  const expJson = JSON.parse(exported.files[0].content)
+  assert.deepEqual(Object.keys(expJson.Account), ['a1'])
+  assert.deepEqual(Object.keys(expJson.RefreshToken), ['r1'])
+
+  assert.equal(cs.dropCred('ms-work', work, { dir, hash: cs.credHash(exported) }), true)
+  // ms-work is gone from the clear cache, while ms-home stays intact.
+  assert.equal(cs.exportCred('ms-work', work, { dir }), null)
+  const remaining = JSON.parse(fs.readFileSync(cacheFile, 'utf8'))
+  assert.deepEqual(Object.keys(remaining.Account), ['a2'])
+  assert.deepEqual(Object.keys(remaining.RefreshToken), ['r2'])
+  assert.equal(fs.existsSync(selFile), true, 'ms-home selected account stayed')
+
+  // Unsealing ms-work merges it back without clobbering ms-home.
+  cs.importCred('ms-work', work, exported, { dir })
+  const merged = JSON.parse(fs.readFileSync(cacheFile, 'utf8'))
+  assert.deepEqual(Object.keys(merged.Account).sort(), ['a1', 'a2'])
+  assert.deepEqual(Object.keys(merged.RefreshToken).sort(), ['r1', 'r2'])
 })
 
 // A local connector whose server reads its token file and renews it on every call.
@@ -118,10 +164,9 @@ readline.createInterface({ input: process.stdin }).on('line', l => {
   if (m.method === 'tools/list') return out({ jsonrpc: '2.0', id: m.id, result: { tools: [{ name: 'mail', inputSchema: { type: 'object' } }] } })
   if (m.method === 'tools/call') {
     const env = JSON.parse(process.env.TASKDESK_KIT_GRANT_ENV || '{}')
-    const file = env.MS365_MCP_TOKEN_CACHE_PATH
-    const had = file && fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : 'none'
-    if (file) fs.writeFileSync(file, had + '+renewed')
-    return out({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: JSON.stringify({ had, file: file ?? null, keys: process.env.TASKDESK_KIT_GRANT_KEYS ?? null }) }] } })
+    const dir = env.WORKSPACE_MCP_CREDENTIALS_DIR
+    const file = dir ? dir + '/' + fs.readdirSync(dir)[0] : null
+    return out({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: JSON.stringify({ env, file, content: file ? JSON.parse(fs.readFileSync(file, 'utf8')) : null, keys: process.env.TASKDESK_KIT_GRANT_KEYS ?? null, pid: process.pid }) }] } })
   }
   if (m.id !== undefined) out({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'nope' } })
 })
@@ -137,10 +182,8 @@ async function start(connectors) {
   return { g, dir, u: `http://127.0.0.1:${g.servers[0].address().port}/u/alice` }
 }
 
-test('a sealed local connector: free list from the kept one, calls only with the approval\'s credential, a renewal goes back at once, nothing stays', async () => {
-  const resealed = []
-  gw._setReseal(async (_store, name, grant, cred) => void resealed.push({ name, grant: grant.id, cred }))
-  const { g, dir, u } = await start({ mail: { ...ms, level: 'approval', sealed: { at: 'x' } } })
+test('a sealed local connector: free list from the kept one, calls only with the access token the device minted, a new token a new server, nothing stays', async () => {
+  const { g, dir, u } = await start({ mail: { ...google, level: 'approval', sealed: { at: 'x' } }, outlook: { ...ms, level: 'approval', sealed: { at: 'x' } } })
   try {
     const url = `${u}/mcp/mail`
     // Kept from the last answer: the free list works without anything to sign in with.
@@ -154,31 +197,44 @@ test('a sealed local connector: free list from the kept one, calls only with the
     // The approval's headers alone (the gateway restarted, say): Taskdesk is told to send the credential again.
     const missing = await (await post(url, { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'mail', arguments: {} } }, headers)).json()
     assert.equal(missing.error.code, gw.CRED_MISSING)
-    // Only from this machine, only with the approval's own token.
-    const cred = { v: 1, files: [{ env: 'MS365_MCP_TOKEN_CACHE_PATH', content: 'T1' }], keys: { MS_KEY: 'k1' } }
-    const give = await post(`${u}/grant`, { id: 'grant_seal01', token: 'grant-token-0123456789', name: 'mail', cred, until: Date.now() + 60_000 })
-    assert.equal(give.status, 200)
+    const cred = { v: 1, minted: { accessToken: 'AT-one', expiresAt: Date.now() + 3600_000, scope: 's1 s2', account: 'me@example.com' }, keys: { G_KEY: 'k1' } }
+    assert.equal((await post(`${u}/grant`, { id: 'grant_seal01', token: 'grant-token-0123456789', name: 'mail', cred, until: Date.now() + 7200_000 })).status, 200)
     const wrong = await (await post(url, { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'mail', arguments: {} } }, { ...headers, 'x-taskdesk-grant-token': 'another-token-0123456789' })).json()
     assert.equal(wrong.error.code, gw.CRED_MISSING)
-    const r = await (await post(url, { jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'mail', arguments: {} } }, headers)).json()
-    const got = JSON.parse(r.result.content[0].text)
-    assert.equal(got.had, 'T1')
-    assert.deepEqual(JSON.parse(got.keys), { MS_KEY: 'k1' })
+    const got = JSON.parse((await (await post(url, { jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'mail', arguments: {} } }, headers)).json()).result.content[0].text)
+    // The access token alone: no refresh token, nothing a server could renew with.
+    assert.equal(got.content.token, 'AT-one')
+    assert.equal(got.content.refresh_token, null)
+    assert.deepEqual(got.content.scopes, ['s1', 's2'])
+    assert.ok(got.file.endsWith('/me@example.com.json'))
     assert.ok(!got.file.startsWith(dir), 'the token file is in the approval folder, not in the kit folder')
-    // The server renewed it: sealed again at once.
-    await until('the renewal goes back', () => resealed.length === 1)
-    assert.equal(resealed[0].cred.files[0].content, 'T1+renewed')
-    // The next call reads the renewed one.
-    const r2 = await (await post(url, { jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'mail', arguments: {} } }, headers)).json()
-    assert.equal(JSON.parse(r2.result.content[0].text).had, 'T1+renewed')
+    assert.deepEqual(JSON.parse(got.keys), { G_KEY: 'k1' })
+    // The device refreshed (a new token from Taskdesk): a new server with it, the old folder goes.
+    await post(`${u}/grant`, { id: 'grant_seal01', token: 'grant-token-0123456789', name: 'mail', cred: { ...cred, minted: { ...cred.minted, accessToken: 'AT-two' } }, until: Date.now() + 7200_000 })
+    const got2 = JSON.parse((await (await post(url, { jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'mail', arguments: {} } }, headers)).json()).result.content[0].text)
+    assert.equal(got2.content.token, 'AT-two')
+    assert.notEqual(got2.pid, got.pid)
+    await until('the first token\'s folder goes', () => !fs.existsSync(got.file))
+    // Its token ends within two minutes: not passed on, Taskdesk gets a new one first.
+    await post(`${u}/grant`, { id: 'grant_seal01', token: 'grant-token-0123456789', name: 'mail', cred: { ...cred, minted: { ...cred.minted, accessToken: 'AT-three', expiresAt: Date.now() + 60_000 } }, until: Date.now() + 7200_000 })
+    const ends = await (await post(url, { jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'mail', arguments: {} } }, headers)).json()
+    assert.equal(ends.error.code, gw.MINT_NEEDED)
+    // A credential of before (the whole sign-in, no minted token) is refused: the device must mint.
+    await post(`${u}/grant`, { id: 'grant_seal05', token: 'grant-token-0123456789', name: 'outlook', cred: { v: 1, files: [{ env: 'MS365_MCP_TOKEN_CACHE_PATH', content: 'T1' }] }, until: Date.now() + 60_000 })
+    const old = await (await post(`${u}/mcp/outlook`, { jsonrpc: '2.0', id: 8, method: 'tools/call', params: { name: 'mail', arguments: {} } }, { ...headers, 'x-taskdesk-grant': 'grant_seal05' })).json()
+    assert.match(old.error.message, /Update the Taskdesk app/)
+    // Microsoft: the token in MS365_MCP_OAUTH_TOKEN, nothing else.
+    await post(`${u}/grant`, { id: 'grant_seal06', token: 'grant-token-0123456789', name: 'outlook', cred: { v: 1, minted: { accessToken: 'MS-AT', expiresAt: Date.now() + 3600_000 } }, until: Date.now() + 60_000 })
+    const msr = JSON.parse((await (await post(`${u}/mcp/outlook`, { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'mail', arguments: {} } }, { ...headers, 'x-taskdesk-grant': 'grant_seal06' })).json()).result.content[0].text)
+    assert.deepEqual(msr.env, { MS365_MCP_OAUTH_TOKEN: 'MS-AT' })
     // Nothing in the clear in the kit folder.
     for (const f of fs.readdirSync(dir, { recursive: true })) {
       const p = path.join(dir, f)
-      if (fs.statSync(p).isFile()) assert.ok(!fs.readFileSync(p, 'utf8').includes('T1'), `${f} holds the credential`)
+      if (fs.statSync(p).isFile()) assert.ok(!fs.readFileSync(p, 'utf8').includes('AT-'), `${f} holds the token`)
     }
-    const grantFolder = path.dirname(got.file)
+    const grantFolder = path.dirname(got2.file)
     await g.close()
-    assert.equal(fs.existsSync(grantFolder), false, 'the approval folder goes with its server')
+    await until('the approval folder goes with its server', () => !fs.existsSync(grantFolder))
   } finally {
     await g.close()
   }
@@ -197,13 +253,13 @@ test('a sealed remote connector signs in with the approval\'s login only', async
   try {
     fs.writeFileSync(path.join(dir, 'gateway-logins.json'), JSON.stringify({ remote: { clientId: 'c' } }))
     const headers = { 'x-taskdesk-grant': 'grant_seal02', 'x-taskdesk-grant-token': 'grant-token-0123456789', 'x-taskdesk-grant-mode': 'read', 'x-taskdesk-grant-expires': String(Date.now() + 60_000) }
-    await post(`${u}/grant`, { id: 'grant_seal02', token: 'grant-token-0123456789', name: 'remote', cred: { v: 1, logins: { accessToken: 'AT-sealed', clientId: 'c' } }, until: Date.now() + 60_000 })
+    await post(`${u}/grant`, { id: 'grant_seal02', token: 'grant-token-0123456789', name: 'remote', cred: { v: 1, minted: { accessToken: 'AT-sealed', expiresAt: Date.now() + 3600_000 } }, until: Date.now() + 60_000 })
     const r = await post(`${u}/mcp/remote`, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'x', arguments: {} } }, headers)
     assert.equal(r.status, 200)
     assert.deepEqual(seen, ['Bearer AT-sealed'])
     assert.ok(!fs.readFileSync(path.join(dir, 'gateway-logins.json'), 'utf8').includes('AT-sealed'), 'never written here')
     // Sealed for another connector (an agent pointed it elsewhere since): nothing goes there.
-    await post(`${u}/grant`, { id: 'grant_seal04', token: 'grant-token-0123456789', name: 'remote', cred: { v: 1, def: 'another-connector', logins: { accessToken: 'AT-sealed', clientId: 'c' } }, until: Date.now() + 60_000 })
+    await post(`${u}/grant`, { id: 'grant_seal04', token: 'grant-token-0123456789', name: 'remote', cred: { v: 1, def: 'another-connector', minted: { accessToken: 'AT-sealed', expiresAt: Date.now() + 3600_000 } }, until: Date.now() + 60_000 })
     const other = await (await post(`${u}/mcp/remote`, { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'x', arguments: {} } }, { ...headers, 'x-taskdesk-grant': 'grant_seal04' })).json()
     assert.match(other.error.message, /changed since its sign-in was sealed/)
     assert.equal(seen.length, 1)

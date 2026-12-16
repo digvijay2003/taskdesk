@@ -2,6 +2,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { blockedSite, cookiesForSite, normSite, onSite, siteOf, sitesOf, storageForSite, type Cookie } from './sitefilter.ts';
 
+test('siteOf: an IPv6 address stays whole, a port goes', () => {
+  assert.equal(siteOf('fe80::1'), 'fe80::1');
+  assert.equal(siteOf('[::1]'), '[::1]');
+  assert.equal(siteOf('[::1]:8080'), '[::1]');
+  assert.equal(siteOf('localhost:5270'), 'localhost');
+  assert.equal(siteOf('app.stripe.com:443'), 'stripe.com');
+  assert.ok(!onSite('fe80::1', 'fe80::2'), 'two addresses are two sites');
+});
+
 test('siteOf: the registrable site of a host', () => {
   assert.equal(siteOf('.app.stripe.com'), 'stripe.com');
   assert.equal(siteOf('dashboard.stripe.com'), 'stripe.com');

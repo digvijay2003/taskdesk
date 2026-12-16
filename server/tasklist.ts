@@ -6,6 +6,7 @@
 
 import type { Task } from './store.ts';
 import { HEAVY } from '../web/tasksync.ts';
+import { matches as searchMatches } from '../web/search.ts';
 
 export { HEAVY };
 
@@ -54,13 +55,9 @@ export const MAX_PAGE = 200;
 
 export type ArchivePage<T> = { tasks: T[]; /** The cursor of the next page, null at the end. */ next: string | null; /** How many tasks the archive holds (matching `q`). */ total?: number };
 
-/** The words of a search, lower case. */
-const words = (q: string) => q.toLowerCase().split(/\s+/).filter(Boolean);
-
-/** Every word somewhere in the task's title, prompt, brief, folder or id. */
+/** Every term somewhere in the task's title, prompt, brief, folder or id (case and accents do not count). */
 export function matches(t: Pick<Task, 'id' | 'title' | 'prompt' | 'cwd'> & { brief?: string }, q: string): boolean {
-  const hay = `${t.title ?? ''} ${t.prompt ?? ''} ${t.brief ?? ''} ${t.cwd ?? ''} ${t.id}`.toLowerCase();
-  return words(q).every((w) => hay.includes(w));
+  return searchMatches([t.title, t.prompt, t.brief, t.cwd, t.id], q);
 }
 
 /**
@@ -75,14 +72,19 @@ export function archivePage<T extends Pick<Task, 'id' | 'title' | 'prompt' | 'cw
   const asked = Math.floor(Number(opts.limit));
   const limit = Math.min(MAX_PAGE, asked > 0 ? asked : PAGE);
   const cur = parseCursor(opts.before);
-  const q = (opts.q ?? '').trim();
-  const sorted = list
-    .filter((t) => t.status === 'archived' && (!q || matches(t, q)))
-    .sort((a, b) => archivedTime(b) - archivedTime(a) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
-  const after = cur ? sorted.filter((t) => archivedTime(t) < cur.time || (archivedTime(t) === cur.time && t.id < cur.id)) : sorted;
+  const q = opts.q ?? '';
+  let total = 0;
+  const after: T[] = [];
+  for (const t of list) {
+    if (t.status !== 'archived' || !matches(t, q)) continue;
+    // The total includes earlier pages, but only the remaining rows need sorting.
+    total++;
+    if (!cur || archivedTime(t) < cur.time || (archivedTime(t) === cur.time && t.id < cur.id)) after.push(t);
+  }
+  after.sort((a, b) => archivedTime(b) - archivedTime(a) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
   const tasks = after.slice(0, limit);
   const last = tasks[tasks.length - 1];
-  return { tasks, next: after.length > limit && last ? `${archivedTime(last)}_${last.id}` : null, total: sorted.length };
+  return { tasks, next: after.length > limit && last ? `${archivedTime(last)}_${last.id}` : null, total };
 }
 
 export function parseCursor(s: string | null | undefined): { time: number; id: string } | null {

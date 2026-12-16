@@ -69,7 +69,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export type SolverOpts = { profile: string; bin: string; userAgent: string | null; sandbox: boolean; env: NodeJS.ProcessEnv; extraArgs?: string[] | (() => string[]); persona?: () => Record<string, unknown> | null;
   /** A site that shows a check and is not careful yet moves to careful mode first (true: moved; the tab then reloads
    *  through the careful exit, no browser restart: the local proxy takes the route at once, browserproxy.ts). */
-  toCareful?: (site: string) => Promise<boolean>;
+  toCareful?: (site: string, targetId?: string) => Promise<boolean>;
 };
 type Result = { ok: boolean; why: string; cookies: Cookie[] };
 
@@ -225,7 +225,7 @@ export class ChallengeWatcher {
     if (this.o.toCareful) {
       this.busy.add(site);
       try {
-        if (await this.o.toCareful(site)) {
+        if (await this.o.toCareful(site, targetId)) {
           console.log(`[browser ${this.o.profile}] Cloudflare check on ${site}: moved the site to careful mode`);
           await this.reload(mux, targetId);
           return;

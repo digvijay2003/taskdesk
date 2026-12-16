@@ -7,22 +7,11 @@
 // never merges or deploys, also without the team profile. And on a server the heavy-job slots wrap a heavy Bash
 // command (heavy.ts), as for Claude Code. Tests: agentloop.test.ts, loophooks.test.ts.
 import { levelBlock } from '../kit/hooks/merge-needs-green.mjs';
-import { matches, preToolHooks, runHook, type GuardAnswer, type HookEntry } from '../kit/lib/pretool.mjs';
+import { matches, preToolHooks, runHook, unwrapCallTool, type GuardAnswer, type HookEntry } from '../kit/lib/pretool.mjs';
 
 // The hooks themselves live in the kit (kit/lib/pretool.mjs), so the hook Codex runs (kit/hooks/engine-guard.mjs) reads
 // and runs them the same way.
-export { matches, preToolHooks, runHook, type GuardAnswer, type HookEntry };
-
-/** Unwraps a `connectors.call_tool` invocation into the target MCP tool call it forwards to, or null when listing tools. */
-export function unwrapCallTool(tool: string, input: Record<string, unknown>): { tool: string; input: Record<string, unknown> } | null {
-  if (tool !== 'mcp__connectors__call_tool' && tool !== 'call_tool') return null;
-  const server = typeof input.server === 'string' ? input.server : '';
-  const target = typeof input.tool === 'string' ? input.tool : '';
-  if (!server || !target) return null;
-  const raw = input.arguments;
-  const args = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
-  return { tool: `mcp__${server}__${target}`, input: args };
-}
+export { matches, preToolHooks, runHook, unwrapCallTool, type GuardAnswer, type HookEntry };
 
 /**
  * The loop's guard for one session: before each tool call, the Bot level, then every matching hook (in order; the

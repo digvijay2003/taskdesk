@@ -1,9 +1,9 @@
-// Automatic model routing ("Automatic" in New tasks use and New task). It works the same on every subscription (Claude,
-// ChatGPT through Codex, Google through Antigravity; fallback.ts): one small model call at the start of a task picks
-// the strong or the fast model for it (Claude: Opus or Sonnet; others: their own most capable and default model), the
-// subscription comes from the person's order or the one with the most room left, and a task on the fast model that
-// gets stuck moves up to the strong one by itself for the rest of the task. A model the person picks by hand always
-// wins and turns routing off for that task.
+// Automatic model and effort routing ("Automatic" in New tasks use and New task). It works the same on every
+// subscription (Claude, ChatGPT through Codex, Google through Antigravity, ACP agents; fallback.ts): small model
+// call(s) at the start of a task pick the model tier (strong or fast) and reasoning effort (low, medium or high,
+// bounded by the mode), the subscription comes from the person's order or the one with the most room left, and a task
+// on the fast model that gets stuck moves up to the strong one (and steps effort up) for the rest of the task. A model
+// the person picks by hand always wins and turns routing off for that task.
 //
 // Pure parts here (tested in modelroute.test.ts); the calls and the task updates are in runner.ts and tools.ts.
 import { clip } from '../web/imagerefs.ts';
@@ -13,69 +13,159 @@ export const AUTO_PROVIDER = 'auto';
 export const AUTO_MODEL = 'auto';
 export const isAuto = (v: { provider?: unknown; model?: unknown } | null | undefined) => !!v && (v.provider === AUTO_PROVIDER || v.model === AUTO_MODEL);
 
-/** A task's routing state (Task.route): `pending` until the start call picked; `up`: it moved up after getting stuck.
- *  `pick` names the tier with Claude's model names for stored tasks: `opus` = strong, `sonnet` = fast, on every provider. */
-/** `turns`: turns done on Sonnet (the early check runs after EARLY_CHECK_TURN of them); `checked`: the early check ran.
- *  `mode`: this task's own mode, picked in the reply box's model picker; none: the person's setting. */
-export type Route = { pick: 'pending' | 'opus' | 'sonnet'; reason?: string; up?: boolean; errors?: number; turns?: number; checked?: boolean; mode?: RouteMode };
+/** Reasoning effort levels Automatic can pick across engines (`low`, `medium`, `high`). */
+export type RouteEffort = 'low' | 'medium' | 'high';
+export const ROUTE_EFFORTS: RouteEffort[] = ['low', 'medium', 'high'];
+export const isRouteEffort = (v: unknown): v is RouteEffort => ROUTE_EFFORTS.includes(v as RouteEffort);
 
-/** How much Automatic leans to the strong model (Settings › AI providers, each person's own). Economy: one start call, doubt →
- *  fast. Balanced (default): two start calls, fast only when both agree, doubt → strong. Quality: every task on the strong
- *  model, no call. */
+/** A task's routing state (Task.route): `pending` until the start call picked; `up`: it moved up after getting stuck.
+ *  `pick` names the tier with Claude's model names for stored tasks: `opus` = strong, `sonnet` = fast, on every provider.
+ *  `effort`: the routed reasoning level (`low` | `medium` | `high`), kept provider-agnostic across fallback switches.
+ *  `turns`: turns done on Sonnet (the early check runs after EARLY_CHECK_TURN of them); `checked`: the early check ran.
+ *  `mode`: this task's own mode, picked in the reply box's model picker; none: the person's setting. */
+export type Route = { pick: 'pending' | 'opus' | 'sonnet'; effort?: RouteEffort; reason?: string; up?: boolean; errors?: number; turns?: number; checked?: boolean; mode?: RouteMode };
+
+/** How much Automatic leans to the strong model and higher effort (Settings › AI providers, each person's own):
+ *  - Economy: 1 start call, model doubt → fast, effort in {low, medium} (equal split, high not allowed).
+ *  - Balanced (default): 2 start calls, fast only when both agree, effort in {low, medium, high} (medium preferred for
+ *    standard tasks; low and high equally preferred for their respective tasks; disagreement → medium).
+ *  - Quality: every task on the strong model, 1 start call for effort in {medium, high} (equal split, low not allowed). */
 export type RouteMode = 'economy' | 'balanced' | 'quality';
 export const ROUTE_MODES: RouteMode[] = ['economy', 'balanced', 'quality'];
 export const routeModeOf = (v: unknown): RouteMode => (ROUTE_MODES.includes(v as RouteMode) ? (v as RouteMode) : 'balanced');
 /** The mode a routed task runs in: its own (Route.mode) wins over the person's setting. */
 export const taskRouteMode = (route: { mode?: unknown } | null | undefined, personMode: unknown): RouteMode => (ROUTE_MODES.includes(route?.mode as RouteMode) ? (route!.mode as RouteMode) : routeModeOf(personMode));
-/** Start calls per mode (0: no call, the task stays on the strong model). */
-export const routeCalls = (mode: RouteMode) => (mode === 'quality' ? 0 : mode === 'economy' ? 1 : 2);
+/** Start calls per mode: Economy 1, Balanced 2, Quality 1 (for effort on the strong model). */
+export const routeCalls = (mode: RouteMode) => (mode === 'balanced' ? 2 : 1);
+
+/** Clamps a reasoning effort into the levels allowed by `mode` (Economy: no high; Quality: no low). */
+export function clampEffort(mode: RouteMode, effort: RouteEffort): RouteEffort {
+  if (mode === 'economy' && effort === 'high') return 'medium';
+  if (mode === 'quality' && effort === 'low') return 'medium';
+  return effort;
+}
+
+/** Steps effort up one notch when a routed task moves up after getting stuck, bounded by `mode`. */
+export function stepUpEffort(mode: RouteMode, current?: RouteEffort): RouteEffort {
+  if (mode === 'economy') return 'medium';
+  return current === 'low' ? 'medium' : 'high';
+}
 
 /** The model a task starts on until the router picked: Opus, the fail-safe. */
 export const ROUTE_START = 'opus';
 
-export const routeSystem = `You pick the model for a coding agent's task: "strong" (the most capable model) or "fast" (a quicker, cheaper one). Reply with ONLY one JSON object: {"model":"strong"|"fast","reason":"<one short sentence, max 15 words>"}.
-Pick "strong" when the agent must change or build something non-trivial: backend or server logic, security, auth, payments, secrets, databases and migrations, deploys or changes to production, architecture or work across many files or apps, long tasks with many steps, and every bug or "fix" whose cause is not obvious (crashes, races, state or sync mismatches, flaky behaviour).
-Pick "fast" when the work is small or only reads: questions and lookups (also about production or a server, when nothing is changed), web research, price or product comparisons, reading and summarising mail, Slack, calls or documents, a small one-setting change on a computer, UI tweaks and styling, copy and text, docs, tests, simple well-described features with an obvious place in the code.
-When still in doubt, pick "strong".`;
+export const routeSystem = `You pick the model and reasoning effort for a coding agent's task: model "strong" (the most capable model) or "fast" (a quicker, cheaper one), and effort "low", "medium" or "high". Reply with ONLY one JSON object: {"model":"strong"|"fast","effort":"low"|"medium"|"high","reason":"<one short sentence, max 15 words>"}.
+Model:
+- Pick "strong" when the agent must change or build something non-trivial: backend or server logic, security, auth, payments, secrets, databases and migrations, deploys or changes to production, architecture or work across many files or apps, long tasks with many steps, and every bug or "fix" whose cause is not obvious (crashes, races, state or sync mismatches, flaky behaviour).
+- Pick "fast" when the work is small or only reads: questions and lookups (also about production or a server, when nothing is changed), web research, price or product comparisons, reading and summarising mail, Slack, calls or documents, a small one-setting change on a computer, UI tweaks and styling, copy and text, docs, tests, simple well-described features with an obvious place in the code.
+- When still in doubt on model, pick "strong".
+Effort:
+- Prefer "medium" as the default for standard tasks: writing or updating code, UI components, translations or unit tests, multi-part codebase explanations, normal features, routine debugging, or whenever in doubt.
+- Give "low" and "high" equal preference for their respective tasks: pick "low" only for trivial or shallow work (greetings, quick single-fact lookups, short summaries, or a one-line typo, copy or config tweak with no logic); pick "high" for deep or high-stakes reasoning (non-obvious root-cause bugs, races, subtle state mismatches, complex multi-file architecture, security, auth, payments or database migrations).`;
 
-/** The start call's system text in a mode: Economy turns the doubt rule round. */
-export const routeSystemFor = (mode: RouteMode) => (mode === 'economy' ? routeSystem.replace('When still in doubt, pick "strong".', 'When still in doubt, pick "fast": only clearly hard work gets "strong".') : routeSystem);
+export const economyRouteSystem = `You pick the model and reasoning effort for a coding agent's task: model "strong" (the most capable model) or "fast" (a quicker, cheaper one), and effort "low" or "medium" ("high" is not allowed). Reply with ONLY one JSON object: {"model":"strong"|"fast","effort":"low"|"medium","reason":"<one short sentence, max 15 words>"}.
+Model:
+- Pick "strong" when the agent must change or build something non-trivial: backend or server logic, security, auth, payments, secrets, databases and migrations, deploys or changes to production, architecture or work across many files or apps, long tasks with many steps, and every bug or "fix" whose cause is not obvious (crashes, races, state or sync mismatches, flaky behaviour).
+- Pick "fast" when the work is small or only reads: questions and lookups (also about production or a server, when nothing is changed), web research, price or product comparisons, reading and summarising mail, Slack, calls or documents, a small one-setting change on a computer, UI tweaks and styling, copy and text, docs, tests, simple well-described features with an obvious place in the code.
+- When still in doubt on model, pick "fast": only clearly hard work gets "strong".
+Effort ("high" is not allowed; aim for an equal split between "low" and "medium"):
+- Pick "low" for all read-only work (questions, lookups, web research, summaries, multi-part codebase explanations, PR or diff reviews), greetings, copy/docs/translations, unit tests for an existing helper, and small single-file UI, CSS, validation or config changes.
+- Pick "medium" for building new features or UI components with state, CLI commands, multi-file code changes or refactors, backend/API logic, and bug fixes that require investigation.`;
+
+export const qualityRouteSystem = `You pick the reasoning effort for a coding agent's task on the strongest model: "medium" or "high" ("low" is not allowed). Reply with ONLY one JSON object: {"effort":"medium"|"high","reason":"<one short sentence, max 15 words>"}.
+Aim for an equal split between "medium" and "high" ("low" is not allowed):
+- Pick "medium" for read-only questions, lookups, summaries, codebase explanations, copy, docs, translations, unit tests for an existing helper, and small single-file UI tweaks or typo fixes.
+- Pick "high" for building features with state or logic, multi-file changes or refactors, bug fixes and root-cause debugging (crashes, races, state or sync mismatches), architecture, security, auth, payments, secrets, database migrations and production deploys.`;
+
+/** The start call's system text in a mode. */
+export const routeSystemFor = (mode: RouteMode) => (mode === 'economy' ? economyRouteSystem : mode === 'quality' ? qualityRouteSystem : routeSystem);
 
 /** The last `max` characters of `text`, without half an emoji at the start (`clip` is the same for the end): strict
  *  model APIs refuse a request with half a surrogate pair. */
 const clipStart = (text: string, max: number) => text.slice(-max).replace(/^[\uDC00-\uDFFF]/, '');
 
 /** The question for the start call: the task text (cut) and its folder. */
-export function routePrompt(t: { prompt: string; cwd: string; title?: string }): string {
+export function routePrompt(t: { prompt: string; cwd: string; title?: string }, mode?: RouteMode): string {
   const text = t.prompt.length > 5000 ? `${clip(t.prompt, 5000)}\n…(cut)` : t.prompt;
-  return `Working folder: ${t.cwd}\n\nTask:\n${text}\n\nWhich model? JSON only.`;
+  return `Working folder: ${t.cwd}\n\nTask:\n${text}\n\n${mode === 'quality' ? 'Which effort?' : 'Which model and effort?'} JSON only.`;
 }
 
-/** The small model's answer as a pick. Anything unclear is Opus (fail safe). */
-export function parsePick(text: string): { model: 'opus' | 'sonnet'; reason: string } {
+export type RoutePick = { model: 'opus' | 'sonnet'; effort: RouteEffort; reason: string };
+
+/** Fail-safe pick when the router times out or returns nothing at all, bounded by `mode`. */
+export const failSafePick = (mode: RouteMode, reason: string): RoutePick => ({
+  model: 'opus',
+  effort: mode === 'quality' ? 'high' : 'medium',
+  reason,
+});
+
+/** The small model's answer as a pick (Balanced bounds). Anything unclear is Opus + Medium (fail safe). */
+export function parsePick(text: string): RoutePick {
   const m = text.match(/\{[\s\S]*\}/);
   try {
-    const o = JSON.parse(m ? m[0] : text) as { model?: unknown; reason?: unknown };
+    const o = JSON.parse(m ? m[0] : text) as { model?: unknown; effort?: unknown; reason?: unknown };
     const reason = typeof o.reason === 'string' ? clip(o.reason.trim().replace(/\s+/g, ' '), 160) : '';
-    if (o.model === 'fast' || o.model === 'sonnet') return { model: 'sonnet', reason: reason || 'A simpler task.' };
-    if (o.model === 'strong' || o.model === 'opus') return { model: 'opus', reason: reason || 'A harder task.' };
+    const effort: RouteEffort = isRouteEffort(o.effort) ? o.effort : 'medium';
+    if (o.model === 'fast' || o.model === 'sonnet') return { model: 'sonnet', effort, reason: reason || 'A simpler task.' };
+    if (o.model === 'strong' || o.model === 'opus') return { model: 'opus', effort, reason: reason || 'A harder task.' };
   } catch {
     // below
   }
-  return { model: 'opus', reason: 'The router gave no clear answer, so the task runs on the strong model.' };
+  return { model: 'opus', effort: 'medium', reason: 'The router gave no clear answer, so the chat runs on the strong model.' };
 }
 
-/** Two answers of the start call: Sonnet only when both say so (borderline tasks flip between runs; they get Opus). */
-export function combinePicks(a: ReturnType<typeof parsePick>, b: ReturnType<typeof parsePick>): ReturnType<typeof parsePick> {
-  if (a.model === 'sonnet' && b.model === 'sonnet') return a;
-  return a.model === 'opus' ? a : b;
+/** Two answers of the Balanced start call:
+ *  - model: Sonnet only when both say so (borderline tasks flip between runs; they get Opus).
+ *  - effort: low or high when both agree; any disagreement settles on medium (exact symmetry between low and high). */
+export function combinePicks(
+  a: { model: 'opus' | 'sonnet'; effort?: RouteEffort; reason: string },
+  b: { model: 'opus' | 'sonnet'; effort?: RouteEffort; reason: string },
+): RoutePick {
+  const model = a.model === 'sonnet' && b.model === 'sonnet' ? 'sonnet' : 'opus';
+  const ea = a.effort ?? 'medium';
+  const eb = b.effort ?? 'medium';
+  const effort: RouteEffort = ea === eb ? ea : 'medium';
+  const donor = (a.model === model && ea === effort ? a : b.model === model && eb === effort ? b : a.model === model ? a : b);
+  return { model, effort, reason: donor.reason };
 }
 
-/** A parsed pick from an Economy call: no clear answer is Sonnet there (the doubt rule of that mode). */
-export function parsePickIn(mode: RouteMode, text: string): ReturnType<typeof parsePick> {
+/** A parsed pick bounded by `mode`:
+ *  - Economy: clamps high → medium; unclear model falls back to Sonnet, missing effort falls back to low on Sonnet / medium on Opus.
+ *  - Quality: locks model to Opus; clamps low → medium; unclear effort falls back to high.
+ *  - Balanced: low / medium / high, unclear model → Opus, unclear effort → medium. */
+export function parsePickIn(mode: RouteMode, text: string): RoutePick {
+  if (mode === 'quality') {
+    const m = text.match(/\{[\s\S]*\}/);
+    try {
+      const o = JSON.parse(m ? m[0] : text) as { effort?: unknown; reason?: unknown };
+      const reason = typeof o.reason === 'string' ? clip(o.reason.trim().replace(/\s+/g, ' '), 160) : '';
+      if (isRouteEffort(o.effort)) {
+        const effort = clampEffort('quality', o.effort);
+        return { model: 'opus', effort, reason: reason || (effort === 'high' ? 'A harder task.' : 'A standard task.') };
+      }
+    } catch {
+      // below
+    }
+    return { model: 'opus', effort: 'high', reason: 'The router gave no clear answer; Quality runs it at high effort.' };
+  }
   const p = parsePick(text);
-  if (mode === 'economy' && p.model === 'opus' && !/"model"\s*:\s*"(opus|strong)"/.test(text)) return { model: 'sonnet', reason: 'The router gave no clear answer; Economy runs it on the fast model.' };
-  return p;
+  if (mode === 'economy') {
+    const hasModel = /"model"\s*:\s*"(opus|strong|sonnet|fast)"/.test(text);
+    const hasEffort = /"effort"\s*:\s*"(low|medium|high)"/.test(text);
+    if (!hasModel) {
+      return {
+        model: 'sonnet',
+        effort: hasEffort ? clampEffort('economy', p.effort) : 'low',
+        reason: 'The router gave no clear answer; Economy runs it on the fast model.',
+      };
+    }
+    return {
+      model: p.model,
+      effort: hasEffort ? clampEffort('economy', p.effort) : p.model === 'sonnet' ? 'low' : 'medium',
+      reason: p.reason,
+    };
+  }
+  return { ...p, effort: clampEffort('balanced', p.effort) };
 }
 
 /** Sonnet turns after which the early check looks at the task once more (is it bigger than it looked?). */
@@ -137,19 +227,26 @@ export const ECONOMY_GENERAL_AGENT = {
 };
 
 /** The session options per mode for a Claude task (main session):
- *  - effort: Quality runs at "high" (more checking of its own work); the other modes keep Claude Code's default.
+ *  - effort: Automatic's routed effort (clamped to `mode`), else Quality's "high" fallback; other non-routed modes keep default.
  *  - agents: Economy only: Explore on Haiku and general-purpose on Sonnet.
  *  - fallbackModel: an Opus turn that gets "overloaded" goes on with Sonnet for that turn instead of failing.
  *  - advisorModel (setting): a routed Sonnet task in Balanced gets Opus as its advisor (Claude Code's advisor tool,
  *    experimental, Claude Code 2.1.333+): Sonnet asks Opus before it commits to an approach, on a repeating error and
  *    before it says it is done. Cheaper than the whole task on Opus; the cache of the main model stays warm. */
-export function sessionOptions(providerKind: string, mode: RouteMode, model: string, routed = false): { effort?: 'high'; agents?: Record<string, typeof EXPLORE_AGENT | typeof ECONOMY_GENERAL_AGENT>; fallbackModel?: string; advisorModel?: string } {
+export function sessionOptions(
+  providerKind: string,
+  mode: RouteMode,
+  model: string,
+  routed = false,
+  routeEffort?: RouteEffort,
+): { effort?: RouteEffort; agents?: Record<string, typeof EXPLORE_AGENT | typeof ECONOMY_GENERAL_AGENT>; fallbackModel?: string; advisorModel?: string } {
   if (providerKind !== 'claude') return {};
   const agents: Record<string, typeof EXPLORE_AGENT | typeof ECONOMY_GENERAL_AGENT> = {};
   if (exploreOnHaiku(providerKind, mode)) agents.Explore = EXPLORE_AGENT;
   if (mode === 'economy') agents['general-purpose'] = ECONOMY_GENERAL_AGENT;
+  const effort = routeEffort ? clampEffort(mode, routeEffort) : mode === 'quality' ? ('high' as const) : undefined;
   return {
-    ...(mode === 'quality' ? { effort: 'high' as const } : {}),
+    ...(effort ? { effort } : {}),
     ...(Object.keys(agents).length ? { agents } : {}),
     ...(/opus/i.test(model) ? { fallbackModel: 'sonnet' } : {}),
     ...(routed && mode === 'balanced' && /sonnet/i.test(model) ? { advisorModel: 'opus' } : {}),
@@ -157,7 +254,7 @@ export function sessionOptions(providerKind: string, mode: RouteMode, model: str
 }
 
 /** One line of the route log (<data>/route/YYYY-MM-DD.jsonl): every pick and move up, for the nightly retro. */
-export type RouteLogRow = { at: number; task: string; owner?: string | null; event: 'pick' | 'up' | 'early-keep'; model: 'opus' | 'sonnet'; provider?: string; mode: RouteMode; reason: string; title?: string };
+export type RouteLogRow = { at: number; task: string; owner?: string | null; event: 'pick' | 'up' | 'early-keep'; model: 'opus' | 'sonnet'; effort?: RouteEffort; provider?: string; mode: RouteMode; reason: string; title?: string };
 
 /** The person asks for the strong model in a message ("use opus", "use strong model", "switch to strong", "nimm Opus"). */
 export function wantsOpus(text: string): boolean {
@@ -201,8 +298,11 @@ export const runModelFor = (kind: string, runModel: string | null | undefined, f
   return CLAUDE_NAMES.test(runModel) ? null : runModel;
 };
 
-/** How a model shows in an activity row: Claude's by name, others by id ('' = the provider's default model). */
+/** How a model and effort show in an activity row: Claude's by name, others by id ('' = the provider's default model). */
 export const modelWords = (model: string) => ({ opus: 'Opus 5.5', sonnet: 'Sonnet 5.5', haiku: 'Haiku 5.5' })[model] ?? (model || 'default model');
-/** The activity row of a pick: the subscription and its model. */
-export const pickText = (provider: string, model: string, reason: string) => `Automatic: ${provider} · ${modelWords(model)} · ${reason.replace(/\.?$/, '.')}`;
-export const upText = (provider: string, model: string, why: string) => `Automatic: moved up to ${provider} · ${modelWords(model)} · ${why.replace(/^./, (c) => c.toUpperCase()).replace(/\.?$/, '.')}`;
+export const effortWords = (effort: RouteEffort) => ({ low: 'Low', medium: 'Medium', high: 'High' })[effort];
+/** The activity row of a pick: the subscription, its model, and its routed effort when present. */
+export const pickText = (provider: string, model: string, reason: string, effort?: RouteEffort) =>
+  `Automatic: ${provider} · ${modelWords(model)}${effort ? ` · ${effortWords(effort)}` : ''} · ${reason.replace(/\.?$/, '.')}`;
+export const upText = (provider: string, model: string, why: string, effort?: RouteEffort) =>
+  `Automatic: moved up to ${provider} · ${modelWords(model)}${effort ? ` · ${effortWords(effort)}` : ''} · ${why.replace(/^./, (c) => c.toUpperCase()).replace(/\.?$/, '.')}`;

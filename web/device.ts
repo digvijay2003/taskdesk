@@ -37,3 +37,33 @@ export function normPlatform(x: unknown): ComputerPlatform | undefined {
 export function computerName(p?: ComputerPlatform | null): string {
   return p === 'mac' ? 'Mac' : p === 'windows' ? 'PC' : p === 'linux' ? 'Linux computer' : 'computer';
 }
+
+// ---------- a computer's display name (the rule: people only ever see this one) ----------
+
+/** A hostname as a name a person says: without the network's suffix ("Alices-MacBook-Pro-2.fritz.box"). A name macOS
+ *  made from a written one (capital and small letters) also loses the "-2" a name clash on the network added and gets
+ *  its spaces back: "Alices MacBook Pro". Plain hostnames ("ip-10-0-1-5", "DESKTOP-7QK2F1M", "alices-mac") and IP
+ *  addresses stay as they are. */
+export function prettyHost(host: string): string {
+  const h = host.trim();
+  if (!h || /^[\d.]+$/.test(h) || h.includes(':')) return h;
+  const first = h.split('.')[0] || h;
+  if (!/[a-z]/.test(first) || !/[A-Z]/.test(first)) return first;
+  return first.replace(/-\d+$/, '').replace(/[-_]+/g, ' ').trim() || first;
+}
+
+/** The name a computer is shown with everywhere (web, desktop app, phones, pushes): the name its own system gives it
+ *  (`label`: macOS's Computer Name "Alice's MacBook Pro", Linux's pretty hostname), else its hostname made readable.
+ *  The raw hostname and the network's name stay for matching only (`sameComputer`), never on screen. */
+export function computerLabel(c: { label?: string | null; hostName?: string | null; host?: string | null; name?: string | null }): string {
+  const l = c.label?.trim();
+  if (l) return l;
+  return prettyHost(c.hostName || c.host || c.name || '');
+}
+
+/** A label a computer sent in its hello: one line, no control characters, at most 80 characters; undefined when empty. */
+export function cleanLabel(x: unknown): string | undefined {
+  if (typeof x !== 'string') return undefined;
+  const v = x.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+  return v || undefined;
+}

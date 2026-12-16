@@ -38,9 +38,9 @@ object ViewRule {
         botsOn && t.isBot && viewOf(t, now) == View.WORKFLOWS && !needsYou(t)
 }
 
-/** The four segments of the task list, like the iPhone's Active · Later · Archive · Flows. */
+/** The four segments of the task list, like the iPhone's Active · Later · Archived · Scheduled. */
 enum class Segment(private val en: String) {
-    ACTIVE("Active"), WORKING("Working"), LATER("Later"), ARCHIVE("Archive"), FLOWS("Flows"); // i18n-ignore (English keys; `label` translates)
+    ACTIVE("Active"), WORKING("Working"), LATER("Later"), ARCHIVE("Archived"), FLOWS("Scheduled"); // i18n-ignore (English keys; `label` translates)
 
     /** The segment's name in the app's language. */
     val label: String get() = tr(en)

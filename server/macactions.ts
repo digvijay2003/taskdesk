@@ -43,6 +43,11 @@ export const ACTIONS: Record<string, ActionDef> = {
   'sessions.show': { about: 'One of those sessions with its messages (the last 80) as JSON.', args: ['engine', 'id'], argv: (a) => ['sessions', 'show', a.engine, a.id, '--json'], writes: false, output: JSON_OUTPUT },
   'file.read': { about: 'Read a text file on the computer (at most 200 KB).', args: ['path'], argv: null, writes: false },
   'file.write': { about: 'Write a text file on the computer (creates folders). Asks first unless the person lets their computer run without asking.', args: ['path', 'content'], argv: null, writes: true },
+  // The computer does it itself (no shell, no argument): a Mac's service runs its own update script
+  // (~/.taskdesk/app/scripts/update-mac.sh --now) or asks the Mac app that carries it to update; the desktop app on
+  // Windows and Linux runs its own updater (electron/updater.cjs). Only the newest release of the install's own channel
+  // comes in, never code from the server. Settings › Maintenance › Your computers › Update now (POST /api/mac/update).
+  'taskdesk.update': { about: "Update Taskdesk on the computer now to the newest version of its channel (its own install: the Mac's service, the desktop app on Windows and Linux).", args: [], argv: null, writes: true },
 };
 
 /** How much output a job keeps: its action's own room, else `OUTPUT_MAX` (pure). */
@@ -87,6 +92,7 @@ export function actionArgv(a: MacAction): string[] | null {
 export function actionLabel(a: MacAction): string {
   if (a.name === 'file.read') return `read ${a.args?.path ?? ''}`;
   if (a.name === 'file.write') return `write ${a.args?.path ?? ''} (${Buffer.byteLength(a.args?.content ?? '')} bytes)`;
+  if (a.name === 'taskdesk.update') return 'update Taskdesk on the computer (its own install)';
   const argv = actionArgv(a);
   return argv ? ['taskdesk', ...argv.map(quote)].join(' ') : a.name;
 }
@@ -94,7 +100,7 @@ export function actionLabel(a: MacAction): string {
 const quote = (s: string) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
 
 /** The actions a paired computer runs: every one on a Mac; Windows and Linux (the desktop app, electron/computeragent.cjs)
- *  have no kit, so only file.read and file.write (the kit actions have an argv). */
+ *  have no kit, so only the ones it does itself: file.read, file.write and taskdesk.update (the kit actions have an argv). */
 export function actionNames(platform: ComputerPlatform = 'mac'): string[] {
   return Object.keys(ACTIONS).filter((n) => platform === 'mac' || ACTIONS[n].argv === null);
 }

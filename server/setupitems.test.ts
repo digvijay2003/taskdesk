@@ -172,7 +172,7 @@ test('a local install offers a server of its own (recommended, not required); a 
   assert.ok(local.optional && local.recommended);
   assert.ok(!('server' in local));
   // The walkthrough: the setup token and docs/deploy.md, what moves over, the join.
-  for (const w of ['Make a setup token', 'docs/deploy.md', 'Hetzner', 'Hostinger', 'private sessions', 'Connect to <host>?', 'No, keep this computer']) assert.ok(local.agent.how.includes(w), w);
+  for (const w of ['Make a setup token', 'docs/deploy.md', 'Hetzner', 'Hostinger', 'Connect to <host>?', 'No, keep this computer']) assert.ok(local.agent.how.includes(w), w);
   const server = itemsFor('server').find((i) => i.id === 'place')!;
   assert.equal(server.title, 'Where agents run');
   assert.ok(server.optional && !server.recommended);

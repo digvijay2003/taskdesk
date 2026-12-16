@@ -1,5 +1,5 @@
 // Add a provider, step by step (the flow of T3 Code's AddProviderInstanceDialog, MIT; Taskdesk's look): Provider (the
-// main kinds, the ACP agents behind "Show more", a search) → Name → Settings (per kind, providerwizard.ts) → Sign in
+// main kinds, the ACP agents behind "Show more", a search) → Account email or settings (per kind, providerwizard.ts) → Sign in
 // (every way the provider signs in, server/loginmethods.ts: a link from a sign-in command with Copy link and a code
 // field, a one-time code, the app terminal, or a key field that goes to the key store). The status line follows the
 // provider's live status. Opened from Settings › AI providers (A), the model picker's + and ⌘K "Add a provider…".
@@ -20,7 +20,7 @@ import { keyAway } from './surface.tsx';
 import { isTyping, inOverlay } from './typing.ts';
 import { serverText, useT } from './i18n.ts';
 import { refreshModels } from './Models.tsx';
-import { Badge, Button, Card, Chip, Dialog, Kbd, Notice, Segmented, Shimmer, SkeletonRows } from './ui.tsx';
+import { Badge, Button, Card, Chip, Dialog, Highlight, Icon, Kbd, Notice, SearchEmpty, SearchField, Segmented, Shimmer, SkeletonRows } from './ui.tsx';
 import { buttonClass } from './ui/classes.ts';
 import { Button as UiButton } from './components/ui/button.tsx';
 import { Input } from './components/ui/input.tsx';
@@ -45,7 +45,6 @@ import {
   notInstalled,
   reuses,
   stepsOf,
-  suggestedName,
   updateBody,
   visibleEntries,
   type Values,
@@ -66,7 +65,7 @@ const fallback = (existing: Known[] = []): ProviderCatalog => ({
   shared: false,
 });
 
-export type ProviderWizardResult = { provider?: ProviderStatus; checking?: boolean };
+export type ProviderWizardResult = { provider?: ProviderStatus; checking?: boolean; connected?: boolean; message?: string };
 
 /** A provider already added: its live status when the opener has it, else only what the catalog lists. */
 type Known = ProviderStatus | ProviderStub;
@@ -82,7 +81,7 @@ export function ProviderWizard({ initialKind, existing, onClose, onAdded }: { in
   const [query, setQuery] = useState('');
   const [more, setMore] = useState(false);
   const [active, setActive] = useState(0);
-  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
   const [values, setValues] = useState<Values>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -124,7 +123,7 @@ export function ProviderWizard({ initialKind, existing, onClose, onAdded }: { in
     setEntry(e);
     setError(null);
     setValues(initialValues(e.kind));
-    setName(suggestedName(e, list));
+    setEmail('');
     setCreated(null);
     setCheckingAfterLogin(false);
     const have = reuses(e, list) ? existingOf(e, list)[0] : null;
@@ -144,6 +143,7 @@ export function ProviderWizard({ initialKind, existing, onClose, onAdded }: { in
     if (busy) return;
     if (step === 'provider') return void (shown[active] && choose(shown[active]));
     if (!entry) return;
+    if (step === 'identity' && (entry.kind === 'codex' || entry.kind === 'antigravity') && !email.trim()) return setError(tr('Fill this in.'));
     if (step === 'config' && problems.length) return setError(tr(problems[0]));
     const next = nextStep(entry, step);
     if (next !== 'signin') return void (next && (setError(null), setStep(next)));
@@ -154,8 +154,8 @@ export function ProviderWizard({ initialKind, existing, onClose, onAdded }: { in
     setError(null);
     try {
       const p = created
-        ? await api.updateProvider(created.id, updateBody(entry, name, values))
-        : await api.addProvider(addBody(entry, name, values));
+        ? await api.updateProvider(created.id, updateBody(entry, email, values))
+        : await api.addProvider(addBody(entry, email, values));
       setCreated(p);
       setProv(p);
       setProvId(p.id);
@@ -203,13 +203,13 @@ export function ProviderWizard({ initialKind, existing, onClose, onAdded }: { in
   // Keys: ↵ next, esc back, / search, M show more, 1–9 pick, ↑↓ move; the sign-in step has its own (SignInStep).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (keyAway() || inOverlay(e) || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (keyAway() || inOverlay(e) || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
       const inField = isTyping(e);
       if (e.key === 'Escape') {
         // In the sign-in step a field or the terminal keeps its own Esc.
         if (inField && step === 'signin') return;
-        if (inField && step === 'provider' && query) setQuery('');
-        else void back();
+        if (e.target === searchRef.current) return;
+        void back();
       } else if (step === 'signin') return;
       else if (e.key === 'Enter' && !e.shiftKey) void forward();
       else if (inField && !(step === 'provider' && (e.key === 'ArrowDown' || e.key === 'ArrowUp'))) return;
@@ -235,24 +235,22 @@ export function ProviderWizard({ initialKind, existing, onClose, onAdded }: { in
         <ol className="wiz-steps" aria-label={tr('Steps')}>
           {steps.map((s, i) => (
             <li key={s} className={s === step ? 'on' : steps.indexOf(step) > i ? 'done' : ''} aria-current={s === step ? 'step' : undefined}>
-              <span className="wiz-n">{i + 1}</span> {tr(STEP_LABEL[s])}
+              <span className="wiz-n">{steps.indexOf(step) > i ? <Icon name="check" /> : i + 1}</span> {tr(STEP_LABEL[s])}
             </li>
           ))}
         </ol>
       </div>
 
       {!catalog ? (
-        <SkeletonRows rows={5} meta={false} label={tr('Loading…')} />
+        <SkeletonRows rows={5} meta={false} leading="circle" trailing="chevron" divided label={tr('Loading…')} />
       ) : step === 'provider' ? (
         <>
-          <Input
+          <SearchField
             ref={searchRef}
-            className="wiz-search"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={setQuery}
             placeholder={tr('Search providers and agents')}
-            aria-label={tr('Search providers and agents')}
-            spellCheck={false}
+            shortcut="/"
             autoFocus
           />
           <div className="wiz-grid" role="radiogroup" aria-label={tr('Provider')}>
@@ -260,7 +258,7 @@ export function ProviderWizard({ initialKind, existing, onClose, onAdded }: { in
               <Card key={entryKey(e)} size="sm" selected={i === active} className="wiz-card" role="radio" aria-checked={i === active} onMouseEnter={() => setActive(i)} onClick={() => choose(e)} aria-keyshortcuts={ariaKeys(i < 9 && i + 1)}>
                 <span className="wiz-card-top">
                   <Logo kind={logoKey({ kind: e.kind, agent: e.agent })} size={18} />
-                  <span className="wiz-card-name">{tr(e.label)}</span>
+                  <span className="wiz-card-name"><Highlight text={tr(e.label)} query={query} /></span>
                   {i < 9 && <Kbd hint>{i + 1}</Kbd>}
                 </span>
                 {(added(e) || e.installed === false) && (
@@ -271,8 +269,8 @@ export function ProviderWizard({ initialKind, existing, onClose, onAdded }: { in
                 )}
               </Card>
             ))}
-            {!shown.length && <p className="acct-note">{tr('No provider or agent matches “{q}”.', { q: query })}</p>}
           </div>
+          {!shown.length && <SearchEmpty query={query} things={tr('providers or agents')} onClear={() => setQuery('')} />}
           {!query && moreCount(catalog.entries) > 0 && (
             <Chip size="sm" on={more} className="wiz-more" onClick={() => setMore((m) => !m)} data-tip={tr('More coding agents (ACP) · M')} aria-keyshortcuts={ariaKeys("M")}>
               {more ? tr('Show fewer') : tr('Show more ({n})', { n: moreCount(catalog.entries) })} <Kbd hint>M</Kbd>
@@ -283,17 +281,17 @@ export function ProviderWizard({ initialKind, existing, onClose, onAdded }: { in
         <div className="wiz-body">
           <EntryHead entry={entry} />
           <div className="fields">
-            <Label htmlFor={`${uid}-name`}>
-              {tr('Name')}
-              <Input id={`${uid}-name`} value={name} onChange={(e) => setName(e.target.value)} placeholder={tr(entry.label)} spellCheck={false} autoFocus maxLength={40} />
+            <Label htmlFor={`${uid}-email`}>
+              {tr('Account email')}
+              <Input id={`${uid}-email`} type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} spellCheck={false} autoFocus maxLength={254} />
             </Label>
           </div>
           <p className="acct-note">
-            {entry.multi && existingOf(entry, providers).length
+            {entry.multi && existingOf(entry, providers).length > 0
               ? entry.account
-                ? tr('You have {n} of these already; this one is another account. Sign in with a different login next: when one account hits its limit, tasks go on with the other.', { n: existingOf(entry, providers).length })
+                ? tr('You have {n} of these already; this one is another account. Sign in with a different login next: when one account hits its limit, chats go on with the other.', { n: existingOf(entry, providers).length })
                 : tr('You have {n} of these already; this one is added next to it.', { n: existingOf(entry, providers).length })
-              : tr('The name shows in the model picker and on every task that runs on it.')}
+              : null}
           </p>
         </div>
       ) : step === 'config' && entry ? (
@@ -331,6 +329,7 @@ export function ProviderWizard({ initialKind, existing, onClose, onAdded }: { in
           prov={prov}
           provId={provId}
           onProv={handleProvUpdate}
+          onSuccess={(p, message) => onClose({ provider: p, connected: true, message })}
           checkingAfterLogin={checkingAfterLogin}
           onCheckingAfterLogin={setCheckingAfterLogin}
           onBack={() => void back()}
@@ -373,6 +372,7 @@ function SignInStep({
   prov,
   provId,
   onProv,
+  onSuccess,
   checkingAfterLogin,
   onCheckingAfterLogin,
   onBack,
@@ -384,6 +384,7 @@ function SignInStep({
   /** The provider's id while its live status is still on the way (prov null). */
   provId: string | null;
   onProv: (p: ProviderStatus) => void;
+  onSuccess: (p: ProviderStatus, message?: string) => void;
   checkingAfterLogin: boolean;
   onCheckingAfterLogin: (v: boolean) => void;
   onBack: () => void;
@@ -403,6 +404,11 @@ function SignInStep({
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
   const cancelLogin = useRef<(() => void) | null>(null);
+  const attempted = useRef(false);
+  const exitConfirmed = useRef(false);
+  const loginMessage = useRef<string | undefined>(undefined);
+  const success = useRef(onSuccess);
+  success.current = onSuccess;
   const checkSeq = useRef(0);
   const inFlight = useRef(false);
 
@@ -414,17 +420,25 @@ function SignInStep({
     const seq = ++checkSeq.current;
     inFlight.current = true;
     if (force) setChecking(true);
-    api.providers().then(({ providers }) => {
+    api.providerStatus(id).then((p) => {
       if (seq !== checkSeq.current) return;
-      const p = providers.find((x) => x.id === id);
-      if (!p) return;
       setStatus(p);
       if (!claude) onProv(p);
-      if (p.ready) {
+      if (p.ready && !p.sharedFrom) {
+        if (attempted.current) {
+          attempted.current = false;
+          cancelLogin.current = null;
+          success.current(p, loginMessage.current);
+        }
         onCheckingAfterLogin(false);
         void refreshModels();
+      } else if (exitConfirmed.current) {
+        setNote(p.sharedFrom ? tr("The sign-in did not finish.") : serverText(p.status));
+        onCheckingAfterLogin(false);
+        setLogin(null);
+        setTerm(null);
       }
-    }).catch(() => {}).finally(() => {
+    }).catch((e) => { if (seq === checkSeq.current) setNote((e as Error).message); }).finally(() => {
       if (seq === checkSeq.current) {
         inFlight.current = false;
         setChecking(false);
@@ -433,11 +447,11 @@ function SignInStep({
   }, [id, claude, onProv, onCheckingAfterLogin]);
   useEffect(() => {
     check(true);
-    if (status?.ready) return;
+    if (status?.ready && !status.sharedFrom) return;
     const t = setInterval(() => check(false), 3000);
-    return () => clearInterval(t);
+    return () => { clearInterval(t); checkSeq.current++; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [check, status?.ready]);
+  }, [check, status?.ready, status?.sharedFrom]);
   useEffect(() => () => cancelLogin.current?.(), []);
 
   const openRouterBrowser = !catalog.server || window.location.protocol === 'https:';
@@ -445,9 +459,11 @@ function SignInStep({
   const m = methods.find((x) => x.id === method) ?? methods[0];
   const missing = entry.installed === false || notInstalled(status?.status);
   const docs = status?.docs ?? entry.docs;
-  const ready = !!status?.ready;
+  const ready = !!status?.ready && !status.sharedFrom;
 
   const reset = () => {
+    attempted.current = false;
+    exitConfirmed.current = false;
     cancelLogin.current?.();
     login?.tab?.close();
     setLogin(null);
@@ -467,6 +483,7 @@ function SignInStep({
   const start = async () => {
     if (!m || busy || !id) return;
     reset();
+    attempted.current = !claude;
     const lp = linkProvider(entry.kind, m);
     const label = tr('{name}: sign in', { name: status?.name ?? tr(entry.label) });
     if (m.kind === 'key') return;
@@ -481,11 +498,13 @@ function SignInStep({
         return;
       }
       const tab = lp && m.kind === 'browser' ? reserveLoginTab() : null;
+      setShowTerm(m.kind === 'device');
       if (lp) setLogin({ provider: lp, spec: { id: '', label }, tab });
       const r = claude ? await api.loginAccount('', m.id as 'subscription' | 'console' | 'sso') : await api.providerLogin(id, m.id);
       if (lp) setLogin({ provider: lp, spec: { id: r.terminalId, label }, tab });
       else setTerm({ id: r.terminalId, label });
     } catch (e) {
+      attempted.current = false;
       setLogin(null);
       setNote((e as Error).message);
     } finally {
@@ -504,7 +523,7 @@ function SignInStep({
       setKey('');
       setStatus(st);
       onProv(st);
-      if (st.ready) void refreshModels();
+      if (st.ready && !st.sharedFrom) { void refreshModels(); onSuccess(st); }
       else setNote(serverText(st.status));
     } catch (e) {
       setNote((e as Error).message);
@@ -539,34 +558,40 @@ function SignInStep({
   const lp = m ? linkProvider(entry.kind, m) : null;
   const verifying = checkingAfterLogin && !ready;
   const onConnected = () => {
+    attempted.current = true;
+    exitConfirmed.current = true;
     onCheckingAfterLogin(true);
     check(true);
   };
   return (
     <>
-      <div className="wiz-body">
-        <div className="wiz-entry">
-          <Logo kind={logoKey({ kind: entry.kind, agent: entry.agent })} size={20} />
-          <span className="wiz-entry-name">{status?.name ?? tr(entry.label)}</span>
-          {verifying ? (
-            <Badge><Shimmer>{tr('Checking…')}</Shimmer></Badge>
-          ) : status ? (
-            <Badge tone={ready ? 'ok' : 'warn'}>{ready ? tr('Ready') : tr('Not ready')}</Badge>
-          ) : null}
-          {verifying ? (
-            <Shimmer className="wiz-status">{tr('Sign-in complete. Checking your connection…')}</Shimmer>
-          ) : status ? (
-            <span className="wiz-status" role="status">{[status.email, serverText(status.status)].filter(Boolean).join(' · ')}</span>
-          ) : (
-            <Shimmer className="wiz-status">{tr('Checking…')}</Shimmer>
-          )}
+      <div className="wiz-body wiz-signin">
+        <div className="wiz-account">
+          <Logo kind={logoKey({ kind: entry.kind, agent: entry.agent })} size={32} />
+          <div>
+            <div className="wiz-entry-name">{status?.name ?? tr(entry.label)}</div>
+            {status?.email && <div className="wiz-email">{status.email}</div>}
+          </div>
+          {ready && !verifying && <Badge tone="ok">{tr('Ready')}</Badge>}
         </div>
+        <Notice className="wiz-status" tone={status && !ready && !verifying ? 'warn' : 'neutral'}
+          action={
+            <Button variant="ghost" kbd="R" busy={checking} onClick={() => check(true)} tip={tr('Check the status again · R')}><Icon name="refresh" />{tr('Check again')}</Button>
+          }>
+          {verifying ? (
+            <Shimmer>{tr('Sign-in complete. Checking your connection…')}</Shimmer>
+          ) : status ? (
+            serverText(status.status) || (ready ? tr('Ready') : tr('Not ready'))
+          ) : (
+            <Shimmer>{tr('Checking…')}</Shimmer>
+          )}
+        </Notice>
 
         {/* Claude adds an account each time (several accounts take turns at their limits), also when one is ready. */}
-        {claude && ready && catalog.admin !== false && <p className="tm-note">{tr('Claude is ready. Add another Claude account here: tasks move to the next account when one reaches its limit.')}</p>}
+        {claude && ready && catalog.admin !== false && <p className="tm-note">{tr('Claude is ready. Add another Claude account here: chats move to the next account when one reaches its limit.')}</p>}
         {claude && ready && catalog.admin === false && <p className="tm-note">{tr('Claude is ready. Add your own Claude account here to bring your claude.ai connectors.')}</p>}
         {ready && !claude ? (
-          <p className="tm-note">{tr('{name} is ready. New tasks can run on it: pick it in the model picker.', { name: status?.name ?? tr(entry.label) })}</p>
+          <p className="tm-note">{tr('{name} is ready. New chats can run on it: pick it in the model picker.', { name: status?.name ?? tr(entry.label) })}</p>
         ) : missing ? (
           <div className="wiz-install">
             {catalog.admin && entry.install ? (
@@ -584,9 +609,9 @@ function SignInStep({
           </div>
         ) : claude && catalog.server ? (
           catalog.admin ? (
-            <AddAccount onCancel={onBack} onDone={(msg) => (setNote(msg), check(true))} />
+            <AddAccount onCancel={onBack} onDone={(msg) => { loginMessage.current = msg; attempted.current = true; check(true); }} />
           ) : (
-            <AddAccount own onCancel={onBack} onDone={(msg) => (setNote(msg), check(true))} />
+            <AddAccount own onCancel={onBack} onDone={(msg) => { loginMessage.current = msg; attempted.current = true; check(true); }} />
           )
         ) : !methods.length ? (
           <p className="tm-note">{status && (status.kind === 'ollama' || status.kind === 'lmstudio') ? tr('Nothing to sign in to. Start the server on this computer; the status updates by itself.') : tr('Nothing to sign in to.')}</p>
@@ -608,13 +633,13 @@ function SignInStep({
               </div>
             ) : login ? (
               <>
-                <TourSignIn provider={login.provider} spec={login.spec} tab={login.tab} terminal={showTerm || m.kind === 'device'} cancel={cancelLogin} onConnected={onConnected} onRetry={() => void start()} />
-                {m.kind !== 'device' && <Button size="sm" variant="ghost" kbd="T" onClick={() => setShowTerm((s) => !s)}>{showTerm ? tr('Hide the terminal') : tr('Show the terminal')}</Button>}
+                <TourSignIn provider={login.provider} spec={login.spec} tab={login.tab} terminal={showTerm} cancel={cancelLogin} onConnected={onConnected} onHideTerminal={() => setShowTerm(false)} onRetry={() => void start()} />
+                <Button size="sm" variant="ghost" kbd="T" onClick={() => setShowTerm((s) => !s)}>{showTerm ? tr('Hide the terminal') : tr('Show the terminal')}</Button>
               </>
             ) : term ? (
               <div className="tm-term"><TerminalPane key={term.id} spec={term} onClose={() => (setTerm(null), check(true))} /></div>
             ) : (
-              <div className="tm-actions">
+              <div className="tm-actions wiz-start">
                 <Button variant="primary" kbd="↵" busy={busy} onClick={() => void start()}>
                   {lp || m.kind === 'browser' ? tr('Sign in') : tr('Open the terminal')}
                 </Button>
@@ -635,7 +660,6 @@ function SignInStep({
         {docs && (
           <UiButton asChild variant="ghost" className={buttonClass('ghost')}><a href={docs} target="_blank" rel="noreferrer" data-tip={tr('Open the docs · D')} aria-keyshortcuts={ariaKeys("D")}>{tr('Open docs')} <Kbd hint>D</Kbd></a></UiButton>
         )}
-        <Button variant="ghost" kbd="R" busy={checking} onClick={() => check(true)} tip={tr('Check the status again · R')}>{tr('Check again')}</Button>
         <span className="mrow-fill" />
         <Button variant={ready ? 'primary' : 'ghost'} kbd={ready && !claude ? '↵' : undefined} onClick={onClose}>{ready ? tr('Done') : tr('Finish later')}</Button>
       </div>

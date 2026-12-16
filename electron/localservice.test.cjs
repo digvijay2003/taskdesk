@@ -272,10 +272,10 @@ test('shouldStart: the app\'s own address always; a Mac with a server too, at ap
   const srv = 'http://127.0.0.1:5270';
   assert.equal(L.shouldStart({ bundle, selfService: true, platform: 'linux' }), true);
   assert.equal(L.shouldStart({ bundle, selfService: true, platform: 'darwin' }), true);
-  assert.equal(L.shouldStart({ bundle, selfService: false, platform: 'darwin', privateUrl: srv }), true, 'the Mac\'s link to the server runs in it');
-  assert.equal(L.shouldStart({ bundle, selfService: false, platform: 'darwin', privateUrl: null }), false, 'no server and not its own address: nothing');
-  assert.equal(L.shouldStart({ bundle, selfService: false, platform: 'darwin', privateUrl: srv, smoke: true }), false, 'the smoke test makes no launchd job');
-  assert.equal(L.shouldStart({ bundle, selfService: false, platform: 'linux', privateUrl: srv }), false, 'Linux: the link runs inside the app');
+  assert.equal(L.shouldStart({ bundle, selfService: false, platform: 'darwin', beside: srv }), true, 'the Mac\'s link to the server runs in it');
+  assert.equal(L.shouldStart({ bundle, selfService: false, platform: 'darwin', beside: null }), false, 'no server and not its own address: nothing');
+  assert.equal(L.shouldStart({ bundle, selfService: false, platform: 'darwin', beside: srv, smoke: true }), false, 'the smoke test makes no launchd job');
+  assert.equal(L.shouldStart({ bundle, selfService: false, platform: 'linux', beside: srv }), false, 'Linux: the link runs inside the app');
   assert.equal(L.shouldStart({ bundle: null, selfService: true, platform: 'darwin' }), false, 'a build without the service');
 });
 

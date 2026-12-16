@@ -27,6 +27,13 @@ object RemindTimes {
         )
     }
 
+    /** A relative delay starts at the tap. Keep it relative and never show a past preview. */
+    fun preview(at: String?, atMs: Double?, now: Long = System.currentTimeMillis()): String? {
+        val phrase = at?.trim()?.takeIf { it.isNotEmpty() }
+        if (phrase?.startsWith("+") == true) return phrase
+        return atMs?.toLong()?.takeIf { it > now }?.let { text(it, now) } ?: phrase
+    }
+
     /** "15:30", "tomorrow 9:00", "Mon 9:00" (within a week), else "12 Dec 9:00"; in the app's language. */
     fun text(at: Long, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): String {
         val t = ZonedDateTime.ofInstant(Instant.ofEpochMilli(at), zone)

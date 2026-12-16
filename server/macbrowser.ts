@@ -312,7 +312,7 @@ export async function preview(siteInput: string) {
 /**
  * Where "Send login" goes (pure): the server set here, else the server the desktop app shows (`appServer`: its https
  * address, or on the Taskdesk network its proxy on this computer, http://127.0.0.1:<port>, with the proxy's secret from
- * `headersFor`, server/private.ts meshHeaders). Null: neither.
+ * `headersFor`, server/linkedserver.ts meshHeaders). Null: neither.
  */
 export function sendTarget(conf: Conf, appServer: string | null, headersFor: (server: string) => Record<string, string>): { server: string; headers: Record<string, string> } | null {
   const server = conf.server || appServer || '';

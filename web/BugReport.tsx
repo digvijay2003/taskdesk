@@ -212,7 +212,7 @@ export function BugReport({
         </div>
         <p className="dialog-lede">
           {open.task
-            ? tr("Goes to the Taskdesk team. Keys, emails, names and addresses are masked; nothing you or the agent wrote in the task goes along.")
+            ? tr("Goes to the Taskdesk team. Keys, emails, names and addresses are masked; nothing you or the agent wrote in the chat goes along.")
             : tr("Goes to the Taskdesk team. Keys, emails, names and addresses are masked.")}
         </p>
         {(summary ?? open.crash) && (
@@ -273,7 +273,7 @@ export function BugReport({
             {open.task && (
               <div className="bug-part">
                 <Checkbox id={`${uid}-steps`} checked={parts.steps} onCheckedChange={() => toggle("steps")} />
-                <Label htmlFor={`${uid}-steps`}>{tr("This task’s steps")}</Label>
+                <Label htmlFor={`${uid}-steps`}>{tr("This chat’s steps")}</Label>
               </div>
             )}
           </div>
@@ -299,8 +299,8 @@ export function BugReport({
           {onGithub
             ? tn(
                 gh && !gh.login
-                  ? "Via GitHub, a new task writes a public issue in {repo} and shows it to you first; it signs you in to GitHub and changes no code. Via Email, it goes to {mail}, not public, with the screenshot."
-                  : "Via GitHub, a new task writes a public issue in {repo} and shows it to you first; it changes no code. Via Email, it goes to {mail}, not public, with the screenshot.",
+                  ? "Via GitHub, a new chat writes a public issue in {repo} and shows it to you first; it signs you in to GitHub and changes no code. Via Email, it goes to {mail}, not public, with the screenshot."
+                  : "Via GitHub, a new chat writes a public issue in {repo} and shows it to you first; it changes no code. Via Email, it goes to {mail}, not public, with the screenshot.",
                 { repo: <code>{gh?.repo ?? "taskdeskdev/taskdesk"}</code>, mail: <code>support@taskdesk.dev</code> }, // i18n-ignore
               )
             : tn("Via Email, it goes to {mail}, not public.", { mail: <code>support@taskdesk.dev</code> }) /* i18n-ignore */}
@@ -335,7 +335,7 @@ export function BugReport({
               disabled={!canSend(text, open.task, open.offer, !!open.crash) || busy}
               onClick={() => void github()}
               data-testid="bug-github"
-              title={tr("A new task writes a public issue for you to review (⌘↵)")}
+              title={tr("A new chat writes a public issue for you to review (⌘↵)")}
             >
               {tr("Report it (via GitHub)")}
             </Button>

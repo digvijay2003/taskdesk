@@ -23,7 +23,7 @@ const SECTIONS: { id: SettingsId; label: string }[] = [
   { id: "secrets", label: "Keys" },
   { id: "mac", label: "Your computer" },
   { id: "phone", label: "Phone app" },
-  { id: "chats", label: "Chat apps" },
+  { id: "chats", label: "Messenger apps" },
   { id: "whatsapp", label: "WhatsApp" },
   { id: "telegram", label: "Telegram" },
   { id: "browser", label: "Agent browser" },
@@ -36,7 +36,7 @@ const first = (q: string) => searchSettings(q, rows)[0];
 test("a row's own words find it first", () => {
   assert.deepEqual([first("voice")?.label, first("voice")?.isSection], ["Voice", true]);
   assert.equal(first("shortcut hints")?.label, "Shortcut hints");
-  assert.equal(first("sound")?.label, "Sound when a task needs you");
+  assert.equal(first("sound")?.label, "Sound when a chat needs you");
   assert.equal(first("channel")?.label, "Channel");
   assert.equal(first("update auto")?.label, "Update automatically");
 });
@@ -71,7 +71,7 @@ test("typos still find it", () => {
 
 test("single adjacent-letter transposition in 4-6 char words matches with distance 1", () => {
   assert.equal(first("voiec")?.label, "Voice");
-  assert.equal(first("suond")?.label, "Sound when a task needs you");
+  assert.equal(first("suond")?.label, "Sound when a chat needs you");
   assert.equal(first("pohne")?.label, "Phone app");
   // two edits away from "voice" must not match when max=1
   assert.ok(!searchSettings("voeic", rows).some((h) => h.label === "Voice input"));
@@ -82,7 +82,7 @@ test("connectors of the catalog are found by name", () => {
   const h = first("linear");
   assert.equal(h?.label, "Linear");
   assert.equal(h?.section, "logins");
-  // Slack is both a connector and a chat app (Settings › Chat apps): "slack" finds both.
+  // Slack is both a connector and a chat app (Settings › Messenger apps): "slack" finds both.
   const slack = searchSettings("slack", rows).filter((x) => x.label === "Slack");
   assert.deepEqual(new Set(slack.map((x) => x.section)), new Set(["logins", "chats"]));
   assert.equal(settingsRows(SECTIONS.concat({ id: "connectors", label: "Connectors" }), { server: false, mp: false, electron: true }, catalogEntries(false)).find((r) => r.label === "Slack" && r.section !== "chats")?.section, "connectors");
@@ -97,8 +97,8 @@ test("rows of a section or a mode not shown here stay out", () => {
   const mac = settingsRows(SECTIONS.filter((s) => s.id !== "passwords"), { server: false, mp: false, electron: false });
   assert.ok(!mac.some((r) => r.section === "passwords"));
   assert.ok(!mac.some((r) => r.label === "Only my chats"));
-  assert.ok(mac.some((r) => r.label === "Keep the computer awake while tasks work"));
-  assert.ok(!rows.some((r) => r.label === "Keep the computer awake while tasks work"));
+  assert.ok(mac.some((r) => r.label === "Keep the computer awake while chats work"));
+  assert.ok(!rows.some((r) => r.label === "Keep the computer awake while chats work"));
 });
 
 test("markParts marks what was typed, at a word's start first", () => {

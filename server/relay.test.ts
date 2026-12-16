@@ -210,6 +210,21 @@ test('RelayChild: open control requests, replay first without moving the offset,
   assert.equal(await end, 7, 'the exit code of Claude Code, not of the attach');
 });
 
+test('RelayChild: a delayed Claude SDK kill cannot stop Grok in the same task unit', () => {
+  const p = fakeProc();
+  let stops = 0;
+  const child = new RelayChild(p as never, { from: 0, stopUnit: () => stops++ });
+  child.kill('SIGTERM');
+  assert.equal(stops, 1);
+  p.emit('exit', null, 'SIGTERM');
+  p.emit('close', null, 'SIGTERM');
+  assert.equal(child.signalCode, 'SIGTERM');
+  // The SDK checks only exitCode five seconds later. The fallback already owns the unit.
+  if (child.exitCode === null) child.kill('SIGKILL');
+  assert.equal(stops, 1);
+  assert.equal(p.killedWith, 'SIGTERM');
+});
+
 test('RelayChild: a detach neither ends the unit nor sends eof; held lines are not counted', async () => {
   const p = fakeProc();
   let stops = 0;
@@ -423,4 +438,24 @@ test('RelayChild: waits for close so stdout and frames arriving after exit are n
   assert.deepEqual(errs, ['late err']);
   assert.equal(c.offset, Buffer.byteLength('{"id":1,"result":{"ok":true}}\n'));
 
+});
+
+for (const exitedFirst of [false, true]) test(`relay: an explicit stop skips detached replay wait (child already exited: ${exitedFirst})`, async () => {
+  const sock = path.join(dir, `stop-${exitedFirst}.sock`);
+  const marker = sock + '.ready';
+  const script = `require('fs').writeFileSync(${JSON.stringify(marker)}, String(process.pid));${exitedFirst ? '' : 'setInterval(() => {}, 1000);'}`;
+  const relay = spawn(...serveCmd(['serve', sock, '--', process.execPath, '-e', script]), { stdio: 'ignore', env });
+  try {
+    await until('detached session ready', () => fs.existsSync(sock) && fs.existsSync(marker) && Number(fs.readFileSync(marker, 'utf8')));
+    const pid = Number(fs.readFileSync(marker, 'utf8'));
+    if (exitedFirst) await until('child reaped', () => {
+      try { process.kill(pid, 0); return false; } catch { return true; }
+    });
+    assert.equal(relay.kill('SIGTERM'), true);
+    await until('relay stopped without waiting for reattach', () => relay.exitCode !== null, 3000);
+    assert.equal(relay.exitCode, 0);
+    assert.equal(fs.existsSync(sock), false);
+  } finally {
+    if (relay.exitCode === null) relay.kill('SIGKILL');
+  }
 });

@@ -194,7 +194,7 @@ export function PeoplePage({ flash }: { flash: (text: string) => void }) {
 
   return (
     <>
-      <SetTitle title={tr("Team")} sub={tr("Everyone who can sign in to this server. Each person has their own tasks, keys and connectors.")}>
+      <SetTitle title={tr("Team")} sub={tr("Everyone who can sign in to this server. Each person has their own chats, keys and connectors.")}>
         <Button variant="primary" size="sm" onClick={() => (adding ? closeAdd() : setAdding(true))} disabled={!installed} aria-expanded={adding}>
           {tr("Add person")}
         </Button>
@@ -224,13 +224,13 @@ export function PeoplePage({ flash }: { flash: (text: string) => void }) {
             {!mesh && (
               <Input className="set-input person-add-login" value={login} onChange={(e) => setLogin(e.target.value)} disabled={sending} spellCheck={false} placeholder="name@example.com" /* i18n-ignore */ aria-label={tr("Tailscale login")} onKeyDown={(e) => e.key === "Enter" && canAdd && void add()} />
             )}
-            <Select value={admin ? "admin" : "member"} options={[{ value: "member", label: tr("Member") }, { value: "admin", label: tr("Admin") }]} onChange={(v) => setAdmin(v === "admin")} ariaLabel={tr("Role")} tip={tr("An admin may add people, manage accounts and see other people's tasks")} disabled={sending} />
+            <Select value={admin ? "admin" : "member"} options={[{ value: "member", label: tr("Member") }, { value: "admin", label: tr("Admin") }]} onChange={(v) => setAdmin(v === "admin")} ariaLabel={tr("Role")} tip={tr("An admin may add people, manage accounts and see other people's chats")} disabled={sending} />
             <Button variant="primary" size="sm" disabled={!canAdd} busy={sending} onClick={() => void add()}>
               {tr("Add")}
             </Button>
           </div>
         )}
-        {data === null && <SkeletonRows rows={2} label={tr("Loading…")} className="set-skel" />}
+        {data === null && <SkeletonRows variant="settings" rows={2} label={tr("Loading…")} leading="circle" trailing="badge" />}
         {data?.people.map((p) => {
           const self = p.id === data.me;
           return (
@@ -243,7 +243,7 @@ export function PeoplePage({ flash }: { flash: (text: string) => void }) {
               </SetRow>
               {confirming === p.id && (
                 <div ref={confirmRef} className="mrow set-row person-confirm" role="group" aria-label={tr("Remove {name} from this server", { name: p.name })} onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setConfirming(null))}>
-                  <span className="mrow-fill">{tr("{name} can no longer sign in; their tasks and files stay on the server.", { name: p.name })}</span>
+                  <span className="mrow-fill">{tr("{name} can no longer sign in; their chats and files stay on the server.", { name: p.name })}</span>
                   <Button size="sm" variant="ghost" onClick={() => setConfirming(null)} disabled={acting}>
                     {tr("Cancel")}
                   </Button>

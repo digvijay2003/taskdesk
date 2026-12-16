@@ -68,7 +68,7 @@ struct ProjectView: View {
                     Button(tr("Done")) { dismiss() }.keyboardShortcut(.cancelAction)
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    Button { newTask() } label: { Label(tr("New task in {project}", ["project": project.name]), systemImage: "square.and.pencil") }
+                    Button { newTask() } label: { Label(tr("New chat in {project}", ["project": project.name]), systemImage: "square.and.pencil") }
                         .keyboardShortcut("n")
                 }
             }

@@ -69,8 +69,8 @@ test("serverFeed: the server's update after an admin asked", () => {
   assert.equal(serverFeed({ pending: true, state: "current", checkedAt: asked - 60_000 }, asked).phase, "starting");
   assert.equal(serverFeed({ state: "current", checkedAt: asked - 60_000 }, asked).phase, "starting"); // not looked yet
   assert.equal(serverFeed({ state: "waiting", message: "2 working" }, asked).phase, "waiting");
-  assert.match(serverFeed({ state: "waiting", message: "long text", working: 2, waitUntil: asked + 600_000 }, asked).message!, /^2 tasks working · by \d{1,2}:\d\d.* at the latest$/);
-  assert.equal(serverFeed({ state: "waiting", message: "long text", working: 1 }, asked).message, "1 task working");
+  assert.match(serverFeed({ state: "waiting", message: "long text", working: 2, waitUntil: asked + 600_000 }, asked).message!, /^2 chats working · by \d{1,2}:\d\d.* at the latest$/);
+  assert.equal(serverFeed({ state: "waiting", message: "long text", working: 1 }, asked).message, "1 chat working");
   assert.equal(serverFeed({ state: "updating" }, asked).phase, "installing");
   assert.equal(serverFeed({ state: "updating" }, asked, true).phase, "restarting");
   assert.equal(serverFeed({ state: "updated", updatedAt: asked + 5000, checkedAt: asked + 5000 }, asked).phase, "ready");

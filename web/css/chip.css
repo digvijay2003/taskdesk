@@ -8,7 +8,7 @@
 .chip-btn:hover:not(:disabled):not(.on), .chip-btn:focus-visible:not(.on) { color: var(--ink); background: var(--sidebar-hover); }
 .chip-btn.on { border-color: var(--ink); background: var(--ink); color: var(--surface); }
 .chip-btn:disabled { opacity: 0.45; cursor: default; }
-.chip-btn.sm { height: 22px; padding: 0 8px; gap: 5px; }
+.chip-btn.sm { height: 22px; padding: 0 8px; gap: 6px; }
 .chip-btn.square { width: 26px; padding: 0; justify-content: center; }
 .chip-btn.sm.square { width: 22px; }
 }

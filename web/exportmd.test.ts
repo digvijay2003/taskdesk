@@ -15,7 +15,7 @@ test('a title in another script keeps its letters in the download name', () => {
 
 test('the chat as Markdown: what the chat shows, without tools, rewound events or pick messages', () => {
   assert.equal(exportFileName('  Über: API / v2!  '), 'über-api-v2.md');
-  assert.equal(exportFileName('...'), 'task.md');
+  assert.equal(exportFileName('...'), 'chat.md');
   const events = [
     ev({ kind: 'user', by: 'person', person: 'u1', mode: 'continue', text: 'Why does login loop?\n\nAttached files (open them with the Read tool):\n- /tmp/shot.png (image #1)' }),
     ev({ kind: 'assistant', text: 'Let me check.' }),

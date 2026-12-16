@@ -46,11 +46,25 @@ export type Section = { id: 'claude' | Vendor; label: string; ready: boolean };
 /** The name a section sorts by: lower case, no spaces, so every platform sorts the same ("OpenAI" before "Open source"). */
 export const nameKey = (label: string) => label.toLowerCase().replace(/\s+/g, '');
 
+/** The fixed order of the big vendors, everywhere (Settings, the model picker, the phone apps): Claude, OpenAI, Google,
+ * Grok (xAI), then the rest by name. */
+export const VENDOR_FIRST: string[] = ['claude', 'openai', 'google', 'xai'];
+const firstRank = (id: string) => {
+  const i = VENDOR_FIRST.indexOf(id);
+  return i < 0 ? VENDOR_FIRST.length : i;
+};
+
+/** The vendor rank of a provider (Claude's own kind counts as `claude`), for ordering the model picker's rail. */
+export const providerRank = (p: { kind: ProviderKind; agent?: string }): number => firstRank(p.kind === 'claude' ? 'claude' : vendorOf(p.kind, p.agent));
+
 /** The order of the sections: Claude always first (ready or not), then sections with something ready to use, then
- * the rest, each part by name. A section with nothing in it is not shown at all (the caller leaves it out). */
+ * the rest; inside each part Claude, OpenAI, Google and Grok (xAI) come first, the others by name. A section with
+ * nothing in it is not shown at all (the caller leaves it out). */
 export function vendorOrder<S extends Section>(sections: S[]): S[] {
   const rank = (s: S) => (s.id === 'claude' ? 0 : s.ready ? 1 : 2);
-  return [...sections].sort((a, b) => rank(a) - rank(b) || (nameKey(a.label) < nameKey(b.label) ? -1 : nameKey(a.label) > nameKey(b.label) ? 1 : 0));
+  return [...sections].sort(
+    (a, b) => rank(a) - rank(b) || firstRank(a.id) - firstRank(b.id) || (nameKey(a.label) < nameKey(b.label) ? -1 : nameKey(a.label) > nameKey(b.label) ? 1 : 0),
+  );
 }
 
 /** The text a list shows while no AI provider is set up: every provider named, none first. */

@@ -37,18 +37,19 @@ export class ProviderAccountSharing {
 
   /** Record an actual account only after its own person checks its status. New team accounts start shared with everyone. */
   observe(provider: string, source: string, email?: string) {
+    const clean = email?.trim() || undefined;
     const entries = this.read();
     const old = entries.find((e) => e.provider === provider && e.source === source);
     if (old) {
-      if (!email || old.email === email) return;
+      if (!clean || old.email?.trim().toLowerCase() === clean.toLowerCase()) return;
       if (!old.email) {
-        old.email = email;
+        old.email = clean;
         this.write(entries);
         return;
       }
       entries.splice(entries.indexOf(old), 1);
     }
-    entries.push({ id: randomUUID(), provider, source, owner: COMPANY, sharedWith: ['*'], ...(email ? { email } : {}) });
+    entries.push({ id: randomUUID(), provider, source, owner: COMPANY, sharedWith: ['*'], ...(clean ? { email: clean } : {}) });
     this.write(entries);
   }
 
@@ -106,3 +107,13 @@ export class ProviderAccountSharing {
 }
 
 export const providerShares = new ProviderAccountSharing(path.join(DATA_DIR, 'provider-account-grants.json'));
+
+/**
+ * The one credential a member uses for a provider: the first grant that is not blocked, else the first grant
+ * (so a full window still has a record to show). A stub sign-in is not a grant, so it cannot come first.
+ * An own sign-in and a shared sign-in stay two records; a block on one does not drop the other.
+ */
+export function pickCredential<T extends { source: string }>(grants: T[], blocked: (grant: T) => boolean = () => false): T | null {
+  if (!grants.length) return null;
+  return grants.find((g) => !blocked(g)) ?? grants[0];
+}

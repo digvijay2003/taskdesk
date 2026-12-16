@@ -238,7 +238,7 @@ extension CareRules {
     private static func line(_ phase: String) -> String {
         switch phase {
         case "starting": return tr("Looking for the newest version…")
-        case "waiting": return tr("Waiting for a moment without a working task…")
+        case "waiting": return tr("Waiting for a moment without a working chat…")
         case "downloading": return tr("Downloading the new version…")
         case "installing": return tr("Installing packages…")
         case "building": return tr("Building the new version…")
@@ -322,7 +322,7 @@ extension CareRules {
         if let was = before?.running, let now = s.running, now != was, s.state == "updated" || s.state == "current" { return UpdateFeed(where: "server", phase: "ready", message: s.message) }
         if s.state == "waiting" {
             var parts: [String] = []
-            if let w = s.working, w != 0 { parts.append(w == 1 ? tr("{n} task working", ["n": w]) : tr("{n} tasks working", ["n": w])) }
+            if let w = s.working, w != 0 { parts.append(w == 1 ? tr("{n} chat working", ["n": w]) : tr("{n} chats working", ["n": w])) }
             if let u = s.waitUntil, u != 0 {
                 parts.append(tr("by {time} at the latest", ["time": Date(timeIntervalSince1970: u / 1000).formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(L10n.shared.locale))]))
             }

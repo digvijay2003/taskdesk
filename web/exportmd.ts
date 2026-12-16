@@ -34,14 +34,14 @@ export function exportFileName(title: string): string {
     .replace(/^-+|-+$/g, '');
   // Cut by code point, never through a surrogate pair; 60 of at most 4 bytes stay under the file system's 255.
   const cut = Array.from(s).slice(0, 60).join('').replace(/-+$/, '');
-  return `${cut || 'task'}.md`;
+  return `${cut || 'chat'}.md`;
 }
 
 /** The Content-Disposition value for the export of a task with this title (RFC 6266): Node refuses a header value
  *  outside Latin-1, so the name goes percent-encoded in `filename*` and a plain ASCII `filename` is the fallback. */
 export function exportDisposition(title: string): string {
   const name = exportFileName(title);
-  return `attachment; filename="${/^[a-z0-9.-]+$/.test(name) ? name : 'task.md'}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+  return `attachment; filename="${/^[a-z0-9.-]+$/.test(name) ? name : 'chat.md'}"; filename*=UTF-8''${encodeURIComponent(name)}`;
 }
 
 function formatUserMessage(ev: Ev<'user'>): string {
@@ -110,7 +110,7 @@ export function eventsToMarkdown(
   events: ChatEvent[],
   opts?: ExportOptions,
 ): string {
-  const title = task.title?.trim() || 'Untitled task';
+  const title = task.title?.trim() || 'Untitled chat';
   const header: string[] = [`# ${title}`];
   if (task.cwd?.trim() && !task.incognito) header.push(`Folder: \`${task.cwd.trim()}\``);
 

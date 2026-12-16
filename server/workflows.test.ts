@@ -16,7 +16,7 @@ test('after a restart, a scheduled run that came due is not called the person\'s
   assert.equal(whileWorked(t, [], 'Alex'), '');
   const both = whileWorked(t, ['Inbox watch run: check mail.', 'Skip Claremont'], 'Alex');
   assert.match(both, /Alex wrote while you worked:\nSkip Claremont/);
-  assert.match(both, /A scheduled run of this workflow came due while you worked:\nInbox watch run/);
+  assert.match(both, /A scheduled run of this chat came due while you worked:\nInbox watch run/);
   assert.doesNotMatch(whileWorked(t, ['Inbox watch run: check mail.'], 'Alex'), /Alex wrote/);
 });
 

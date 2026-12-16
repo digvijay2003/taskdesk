@@ -4,7 +4,8 @@ import { keyAway } from "./surface.tsx";
 import { useEffect, useState, type ReactNode } from "react";
 import { api, type UsageBreakdown, type UsagePlanList, type UsageProvider, type UsageSummary, type UsageVendor } from "./api.ts";
 import { SetGroup, SetTitle } from "./Settings.tsx";
-import { Progress, Select, Segmented, Badge, Button, IconButton, InfoTip, SkeletonRows } from "./ui.tsx";
+import { Progress, Select, Segmented, Badge, Button, IconButton, InfoTip } from "./ui.tsx";
+import { UsageSkeleton } from "./skeletons.tsx";
 import { Logo } from "./Logo.tsx";
 import { Avatar } from "./Team.tsx";
 import { personColor, personName } from "./team.ts";
@@ -368,7 +369,7 @@ export function UsagePage({ onOpenTask, onLimits }: { onOpenTask?: (id: string) 
       {error && (
         <p className="muted" role="status">{error} <Button size="sm" variant="ghost" onClick={() => setReload((n) => n + 1)}>{tr("Retry")}</Button></p>
       )}
-      {loading && <SkeletonRows rows={4} label={tr("Loading…")} />}
+      {loading && <UsageSkeleton label={tr("Loading…")} />}
       {!loading && s && split && (
         <>
           <SetGroup
@@ -428,7 +429,7 @@ export function UsagePage({ onOpenTask, onLimits }: { onOpenTask?: (id: string) 
             </SetGroup>
           )}
           {tasks.length > 0 && (
-            <SetGroup title={tr("Per task")} tip={workTip}>
+            <SetGroup title={tr("Per chat")} tip={workTip}>
               {(allTasks ? tasks : tasks.slice(0, TASKS_FIRST)).map((x) => (
                 <ShareRow key={x.id} name={x.id === "k:unassigned-plan" ? tr("Unassigned subscriptions") : x.label} share={x.share} cost={x.cost} color="var(--ink-muted)" lead={s.scope === "all" && people.length > 0 && x.person ? <Avatar person={x.person} size={16} title={personName(x.person)} /> : undefined} onOpen={onOpenTask && !x.id.includes(":") ? () => onOpenTask(x.id) : undefined} />
               ))}

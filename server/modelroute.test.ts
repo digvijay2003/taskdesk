@@ -1,14 +1,17 @@
-// Automatic model routing: the start pick, moving up to Opus, the models of scheduled runs and the orchestrator.
+// Automatic model and effort routing: the start pick, moving up to Opus, effort bounds per mode, scheduled runs and the orchestrator.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { combinePicks, isAuto, judgeModel, runModelFor, parsePick, pickText, routePrompt, runModelOf, upgradeReason, upText, wantsOpus } from './modelroute.ts';
+import { clampEffort, combinePicks, failSafePick, isAuto, judgeModel, parsePick, parsePickIn, pickText, routePrompt, runModelFor, runModelOf, stepUpEffort, upgradeReason, upText, wantsOpus } from './modelroute.ts';
 
-test('parsePick: Sonnet or Opus from the small model, Opus when unclear', () => {
-  assert.deepEqual(parsePick('{"model":"sonnet","reason":"A copy change."}'), { model: 'sonnet', reason: 'A copy change.' });
-  assert.equal(parsePick('Sure! {"model": "opus", "reason": "Migration"} done').model, 'opus');
+test('parsePick: Sonnet or Opus and low/medium/high effort from the small model, Opus + Medium when unclear', () => {
+  assert.deepEqual(parsePick('{"model":"sonnet","effort":"low","reason":"A copy change."}'), { model: 'sonnet', effort: 'low', reason: 'A copy change.' });
+  assert.deepEqual(parsePick('{"model":"sonnet","reason":"A copy change."}'), { model: 'sonnet', effort: 'medium', reason: 'A copy change.' });
+  assert.deepEqual(parsePick('Sure! {"model": "opus", "effort": "high", "reason": "Migration"} done'), { model: 'opus', effort: 'high', reason: 'Migration' });
   assert.equal(parsePick('').model, 'opus');
+  assert.equal(parsePick('').effort, 'medium');
   assert.equal(parsePick('sonnet').model, 'opus');
-  assert.equal(parsePick('{"model":"haiku"}').model, 'opus');
+  assert.equal(parsePick('{"model":"haiku","effort":"max"}').model, 'opus');
+  assert.equal(parsePick('{"model":"haiku","effort":"max"}').effort, 'medium');
   assert.equal(parsePick('{"model":"claude-fable-5-2"}').model, 'opus', 'never Fable');
   assert.ok(parsePick(`{"model":"sonnet","reason":"${'x'.repeat(400)}"}`).reason.length <= 160);
 });
@@ -16,7 +19,9 @@ test('parsePick: Sonnet or Opus from the small model, Opus when unclear', () => 
 test('routePrompt: folder and a cut task text', () => {
   const p = routePrompt({ prompt: 'y'.repeat(9000), cwd: '/home/a/Source/app' });
   assert.ok(p.includes('/home/a/Source/app'));
+  assert.ok(p.includes('Which model and effort?'));
   assert.ok(p.length < 5300);
+  assert.ok(routePrompt({ prompt: 'hi', cwd: '/x' }, 'quality').includes('Which effort?'));
 });
 
 test('routePrompt and earlyPrompt: a cut never leaves half an emoji', async () => {
@@ -67,39 +72,82 @@ test('judgeModel: the orchestrator runs on Sonnet on Claude', () => {
   assert.equal(judgeModel('claude', 'opus', 'x'), 'sonnet');
 });
 
-test('isAuto and the activity rows', () => {
+test('isAuto and the activity rows (with and without effort)', () => {
   assert.ok(isAuto({ provider: 'auto' }));
   assert.ok(isAuto({ model: 'auto' }));
   assert.ok(!isAuto({ provider: 'claude', model: 'opus' }));
   assert.ok(!isAuto(null));
   assert.equal(pickText('Claude', 'sonnet', 'A UI tweak'), 'Automatic: Claude · Sonnet 5.5 · A UI tweak.');
-  assert.equal(pickText('OpenAI Codex', 'gpt-6.2-astra', 'Hard work'), 'Automatic: OpenAI Codex · gpt-6.2-astra · Hard work.');
-  assert.equal(pickText('Google Antigravity', '', 'x'), 'Automatic: Google Antigravity · default model · x.');
+  assert.equal(pickText('Claude', 'sonnet', 'A UI tweak', 'low'), 'Automatic: Claude · Sonnet 5.5 · Low · A UI tweak.');
+  assert.equal(pickText('OpenAI Codex', 'gpt-6.2-astra', 'Hard work', 'high'), 'Automatic: OpenAI Codex · gpt-6.2-astra · High · Hard work.');
+  assert.equal(pickText('Google Antigravity', '', 'x', 'medium'), 'Automatic: Google Antigravity · default model · Medium · x.');
   assert.equal(upText('Claude', 'opus', 'you asked for Opus'), 'Automatic: moved up to Claude · Opus 5.5 · You asked for Opus.');
+  assert.equal(upText('Claude', 'opus', 'you asked for Opus', 'high'), 'Automatic: moved up to Claude · Opus 5.5 · High · You asked for Opus.');
 });
 
-test('combinePicks: Sonnet only when both calls say Sonnet', () => {
-  const s = { model: 'sonnet' as const, reason: 'Small.' };
-  const o = { model: 'opus' as const, reason: 'Hard.' };
-  assert.equal(combinePicks(s, s).model, 'sonnet');
-  assert.deepEqual(combinePicks(s, o), o);
-  assert.deepEqual(combinePicks(o, s), o);
+test('combinePicks: Sonnet only when both say Sonnet; low/high symmetric and disagreement settles on medium', () => {
+  const sLow = { model: 'sonnet' as const, effort: 'low' as const, reason: 'Small.' };
+  const sMed = { model: 'sonnet' as const, effort: 'medium' as const, reason: 'Standard.' };
+  const sHigh = { model: 'sonnet' as const, effort: 'high' as const, reason: 'Tricky.' };
+  const oLow = { model: 'opus' as const, effort: 'low' as const, reason: 'Broad.' };
+  const oHigh = { model: 'opus' as const, effort: 'high' as const, reason: 'Hard.' };
+  assert.deepEqual(combinePicks(sLow, sLow), sLow);
+  assert.deepEqual(combinePicks(sHigh, sHigh), sHigh);
+  assert.deepEqual(combinePicks(oHigh, oHigh), oHigh);
+  assert.equal(combinePicks(sLow, sMed).effort, 'medium');
+  assert.equal(combinePicks(sHigh, sMed).effort, 'medium');
+  assert.equal(combinePicks(sLow, sHigh).effort, 'medium', 'low vs high settles symmetrically on medium');
+  assert.equal(combinePicks(oLow, oHigh).effort, 'medium');
+  assert.equal(combinePicks(sLow, oHigh).model, 'opus');
+  assert.equal(combinePicks(sLow, oHigh).effort, 'medium');
+  assert.equal(combinePicks(oHigh, sHigh).model, 'opus');
+  assert.equal(combinePicks(oHigh, sHigh).effort, 'high');
 });
 
-test('route modes: Economy one call and doubt to Sonnet, Balanced two calls, Quality none', async () => {
+test('route modes: effort windows, clamping, equal splits and fail-safes per mode', async () => {
   const m = await import('./modelroute.ts');
   assert.equal(m.routeModeOf(undefined), 'balanced');
   assert.equal(m.routeModeOf('nonsense'), 'balanced');
   assert.equal(m.routeModeOf('quality'), 'quality');
-  assert.deepEqual(m.ROUTE_MODES.map(m.routeCalls), [1, 2, 0]);
-  assert.match(m.routeSystemFor('economy'), /in doubt, pick "fast"/);
-  assert.match(m.routeSystemFor('balanced'), /in doubt, pick "strong"/);
-  assert.equal(m.parsePick('{"model":"fast","reason":"Docs."}').model, 'sonnet', 'fast is the stored tier sonnet');
-  assert.equal(m.parsePick('{"model":"strong","reason":"Auth."}').model, 'opus');
-  assert.equal(m.parsePickIn('economy', '{"model":"strong","reason":"Auth."}').model, 'opus', 'a clear strong answer stays strong in Economy');
-  assert.equal(m.parsePickIn('economy', 'no idea').model, 'sonnet', 'Economy: no clear answer is Sonnet');
-  assert.equal(m.parsePickIn('economy', '{"model":"opus","reason":"Migration."}').model, 'opus');
-  assert.equal(m.parsePickIn('balanced', 'no idea').model, 'opus', 'Balanced stays fail safe');
+  assert.deepEqual(m.ROUTE_MODES.map(m.routeCalls), [1, 2, 1]);
+  assert.match(m.routeSystemFor('economy'), /in doubt on model, pick "fast"/);
+  assert.match(m.routeSystemFor('economy'), /equal split between "low" and "medium"/);
+  assert.match(m.routeSystemFor('balanced'), /Prefer "medium" as the default for standard tasks/);
+  assert.match(m.routeSystemFor('balanced'), /Give "low" and "high" equal preference/);
+  assert.match(m.routeSystemFor('quality'), /equal split between "medium" and "high"/);
+
+  // Clamping & step-up bounds
+  assert.equal(clampEffort('economy', 'high'), 'medium', 'Economy forbids high');
+  assert.equal(clampEffort('economy', 'low'), 'low');
+  assert.equal(clampEffort('quality', 'low'), 'medium', 'Quality forbids low');
+  assert.equal(clampEffort('quality', 'high'), 'high');
+  assert.equal(clampEffort('balanced', 'low'), 'low');
+  assert.equal(clampEffort('balanced', 'high'), 'high');
+  assert.equal(stepUpEffort('economy', 'low'), 'medium');
+  assert.equal(stepUpEffort('economy', 'medium'), 'medium', 'Economy upgrade stays at medium');
+  assert.equal(stepUpEffort('balanced', 'low'), 'medium');
+  assert.equal(stepUpEffort('balanced', 'medium'), 'high');
+  assert.equal(stepUpEffort('quality', 'medium'), 'high');
+  assert.equal(failSafePick('economy', 't').effort, 'medium');
+  assert.equal(failSafePick('balanced', 't').effort, 'medium');
+  assert.equal(failSafePick('quality', 't').effort, 'high');
+
+  // Economy parsing: only low / medium
+  assert.deepEqual(parsePickIn('economy', '{"model":"fast","effort":"low","reason":"Docs."}'), { model: 'sonnet', effort: 'low', reason: 'Docs.' });
+  assert.deepEqual(parsePickIn('economy', '{"model":"strong","effort":"high","reason":"Auth."}'), { model: 'opus', effort: 'medium', reason: 'Auth.' });
+  assert.deepEqual(parsePickIn('economy', 'no idea'), { model: 'sonnet', effort: 'low', reason: 'The router gave no clear answer; Economy runs it on the fast model.' });
+  assert.equal(parsePickIn('economy', '{"model":"opus","reason":"Migration."}').effort, 'medium');
+
+  // Balanced parsing: low / medium / high
+  assert.deepEqual(parsePickIn('balanced', '{"model":"fast","effort":"low","reason":"Lookup."}'), { model: 'sonnet', effort: 'low', reason: 'Lookup.' });
+  assert.deepEqual(parsePickIn('balanced', '{"model":"strong","effort":"high","reason":"Race."}'), { model: 'opus', effort: 'high', reason: 'Race.' });
+  assert.deepEqual(parsePickIn('balanced', 'no idea'), { model: 'opus', effort: 'medium', reason: 'The router gave no clear answer, so the chat runs on the strong model.' });
+
+  // Quality parsing: always Opus, only medium / high
+  assert.deepEqual(parsePickIn('quality', '{"effort":"medium","reason":"Routine UI."}'), { model: 'opus', effort: 'medium', reason: 'Routine UI.' });
+  assert.deepEqual(parsePickIn('quality', '{"effort":"high","reason":"DB migration."}'), { model: 'opus', effort: 'high', reason: 'DB migration.' });
+  assert.deepEqual(parsePickIn('quality', '{"model":"fast","effort":"low","reason":"Greeting."}'), { model: 'opus', effort: 'medium', reason: 'Greeting.' });
+  assert.deepEqual(parsePickIn('quality', 'no idea'), { model: 'opus', effort: 'high', reason: 'The router gave no clear answer; Quality runs it at high effort.' });
 });
 
 test('early check: once, after two Sonnet turns; Opus only on a clear answer', async () => {
@@ -129,12 +177,17 @@ test('Explore on Haiku: Claude sessions, not in Quality mode; read-only', async 
 test('sessionOptions: effort, agents and fallback per mode', async () => {
   const m = await import('./modelroute.ts');
   const b = m.sessionOptions('claude', 'balanced', 'opus');
-  assert.equal(b.effort, undefined, 'Balanced keeps the default effort');
+  assert.equal(b.effort, undefined, 'Non-routed Balanced keeps the default effort');
   assert.equal(b.agents, undefined, "Balanced: Claude Code's own subagents");
   assert.equal(b.fallbackModel, 'sonnet');
   assert.equal(m.sessionOptions('claude', 'balanced', 'sonnet').fallbackModel, undefined, 'no fallback to itself');
+  assert.equal(m.sessionOptions('claude', 'balanced', 'sonnet', true, 'low').effort, 'low');
+  assert.equal(m.sessionOptions('claude', 'balanced', 'opus', true, 'high').effort, 'high');
+  assert.equal(m.sessionOptions('claude', 'economy', 'opus', true, 'high').effort, 'medium', 'clamped in Economy');
+  assert.equal(m.sessionOptions('claude', 'quality', 'opus', true, 'medium').effort, 'medium');
+  assert.equal(m.sessionOptions('claude', 'quality', 'opus', true, 'low').effort, 'medium', 'clamped in Quality');
   const q = m.sessionOptions('claude', 'quality', 'opus');
-  assert.equal(q.effort, 'high');
+  assert.equal(q.effort, 'high', 'legacy Quality without routeEffort still defaults to high');
   assert.equal(q.agents, undefined, 'Quality: subagents keep the main model');
   assert.deepEqual(Object.keys(m.sessionOptions('claude', 'economy', 'sonnet').agents ?? {}).sort(), ['Explore', 'general-purpose']);
   assert.deepEqual(m.sessionOptions('openrouter', 'quality', 'kimi'), {});
@@ -151,7 +204,7 @@ test('runModelFor: a scheduled run on another provider runs on its fast model', 
   assert.equal(runModelFor('codex', 'sonnet', 'gpt-5.5-mini'), 'gpt-5.5-mini');
   assert.equal(runModelFor('antigravity', 'sonnet', ''), null, 'no fast model known: the task keeps its own');
   assert.equal(runModelFor('codex', 'haiku', 'gpt-5.5-mini'), 'gpt-5.5-mini', 'simple triage: the fast model there too');
-  assert.equal(runModelFor('codex', 'opus', 'gpt-5.5-mini'), null, "another Claude name means nothing elsewhere");
+  assert.equal(runModelFor('codex', 'opus', 'gpt-5.5-mini'), null, 'another Claude name means nothing elsewhere');
   assert.equal(runModelFor('codex', 'claude-opus-5-5', 'x'), null);
   assert.equal(runModelFor('codex', 'gpt-5.5-mini', 'x'), 'gpt-5.5-mini', "the provider's own model id stays");
   assert.equal(runModelFor('codex', null, 'x'), null);

@@ -6,14 +6,14 @@ after the parity work. Mac-only items are hidden in server mode, with no dead bu
 
 | Area | Feature | Before | Now (server mode) |
 |---|---|---|---|
-| Tasks | Task list, tabs (Needs you, Working, Archive) and the Later and Scheduled pages, search, chat, question and done cards, reply, remind, archive, undo, stop, resume | works | works |
-| Tasks | Orchestrator (continue / answer / escalate), workflows and reminders (Taskdesk's own clock), service restart resumes working tasks | works | works |
-| Tasks | Worktrees (agents make their own `git worktree` for big changes) | works | works |
-| Tasks | Usage limit | task waits | the account is limited until its reset; new sessions and the waiting tasks move to the next account (auto-switch) |
+| Chats | Chat list, tabs (Needs you, Working, Archived) and the Later and Scheduled pages, search, chat, question and done cards, reply, remind, archive, undo, stop, resume | works | works |
+| Chats | Orchestrator (continue / answer / escalate), schedules and reminders (Taskdesk's own clock), service restart resumes working chats | works | works |
+| Chats | Worktrees (agents make their own `git worktree` for big changes) | works | works |
+| Chats | Usage limit | chat waits | the account is limited until its reset; new and waiting chats move to the next account (auto-switch) |
 | Accounts | ⇧A Claude accounts | one "server token", no switch | several accounts (`TASKDESK_ACCOUNT_<LABEL>_TOKEN`), usage from rate-limit events, switch, auto-switch, rejected tokens marked |
 | Accounts | Other providers (OpenRouter, Codex, Ollama, LM Studio, endpoints) | works; texts said Keychain | works; keys as `TASKDESK_SECRET_<NAME>` in `/etc/taskdesk/env`, texts say so |
-| Accounts | Other providers on a shared server and on other places | refused | the Claude Code providers (OpenRouter, Ollama, LM Studio, endpoints) run as the task's owner with the owner's key, and on SSH places and the person's Mac with the key as a session secret (`portableSession`, a guard `apiKeyHelper` so the machine's own Claude login is never sent elsewhere). Codex and Antigravity run as the task's owner too (Codex through `server/codexas.ts` and the wrapper's `codex` mode, their own key or ChatGPT sign-in). Refused with a clear message: Codex and Antigravity on other places, a server on `127.0.0.1` (Ollama, LM Studio, a local proxy) on another place; "Auto" keeps those tasks here |
-| Accounts | No Claude account at all | the tour and new tasks expected Claude | `/api/setup` `models` (ready when one provider is), new tasks start on the default or the first set-up provider, small decisions and the retro use the task's or default provider |
+| Accounts | Other providers on a shared server and on other places | refused | the Claude Code providers (OpenRouter, Ollama, LM Studio, endpoints) run as the chat's owner with the owner's key, and on SSH places and the person's Mac with the key as a session secret (`portableSession`, a guard `apiKeyHelper` so the machine's own Claude login is never sent elsewhere). Codex and Antigravity run as the chat's owner too (Codex through `server/codexas.ts` and the wrapper's `codex` mode, their own key or ChatGPT sign-in). Refused with a clear message: Codex and Antigravity on other places, a server on `127.0.0.1` (Ollama, LM Studio, a local proxy) on another place; "Auto" keeps those chats here |
+| Accounts | No Claude account at all | the tour and new chats expected Claude | `/api/setup` `models` (ready when one provider is), new chats start on the default or the first set-up provider, small decisions and the retro use the chat's or default provider |
 | Accounts | Codex sign-in with ChatGPT | broken (browser callback on the server's localhost) | `codex login --device-auth` (a code to type on any device) |
 | Connectors | ⇧M connectors per folder, MCP proxy for local connectors | works; tooltips said "this Mac" | works, texts name the server |
 | Connectors | Sign in to a connector (OAuth) | missing (no browser on the server) | ⇧M → "Open Claude Code on this server" → `/mcp` → Authenticate; the localhost address the browser ends on is pasted into ⇧M and Taskdesk opens it on the server |
@@ -28,12 +28,12 @@ after the parity work. Mac-only items are hidden in server mode, with no dead bu
 | Browser | Logins the server cannot do (passkeys, Touch ID) | missing | desktop app ⇧B: a separate Taskdesk Chrome profile, "Send login to server" copies one site's cookies and local storage (account/mail logins refused) |
 | Browser | Agents on the server using the Mac's browser | missing | optional: "Share with the server" (SSH reverse tunnel to a Unix socket, off by default, ends after 2 h); agents get `browser_mac` while it runs |
 | Panel | Details panel | showed "Claude in Chrome off" | Chrome row hidden |
-| Terminal | Terminal in the task folder | works | works |
-| Terminal | "Open in Claude Code" (the task's session in a terminal), `claude` in a terminal | broken (no Claude login in terminals) | terminals get the active account's token |
+| Terminal | Terminal in the chat's folder | works | works |
+| Terminal | "Open in Claude Code" (the chat's session in a terminal), `claude` in a terminal | broken (no Claude login in terminals) | terminals get the active account's token |
 | Notifications | Title count of Needs you | works | works |
-| Notifications | System notification when a task needs you | missing (the desktop app has none either) | browser notifications (⌘K → "Browser notifications: on"; HTTPS through the Taskdesk network or `tailscale serve`) |
-| Phone app | Phone app, iPhone and Android (listener on the Taskdesk network or the Tailscale address, token) | works | works |
-| Phone app | Pairing | Mac-only script (Swift QR image) | web UI: `⇧I` / ⌘K "Connect phone" (Settings › Environments › Taskdesk network › Add a phone) shows the person's own QR code (`GET /api/mobile/pair`), no SSH; or `sudo -u taskdesk -H …/scripts/mobile-pair.sh` prints it in the terminal (qrencode) |
+| Notifications | System notification when a chat needs you | missing (the desktop app has none either) | browser notifications (⌘K → "Browser notifications: on"; through the Taskdesk network) |
+| Phone app | Phone app, iPhone and Android (listener on the Taskdesk network, token) | works | works |
+| Phone app | Pairing | Mac-only script (Swift QR image) | web UI: `⇧I` / ⌘K "Connect phone" (Settings › Environments › Taskdesk network › Add a phone) shows the person's phone invite link as a QR code (`POST /api/mesh/join`), no SSH |
 | Phone | Dictation and voice messages from the phone app (the server transcribes) | same | Apple Speech on the phone by default; on the server a cloud key or a local model that fits (`WITH_DICTATION=1` builds whisper.cpp) |
 | Onboarding | Welcome tour | server variant | texts for several accounts and headless browsers |
 | Settings | Settings, demo mode (`TASKDESK_DEMO=1`) | works; demo showed Chrome | works; demo follows the server's capabilities |

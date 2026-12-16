@@ -17,11 +17,54 @@ final class DemoTests: XCTestCase {
         let me = try JSONDecoder().decode(Me.self, from: get("/api/me"))
         XCTAssertEqual(me.caps?.vault, true)
         _ = try JSONDecoder().decode(TodosPage.self, from: get("/api/todos"))
+        _ = try JSONDecoder().decode(IssueList.self, from: get("/api/issues"))
         _ = try JSONDecoder().decode([Folder].self, from: get("/api/folders"))
         _ = try JSONDecoder().decode([PlaceItem].self, from: get("/api/places"))
         _ = try JSONDecoder().decode(UsageSummary.self, from: get("/api/usage?days=7"))
         _ = try JSONDecoder().decode([AccountUsage].self, from: get("/api/accounts"))
         XCTAssertThrowsError(try get("/api/vault/requests"))
+    }
+
+    /// The demo shows exactly the sample tasks, to-dos and issues of web/demo.json (the file every app shares), and every
+    /// relative time of it (`ago`, `remindInDays`, `dueInDays`, …) is resolved: none of its keys reach an answer.
+    func testSameAsSharedFile() throws {
+        let url = try XCTUnwrap(Bundle(for: DemoTests.self).url(forResource: "demo", withExtension: "json"))
+        let shared = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        func pairs(_ list: Any?, _ title: String) -> [String] {
+            ((list as? [[String: Any]]) ?? []).map { "\($0["id"] as? String ?? "")|\($0[title] as? String ?? "")" }
+        }
+        let tasks = try JSONSerialization.jsonObject(with: get("/api/tasks")) as? [[String: Any]] ?? []
+        let todos = try JSONSerialization.jsonObject(with: get("/api/todos")) as? [String: Any] ?? [:]
+        let issues = try JSONSerialization.jsonObject(with: get("/api/issues")) as? [String: Any] ?? [:]
+        XCTAssertFalse(tasks.isEmpty)
+        XCTAssertEqual(pairs(tasks, "title"), pairs(shared["tasks"], "title"))
+        XCTAssertEqual(pairs(todos["todos"], "text"), pairs(shared["todos"], "text"))
+        XCTAssertEqual(pairs(todos["groups"], "name"), pairs(shared["todoGroups"], "name"))
+        XCTAssertEqual(pairs(issues["issues"], "text"), pairs(shared["issues"], "text"))
+        XCTAssertEqual(pairs(issues["groups"], "name"), pairs(shared["issueGroups"], "name"))
+
+        let relative: Set<String> = ["ago", "remindInDays", "pinnedAgo", "dueInDays", "dueTime", "doneAgo", "folder"]
+        for row in tasks + (todos["todos"] as? [[String: Any]] ?? []) + (issues["issues"] as? [[String: Any]] ?? []) {
+            XCTAssertTrue(relative.isDisjoint(with: row.keys), "\(row["id"] ?? "") still has \(relative.intersection(row.keys))")
+        }
+        // Each relative time became a real one: tasks have their folder and time, Later and pins are set.
+        let now = Date().timeIntervalSince1970 * 1000
+        for t in try JSONDecoder().decode([TaskItem].self, from: get("/api/tasks")) {
+            XCTAssertTrue(t.cwd.hasPrefix(shared["dir"] as? String ?? "-"), t.id)
+            XCTAssertLessThanOrEqual(t.updatedAt, now)
+        }
+        let t7 = tasks.first { $0["id"] as? String == "t7" }
+        XCTAssertGreaterThan(t7?["remindAt"] as? Double ?? 0, now, "remindInDays puts it in Later")
+        XCTAssertNotNil((tasks.first { $0["id"] as? String == "t6" })?["pins"] as? [String: Double])
+        let page = try JSONDecoder().decode(TodosPage.self, from: get("/api/todos"))
+        XCTAssertEqual(page.todos.first { $0.id == "o1" }?.due, TodoRules.dayString(Date()) + "T17:00")
+        XCTAssertEqual(page.todos.first { $0.id == "o3" }?.due?.count, 10, "a day without a time")
+        XCTAssertNotNil(page.todos.first { $0.id == "o4" }?.doneAt)
+        let list = try JSONDecoder().decode(IssueList.self, from: get("/api/issues"))
+        XCTAssertEqual(list.issues.first { $0.key == "CO-9" }?.due, TodoRules.dayString(Date()))
+        XCTAssertNotNil(list.issues.first { $0.key == "CO-8" }?.doneAt)
+        // The tasks that work at the start come back with the shared done card.
+        XCTAssertEqual(Set(((shared["working"] as? [String: Any]) ?? [:]).keys), Set(tasks.filter { $0["busy"] as? Bool == true }.compactMap { $0["id"] as? String }))
     }
 
     func testReplyWorksThenNewTask() throws {
