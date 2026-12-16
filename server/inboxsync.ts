@@ -1,3 +1,7 @@
+// EXPERIMENTAL BETA — NOT READY TO USE:
+// The Inbox is an experimental beta feature and is NOT ready for general use. It is hidden by default for new users
+// and gated behind an explicit opt-in setting in Settings › App › Advanced (web/features.ts).
+//
 // The Inbox's sync in code (docs/inbox.md, "Sync"): every 2 minutes Taskdesk reads each person's Gmail and Slack
 // channels itself, with their own connectors' sign-ins, and writes the threads into their Inbox. No agent, no model
 // call: the reading is the kit's `taskdesk inbox-sync` (kit/lib/inboxsync.mjs), run as the person on a shared server

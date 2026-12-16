@@ -4,7 +4,7 @@ import dev.taskdesk.mobile.api.TaskItem
 
 /**
  * Priority tasks: a task the person must not miss (an agent that watches a meeting and brings them its questions).
- * Pinned at the top of its list, marked with an amber bolt, its cards push on the "Priority tasks" channel and drop in
+ * Pinned at the top of its list, marked with an amber bolt, its cards push on the "Priority chats" channel and drop in
  * as a banner while the app is open. The rules of web/priority.ts (and `TaskItem.isPriority` on the iPhone), written
  * again here and tested in PriorityTest. Change them together.
  */

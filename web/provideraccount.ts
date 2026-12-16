@@ -50,3 +50,24 @@ export function statusLoader<S extends { id: string }>(one: (id: string) => Prom
   return (stubs: readonly { id: string; accountIds?: string[] }[]): Promise<S[]> =>
     Promise.all(stubs.map((s) => ((s.accountIds?.length ?? 0) > 1 ? (full ??= all()).then((l) => l.find((x) => x.id === s.id) ?? one(s.id)) : one(s.id))));
 }
+
+type CapWindows = { window: string; pct: number; resetsAt: number | null }[] | undefined;
+type Cap = { fiveHour?: number | null; sevenDay?: number | null } | undefined;
+
+/** Whether a Codex or Antigravity account is at its usage cap, like a Claude account (the server's fallback.ts
+ *  overWindowCap): a 5-hour or weekly window at or over its cap whose reset has not passed. `until`: when it frees up
+ *  (the latest such reset), null when unknown. Null while it has room under its cap or has no cap. */
+export function capHit(a: { usage?: CapWindows; cap?: Cap }, now = Date.now()): { until: number | null } | null {
+  const cap = a.cap;
+  if (!cap || !a.usage?.length) return null;
+  let hit: { until: number | null } | null = null;
+  for (const [key, name] of [['fiveHour', '5h'], ['sevenDay', 'week']] as const) {
+    const c = cap[key];
+    if (!c) continue;
+    for (const w of a.usage) {
+      if (w.window !== name || w.pct < c || (typeof w.resetsAt === 'number' && w.resetsAt <= now)) continue;
+      if (!hit || (w.resetsAt ?? Infinity) > (hit.until ?? Infinity)) hit = { until: w.resetsAt ?? null };
+    }
+  }
+  return hit;
+}

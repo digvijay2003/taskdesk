@@ -44,7 +44,7 @@ export function register(router: Router) {
         if (parts[2] === 'unlink') return json(res, 200, await unlink(person));
         if (parts[2] === 'allow') {
           // The allowlist is the door to the agent: only the person's own click changes it, never an agent.
-          if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only you can change who may write to your agent: Settings › Chat apps › WhatsApp. Suggest the number to the person on a card.' });
+          if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only you can change who may write to your agent: Settings › Messenger apps › WhatsApp. Suggest the number to the person on a card.' });
           setAllow(ctx, body.numbers);
           return json(res, 200, await status(person));
         }
@@ -52,7 +52,7 @@ export function register(router: Router) {
         if (parts[2] === 'react') return json(res, 200, await react(person, body.emoji, body.to));
         if (parts[2] === 'invite') {
           // A code lets a number into another person's agent: only the person's own click, never an agent.
-          if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only you can invite someone to your WhatsApp number: Settings › Chat apps › WhatsApp › Share this number.' });
+          if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only you can invite someone to your WhatsApp number: Settings › Messenger apps › WhatsApp › Share this number.' });
           return json(res, 200, invite(ctx, body.person));
         }
         if (parts[2] === 'new') {

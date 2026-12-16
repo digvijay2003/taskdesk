@@ -7,6 +7,7 @@ import type { Recording } from './voice.ts';
 
 /** What the store needs of a microphone recorder (web/voice.ts Recorder; a fake in the tests). */
 export type Mic = {
+  readonly track?: MediaStreamTrack;
   started: number;
   start(): Promise<void>;
   stop(): Promise<Recording>;
@@ -34,7 +35,9 @@ export type RecordingState = {
   live: string;
 };
 
-type Session = RecordingState & { mic: Mic; fallback: Deliver; liveId: number | null; liveGen: number; liveBuf: ArrayBuffer[] };
+type Preview = (track: MediaStreamTrack, onText: (text: string) => void) => (() => void) | void;
+let preview: Preview | undefined;
+type Session = RecordingState & { stopPreview?: (() => void) | void; mic: Mic; fallback: Deliver; liveId: number | null; liveGen: number; liveBuf: ArrayBuffer[] };
 
 let mic: MicFactory | null = null;
 let speech: () => LiveSpeech | null = () => null;
@@ -53,7 +56,8 @@ function changed() {
 }
 
 /** Set once by Voice.tsx (and by the tests). */
-export function setup(factory: MicFactory, live: () => LiveSpeech | null = () => null) {
+export function setup(factory: MicFactory, live: () => LiveSpeech | null = () => null, browserPreview?: Preview) {
+  preview = browserPreview;
   mic = factory;
   speech = live;
 }
@@ -135,6 +139,12 @@ export async function start(box: string, opts: { label?: string; fallback: Deliv
           s.liveBuf = [];
         })
         .catch(() => {});
+    } else if (s.mic.track && preview) {
+      s.stopPreview = preview(s.mic.track, (text) => {
+        if (current !== s) return;
+        s.live = text;
+        changed();
+      });
     }
   } catch (e) {
     s.mic.cancel();
@@ -153,6 +163,7 @@ export function setLive(id: number, text: string) {
 }
 
 function endLive(s: Session): Promise<void> {
+  s.stopPreview?.();
   s.liveGen += 1;
   const id = s.liveId;
   s.liveId = null;

@@ -29,15 +29,14 @@
    "id": "duo",
    "duoSlide": "store-01-ask.png",
    "title": "Made for iPhone Duo",
-   "sub": "Unfold it: your tasks on one page, the chat on the other."
+   "sub": "Unfold it: your chats on one page, the open chat on the other."
   },
   {
    "id": "list",
    "ios": "store-03-list.png",
    "android": "03-list.png",
    "title": "See what waits and what runs",
-   "sub": "Every task on your own server, in one list.",
-   "ipad": "store-06-working.png"
+   "sub": "Every chat on your own server, in one list."
   },
   {
    "id": "done",
@@ -74,7 +73,7 @@
    "id": "duo-split",
    "raw": "store-01-ask.png",
    "title": "Made for iPhone Duo",
-   "sub": "Your tasks on one page, the conversation on the other."
+   "sub": "Your chats on one page, the open chat on the other."
   },
   {
    "id": "duo-live",

@@ -23,15 +23,15 @@ function gitState(cwd: string): { origin: boolean; changed: number } {
 }
 
 // Server mode: "mac" is this server itself (no screen, no person's browser), so it is the default place.
-const SERVER_RULES = (n: string) => `You decide where a coding agent runs a new task. The places:
+const SERVER_RULES = (n: string) => `You decide where a coding agent runs a new chat. The places:
 - "mac": this server (${hubName()}), where Taskdesk runs around the clock. No screen and no browser of ${n}'s; headless browsers only. Pick it by default.
-- a remote place: another machine with the same Claude account and connectors. Pick it only when this server is low on memory (under a fifth of its memory free, at least 1 GB) or the task needs that machine.
+- a remote place: another machine with the same Claude account and connectors. Pick it only when this server is low on memory (under a fifth of its memory free, at least 1 GB) or the chat needs that machine.
 Reply with JSON only: {"place": "<id>", "reason": "<max 12 words, plain English, no he/she: use the name>"}`;
 
-const RULES = (n: string) => isServer() ? SERVER_RULES(n) : `You decide where a coding agent runs a new task. The places:
-- "mac": ${n}'s Mac. Pick it only when the task needs the Mac itself: ${n} must sign in, look at or click something in a browser or app while the agent works ("so I can sign in", "show me", "together with me"); a page on localhost of the Mac; files that exist only on the Mac (Downloads, Desktop, iCloud); uncommitted work in the folder that the task builds on; Xcode, the phone, the Simulator, macOS apps, the Keychain, the Mac's settings; or the task is about this Mac itself.
+const RULES = (n: string) => isServer() ? SERVER_RULES(n) : `You decide where a coding agent runs a new chat. The places:
+- "mac": ${n}'s Mac. Pick it only when the chat needs the Mac itself: ${n} must sign in, look at or click something in a browser or app while the agent works ("so I can sign in", "show me", "together with me"); a page on localhost of the Mac; files that exist only on the Mac (Downloads, Desktop, iCloud); uncommitted work in the folder that the chat builds on; Xcode, the phone, the Simulator, macOS apps, the Keychain, the Mac's settings; or the chat is about this Mac itself.
 - a remote place: a Linux machine with exactly the same Claude account, connectors, skills and GitHub login. All connectors work there the same, also chrome-devtools: it reads and drives ${n}'s Chrome on the Mac from there. Pick it for work the agent can do alone: write and test code, git, PRs, research, reading and writing through connectors, reading web pages, server and cloud work. It saves the Mac's memory and keeps running when the Mac sleeps.
-When the Mac has less than about 6 GB free or more than 3 tasks working, prefer the remote place unless the task clearly needs the Mac. Else pick "mac" only for the reasons above.
+When the Mac has less than about 6 GB free or more than 3 chats working, prefer the remote place unless the chat clearly needs the Mac. Else pick "mac" only for the reasons above.
 Reply with JSON only: {"place": "<id>", "reason": "<max 12 words, plain English, no he/she: use the name>"}`;
 
 /** Where a new task runs, and why (one short line for the chat). */
@@ -49,12 +49,12 @@ export async function choosePlace(prompt: string, cwd: string): Promise<{ place:
   const hub = isServer() ? 'this server' : 'the Mac';
   const facts = [
     `Folder: ${cwd} (${g.origin ? 'git repository with an origin' : `NOT a git repository with an origin: only ${hub} has these files`}${g.changed ? `, ${g.changed} uncommitted changes on ${hub}` : ''})`,
-    `mac: ${gb(mac.memAvailableMb)} of ${gb(mac.memTotalMb)} GB free, ${macTasks} tasks working there`,
-    ...ok.map(({ p, s }) => `${p.id} ("${p.name}"): ${gb(s.memAvailableMb)} of ${gb(s.memTotalMb)} GB free, load ${s.load ?? '?'}, ${listTasks().filter((t) => t.status === 'working' && t.place === p.id).length} tasks working there`),
+    `mac: ${gb(mac.memAvailableMb)} of ${gb(mac.memTotalMb)} GB free, ${macTasks} chats working there`,
+    ...ok.map(({ p, s }) => `${p.id} ("${p.name}"): ${gb(s.memAvailableMb)} of ${gb(s.memTotalMb)} GB free, load ${s.load ?? '?'}, ${listTasks().filter((t) => t.status === 'working' && t.place === p.id).length} chats working there`),
   ].join('\n');
   if (!g.origin) return { place: MAC, reason: 'the folder is not a git repository with an origin' };
   try {
-    const out = await askSmall(RULES(userName()), `${facts}\n\nThe task as ${userName()} wrote it:\n${prompt.slice(0, 4000)}`);
+    const out = await askSmall(RULES(userName()), `${facts}\n\nThe request as ${userName()} wrote it:\n${prompt.slice(0, 4000)}`);
     const j = JSON.parse(/\{[\s\S]*\}/.exec(out)?.[0] ?? '{}') as { place?: string; reason?: string };
     const reason = String(j.reason ?? '').trim().replace(/\.$/, '').slice(0, 120) || 'best fit';
     if (j.place === 'mac') return { place: MAC, reason };

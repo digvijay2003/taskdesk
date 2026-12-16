@@ -284,7 +284,7 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
               </button>
               <span className="attach-tile-n" aria-hidden="true">{n + 1}</span>
               {it.pick && <span className="attach-tile-pick" aria-hidden="true"><I.pick /></span>}
-              <IconButton size="xs" className="attach-tile-x" onClick={() => remove(it.key)} tip={tr('Remove')} label={tr('Remove {name}', { name: it.name })}>
+              <IconButton size="sm" className="close-x attach-tile-x" onClick={() => remove(it.key)} tip={tr('Remove')} label={tr('Remove {name}', { name: it.name })}>
                 <I.close />
               </IconButton>
             </span>

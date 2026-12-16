@@ -20,7 +20,7 @@ export const smsWaited = (id: string) => waiting.has(id);
 
 async function tabHost(ctx: SmsCtx, url: string | undefined, deps: SmsDeps): Promise<{ tab: TaskTab; host: string } | SmsOut> {
   const tab = await deps.tab(ctx.person || null, ctx.taskId, url);
-  if (!tab) return { text: `This task has no open tab in the server browser${url ? ` whose address contains "${url}"` : ''}. Open the page that asks for the SMS code first, then call again.`, isError: true };
+  if (!tab) return { text: `This chat has no open tab in the server browser${url ? ` whose address contains "${url}"` : ''}. Open the page that asks for the SMS code first, then call again.`, isError: true };
   try {
     const u = new URL(tab.url);
     if (u.protocol !== 'https:') return { text: `The tab is not on https (${u.protocol}//${u.hostname}): no code is typed there.`, isError: true };

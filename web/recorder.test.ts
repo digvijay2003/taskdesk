@@ -179,3 +179,24 @@ test('levels and live text reach the views of the recording box', async () => {
   assert.ok(n >= 3);
   off();
 });
+
+test('browser preview uses the active track, stops on cancel or send and ignores stale text', async () => {
+  const track = {} as MediaStreamTrack;
+  const callbacks: Array<(text: string) => void> = [];
+  let stopped = 0;
+  recorder.setup((level) => Object.assign(fake(level), { track }), () => null, (source, onText) => {
+    assert.equal(source, track);
+    callbacks.push(onText);
+    return () => { stopped++; };
+  });
+  const opts = { fallback: () => {}, micError: noErr };
+  await recorder.start('a', opts);
+  recorder.cancel('a');
+  assert.equal(stopped, 1);
+  await recorder.start('b', opts);
+  mics[1].feed(1);
+  callbacks[1]('current');
+  callbacks[0]('stale');
+  assert.equal((await recorder.stop('b'))?.live, 'current');
+  assert.equal(stopped, 2);
+});

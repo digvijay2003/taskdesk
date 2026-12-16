@@ -1,4 +1,5 @@
 // The move from the layout before the rename (lib/migrate.mjs): a home with every old piece, one `_migrate`.
+// Never macOS's real `security`: every child gets the file store and a fake first on the PATH that notes its calls.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -12,6 +13,18 @@ const KIT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const BIN = path.join(KIT, 'bin', 'taskdesk')
 const OLD = 'claude-kit'
 const OLD_ENV = 'CLAUDE_KIT_'
+const FAKE = fs.mkdtempSync(path.join(os.tmpdir(), 'td-migrate-bin-'))
+fs.writeFileSync(path.join(FAKE, 'security'), '#!/bin/sh\necho "$1" >> "$SECURITY_CALLS"\nexit 44\n', { mode: 0o755 })
+/** env, once its PATH finds the fake `security` and never the real one. The fake notes each subcommand in SECURITY_CALLS. */
+function withFake(env) {
+  assert.equal(spawnSync('/bin/sh', ['-c', 'command -v security'], { env, encoding: 'utf8' }).stdout.trim(), path.join(FAKE, 'security'))
+  return env
+}
+const calls = file => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n') : [])
+const CALLS = path.join(FAKE, 'calls')
+/** Every child's environment: the file store, and the fake first on the PATH. */
+const ENV = withFake({ ...process.env, PATH: `${FAKE}:${process.env.PATH}`, SECURITY_CALLS: CALLS, TASKDESK_KIT_SECRETS: 'file' })
+test.after(() => fs.rmSync(FAKE, { recursive: true, force: true }))
 
 test('rewriteText and renameStore (pure)', () => {
   assert.equal(rewriteText(`@~/Source/${OLD}/assets/server-claude.md`, '/opt/taskdesk/kit'), '@/opt/taskdesk/kit/assets/server-claude.md')
@@ -44,7 +57,7 @@ test('_migrate moves an old home and is a no-op the second time', () => {
   fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ mcpServers: { x: { headersHelper: `'/usr/bin/node' '${KIT}/bin/${OLD}' headers x` } } }))
   fs.writeFileSync(path.join(home, '.claude', 'CLAUDE.md'), `# Mine\n@~/Source/${OLD}/assets/server-claude.md\nConnectors: \`${OLD} add x\`\n`)
 
-  const env = { ...process.env, HOME: home }
+  const env = { ...ENV, HOME: home }
   delete env.TASKDESK_KIT_HOME
   const r = spawnSync(process.execPath, [BIN, '_migrate'], { env, encoding: 'utf8' })
   assert.equal(r.status, 0, r.stderr)
@@ -78,7 +91,24 @@ test('_migrate moves an old home and is a no-op the second time', () => {
   const run = spawnSync('sh', [shim, 'help'], { env, encoding: 'utf8' })
   assert.equal(run.status, 0, run.stderr)
   assert.match(run.stdout, /taskdesk/)
+  assert.deepEqual(calls(CALLS), [], 'no security with the file store')
   fs.rmSync(home, { recursive: true, force: true })
+})
+
+test('the move runs `security` on macOS with the Keychain, never with the file store (TASKDESK_KIT_SECRETS=file)', () => {
+  for (const [store, want] of [[undefined, ['dump-keychain']], ['file', []]]) {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'td-migrate-kc-'))
+    fs.mkdirSync(path.join(home, '.config', OLD), { recursive: true })
+    fs.writeFileSync(path.join(home, '.config', OLD, 'secrets.json'), JSON.stringify({ [OLD]: { A: 'k' } }))
+    // macOS on every platform, and only the fake on the PATH: the real tool cannot run, also without the file store.
+    const env = withFake({ HOME: home, PATH: FAKE, SECURITY_CALLS: path.join(home, 'calls'), ...(store && { TASKDESK_KIT_SECRETS: store }) })
+    const code = `Object.defineProperty(process, 'platform', { value: 'darwin' }); (await import(${JSON.stringify(path.join(KIT, 'lib', 'migrate.mjs'))})).migrate()`
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { env, encoding: 'utf8' })
+    assert.equal(r.status, 0, r.stderr)
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home, '.config', 'taskdesk', 'secrets.json'), 'utf8')), { taskdesk: { A: 'k' } })
+    assert.deepEqual(calls(env.SECURITY_CALLS), want, `security calls with TASKDESK_KIT_SECRETS=${store}`)
+    fs.rmSync(home, { recursive: true, force: true })
+  }
 })
 
 test('an install that moved before the links existed gets them; none overwrites a file of the person; gone after the date', () => {
@@ -87,7 +117,7 @@ test('an install that moved before the links existed gets them; none overwrites 
   fs.mkdirSync(cdir, { recursive: true })
   fs.mkdirSync(path.join(home, '.local', 'bin'), { recursive: true })
   fs.symlinkSync(BIN, path.join(home, '.local', 'bin', 'taskdesk'))
-  const env = { ...process.env, HOME: home }
+  const env = { ...ENV, HOME: home }
   delete env.TASKDESK_KIT_HOME
   const r = spawnSync(process.execPath, [BIN, '_migrate'], { env, encoding: 'utf8' })
   assert.equal(r.status, 0, r.stderr)
@@ -109,6 +139,7 @@ test('an install that moved before the links existed gets them; none overwrites 
   assert.equal(fs.existsSync(path.join(home, '.config', OLD)), false)
   assert.equal(fs.existsSync(path.join(home, '.local', 'bin', OLD)), false)
   assert.ok(fs.existsSync(cdir), 'the real folder stays')
+  assert.deepEqual(calls(CALLS), [], 'no security with the file store')
   fs.rmSync(home, { recursive: true, force: true })
   fs.rmSync(home2, { recursive: true, force: true })
 })

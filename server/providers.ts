@@ -21,17 +21,19 @@ import { STATUS_OUT_CAP, capOutput } from './capout.ts';
 import { caps, isServer } from './mode.ts';
 import { getPerson, isMultiplayer, listPeople } from './people.ts';
 import { ACCOUNT_ID, runAs, wrapperHasAccounts, wrapperHasAgentKeys, wrapperHasSharedFrom } from './runas.ts';
-import { providerShares, type ProviderAccountGrant } from './providersharing.ts';
-import { Acp, AGY_SYSTEM, NOT_SIGNED_IN, agyBin, agyLoginArgs, googleModels, googleUsage, isGoogleModel, parseModels, parseUsage, rejectPermission, type UsageWindow } from './antigravity.ts';
+import { pickCredential, providerShares, type ProviderAccountGrant } from './providersharing.ts';
+import { Acp, AGY_SYSTEM, GOOGLE_VERIFICATION, NOT_SIGNED_IN, agyBin, agyLoginArgs, googleModels, googleUsage, isGoogleModel, parseModels, parseUsage, rejectPermission, type UsageWindow } from './antigravity.ts';
 import { deleteProviderKey } from './tokenstore.ts';
 import { setAside } from './setaside.ts';
 import { deleteSecret } from '../kit/lib/secrets.mjs';
-import { findSecret, noteSecretCheck, putSecret, pw, removeSecret, secretKnown, serverSecret } from './secrets.ts';
+import { findSecret, noteSecretCheck, putSecret, pw, removeSecret, secretCheckState, secretKnown, serverSecret } from './secrets.ts';
 import { accountLoginCommand, activeAccount, accountOf as claudeAccountOf, claudeConfigured, claudeSignedInQuiet } from './accounts.ts';
 import { agentEnvOf, agentKeyNames, agentStoreKey, loginMethodsOf, type LoginMethod, type MethodCommands } from './loginmethods.ts';
-import { tierModels, type TierModel } from './fallback.ts';
+import { exhaustedUntil, tierModels, type TierModel } from './fallback.ts';
 import { openModel } from './openmodels.ts';
+import { displayName, learnNames } from './modelnames.ts';
 import { claudeOptions, codexOptions, type OptionDescriptor } from '../web/modeloptions.ts';
+import { kitDir } from './github.ts';
 import { AGENTS, agentSpec, learnedOptions, sessionModels, sessionOptions, type AcpSession, type AcpAgentSpec } from './acpagents.ts';
 import { acpBin, acpLoginCommand, authMethodsOf, learnedAll, mayProbe, notInstalled, probe } from './acpprobe.ts';
 
@@ -60,7 +62,15 @@ export type Model = { provider: string; id: string; label: string; isDefault?: b
 /** `usage`: the plan's limits where the provider reports them (Antigravity, Codex, OpenRouter resetting key cap).
  * `limitedUntil`: when the provider itself hit a runtime limit and is skipped until (ms; fallback.ts `LimitBook`). */
 export type ProviderStatus = Provider & {
+  cap?: import('./fallback.ts').WindowCap;
+  checkedAt?: number;
+  runningTasks?: number;
   email?: string;
+  /** The subscription the sign-in reports, in words ("ChatGPT Plus"; Codex `planType`, planName): the subtitle of an
+   *  account row, like a Claude account's plan. */
+  plan?: string;
+  /** An ACP agent signed in with a plan instead of an API key (Grok Build): it shows as an account row. */
+  subscription?: boolean;
   emailReported?: boolean;
   accountGrants?: ProviderAccountGrant[];
   accountOrder?: string[];
@@ -70,6 +80,11 @@ export type ProviderStatus = Provider & {
   accountIds?: string[];
   /** When ready through another member's shared account on a shared server, that member's id. */
   sharedFrom?: string;
+  /** Whose credential this status describes (a grant source). Stripped before the client sees it. Limits of a shared
+   *  credential are stored on that source, so every member who uses it is blocked together. */
+  limitOn?: string;
+  /** Other grants of this provider whose live window was already full. Stripped before the client sees it. */
+  limitHits?: { person: string; until: number }[];
   engine: Engine;
   /** What the provider's engine can do (engines.ts): the UI hides what is not there. */
   caps: EngineCaps;
@@ -307,6 +322,39 @@ function checked(kind: Kind, baseUrl: string | undefined, key: string | undefine
   return { baseUrl: url, key: name };
 }
 
+const normProviderUrl = (u: string | undefined) => (u ?? '').trim().replace(/\/+$/, '').toLowerCase();
+
+/** Whether two non-account providers point to the exact same agent, server address, or key configuration. */
+function sameProviderTarget(a: Provider, b: Provider): boolean {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === 'acp') return a.agent === b.agent;
+  if (a.kind === 'ollama' || a.kind === 'lmstudio') {
+    const def = KINDS[a.kind].baseUrl ?? '';
+    return normProviderUrl(a.baseUrl || def) === normProviderUrl(b.baseUrl || def);
+  }
+  if (a.kind === 'openrouter') {
+    const def = KINDS.openrouter.key ?? '';
+    return (a.key || def) === (b.key || def);
+  }
+  if (a.kind === 'anthropic') {
+    const ca = withCustomKey(a);
+    const cb = withCustomKey(b);
+    return normProviderUrl(ca.baseUrl) === normProviderUrl(cb.baseUrl) && !!ca.keyless === !!cb.keyless && (ca.key || '') === (cb.key || '');
+  }
+  return false;
+}
+
+/** Error sentence when adding or editing `candidate` would duplicate an existing provider; null when unique. */
+function duplicateProviderError(candidate: Provider, existing: Provider[], excludeId?: string): string | null {
+  const dup = existing.find((x) => x.id !== excludeId && sameProviderTarget(x, candidate));
+  if (!dup) return null;
+  if (candidate.kind === 'acp') return `${agentSpec(candidate.agent)?.label ?? candidate.name} is already added.`;
+  if (candidate.kind === 'openrouter') return `OpenRouter with key ${candidate.key || KINDS.openrouter.key} is already added.`;
+  if (candidate.kind === 'ollama' || candidate.kind === 'lmstudio') return `${KINDS[candidate.kind].label} at ${candidate.baseUrl || KINDS[candidate.kind].baseUrl} is already added.`;
+  if (candidate.kind === 'anthropic') return `An endpoint for ${withCustomKey(candidate).baseUrl} with the same key is already added.`;
+  return `${candidate.name} is already added.`;
+}
+
 export function addProvider(input: { kind: string; name?: string; baseUrl?: string; key?: string; keyless?: boolean; models?: string[]; agent?: string }, person?: string | null): Provider {
   if (!(input.kind in KINDS) || input.kind === 'claude') throw new Error('Unknown provider type.');
   const kind = input.kind as Kind;
@@ -331,6 +379,8 @@ export function addProvider(input: { kind: string; name?: string; baseUrl?: stri
     ...(keyless ? { keyless } : {}),
     models: (input.models?.map((m) => m.trim()).filter(Boolean) ?? []).length ? input.models!.map((m) => m.trim()).filter(Boolean) : info.models,
   };
+  const dup = duplicateProviderError(p, list);
+  if (dup) throw new Error(dup);
   save([...list, p]);
   if (DEMO) demoFresh.add(p.id);
   return withCustomKey(p);
@@ -341,6 +391,10 @@ export function addProvider(input: { kind: string; name?: string; baseUrl?: stri
 const demoFresh = new Set<string>();
 export const demoPending = (id: string) => DEMO && demoFresh.has(id);
 export const demoSignIn = (id: string) => void demoFresh.delete(id);
+
+/** A sign-in that takes a usage cap and Check again like a Claude account: Codex, Antigravity, and an ACP agent with a
+ *  plan (Grok Build). */
+export const takesCap = (p: Pick<Provider, 'kind' | 'agent'>) => p.kind === 'codex' || p.kind === 'antigravity' || (p.kind === 'acp' && !!agentSpec(p.agent)?.plan);
 
 export function updateProvider(id: string, patch: Partial<Pick<Provider, 'name' | 'baseUrl' | 'key' | 'models' | 'loop' | 'keyless'>>, person?: string | null): Provider {
   const list = loadSaved();
@@ -366,7 +420,10 @@ export function updateProvider(id: string, patch: Partial<Pick<Provider, 'name' 
     next.key = c.key || undefined;
   }
   if (patch.models) next.models = patch.models.map((m) => m.trim()).filter((m, j, a) => (m || next.kind === 'codex' || next.kind === 'antigravity' || next.kind === 'acp') && a.indexOf(m) === j);
+  const dup = duplicateProviderError(next, list, id);
+  if (dup) throw new Error(dup);
   if (next.baseUrl !== list[i].baseUrl || next.key !== list[i].key || next.keyless !== list[i].keyless) providerShares.forget(id);
+  invalidateProviderStatus(id);
   list[i] = next;
   save(list);
   return withCustomKey(next);
@@ -394,12 +451,15 @@ export function agentKeyEnv(p: Provider, person: string | null | undefined): Rec
   if ((p.kind !== 'acp' && p.kind !== 'antigravity') || !p.key || (perPerson() && !wrapperHasAgentKeys())) return undefined;
   const env = agentEnvOf(p, p.key, p.agent ? authMethodsOf(p.agent, person) : []);
   if (!env) return undefined;
-  const value = readKeyFor(p.key, person);
+  // The same key the status and the turn use (readSharedKeyFor): a working own key, else a shared grant's key.
+  const value = readSharedKeyFor(p, person).key;
   return value ? { [env]: value } : undefined;
 }
 
 export function removeProvider(id: string) {
   providerShares.forget(id);
+  invalidateProviderStatus(id);
+  for (const k of seenEmails.keys()) if (k.endsWith(`\0${id}`)) seenEmails.delete(k);
   save(loadSaved().filter((p) => p.id !== id));
 }
 
@@ -470,6 +530,9 @@ export function readKeyFor(name: string | undefined, person?: string | null): st
   return name && person && KEY_NAME.test(name) ? serverSecret(person, name) : null;
 }
 
+/** One sign-in a member may use: the grant's source, run as that person's Linux user when it is shared. */
+export type LoginCredential = { source: string; linuxUser: string; shared: boolean; grantId: string };
+
 /** Eligible grants for `person` on provider `p` in their preference order (shared servers, non-Claude). */
 function eligibleGrants(p: Provider, person: string | null | undefined): ProviderAccountGrant[] {
   if (!perPerson() || !person || p.kind === 'claude') return [];
@@ -487,27 +550,60 @@ export function sharedGrantFor(p: Provider, person: string | null | undefined): 
 }
 
 /**
- * When `person` runs a task on Antigravity or Codex on a shared server, returns the Linux user of the shared
- * account's source if `person` has no own recorded account or explicitly ordered a shared grant first.
+ * Sign-in grants `person` may use, in their order. A missing login or a dead stub is not a grant: it is not in this
+ * list, so it cannot hide a shared sign-in. An own grant and a shared grant are separate records.
  */
-export function sharedSourceUser(p: Provider, person: string | null | undefined): string | undefined {
-  if (!perPerson() || !person || (p.kind !== 'antigravity' && p.kind !== 'codex')) return undefined;
-  if (!wrapperHasSharedFrom()) return undefined;
-  const grants = eligibleGrants(p, person);
-  if (!grants.length || grants[0].source === person) return undefined;
-  return getPerson(grants[0].source)?.linuxUser;
+export function loginCredentials(p: Provider, person: string | null | undefined): LoginCredential[] {
+  if (!perPerson() || !person || (p.kind !== 'antigravity' && p.kind !== 'codex' && p.kind !== 'acp')) return [];
+  const out: LoginCredential[] = [];
+  for (const g of eligibleGrants(p, person)) {
+    const who = getPerson(g.source);
+    if (!who) continue;
+    out.push({ source: g.source, linuxUser: who.linuxUser, shared: g.source !== person, grantId: g.id });
+  }
+  return out;
 }
 
-/** Resolves a provider API key for `person`: their own key first, else an explicitly shared grant's key. */
+/** The credential a turn uses: the first grant that is not blocked, else the first (the page still shows that limit). */
+export function credentialToUse(p: Provider, person: string | null | undefined, blocked: (source: string) => boolean = () => false): LoginCredential | null {
+  return pickCredential(loginCredentials(p, person), (c) => blocked(c.source));
+}
+
+/** Whose sign-in a model list reads: each grant's source, or the viewer when they have no grant yet. */
+function credentialSources(p: Provider, person: string | null | undefined): (string | null | undefined)[] {
+  const creds = loginCredentials(p, person);
+  return creds.length ? creds.map((c) => c.source) : [person];
+}
+
+/**
+ * Linux user of the shared sign-in a turn copies (`--shared-from`), when the credential `person` would use is
+ * another member's and the wrapper can copy it. Undefined when they use their own sign-in.
+ */
+export function sharedSourceUser(p: Provider, person: string | null | undefined): string | undefined {
+  if (!wrapperHasSharedFrom()) return undefined;
+  const c = credentialToUse(p, person);
+  return c?.shared ? c.linuxUser : undefined;
+}
+
+/** Which key to use. A working own key stays that person's. A missing or refused own key does not hide a shared one.
+ *  With no shared key, the own key is returned even when refused, so the page can say it does not work. */
+export function pickKey(own: string | null, ownRefused: boolean, shared: { key: string; source: string; refused: boolean }[]): { key: string | null; sharedFrom?: string } {
+  if (own && !ownRefused) return { key: own };
+  const alt = shared.find((s) => s.key && !s.refused);
+  if (alt) return { key: alt.key, sharedFrom: alt.source };
+  return { key: own };
+}
+
+/** Resolves a provider API key for `person`: their own key when it works, else a shared grant's key. */
 export function readSharedKeyFor(p: Provider, person: string | null | undefined): { key: string | null; sharedFrom?: string } {
   const own = readKeyFor(p.key, person);
-  if (own) return { key: own };
+  const shared: { key: string; source: string; refused: boolean }[] = [];
   for (const g of eligibleGrants(p, person)) {
-    if (g.source === person) continue;
-    const k = readKeyFor(p.key, g.source);
-    if (k) return { key: k, sharedFrom: g.source };
+    if (g.source === person || !p.key) continue;
+    const key = readKeyFor(p.key, g.source);
+    if (key) shared.push({ key, source: g.source, refused: secretCheckState(g.source, p.key) === false });
   }
-  return { key: null };
+  return pickKey(own, !!own && !!p.key && secretCheckState(person, p.key) === false, shared);
 }
 
 /** Multiplayer: the secrets a Claude Code session of `person` on this provider needs (the run-as wrapper hands them to
@@ -707,6 +803,13 @@ export function codexPlanOf(raw: unknown): string | null {
   return typeof p === 'string' && /^[a-z0-9_]+$/.test(p) && p !== 'unknown' ? p : null;
 }
 
+/** A ChatGPT plan id in words: `plus` → "ChatGPT Plus", `prolite` → "ChatGPT Pro Lite". */
+export function chatgptPlanName(plan: string | null | undefined): string | undefined {
+  if (!plan) return undefined;
+  const known: Record<string, string> = { free: 'Free', go: 'Go', plus: 'Plus', pro: 'Pro', prolite: 'Pro Lite', team: 'Team', business: 'Business', enterprise: 'Enterprise', edu: 'Edu' };
+  return `ChatGPT ${known[plan] ?? plan.split('_').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')}`;
+}
+
 /** The ChatGPT plan each person's Codex last reported (`codexPlan`; the Usage page's subscriptions). */
 const codexPlans = new Map<string, { plan: string | null; at: number }>();
 
@@ -835,16 +938,15 @@ export async function tierModelsFor(p: Provider, person: string | null | undefin
   if (hit && Date.now() - hit.at < 30 * 60_000) return hit.tiers;
   let list: TierModel[] = [];
   if (p.kind === 'codex') {
-    list = await codexModelList(person, accountOf(p)).catch(() => []);
-    if (!list.length && person && wrapperHasSharedFrom()) {
-      const shared = sharedGrantFor(p, person);
-      if (shared) list = await codexModelList(shared.source, accountOf(p)).catch(() => []);
+    for (const who of credentialSources(p, person)) {
+      list = await codexModelList(who, accountOf(p)).catch(() => []);
+      if (list.length) break;
     }
   } else if (p.kind === 'antigravity') {
-    let cat = await agyCatalog(p, person);
-    if (!cat.models.length && person && wrapperHasSharedFrom()) {
-      const shared = sharedGrantFor(p, person);
-      if (shared) cat = await agyCatalog(p, shared.source);
+    let cat: AgyCatalog = { models: [], current: null };
+    for (const who of credentialSources(p, person)) {
+      cat = await agyCatalog(p, who);
+      if (cat.models.length) break;
     }
     list = cat.models.map((m) => (m.id === cat.current ? { ...m, isDefault: true } : m));
   } else if (p.kind === 'openrouter' && !p.models.some(Boolean)) {
@@ -852,9 +954,9 @@ export async function tierModelsFor(p: Provider, person: string | null | undefin
     return { strong: openModel('best'), fast: openModel('cheap') };
   } else {
     list = p.models.filter(Boolean).map((id) => ({ id }));
-    // An endpoint without a saved list (Ollama, LM Studio, a custom one): the models it serves, so Automatic and the
-    // orchestrator get a fast tier there too.
-    if (!list.length) list = await providerModels(p, person).then((ms) => ms.map((m) => ({ id: m.id })), () => []);
+    // An endpoint without a saved list (Ollama, LM Studio, a custom one, an ACP agent): the models it serves, so
+    // Automatic and the orchestrator get a fast tier there too.
+    if (!list.length) list = await providerModels(p, person).then((ms) => ms.filter((m) => m.id).map(({ id, label, isDefault }) => ({ id, ...(label ? { label } : {}), ...(isDefault ? { isDefault } : {}) })), () => []);
   }
   const tiers = tierModels(p.kind, list);
   if (list.length) tierCache.set(key, { at: Date.now(), tiers });
@@ -931,6 +1033,43 @@ async function probeAgyCatalog(p: Provider, person?: string | null): Promise<Agy
   }
 }
 
+/**
+ * One credential for a check: try each grant in order, as that grant's source (never the viewer's empty home when
+ * they have no grant). The first sign-in with room wins. A full window is remembered (`hits`) and skipped. When every
+ * grant is full, the first full one is the result, so the page shows that reset. When none signs in, the first
+ * grant's error is the result. No grants: check the viewer, so a new sign-in can be recorded.
+ */
+export async function firstWorking<T extends { ok: boolean; usage?: { pct: number; resetsAt?: number | null }[] }>(
+  grants: { source: string }[],
+  viewer: string | null | undefined,
+  run: (source: string | null | undefined) => Promise<T>,
+): Promise<{ source: string | null; shared: boolean; result: T; hits: { person: string; until: number }[] }> {
+  const hits: { person: string; until: number }[] = [];
+  if (!grants.length) {
+    const result = await run(viewer);
+    return { source: viewer ?? null, shared: false, result, hits };
+  }
+  let limited: { source: string; result: T } | null = null;
+  let failed: { source: string; result: T } | null = null;
+  for (const g of grants) {
+    const result = await run(g.source);
+    if (!result.ok) {
+      failed ??= { source: g.source, result };
+      continue;
+    }
+    const until = exhaustedUntil(result.usage);
+    if (until !== null) {
+      hits.push({ person: g.source, until });
+      limited ??= { source: g.source, result };
+      continue;
+    }
+    return { source: g.source, shared: g.source !== viewer, result, hits };
+  }
+  if (limited) return { source: limited.source, shared: limited.source !== viewer, result: limited.result, hits: hits.filter((h) => h.person !== limited.source) };
+  const miss = failed!;
+  return { source: miss.source, shared: miss.source !== viewer, result: miss.result, hits };
+}
+
 /** Runs `agy models` first and only then `agy -p /usage`, so two processes never race to refresh
  *  `~/.gemini/antigravity-cli/antigravity-oauth-token` when the 1-hour access token is stale. */
 export async function probeAntigravity(
@@ -938,8 +1077,9 @@ export async function probeAntigravity(
 ): Promise<{ ok: true; usage: UsageWindow[] } | { ok: false; out: string }> {
   const r = await exec(['models']);
   const models = googleModels(parseModels(r.out));
-  if (!r.ok || !models.length) return { ok: false, out: r.out };
+  if (!r.ok || !models.length || GOOGLE_VERIFICATION.test(r.out)) return { ok: false, out: r.out };
   const u = await exec(['-p', '/usage']);
+  if (GOOGLE_VERIFICATION.test(u.out) || NOT_SIGNED_IN.test(u.out)) return { ok: false, out: u.out };
   return { ok: true, usage: u.ok ? googleUsage(parseUsage(u.out)) : [] };
 }
 
@@ -960,6 +1100,130 @@ export function agyRun(args: string[], person: string | null | undefined, timeou
 /** Only the display address leaves the CLI account's home. Shared servers read it as its owner. */
 export function providerEmail(value: unknown): string | undefined {
   return typeof value === 'string' && value.length <= 254 && /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(value) ? value : undefined;
+}
+
+/** The email of a Codex, Antigravity or Grok sign-in as its status last reported it (or the person typed it): the
+ *  Usage page names a subscription by it, like a Claude account (routes/usage.ts). Memory only. */
+const seenEmails = new Map<string, string>();
+export const noteAccountEmail = (person: string | null | undefined, id: string, email: string) => void seenEmails.set(`${person ?? ''}\0${id}`, email);
+export const forgetAccountEmail = (person: string | null | undefined, id: string) => void seenEmails.delete(`${person ?? ''}\0${id}`);
+export const accountEmailOf = (person: string | null | undefined, id: string): string | undefined =>
+  seenEmails.get(`${person ?? ''}\0${id}`) ?? providerEmail(getSettings(person).providerEmails?.[id]);
+
+/** Known emails for provider account `id` visible to `person` (cached CLI-reported email, persisted grants on a shared
+ *  server, and optionally the manual email label). Returned lowercase without duplicates. */
+export function knownAccountEmails(id: string, person: string | null | undefined, opts: { includeManual?: boolean } = {}): string[] {
+  const out = new Set<string>();
+  const add = (v: unknown) => {
+    const e = providerEmail(typeof v === 'string' ? v.trim() : v);
+    if (e) out.add(e.toLowerCase());
+  };
+  add(seenEmails.get(`${person ?? ''}\0${id}`));
+  if (opts.includeManual !== false) add(getSettings(person).providerEmails?.[id]);
+  if (perPerson() && person) {
+    const viewer = getPerson(person);
+    if (viewer) {
+      for (const g of providerShares.list(id, viewer, listPeople())) {
+        add(g.email);
+        add(seenEmails.get(`${g.source}\0${id}`));
+      }
+    }
+  }
+  return [...out];
+}
+
+/** Existing account of the same multi-account kind (`codex` or `antigravity`) that already holds `email` for `person`. */
+export function duplicateAccountByEmail(
+  kind: 'codex' | 'antigravity',
+  email: string,
+  person: string | null | undefined,
+  excludeId?: string,
+  opts: { includeManual?: boolean } = {},
+): Provider | null {
+  const target = email.trim().toLowerCase();
+  if (!target) return null;
+  for (const a of accountsOf(kind)) {
+    if (a.id === excludeId) continue;
+    if (knownAccountEmails(a.id, person, opts).includes(target)) return a;
+  }
+  return null;
+}
+
+/** Clears a duplicate OAuth sign-in from a secondary/newly-signed-in Codex or Antigravity account slot so retrying
+ *  immediately prompts for a different account. Only deletes when the slot's stored identity matches `expectedEmail`. */
+export async function clearDuplicateAccountLogin(p: Provider, person: string | null | undefined, expectedEmail: string): Promise<boolean> {
+  const target = expectedEmail.trim().toLowerCase();
+  if (!target || (p.kind !== 'antigravity' && p.kind !== 'codex')) return false;
+  const account = accountOf(p);
+  if (!perPerson() && account) return false;
+  if (p.kind === 'antigravity') {
+    const script = `
+      const fs = require('node:fs');
+      const path = require('node:path');
+      const home = process.env.TASKDESK_AGY_HOME || require('node:os').homedir();
+      const target = ${JSON.stringify(target)};
+      try {
+        const file = path.join(home, '.gemini/antigravity-cli/antigravity-oauth-token');
+        const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+        if (typeof data.id_token_email === 'string' && data.id_token_email.trim().toLowerCase() === target) {
+          fs.unlinkSync(file);
+          process.stdout.write('cleared');
+        }
+      } catch { process.exitCode = 1; }
+    `;
+    const r = perPerson()
+      ? await cliRun('pty', null, ['-c', 'exec node -e ' + shq(script)], person, 4000, undefined, account)
+      : await run(process.execPath, ['-e', script], 4000);
+    if (r.ok && r.out.trim() === 'cleared') {
+      invalidateProviderStatus(p.id);
+      return true;
+    }
+    return false;
+  }
+  const bin = codexCli();
+  if (!bin) return false;
+  const identity = await codexRpc(bin, person, 'account/read', 6_000, account);
+  const current = providerEmail((identity as { account?: { email?: unknown } } | null)?.account?.email);
+  if (!current || current.toLowerCase() !== target) return false;
+  const r = await cliRun('codex', bin, ['logout'], person, 10_000, undefined, account);
+  if (r.ok) invalidateProviderStatus(p.id);
+  return r.ok;
+}
+
+/** The Google AI plan of one Antigravity sign-in ("Google AI Pro"), per person and account, like a Codex account's
+ *  ChatGPT plan: the kit's `googlePlan` (kit/lib/plans.mjs, Google's own loadCodeAssist `paidTier`) run in that
+ *  account's home (the run-as wrapper's `--account` on a shared server). Cached 6 h, a failed read keeps the last one.
+ *  `googlePlanCached` is what a status shows without waiting; it starts a read when the cache is old. */
+const googlePlans = new Map<string, { plan: { id: string; name: string } | null; at: number; pending?: Promise<{ id: string; name: string } | null> }>();
+export async function googleAccountPlan(person: string | null | undefined, account?: string): Promise<{ id: string; name: string } | null> {
+  const key = `${person ?? ''}\0${account ?? ''}`;
+  const c = googlePlans.get(key);
+  if (c && Date.now() - c.at < 6 * 3_600_000) return c.plan;
+  if (c?.pending) return c.pending;
+  const read = async (): Promise<{ id: string; name: string } | null> => {
+    if (!perPerson()) {
+      if (account) return null; // another Antigravity account runs on a shared server only (accountProblem)
+      const { googlePlan } = await import('../kit/lib/plans.mjs');
+      return (await googlePlan()) as { id: string; name: string } | null;
+    }
+    const lib = JSON.stringify(path.join(kitDir(), 'lib', 'plans.mjs'));
+    const script = `import(${lib}).then((m) => m.googlePlan()).then((p) => process.stdout.write(JSON.stringify(p ?? null))).catch(() => { process.exitCode = 1; });`;
+    const r = await cliRun('pty', null, ['-c', 'exec node -e ' + shq(script)], person, 45_000, undefined, account);
+    if (!r.ok) throw new Error('no plan');
+    const line = r.out.trim().split('\n').pop() ?? 'null';
+    const j = JSON.parse(line) as { id?: unknown; name?: unknown } | null;
+    return j && typeof j.id === 'string' && j.id ? { id: j.id, name: typeof j.name === 'string' && j.name ? j.name : j.id } : null;
+  };
+  const pending = read()
+    .then((plan) => (googlePlans.set(key, { plan, at: Date.now() }), plan))
+    .catch(() => (googlePlans.set(key, { plan: c?.plan ?? null, at: Date.now() - 5 * 3_600_000 }), c?.plan ?? null));
+  googlePlans.set(key, { plan: c?.plan ?? null, at: c?.at ?? 0, pending });
+  return pending;
+}
+export function googlePlanCached(person: string | null | undefined, account?: string): string | undefined {
+  const c = googlePlans.get(`${person ?? ''}\0${account ?? ''}`);
+  if (!c || (!c.pending && Date.now() - c.at >= 6 * 3_600_000)) void googleAccountPlan(person, account);
+  return c?.plan?.name ?? undefined;
 }
 
 export async function googleAccountEmail(person: string | null | undefined, account?: string): Promise<string | undefined> {
@@ -1122,8 +1386,8 @@ export function elsewhereProblem(p: Provider, placeName: string, here: string, s
   if (p.kind === 'claude') return null;
   // The place's name ("This server") stands in the middle of a sentence here.
   const at = here.charAt(0).toLowerCase() + here.slice(1);
-  if (!can(engineOf(p), ssh ? 'ssh' : 'elsewhere')) return `${p.name} runs only on ${at}, not on ${placeName}. Move this task to ${at} (⌘K → Run this task on…), or pick another model.`;
-  if (isLocalAddress(p)) return `${p.name} listens at ${p.baseUrl ?? KINDS[p.kind].baseUrl} on ${at}, which ${placeName} cannot reach. Move this task to ${at} (⌘K → Run this task on…), or pick another model.`;
+  if (!can(engineOf(p), ssh ? 'ssh' : 'elsewhere')) return `${p.name} runs only on ${at}, not on ${placeName}. Move this chat to ${at} (⌘K → Run this chat on…), or pick another model.`;
+  if (isLocalAddress(p)) return `${p.name} listens at ${p.baseUrl ?? KINDS[p.kind].baseUrl} on ${at}, which ${placeName} cannot reach. Move this chat to ${at} (⌘K → Run this chat on…), or pick another model.`;
   return null;
 }
 
@@ -1158,13 +1422,21 @@ export async function providerModels(p: Provider, person?: string | null): Promi
   let agyList: AgyCatalog | undefined;
   try {
     if (p.kind === 'acp') {
-      // What the person's sessions of the agent reported (the status probe, every turn): acpprobe.ts keeps them.
-      ids.push(...acpModelsOf(p, person).map((m) => m.id));
+      // What the credential's sessions reported (the status probe, every turn): the shared source's list when that
+      // is the sign-in this member uses (acpprobe.ts keeps it per person).
+      for (const who of credentialSources(p, person)) {
+        const found = acpModelsOf(p, who);
+        if (found.length) {
+          ids.push(...found.map((m) => m.id));
+          break;
+        }
+      }
     } else if (p.kind === 'antigravity') {
-      agyList = DEMO ? undefined : await agyCatalog(p, person);
-      if (!DEMO && (!agyList || !agyList.models.length)) {
-        const shared = wrapperHasSharedFrom() ? sharedGrantFor(p, person) : null;
-        if (shared) agyList = await agyCatalog(p, shared.source);
+      if (!DEMO) {
+        for (const who of credentialSources(p, person)) {
+          agyList = await agyCatalog(p, who);
+          if (agyList.models.length) break;
+        }
       }
       if (agyList) ids.splice(0, ids.length, ...agyList.models.map((m) => m.id));
     } else if (p.kind === 'ollama') {
@@ -1174,7 +1446,8 @@ export async function providerModels(p: Provider, person?: string | null): Promi
       const j = (await getJson(`${p.baseUrl}/v1/models`)) as { data?: { id: string }[] };
       ids.push(...(j.data ?? []).map((m) => m.id).filter((id) => !/embed/i.test(id)));
     } else if (p.kind === 'openrouter') {
-      const j = (await getJson('https://openrouter.ai/api/v1/models?supported_parameters=tools')) as { data?: { id: string }[] };
+      const j = (await getJson('https://openrouter.ai/api/v1/models?supported_parameters=tools')) as { data?: { id: string; name?: string }[] };
+      learnNames(j.data ?? []);
       ids.push(...(j.data ?? []).map((m) => m.id));
     }
   } catch {
@@ -1190,16 +1463,16 @@ export async function providerModels(p: Provider, person?: string | null): Promi
     ] as CodexListed[];
   if (p.kind === 'codex' && DEMO) ids.push(...codexListed.map((m) => m.id));
   if (p.kind === 'codex' && !DEMO) {
-    const who = person === undefined ? codexLister() : person;
-    if (who !== undefined) codexListed = await codexModelList(who, accountOf(p)).catch(() => []);
-    if (!codexListed.length && person && wrapperHasSharedFrom()) {
-      const shared = sharedGrantFor(p, person);
-      if (shared) codexListed = await codexModelList(shared.source, accountOf(p)).catch(() => []);
+    const whos = person === undefined ? [codexLister()] : credentialSources(p, person);
+    for (const who of whos) {
+      if (who === undefined) continue;
+      codexListed = await codexModelList(who, accountOf(p)).catch(() => []);
+      if (codexListed.length) break;
     }
     ids.push(...codexListed.map((m) => m.id));
   }
   if (p.kind === 'antigravity' && ids.length) ids.splice(0, ids.length, ...ids.filter(isGoogleModel));
-  const agentDefault = p.kind === 'acp' ? learnedAll(person)[p.agent ?? '']?.defaultModel : undefined;
+  const agentDefault = p.kind === 'acp' ? credentialSources(p, person).map((who) => learnedAll(who)[p.agent ?? '']?.defaultModel).find(Boolean) : undefined;
   const cliDefault = codexListed.find((m) => m.isDefault)?.id ?? agyList?.current ?? agentDefault;
   if (p.kind === 'antigravity' && cliDefault) ids.unshift('');
   const configured = ids.includes(p.models[0]) ? p.models[0] : undefined;
@@ -1208,7 +1481,7 @@ export async function providerModels(p: Provider, person?: string | null): Promi
   const optionsOf = (id: string): OptionDescriptor[] | undefined => {
     if (p.kind === 'claude') return claudeOptions(id);
     if (p.kind === 'antigravity' && id === agyList?.current) return agyList.options;
-    if (p.kind === 'acp') return DEMO ? demoAcpOptions(id) : learnedOptions(learnedAll(person), p.agent ?? '', id);
+    if (p.kind === 'acp') return DEMO ? demoAcpOptions(id) : credentialSources(p, person).map((who) => learnedOptions(learnedAll(who), p.agent ?? '', id)).find((o) => o?.length) ;
     const listed = codexListed.find((m) => id ? m.id === id : m.isDefault);
     return listed ? codexOptions(listed) : undefined;
   };
@@ -1218,8 +1491,8 @@ export async function providerModels(p: Provider, person?: string | null): Promi
     const resolved = id || cliDefault || '';
     const listed = codexListed.find((m) => m.id === resolved);
     const options = optionsOf(resolved);
-    const acpLabel = p.kind === 'acp' ? acpModelsOf(p, person).find((m) => m.id === resolved)?.label : undefined;
-    return { provider: p.id, id, ...(id === defaultId && id ? { isDefault: true } : {}), label: LABELS[resolved] ?? (p.kind === 'antigravity' ? agyLabel(resolved) : undefined) ?? acpLabel ?? listed?.label ?? (p.kind === 'openrouter' ? resolved : short(resolved)), ...(options?.length ? { options } : {}) };
+    const acpLabel = p.kind === 'acp' ? credentialSources(p, person).flatMap((who) => acpModelsOf(p, who)).find((m) => m.id === resolved)?.label : undefined;
+    return { provider: p.id, id, ...(id === defaultId && id ? { isDefault: true } : {}), label: LABELS[resolved] ?? (p.kind === 'antigravity' ? agyLabel(resolved) : undefined) ?? acpLabel ?? listed?.label ?? displayName(resolved) ?? (p.kind === 'openrouter' ? resolved : short(resolved)), ...(options?.length ? { options } : {}) };
   });
   // A Codex list that did not answer is kept for 30 s only (MODELS_EMPTY_MS): with the usual 5 minutes, one slow start of
   // Codex left every picker with only "Default model" for that long.
@@ -1260,27 +1533,41 @@ export const dropModels = (id: string) => {
 };
 
 export function refreshSignInModels(p: Provider, person?: string | null) {
+  invalidateProviderStatus(p.id);
   modelCache.delete(scopedModelKey(p, person));
   agyCatalogs.delete(scopedModelKey(p, person));
   tierCache.delete(`${person ?? ''}\0${p.id}`);
 }
 
-/** An ACP provider's status: installed, signed in (its own check, else one short session), its models. */
-async function acpStatus(p: Provider, spec: AcpAgentSpec, base: Omit<ProviderStatus, 'ready' | 'status'>, person: string | null | undefined): Promise<ProviderStatus> {
+/** An ACP provider's status: installed, signed in (its own check, else one short session), its models.
+ *  The check runs as the credential's source. A shared grant is enough to start that check: the member does not
+ *  need their own login, and a missing login must not leave the page at "Not checked yet". */
+async function acpStatus(p: Provider, spec: AcpAgentSpec, base0: Omit<ProviderStatus, 'ready' | 'status'>, person: string | null | undefined): Promise<ProviderStatus> {
+  // A plan sign-in (Grok Build with SuperGrok or X Premium), signed in or not, shows as an account row like a Claude,
+  // Codex or Antigravity account: its plan, usage and cap (fallback.ts isSubscription). An API key keeps its card.
+  const base = { ...base0, ...(spec.plan && !agentKeyEnv(p, person) ? { subscription: true } : {}) };
   if (!acpBin(spec)) return { ...base, ready: false, status: notInstalled(spec) };
   const loginCommand = acpLoginCommand(spec);
   // The probe may have learned the agent's own sign-in methods (`initialize.authMethods`).
   const loginMethods = loginMethodsOf(p, place(), { acp: loginCommand, acpStart: acpStart(spec), acpAuth: authMethodsOf(spec.id, person) });
-  // A shared server starts the agent as a person only once they use it (signed in, added it, ran a task on it).
-  if (!mayProbe(spec, person)) return { ...base, loginMethods, ready: false, status: `Not checked yet: sign in to ${spec.label} first`, ...(loginCommand ? { loginCommand } : {}) };
-  const r = await probe(spec, person, undefined, agentKeyEnv(p, person));
-  dropModels(p.id);
-  if (r.ok) {
-    const models = r.models.length ? ` · ${r.models.length} model${r.models.length === 1 ? '' : 's'}` : '';
+  const creds = loginCredentials(p, person);
+  // No grant: a shared server starts the agent only once this person uses it. A grant: check that sign-in.
+  if (!creds.length && !mayProbe(spec, person)) return { ...base, loginMethods, ready: false, status: `Not checked yet: sign in to ${spec.label} first`, ...(loginCommand ? { loginCommand } : {}) };
+  const checked = await firstWorking(creds, person, async (source) => {
+    const r = await probe(spec, source, undefined, agentKeyEnv(p, source));
     const usage = r.plan?.usage ?? [];
-    return { ...base, loginMethods, ready: true, status: `Signed in${r.plan?.tier ? ` · ${r.plan.tier}` : ''}${models}`, ...(loginCommand ? { loginCommand } : {}), ...(usage.length ? { usage } : {}) };
+    return { ok: r.ok, usage, signedOut: r.signedOut, error: r.error, models: r.models, tier: r.plan?.tier };
+  });
+  dropModels(p.id);
+  const mark = checked.source ? { limitOn: checked.source, ...(checked.hits.length ? { limitHits: checked.hits } : {}) } : {};
+  const from = checked.shared && checked.source ? { sharedFrom: checked.source } : {};
+  if (checked.result.ok) {
+    const models = checked.result.models.length ? ` · ${checked.result.models.length} model${checked.result.models.length === 1 ? '' : 's'}` : '';
+    const usage = checked.result.usage ?? [];
+    return { ...base, ...from, ...mark, loginMethods, ready: true, status: `Signed in${checked.result.tier ? ` · ${checked.result.tier}` : ''}${models}`, ...(loginCommand ? { loginCommand } : {}), ...(usage.length ? { usage } : {}), ...(checked.result.tier ? { plan: checked.result.tier } : {}) };
   }
-  return { ...base, loginMethods, ready: false, status: r.signedOut ? `Not signed in: ${spec.hint}` : `${spec.label} does not start: ${r.error ?? 'no answer'}`, ...(loginCommand ? { loginCommand } : {}) };
+  const r = checked.result;
+  return { ...base, ...mark, loginMethods, ready: false, status: r.signedOut ? `Not signed in: ${spec.hint}` : `${spec.label} does not start: ${r.error ?? 'no answer'}`, ...(loginCommand ? { loginCommand } : {}) };
 }
 
 export async function allModels(person?: string | null): Promise<Model[]> {
@@ -1359,13 +1646,90 @@ export function signedInQuiet(p: Provider, person: string | null): boolean | nul
 
 /** Deduplicates concurrent live status checks for the same provider and person (e.g. several tasks hitting a limit at once). */
 const statusInFlight = new Map<string, Promise<ProviderStatus>>();
+/** Short TTL cache for live provider status checks (harmonized with Claude accounts: prevents spawning 20+ CLIs on every page open). */
+export const STATUS_CACHE_MS = 60_000;
+/** Keep last known usage windows briefly when a live probe succeeds (ready: true) but its optional usage sub-command times out. */
+export const USAGE_FALLBACK_MS = 15 * 60_000;
+const statusCache = new Map<string, { at: number; status: ProviderStatus }>();
+const lastGoodUsage = new Map<string, { at: number; usage: UsageWindow[] }>();
 
-/** Whether the provider can run now, in one line for the switch dialog. */
-export function providerStatus(p: Provider, person?: string | null): Promise<ProviderStatus> {
+/** Drop cached provider status (and in-flight dedup) after any mutation (sign-in, key, sharing, cap, edit, remove). */
+export function invalidateProviderStatus(id?: string): void {
+  if (!id) {
+    statusCache.clear();
+    statusInFlight.clear();
+    lastGoodUsage.clear();
+    return;
+  }
+  const prefix = `${id}\0`;
+  for (const k of statusCache.keys()) if (k.startsWith(prefix)) statusCache.delete(k);
+  for (const k of statusInFlight.keys()) if (k.startsWith(prefix)) statusInFlight.delete(k);
+  for (const k of lastGoodUsage.keys()) if (k.startsWith(prefix)) lastGoodUsage.delete(k);
+}
+
+/** Pure helper: fall back to recent non-expired usage windows when a live probe succeeded but returned no usage (e.g. CLI timeout). */
+export function fallbackUsage(
+  live: UsageWindow[] | undefined,
+  cached: { at: number; usage: UsageWindow[] } | undefined,
+  now = Date.now(),
+): UsageWindow[] | undefined {
+  if (live?.length) return live;
+  if (!cached || now - cached.at > USAGE_FALLBACK_MS) return live;
+  const fresh = cached.usage.filter((w) => w.resetsAt === null || w.resetsAt > now);
+  return fresh.length ? fresh : live;
+}
+
+/** Run async work with bounded concurrency so probing many providers does not starve short CLI timeouts. */
+export async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T, index: number) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.min(Math.max(1, limit), items.length) }, async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]!, i);
+    }
+  });
+  await Promise.all(workers);
+  return out;
+}
+
+const CACHEABLE_KINDS: ReadonlySet<Kind> = new Set(['antigravity', 'codex', 'openrouter', 'acp']);
+
+/** Whether the provider can run now, in one line for the switch dialog. Pass `{ cached: true }` on UI read endpoints to reuse a recent ready result for `STATUS_CACHE_MS`. */
+export function providerStatus(p: Provider, person?: string | null, opts?: { cached?: boolean; refresh?: boolean }): Promise<ProviderStatus> {
   const key = `${p.id}\0${p.kind}\0${person ?? ''}`;
+  const refresh = opts?.refresh === true;
+  const useCache = opts?.cached === true && !refresh && CACHEABLE_KINDS.has(p.kind);
+  const cacheable = CACHEABLE_KINDS.has(p.kind);
+  if (useCache) {
+    const cached = statusCache.get(key);
+    if (cached && Date.now() - cached.at < STATUS_CACHE_MS) {
+      const cap = takesCap(p) ? getSettings(cached.status.sharedFrom ?? person).providerCaps?.[p.id] : cached.status.cap;
+      return Promise.resolve({ ...cached.status, ...(takesCap(p) ? { cap } : {}) });
+    }
+  }
   const pending = statusInFlight.get(key);
-  if (pending) return pending;
-  const run = computeProviderStatus(p, person).finally(() => {
+  if (pending && !refresh) return pending;
+  const run = computeProviderStatus(p, person).then((raw) => {
+    const now = Date.now();
+    const usageKey = `${p.id}\0${raw.limitOn ?? raw.sharedFrom ?? person ?? ''}`;
+    let status = raw;
+    if (raw.ready) {
+      if (raw.usage?.length) {
+        lastGoodUsage.set(usageKey, { at: now, usage: raw.usage });
+      } else if (cacheable) {
+        const kept = fallbackUsage(raw.usage, lastGoodUsage.get(usageKey), now);
+        if (kept?.length) status = { ...raw, usage: kept };
+      }
+    }
+    const finalStatus = takesCap(p)
+      ? { ...status, cap: getSettings(status.sharedFrom ?? person).providerCaps?.[p.id], checkedAt: now }
+      : status;
+    // Only cache ready results: a transient failure or sign-out must allow immediate retry and sign-in polling.
+    if (cacheable && finalStatus.ready) statusCache.set(key, { at: now, status: finalStatus });
+    else statusCache.delete(key);
+    return finalStatus;
+  }).finally(() => {
     if (statusInFlight.get(key) === run) statusInFlight.delete(key);
   });
   statusInFlight.set(key, run);
@@ -1401,25 +1765,40 @@ async function computeProviderStatus(p: Provider, person?: string | null): Promi
   }
   // Taskdesk works without a Claude account too (modelready.ts): then Claude is not ready, the other providers are.
   if (p.kind === 'claude') return claudeConfigured(person ?? null) ? { ...base, ready: true, email: (perPerson() ? claudeAccountOf({ person: person ?? null, actor: { kind: 'system' } }) : activeAccount())?.email, status: 'Claude account' } : { ...base, ready: false, status: caps.keychain ? 'Not signed in: run claude in a terminal and sign in, or add an account (⇧A)' : 'No Claude account: add one with Add (⇧A)' };
-  const { key, sharedFrom: keySharedFrom } = readSharedKeyFor(p, person);
+  const openRouterOf = async (key: string, sharedFrom?: string): Promise<ProviderStatus> => {
+    const j = (await getJson('https://openrouter.ai/api/v1/key', { Authorization: `Bearer ${key}` })) as { data?: { limit?: number | null; limit_remaining?: number | null; limit_reset?: string | null; usage?: number } };
+    const left = j.data?.limit_remaining;
+    const usage = parseOpenRouterUsage(j.data);
+    if (!sharedFrom && p.key) noteSecretCheck(perPerson() ? person ?? '' : '', p.key, 'taskdesk', { ok: true, detail: 'OpenRouter accepted it' });
+    return {
+      ...base,
+      ...(sharedFrom ? { sharedFrom, limitOn: sharedFrom } : {}),
+      ready: true,
+      status: typeof left === 'number' ? `Key works · $${left.toFixed(2)} left` : `Key works · $${(j.data?.usage ?? 0).toFixed(2)} used`,
+      ...(usage.length ? { usage } : {}),
+    };
+  };
+  let { key, sharedFrom: keySharedFrom } = readSharedKeyFor(p, person);
   if (p.kind === 'openrouter') {
     if (!key) return { ...base, ready: false, status: `Key missing: ${p.key}` };
     try {
-      const j = (await getJson('https://openrouter.ai/api/v1/key', { Authorization: `Bearer ${key}` })) as { data?: { limit?: number | null; limit_remaining?: number | null; limit_reset?: string | null; usage?: number } };
-      const left = j.data?.limit_remaining;
-      const usage = parseOpenRouterUsage(j.data);
-      if (!keySharedFrom && p.key) noteSecretCheck(perPerson() ? person ?? '' : '', p.key, 'taskdesk', { ok: true, detail: 'OpenRouter accepted it' });
-      return {
-        ...base,
-        ...(keySharedFrom ? { sharedFrom: keySharedFrom } : {}),
-        ready: true,
-        status: typeof left === 'number' ? `Key works · $${left.toFixed(2)} left` : `Key works · $${(j.data?.usage ?? 0).toFixed(2)} used`,
-        ...(usage.length ? { usage } : {}),
-      };
+      return await openRouterOf(key, keySharedFrom);
     } catch (e) {
       // Refused (401/403): the key's check on Settings › Passwords and keys › Keys says so too; a network error says nothing about it.
       const msg = (e as Error).message;
-      if (!keySharedFrom && p.key && /\b40[13]\b/.test(msg)) noteSecretCheck(perPerson() ? person ?? '' : '', p.key, 'taskdesk', { ok: false, detail: `OpenRouter refused it (${msg})` });
+      const refused = /\b40[13]\b/.test(msg);
+      if (!keySharedFrom && p.key && refused) noteSecretCheck(perPerson() ? person ?? '' : '', p.key, 'taskdesk', { ok: false, detail: `OpenRouter refused it (${msg})` });
+      // A refused own key must not hide a shared grant's key. The check above makes the next read skip it.
+      if (!keySharedFrom && refused) {
+        const again = readSharedKeyFor(p, person);
+        if (again.key && again.sharedFrom) {
+          try {
+            return await openRouterOf(again.key, again.sharedFrom);
+          } catch (e2) {
+            return { ...base, ready: false, status: `Key does not work (${(e2 as Error).message})` };
+          }
+        }
+      }
       return { ...base, ready: false, status: `Key does not work (${msg})` };
     }
   }
@@ -1432,30 +1811,24 @@ async function computeProviderStatus(p: Provider, person?: string | null): Promi
     // sets it for the terminal (POST /api/providers/:id/login passes the account).
     const account = accountOf(p);
     const login = `${codexLoginPrefix(account)}${isServer() ? `"${bin}" login --device-auth` : `"${bin}" login`}`;
-    if (key) return { ...base, ...(keySharedFrom ? { sharedFrom: keySharedFrom } : {}), ready: true, status: `OpenAI API key (${p.key})`, loginCommand: login };
+    if (key) return { ...base, ...(keySharedFrom ? { sharedFrom: keySharedFrom, limitOn: keySharedFrom } : {}), ready: true, status: `OpenAI API key (${p.key})`, loginCommand: login };
     const problem = accountProblem(p);
     if (problem) return { ...base, ready: false, status: problem };
-    const r = await cliRun('codex', bin, ['login', 'status'], person, 15_000, undefined, account);
-    const ok = r.ok && !/not logged in/i.test(r.out);
-    if (ok) {
-      const [usage, identity] = await Promise.all([
-        readCodexUsage(bin, person, 6_000, account),
-        codexRpc(bin, person, 'account/read', 6_000, account),
-      ]);
+    const checked = await firstWorking(loginCredentials(p, person), person, async (source) => {
+      const r = await cliRun('codex', bin, ['login', 'status'], source, 15_000, undefined, account);
+      const signedIn = r.ok && !/not logged in/i.test(r.out);
+      if (!signedIn) return { ok: false as const, usage: [] as UsageWindow[], out: r.out, verified: false };
+      const usage = await readCodexUsage(bin, source, 6_000, account);
+      return { ok: true as const, usage: usage ?? [], out: r.out, verified: usage != null };
+    });
+    if (checked.result.ok && (checked.source || !perPerson())) {
+      const identity = await codexRpc(bin, checked.source, 'account/read', 6_000, account);
       const email = providerEmail((identity as { account?: { email?: unknown } } | null)?.account?.email);
-      return { ...base, email, ready: true, status: r.out.split('\n')[0], loginCommand: login, ...(usage ? { codexSessionVerified: true } : {}), ...(usage?.length ? { usage } : {}) };
-    }
-    const shared = wrapperHasSharedFrom() ? sharedGrantFor(p, person) : null;
-    if (shared) {
-      const sr = await cliRun('codex', bin, ['login', 'status'], shared.source, 15_000, undefined, account);
-      if (sr.ok && !/not logged in/i.test(sr.out)) {
-        const [usage, identity] = await Promise.all([
-          readCodexUsage(bin, shared.source, 6_000, account),
-          codexRpc(bin, shared.source, 'account/read', 6_000, account),
-        ]);
-        const email = providerEmail((identity as { account?: { email?: unknown } } | null)?.account?.email);
-        return { ...base, email, ready: true, sharedFrom: shared.source, status: sr.out.split('\n')[0], loginCommand: login, ...(usage ? { codexSessionVerified: true } : {}), ...(usage?.length ? { usage } : {}) };
-      }
+      const plan = chatgptPlanName(codexPlans.get(planKey(checked.source, account))?.plan);
+      const from = checked.shared && checked.source ? { sharedFrom: checked.source } : {};
+      const mark = checked.source ? { limitOn: checked.source, ...(checked.hits.length ? { limitHits: checked.hits } : {}) } : {};
+      const usage = checked.result.usage;
+      return { ...base, ...from, ...mark, email, ...(plan ? { plan } : {}), ready: true, status: checked.result.out.split('\n')[0], loginCommand: login, ...(checked.result.verified ? { codexSessionVerified: true } : {}), ...(usage.length ? { usage } : {}) };
     }
     return { ...base, ready: false, status: 'Not signed in: sign in with ChatGPT, or enter an API key', loginCommand: login };
   }
@@ -1472,22 +1845,23 @@ async function computeProviderStatus(p: Provider, person?: string | null): Promi
     const problem = accountProblem(p);
     if (problem) return { ...base, ready: false, status: problem };
     // The plan's limits: agy's own read-only /usage (no model call, about a second). Another account: its own folder.
-    const keyEnv = agentKeyEnv(p, person);
     const account = accountOf(p);
-    const own = await probeAntigravity((args) => agyRun(args, person, 30_000, keyEnv, account));
-    if (own.ok) {
-      return { ...base, email: key ? undefined : await googleAccountEmail(person, account), ready: true, status: 'Signed in with Google', loginCommand: login, ...(own.usage.length ? { usage: own.usage } : {}) };
-    }
-    const shared = wrapperHasSharedFrom() ? sharedGrantFor(p, person) : null;
-    if (shared) {
-      const sKeyEnv = agentKeyEnv(p, shared.source);
-      const granted = await probeAntigravity((args) => agyRun(args, shared.source, 30_000, sKeyEnv, account));
-      if (granted.ok) {
-        return { ...base, email: sKeyEnv ? undefined : await googleAccountEmail(shared.source, account), ready: true, sharedFrom: shared.source, status: 'Signed in with Google', loginCommand: login, ...(granted.usage.length ? { usage: granted.usage } : {}) };
-      }
+    // Each grant is checked as its source. A viewer with no grant of their own is not probed first, so a stub
+    // token cannot delay or replace the shared sign-in.
+    const checked = await firstWorking(loginCredentials(p, person), person, async (source) => {
+      const probed = await probeAntigravity((args) => agyRun(args, source, 30_000, agentKeyEnv(p, source), account));
+      return probed.ok ? { ok: true as const, usage: probed.usage } : { ok: false as const, usage: [] as UsageWindow[], out: probed.out };
+    });
+    if (checked.result.ok && (checked.source || !perPerson())) {
+      const from = checked.shared && checked.source ? { sharedFrom: checked.source } : {};
+      const mark = checked.source ? { limitOn: checked.source, ...(checked.hits.length ? { limitHits: checked.hits } : {}) } : {};
+      const email = key ? undefined : await googleAccountEmail(checked.source, account);
+      const plan = agentKeyEnv(p, checked.source) ? undefined : googlePlanCached(checked.source, account);
+      return { ...base, ...from, ...mark, email, ...(plan ? { plan } : {}), ready: true, status: 'Signed in with Google', loginCommand: login, ...(checked.result.usage.length ? { usage: checked.result.usage } : {}) };
     }
     refreshSignInModels(p, person);
-    return { ...base, ready: false, status: antigravityErrorStatus(own.out), loginCommand: login };
+    const out = checked.result.ok ? '' : checked.result.out;
+    return { ...base, ready: false, status: antigravityErrorStatus(out), loginCommand: login };
   }
   // Local servers and custom endpoints: is the server up? A local server also needs a model: without one no task can start.
   const url = p.baseUrl ?? info.baseUrl ?? '';
@@ -1497,7 +1871,7 @@ async function computeProviderStatus(p: Provider, person?: string | null): Promi
     const models = (await providerModels({ ...p, models: [] })).length;
     if (p.kind === 'ollama') await getJson(`${url}/api/version`);
     else if (p.kind === 'lmstudio') await getJson(`${url}/v1/models`);
-    if (p.kind === 'anthropic') return { ...base, ...(keySharedFrom ? { sharedFrom: keySharedFrom } : {}), ready: !p.key || !!key, status: p.key && !key ? `Key missing: ${p.key}` : url };
+    if (p.kind === 'anthropic') return { ...base, ...(keySharedFrom ? { sharedFrom: keySharedFrom, limitOn: keySharedFrom } : {}), ready: !p.key || !!key, status: p.key && !key ? `Key missing: ${p.key}` : url };
     if (!models) return { ...base, ready: false, status: `Running, but no model yet: add one in ${info.label}` };
     return { ...base, ready: true, status: `Running · ${models} model${models === 1 ? '' : 's'}` };
   } catch {
@@ -1508,7 +1882,9 @@ async function computeProviderStatus(p: Provider, person?: string | null): Promi
   }
 }
 
-export const label = (p: Provider, model: string) => `${LABELS[model] ?? (model ? short(model) : 'Default model')}${p.kind === 'claude' ? '' : ` · ${p.name}`}`;
+/** A model's name alone: "Opus 5.5", "Kimi K3.1 Pro" (OpenRouter's own name, modelnames.ts), else the id's short form. */
+export const modelName = (model: string) => LABELS[model] ?? displayName(model) ?? (model ? short(model) : 'Default model');
+export const label = (p: Provider, model: string) => `${modelName(model)}${p.kind === 'claude' ? '' : ` · ${p.name}`}`;
 
 // ---- The add-provider wizard's list (web/ProviderWizard.tsx) ----
 

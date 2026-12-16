@@ -4,7 +4,14 @@ import XCTest
 /// Who sees a proposal card: every case of web/takeover.cases.json, the same cases web/takeover.test.ts and Android's
 /// TakeoverTest run. A Bot takeover offer only for the person it is offered to; every other proposal for everyone.
 final class TakeoverTests: XCTestCase {
-    struct Cases: Decodable { var cases: [Case] }
+    struct Cases: Decodable { var cases: [Case]; var offered: [Offered] }
+    struct Offered: Decodable {
+        var name: String
+        var ownerOffer: TaskItem.OwnerOffer?
+        var status: String?
+        var me: String?
+        var offered: Bool
+    }
     struct Case: Decodable {
         var name: String
         var proposal: ChatEvent.Proposal?
@@ -18,6 +25,16 @@ final class TakeoverTests: XCTestCase {
         XCTAssertGreaterThan(cases.count, 5)
         for c in cases {
             XCTAssertEqual(Takeover.shown(c.proposal, me: c.me), c.shown, c.name)
+        }
+    }
+
+    /// A handover offered to me heads my list (web/takeover.ts offeredToMe): every `offered` case.
+    func testOfferedCases() throws {
+        let url = try XCTUnwrap(Bundle(for: TakeoverTests.self).url(forResource: "takeover.cases", withExtension: "json"))
+        let cases = try JSONDecoder().decode(Cases.self, from: Data(contentsOf: url)).offered
+        XCTAssertGreaterThan(cases.count, 5)
+        for c in cases {
+            XCTAssertEqual(Takeover.offered(c.ownerOffer, status: c.status, me: c.me), c.offered, c.name)
         }
     }
 

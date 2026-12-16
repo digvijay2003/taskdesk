@@ -109,7 +109,7 @@ test('the model connected after that: the task goes on without a word about a us
     const notes = () => store.getEvents(task.id).filter((e) => e.kind === 'user' && e.by === 'system').map((e) => (e.kind === 'user' ? e.text : '')).join('\n');
     for (let i = 0; i < 100 && !notes(); i++) await new Promise((r) => setTimeout(r, 50));
     const note = notes();
-    assert.match(note, /moved this task to OpenRouter\. Continue where you stopped\./, note);
+    assert.match(note, /moved this chat to OpenRouter\. Continue where you stopped\./, note);
     assert.doesNotMatch(note, /usage limit/i);
   } finally {
     fs.rmSync(path.join(data, 'providers.json'), { force: true });

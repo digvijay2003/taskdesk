@@ -10,6 +10,7 @@ enum BotGlyph {
         ("moon", "moon.stars"), ("cloud", "cloud"), ("home", "house"), ("gift", "gift"), ("ticket", "ticket"),
         ("book", "book"), ("cap", "graduationcap"), ("atom", "atom"), ("dna", "point.3.connected.trianglepath.dotted"),
         ("planet", "globe.europe.africa"), ("bulb", "lightbulb"), ("palette", "paintpalette"), ("brush", "paintbrush.pointed"),
+        ("inbox", "tray"),
     ]
     static let colors: [(id: String, color: Color)] = [
         ("red", Color(red: 0.84, green: 0.35, blue: 0.33)), ("orange", Color(red: 0.85, green: 0.47, blue: 0.29)),
@@ -20,8 +21,9 @@ enum BotGlyph {
 
     static func parse(_ face: String) -> (glyph: String, color: String)? {
         let p = face.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
-        guard p.count >= 2, p[0] == "g", all.contains(where: { $0.name == p[1] }) else { return nil }
-        return (p[1], p.count > 2 ? p[2] : "")
+        guard p.count >= 2, p[0] == "g", !p[1].isEmpty else { return nil }
+        // A glyph this build does not know (a newer one, or a typo) still draws an icon, never the raw "g:…" text.
+        return (all.contains(where: { $0.name == p[1] }) ? p[1] : "star", p.count > 2 ? p[2] : "")
     }
     static func make(_ glyph: String, _ color: String) -> String { color.isEmpty ? "g:\(glyph)" : "g:\(glyph):\(color)" }
     /// The face as text for titles: empty for a drawn glyph.

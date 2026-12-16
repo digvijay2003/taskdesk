@@ -68,7 +68,7 @@ class NotificationActions : BroadcastReceiver() {
                     // The drafts on the phone are the current server's (ServerFiles): another server's reply cannot wait there.
                     if (!typed.isNullOrEmpty() && current) Drafts.restore(context, taskId, typed)
                     val why = result.exceptionOrNull()?.message ?: dev.taskdesk.mobile.tr("Did not go through.")
-                    Toast.makeText(context, if (!typed.isNullOrEmpty() && current) dev.taskdesk.mobile.tr("Not sent: {why} Your reply waits in the task.", "why" to why) else if (!typed.isNullOrEmpty()) dev.taskdesk.mobile.tr("Not sent: {why}", "why" to why) else why, Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, if (!typed.isNullOrEmpty() && current) dev.taskdesk.mobile.tr("Not sent: {why} Your reply waits in the chat.", "why" to why) else if (!typed.isNullOrEmpty()) dev.taskdesk.mobile.tr("Not sent: {why}", "why" to why) else why, Toast.LENGTH_LONG).show()
                 }
             }
             done.finish()

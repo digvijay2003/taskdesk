@@ -74,9 +74,9 @@ enum RowStatus {
     static func color(_ k: Kind) -> Color {
         switch k {
         case .work: return Palette.live
-        case .need: return Palette.turn
+        case .need: return Palette.info
         case .bad: return Palette.danger
-        case .limit: return Palette.priority
+        case .limit: return Palette.inkMuted
         case .done, .later, .flow, .idle: return Palette.inkFaint
         }
     }
@@ -113,12 +113,12 @@ extension TaskItem {
     var rowText: String {
         switch RowStatus.word(rowInput) {
         case .room: return tr("Waiting for room")
-        case .now: return now?.text ?? tr("Working")
+        case .now: return now?.shown() ?? tr("Working")
         case .passkey: return tr("Passkey")
         case .back: return remindAt.map { tr("Back {when}", ["when": RemindTime.text($0)]) } ?? tr("Later")
         case .later: return tr("Later")
-        case .nextRun: return nextRunAt.map { tr("Next run {when}", ["when": RemindTime.text($0)]) } ?? tr("Workflow")
-        case .workflow: return tr("Workflow")
+        case .nextRun: return nextRunAt.map { tr("Next run {when}", ["when": RemindTime.text($0)]) } ?? tr("Scheduled")
+        case .workflow: return tr("Scheduled")
         case .loginExpired: return tr("Login expired")
         case .noModel: return tr("No model")
         case .limit: return tr("Limit")

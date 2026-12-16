@@ -39,6 +39,11 @@ targets:
       # view, made by scripts/phonesetup-bundle.mjs. A resource, never compiled (Xcode would put a .js into Compile Sources).
       - path: Taskdesk/phonesetup.bundle.js
         buildPhase: resources
+      - path: ../web/mobile-pick.js
+        buildPhase: resources
+      # The demo's sample tasks (Demo.swift), the same file the web, the desktop app and Android read.
+      - path: ../web/demo.json
+        buildPhase: resources
       # The official 1Password SDK + server/vaultops.cjs (OnePassword.swift), fetched by scripts/onepassword-sdk-ios.sh.
       - path: OnePasswordSDK
         type: folder
@@ -61,14 +66,14 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Taskdesk
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
-        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"  # iPhone: portrait, landscape only in the media viewer (Orientation in MediaViewer.swift)
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"  # a narrow window: portrait, landscape only in the media viewer; the open Duo turns every way (Orientation in MediaViewer.swift)
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: The app connects to your Taskdesk server over the Taskdesk network.
         INFOPLIST_KEY_NSFaceIDUsageDescription: Face ID unlocks a protected account or a website login when you approve an agent's request.
-        INFOPLIST_KEY_NSCameraUsageDescription: Scan the pairing QR code from Taskdesk, and take photos to attach to a task.
+        INFOPLIST_KEY_NSCameraUsageDescription: Scan the pairing QR code from Taskdesk, and take photos to attach to a chat.
         INFOPLIST_KEY_NSMicrophoneUsageDescription: Dictation records your voice and turns it into text, on this device or in Taskdesk.
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Dictation shows your words live while you speak, and can make the final text on this device.
-        INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: Save images and videos from a task to your photos.
+        INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: Save images and videos from a chat to your photos.
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     info:
       path: Taskdesk/Info.plist
@@ -100,6 +105,7 @@ targets:
     sources:
       - TaskdeskNotify
       - Taskdesk/PushSeal.swift
+      - Taskdesk/PushSound.swift  # the phone's "Sound when a task needs you" on a task's push
       - Taskdesk/I18n.swift  # tr(): the app's language, without the App Group: the phone's own language (L10n)
       - path: Taskdesk/i18n  # the German (i18n-de-*.json), copied flat into the extension's bundle like the app's
         buildPhase: resources
@@ -208,6 +214,10 @@ targets:
       - TaskdeskTests
       - path: ../web/view.cases.json  # the same cases as web/view.test.ts
         buildPhase: resources
+      - path: ../web/search.cases.json  # the one search rule (SearchMatch.swift), the same cases as web/search.test.ts
+        buildPhase: resources
+      - path: ../web/demo.json  # DemoTests: the demo shows exactly these sample tasks
+        buildPhase: resources
       - path: ../web/connection.cases.json  # the request rule, the same cases as Android's ConnectionRulesTest
         buildPhase: resources
       - path: ../web/rowstatus.cases.json  # a task row's status line, the same cases as web/rowstatus.test.ts
@@ -216,10 +226,25 @@ targets:
         buildPhase: resources
       - path: ../web/picker.cases.json  # elements picked in the preview, the same cases as web/picker.test.ts
         buildPhase: resources
-      - path: ../web/plan.cases.json  # the step list's cases (web/plan.test.ts)
-      - path: ../web/toolgroup.cases.json  # the chat's step groups, the same cases as web/toolgroup.test.ts
+      - path: ../shared/feed/workline.cases.json  # the working line and the step list, the same cases as shared/feed/workline.test.ts
         buildPhase: resources
-      - path: ../web/toolargs.cases.json  # the lines of an opened step, the same cases as web/toolitem.test.ts
+      - path: ../shared/feed/toolgroup.cases.json  # the chat's step groups, the same cases as shared/feed/toolgroup.test.ts
+        buildPhase: resources
+      - path: ../web/linkcard.cases.json  # the card of a page or a visual, the same cases as web/linkcard.test.ts
+        buildPhase: resources
+      - path: ../shared/items/toolargs.cases.json  # the lines of an opened step, the same cases as shared/items/toolitem.test.ts
+        buildPhase: resources
+      - path: ../shared/feed/turnfold.cases.json  # the fold of finished turns, the same cases as shared/feed/turnfold.test.ts
+        buildPhase: resources
+      - path: ../shared/items/noteitem.cases.json  # Taskdesk's own lines in the chat, the same cases as shared/items/noteitem.test.ts
+        buildPhase: resources
+      - path: ../shared/items/originsummary.cases.json  # the Automation row's summary, the same cases as shared/items/originsummary.test.ts
+        buildPhase: resources
+      - path: ../shared/items/stepnote.cases.json  # orchestrator notes, commands and compactions, the same cases as shared/items/stepnote.test.ts
+      - path: ../shared/items/activityitem.cases.json  # activity rows, the same cases as shared/items/activityitem.test.ts
+      - path: ../shared/items/stepsub.cases.json  # a subagent's progress on its step, the same cases as shared/items/stepsub.test.ts
+        buildPhase: resources
+      - path: ../shared/contracts/chatitem.cases.json  # the chat items as the server sends them (Gen/ChatItem.swift), the same cases as shared/contracts/contracts.test.ts
         buildPhase: resources
       - path: ../web/quote.cases.json  # reply quotes, the same cases as web/quote.test.ts
         buildPhase: resources
@@ -276,6 +301,8 @@ targets:
       - path: ../server/passkey.cases.json  # a passkey and the WebAuthn vectors (server/webauthn.test.ts)
         buildPhase: resources
       - path: ../web/settings.cases.json  # one Settings tree for every app: SettingsTreeTests checks SettingsTree.swift against it
+        buildPhase: resources
+      - path: ../web/interface.actions.json  # one interface for every app: InterfaceActionsTests checks InterfaceActions.swift against it
         buildPhase: resources
       - path: ../web/phonekeys.cases.json  # the keys with a hardware keyboard: PhoneKeysTests checks PhoneKeys.swift against it
         buildPhase: resources

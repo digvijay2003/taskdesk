@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { DE } from './i18n/de.ts';
-import { END, PHONE_WHY_KEYS, PHASES, PHONE, SCREENS, WORDS, allContexts, back, begin, canBack, casesJson, company, decode, encode, flowMarkdown, forward, isShown, jump, phaseStates, recommendedHost, walk, type Ctx, type ScreenId } from './setupflow.ts';
+import { END, PHONE_WHY_KEYS, PHASES, PHONE, SCREENS, WORDS, allContexts, back, begin, canBack, casesJson, company, decode, encode, flowMarkdown, forward, isShown, jump, menuTourContext, phaseStates, recommendedHost, walk, type Ctx, type ScreenId } from './setupflow.ts';
 
 const desktopMac: Ctx = { app: true, onServer: false, canLocal: true, computer: true, mac: true, bring: true, keys: true };
 const windowsStart: Ctx = { app: true, onServer: false, canLocal: false, computer: false, mac: false, bring: false, keys: true };
@@ -156,7 +156,9 @@ test('the phase bar: Server ticked on a server, no server phase in a browser, "T
 
 test('jump (an agent did the screen shown, Start over) and the saved flow', () => {
   const c = desktopMac;
-  const f = forward(begin(c), c, { where: 'own' }).flow;
+  const f1 = forward(begin(c), c, { where: 'existing' }).flow;
+  assert.equal(f1.at, 'own-server');
+  const f = forward(f1, c, { ownServer: 'install' }).flow;
   assert.equal(f.at, 'command');
   const j = jump(f, 'progress');
   assert.equal(back(j).at, 'command');
@@ -194,6 +196,16 @@ test('the phones: same wizard without the keys; every screen they leave out says
   for (const w of walk(after)) assert.equal(w.path.includes('github'), !!w.flows.at(-1)!.answers.dev);
 });
 
+test('onboarding layout cannot push cards off-screen and every server screen is handled', () => {
+  const styles = fs.readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
+  assert.match(styles, /\.tour-body\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/, '.tour-body must bound its grid track');
+  assert.match(styles, /\.tour-card\s*\{[^}]*min-width:\s*0/, '.tour-card must allow shrinking below min-content');
+  const wizard = fs.readFileSync(new URL('./ServerWizard.tsx', import.meta.url), 'utf8');
+  for (const s of SCREENS.filter((x) => x.phase === 'server')) {
+    assert.ok(wizard.includes(`at === '${s.id}'`), `ServerWizard.tsx must handle server screen "${s.id}"`);
+  }
+});
+
 test('every word of the wizard is the web\'s own (tr) and has German', () => {
   const src = ['Onboarding.tsx', 'ServerWizard.tsx', 'TourModel.tsx', 'TourGithub.tsx', 'SetupShell.tsx', 'TourChoice.tsx'].map((f) => fs.readFileSync(new URL(`./${f}`, import.meta.url), 'utf8')).join('\n');
   for (const w of Object.values(WORDS).flat()) {
@@ -213,4 +225,13 @@ test('S2 recommends Hetzner in Europe and DigitalOcean elsewhere', () => {
   assert.equal(recommendedHost('Asia/Singapore'), 'digitalocean');
   assert.equal(recommendedHost(''), 'digitalocean');
   assert.equal(recommendedHost(undefined), 'digitalocean');
+});
+
+test('Welcome tour from the menu asks for Mac permissions only on a local Mac service', () => {
+  for (const onServer of [true, false]) {
+    const ctx = menuTourContext(true, onServer);
+    const question = begin(ctx, 'computer');
+    assert.equal(forward(question, ctx, { computerUse: true }).flow.at, onServer ? 'intro' : 'access');
+    assert.equal(forward(question, ctx, { computerUse: false }).flow.at, 'intro');
+  }
 });

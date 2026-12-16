@@ -73,7 +73,7 @@ struct AddAccountsView: View {
                         Label(note, systemImage: "checkmark.circle").font(.footnote).foregroundStyle(Palette.inkMuted)
                     }
                     if let error {
-                        Label(error, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(Palette.danger)
+                        Label(error, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(Palette.danger)
                     }
                     if !adds {
                         Text(tr("Here accounts and keys are added on the computer (Settings › AI providers in the desktop app). Update Taskdesk there to add them from the phone too."))
@@ -89,8 +89,8 @@ struct AddAccountsView: View {
                             case .claude:
                                 AddClaudeCard { done in
                                     let email = done.email
-                                    note = done.connectors ? tr("{email} added. Your tasks now get your claude.ai connectors.", ["email": email])
-                                        : shared ? tr("{email} added. Everyone's tasks can use it.", ["email": email]) : tr("{email} added. New tasks use it now.", ["email": email])
+                                    note = done.connectors ? tr("{email} added. Your chats now get your claude.ai connectors.", ["email": email])
+                                        : shared ? tr("{email} added. Everyone's chats can use it.", ["email": email]) : tr("{email} added. New chats use it now.", ["email": email])
                                     onChange()
                                 }
                             case .key(let p):
@@ -236,7 +236,7 @@ struct AddClaudeCard: View {
                         Text(tr("Bring my claude.ai connectors")).font(.subheadline).foregroundStyle(Palette.ink)
                     }
                     .tint(Palette.ink)
-                    Text(tr("A full sign-in of your own account. Your tasks then use the connectors you connected on claude.ai (Microsoft 365, Google Drive, …), with no new sign-in and no new admin approval. The account stays yours alone."))
+                    Text(tr("A full sign-in of your own account. Your chats then use the connectors you connected on claude.ai (Microsoft 365, Google Drive, …), with no new sign-in and no new admin approval. The account stays yours alone."))
                         .font(.caption).foregroundStyle(Palette.inkFaint).fixedSize(horizontal: false, vertical: true)
                 }
                 Button(action: start) { Pill(text: busy ? tr("Starting…") : tr("Next##step"), primary: true) }
@@ -388,7 +388,7 @@ private struct KeyCard: View {
                         .buttonStyle(PressableStyle()).disabled(busy || value.trimmingCharacters(in: .whitespaces).isEmpty).shimmer(busy)
                     Button { open = false; value = "" } label: { Pill(text: tr("Cancel"), primary: false) }.buttonStyle(PressableStyle())
                 }
-                Text(shared ? tr("Your own key, kept on the server for your tasks only and never shown again.") : tr("Kept on the computer for your tasks and never shown again.")).font(.caption).foregroundStyle(Palette.inkFaint)
+                Text(shared ? tr("Your own key, kept on the server for your chats only and never shown again.") : tr("Kept on the computer for your chats and never shown again.")).font(.caption).foregroundStyle(Palette.inkFaint)
             }
             if let error { Text(error).font(.footnote).foregroundStyle(Palette.danger) }
         }

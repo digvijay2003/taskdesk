@@ -41,7 +41,7 @@ export function SidePane({
     window.addEventListener("pointerup", up);
   };
   return (
-    <aside ref={ref} className="side-split" aria-label={tr("To-dos beside the task")}>
+    <aside ref={ref} className="side-split" aria-label={tr("To-dos beside the chat")}>
       <div className="dock-resize" onPointerDown={drag} onDoubleClick={() => onShare(0.5)} data-tip={tr("Drag to make it wider or narrower · double-click: half and half")} />
       <div className="sl-head">
         <span className="sl-title">To-dos</span>

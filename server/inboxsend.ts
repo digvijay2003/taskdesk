@@ -1,3 +1,7 @@
+// EXPERIMENTAL BETA — NOT READY TO USE:
+// The Inbox is an experimental beta feature and is NOT ready for general use. It is hidden by default for new users
+// and gated behind an explicit opt-in setting in Settings › App › Advanced (web/features.ts).
+//
 // Send timing in the Inbox (docs/inbox.md "Send timing"): Undo send, Send later and "Remind me if no reply". Every send
 // that waits lives here, on the service, never in a browser tab: closing the tab still sends it, and a restart sends it
 // when it starts again (it is in the file). One file per person: <data>/inbox-out.json or <data>/people/<id>/inbox-out.json.

@@ -4,15 +4,15 @@
 // web/projects.ts.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type ProjectAppearance, type ProjectFile, type Sidebar, type SidebarProject, type Task } from "./api.ts";
-import { I, RowMark } from "./icons.tsx";
+import { I } from "./icons.tsx";
 import { serverText, useT } from "./i18n.ts";
 import { ago } from "./md.tsx";
 import { Page } from "./Page.tsx";
 import { projectChatSplit } from "./projects.ts";
-import { rowMark, rowMarkLabel } from "./rowstatus.ts";
+import { rowMark, rowMarkText } from "./rowstatus.ts";
 import { ProjectSettings } from "./SideSort.tsx";
 import { isTyping } from "./typing.ts";
-import { Badge, Button, Empty, IconButton } from "./ui.tsx";
+import { Badge, Button, Empty, IconButton, StatusMark } from "./ui.tsx";
 import { needsYou, viewOf } from "./view.ts";
 
 /** ⌘K "Project settings" on the page (the S key's twin). */
@@ -97,8 +97,8 @@ export function ProjectPage({ project, membership, liveTasks, onBack, onNew, onO
     const i = rows.indexOf(t);
     return (
       <div key={t.id} role="listitem" className={`tp-row${cur?.id === t.id ? " sel" : ""}`} onMouseDown={() => setSel(i)}>
-        <button /* design-lint: allow the list row of the shared task pages (tp-row, TaskPages.tsx) */ type="button" className="tp-main" onClick={() => onOpen(t)} data-tip={tr("Open its task · ↵")}>
-          <RowMark mark={mark} label={rowMarkLabel(t, mark)} />
+        <button /* design-lint: allow the list row of the shared task pages (tp-row, TaskPages.tsx) */ type="button" className="tp-main" onClick={() => onOpen(t)} data-tip={tr("Open its chat · ↵")}>
+          <StatusMark className="row-mark" state={mark} label={tr(rowMarkText(t, mark))} title={tr(rowMarkText(t, mark))} />
           <span className="tp-text">
             <span className="tp-title">{t.bot?.name?.trim() || serverText(t.title)}</span>
             <span className="tp-meta">
@@ -116,9 +116,9 @@ export function ProjectPage({ project, membership, liveTasks, onBack, onNew, onO
       {project ? (
         <>
           <div className="project-page-actions">
-            <Button variant="primary" size="sm" onClick={onNew} tip={tr("New task in {project}", { project: project.name }) + " · C"}>
+            <Button variant="primary" size="sm" onClick={onNew} tip={tr("New chat in {project}", { project: project.name }) + " · C"}>
               <I.plus />
-              <span>{tr("New task")}</span>
+              <span>{tr("New chat")}</span>
             </Button>
             <Button size="sm" onClick={() => setEditing(true)} tip={tr("Folder, instructions, icon and color") + " · S"}>
               <I.gear />

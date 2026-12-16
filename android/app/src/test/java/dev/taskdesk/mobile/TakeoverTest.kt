@@ -35,6 +35,20 @@ class TakeoverTest {
         }
     }
 
+    /** A handover offered to me heads my list (web/takeover.ts offeredToMe): every `offered` case of the same file. */
+    @Test fun everyOfferedCase() {
+        val text = javaClass.classLoader!!.getResource("takeover.cases.json")!!.readText()
+        val cases = json.parseToJsonElement(text).jsonObject["offered"]!!.jsonArray
+        assertTrue(cases.size >= 6)
+        for (c in cases) {
+            val o = c.jsonObject
+            val raw = o["ownerOffer"]
+            val offer = if (raw == null || raw is JsonNull) null else json.decodeFromJsonElement(dev.taskdesk.mobile.api.TaskItem.OwnerOffer.serializer(), raw as JsonObject)
+            val got = Cards.offeredToMe(offer, o["status"]?.jsonPrimitive?.contentOrNull, o["me"]?.jsonPrimitive?.contentOrNull)
+            assertEquals(o["name"]!!.jsonPrimitive.content, o["offered"]!!.jsonPrimitive.booleanOrNull, got)
+        }
+    }
+
     private fun card(to: String) = ChatEvent("c1", kind = "ask", question = "Take over 🧾 Ledger?",
         options = listOf(Option("Take it over", reply = Cards.TAKEOVER_YES), Option("No", reply = Cards.TAKEOVER_NO)),
         proposal = Proposal("takeover", to = to, from = kotlinx.serialization.json.JsonPrimitive("td-alice")))

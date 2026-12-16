@@ -183,7 +183,7 @@ struct VaultMac: Codable {
 
 extension MacGrantItem {
     var scopeText: String {
-        scopes.map { s in s == "shell" ? tr("commands and files") : s == "session" ? tr("a whole task session") : s == "tools" ? tr("tools (Cua Driver)") : s }.joined(separator: ", ")
+        scopes.map { s in s == "shell" ? tr("commands and files") : s == "session" ? tr("a whole chat") : s == "tools" ? tr("tools (Cua Driver)") : s }.joined(separator: ", ")
     }
 }
 

@@ -27,7 +27,7 @@ fs.writeFileSync(
     people: ['ann', 'bob'].map((id, i) => ({ id, name: id === 'ann' ? 'Ann' : 'Bob', logins: [`${id}@example.com`], linuxUser: `td-${id}`, admin: i === 0, git: { name: id, email: `${id}@example.com` }, gateway: { port: 7400 + i }, accountOrder: [], allowAgentWake: 'no' })),
   }),
 );
-// Two company accounts for everyone (private sessions on the Mac get their logins from here, privatelogin.ts).
+// Two company accounts for everyone.
 process.env.TASKDESK_SECRETS_DIR = path.join(dir, 'secrets');
 process.env.TASKDESK_ACCOUNT_ONE_TOKEN = `sk-ant-oat01-${'a'.repeat(40)}`;
 process.env.TASKDESK_ACCOUNT_ONE_EMAIL = 'one@example.com';
@@ -222,6 +222,48 @@ test('the Taskdesk Chrome from the phone app runs on the person\'s own Mac and a
     assert.equal((await callApi(ann as never, 'POST', '/api/macbrowser/settings', { server: 'https://evil.example' })).status, 400);
   } finally {
     // callApi boots the full router, whose routes/tasks.ts overwrites the test's setMacNotify callback.
+    mc.setMacNotify((taskId, text, mode) => heard.push({ taskId, text, mode }));
+  }
+});
+
+test('Open on my computer (phone app): the Web Store page of the extension opens in Chrome on the person\'s own computer, nothing else', async () => {
+  const opened: string[] = [];
+  agent.setStoreOpener((url) => (opened.push(url), { openedChrome: true, hasChrome: true }));
+  const ext = 'abcdefghijklmnopabcdefghijklmnop';
+  const r = await mc.openChromeStoreOnMac('ann', ext);
+  assert.equal(r.exitCode, 0, r.error);
+  assert.deepEqual(opened, [`https://chromewebstore.google.com/detail/${ext}`]);
+  assert.equal((JSON.parse(r.output) as { openedChrome: boolean }).openedChrome, true);
+  assert.match(fs.readFileSync(path.join(data, 'mac-log.jsonl'), 'utf8'), /open the Taskdesk extension in the Chrome Web Store/);
+  // Only an extension id goes over the channel, and the computer builds the address itself: nothing else opens.
+  assert.notEqual((await mc.openChromeStoreOnMac('ann', 'https://evil.example/')).exitCode, 0);
+  const bad = await agent.execute({ t: 'chrome-store', ext: 'https://evil.example/' });
+  assert.notEqual(bad.exitCode, 0);
+  assert.equal(opened.length, 1);
+  // Another person has no computer here.
+  assert.equal((await mc.openChromeStoreOnMac('bob', ext)).offline, true);
+  // The API (routes/browser.ts): the person's call opens the server's store item there; an agent's never.
+  const { callApi } = await import('./tools.ts');
+  const ann = { person: 'ann', actor: { kind: 'person', person: 'ann' } } as const;
+  try {
+    const st = await callApi(ann as never, 'GET', '/api/chromebridge');
+    assert.equal(st.status, 200, JSON.stringify(st.body));
+    const pc = (st.body as { computer: { name: string; online: boolean } }).computer;
+    assert.equal(pc.online, true);
+    const got = await callApi(ann as never, 'POST', '/api/chromebridge/open-store', {});
+    assert.equal(got.status, 200, JSON.stringify(got.body));
+    assert.equal((got.body as { computer: string }).computer, pc.name, 'the page names the computer it opened on');
+    assert.equal(opened.length, 2);
+    assert.match(opened[1], /^https:\/\/chromewebstore\.google\.com\/detail\/[a-p]{32}$/);
+    const asAgent = { person: 'ann', actor: { kind: 'agent', taskId: task.id } } as const;
+    assert.equal((await callApi(asAgent as never, 'POST', '/api/chromebridge/open-store', {})).status, 403);
+    assert.equal((await callApi({ ...ann, via: task.id } as never, 'POST', '/api/chromebridge/open-store', {})).status, 403, 'a person call made by an agent');
+    assert.equal(opened.length, 2);
+    // Bob has no computer: the phone gets why, as a conflict.
+    const bob = { person: 'bob', actor: { kind: 'person', person: 'bob' } } as const;
+    assert.equal(((await callApi(bob as never, 'GET', '/api/chromebridge')).body as { computer: unknown }).computer, null);
+    assert.equal((await callApi(bob as never, 'POST', '/api/chromebridge/open-store', {})).status, 409);
+  } finally {
     mc.setMacNotify((taskId, text, mode) => heard.push({ taskId, text, mode }));
   }
 });
@@ -557,6 +599,29 @@ test('the Mac guard state in the hello: off and unpaired here; without the Touch
   assert.match(r.error ?? '', /too old/);
 });
 
+test('a logins helper replaced while the channel stays: the next stats carry its caps, and onMacCaps fires once', async () => {
+  await until('mac connected', () => mc.macConnected('ann'));
+  assert.equal(mc.macHasCap('ann', 'logins-mint'), false);
+  const fired: (string | null)[] = [];
+  const off = mc.onMacCaps((p) => void fired.push(p));
+  // Unchanged caps first: no hook (the channel keeps the order, so the one call below proves it).
+  await agent._sendStats();
+  // install.sh swaps the signed helper without a service restart: a new file whose pubkey says it mints.
+  const helper = path.join(dir, 'taskdesk-logins');
+  fs.writeFileSync(helper, '#!/bin/sh\necho \'{"publicKey":"x","bound":true,"canBind":false,"keep":true}\'\n', { mode: 0o755 });
+  const saved = process.env.TASKDESK_LOGINS_HELPER;
+  process.env.TASKDESK_LOGINS_HELPER = helper;
+  try {
+    await agent._sendStats();
+    await until('logins-mint in the caps', () => mc.macHasCap('ann', 'logins-mint'));
+    assert.deepEqual(fired, ['ann'], 'once, for the change only');
+  } finally {
+    off();
+    if (saved === undefined) delete process.env.TASKDESK_LOGINS_HELPER;
+    else process.env.TASKDESK_LOGINS_HELPER = saved;
+  }
+});
+
 test('while the Mac is offline the apps still see what its guard said last (display only, never for checks)', async () => {
   await until('mac connected', () => mc.macConnected('ann'));
   const live = mc.macGuardShown('ann');
@@ -733,35 +798,4 @@ test('one computer under two names', () => {
   assert.equal(mc.sameComputer({ name: 'janes-macbook-pro' }, { name: 'janes-macbook-air' }), false);
   // The network writes a dotted host name with dashes.
   assert.equal(mc.sameComputer({ name: 'x', hostName: 'Janes-MacBook-Pro.example.box' }, { name: 'janes-macbook-pro-example-box' }), true);
-});
-
-test('a private session on the Mac gets a login of the server; what its Mac reports moves only its own next picks', async () => {
-  from = '100.64.0.201';
-  login = 'ann@example.com';
-  agent.startMacAgent();
-  await until('hello', () => mc.macStatus('ann').pending?.id === 'nMac' || mc.macConnected('ann'));
-  if (!mc.macConnected('ann')) mc.answerPairing('ann', true);
-  await until('connected', () => mc.macConnected('ann') && agent.macAgentStatus().state === 'connected');
-  const first = await agent.askServer({ t: 'claude-login' });
-  assert.equal(first?.account, 'one');
-  assert.equal(first?.email, 'one@example.com');
-  assert.equal(first?.token, `sk-ant-oat01-${'a'.repeat(40)}`);
-  assert.ok(agent.tellServer({ t: 'claude-account', kind: 'limit', account: 'one', resetsAt: Date.now() + 3_600_000 }));
-  // The report has no answer: the next question goes out after it on the same socket, so the server has it by then.
-  const next = await agent.askServer({ t: 'claude-login' });
-  assert.equal(next?.account, 'two');
-  // A report about an account this Mac was not given changes nothing.
-  agent.tellServer({ t: 'claude-account', kind: 'limit', account: 'nope' });
-  assert.equal((await agent.askServer({ t: 'claude-login' }))?.account, 'two');
-  // A problem with the last one: no account left for this person's private sessions.
-  agent.tellServer({ t: 'claude-account', kind: 'problem', account: 'two' });
-  assert.deepEqual(Object.keys((await agent.askServer({ t: 'claude-login' })) ?? {}).sort(), ['id', 't']);
-  // The private window's list: both accounts, in pick order, out for now as the Mac reported; no tokens.
-  const list = (await agent.askServer({ t: 'claude-accounts' }))?.accounts as { id: string; name: string; state: string; until: number | null }[];
-  assert.deepEqual(list.map((a) => [a.id, a.name, a.state]), [['one', 'one@example.com', 'limited'], ['two', 'TWO', 'limited']]);
-  assert.ok(!JSON.stringify(list).includes('sk-ant-'));
-  // The Mac's word counts only there: the person's tasks on the server still get the first account.
-  const accounts = await import('./accounts.ts');
-  assert.equal((await accounts.loginFor('ann'))?.accountId, 'one');
-  agent.stopMacAgent();
 });

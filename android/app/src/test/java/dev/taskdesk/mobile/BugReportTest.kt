@@ -94,9 +94,9 @@ class BugReportTest {
     }
 
     @Test fun anErrorCarriesAShortStack() {
-        ErrorLog.add("Reading tasks failed\nsecond line", IllegalStateException("bad json"))
+        ErrorLog.add("Reading chats failed\nsecond line", IllegalStateException("bad json"))
         val line = ErrorLog.lines().single()
-        assertTrue(line.contains("Reading tasks failed\njava.lang.IllegalStateException: bad json"))
+        assertTrue(line.contains("Reading chats failed\njava.lang.IllegalStateException: bad json"))
         assertFalse(line.contains("second line"))
         assertTrue(line.lines().size <= 5)
     }

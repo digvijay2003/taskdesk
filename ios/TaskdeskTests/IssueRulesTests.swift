@@ -102,6 +102,18 @@ final class IssueRulesTests: XCTestCase {
                   order: (r["order"] as! NSNumber).doubleValue, doneAt: nil, at: (r["at"] as! NSNumber).doubleValue, updatedAt: (r["updatedAt"] as! NSNumber).doubleValue)
         } }
         let rows = try rowsOf(root["rows"])
+        for c in try XCTUnwrap(root["moves"] as? [[String: Any]]) {
+            let by = try XCTUnwrap(IssueRules.GroupBy(rawValue: c["by"] as! String))
+            let to = c["to"] as! String
+            let fields = IssueRules.moveFields(rows[0], by: by, from: c["from"] as! String, to: to, name: c["name"] as? String ?? to,
+                                               me: "me", rows: [], before: nil, order: .priority)
+            XCTAssertEqual(fields as NSDictionary, c["expect"] as! NSDictionary)
+        }
+        let move = IssueRules.moveFields(rows[0], by: .none, from: "", to: "", name: "", me: "me",
+                                         rows: [rows[2], rows[4]], before: "e", order: .manual)
+        XCTAssertEqual(move["order"] as? Double, 2.5)
+        XCTAssertEqual(IssueRules.previousFields(rows[0], keys: Set(move.keys))["order"] as? Double, 2.0)
+        XCTAssertEqual(Set(IssueRules.previousFields(rows[0], keys: ["due"]).keys), ["due", "remind"])
         for c in try XCTUnwrap(root["ordering"] as? [[String: Any]]) {
             let o = try XCTUnwrap(IssueRules.OrderBy(rawValue: c["order"] as! String))
             XCTAssertEqual(rows.sorted(by: IssueRules.sorter(o, desc: c["dir"] as? String == "desc")).map(\.id).joined(), c["expect"] as? String, "\(c)")
@@ -136,6 +148,24 @@ final class IssueRulesTests: XCTestCase {
         for c in try XCTUnwrap(r["cases"] as? [[String: Any]]) {
             let i = issue("x", c["status"] as! String, nil, doneAt: now - (c["doneAgoDays"] as! NSNumber).doubleValue * 86_400_000)
             XCTAssertEqual(IssueRules.recentEnough(i, now: now), c["shown"] as? Bool, "\(c)")
+        }
+        let lanes = try XCTUnwrap(root["lanes"] as? [String: Any])
+        for c in try XCTUnwrap(lanes["cases"] as? [[String: Any]]) {
+            let who = IssueRules.cleanWho(c["who"] as? String), team = c["team"] as! Bool
+            XCTAssertEqual(IssueRules.boardLanes(who: who, team: team).map(\.rawValue), c["lanes"] as? [String], "lanes \(c)")
+            XCTAssertEqual(IssueRules.peopleLaneName(who: who, team: team), c["people"] as? String, "people's lane \(c)")
+        }
+        let mg = try XCTUnwrap(root["mineGroups"] as? [String: Any])
+        let mgNow = (mg["now"] as! NSNumber).doubleValue
+        let mgRows = try XCTUnwrap(mg["rows"] as? [[String: Any]]).enumerated().map { k, r in
+            Issue(id: "m\(k)", key: "M\(k)", text: "m\(k)", status: r["status"] as! String, priority: 0, labels: [], group: r["group"] as? String,
+                  assignee: r["assignee"] as? String, creator: "me", due: nil, order: 0, doneAt: mgNow - (r["doneAgoDays"] as! NSNumber).doubleValue * 86_400_000, at: 0, updatedAt: 0)
+        }
+        for c in try XCTUnwrap(mg["cases"] as? [[String: Any]]) {
+            let window = (c["windowDays"] as? NSNumber).map { $0.doubleValue * 86_400_000 } ?? .infinity
+            let ids = IssueRules.mineGroupIds(mgRows, who: IssueRules.cleanWho(c["who"] as? String), me: mg["me"] as! String, team: c["team"] as! Bool,
+                                              simple: c["simple"] as! Bool, now: mgNow, windowMs: window)
+            XCTAssertEqual(ids.map { $0.sorted() }, c["expect"] as? [String], "group chips \(c)")
         }
     }
 }

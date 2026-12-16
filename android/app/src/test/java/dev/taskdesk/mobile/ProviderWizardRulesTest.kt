@@ -27,11 +27,10 @@ class ProviderWizardRulesTest {
     @Test fun stepsReuseAndValidation() {
         assertEquals(listOf(ProviderWizard.Step.PROVIDER, ProviderWizard.Step.SIGNIN), ProviderWizard.stepsOf(entries[0]))
         assertEquals(listOf(ProviderWizard.Step.PROVIDER, ProviderWizard.Step.IDENTITY, ProviderWizard.Step.SIGNIN), ProviderWizard.stepsOf(entries[1]))
-        assertEquals(listOf(ProviderWizard.Step.PROVIDER, ProviderWizard.Step.IDENTITY, ProviderWizard.Step.CONFIG, ProviderWizard.Step.SIGNIN), ProviderWizard.stepsOf(entries[2]))
+        assertEquals(listOf(ProviderWizard.Step.PROVIDER, ProviderWizard.Step.CONFIG, ProviderWizard.Step.SIGNIN), ProviderWizard.stepsOf(entries[2]))
 
         val existing = listOf(ProviderStub(id = "codex", kind = "codex", name = "Codex"))
         assertTrue(ProviderWizard.reuses(entries[1], existing))
-        assertEquals("OpenAI Codex 2", ProviderWizard.suggestedName(entries[1], existing))
 
         assertTrue(ProviderWizard.configProblems("ollama", mapOf("baseUrl" to "http://127.0.0.1:11434")).isEmpty())
         assertTrue(ProviderWizard.configProblems("ollama", mapOf("baseUrl" to "https://example.com")).isNotEmpty())

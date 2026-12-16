@@ -23,7 +23,8 @@ open -g -a /Applications/Xcode.app/Contents/Applications/DeviceHub.app; sleep 6
 
 # The demo server and the app (ios-shots.sh in serve mode), until this script ends.
 if [ "${DUO_SERVE:-1}" != 0 ]; then
-  SHOTS_ONLY=serve SHOTS_DEVICE="$DEV" "$ROOT/scripts/ios-shots.sh" > "$OUT/serve.log" 2>&1 &
+  # The warm-up shot needs a display too: the Duo has two, and simctl refuses to pick one.
+  SHOTS_ONLY=serve SHOTS_DEVICE="$DEV" SHOTS_DISPLAY="${SHOTS_DISPLAY:-primary}" "$ROOT/scripts/ios-shots.sh" > "$OUT/serve.log" 2>&1 &
   SERVE=$!
   trap 'kill $SERVE 2>/dev/null; pkill -f "$ROOT/server/index.ts" 2>/dev/null || true' EXIT
   for _ in $(seq 1 180); do grep -q "^serving:" "$OUT/serve.log" 2>/dev/null && break; sleep 1; done
@@ -119,7 +120,13 @@ same() {
 }
 # The open Duo with a task open: the bottom band of the chat column (reply box), left of the side strip. The list on the
 # left may scroll differently after a pose change, so it is left out; left-behind glass reaches into the chat column.
-same_bottom() { same "$1" "$2" "at the bottom of the open Duo" .42 .90 .84 .99; }
+# A glass capsule centered on the app can already be in the reference. Its lower rim reaches
+# below Reply into a blank strip, even when the chat and the list have different content.
+clear_chat_rim() { clear "$1" "below Reply on the open Duo" .39 .55 .946 .974; }
+same_bottom() {
+  clear_chat_rim "$1"
+  same "$1" "$2" "at the bottom of the open Duo" .42 .90 .84 .99
+}
 # The open Duo with no task open: the bottom of the right page, left of the side strip.
 clear_bottom() { clear "$1" "at the bottom of the empty right page" .45 .88 .80 .97; }
 # The closed Duo with the chat open: below the reply box, above the home indicator (the back button belongs in the strip).
@@ -128,7 +135,7 @@ clear_under_reply() { clear "$1" "under the reply box" .30 .60 .945 .965; }
 # 1. Open: a task closes in the split view.
 case1() {
   # The first launch after unfolding may find the inner screen still dark: the reference is the second.
-  pose Open; launch; launch; inner 1-open-chat; launch; inner 1-open-chat-again; same_bottom 1-open-chat-again 1-open-chat; close_task; inner 1-closed-task; clear_bottom 1-closed-task
+  pose Open; launch; launch; inner 1-open-chat; clear_chat_rim 1-open-chat; launch; inner 1-open-chat-again; same_bottom 1-open-chat-again 1-open-chat; close_task; inner 1-closed-task; clear_bottom 1-closed-task
 }
 # 2. Open → Closed → Open → Closed → Open with a task open, then it closes.
 case2() {

@@ -8,6 +8,8 @@ import { type ItemChange, cleanChange } from './itemlogins.ts';
 import { syncItemVaultsNow } from './itemsonmac.ts';
 import { agentChange, isOwnVault, overviewOf } from './pwstore.ts';
 import { activity } from './activity.ts';
+import { isServer } from './mode.ts';
+import { proposeRiskyLogin, riskyAllowed, warnBeforeSignIn } from './hardsites.ts';
 import {
   type LoginGrant,
   type Tier,
@@ -132,7 +134,7 @@ export async function loginList(ctx: FlowCtx, site: string | undefined, deps: Fl
   const own = overviewOf(ctx.person);
   if (own.length) notes.push(`Taskdesk vaults to save logins in with login_change (made at once): ${own.map((v) => `${v.slug} (${v.level === 'free' ? 'fills at once' : v.level === 'approval' ? 'asks first' : 'never for agents'})`).join(', ')}`);
   const head = rows.length ? `Logins${want ? ` for ${want}` : ''}${q ? ` matching "${q}"` : ''} (${rows.length}):\n${rows.slice(0, 200).join('\n')}` : `No login${want ? ` for ${want}` : ''} in ${ctx.name}'s vaults.${want ? ` ${noItemHint(ctx.name, want)}` : ''}`;
-  return { text: `${head}${notes.length ? `\nNotes: ${notes.join('; ')}` : ''}\nFree ones fill at once; passkey-only ones have nothing to fill (use the site's passkey or its "Sign in with …" button, no approval); on-request ones need ${ctx.name}'s approval on the phone or the Mac (Touch ID) (one approval covers this task and that site for a while; items of vaults ${ctx.name}'s Mac keeps are handed over one by one). Propose a new login, a change, a move or a delete with login_change.` };
+  return { text: `${head}${notes.length ? `\nNotes: ${notes.join('; ')}` : ''}\nFree ones fill at once; passkey-only ones have nothing to fill (use the site's passkey or its "Sign in with …" button, no approval); on-request ones need ${ctx.name}'s approval on the phone or the Mac (Touch ID) (one approval covers this chat and that site for a while; items of vaults ${ctx.name}'s Mac keeps are handed over one by one). Propose a new login, a change, a move or a delete with login_change.` };
 }
 
 /** What to try when no item fits a site: the site may sign in through Google, Microsoft or Apple, whose account login
@@ -204,9 +206,9 @@ async function doFill(ctx: FlowCtx, tab: TaskTab, c: Candidate, s: ItemSecrets, 
 /** The text when the task has no tab to fill (`where` as asked). */
 function noTabText(url: string | undefined, where: 'server' | 'computer' | undefined, what: string): string {
   const addr = url ? ` whose address contains "${url}"` : '';
-  if (where === 'computer') return `This task has no tab${addr} in your browser_mac connection (Chrome on the computer). Open the site's ${what} there first (browser_mac navigate_page, or share the person's tab), then call again.`;
-  if (where === 'server') return `This task has no open tab in the server browser${addr}. Open the site's ${what} there first (navigate_page), then call again.`;
-  return `This task has no open tab${addr} in the server browser or in browser_mac. Open the site's ${what} in one of them first (navigate_page), then call again.`;
+  if (where === 'computer') return `This chat has no tab${addr} in your browser_mac connection (Chrome on the computer). Open the site's ${what} there first (browser_mac navigate_page, or share the person's tab), then call again.`;
+  if (where === 'server') return `This chat has no open tab in the server browser${addr}. Open the site's ${what} there first (navigate_page), then call again.`;
+  return `This chat has no open tab${addr} in the server browser or in browser_mac. Open the site's ${what} in one of them first (navigate_page), then call again.`;
 }
 
 export async function loginFill(ctx: FlowCtx, args: { reason?: string; url?: string; item_id?: string; submit?: boolean; search?: boolean; vault?: string; browser?: 'server' | 'computer' }, kind: 'login' | 'otp', deps: FlowDeps): Promise<FlowOut> {
@@ -227,6 +229,8 @@ export async function loginFill(ctx: FlowCtx, args: { reason?: string; url?: str
   }
   if (!host || !/^https?:$/.test(new URL(tab.url).protocol)) return { text: `The tab is on ${tab.url.slice(0, 80)}, not a web page.`, isError: true };
   const site = siteOf(host);
+  // A site that locks accounts signed in from a server (hardsites.ts): the person sees a warning first and may go on.
+  if ((tab.where === 'server' || (!tab.where && isServer())) && warnBeforeSignIn(site) && !riskyAllowed(ctx.taskId, site)) return { text: proposeRiskyLogin(ctx.taskId, site, host, ctx.name) };
   const submit = args.submit !== false;
   const { list, all, notes } = await candidates(ctx, host, run);
   let pick = args.item_id ? all.find((c) => c.meta.id === args.item_id) : undefined;

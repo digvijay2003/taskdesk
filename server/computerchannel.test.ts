@@ -59,8 +59,9 @@ after(() => {
 });
 
 /** The desktop app's agent as on that platform (the command itself runs in this test's shell). */
-function startAgent(platform: string, asked: unknown[] = [], channel: { get(): string | null; set(c: string): string | null } | null = null) {
-  const a = computer.createAgent({ server: `ws+unix://${sock}:`, platform, host: platform === 'windows' ? 'ANNS-PC' : 'anns-linux', home: platform === 'windows' ? 'C:\\Users\\ann' : dir, WebSocketImpl: WebSocket, confirm: async (q: unknown) => (asked.push(q), true), channel });
+type Update = { now(): Promise<unknown>; feed(): unknown; available(): boolean | null };
+function startAgent(platform: string, asked: unknown[] = [], channel: { get(): string | null; set(c: string): string | null } | null = null, update: Update | null = null) {
+  const a = computer.createAgent({ server: `ws+unix://${sock}:`, platform, host: platform === 'windows' ? 'ANNS-PC' : 'anns-linux', home: platform === 'windows' ? 'C:\\Users\\ann' : dir, WebSocketImpl: WebSocket, confirm: async (q: unknown) => (asked.push(q), true), channel, update });
   agents.push(a);
   a.start();
   return a;
@@ -96,7 +97,7 @@ test('a Windows PC pairs like a Mac: it waits, the person trusts it; it runs com
   const st = mc.macStatus('ann');
   assert.equal(st.online, true);
   assert.equal(st.info?.home, 'C:\\Users\\ann', 'a Windows home folder is kept');
-  assert.deepEqual(st.info?.caps, ['resume', 'chrome-extra']);
+  assert.deepEqual(st.info?.caps, ['resume', 'chrome-extra', 'chrome-store']);
   assert.equal(mc.liveComputerPlatform('ann'), 'windows');
   // No task sessions or tools there: no "my computer" place, and a spawn ends with why.
   assert.equal(mc.macCanSpawn('ann'), false);
@@ -127,7 +128,7 @@ test('a Windows PC with Cua Driver: cua_pc only with "without asking", and it st
   await until('connected', () => pc.status().state === 'connected');
   mc.setMacAuto('ann', true);
   // Not installed yet: no Cua tools.
-  assert.deepEqual(mc.macStatus('ann').info?.caps, ['resume', 'chrome-extra']);
+  assert.deepEqual(mc.macStatus('ann').info?.caps, ['resume', 'chrome-extra', 'chrome-store']);
   assert.equal(mc.computerCua('ann'), null);
   // Installed: the app tells the server at once.
   installed = bin;
@@ -236,6 +237,80 @@ test('the person picks a Windows PC’s update channel from the web or the phone
   pc.stop();
 });
 
+test('Update now on a Windows PC from the phone or the web: the desktop app runs its own updater, no local OK; its steps reach the apps', async () => {
+  from = '100.64.0.211';
+  const asked: unknown[] = [];
+  let runs = 0;
+  let feed: unknown = null;
+  const pc = startAgent('windows', asked, null, { now: async () => (runs++, 'downloading'), feed: () => feed, available: () => true });
+  await until('pending', () => pc.status().state === 'waiting-for-ok');
+  mc.answerPairing('ann', true, 'nPC');
+  await until('connected', () => pc.status().state === 'connected');
+  const info = () => mc.macStatus('ann').macs.find((m) => m.id === 'nPC')?.info;
+  assert.ok(info()?.caps.includes('update-now'));
+  assert.equal(info()?.available, true);
+  const r = await mc.updateComputerNow('ann', 'nPC');
+  assert.deepEqual(r, { ok: true, state: 'started', mac: 'ANNS-PC' });
+  assert.equal(runs, 1);
+  assert.deepEqual(asked, [], 'no command of the server runs there: nothing asked on the computer');
+  assert.equal(info()?.update?.phase, 'starting', 'the first step shows at once');
+  // The app's updater reports its steps (main.cjs sendUpdate → updateProgress).
+  feed = { where: 'windows', phase: 'downloading', received: 5, total: 10, version: '1.2.3', at: Date.now() };
+  pc.updateProgress(feed);
+  await until('download step', () => info()?.update?.phase === 'downloading');
+  assert.equal(info()?.update?.received, 5);
+  assert.equal(info()?.update?.version, '1.2.3');
+  mc.unpair('ann', 'nPC');
+  pc.stop();
+});
+
+test('Update now when the PC is up to date: the step says so and the apps show it up to date', async () => {
+  from = '100.64.0.211';
+  const pc = startAgent('windows', [], null, { now: async () => 'latest', feed: () => null, available: () => null });
+  await until('pending', () => pc.status().state === 'waiting-for-ok');
+  mc.answerPairing('ann', true, 'nPC');
+  await until('connected', () => pc.status().state === 'connected');
+  const r = await mc.updateComputerNow('ann', 'nPC');
+  assert.deepEqual(r, { ok: true, state: 'latest', mac: 'ANNS-PC' });
+  const info = mc.macStatus('ann').macs.find((m) => m.id === 'nPC')?.info;
+  assert.equal(info?.update?.phase, 'latest');
+  assert.equal(info?.available, false);
+  mc.unpair('ann', 'nPC');
+  pc.stop();
+});
+
+test('Update now on a Linux desktop from a .deb or .rpm: the package manager updates it, the apps say so', async () => {
+  from = '100.64.0.212';
+  const asked: unknown[] = [];
+  const box = startAgent('linux', asked, null, { now: async () => 'package', feed: () => null, available: () => null });
+  // Paired before (an earlier test): it connects at once.
+  await until('connected', () => box.status().state === 'connected' || box.status().state === 'waiting-for-ok');
+  if (box.status().state === 'waiting-for-ok') mc.answerPairing('ann', true, 'nLinux');
+  await until('connected', () => box.status().state === 'connected');
+  const r = await mc.updateComputerNow('ann', 'nLinux');
+  assert.deepEqual(r, { ok: true, state: 'package', mac: 'anns-linux' });
+  assert.equal(mc.macStatus('ann').macs.find((m) => m.id === 'nLinux')?.info?.update ?? null, null);
+  assert.deepEqual(asked, []);
+  mc.unpair('ann', 'nLinux');
+  box.stop();
+});
+
+test('Update now needs a computer that can: offline, or an app without the cap', async () => {
+  const off = await mc.updateComputerNow('ann', 'nPC');
+  assert.equal(off.ok, false);
+  assert.equal(!off.ok && off.status, 409);
+  from = '100.64.0.211';
+  const pc = startAgent('windows');
+  await until('pending', () => pc.status().state === 'waiting-for-ok');
+  mc.answerPairing('ann', true, 'nPC');
+  await until('connected', () => pc.status().state === 'connected');
+  const old = await mc.updateComputerNow('ann', 'nPC');
+  assert.equal(old.ok, false);
+  assert.match(!old.ok ? old.error : '', /too old/);
+  mc.unpair('ann', 'nPC');
+  pc.stop();
+});
+
 test('only the person trusts a computer or turns on "without asking", never an agent', async () => {
   const { register } = await import('./routes/mac.ts');
   let handler: ((ctx: never, req: never, res: never, url: URL) => Promise<unknown>) | null = null;
@@ -256,6 +331,9 @@ test('only the person trusts a computer or turns on "without asking", never an a
   assert.equal(await call({ kind: 'agent', person: 'ann', taskId: task.id }, '/api/mac/update-channel', { channel: 'edge' }), 403);
   assert.equal(await call({ kind: 'person', person: 'ann' }, '/api/mac/update-channel', { channel: 'nightly' }), 400);
   assert.equal(await call({ kind: 'person', person: 'ann' }, '/api/mac/update-channel', { channel: 'beta' }), 409, 'no computer connected');
+  // Update now on a computer: the person's own click, never an agent's.
+  assert.equal(await call({ kind: 'agent', person: 'ann', taskId: task.id }, '/api/mac/update', {}), 403);
+  assert.equal(await call({ kind: 'person', person: 'ann' }, '/api/mac/update', {}), 409, 'no computer connected');
 });
 
 test('the whole Chrome extension goes only to a computer that writes it all (a Mac, or a desktop app with chrome-extra)', () => {

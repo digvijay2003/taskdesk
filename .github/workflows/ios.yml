@@ -1,4 +1,5 @@
 name: iOS
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('iOS manual (screenshots={0})', inputs.shots) || 'iOS' }}
 
 # The iPhone/iPad app: builds it for the simulator and takes screenshots against a real Taskdesk in server mode
 # (its server browser and the phone listener). Only when ios/ or the phone listener changes.
@@ -11,19 +12,18 @@ on:
         description: 'Only these screenshots (SHOTS_ONLY of scripts/ios-shots.sh, e.g. models); empty: all'
         required: false
         default: ''
-  # After the merge: every shot (PRs take only the checked ones, scripts/ios-shots.sh SHOTS_SET).
-  push:
-    branches: [master]
-    paths: ['ios/**', 'mesh/**', 'scripts/mesh-ios.sh', 'scripts/mesh-go.sh', 'web/view.cases.json', 'web/connection.cases.json', 'web/picker.cases.json', 'web/quote.cases.json', 'web/modelpicker.cases.json', 'web/Logo.tsx', 'web/multiask.cases.json', 'web/voicebubble.cases.json', 'web/serverinfo.cases.json', 'web/care.cases.json', 'web/plan.cases.json', 'web/toolgroup.cases.json', 'web/issues.cases.json', 'web/sharetargets.cases.json', 'web/takeover.cases.json', 'web/netlinks.cases.json', 'web/servers.cases.json', 'web/envmap.cases.json', 'web/settings.cases.json', 'web/setupflow.cases.json', 'server/pushsid.cases.json', 'server/shown.cases.json', 'server/mobile.ts', 'server/browser.ts', 'scripts/ios-shots.sh', 'scripts/ios-perf-summary.mjs', 'scripts/ios-test-failures.mjs', 'native/applespeech.swift', '.github/workflows/ios.yml']
+  # After the merge, at most once an hour (not at every merge: a run takes a macOS runner for about 40 minutes and
+  # the organization has 5): every shot (PRs take only the checked ones, scripts/ios-shots.sh SHOTS_SET). The job
+  # "pick" skips the run when nothing the app builds from changed on master since the last run.
+  schedule:
+    - cron: '47 * * * *'
 
 permissions:
   contents: read
 
 concurrency:
-  # Runs only on master and by hand: at most one running and one waiting (the newest commit) per branch. A started run
-  # always finishes; a waiting run of an older commit drops out, since the newer run checks its code too. A run takes a
-  # macOS runner for about 40 min, and there are 5 for the whole organization (scripts/merge-queue/README.md).
-  group: ios-${{ github.ref }}
+  # Keep a running build and the newest pending request. Recheck manual branch requests when their runner starts.
+  group: ios-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && github.ref_name != 'master' && format('-manual({0})', inputs.shots) || '' }}
   cancel-in-progress: false
 
 jobs:
@@ -37,10 +37,45 @@ jobs:
     timeout-minutes: 2
     permissions:
       issues: read
+      actions: read
     outputs:
       mac: ${{ steps.pick.outputs.mac }}
+      go: ${{ steps.new.outputs.go }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0 # the commit of the last run, for the change check below
+          filter: blob:none
+      - id: new
+        name: Anything new since the last run?
+        env:
+          EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          # The hourly run builds only when something the app is built from changed on master since the last successful run of
+          # this workflow on master (scheduled or by hand). A run by hand always builds.
+          paths=('ios/**' 'mesh/**' 'scripts/mesh-ios.sh' 'scripts/mesh-go.sh' 'web/view.cases.json' 'web/connection.cases.json' 'web/picker.cases.json' 'web/quote.cases.json' 'web/modelpicker.cases.json' 'web/Logo.tsx' 'web/multiask.cases.json' 'web/voicebubble.cases.json' 'web/serverinfo.cases.json' 'web/care.cases.json' 'web/plan.cases.json' 'web/toolgroup.cases.json' 'web/issues.cases.json' 'web/sharetargets.cases.json' 'web/takeover.cases.json' 'web/netlinks.cases.json' 'web/servers.cases.json' 'web/envmap.cases.json' 'web/settings.cases.json' 'web/mobile-pick.js' 'web/interface.actions.json' 'web/setupflow.cases.json' 'server/pushsid.cases.json' 'server/shown.cases.json' 'server/mobile.ts' 'server/browser.ts' 'scripts/ios-shots.sh' 'scripts/ios-perf-summary.mjs' 'scripts/ios-test-failures.mjs' 'native/applespeech.swift' '.github/workflows/ios.yml')
+          if [ "$EVENT" = schedule ]; then
+            # The comparison point is the last run that passed on master (a failed run says nothing about that code
+            # being fine, and it must not hide the next scheduled run). To not loop on the same red state, the run is
+            # skipped only when the two newest finished runs both failed and nothing changed since the newest of them.
+            runs="$(gh run list -R "$REPO" -w ios.yml -b master -s completed -L 2 --json headSha,conclusion || true)"
+            last="$(gh run list -R "$REPO" -w ios.yml -b master -s success -L 1 --json headSha --jq '.[0].headSha // empty' || true)"
+            newest="$(jq -r '.[0].headSha // empty' <<<"${runs:-[]}")"
+            failed_twice="$(jq -r 'length == 2 and all(.[]; .conclusion != "success")' <<<"${runs:-[]}")"
+            if [ "$failed_twice" = true ] && [ -n "$newest" ] && git cat-file -e "$newest^{commit}" 2>/dev/null && git diff --quiet "$newest" HEAD -- "${paths[@]/#/:(glob)}"; then
+              echo "::notice::The last two runs failed and nothing changed since ${newest:0:8}: not running it again."
+              echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+            if [ -n "$last" ] && git cat-file -e "$last^{commit}" 2>/dev/null && git diff --quiet "$last" HEAD -- "${paths[@]/#/:(glob)}"; then
+              echo "::notice::Nothing the app builds from changed since ${last:0:8}: no iOS run this time."
+              echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+          fi
+          echo "go=true" >> "$GITHUB_OUTPUT"
       - id: pick
+        if: steps.new.outputs.go == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -55,25 +90,56 @@ jobs:
   build:
     name: Build and screenshots
     needs: pick
+    if: needs.pick.outputs.go == 'true'
     # A team Mac when pick found one (scripts/mac-runners/README.md); else Depot's macOS 26 runner (Xcode 26.6) in
     # the maintainers' repository, GitHub's macos-26 for fork PRs and with vars.RUNNERS = github.
     # The TestFlight upload stays on GitHub's Xcode 27 image (testflight.yml), so it still builds with the iOS 27 SDK.
+    permissions:
+      contents: read
+      actions: read
     runs-on: ${{ needs.pick.outputs.mac == 'td-mac' && 'td-mac' || (vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-macos-26' || 'macos-26') }}
     # GitHub's macos-26 (vars.RUNNERS = github) takes about 24 min for the build alone; 25 cut every run off in the tests.
     timeout-minutes: 50
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
+      - id: latest
+        name: Check for a newer manual build
+        if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && github.ref_name != 'master'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_TITLE: 'iOS manual (screenshots=${{ inputs.shots }})'
+        run: |
+          # Run before checkout and setup. Missing API data leaves the build eligible to run.
+          if ! runs="$(gh run list -R "$GITHUB_REPOSITORY" -w ios.yml -b "$GITHUB_REF_NAME" -e workflow_dispatch -L 100 --json number,displayTitle,status,conclusion,url)"; then
+            echo "::warning::Could not check for a newer manual build. Continuing."
+            exit 0
+          fi
+          newer="$(jq -r --arg title "$RUN_TITLE" --argjson number "$GITHUB_RUN_NUMBER" '
+            map(select(.number > $number and .displayTitle == $title))
+            | map(select(.status != "completed" or .conclusion == "success"))
+            | max_by(.number) | .url // empty
+          ' <<< "$runs")"
+          if [ -n "$newer" ]; then
+            echo "superseded=true" >> "$GITHUB_OUTPUT"
+            echo "Build skipped. A newer manual request covers this branch and build scope ($newer)." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: steps.latest.outputs.superseded != 'true'
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+        if: steps.latest.outputs.superseded != 'true'
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        if: steps.latest.outputs.superseded != 'true'
         with:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+        if: steps.latest.outputs.superseded != 'true'
       # A team Mac's CI user does not own Homebrew: xcodegen is installed there already.
       - run: command -v xcodegen >/dev/null || brew install xcodegen
+        if: steps.latest.outputs.superseded != 'true'
       - name: Apple speech helper (native/applespeech.swift)
+        if: steps.latest.outputs.superseded != 'true'
         # The Mac's on-device speech to text (server/speech/apple.ts). Built like install.sh and the Mac app build it
         # (scripts/desktop-mac.mjs: macOS 12 target, so its availability checks must hold); this runner has Xcode 26.
         # A wrong call must end with exit 1 (usage) or 3 (no on-device model on this runner).
@@ -86,11 +152,13 @@ jobs:
           echo "exit $code"
           [ "$code" = 1 ] || [ "$code" = 3 ]
       - name: Boot the simulator while the app builds
+        if: steps.latest.outputs.superseded != 'true'
         # Booting takes minutes on a fresh runner; the tests and shots below then find it ready.
         run: |
           DEV="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone 16") or x["name"].startswith("iPhone 17")))')"
           xcrun simctl boot "$DEV" || true
       - name: Taskdesk network from the cache
+        if: steps.latest.outputs.superseded != 'true'
         # gomobile takes about 10 min; scripts/mesh-ios.sh builds again only when its stamp (mesh/ and the scripts)
         # does not match, so a stale or missing cache only means a fresh build.
         id: meshcache
@@ -99,6 +167,7 @@ jobs:
           path: ios/TaskdeskNet.xcframework
           key: mesh-ios-${{ runner.os }}-${{ hashFiles('mesh/**/*.go', 'mesh/go.mod', 'mesh/go.sum', 'scripts/mesh-go.sh', 'scripts/mesh-ios.sh') }}
       - name: Taskdesk network (gomobile)
+        if: steps.latest.outputs.superseded != 'true'
         working-directory: ios
         run: |
           "$(git rev-parse --show-toplevel)/scripts/onepassword-sdk-ios.sh"  # the 1Password SDK the app bundles
@@ -106,18 +175,20 @@ jobs:
       - name: Taskdesk network into the cache
         # Saved right after the build, not at the job's end: runs on master go in parallel, and one that starts while
         # this one still builds the app then finds it.
-        if: steps.meshcache.outputs.cache-hit != 'true'
+        if: steps.latest.outputs.superseded != 'true' && steps.meshcache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ios/TaskdeskNet.xcframework
           key: ${{ steps.meshcache.outputs.cache-primary-key }}
       - name: Build for the simulator
+        if: steps.latest.outputs.superseded != 'true'
         working-directory: ios
         run: |
           TASKDESK_TEAM="" TASKDESK_ENTITLEMENTS="" TASKDESK_BUNDLE_ID=dev.taskdesk.mobile xcodegen generate --quiet
           xcodebuild -project Taskdesk.xcodeproj -scheme Taskdesk -configuration Debug -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= build-for-testing -quiet
       - name: Unit tests (the list rules, web/view.cases.json)
+        if: steps.latest.outputs.superseded != 'true'
         working-directory: ios
         run: |
           DEV="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone 16") or x["name"].startswith("iPhone 17")))')"
@@ -133,6 +204,7 @@ jobs:
           [ "$code" = 0 ] || node ../scripts/ios-test-failures.mjs "$RUNNER_TEMP/unit-tests.xcresult" "iPhone unit tests"
           exit "$code"
       - name: Phone connection UI tests (#1058 layer 4)
+        if: steps.latest.outputs.superseded != 'true'
         working-directory: ios
         run: |
           DEV="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone 16") or x["name"].startswith("iPhone 17")))')"
@@ -145,6 +217,7 @@ jobs:
           [ "$code" = 0 ] || node ../scripts/ios-test-failures.mjs "$RUNNER_TEMP/connection-tests.xcresult" "Phone connection UI tests"
           exit "$code"
       - name: Scroll measurement (ScrollPerfTests)
+        if: steps.latest.outputs.superseded != 'true'
         timeout-minutes: 8
         # Stutter in numbers (.claude/rules/mobile-smooth.md, "Measuring it"): scroll hitches of the list and the long
         # chat and the chat's open time, in the demo with -demoLong, into the run's summary (scripts/ios-perf-summary.mjs).
@@ -163,18 +236,20 @@ jobs:
           node ../scripts/ios-perf-summary.mjs "$RUNNER_TEMP/scroll-perf.log" "$code" >> "$GITHUB_STEP_SUMMARY"
           exit "$code"
       - name: Screenshots
+        if: steps.latest.outputs.superseded != 'true'
         # A PR: only the shots that are checked (about 1 min), unless it has the label ios-shots. master: all of them.
         env:
           SHOTS_SET: ${{ github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'ios-shots') && 'checked' || 'all' }}
           SHOTS_ONLY: ${{ inputs.shots }}
         run: ./scripts/ios-shots.sh
       - name: Screenshots in German
+        if: steps.latest.outputs.superseded != 'true'
         # The app in German (the person's setting `language`): a few shots named de-*.
         env:
           SHOTS_ONLY: german
         run: ./scripts/ios-shots.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+        if: steps.latest.outputs.superseded != 'true' && always()
         # The shots are for looking at; a full artifact store must not turn a green build red.
         continue-on-error: true
         with:

@@ -103,7 +103,7 @@ export async function importable(person: string | null): Promise<Source[]> {
   if (isMultiplayer() || process.env.TASKDESK_MODE === 'server') {
     await Promise.all(
       computers(person).map(async (m) => {
-        const src: Source = { id: m.id, name: m.host ?? m.name, computer: true, sessions: [] };
+        const src: Source = { id: m.id, name: m.label, computer: true, sessions: [] };
         try {
           src.sessions = keep((await macJson<{ sessions?: SessionMeta[] }>(person, m.id, { name: 'sessions.list', args: { days: String(DAYS) } })).sessions ?? []);
         } catch (e) {
@@ -171,7 +171,7 @@ export const MAX_PICKS = 100;
 /** The picked sessions → tasks, one after the other. */
 export async function importSessions(person: string | null, picks: Pick[], createdBy?: CreatedBy): Promise<{ imported: { id: string; taskId: string }[]; failed: { id: string; error: string }[] }> {
   const names = new Map<string, string>([[HERE, isMultiplayer() ? 'this server' : 'this computer']]);
-  for (const m of macStatus(person).macs) names.set(m.id, m.host ?? m.name);
+  for (const m of macStatus(person).macs) names.set(m.id, m.label);
   const imported: { id: string; taskId: string }[] = [];
   const failed: { id: string; error: string }[] = [];
   for (const p of picks.slice(0, MAX_PICKS)) {

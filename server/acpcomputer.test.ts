@@ -267,7 +267,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
       const error = store.getEvents(t.id).find((e) => e.kind === 'error');
       assert.ok(error && error.kind === 'error');
       assert.match(error.text, state === 'missing' ? /not installed.*anns-mac/ : /not signed in.*anns-mac/);
-      assert.match(error.text, /Run this task on/);
+      assert.match(error.text, /Run this chat on/);
     } finally {
       fs.unlinkSync(bin);
     }

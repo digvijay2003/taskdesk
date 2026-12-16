@@ -41,10 +41,15 @@ struct MacView: View {
         // requests and access, then the Command history.
         List {
             if let note {
-                Section { Label(note.text, systemImage: note.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill").foregroundStyle(note.ok ? Color.green : Color.red).font(.subheadline) }
+                Section { ResultLabel(text: note.text, ok: note.ok) }
             }
             if let error {
                 Section { Text(error).foregroundStyle(.red).font(.subheadline) }
+            }
+            if let r = logins?.relink, let g = guardState {
+                relinkSection(r, g).onAppear {
+                    if let pairing = store.pairing { ApprovalCenter.shared.displayedRelink(r, on: pairing) }
+                }
             }
             computerSection
             if let m = mac, m.paired != nil || guardState != nil { securitySection(m) }
@@ -81,6 +86,33 @@ struct MacView: View {
         }
     }
 
+    /// The security switch's last step (web/BindSwitch.tsx): the computer made a new, safer key and waits for this phone.
+    /// One block on top with one button; the code to compare and the Face ID confirmation follow right here.
+    private func relinkSection(_ r: LoginRelink, _ g: VaultMac) -> some View {
+        let name = ComputerName.label(r.label, r.host)
+        return Section {
+            VStack(alignment: .leading, spacing: 6) {
+                Label(tr("Link {host} again", ["host": name]), systemImage: "lock.shield").font(.headline)
+                Text(tr("{host} has a new, safer key for your passwords. Link this phone once more so both open the same vaults.", ["host": name]))
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 2)
+            if confirmLogins != nil {
+                confirmLoginsRows
+            } else if let pairCode {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(tr("Your computer shows a code now:")).font(.subheadline)
+                    Text(pairCode).font(.title2.monospaced().weight(.semibold))
+                    Text(tr("Click Trust on your computer if it shows exactly this code.")).font(.caption).foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 4)
+            } else {
+                pairButton(g, label: tr("Link again"))
+                if !g.connected { Text(tr("Your computer must be online for this.")).font(.caption).foregroundStyle(.secondary) }
+            }
+        }
+    }
+
     /// The first block (no title): the computer, computers that wait for an OK or were refused, then the spec's rows
     /// Computer use (its own switch), Import from your computer and Closing your computer.
     private var computerSection: some View {
@@ -89,7 +121,7 @@ struct MacView: View {
                 // One row per paired computer (web/Mac.tsx); an older server sends only `paired` (one line).
                 let computers = m.macs ?? []
                 if computers.isEmpty {
-                    LabeledContent(tr("Computer"), value: m.paired == nil ? tr("Not set up") : "\(m.host ?? m.paired?.name ?? tr("Computer")) · \(m.online == true ? tr("Connected") : tr("Offline"))") // i18n-ignore
+                    LabeledContent(tr("Computer"), value: m.paired == nil ? tr("Not set up") : "\(m.shownName) · \(m.online == true ? tr("Connected") : tr("Offline"))") // i18n-ignore
                 } else {
                     ForEach(computers) { c in computerRow(c, several: computers.count > 1) }
                 }
@@ -111,7 +143,7 @@ struct MacView: View {
         } footer: {
             if mac != nil && mac?.paired == nil { Text(tr("Connect your computer first: Settings › Your computer in Taskdesk on the computer.")) }
             else if mac?.refused?.isEmpty == false { Text(tr("A refused computer cannot ask again. Forget lets it ask once more.")) }
-            else if mac?.online == true { Text(tr("Closing: every task on your computer finishes its current step, pushes its work to its branch and goes on on the server. No new tasks go there until it connects again.")) }
+            else if mac?.online == true { Text(tr("Closing: every chat on your computer finishes its current step, pushes its work to its branch and goes on on the server. No new chats go there until it connects again.")) }
         }
     }
 
@@ -121,12 +153,12 @@ struct MacView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Toggle(tr(M.runWithoutAsking), isOn: Binding(get: { m.auto?.on ?? false }, set: { on in Task { await setMacAuto(on: on) } }))
                         .tint(Palette.live) // the global tint (ink) is near white in dark mode: the white knob would vanish
-                    Text(tr("On: your agents' commands and moving a task to your computer run at once, without a card. While the computer is offline they wait and run when it is back. Every run is in the log: Settings › Your computer in Taskdesk on the computer."))
+                    Text(tr("On: your agents' commands and moving a chat to your computer run at once, without a card. While the computer is offline they wait and run when it is back. Every run is in the log: Settings › Your computer in Taskdesk on the computer."))
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
             if let g = guardState { guardRows(g) }
-            if let g = guardState, pairedHere(g) { confirmLoginsRows }
+            if let g = guardState, pairedHere(g), logins?.relink == nil { confirmLoginsRows }
         } header: { Text(tr(M.security)) } footer: {
             if let g = guardState {
                 let hasGuard = ComputerCheck.hasGuard(platform)
@@ -183,7 +215,7 @@ struct MacView: View {
         } else {
             pairButton(g, label: g.paired ? tr("Approve on this phone instead") : on ? tr("Approve on this phone too") : tr("Link with your computer"))
             if !g.connected { Text(tr("Your computer must be online for this.")).font(.caption).foregroundStyle(.secondary) }
-            pairCodeView
+            if logins?.relink == nil { pairCodeView }
         }
         if here && g.unpairQueued != true {
             // Only for the phone that approves: without it there is nothing to stop (turning on again replaces a half-done key).
@@ -321,8 +353,8 @@ struct MacView: View {
     /// A Windows or Linux computer: no guard there, only the linking (its commands ask in the desktop app itself).
     private func linkFooter(_ g: VaultMac, here: Bool) -> String {
         if !g.connected && g.id != nil && here { return tr("Your computer is offline right now; this is what it said last.") }
-        if here { return tr("Linked: your vaults are on this phone and on your computer, and either one approves website logins (on the computer with {check}). Commands there ask you in the desktop app once per task.", ["check": check]) }
-        return g.connected ? tr("Link this phone to share your vaults with your computer; then it approves website logins too, with {check}. Commands there ask you in the desktop app once per task.", ["check": check]) : tr("Your computer is not connected to Taskdesk right now.")
+        if here { return tr("Linked: your vaults are on this phone and on your computer, and either one approves website logins (on the computer with {check}). Commands there ask you in the desktop app once per chat.", ["check": check]) }
+        return g.connected ? tr("Link this phone to share your vaults with your computer; then it approves website logins too, with {check}. Commands there ask you in the desktop app once per chat.", ["check": check]) : tr("Your computer is not connected to Taskdesk right now.")
     }
 
     private func guardFooter(_ g: VaultMac, here: Bool, on: Bool) -> String {
@@ -330,8 +362,8 @@ struct MacView: View {
         if !g.connected && g.id != nil && here { return tr("Your computer is offline right now; this is what it said last. This phone approves its requests again as soon as it is back.") + " " + set }
         if on && here {
             return macWindow == 0
-                ? tr("Your computer runs nothing for the server (commands, sessions, Cua) without your approval: Touch ID on the computer, or {biometry} here, one for every step. The computer checks it itself, so a hacked server cannot get past it.", ["biometry": Biometry.name]) + " " + set
-                : tr("Your computer runs nothing for the server (commands, sessions, Cua) without your approval: Touch ID on the computer, or {biometry} here. One approval opens it for all tasks for {time}; then it asks again. The computer checks the signature and the time itself.", ["biometry": Biometry.name, "time": MacGuardKey.windowText(macWindow)]) + " " + set
+                ? tr("Your computer runs nothing for the server (commands, chats, Cua) without your approval: Touch ID on the computer, or {biometry} here, one for every step. The computer checks it itself, so a hacked server cannot get past it.", ["biometry": Biometry.name]) + " " + set
+                : tr("Your computer runs nothing for the server (commands, chats, Cua) without your approval: Touch ID on the computer, or {biometry} here. One approval opens it for all chats for {time}; then it asks again. The computer checks the signature and the time itself.", ["biometry": Biometry.name, "time": MacGuardKey.windowText(macWindow)]) + " " + set
         }
         if on { return tr("On: your computer runs nothing for the server without Touch ID there. With “Approve on this phone too” you approve here with {biometry} as well, and website logins on the computer.", ["biometry": Biometry.name]) + " " + set }
         if here { return tr("Off: the server may use your computer without asking. Linked: you share your vaults, and once the guard is on this phone approves the computer's requests too.") + " " + set }
@@ -367,7 +399,7 @@ struct MacView: View {
                 Text(g.scopeText).font(.caption2.weight(.bold)).foregroundStyle(.red)
             }
             Text(g.reason).font(.body.monospaced()).lineLimit(10)
-            Text("\(g.taskTitle) · " + (macWindow == 0 ? tr("this step only") : tr("all tasks for {time}", ["time": MacGuardKey.windowText(macWindow)]))).font(.caption).foregroundStyle(.secondary)
+            Text("\(g.taskTitle) · " + (macWindow == 0 ? tr("this step only") : tr("all chats for {time}", ["time": MacGuardKey.windowText(macWindow)]))).font(.caption).foregroundStyle(.secondary)
             HStack {
                 Button {
                     Task { await approveMac(g) }
@@ -386,7 +418,7 @@ struct MacView: View {
     private func macActiveRow(_ g: MacGrantItem) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(g.allTasks == true ? tr("Your computer: open for all tasks") : tr("Your computer: {scope}", ["scope": g.scopeText])).font(.subheadline.weight(.semibold))
+                Text(g.allTasks == true ? tr("Your computer: open for all chats") : tr("Your computer: {scope}", ["scope": g.scopeText])).font(.subheadline.weight(.semibold))
                 Spacer()
                 if let until = g.until { Text(Date(timeIntervalSince1970: until / 1000), style: .timer).font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
             }
@@ -398,7 +430,7 @@ struct MacView: View {
 
     private func pairingRow(_ c: MacPage.Asking) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(tr("{name} waits for your OK to run your tasks. Allow it if it is yours.", ["name": c.label])).font(.subheadline)
+            Text(tr("{name} waits for your OK to run your chats. Allow it if it is yours.", ["name": c.label])).font(.subheadline)
             HStack {
                 Button {
                     Task { await pairing(c, allow: true) }
@@ -432,7 +464,7 @@ struct MacView: View {
         defer { busy = nil }
         do {
             try await api.macPairing(allow: allow, mac: c.id)
-            note = (true, allow ? tr("{name} is paired. It can run your tasks now.", ["name": c.label]) : tr("Refused. {name} stops asking.", ["name": c.label]))
+            note = (true, allow ? tr("{name} is paired. It can run your chats now.", ["name": c.label]) : tr("Refused. {name} stops asking.", ["name": c.label]))
         } catch {
             note = (false, error.localizedDescription)
         }
@@ -612,7 +644,7 @@ struct MacView: View {
         defer { busy = nil }
         do {
             let r = try await api.macClosing()
-            note = (true, r.moving == 0 ? tr("No task runs on your computer: close it whenever you like.") : r.working > 0 ? (r.moving == 1 ? tr("Moving 1 task to the server: working ones finish their step, push and go on there (up to a minute).") : tr("Moving {n} tasks to the server: working ones finish their step, push and go on there (up to a minute).", ["n": r.moving])) : (r.moving == 1 ? tr("Moving 1 task to the server.") : tr("Moving {n} tasks to the server.", ["n": r.moving])))
+            note = (true, r.moving == 0 ? tr("No chat runs on your computer: close it whenever you like.") : r.working > 0 ? (r.moving == 1 ? tr("Moving 1 chat to the server: working ones finish their step, push and go on there (up to a minute).") : tr("Moving {n} chats to the server: working ones finish their step, push and go on there (up to a minute).", ["n": r.moving])) : (r.moving == 1 ? tr("Moving 1 chat to the server.") : tr("Moving {n} chats to the server.", ["n": r.moving])))
         } catch {
             note = (false, error.localizedDescription)
         }

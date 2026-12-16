@@ -1,14 +1,14 @@
 {
   "about": "The keyboard shortcuts of the phone apps (iPhone, iPad and Android) with a hardware keyboard: the main actions of the web's keymap (web/keymap.data.ts) with the web's keys and labels. ⌘ is Command on the iPhone and iPad and Ctrl on Android. A key without ⌘ never works while a text field has the focus (that is typing); a key with ⌘ works there too. `why` says where a phone key differs from the web's. `press`: which action a key press is (null: none); `step`: J/K in the open list (null: nothing moves); `hints`: the shortcut hints after a tap on a main action (web/keyhints.ts; times in ms). web/phonekeys.test.ts checks this file against the web's keymap and hints; ios/TaskdeskTests/PhoneKeysTests.swift and android/.../PhoneKeysTest.kt check their apps against it.",
   "keys": [
-    { "id": "tasks.new", "label": "New task", "keys": ["⌘N", "C"] },
-    { "id": "tasks.next", "label": "Next task", "keys": ["J"] },
-    { "id": "tasks.previous", "label": "Previous task", "keys": ["K"] },
+    { "id": "tasks.new", "label": "New chat", "keys": ["⌘N", "C"] },
+    { "id": "tasks.next", "label": "Next chat", "keys": ["J"] },
+    { "id": "tasks.previous", "label": "Previous chat", "keys": ["K"] },
     { "id": "reply.open", "label": "Write a reply", "keys": ["↵", "R"] },
     { "id": "reply.send", "label": "Send", "keys": ["⌘↵"], "why": "↵ adds a line in the phones' reply box, so ⌘↵ sends (Ctrl+Enter on Android)" },
     { "id": "cards.pick", "label": "Pick an option, next step or command", "keys": ["1", "2", "3", "4", "5", "6", "7", "8", "9"] },
     { "id": "task.archive", "label": "Archive / unarchive", "keys": ["E"] },
-    { "id": "task.remind", "label": "Remind: hide until a time", "keys": ["H"] },
+    { "id": "task.remind", "label": "Remind me later…", "keys": ["H"] },
     { "id": "task.undo", "label": "Undo archive or reminder", "keys": ["Z"] },
     { "id": "taskdesk.settings", "label": "Settings", "keys": ["⌘,"] }
   ],

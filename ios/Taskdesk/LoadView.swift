@@ -30,7 +30,7 @@ struct LoadView: View {
                     .pickerStyle(.segmented)
                 }
             } footer: {
-                Text(onComputer ? tr("Is your computer big enough for the tasks that move there?") : Host.isServer ? tr("Is this server big enough for its agents?") : tr("Is this computer big enough for its agents?"))
+                Text(onComputer ? tr("Is your computer big enough for the chats that move there?") : Host.isServer ? tr("Is this server big enough for its agents?") : tr("Is this computer big enough for its agents?"))
             }
             if let error { Section { Text(error).foregroundStyle(.red).font(.subheadline) } }
             if let h = history {
@@ -43,12 +43,37 @@ struct LoadView: View {
                     } else {
                         stat(number(h.stats.loadP95), tr("load at busy times"))
                     }
-                    stat("\(Int(h.stats.tasksMax))", onComputer ? tr("tasks working there at once (most)") : tr("tasks working at once (most)"))
+                    stat("\(Int(h.stats.tasksMax))", onComputer ? tr("chats working there at once (most)") : tr("chats working at once (most)"))
                     stat("\(Int(h.stats.disk.rounded())) %", tr("disk used"))
                 }
                 Section { chart(h) } header: { Text(tr("CPU and memory")) }
             } else if error == nil {
-                Section { SkeletonRows(count: 3) }
+                Section {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Skeleton(width: 124, height: 14)
+                        Skeleton(height: 12)
+                        Skeleton(width: 210, height: 12)
+                    }
+                    .padding(.vertical, 4)
+                }
+                Section {
+                    SkeletonRows(count: 5, meta: false, trailing: .value)
+                }
+                Section {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Skeleton(height: 132, radius: 8)
+                        HStack {
+                            Skeleton(width: 36, height: 10)
+                            Spacer()
+                            Skeleton(width: 36, height: 10)
+                            Spacer()
+                            Skeleton(width: 36, height: 10)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                } header: {
+                    Text(tr("CPU and memory"))
+                }
             }
         }
         .navigationTitle(tr("Load"))

@@ -84,18 +84,30 @@ enum MediaCache {
     }
 }
 
-/// The iPhone app stays in portrait; only the media viewer turns with the phone, so a wide screenshot fills the screen.
-/// Closing the viewer turns the app back to portrait.
+/// Which ways the app turns. A wide window (the open iPhone Duo, an iPad: regular width) turns with the device; a narrow one
+/// (an iPhone, the closed Duo) stays upright, and only the media viewer turns there, so a wide screenshot fills the screen.
+/// Decided by the window's width, not the device type: the Duo is a phone, and it stayed upright when turned open.
 @MainActor
 enum Orientation {
     static var landscapeAllowed = false
 
+    static func mask(for window: UIWindow?) -> UIInterfaceOrientationMask {
+        if UIDevice.current.userInterfaceIdiom == .pad || window?.traitCollection.horizontalSizeClass == .regular { return .all }
+        return landscapeAllowed ? .allButUpsideDown : .portrait
+    }
+
     static func allowLandscape(_ on: Bool) {
-        guard UIDevice.current.userInterfaceIdiom == .phone, landscapeAllowed != on else { return }
+        guard landscapeAllowed != on else { return }
         landscapeAllowed = on
+        refresh()
+    }
+
+    /// Asks the system again (the viewer opened or closed, the Duo folded or unfolded); a narrow window that may not
+    /// turn goes back upright.
+    static func refresh() {
         for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
             for w in scene.windows { w.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations() }
-            if !on { scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait)) }
+            if mask(for: scene.windows.first) == .portrait { scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait)) }
         }
     }
 }

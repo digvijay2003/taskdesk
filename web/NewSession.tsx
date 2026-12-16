@@ -1,3 +1,4 @@
+import { Camera } from "./Camera.tsx";
 // Start a task like a new session in Claude Code desktop: a big composer in the middle, folder and model in its bar.
 import { type Draft, type DraftFile, openDraft, read, saveDraft, shownError, write } from './newdraft.ts';
 import { modKey } from './keys.ts';
@@ -20,27 +21,23 @@ import { myId } from './team.ts';
 import { FolderRefPicker } from './FolderRef.tsx';
 import { atTrigger, insertFolder } from './folderrefs.ts';
 import { fold, hasFolded } from './find.ts';
-import { isServerMode } from './mode.ts';
 import { getCaps } from './caps.ts';
 import { REPEAT_OFF, repeatWords, toCron, type Repeat } from './repeat.ts';
 import { PickPopover, RepeatPicker } from './Repeat.tsx';
 import { useT } from './i18n.ts';
 import { Notice, Empty, Chip, Button, IconButton, Kbd, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
-import { Textarea } from "./components/ui/textarea.tsx";
+import { ChatComposer } from "./ChatComposer.tsx";
 import { chipClass } from "./ui/classes.ts";
 
 const NEW_FILES = keptKey('new');
 
 /**
- * Private (⇧⌘I): the Mac app showing a server can start the task in the Mac's own Taskdesk instead, a private session
- * that never reaches the server (server/private.ts). The app does it (electron/main.cjs, taskdesk://private-task).
  * Incognito (⇧⌘U, a server that has the box): the agent runs in an empty box and knows nothing of the person, their
  * files or the server (server/incognito.ts). No folder and no place to pick; a provider whose engine has a box.
  */
 /** A provider an incognito task can run on: its engine has a box (caps.incognito). */
 const incognitoOk = (provider: string) => providerCan(provider, 'incognito');
-const canPrivate = () => navigator.userAgent.includes('Electron') && navigator.userAgent.includes('Macintosh') && isServerMode();
 
 type Folder = { path: string; recent: boolean };
 
@@ -50,7 +47,7 @@ export const NEW_TASK_FOCUS = "taskdesk:new-task-focus";
 /** Event: open the Repeat picker on the New task screen (⌘K, the Scheduled page's New scheduled task). */
 export const NEW_TASK_REPEAT = "taskdesk:new-task-repeat";
 let repeatNext = false;
-/** Open New task with the Repeat picker up ("New scheduled task"): the event when it is open, else on its first render. */
+/** Open New task with the Repeat picker up ("New scheduled chat"): the event when it is open, else on its first render. */
 export function openRepeat() {
   repeatNext = true;
   window.dispatchEvent(new Event(NEW_TASK_REPEAT));
@@ -59,7 +56,7 @@ export function openRepeat() {
 export const AUTO_FOLDER = 'auto';
 /** A task id like the service makes (8 hex digits): the app shows a new task before the service has it. */
 export const newTaskId = () => Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, '0')).join('');
-const AUTO_HINT = 'Picks the folder from the task, or makes one';
+const AUTO_HINT = 'Picks the folder from the chat, or makes one';
 /** The prompt "Add instructions" puts in the box: the agent writes the folder's AGENTS.md, and a CLAUDE.md that imports it, so
  * every engine reads the same file (Claude Code reads CLAUDE.md, the others AGENTS.md). */
 const INSTRUCTIONS_PROMPT =
@@ -114,7 +111,7 @@ export function FolderPicker({ folders, current, onPick, onClose, loading = fals
       />
       <div className="pick-list" ref={listRef}>
         {rows.length === 0 && !loading && <Empty>{tr('No folder matches.')}</Empty>}
-        {loading && !q.trim() && <SkeletonRows rows={4} label={tr('Loading…')} />}
+        {loading && !q.trim() && <SkeletonRows rows={4} leading="icon" label={tr('Loading…')} />}
         {rows.map((r, i) => {
           const isAuto = r.path === AUTO_FOLDER;
           const section = r.typed || isAuto ? '' : r.recent ? 'Recent' : 'Repositories';
@@ -159,7 +156,7 @@ export type NewTask = {
 
 /** `developer` (web/features.ts): folders, branches and places show. Off: the agent picks the folder by itself and the
  *  chips are the person's projects (the sidebar's own folders) instead of folders on disk. */
-export function NewSession({ onCancel, onStart, waiting, onTake, developer = true, projects = [], initialProject = null }: { onCancel: () => void; onStart: (n: NewTask) => void; waiting: Draft[]; onTake: (draft: Draft) => void; developer?: boolean; projects?: SidebarProject[]; initialProject?: string | null }) {
+export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], discardVoice, onTake, developer = true, projects = [], initialProject = null }: { onCancel: () => void; onStart: (n: NewTask) => void; waiting: Draft[]; voiceOutbox?: NewTask[]; discardVoice?: (id: string) => void; onTake: (draft: Draft) => void; developer?: boolean; projects?: SidebarProject[]; initialProject?: string | null }) {
   const [draft] = useState(() => openDraft(read(NEW_FILES) ? [] : waiting, initialProject));
   const nextDraft = waiting.find((d) => d !== draft);
   const [prompt, setPrompt] = useState(draft.text);
@@ -185,7 +182,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
       el?.setSelectionRange(r.caret, r.caret);
     });
   };
-  // The default for new tasks (⇧A, "New tasks use"; Automatic unless the person picked another). A model picked here is
+  // The default for new tasks (⇧A, "New chats use"; Automatic unless the person picked another). A model picked here is
   // for this task only: a pick of OpenRouter at a usage limit must not stay the default after the limit is over.
   const { models, providers, use: defaultModel, label: modelLabelOf } = useModels();
   // The set-up providers in the app's order (Claude first): where an incognito task goes when its pick cannot run there.
@@ -206,13 +203,12 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
   // The place of the last task; else the default for new tasks (⇧P).
   const [place, setPlace] = useState<string | null>(() => read('last-place'));
   const placeId = place && places?.some((p) => p.id === place) ? place : (places?.find((p) => p.default)?.id ?? 'mac');
-  const [privateOn, setPrivateOn] = useState(false);
   // From the caps App already loaded (no pop-in when the screen opens); /api/setup below confirms it.
   const [canIncognito, setCanIncognito] = useState(() => getCaps().incognito);
   const [incognitoOn, setIncognitoOn] = useState(false);
   const incognito = incognitoOn && canIncognito;
   const folder = !incognito && cwd !== AUTO_FOLDER ? cwd : undefined;
-  const [privateError, setPrivateError] = useState<string | null>(null);
+  const [localError, setLocalError] = useState<string | null>(null);
   // Follows the live connection (api.ts setViewOnly), so an "Offline" refusal goes once Taskdesk is back.
   const [viewOnly, setViewOnlyState] = useState(isViewOnly);
   useEffect(() => {
@@ -220,7 +216,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
     return onViewOnly(setViewOnlyState);
   }, []);
   const folderChecked = !!draft.folder && (draft.folder !== folder || info !== null);
-  const error = shownError(privateError ?? draft.error, viewOnly, VIEW_ONLY, folderChecked);
+  const error = shownError(localError ?? draft.error, viewOnly, VIEW_ONLY, folderChecked);
   const textRef = useRef<HTMLTextAreaElement>(null);
   // Enter or R on the New task page while its text field lost focus (App's key handler sends it).
   useEffect(() => {
@@ -355,27 +351,9 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
     }
     const said = dictation.working > 0 || voice.recording;
     const text = plainRefs(prompt).trim();
-    if (privateOn && canPrivate()) {
-      if (!text) return;
-      // Files are uploaded to the server; a private task must not take that way.
-      if (files.items.length > 0) return setPrivateError(tr('A private task cannot take attachments yet: remove them, or turn Private off.'));
-      // The Mac app starts it in the Mac's own Taskdesk (a folder of the same name under ~/Source there) and opens the private window.
-      // The private side has only Claude accounts (server/privatelogin.ts): a Claude pick stays, any other one runs on
-      // Automatic there, the normal order's first choice, not one fixed model.
-      const pm = picked ?? defaultModel;
-      const task = { prompt: text, cwd, model: pm ? (pm.provider === 'claude' || isAutoPick(pm) ? pm.model : 'auto') : '' };
-      const app = (window as Window & { taskdeskApp?: { privateTask?: (t: typeof task) => Promise<boolean> } }).taskdeskApp;
-      // The desktop app's own call; an app from before it still takes the link.
-      if (app?.privateTask) void app.privateTask(task);
-      else window.open(`taskdesk://private-task?d=${encodeURIComponent(JSON.stringify(task))}`);
-      saveDraft();
-      setPrompt('');
-      onCancel();
-      return;
-    }
     if ((!text && !said) || (!incognito && cwd !== AUTO_FOLDER && !info?.exists)) return;
     const cron = !incognito ? toCron(repeat) : null;
-    if (cron && said) return setPrivateError(tr('A task that repeats needs written words: wait for the dictated text, or turn Repeat off.'));
+    if (cron && said) return setLocalError(tr('A chat that repeats needs written words: wait for the dictated text, or turn Repeat off.'));
     const take = takeWorking('new');
     // Incognito runs on a provider whose engine has a box (caps.incognito).
     const useModel = resolveSessionModel(picked, defaultModel, incognito, incognitoOk, readyOrder);
@@ -387,7 +365,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
     const firstLine = promptFirstLine(text);
     const task: Task = {
       id,
-      title: cutLine(firstLine, 80) || tr('New task'),
+      title: cutLine(firstLine, 80) || tr('New chat'),
       prompt: text,
       cwd: incognito || cwd === AUTO_FOLDER ? '~' : cwd,
       model: useModel?.model ?? '',
@@ -441,27 +419,19 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
   const submitRef = useRef(submit);
   submitRef.current = submit;
 
-  const togglePrivate = () => {
-    setPrivateOn((v) => !v);
-    setIncognitoOn(false);
-    setPrivateError(null);
-    textRef.current?.focus();
-  };
   const toggleIncognito = () => {
     setIncognitoOn((v) => !v);
-    setPrivateOn(false);
-    setPrivateError(null);
+    setLocalError(null);
     setPicker(null);
     textRef.current?.focus();
   };
   type Starter = { id: string; icon: () => ReactElement; title: string; sub: string; on?: boolean; run: () => void };
   const starters: Starter[] = [
-    ...(!incognito && !privateOn && cwd !== AUTO_FOLDER && info?.exists && info.instructions === false
+    ...(!incognito && cwd !== AUTO_FOLDER && info?.exists && info.instructions === false
       ? [{ id: 'instructions', icon: I.pencil, title: tr('Add instructions'), sub: tr('The agent writes instructions it reads every time'), run: () => { setPrompt(INSTRUCTIONS_PROMPT); textRef.current?.focus(); } }]
       : []),
     ...(canIncognito ? [{ id: 'incognito', icon: I.incognito, title: tr('Incognito'), sub: tr('An agent that knows nothing of you · ⇧⌘U'), on: incognito, run: toggleIncognito }] : []),
-    ...(canPrivate() ? [{ id: 'private', icon: I.eyeOff, title: tr('Private'), sub: tr('Only on this computer · ⇧⌘I'), on: privateOn, run: togglePrivate }] : []),
-    ...(getCaps().bots && !incognito && !privateOn ? [{ id: 'bot', icon: I.user, title: tr('Hire a Bot'), sub: tr('A teammate with a job and its own schedule · ⇧N'), run: () => { location.hash = '#/bots/new'; } }] : []),
+    ...(getCaps().bots && !incognito ? [{ id: 'bot', icon: I.user, title: tr('Hire a Bot'), sub: tr('A teammate with a job and its own schedule · ⇧N'), run: () => { location.hash = '#/bots/new'; } }] : []),
   ];
 
   const shownModel = resolveSessionModel(picked, defaultModel, incognito, incognitoOk, readyOrder);
@@ -470,7 +440,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
   const modelLabel = shownModel ? `${modelLabelOf(shownModel)}${shownDetail ? ` · ${tr(shownDetail)}` : ''}` : tr('Model');
 
   // Repeat (web/repeat.ts): a chip in both rows, folders (Developer) and projects.
-  const repeatChip = !privateOn && (
+  const repeatChip = (
                 <PickPopover
                   below
                   open={picker === 'repeat'}
@@ -479,7 +449,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
                   align="center"
                   returnFocus={false}
                   trigger={
-                    <Chip on={repeat.kind !== 'off'} data-tip={repeat.kind === 'off' ? tr('Repeat: run this task again on a schedule · ⇧⌘E') : tr('Repeats: the first run is now · ⇧⌘E')}>
+                    <Chip on={repeat.kind !== 'off'} data-tip={repeat.kind === 'off' ? tr('Repeat: run this chat again on a schedule · ⇧⌘E') : tr('Repeats: the first run is now · ⇧⌘E')}>
                       <I.repeat />
                       <span>{repeatWords(repeat, tr)}</span>
                       <span className="caret" />
@@ -491,7 +461,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
                     onClose={closePicker}
                     onDone={(r) => {
                       setRepeat(r);
-                      setPrivateError(null);
+                      setLocalError(null);
                       closePicker();
                     }}
                   />
@@ -515,18 +485,11 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
           e.preventDefault();
           e.stopPropagation();
           if (developer) setPicker('model');
-        } else if (modKey(e) && e.shiftKey && e.key.toLowerCase() === 'i' && canPrivate()) {
-          e.preventDefault();
-          e.stopPropagation();
-          setPrivateOn((v) => !v);
-          setIncognitoOn(false);
-          setPrivateError(null);
         } else if (modKey(e) && e.shiftKey && e.key.toLowerCase() === 'u' && canIncognito) {
           e.preventDefault();
           e.stopPropagation();
           setIncognitoOn((v) => !v);
-          setPrivateOn(false);
-        } else if (modKey(e) && e.shiftKey && e.key.toLowerCase() === 'e' && !incognito && !privateOn) {
+        } else if (modKey(e) && e.shiftKey && e.key.toLowerCase() === 'e' && !incognito) {
           e.preventDefault();
           e.stopPropagation();
           setPicker(picker === 'repeat' ? null : 'repeat');
@@ -539,9 +502,16 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
     >
       {files.overlay}
       <div className="drag-strip" />
-      <div className="ns-head">{incognito ? tr('Incognito task') : privateOn ? tr('Private task') : project ? tr('New task in {project}', { project }) : tr('New task')}</div>
+      <div className="ns-head">{incognito ? tr('Incognito chat') : project ? tr('New chat in {project}', { project }) : tr('New chat')}</div>
       <div className="ns-center">
         <div className="ns-stack">
+          {voiceOutbox.map((item) => (
+            <Notice key={item.task.id} tone="danger">
+              {tr('Not sent')} · {item.task.title}
+              <Button size="sm" variant="ghost" onClick={() => onStart(item)}>{tr('Retry')}</Button>
+              <Button size="sm" variant="ghost" onClick={() => discardVoice?.(item.task.id)}>{tr('Delete')}</Button>
+            </Notice>
+          ))}
           <h2 className="ns-title">{incognito ? tr('What should the incognito agent do?') : tr('What should the agent do?')}</h2>
           {(!incognito || starters.length > 0) && (
             <div className="ns-chips" role="group" aria-label={tr('Options')}>
@@ -556,7 +526,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
                   label={tr('Project')}
                   returnFocus={false}
                   trigger={
-                    <Chip on={project !== null} data-tip={project ? tr('Put the task into {project} in the sidebar', { project }) : tr('No project: the task stays in the main list')}>
+                    <Chip on={project !== null} data-tip={project ? tr('Put the chat into {project} in the sidebar', { project }) : tr('No project: the chat stays in the main list')}>
                       {project ? <I.folder /> : <I.tray />}
                       <span>{project ?? tr('No project')}</span>
                       <span className="caret" />
@@ -633,62 +603,72 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
             </div>
           )}
           <div className="new-inner ns-bottom">
-            <div ref={composerRef} className={`composer big ${incognito ? 'incognito' : privateOn ? 'private' : ''}${voice.recording ? ' voicing' : ''}`}>
-              {files.chips}
-              {files.picker}
-              {folderPick && (
-                <FolderRefPicker
-                  base={cwd === AUTO_FOLDER ? '' : cwd}
-                  onPick={insertFolderRef}
-                  onClose={() => {
-                    setFolderPick(null);
-                    requestAnimationFrame(() => textRef.current?.focus());
-                  }}
-                />
-              )}
-              <Textarea
-                bare
-                ref={textRef}
-                className={liveText && !prompt ? 'has-live' : undefined}
-                onPaste={files.onPaste}
-                autoFocus
-                value={prompt}
-                rows={Math.min(14, Math.max(3, prompt.split('\n').length + 1))}
-                placeholder={tr('Describe the task')}
-                onChange={(e) => {
-                  setPrompt(e.target.value);
-                  // "@" at the start of a word opens the folder picker (folderrefs.ts), as in the reply box.
-                  const ne = e.nativeEvent as InputEvent;
-                  const at = ne.inputType === 'insertText' && ne.data === '@' ? atTrigger(e.target.value, e.target.selectionStart) : -1;
-                  if (at >= 0) setFolderPick({ from: at, to: at + 1 });
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                    e.preventDefault();
-                    void submit();
-                  }
-                }}
-              />
-              <VoiceLive text={liveText} onFocus={() => textRef.current?.focus()} />
-              <RefChips
-                target={textRef}
-                text={prompt}
-                images={files.previews}
-                picks={files.pickNames}
-                onMove={(text, caret) => {
-                  setPrompt(text);
-                  requestAnimationFrame(() => {
-                    textRef.current?.focus();
-                    textRef.current?.setSelectionRange(caret, caret);
-                  });
-                }}
-              />
-              <VoiceError voice={voice} />
-              <div className="composer-bar">
-                <span className="bar-left">
+            <ChatComposer
+              composerRef={composerRef}
+              className={`big ${incognito ? 'incognito' : ''}${voice.recording ? ' voicing' : ''}`.trim()}
+              textareaRef={textRef}
+              textareaClassName={liveText && !prompt ? 'has-live' : undefined}
+              onPaste={files.onPaste}
+              autoFocus
+              value={prompt}
+              rows={Math.min(14, Math.max(3, prompt.split('\n').length + 1))}
+              placeholder={tr('Describe what to do')}
+              onChange={(e) => {
+                setPrompt(e.target.value);
+                // "@" at the start of a word opens the folder picker (folderrefs.ts), as in the reply box.
+                const ne = e.nativeEvent as InputEvent;
+                const at = ne.inputType === 'insertText' && ne.data === '@' ? atTrigger(e.target.value, e.target.selectionStart) : -1;
+                if (at >= 0) setFolderPick({ from: at, to: at + 1 });
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  void submit();
+                }
+              }}
+              top={
+                <>
+                  {files.chips}
+                  {files.picker}
+                  {folderPick && (
+                    <FolderRefPicker
+                      base={cwd === AUTO_FOLDER ? '' : cwd}
+                      onPick={insertFolderRef}
+                      onClose={() => {
+                        setFolderPick(null);
+                        requestAnimationFrame(() => textRef.current?.focus());
+                      }}
+                    />
+                  )}
+                </>
+              }
+              afterText={
+                <>
+                  <VoiceLive text={liveText} onFocus={() => textRef.current?.focus()} />
+                  <RefChips
+                    target={textRef}
+                    text={prompt}
+                    images={files.previews}
+                    picks={files.pickNames}
+                    onMove={(text, caret) => {
+                      setPrompt(text);
+                      requestAnimationFrame(() => {
+                        textRef.current?.focus();
+                        textRef.current?.setSelectionRange(caret, caret);
+                      });
+                    }}
+                  />
+                  <VoiceError voice={voice} />
+                </>
+              }
+              leftClassName="bar-left"
+              rightClassName="bar-right"
+              left={
+                <>
                   <IconButton size="sm" onClick={files.pick} tip={tr('Attach files (or drop or paste them)')} label={tr('Attach files')}>
                     <I.clip />
                   </IconButton>
+                  <Camera add={files.add} />
                   {!incognito && developer && (
                     <PickPopover
                       below
@@ -724,10 +704,12 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
                       {info.changed > 0 && <span className="muted">· {tr('{n} changed', { n: info.changed })}</span>}
                     </span>
                   )}
-                  {info && !info.exists && !privateOn && !incognito && <span className="pill flat bad">{tr('Folder not found')}</span>}
-                </span>
-                <span className="bar-right">
-                  {!privateOn && !incognito && developer && places && places.length > 1 && (
+                  {info && !info.exists && !incognito && <span className="pill flat bad">{tr('Folder not found')}</span>}
+                </>
+              }
+              right={
+                <>
+                  {!incognito && developer && places && places.length > 1 && (
                     <PickPopover
                       below
                       open={picker === 'place'}
@@ -795,21 +777,21 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
                   )}
                   {/* Dictation as one pill next to Start: recording (× · time · wave · ✓), then "Transcribing…". */}
                   {voice.recording ? <VoiceBar voice={voice} /> : <DictationState box="new" />}
-                  {!privateOn && !dictation.working && <VoiceMic voice={voice} />}
+                  {!dictation.working && <VoiceMic voice={voice} />}
                   {!voice.recording && (
-                    <Button variant="primary" className="send" disabled={(!prompt.trim() && !dictation.working) || (!privateOn && !incognito && cwd !== AUTO_FOLDER && !info?.exists)} onClick={() => void submit()} tip={dictation.working ? tr('Start: the dictated text follows once it is written down · ↵') : tr('Start · ↵')} aria-label={tr('Start##verb')}>
+                    <Button variant="primary" className="send" disabled={(!prompt.trim() && !dictation.working) || (!incognito && cwd !== AUTO_FOLDER && !info?.exists)} onClick={() => void submit()} tip={dictation.working ? tr('Start: the dictated text follows once it is written down · ↵') : tr('Start · ↵')} aria-label={tr('Start##verb')}>
                       <I.arrowUp />
                     </Button>
                   )}
-                </span>
-              </div>
-            </div>
+                </>
+              }
+            />
             {error && <Notice tone="danger" inline className="new-error">{error}</Notice>}
             {nextDraft && (
               <Notice tone="info" inline className="new-error">
-                {nextDraft.error && tr('An earlier task didn’t start.')} {prompt
-                  ? tr('Send or clear this draft, then reopen New task to recover the previous one.')
-                  : tr('Reopen New task to recover the saved draft.')}
+                {nextDraft.error && tr('An earlier chat didn’t start.')} {prompt
+                  ? tr('Send or clear this draft, then reopen New chat to recover the previous one.')
+                  : tr('Reopen New chat to recover the saved draft.')}
               </Notice>
             )}
             <div className="composer-hint">

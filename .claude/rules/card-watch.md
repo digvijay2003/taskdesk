@@ -3,7 +3,6 @@ paths:
   - "server/cardwatch.ts"
   - "server/cardwatch.test.ts"
   - "server/cardwatch.deps.test.ts"
-  - "server/cardwatch.kit.test.ts"
 ---
 
 `server/cardwatch.ts`: cards that close by themselves once the step they wait for worked (docs/cards.md "Cards that close by themselves"). The runner checks every open watched card every 10 s, then every 30 s and 60 s (`checkEvery`), for 3 h (`WATCH_MS`); `watchDeps` in `server/runner.ts` gives the real reads. A positive check marks the card `watch.done`, answers it and sends the agent a note; the card's own button stays.
@@ -17,4 +16,4 @@ paths:
 - Progress (armed connectors and providers, browser states) is memory only: after a restart a watch starts unarmed again, which can only miss, never answer early.
 - After a handover (owner changed) neither a command nor a derived watch runs.
 - ask_user's answer tells the agent what Taskdesk watches by itself; the `watch` description and the agent prompt (`server/prompts.ts`) still ask for `watch` whenever a command can tell.
-- Tests: `server/cardwatch.test.ts` (each derived case positive and negative, flapping, handover), `server/cardwatch.deps.test.ts` (the real ask_user path: derived, agent's own watch, choice card, other place; the real `watchDeps.secretSince`; `signedInQuiet`) and `server/cardwatch.kit.test.ts` (`taskdesk add` of a key connector through the real kit as the person, with a fake sudo and run-as wrapper).
+- Tests: `server/cardwatch.test.ts` (each derived case positive and negative, flapping, handover) and `server/cardwatch.deps.test.ts` (the real ask_user path: derived, agent's own watch, choice card, other place; the real `watchDeps.secretSince`; `signedInQuiet`).

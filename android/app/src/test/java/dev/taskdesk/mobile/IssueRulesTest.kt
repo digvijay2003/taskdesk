@@ -8,11 +8,13 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.double
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -103,6 +105,24 @@ class IssueRulesTest {
         val rows = rowsOf(root["rows"]!!)
         fun order(id: String) = IssueRules.OrderBy.entries.first { it.name.lowercase() == id }
         fun group(id: String) = IssueRules.GroupBy.entries.first { it.name.lowercase() == id }
+        for (c in root["moves"]!!.jsonArray.map { it.jsonObject }) {
+            val to = c["to"].str()!!
+            val fields = IssueRules.moveFields(rows.first(), group(c["by"].str()!!), c["from"].str()!!, to,
+                c["name"].str() ?: to, "me", emptyList(), null, IssueRules.OrderBy.PRIORITY)
+            val expected = c["expect"]!!.jsonObject.mapValues { (_, v) ->
+                when (v) {
+                    is JsonArray -> v.map { it.str() }
+                    kotlinx.serialization.json.JsonNull -> null
+                    else -> v.str() ?: v.jsonPrimitive.int
+                }
+            }
+            assertEquals(expected, fields)
+        }
+        val move = IssueRules.moveFields(rows.first(), IssueRules.GroupBy.NONE, "", "", "", "me",
+            listOf(rows[2], rows[4]), "e", IssueRules.OrderBy.MANUAL)
+        assertEquals(2.5, move["order"])
+        assertEquals(mapOf("order" to 2.0), IssueRules.previousFields(rows.first(), move.keys))
+        assertEquals(setOf("due", "remind"), IssueRules.previousFields(rows.first(), setOf("due")).keys)
         for (c in root["ordering"]!!.jsonArray.map { it.jsonObject }) {
             val got = rows.sortedWith(IssueRules.sorter(order(c["order"].str()!!), c["dir"].str() == "desc")).joinToString("") { it.key }
             assertEquals("${c["order"]} ${c["dir"]}", c["expect"].str(), got)
@@ -140,6 +160,25 @@ class IssueRulesTest {
         for (c in r["cases"]!!.jsonArray.map { it.jsonObject }) {
             val x = i("x", status = c["status"].str()!!, doneAt = now - c["doneAgoDays"]!!.jsonPrimitive.double * 86_400_000)
             assertEquals("$c", c["shown"]!!.jsonPrimitive.boolean, IssueRules.recentEnough(x, now))
+        }
+        for (c in root["lanes"]!!.jsonObject["cases"]!!.jsonArray.map { it.jsonObject }) {
+            val who = IssueRules.Who.of(c["who"].str()!!.uppercase())
+            val team = c["team"]!!.jsonPrimitive.boolean
+            assertEquals("lanes $c", c["lanes"]!!.jsonArray.map { it.jsonPrimitive.content }, IssueRules.boardLanes(who, team).map { it.name.lowercase() })
+            assertEquals("people's lane $c", c["people"].str(), IssueRules.peopleLaneName(who, team))
+        }
+        val mg = root["mineGroups"]!!.jsonObject
+        val mgNow = mg["now"]!!.jsonPrimitive.double
+        val mgRows = mg["rows"]!!.jsonArray.mapIndexed { k, r ->
+            val o = r.jsonObject
+            i("m$k", status = o["status"].str()!!, assignee = o["assignee"].str(), group = o["group"].str(), doneAt = mgNow - o["doneAgoDays"]!!.jsonPrimitive.double * 86_400_000)
+        }
+        for (c in mg["cases"]!!.jsonArray.map { it.jsonObject }) {
+            val window = (c["windowDays"] as? JsonPrimitive)?.doubleOrNull?.let { it * 86_400_000 } ?: Double.POSITIVE_INFINITY
+            val ids = IssueRules.mineGroupIds(mgRows, IssueRules.Who.of(c["who"].str()!!.uppercase()), mg["me"].str()!!, c["team"]!!.jsonPrimitive.boolean,
+                c["simple"]!!.jsonPrimitive.boolean, mgNow, window)
+            val expect = (c["expect"] as? JsonArray)?.map { it.jsonPrimitive.content }
+            assertEquals("group chips $c", expect, ids?.sorted())
         }
     }
 

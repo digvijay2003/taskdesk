@@ -1,0 +1,221 @@
+package dev.taskdesk.mobile
+
+import dev.taskdesk.mobile.api.json
+import dev.taskdesk.mobile.secure.Crypto
+import dev.taskdesk.mobile.secure.Sealed
+import dev.taskdesk.mobile.vault.ConnMint
+import dev.taskdesk.mobile.vault.LoginMint
+import dev.taskdesk.mobile.vault.LoginMintMoveTo
+import dev.taskdesk.mobile.vault.MintFetch
+import dev.taskdesk.mobile.vault.PwKeys
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.security.KeyPairGenerator
+import java.security.interfaces.ECPrivateKey
+import java.security.interfaces.ECPublicKey
+import java.security.spec.ECGenParameterSpec
+import java.util.Base64
+
+class ConnMintTest {
+    private val b64url = Base64.getUrlEncoder().withoutPadding()
+
+    private fun makeVault(person: String, slug: String): Triple<String, ByteArray, String> {
+        val kp = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+        val raw = (kp.private as ECPrivateKey).s.toByteArray().dropWhile { it == 0.toByte() }.toByteArray()
+        val priv = ByteArray(32 - raw.size) + raw
+        val pub = Crypto.b64(Crypto.x963(kp.public as ECPublicKey))
+        val payload = JsonObject(mapOf("p" to JsonPrimitive(person), "v" to JsonPrimitive(slug), "k" to JsonPrimitive(b64url.encodeToString(priv)))).toString()
+        val token = "tdv_" + b64url.encodeToString(payload.toByteArray())
+        return Triple(token, priv, pub)
+    }
+
+    private val dummyKeep = Sealed(2, "AAAA", "BBBB", "0000-0000-0000-0000")
+
+    @Test
+    fun publicKeyFromPrivateMatchesKeyPairGenerator() {
+        val (_, priv, expectedPub) = makeVault("alice", "connector-sign-ins")
+        assertEquals(expectedPub, Crypto.publicKeyFromPrivate(priv))
+    }
+
+    @Test
+    fun httpsUrlRejectsInsecureAndCredentials() {
+        assertNotNull(ConnMint.httpsUrl("https://oauth2.googleapis.com/token"))
+        assertNull(ConnMint.httpsUrl("http://oauth2.googleapis.com/token"))
+        assertNull(ConnMint.httpsUrl("https://user:pass@example.com/token"))
+        assertNull(ConnMint.httpsUrl("ftp://example.com/token"))
+    }
+
+    @Test
+    fun mintRefreshRotationAndRemint() = runBlocking {
+        val (token, _, pub) = makeVault("alice", "connector-sign-ins")
+        val item = "aaaaaaaaaaaaaaaaaaaaaaaaaa"
+        val bundle = JsonObject(
+            mapOf(
+                "v" to JsonPrimitive(1),
+                "def" to JsonPrimitive("abcd1234"),
+                "logins" to JsonObject(mapOf("refreshToken" to JsonPrimitive("RT-1"), "accessToken" to JsonPrimitive("OLD"))),
+                "files" to JsonArray(
+                    listOf(
+                        JsonObject(
+                            mapOf(
+                                "env" to JsonPrimitive("WORKSPACE_MCP_CREDENTIALS_DIR"),
+                                "content" to JsonPrimitive("""{"refresh_token":"RT-1","token":"OLD"}"""),
+                            ),
+                        ),
+                    ),
+                ),
+                "mint" to JsonObject(
+                    mapOf(
+                        "kind" to JsonPrimitive("oauth"),
+                        "tokenUrl" to JsonPrimitive("https://login.provider.example/token"),
+                        "clientId" to JsonPrimitive("cid-1"),
+                        "refreshToken" to JsonPrimitive("RT-1"),
+                        "scope" to JsonPrimitive("mail.read"),
+                        "account" to JsonPrimitive("alice@example.com"),
+                    ),
+                ),
+            ),
+        )
+        val box = PwKeys.sealField(pub, "alice", "connector-sign-ins", item, "value", bundle.toString())
+        val mint = LoginMint("connector-sign-ins", item, box, dummyKeep, "Google (alice)")
+
+        val seenRts = mutableListOf<String>()
+        val fetch: MintFetch = { _, form ->
+            seenRts += form["refresh_token"].orEmpty()
+            if (seenRts.size == 1) 200 to """{"access_token":"AT-1","expires_in":3600,"refresh_token":"RT-2"}"""
+            else 200 to """{"access_token":"AT-2","expires_in":1800}"""
+        }
+
+        val res = ConnMint.mintFromAsk("alice", mint, token, fetch = fetch, now = 1_000_000L)
+        @Suppress("UNCHECKED_CAST")
+        val minted = res.answer["minted"] as Map<String, Any?>
+        assertEquals("AT-1", minted["accessToken"])
+        assertEquals("alice@example.com", minted["account"])
+        assertEquals("abcd1234", res.answer["def"])
+        assertEquals(listOf("RT-1"), seenRts)
+
+        // Resealed box opens with the vault key and carries the rotated refresh token.
+        @Suppress("UNCHECKED_CAST")
+        val resealedMap = res.answer["resealed"] as Map<String, Any?>
+        val resealed = Sealed(
+            (resealedMap["v"] as Number).toInt(),
+            resealedMap["epk"] as String,
+            resealedMap["box"] as String,
+            resealedMap["kid"] as String,
+        )
+        val again = json.parseToJsonElement(PwKeys.openField(PwKeys.parse(token), pub, item, "value", resealed)).jsonObject
+        assertEquals("RT-2", again["mint"]?.jsonObject?.get("refreshToken")?.jsonPrimitive?.content)
+        assertEquals("RT-2", again["logins"]?.jsonObject?.get("refreshToken")?.jsonPrimitive?.content)
+
+        // Remint uses the rotated refresh token and does not reseal when provider doesn't rotate again.
+        val held = res.held!!
+        val re = ConnMint.mintHeld(held, fetch = fetch, now = 2_000_000L)
+        @Suppress("UNCHECKED_CAST")
+        assertEquals("AT-2", (re["minted"] as Map<String, Any?>)["accessToken"])
+        assertNull(re["resealed"])
+        assertEquals(listOf("RT-1", "RT-2"), seenRts)
+    }
+
+    @Test
+    fun signInSealedWithoutMintBuildsItFromTheTokenFileAndResealsIt() = runBlocking {
+        // As seals before the device minted left it: no `mint`, only the kit's Google token file with its client.
+        val (token, _, pub) = makeVault("alice", "connector-sign-ins")
+        val item = "cccccccccccccccccccccccccc"
+        val file = """{"token":"OLD","refresh_token":"RT-old","token_uri":"https://login.provider.example/token","client_id":"cid-g","client_secret":"cs-g","scopes":["mail.read","mail.send"]}"""
+        val bundle = JsonObject(
+            mapOf(
+                "v" to JsonPrimitive(1),
+                "def" to JsonPrimitive("abcd1234"),
+                "files" to JsonArray(
+                    listOf(
+                        JsonObject(
+                            mapOf(
+                                "env" to JsonPrimitive("WORKSPACE_MCP_CREDENTIALS_DIR"),
+                                "name" to JsonPrimitive("alice@example.com.json"),
+                                "content" to JsonPrimitive(file),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val box = PwKeys.sealField(pub, "alice", "connector-sign-ins", item, "value", bundle.toString())
+        val mint = LoginMint("connector-sign-ins", item, box, dummyKeep, "Google (alice)")
+
+        var seenUrl = ""
+        var seenForm: Map<String, String> = emptyMap()
+        val fetch: MintFetch = { url, form ->
+            seenUrl = url
+            seenForm = form
+            200 to """{"access_token":"AT-1","expires_in":3600}"""
+        }
+        val res = ConnMint.mintFromAsk("alice", mint, token, fetch = fetch, now = 1_000_000L)
+        @Suppress("UNCHECKED_CAST")
+        val minted = res.answer["minted"] as Map<String, Any?>
+        assertEquals("AT-1", minted["accessToken"])
+        assertEquals("alice@example.com", minted["account"])
+        assertEquals("https://login.provider.example/token", seenUrl)
+        assertEquals("RT-old", seenForm["refresh_token"])
+        assertEquals("cid-g", seenForm["client_id"])
+        assertEquals("cs-g", seenForm["client_secret"])
+
+        // Sealed again with its new mint part, so the next approval does not need the fallback.
+        @Suppress("UNCHECKED_CAST")
+        val resealedMap = res.answer["resealed"] as Map<String, Any?>
+        val resealed = Sealed(
+            (resealedMap["v"] as Number).toInt(),
+            resealedMap["epk"] as String,
+            resealedMap["box"] as String,
+            resealedMap["kid"] as String,
+        )
+        val again = json.parseToJsonElement(PwKeys.openField(PwKeys.parse(token), pub, item, "value", resealed)).jsonObject
+        val m = again["mint"]!!.jsonObject
+        assertEquals("oauth", m["kind"]?.jsonPrimitive?.content)
+        assertEquals("RT-old", m["refreshToken"]?.jsonPrimitive?.content)
+        assertEquals("mail.read mail.send", m["scope"]?.jsonPrimitive?.content)
+
+        // A bundle with nothing to refresh with still says so.
+        val bare = JsonObject(mapOf("files" to JsonArray(listOf(JsonObject(mapOf("env" to JsonPrimitive("WORKSPACE_MCP_CREDENTIALS_DIR"), "content" to JsonPrimitive("""{"token":"x"}""")))))))
+        assertNull(ConnMint.mintOfBundle(bare))
+    }
+
+    @Test
+    fun moveToResealsIntoTargetVaultAndRevealReturnsBundle() = runBlocking {
+        val (oldToken, _, oldPub) = makeVault("alice", "keys-asks-you")
+        val (newToken, _, newPub) = makeVault("alice", "connector-sign-ins")
+        val oldItem = "aaaaaaaaaaaaaaaaaaaaaaaaaa"
+        val newItem = "bbbbbbbbbbbbbbbbbbbbbbbbbb"
+        val bundle = JsonObject(
+            mapOf(
+                "v" to JsonPrimitive(1),
+                "def" to JsonPrimitive("def1"),
+                "mint" to JsonObject(mapOf("kind" to JsonPrimitive("static"), "accessToken" to JsonPrimitive("STATIC-1"))),
+            ),
+        )
+        val box = PwKeys.sealField(oldPub, "alice", "keys-asks-you", oldItem, "value", bundle.toString())
+
+        val moveMint = LoginMint("keys-asks-you", oldItem, box, dummyKeep, "Slack", LoginMintMoveTo("connector-sign-ins", newItem, dummyKeep))
+        val moved = ConnMint.mintFromAsk("alice", moveMint, oldToken, newToken, now = 1_000_000L)
+        @Suppress("UNCHECKED_CAST")
+        assertEquals("STATIC-1", (moved.answer["minted"] as Map<String, Any?>)["accessToken"])
+        @Suppress("UNCHECKED_CAST")
+        val resealedMap = moved.answer["resealed"] as Map<String, Any?>
+        val resealed = Sealed((resealedMap["v"] as Number).toInt(), resealedMap["epk"] as String, resealedMap["box"] as String, resealedMap["kid"] as String)
+        val opened = json.parseToJsonElement(PwKeys.openField(PwKeys.parse(newToken), newPub, newItem, "value", resealed)).jsonObject
+        assertEquals("def1", opened["def"]?.jsonPrimitive?.content)
+
+        val revealMint = LoginMint("keys-asks-you", oldItem, box, dummyKeep, "Slack", reveal = true)
+        val rev = ConnMint.mintFromAsk("alice", revealMint, oldToken, now = 1_000_000L)
+        assertNull(rev.held)
+        assertTrue((rev.answer["revealed"] as String).contains("STATIC-1"))
+    }
+}

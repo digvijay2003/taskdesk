@@ -2,7 +2,7 @@
 
 This page is for an AI agent with a shell (Claude Code, Codex, or any other) on the person's own computer. The person
 pastes the "Set up with my AI agent" prompt from taskdesk.dev; you follow this page from top to bottom. Your part is
-short: install the Taskdesk desktop app, open it, and hand over. Taskdesk's own setup session does the rest, inside the
+short: install the Taskdesk desktop app, open it, and hand over. Taskdesk's own setup chat does the rest, inside the
 app, with its own tools and checklist.
 
 ## The prompt
@@ -18,7 +18,7 @@ Do every step you can yourself. Use saved logins or credentials when available. 
   an install, a click in a system dialog, a sign-in in the app. One step at a time, with the exact click.
 - **No secrets in the chat.** Never ask for a key, token or password; never print or log one. The model account is
   connected inside the app, where you never see it.
-- **Stop at the hand-over** (step 5). Do not set up Taskdesk's items yourself; the setup session in the app does that.
+- **Stop at the hand-over** (step 5). Do not set up Taskdesk's items yourself; the setup chat in the app does that.
 
 ## 1. Which system?
 
@@ -98,7 +98,7 @@ The app opens on its welcome tour, the AI setup only. Tell the person what comes
    prompt for a coding agent. A server the person already has gets one command to run as root. Then the install runs
    live and **Connect to my server** connects to it. The steps of the whole flow: `docs/setup-flow.md`.
    Only this computer is the small link below, behind a warning ("Use this computer anyway"). Pick it only when
-   the person wants no server now: the setup session offers one later. It goes straight on to the name and "How will
+   the person wants no server now: the setup chat offers one later. It goes straight on to the name and "How will
    you use Taskdesk?"; nothing is installed up front.
 2. **Connect your AI account.** Claude is recommended; ChatGPT, Google Gemini, OpenRouter and a model on this
    computer work too. Pick one; its sign-in button (↵) starts the sign-in. Claude needs Claude Code on this computer:
@@ -123,9 +123,9 @@ curl -s -H 'x-taskdesk: 1' http://127.0.0.1:5270/api/setup-items | head -c 300
 ### Drive the welcome tour as an agent
 
 Every step of the tour can also be done or skipped over the service's API, by you from a terminal or by a Taskdesk
-task's agent with its `api` tool. The open tour follows: when you do or skip the step it shows, it moves on by itself,
+chat's agent with its `api` tool. The open tour follows: when you do or skip the step it shows, it moves on by itself,
 and when you finish the tour, it closes. Every request needs the header `x-taskdesk: 1`; add `"by":"agent"` to a
-POST so the tour shows the step as done by an agent (a task's `api` tool is marked so by itself).
+POST so the tour shows the step as done by an agent (a chat's `api` tool is marked so by itself).
 
 ```bash
 td() { curl -s -H 'x-taskdesk: 1' -H 'content-type: application/json' "http://127.0.0.1:5270/api/onboarding" "$@"; }
@@ -138,7 +138,7 @@ td -d '{"step":"computer","action":"done","value":"on"}'   # Mac only: computer 
 td -d '{"step":"access","action":"done"}'     # Mac only: after the two macOS permissions for Cua Driver
 td -d '{"step":"github","action":"done"}'     # server only: after the person signed in to GitHub, else 409
 td -d '{"step":"intro","action":"done"}'      # the launch screen before the setup chat
-td -d '{"action":"finish","then":"agent"}'    # ends the tour; with a ready model it starts the setup task
+td -d '{"action":"finish","then":"agent"}'    # ends the tour; with a ready model it starts the setup chat
 ```
 
 There is no install step any more (each tool is installed on the step that needs it, above). An older agent that still
@@ -146,7 +146,7 @@ posts `{"step":"install",…}` gets `200` with the tour unchanged and a `note` s
 lists it reads without it.
 
 The tour is the AI setup only. On a computer: model, GitHub (skippable), and on a Mac computer use. On a server (after the
-desktop app connected to it): model, GitHub (skippable), computer use on the person's Mac, and `intro`, the launch screen. Before them the app shows a keyboard practice (no step here: only the person can do it).
+desktop app connected to it): model, GitHub (skippable), computer use on the person's Mac, and `intro`, the launch screen. Before them the app shows the keyboard demo (no step here: only the person can do it).
 The name, how the person uses Taskdesk, connectors and the phone are the setup agent's, after the tour. The older steps
 (`hello`, `use`) still take a do or skip from older apps, but no new tour shows them.
 
@@ -170,7 +170,7 @@ person connects a model later, they can start the setup chat from the checklist.
 
 ## 5. Hand over and stop
 
-Tell the person: "Taskdesk is installed. The rest happens in Taskdesk's setup session, in the app." Then stop. Do not
+Tell the person: "Taskdesk is installed. The rest happens in Taskdesk's setup chat, in the app." Then stop. Do not
 run any more setup steps from here.
 
 ## Install on a server instead

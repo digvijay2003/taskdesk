@@ -10,10 +10,12 @@ name: Design audit
 # GitHub's own runners (free for a public repository); the static half (pnpm design:check) runs in CI.
 
 on:
-  push:
-    branches: [master]
-    paths: ['web/**', 'design/**', 'scripts/design-*.mjs', 'scripts/headless.mjs', 'scripts/pngdiff.mjs', 'server/**', '.github/workflows/design.yml']
-  # Only after the merge (and by hand): PR merges wait only for the core checks (ci.yml).
+  # Every 3 hours, not at every merge: a run takes 15 to 20 minutes on one of the organization's shared Linux runners
+  # (about 20 at a time), and nearly every merge touches web/, so one run per merge kept the core checks of PRs
+  # waiting (scripts/merge-queue/README.md). The job skips itself when web/ and the audit did not change since the
+  # last run. By hand: Actions › Design audit › Run workflow, always runs.
+  schedule:
+    - cron: '23 */3 * * *'
   workflow_dispatch:
 
 permissions:
@@ -21,10 +23,11 @@ permissions:
   actions: read
 
 concurrency:
-  # A PR: a new push replaces its run. master (and every other event): a group per run, so no run there ever waits
-  # behind or is replaced by another one; every run finishes (scripts/merge-queue/README.md).
-  group: design-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # At most one running and one waiting (the newest commit) per branch, like the macOS jobs: a started run always
+  # finishes; a waiting run of an older commit drops out, since the newer run audits its code too
+  # (scripts/merge-queue/README.md). The runners are shared by the whole organization.
+  group: design-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   audit:
@@ -35,21 +38,55 @@ jobs:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0 # the commit of the last run, for the change check below
+      - name: Anything new since the last run?
+        id: new
+        env:
+          EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          # The web UI and the audit itself. Not server/**: nearly every merge touches it, and the screens come from web/.
+          paths=(web design scripts/design-audit.mjs scripts/design-lint.mjs scripts/headless.mjs scripts/pngdiff.mjs .github/workflows/design.yml)
+          if [ "$EVENT" = schedule ]; then
+            # The comparison point is the last run that passed on master (a failed run says nothing about that code
+            # being fine, and it must not hide the next scheduled run). To not loop on the same red state, the run is
+            # skipped only when the two newest finished runs both failed and nothing changed since the newest of them.
+            runs="$(gh run list -R "$REPO" -w design.yml -b master -s completed -L 2 --json headSha,conclusion || true)"
+            last="$(gh run list -R "$REPO" -w design.yml -b master -s success -L 1 --json headSha --jq '.[0].headSha // empty' || true)"
+            newest="$(jq -r '.[0].headSha // empty' <<<"${runs:-[]}")"
+            failed_twice="$(jq -r 'length == 2 and all(.[]; .conclusion != "success")' <<<"${runs:-[]}")"
+            if [ "$failed_twice" = true ] && [ -n "$newest" ] && git cat-file -e "$newest^{commit}" 2>/dev/null && git diff --quiet "$newest" HEAD -- "${paths[@]}"; then
+              echo "::notice::The last two runs failed and nothing changed since ${newest:0:8}: not running it again."
+              echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+            if [ -n "$last" ] && git cat-file -e "$last^{commit}" 2>/dev/null && git diff --quiet "$last" HEAD -- "${paths[@]}"; then
+              echo "::notice::Nothing changed in the web UI or the audit since ${last:0:8}: no audit this time."
+              echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+          fi
+          echo "go=true" >> "$GITHUB_OUTPUT"
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+        if: steps.new.outputs.go == 'true'
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        if: steps.new.outputs.go == 'true'
         with:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+        if: steps.new.outputs.go == 'true'
       - run: pnpm build
+        if: steps.new.outputs.go == 'true'
       - name: Screenshots of master to compare with
         if: github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          id="$(gh run list -R "$GITHUB_REPOSITORY" -w design.yml -b master -e push -s success -L 1 --json databaseId --jq '.[0].databaseId')"
+          id="$(gh run list -R "$GITHUB_REPOSITORY" -w design.yml -b master -s success -L 1 --json databaseId --jq '.[0].databaseId')"
           if [ -n "$id" ]; then gh run download "$id" -R "$GITHUB_REPOSITORY" -n design-shots -D before || true; fi
       - name: Audit
+        if: steps.new.outputs.go == 'true'
         run: |
           set +e
           if [ -d before ]; then node scripts/design-audit.mjs --shots shots --compare before; else node scripts/design-audit.mjs --shots shots; fi
@@ -57,7 +94,7 @@ jobs:
           [ -f shots/summary.md ] && cat shots/summary.md >> "$GITHUB_STEP_SUMMARY"
           exit $code
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+        if: always() && steps.new.outputs.go == 'true'
         with:
           name: design-shots
           path: shots/

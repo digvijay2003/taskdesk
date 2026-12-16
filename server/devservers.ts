@@ -185,16 +185,16 @@ export class DevError extends Error {
 function ownerOf(task: Task) {
   if (!isMultiplayer()) return null;
   const p = task.owner ? getPerson(task.owner) : undefined;
-  if (!p) throw new DevError(403, 'This task has no owner on this server.');
+  if (!p) throw new DevError(403, 'This chat has no owner on this server.');
   if (!wrapperHasDev()) throw new DevError(409, 'unsupported: this server is not updated for dev servers yet (taskdesk-as has no mode dev). Start the server yourself.');
   return p;
 }
 
 /** Throws when Taskdesk cannot run this task's dev servers (another place, incognito). */
 function checkPlace(task: Task) {
-  if (task.incognito) throw new DevError(409, 'unsupported: an incognito task has no folder on this server.');
+  if (task.incognito) throw new DevError(409, 'unsupported: an incognito chat has no folder on this server.');
   const place = getPlace(task.place, task.owner ?? null);
-  if (isRemote(place) || isMacPlace(place)) throw new DevError(409, 'unsupported: this task runs on another computer; dev servers run only where Taskdesk runs. Start the server yourself.');
+  if (isRemote(place) || isMacPlace(place)) throw new DevError(409, 'unsupported: this chat runs on another computer; dev servers run only where Taskdesk runs. Start the server yourself.');
 }
 
 let hostCache: { at: number; host: string | null } | null = null;
@@ -376,7 +376,7 @@ function withUnitLock<T>(unit: string, fn: () => Promise<T>): Promise<T> {
 /** Starts (or restarts) one dev server; waits until its port answers (up to `waitMs`). */
 export async function startDevServer(task: Task, name: string, waitMs = 45_000): Promise<{ ok: boolean; name: string; url: string | null; port: number | null; error?: string; log?: string }> {
   const launch = await readLaunch(task);
-  if (!launch) throw new DevError(404, 'This task\'s folder has no .taskdesk/launch.json.');
+  if (!launch) throw new DevError(404, 'This chat\'s folder has no .taskdesk/launch.json.');
   const c = launch.configs.find((x) => x.name === name);
   if (!c) throw new DevError(404, `No dev server "${name}" in ${launch.root}/.taskdesk/launch.json${launch.errors.length ? ` (${launch.errors.join('; ')})` : ''}.`);
   const owner = ownerOf(task);
@@ -388,7 +388,7 @@ export async function startDevServer(task: Task, name: string, waitMs = 45_000):
     const others = all.filter((e) => e.taskId === task.id && e.unit !== unit);
     let activeCount = 0;
     for (const o of others) if (await running(o)) activeCount++;
-    if (activeCount >= MAX_TASK_SERVERS) throw new DevError(429, `This task already has ${MAX_TASK_SERVERS} running dev servers. Stop one first.`);
+    if (activeCount >= MAX_TASK_SERVERS) throw new DevError(429, `This chat already has ${MAX_TASK_SERVERS} running dev servers. Stop one first.`);
     let port = c.port;
     if (port && (await portAnswers(port))) {
       if (!c.autoPort) return { ok: false, name, url: null, port, error: `Port ${port} is already in use by another process. Stop it, or set "autoPort": true.` };

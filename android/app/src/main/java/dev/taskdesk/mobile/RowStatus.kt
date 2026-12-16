@@ -78,17 +78,17 @@ object RowStatus {
     )
 
     /** A Bot's row always carries the Bot's name. */
-    fun title(t: TaskItem): String = t.bot?.name?.trim()?.takeIf { it.isNotEmpty() } ?: t.title.ifBlank { tr("New task") }
+    fun title(t: TaskItem): String = t.bot?.name?.trim()?.takeIf { it.isNotEmpty() } ?: t.title.ifBlank { tr("New chat") }
 
     /** The status line's text, in the app's language (the agent's own Now line stays as it wrote it). */
     fun text(t: TaskItem, v: View): String = when (word(input(t, v))) {
         Word.ROOM -> tr("Waiting for room")
-        Word.NOW -> t.now?.text?.takeIf { it.isNotBlank() } ?: tr("Working")
+        Word.NOW -> t.now?.takeIf { it.text.isNotBlank() }?.shown() ?: tr("Working")
         Word.PASSKEY -> "Passkey"
         Word.BACK -> t.remindAt?.let { tr("Back {when}", "when" to RemindTimes.text(it.toLong())) } ?: tr("Later")
         Word.LATER -> tr("Later")
-        Word.NEXT_RUN -> nextRun(t)?.let { tr("Next run {when}", "when" to RemindTimes.text(it.toLong())) } ?: "Workflow"
-        Word.WORKFLOW -> "Workflow"
+        Word.NEXT_RUN -> nextRun(t)?.let { tr("Next run {when}", "when" to RemindTimes.text(it.toLong())) } ?: tr("Scheduled")
+        Word.WORKFLOW -> tr("Scheduled")
         Word.LOGIN_EXPIRED -> tr("Login expired")
         Word.NO_MODEL -> tr("No model")
         Word.LIMIT -> "Limit"

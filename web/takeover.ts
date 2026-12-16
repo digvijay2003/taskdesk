@@ -20,3 +20,20 @@ export const handoverShown = (
 
 /** The event ⇧L and ⌘K send to the open chat: it opens the person picker (or takes a standing offer back). */
 export const HANDOVER_EVENT = 'taskdesk:handover';
+
+/** A task or Bot offered to `me` that they have not answered yet: it waits for their "Take it over". */
+export const offeredToMe = (t: { ownerOffer?: { to: string; taken?: boolean } | null; status?: string }, me: string | null): boolean =>
+  !!me && t.ownerOffer?.to === me && !t.ownerOffer.taken && t.status !== 'archived';
+
+/** The sidebar's rows with the offers to `me` first (in their order), then the rest; `all` holds every row of every
+ *  list, so an offer shows on top whatever list it would be in. Archive shows as it is. */
+export function withOffers<T extends { id: string; ownerOffer?: { to: string; taken?: boolean } | null; status?: string }>(rows: T[], all: T[], archive: boolean, me: string | null): T[] {
+  if (archive || !me) return rows;
+  const offers = all.filter((t) => offeredToMe(t, me));
+  if (!offers.length) return rows;
+  const ids = new Set(offers.map((t) => t.id));
+  return [...offers, ...rows.filter((t) => !ids.has(t.id))];
+}
+
+/** Head key of the offers' group in the sidebar (never a folder's name). */
+export const OFFER_HEAD = '\u0000offer';

@@ -39,7 +39,7 @@ export const HOOKS = {
   'cua-background': {
     events: [['PreToolUse', cuaBackgroundMatcher()]],
     script: path.join(KIT, 'hooks', 'cua-background.mjs'),
-    about: 'Work on the Mac stays in the background: no Cua foreground delivery, desktop-scoped input, bring_to_front or set_window_frame; on a Mac in Taskdesk tasks also no chrome-devtools select_page bringToFront and no shell open <url> / open -a <browser> / osascript activate',
+    about: 'Work on the Mac stays in the background: no Cua foreground delivery, desktop-scoped input, bring_to_front or set_window_frame; on a Mac in Taskdesk chats also no chrome-devtools select_page bringToFront and no shell open <url> / open -a <browser> / osascript activate',
     timeout: 10,
   },
   'pinned-installs': {

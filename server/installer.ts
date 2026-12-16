@@ -60,12 +60,12 @@ export const CUA_INSTALL = { url: 'https://cua.ai/driver/install.sh', args: ['--
 export const scriptLine = (s: { url: string; args: string[] }) => `$ bash <(curl -fsSL ${s.url})${s.args.length ? ` ${s.args.join(' ')}` : ''}`;
 
 const TEXT: Record<InstallId, { title: string; about: string }> = {
-  claude: { title: 'Claude Code', about: 'The agent that does the work in each task. Anthropic’s own installer.' },
+  claude: { title: 'Claude Code', about: 'The agent that does the work in each chat. Anthropic’s own installer.' },
   gh: { title: 'GitHub CLI', about: 'Lets agents clone, push and open pull requests once you sign in to GitHub.' },
   cua: { title: 'Cua Driver', about: 'Lets agents use apps on this Mac in the background, without your mouse.' },
   clt: {
     title: 'Apple’s Command Line Tools',
-    about: 'Optional. Agents need git to work with code; other tasks run without it. Apple’s own installer opens in its own window (about 1 GB, 5 to 15 minutes).',
+    about: 'Optional. Agents need git to work with code; other chats run without it. Apple’s own installer opens in its own window (about 1 GB, 5 to 15 minutes).',
   },
 };
 

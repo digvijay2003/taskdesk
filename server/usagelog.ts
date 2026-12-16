@@ -17,8 +17,8 @@ import { wallOf } from '../web/wallclock.ts';
 export type UsageKind = 'task' | 'workflow' | 'subagent' | 'orchestrator' | 'taskdesk' | 'outside';
 export const KINDS: UsageKind[] = ['task', 'workflow', 'subagent', 'orchestrator', 'taskdesk', 'outside'];
 export const KIND_LABEL: Record<UsageKind, string> = {
-  task: 'Task turns',
-  workflow: 'Workflow runs',
+  task: 'Chat turns',
+  workflow: 'Scheduled runs',
   subagent: 'Subagents',
   orchestrator: 'Orchestrator',
   taskdesk: 'Router, summaries',
@@ -507,7 +507,7 @@ export function whyExpensive(a: Agg & { opus: number; kinds?: Partial<Record<Usa
   const parts: string[] = [];
   if (avg >= 300e3) parts.push('big context');
   if (a.calls >= 500) parts.push('many calls');
-  if (share('workflow') > 0.5) parts.push('mostly workflow runs');
+  if (share('workflow') > 0.5) parts.push('mostly scheduled runs');
   if (share('subagent') > 0.4) parts.push('many subagents');
   if (a.cost && (a.cw * 5e-6) / a.cost > 0.3) parts.push('many cache writes');
   if (a.cost && a.opus / a.cost > 0.9) parts.push('Opus/Fable');
@@ -600,7 +600,7 @@ export function summarize(rows: UsageRow[], o: { from: number; to: number; names
       .slice(0, 12)
       .map(([id, a]) => ({
         id,
-        title: o.title?.(id) ?? (id.startsWith('k:') ? `Without a task (${KIND_LABEL[id.slice(2) as UsageKind] ?? id.slice(2)})` : id),
+        title: o.title?.(id) ?? (id.startsWith('k:') ? `Without a chat (${KIND_LABEL[id.slice(2) as UsageKind] ?? id.slice(2)})` : id),
         person: a.person,
         category: catOf(id),
         cost: a.cost,
@@ -764,7 +764,7 @@ function breakdown(days: string[], o: CostSplitOptions, tokens: TokenTally) {
           .sort((a, b) => b.cost - a.cost || b.tokens - a.tokens),
         perTask: taskRows.map(([id, t]) => ({
           id,
-          label: id === unassigned ? 'Unassigned subscriptions' : o.title?.(id) ?? (id.startsWith('k:') ? `Without a task (${KIND_LABEL[id.slice(2) as UsageKind] ?? id.slice(2)})` : id),
+          label: id === unassigned ? 'Unassigned subscriptions' : o.title?.(id) ?? (id.startsWith('k:') ? `Without a chat (${KIND_LABEL[id.slice(2) as UsageKind] ?? id.slice(2)})` : id),
           ...(t.person ? { person: t.person } : {}),
           cost: t.cost,
           share: share(t.cost),

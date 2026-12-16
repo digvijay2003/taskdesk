@@ -23,8 +23,7 @@ import { GATEWAY_TOKEN, asksFirst, offForAgents, secretsOf } from './connectors.
 import { BIN, CONFIG_DIR, NODE, fill, readJson, writeJson } from './util.mjs'
 import { dropGrantFiles, grantDir, grantEnv, grantOf, isLoopback, readCache, readOnlyTool, writeCache } from './protected.mjs'
 import { signinState } from './signin.mjs'
-import { collect, defOf, exportCred, materialize } from './credseal.mjs'
-import { LINK_NAME, parseLink } from './vaultlink.mjs'
+import { defOf, exportCred } from './credseal.mjs'
 import { getSecret } from './secrets.mjs'
 import { APP_TOKEN_KEY, appTokenAt } from './github.mjs'
 
@@ -680,7 +679,7 @@ async function protectedCall(store, name, c, req, res, body, { locals, runComman
   const answer = async m => {
     if (m.id === undefined) return null
     if (!grant) {
-      if (!FREE.has(m.method)) return rpcError(m.id, `${name} asks you first (level "Asks you"): it runs only after its owner approves it on their phone (Taskdesk asks when a task calls it).`)
+      if (!FREE.has(m.method)) return rpcError(m.id, `${name} asks you first (level "Asks you"): it runs only after its owner approves it on their phone (Taskdesk asks when a chat calls it).`)
       if (m.method === 'ping') return { jsonrpc: '2.0', id: m.id, result: {} }
       if (cache?.[m.method === 'initialize' ? 'init' : 'tools']) {
         if (m.method === 'initialize') return { jsonrpc: '2.0', id: m.id, result: { ...cache.init, protocolVersion: m.params?.protocolVersion ?? cache.init.protocolVersion ?? PROTOCOL } }
@@ -745,60 +744,57 @@ export function takeCred(person, body) {
   t.unref?.()
 }
 
-/** A renewed credential goes back to Taskdesk at once, which seals it again (writing needs only the public key); the
- *  clear copy stays only in this approval's memory. */
-export let resealTo = async (store, name, grant, cred, f = fetch) => {
-  const link = parseLink(store.secret(LINK_NAME))
-  if (!link) throw new Error('no link to Taskdesk')
-  const r = await f(`${link.url}/kitapi/connector/reseal`, { method: 'POST', headers: { authorization: `Bearer ${link.key}`, 'content-type': 'application/json' }, body: JSON.stringify({ name, grant: grant.id, token: grant.token, cred }), signal: AbortSignal.timeout(10_000) })
-  if (!r.ok) throw new Error(`Taskdesk answered ${r.status}`)
-}
-export const _setReseal = fn => (resealTo = fn)
-function reseal(store, name, grant, e, cred, log) {
-  e.cred = cred
-  resealTo(store, name, grant, cred).catch(err => log(`gateway: ${name}: the renewed sign-in was not sealed again (${err.message})`))
-}
+/** A call whose access token ends within this margin is not passed on: Taskdesk gets a new one first. */
+const MINT_MARGIN_MS = 2 * 60_000
+/** A call of a sealed connector whose access token ends now: Taskdesk asks the approving device for a new one (it
+ *  refreshes again without asking the person while the approval lasts) and hands it over, then calls again. */
+export const MINT_NEEDED = -32051
 
-/** A call of a sealed connector with an approval: its credential from the approval only, never from a file here. */
-async function sealedCall(store, name, c, req, res, body, grant, e, { locals, runCommand, f, log }) {
+/**
+ * A call of a sealed connector with an approval: only with the access token the approving device minted
+ * (docs/security-model.md "Connector sign-ins: the device mints the access token"). Nothing here can refresh it: a
+ * remote connector's entry has no refresh token, a local one gets the token alone (lib/protected.mjs grantEnv).
+ */
+async function sealedCall(store, name, c, req, res, body, grant, e, { locals, runCommand, f }) {
   // Only for the connector it was sealed for: another URL or program since gets nothing.
   if (e.cred.def && e.cred.def !== defOf(c)) return send(res, 200, rpcError(idOf(body), `${name}: taskdesk: the connector changed since its sign-in was sealed: sign it in again (Taskdesk › Connectors)`))
+  const m = e.cred.minted
+  const keysOnly = !m && !e.cred.logins && !e.cred.files
+  if (!keysOnly && (typeof m?.accessToken !== 'string' || !m.accessToken)) return send(res, 200, rpcError(idOf(body), `${name}: taskdesk: this approval carries no access token. Update the Taskdesk app on the device that approved it and approve again.`))
+  if (m && !(Number(m.expiresAt) - Date.now() > MINT_MARGIN_MS)) return send(res, 200, rpcError(idOf(body), `${name}: taskdesk: the access token ends; Taskdesk asks the approving device for a new one`, MINT_NEEDED))
   if (c.type !== 'stdio') {
-    // A remote connector: its OAuth sign-in and keys from the approval, in memory.
+    // A remote connector: the access token and keys from the approval, in memory; never refreshed or kept here.
     const overlay = {
       ...store,
       refreshKey: n => `${store.dir}|${n}#${grant.id}`,
-      logins: () => ({ ...store.logins(), [name]: e.cred.logins }),
-      saveLogin: (n, entry) => (n === name ? reseal(store, name, grant, e, { ...e.cred, logins: entry }, log) : store.saveLogin(n, entry)),
+      logins: () => (m ? { ...store.logins(), [name]: { serverUrl: c.url, accessToken: m.accessToken, expiresAt: Number(m.expiresAt) } } : store.logins()),
+      saveLogin: (n, entry) => (n === name ? undefined : store.saveLogin(n, entry)),
       secret: n => e.cred.keys?.[n] ?? store.secret(n),
     }
     return passThrough(overlay, name, c, req, res, body, f)
   }
-  // A local one: the approval's own server, its token files in the approval's folder on tmpfs.
+  // A local one: the approval's own server with that access token; a new token (the device refreshed) starts a new one.
   const id = `${store.name}/${name}#${grant.id}`
+  const tokenKey = m ? crypto.createHash('sha256').update(m.accessToken).digest('hex').slice(0, 16) : 'keys'
   let slot = locals.get(id)
+  if (slot && slot.token !== tokenKey) {
+    slot.l.stop()
+    slot = null
+  }
   if (!slot) {
-    const dir = grantDir(store.name, grant.id)
-    const mat = materialize(c, e.cred, dir)
-    const l = new Local(name, [...runCommand(), name], { ...process.env, TASKDESK_KIT_HOME: store.dir, TASKDESK_KIT_GRANT_ENV: JSON.stringify(mat.env), TASKDESK_KIT_GRANT_KEYS: JSON.stringify(e.cred.keys ?? {}) }, GRANT_IDLE_MS)
-    const check = () => {
-      const now = collect(e.cred, mat.files)
-      if (now) reseal(store, name, grant, e, now, log)
-    }
+    const dir = path.join(grantDir(store.name, grant.id), tokenKey)
+    const extra = m ? grantEnv(c, m.accessToken, { dir, expiresAt: Number(m.expiresAt), scopes: typeof m.scope === 'string' ? m.scope.split(/\s+/).filter(Boolean) : undefined, account: m.account }) : { env: {} }
+    const l = new Local(name, [...runCommand(), name], { ...process.env, TASKDESK_KIT_HOME: store.dir, TASKDESK_KIT_GRANT_ENV: JSON.stringify(extra.env), TASKDESK_KIT_GRANT_KEYS: JSON.stringify(e.cred.keys ?? {}) }, GRANT_IDLE_MS)
+    const mine = { l, key: 'sealed', token: tokenKey }
     l.onStop = () => {
-      check()
-      dropGrantFiles(dir)
-      locals.delete(id)
+      dropGrantFiles(extra.dir)
+      if (locals.get(id) === mine) locals.delete(id)
     }
-    slot = { l, key: 'sealed', check }
+    slot = mine
     locals.set(id, slot)
-    setTimeout(() => slot.l.stop(), Math.max(1000, e.until - Date.now())).unref?.()
+    setTimeout(() => mine.l.stop(), Math.max(1000, Math.min(e.until, m ? Number(m.expiresAt) : e.until) - Date.now())).unref?.()
   }
-  try {
-    return await local(slot.l, req, res, body)
-  } finally {
-    slot.check()
-  }
+  return local(slot.l, req, res, body)
 }
 
 /** The free messages of a sealed connector without an approval (initialize, ping, tools/list) from the list kept at
@@ -847,7 +843,7 @@ function keepFree(store, name, body, text) {
  *  tools/list or a notification, or null when all of them may pass. */
 export function asksRefusal(name, body) {
   let j
-  const text = `${name} asks you first (level "Asks you"): it runs only after its owner approves it on their phone (Taskdesk asks when a task calls it).`
+  const text = `${name} asks you first (level "Asks you"): it runs only after its owner approves it on their phone (Taskdesk asks when a chat calls it).`
   try {
     j = JSON.parse(body.toString())
   } catch {
@@ -933,7 +929,7 @@ export function serve({ hosts, port = gatewayPort(), single, runCommand = () => 
     if (grant && sealed) {
       const e = credOf(store, name, grant)
       if (!e) return send(res, 200, rpcError(idOf(body), `${name}: taskdesk: this approval's credential is not here (the gateway restarted)`, CRED_MISSING))
-      return sealedCall(store, name, c, req, res, body, grant, e, { locals, runCommand, f, log })
+      return sealedCall(store, name, c, req, res, body, grant, e, { locals, runCommand, f })
     }
     // A free answer of a connector at "Asks you" is kept for the time its credential is sealed.
     const keep = asksFirst(c) && !grant ? (text => keepFree(store, name, body, text)) : null

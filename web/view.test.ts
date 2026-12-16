@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { botAway, fixedBotListed, needsYou, needsYouShown, quietAway, viewOf, type View, type ViewTask } from './view.ts';
+import { botAway, fixedBotListed, needsYou, needsYouShown, quietAway, viewFor, viewOf, type View, type ViewTask } from './view.ts';
 
 type Case = { name: string; task: Omit<ViewTask, 'remindAt' | 'workflow'> & { remindIn?: number; workflow?: boolean; bot?: boolean }; view: string };
 const { cases } = JSON.parse(fs.readFileSync(new URL('./view.cases.json', import.meta.url), 'utf8')) as { cases: Case[] };
@@ -100,4 +100,15 @@ test('a fixed Bot (assistant, Inbox manager) has a row only while it works or ne
   assert.equal(fixedBotListed({ ...idle, pending: 'ask', asking: true }, NOW), true, 'an open card');
   assert.equal(fixedBotListed({ ...idle, pending: 'error' }, NOW), true, 'an error');
   assert.equal(fixedBotListed({ ...idle, workflow: undefined, pending: 'reply' }, NOW), false, 'the Inbox manager after a round');
+});
+
+test('viewFor: a teammate’s task offered to me is in my Needs you, wherever it is for its owner', () => {
+  const base = { owner: 'ana', status: 'archived', busy: false, pending: null } as const;
+  const offered = { ...base, ownerOffer: { to: 'ben' } };
+  assert.equal(viewFor(offered as never, 'ben'), 'input');
+  assert.equal(viewFor(offered as never, 'ana'), 'archived', 'the owner sees it where it is');
+  assert.equal(viewFor({ ...offered, status: 'working', busy: true } as never, 'ben'), 'input');
+  assert.equal(viewFor({ ...offered, status: 'input', remindAt: Date.now() + 60_000 } as never, 'ben'), 'input');
+  assert.equal(viewFor({ ...base, ownerOffer: { to: 'ben', taken: true } } as never, 'ben'), 'archived', 'taken: it moves soon');
+  assert.equal(viewFor(offered as never, null), 'archived', 'single-user');
 });

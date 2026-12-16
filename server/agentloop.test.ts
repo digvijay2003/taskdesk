@@ -541,6 +541,42 @@ test('instructions: the person\'s CLAUDE.md with imports, then the project\'s CL
   assert.equal(loopInstructions(fs.mkdtempSync(path.join(dir, 'none-')), fs.mkdtempSync(path.join(dir, 'nohome-'))), '');
 });
 
+test('instructions: @ imports as Claude Code reads them: inside a sentence too, never in code, relative to the file', () => {
+  const home = fs.mkdtempSync(path.join(dir, 'imp-home-'));
+  const repo = path.join(home, 'repo');
+  fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
+  fs.mkdirSync(path.join(repo, 'docs', 'deep'), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'README.md'), 'README TEXT');
+  fs.writeFileSync(path.join(repo, 'package.json'), '{"scripts":{"test":"PKG TEST"}}');
+  fs.writeFileSync(path.join(repo, 'docs', 'git.md'), 'GIT RULES, see @deep/more.md');
+  fs.writeFileSync(path.join(repo, 'docs', 'deep', 'more.md'), 'MORE RULES');
+  fs.writeFileSync(path.join(repo, 'docs', 'Design Docs.md'), 'DESIGN DOCS');
+  for (const f of ['inline.md', 'span.md', 'fence.md', 'quoted.md']) fs.writeFileSync(path.join(repo, f), f.toUpperCase());
+  fs.writeFileSync(path.join(repo, 'CLAUDE.md'), [
+    'See @README.md for project overview and @package.json for available npm commands.',
+    '- git workflow @docs/git.md',
+    '- API conventions @docs/Design\\ Docs.md',
+    'Mention `@span.md` in backticks, and a handle like @someone or a mail a@inline.md is no import.',
+    'A quoted one: @"quoted.md".',
+    '```',
+    '@fence.md',
+    '```',
+    '@inline.md',
+  ].join('\n'));
+  const text = loopInstructions(repo, home);
+  for (const t of ['README TEXT', 'PKG TEST', 'GIT RULES', 'MORE RULES', 'DESIGN DOCS', 'INLINE.MD']) assert.ok(text.includes(t), `imports ${t}`);
+  for (const t of ['SPAN.MD', 'FENCE.MD', 'QUOTED.MD']) assert.ok(!text.includes(t), `does not import ${t}`);
+  // A line that is only an import is replaced by the file, as before; the sentence keeps its words.
+  assert.match(text, /```\n@fence\.md\n```\nContents of .*inline\.md:\n\nINLINE\.MD/);
+  assert.match(text, /See @README\.md for project overview/);
+  // Imports follow the text of the file that has them, in order; a nested one is relative to its own file.
+  assert.ok(text.indexOf('A quoted one') < text.indexOf('README TEXT') && text.indexOf('README TEXT') < text.indexOf('PKG TEST'));
+  assert.ok(text.indexOf('GIT RULES') < text.indexOf('MORE RULES'));
+  // The sentence's own full stop is no part of the path.
+  fs.writeFileSync(path.join(repo, 'CLAUDE.md'), 'Read @README.md.');
+  assert.ok(loopInstructions(repo, home).includes('README TEXT'));
+});
+
 test('engines: a custom endpoint runs on the loop only by its own setting; loop session ids are foreign to Claude Code', async () => {
   const { engineOf } = await import('./providers.ts');
   const { foreignSession } = await import('./engines.ts');
@@ -715,4 +751,37 @@ test('complete tries again when the connection drops mid-stream (#3251)', async 
   assert.equal(ans.finish, 'stop');
   assert.equal(calls, 2);
 
+});
+
+test('runLoop reads queued messages between tool calls and before ending a turn', async () => {
+  const queued = ['Also check README.md'];
+  const endQueued = ['One last question'];
+  const s = await fakeServer([
+    { calls: [{ name: 'Bash', args: { command: 'echo step1' } }] },
+    { text: 'Checked step1 and README.' },
+    { text: 'Answered the last question.' },
+  ]);
+  const r = await runLoop(
+    {
+      ...base(s.url, 'queued'),
+      takeMessages: () => {
+        if (queued.length) return queued.splice(0);
+        if (s.seen.length === 2 && endQueued.length) return endQueued.splice(0);
+        return [];
+      },
+    },
+    'start',
+    'loop-queued',
+  );
+  await s.close();
+  assert.equal(r.stopped, 'end');
+  assert.equal(r.steps, 3);
+  assert.equal(r.lastText, 'Answered the last question.');
+  // Step 2 received the tool result followed immediately by the queued user message.
+  const step2 = s.seen[1].req.messages;
+  assert.equal(step2.at(-2)?.role, 'tool');
+  assert.deepEqual(step2.at(-1), { role: 'user', content: 'Also check README.md' });
+  // Step 3 ran because another queued message arrived right as step 2 answered without tool calls.
+  const step3 = s.seen[2].req.messages;
+  assert.deepEqual(step3.at(-1), { role: 'user', content: 'One last question' });
 });

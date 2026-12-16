@@ -1,0 +1,44 @@
+name: Hard site
+description: A site that blocks the server browser or locks accounts signed in from a server
+title: "Hard site: "
+labels: [hard-site]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Taskdesk keeps one list of sites that refuse servers or lock accounts that sign in from one (`server/hardsites.json`, docs/hard-sites.md). Sites on it get a warning before a sign-in and go through the home IP by default. From the app, the "Report to Taskdesk" tickbox on the blocked-site card does the same without GitHub.
+  - type: input
+    id: site
+    attributes:
+      label: Site
+      description: The domain only, e.g. example.com. No addresses with paths, no account names.
+    validations:
+      required: true
+  - type: dropdown
+    id: what
+    attributes:
+      label: What happened?
+      options:
+        - It shows a bot check that never passes
+        - It shows "Access denied" or a block page
+        - It refuses the sign-in from the server
+        - It locked or banned the account after a sign-in from the server
+        - Something else
+    validations:
+      required: true
+  - type: dropdown
+    id: exit
+    attributes:
+      label: Which address did the server browser use?
+      options:
+        - The server's own address
+        - A VPN or datacenter proxy
+        - A home IP (residential or ISP proxy), and it still failed
+        - I don't know
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: Whose check it showed (Cloudflare, Akamai, DataDome, …), how often, and whether a home IP helped. Remove anything private.
