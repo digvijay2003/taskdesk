@@ -1693,10 +1693,18 @@ export async function send(taskId: string, text: string, mode: Mode, by: UserBy 
     }
     task = getTask(taskId);
     if (!task) return;
-    // Stopped while it was transcribed or waited (`stop` ended the transcription, STOPPED): like the messages a stop
-    // leaves unread in a turn, no session reads it (the chat keeps it; Transcribe again sends it). A task still
-    // Working for it stops now.
+    // Stopped while it was transcribed or waited. The stopped voice message gives the agent nothing (`stop` ended its
+    // transcription, STOPPED; the chat keeps it and Transcribe again sends it). A message that only waited for a voice
+    // message (typed, a card's answer, files, a voice message transcribed in time) the agent never read: like the
+    // messages a stop keeps in a turn (#3324), it stays "Queued" and the next message or Resume hands it to the agent
+    // first. A card it answers is answered now, as by a message a turn reads. A task still Working for it stops now.
     if (stoppedSince(taskId, ev.at)) {
+      if (forAgent.trim()) {
+        const words = agentWords(task, opts.context ? `${opts.context}\n${forAgent}` : forAgent, by, from, opts.explain, false).text;
+        const answers = opts.explain === undefined && (by === 'person' || !!askId);
+        const note = answers ? markAnswered(taskId, askId, from ? personName(from) : ownerName(task), by === 'person' ? text : null, ev.id) : '';
+        keepUnread(taskId, [{ text: task.incognito ? words : words + note, evIds: [ev.id] }]);
+      }
       if (!running.has(taskId) && task.status === 'working' && !task.busy) {
         stoppedRow(taskId);
         updateTask(taskId, { status: 'input', pending: 'stopped' });
@@ -1774,6 +1782,21 @@ export function retryVoiceMessage(taskId: string, evId: string): string | null {
   return null;
 }
 
+/** What the agent reads of a message, before the notes of its turn (`deliver`, and a message a Stop keeps in `send`):
+ *  a teammate's message behind a "[… wrote this, not …]" line, an Explain click with its note. `command`: a slash
+ *  command that runs as one; one that cannot run now (`runsNow` false: a turn works, or a Stop keeps it for the next
+ *  turn's message) goes as text with a note. */
+function agentWords(task: Task, agentText: string, by: UserBy, from: string | null, explain: string | undefined, runsNow: boolean): { text: string; command: boolean } {
+  const incog = !!task.incognito;
+  const teammate = !!(from && task.owner && from !== task.owner);
+  const isCommand = !incog && !teammate && by === 'person' && explain === undefined && isAgentCommand(agentText, task.commands);
+  const command = isCommand && runsNow;
+  if (isCommand && !command) agentText = `[Taskdesk: ${from ? personName(from) : ownerName(task)} sent this slash command while you worked. It runs only as a message of its own between turns, so it did not run; they can send it again when you are done.]\n${agentText}`;
+  if (incog || command) return { text: agentText, command };
+  const words = teammate ? `[${personName(from)} wrote this, not ${ownerName(task)}: ${personName(from)} works with ${ownerName(task)} on this Taskdesk.]\n${agentText}` : agentText;
+  return { text: words + (explain ?? ''), command };
+}
+
 /** The second half of `send`: the event is in the chat; hand `agentText` to the running session or start a turn.
  *  `opts.unlinked`: the text belongs to no chat row of its own (a voice message transcribed again). */
 async function deliver(task: Task, ev: ChatEvent, text: string, agentText: string, mode: Mode, by: UserBy, askId: string | undefined, from: string | null, opts: { explain?: string; unlinked?: boolean }) {
@@ -1797,13 +1820,8 @@ async function deliver(task: Task, ev: ChatEvent, text: string, agentText: strin
     // note in front, so it does not run (the reply box refuses it while the agent works; this is for other senders).
     // A teammate's message in an owned task is never a command: it would run in the owner's session as the owner, so
     // it goes as text behind the "[… wrote this, not …]" line (commandRefused in routes/tasks.ts relies on that).
-    const teammate = !!(from && task.owner && from !== task.owner);
-    const isCommand = !incog && !teammate && by === 'person' && opts.explain === undefined && isAgentCommand(agentText, task.commands);
     const busyRun = running.get(taskId);
-    const command = isCommand && !(busyRun && !busyRun.parked && !isStopped(busyRun));
-    if (isCommand && !command) agentText = `[Taskdesk: ${from ? personName(from) : ownerName(task)} sent this slash command while you worked. It runs only as a message of its own between turns, so it did not run; they can send it again when you are done.]\n${agentText}`;
-    const forAgent0 = incog || command ? agentText : teammate ? `[${personName(from)} wrote this, not ${ownerName(task)}: ${personName(from)} works with ${ownerName(task)} on this Taskdesk.]\n${agentText}` : agentText;
-    const forAgent = incog || command ? agentText : forAgent0 + (opts.explain ?? '');
+    const { text: forAgent, command } = agentWords(task, agentText, by, from, opts.explain, !(busyRun && !busyRun.parked && !isStopped(busyRun)));
     const who = from ? personName(from) : ownerName(task);
     // A session the service stop already ended (park) reads nothing more: the message waits for the restart.
     const run0 = running.get(taskId);
