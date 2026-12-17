@@ -222,6 +222,18 @@ test('CSV and TSV previews read the UTF-16 byte order mark before splitting rows
   assert.deepEqual(populatedPreviewRows(await documentPage('tsv', 'cities.tsv', tsv, '')), rows);
 });
 
+test('CSV and TSV previews read a file that is not UTF-8 as Windows-1252, as Excel on Windows saves a CSV', async () => {
+  // Excel's "CSV (Comma delimited)": ü, ö, ç and è are their Latin-1 bytes, € is 0x80 (Windows-1252), one byte each.
+  const csv = Buffer.from('Name;Ort;Betrag\r\nMüller;Köln;12,50 \x80\r\nFrançois;Genève;7,00 \x80\r\n', 'latin1');
+  const tsv = Buffer.from('Name\tOrt\r\nMüller\tKöln\r\n', 'latin1');
+  assert.deepEqual(populatedPreviewRows(await documentPage('csv', 'kunden.csv', csv, '')), [['Name', 'Ort', 'Betrag'], ['Müller', 'Köln', '12,50 €'], ['François', 'Genève', '7,00 €']]);
+  assert.deepEqual(populatedPreviewRows(await documentPage('tsv', 'kunden.tsv', tsv, '')), [['Name', 'Ort'], ['Müller', 'Köln']]);
+  // UTF-8, with or without its mark, reads as before.
+  for (const text of ['Name;Ort\nMüller;Köln\n', '﻿Name;Ort\nMüller;Köln\n']) {
+    assert.deepEqual(populatedPreviewRows(await documentPage('csv', 'kunden.csv', Buffer.from(text), '')), [['Name', 'Ort'], ['Müller', 'Köln']]);
+  }
+});
+
 test('CSV preview keeps decimal commas in semicolon-separated amounts', async () => {
   const csv = 'Price;Tax;Total\n10,00;1,10;11,10\n20,00;2,20;22,20\n30,00;3,30;33,30\n40,00;4,40;44,40\n';
   assert.equal(guessSep(csv), ';');
