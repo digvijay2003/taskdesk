@@ -220,6 +220,10 @@ const clean = (v: unknown): string | undefined => { const s = str(v).trim(); ret
 function okUrl(u: string): string | undefined {
   const s = u.trim();
   if (!s || /\s/.test(s)) return undefined;
+  // Google Password Manager (Chrome, Edge, Brave) names an app `android://<certificate hash>@<package>/`: the app is the
+  // package, as Bitwarden reads it; the hash is not kept.
+  const google = /^android:\/\/\S*@([^/@]+)\/?$/i.exec(s);
+  if (google) return okUrl(`androidapp://${google[1]}`);
   if (/^androidapp:\/\//i.test(s)) return /^androidapp:\/\/[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+\/?$/.test(s) ? s.replace(/^androidapp/i, 'androidapp').replace(/\/$/, '') : undefined;
   if (/^https?:\/\//i.test(s)) return s;
   if (/^[a-z][a-z0-9+.-]*:/i.test(s) && !/^[^/:]+:\d+(\/|$)/.test(s)) return undefined; // another scheme (host:port stays)
@@ -280,7 +284,8 @@ function finish(r: Raw): ImportedItem | null {
   if (!password && !username && !totp && !notes && !card) return null;
   const kind: ImportedItem['kind'] = card ? 'card' : !password && !username && !totp ? 'note' : 'login';
   const web = urls.find((u) => !/^androidapp:/i.test(u));
-  const title = clean(r.title) ?? (web && hostOf(web)) ?? username ?? 'Untitled';
+  const app = urls.find((u) => /^androidapp:/i.test(u))?.slice('androidapp://'.length); // Chrome leaves some app names empty
+  const title = clean(r.title) ?? (web && hostOf(web)) ?? app ?? username ?? 'Untitled';
   const item: ImportedItem = { kind, title, urls };
   if (username) item.username = username;
   if (password) item.password = password;

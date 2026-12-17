@@ -99,6 +99,20 @@ test('Chrome CSV: title, url, notes; a row without anything useful is skipped; b
   assert.equal(r.items[1].notes, 'my note');
 });
 
+test("Chrome CSV: a login saved in an Android app keeps its app (android://<hash>@<package>/ is androidapp://<package>)", () => {
+  const r = read('Chrome Passwords.csv', lines(
+    'name,url,username,password,note',
+    ',android://dSnB6-IoZx3jXZ8bYZ4GVBWJ4E5KHzjl_rGbg-vB2N5mvyPqLyxP9Te4cHJ9RryWuqlLe_WnZLymGXAnypRtwg==@com.netflix.mediaclient/,alice@example.com,fake-pw-1,',
+    'Instagram,android://Q2VydA+/hash==@com.instagram.android/,alice_ig,fake-pw-2,',
+    'Odd,android://hash@nodot/,bob,fake-pw-3,',
+  ), 'chrome-csv');
+  assert.deepEqual(r.items.map((i) => [i.title, i.urls]), [
+    ['com.netflix.mediaclient', ['androidapp://com.netflix.mediaclient']], // an empty name: the app, not the username
+    ['Instagram', ['androidapp://com.instagram.android']],
+    ['Odd', []], // not a package name: dropped, as before
+  ]);
+});
+
 test('Firefox CSV: title from the host, guid as the source id', () => {
   const r = read('logins.csv', lines(
     '"url","username","password","httpRealm","formActionOrigin","guid","timeCreated","timeLastUsed","timePasswordChanged"',

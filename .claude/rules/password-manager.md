@@ -28,3 +28,5 @@ Dreamshift's own password manager (docs/passwords.md, the default way): `server/
 
 See also (notes that name the same files; read them before you change shared rules): `http-server-routes`, `android-app`.
 - Kind `secret` (Settings › Passwords and keys › Keys, `.claude/rules/secrets.md`): left out of `itemsOf`, `phoneVaultsOf` and agent changes; `openSecretValue`, `secretValuesWithToken`, `noteSecret`. Vault tokens on a computer: `tokenstore.ts` (`<data>/secrets`, the Keychain `taskdesk-vault` on a Mac).
+
+Import of app logins (`okUrl` in `server/pwimport.ts`, #4726): Google Password Manager's `android://<certificate hash>@<package>/` (the Chrome, Edge and Brave CSV) is read as `androidapp://<package>`, the form the phone app fills by, and the package must pass the same check; the hash is dropped. A login with no name and no website is titled with its app's package (`finish`). Test in `server/pwimport.test.ts`.
