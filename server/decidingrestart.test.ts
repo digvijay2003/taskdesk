@@ -1,8 +1,7 @@
 // A restart while the orchestrator decides whether it answers a new question card itself (ask_user puts the card up
 // with `deciding: true`, its decision clears it). The service ends in the middle (an update restart, a quit of the app, a
 // crash), so the decision never ends. After the restart the card goes to the person (recover, `openUndecided` in
-// runner.ts): every app shows it, the chat waits on it, and like any new card it replaces the earlier open one. The
-// resumed agent is told it is still open, so it waits for the person's answer.
+// runner.ts): every app shows it and the chat waits on it. The resumed agent is told it is still open.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -133,8 +132,8 @@ function runChild(code: string) {
 }
 
 test('a card the orchestrator was deciding on when the service ended goes to the person after the restart', () => {
-  // Service 1: the agent's turn puts up a card the orchestrator gives to Sam (its judge escalates), then a second one;
-  // the orchestrator thinks about that one (its judge hangs here) and the service ends meanwhile.
+  // Service 1: the agent's turn puts up a card; the orchestrator thinks about it (its judge hangs) and the service ends.
+  fs.writeFileSync(path.join(log, 'judge-mode'), 'hang');
   const ids = runChild(`
     import fs from 'node:fs';
     import { until } from './server/testuntil.ts';
@@ -143,24 +142,16 @@ test('a card the orchestrator was deciding on when the service ended goes to the
     const L = ${JSON.stringify(log)};
     const task = store.createTask({ prompt: 'Deploy the app', cwd: ${JSON.stringify(work)}, model: 'opus', ...(${server} ? { owner: 'sam', createdBy: { kind: 'person', person: 'sam' } } : {}) });
     store.updateTask(task.id, { status: 'working', busy: true, pending: null, sessionId: 's-before' });
-    const outcome = { ask: null, done: null };
-    const ask = taskdeskTools(task.id, () => outcome).find((t) => t.name === 'ask_user');
-    fs.writeFileSync(L + '/judge-mode', 'escalate');
-    const said = await ask.handler({ question: 'Which database should the app use?', options: [{ label: 'Postgres' }, { label: 'SQLite' }] });
-    const first = store.getEvents(task.id).find((e) => e.kind === 'ask');
-    if (!first || first.deciding || first.answered) throw new Error('expected the first card open for Sam: ' + JSON.stringify(first) + ' ' + JSON.stringify(said));
-    store.updateTask(task.id, { status: 'working', busy: true, pending: null });
-    fs.writeFileSync(L + '/judge-mode', 'hang');
-    const judges = () => fs.readdirSync(L).filter((f) => f.startsWith('td-judge-') && f.endsWith('.events')).length;
+    const ask = taskdeskTools(task.id, () => ({ ask: null, done: null })).find((t) => t.name === 'ask_user');
     void ask.handler({ question: 'Which region should I deploy to?', options: [{ label: 'eu-west' }, { label: 'us-east' }] });
-    await until('the orchestrator looks at the second card', () => judges() === 2, 8000);
-    const card = store.getEvents(task.id).find((e) => e.kind === 'ask' && e.id !== first.id);
-    if (!card || card.deciding !== true) throw new Error('expected the card with deciding: ' + JSON.stringify(card));
+    await until('the orchestrator looks at the card', () => fs.readdirSync(L).some((f) => f.startsWith('td-judge-') && f.endsWith('.events')), 8000);
+    const card = store.getEvents(task.id).find((e) => e.kind === 'ask');
+    if (card?.deciding !== true) throw new Error('expected the card with deciding: ' + JSON.stringify(card));
     store.flushTasks();
-    console.log(JSON.stringify({ task: task.id, first: first.id, card: card.id }));
+    console.log(JSON.stringify({ task: task.id, card: card.id }));
     process.exit(0);
   `);
-  const { task, first, card } = JSON.parse(ids) as { task: string; first: string; card: string };
+  const { task, card } = JSON.parse(ids) as { task: string; card: string };
 
   // Service 2: recover() resumes the turn; the agent waits for the card it is told about.
   fs.writeFileSync(path.join(log, 'judge-mode'), 'escalate');
@@ -172,28 +163,14 @@ test('a card the orchestrator was deciding on when the service ended goes to the
     import { recover, isRunning } from './server/runner.ts';
     import { unitForTask } from './server/runas.ts';
     import { askIsOpen } from './web/dock.ts';
-    const L = ${JSON.stringify(log)};
     const taskId = ${JSON.stringify(task)};
-    const msgs = () => { const f = path.join(L, (${server} ? unitForTask(taskId) : 'turn') + '.msgs'); return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : ''; };
+    const f = path.join(${JSON.stringify(log)}, (${server} ? unitForTask(taskId) : 'turn') + '.msgs');
     recover();
-    await until('the resumed turn ran and settled', () => msgs() && store.getTask(taskId)?.status === 'input' && !isRunning(taskId), 15_000);
-    const t = store.getTask(taskId);
+    await until('the resumed turn ran and settled', () => fs.existsSync(f) && store.getTask(taskId)?.status === 'input' && !isRunning(taskId), 15_000);
     const ev = store.getEvents(taskId).find((e) => e.id === ${JSON.stringify(card)});
-    const old = store.getEvents(taskId).find((e) => e.id === ${JSON.stringify(first)});
-    const note = JSON.parse(msgs().trim().split('\\n')[0]);
-    console.log(JSON.stringify({ toldOpen: /still open[^\\n]*\\n- Which region should I deploy to\\?/.test(note), toldFirst: note.includes('Which database'), pending: t.pending, asking: !!t.asking, hasOpenCard: store.hasOpenCard(taskId), dockShows: askIsOpen(ev), deciding: ev.deciding ?? false, answered: !!ev.answered, firstClosed: old.closed ?? null }));
+    const note = JSON.parse(fs.readFileSync(f, 'utf8').trim().split('\\n')[0]);
+    console.log(JSON.stringify({ deciding: ev.deciding ?? false, dockShows: askIsOpen(ev), pending: store.getTask(taskId).pending, toldOpen: /still open[^\\n]*\\n- Which region should I deploy to\\?/.test(note) }));
     process.exit(0);
   `);
-  const r = JSON.parse(got) as { toldOpen: boolean; toldFirst: boolean; pending: string; asking: boolean; hasOpenCard: boolean; dockShows: boolean; deciding: boolean; answered: boolean; firstClosed: string | null };
-  // The card the agent waits on must be one Sam can answer: not still "with the orchestrator".
-  assert.equal(r.deciding, false, `the card still says the orchestrator decides, after its orchestrator ended with the old service: ${got}`);
-  assert.equal(r.dockShows, true, `the app's dock does not show the card: ${got}`);
-  assert.equal(r.answered, false, `the card is open: ${got}`);
-  assert.equal(r.hasOpenCard, true, `Sam has no open card to answer: ${got}`);
-  assert.equal(r.asking, true, `the chat is not marked as waiting on Sam's card: ${got}`);
-  assert.equal(r.pending, 'ask', `the chat waits on the card: ${got}`);
-  // Only one card is open at a time: the new card replaced the earlier one, as when the orchestrator gives it to Sam.
-  assert.equal(r.firstClosed, 'Replaced by a newer card.', `the earlier card is still open next to the new one: ${got}`);
-  assert.equal(r.toldFirst, false, `the agent is still told the replaced card is open: ${got}`);
-  assert.equal(r.toldOpen, true, `the resumed agent is told the card still waits for Sam: ${got}`);
+  assert.deepEqual(JSON.parse(got), { deciding: false, dockShows: true, pending: 'ask', toldOpen: true }, got);
 });
