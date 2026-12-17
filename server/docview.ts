@@ -454,7 +454,9 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
   const general = () => (Number.isInteger(v) ? String(v) : String(Number(v.toPrecision(11))));
   if (!code || /^general$/i.test(code) || code === '@') return general();
   const sec = code.split(';');
-  const pick = v < 0 && sec[1] ? sec[1] : v === 0 && sec[2] ? sec[2] : sec[0]!;
+  // The section goes by how many there are, an empty one too: it shows nothing, so `0;-0;;@` (Microsoft's way to hide
+  // zero values) hides a zero and `0;` a negative number.
+  const pick = v < 0 && sec.length > 1 ? sec[1] : v === 0 && sec.length > 2 ? sec[2] : sec[0]!;
   const bare = pick.replace(/"[^"]*"/g, '').replace(/\\./g, '').replace(BRACKETS, '');
   // An elapsed time counts on past a day: `[h]:mm` (also `[hh]`, or after `[Red]` or `[$-409]`) is 36:00 for 1.5 days,
   // `[mm]:ss` 2160:00, `[ss]` 129600; the unit in brackets has no limit, the ones after it wrap as on a clock.

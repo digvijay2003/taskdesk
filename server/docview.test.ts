@@ -335,6 +335,30 @@ test('xlsx: built-in date ids of East Asian and Thai Excel show dates, not seria
   assert.deepEqual(cells, ['2026-01-01', '2026-01-01', '46023.0', '2026-01-01', '18:00:00', '12:00', '1,234.50']);
 });
 
+test('xlsx: an empty section of a number format shows nothing, as in Excel (0;-0;;@ hides zeros)', () => {
+  // Microsoft's way to hide zero values: the third section, for zero, is empty.
+  assert.equal(formatNumber(5, '0;-0;;@'), '5');
+  assert.equal(formatNumber(-5, '0;-0;;@'), '-5');
+  assert.equal(formatNumber(0, '0;-0;;@'), '');
+  assert.equal(formatNumber(0, '#,##0.00;-#,##0.00;'), '');
+  assert.equal(formatNumber(0, '#,##0_);(#,##0);'), '');
+  assert.equal(formatNumber(-5, '#,##0_);(#,##0);'), '(5)');
+  // Two sections, the second empty: a negative number shows nothing; a zero takes the first.
+  assert.equal(formatNumber(-5, '0;'), '');
+  assert.equal(formatNumber(0, '0;'), '0');
+  assert.equal(formatNumber(0, '0;;'), '');
+  // A price list whose zero rows the format hides.
+  const buf = zip({
+    'xl/workbook.xml': `<workbook xmlns:r="${R}"><sheets><sheet name="Prices" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels': `<Relationships><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${R}/styles" Target="styles.xml"/></Relationships>`,
+    'xl/styles.xml': '<styleSheet><numFmts><numFmt numFmtId="164" formatCode="0;-0;;@"/></numFmts><cellXfs><xf/><xf numFmtId="164"/></cellXfs></styleSheet>',
+    'xl/worksheets/sheet1.xml': '<worksheet><sheetData><row r="1"><c r="A1" s="1"><v>12</v></c></row><row r="2"><c r="A2" s="1"><v>0</v></c></row><row r="3"><c r="A3" s="1"><v>7</v></c></row></sheetData></worksheet>',
+  });
+  const html = xlsxPage('s.xlsx', buf, '');
+  const a = (row: number) => new RegExp(`<tr><th>${row}</th><td[^>]*>([^<]*)</td>`).exec(html)?.[1];
+  assert.deepEqual([a(1), a(2), a(3)], ['12', '', '7']);
+});
+
 test('pptx: slides in order, placeholders placed by the layout, text sizes, pictures, theme colours', () => {
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
   const buf = zip({
