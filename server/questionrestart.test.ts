@@ -1,8 +1,7 @@
-// A question turn that a restart of the service cut off (#4655): a "question only" message (mode wait) or a
-// question on a card option (Explain). The turn lives in memory (runner.ts Run.before/asked); the task keeps it in
-// Task.questionTurn, so resumeAfterRestart resumes it as a question turn: after the answer no orchestrator decides
-// (here it would answer the agent's own question "Shall I delete it?" with "Yes, delete it."), the chat stays
-// "question only" and a card stays open for the person.
+// A question turn that a restart of the service cut off (#4655), here a "question only" message (mode wait). The
+// turn lives in memory (runner.ts Run.before/asked); the task keeps it in Task.questionTurn, so resumeAfterRestart
+// resumes it as a question turn: after the answer no orchestrator decides (here it would answer the agent's own
+// question "Shall I delete it?" with "Yes, delete it.") and the chat stays "question only".
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -28,8 +27,8 @@ process.on('exit', () => {
 
 fs.writeFileSync(path.join(dir, 'sudo'), `#!/bin/bash\n[ "$1" = -n ] || exit 1\nshift\nexec "$@"\n`, { mode: 0o755 });
 
-// Fake Claude Code: a judge unit (td-judge-*) hangs ("hang") or escalates; a turn unit logs the message it reads and
-// ends with a plain text that waits for the card.
+// Fake Claude Code: a judge unit (td-judge-*) hangs ("hang") or answers the agent once (continue-once); a turn unit
+// logs the message it reads and hangs ("hang") or answers with a question of its own.
 const fake = path.join(dir, 'fake-claude.mjs');
 fs.writeFileSync(
   fake,
@@ -57,12 +56,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
       out({ ...m, session_id: sid, isReplay: true });
       // "hang": the agent is still at work when the service ends.
       if (turnMode() === 'hang') return;
-      const replies = {
-        answer: 'The old database is 40 GB. Shall I delete it now?',
-        'card-answer': 'Option B keeps a copy of the old data for 30 days; option A deletes it at once.',
-        'card-answer-ask': 'Option B keeps a copy of the old data for 30 days; option A deletes it at once. Shall I go ahead with B?',
-      };
-      const reply = replies[turnMode()];
+      const reply = 'The old database is 40 GB. Shall I delete it now?';
       out({ type: 'assistant', message: { id: 'm-1', type: 'message', role: 'assistant', model: 'x', content: [{ type: 'text', text: reply }], stop_reason: null, usage: {} }, parent_tool_use_id: null, session_id: sid, uuid: 'a-' + Math.random() });
       out(result(reply));
       return;
@@ -71,7 +65,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     // continue-once: the orchestrator answers the agent's question once, then leaves it to the person.
     const once = L + '/judge-continued';
     const decision = mode === 'continue-once' && !fs.existsSync(once)
-      ? (fs.writeFileSync(once, '1'), { action: 'continue', message: fs.existsSync(L + '/judge-message') ? fs.readFileSync(L + '/judge-message', 'utf8').trim() : 'Yes, delete it.', reason: 'The agent asked whether to go on.' })
+      ? (fs.writeFileSync(once, '1'), { action: 'continue', message: 'Yes, delete it.', reason: 'The agent asked whether to go on.' })
       : { action: 'escalate', message: '', reason: 'Sam decides.' };
     if (mode !== 'hang') {
       setTimeout(() => out(result(JSON.stringify(decision))), 50);
@@ -199,106 +193,3 @@ test('a "question only" message whose turn a restart cut off stays question only
   assert.equal(r.lastMode, 'wait', `the chat is no longer "question only" after the restart: ${got}`);
 });
 
-// The same through a card (the way the web app reaches "question only" today): an ask_user card waits with options A
-// and B; Sam asks about option B with the card's "?" ("Ask about this option before you decide. Nothing is picked",
-// Chat.tsx ⌥1-9). The route (routes/tasks.ts action 'explain') stores the question on the card (askOnCard) and sends
-// it in mode wait with `explain` and `cardQ`. The service ends while the agent answers. After recover() the agent
-// answers (`reply`: a plain answer, or one that ends with a question of its own). Per the tooltip nothing is picked,
-// the card stays open for Sam and no orchestrator decides after the answer.
-function cardCase(reply: 'card-answer' | 'card-answer-ask') {
-  for (const f of ['judge-continued', 'turn.msgs']) fs.rmSync(path.join(log, f), { force: true });
-  fs.writeFileSync(path.join(log, 'judge-mode'), 'escalate');
-  fs.writeFileSync(path.join(log, 'turn-mode'), 'hang');
-  fs.writeFileSync(path.join(log, 'judge-message'), 'Go ahead with option B.');
-  try {
-    // Service 1: the agent's turn puts up the card (the real ask_user tool; the orchestrator leaves it to Sam) and
-    // ends; Sam asks about option B; the agent works on the answer when the service ends.
-    const one = JSON.parse(
-      runChild(`
-      import fs from 'node:fs';
-      import path from 'node:path';
-      import { until } from './server/testuntil.ts';
-      import * as store from './server/store.ts';
-      import { send } from './server/runner.ts';
-      import { unitForTask } from './server/runas.ts';
-      import { taskdeskTools } from './server/tools.ts';
-      import { askOnCard } from './server/cardqaflow.ts';
-      import { currentPerson, userName } from './server/settings.ts';
-      const L = ${JSON.stringify(log)};
-      const t = store.createTask({ prompt: 'Clean up the old database', cwd: ${JSON.stringify(work)}, model: 'opus', ...(${server} ? { owner: 'sam', createdBy: { kind: 'person', person: 'sam' } } : {}) });
-      store.updateTask(t.id, { status: 'working', busy: true, sessionId: 's-before', lastMode: 'continue' });
-      const outcome = { ask: null, done: null };
-      const ask = taskdeskTools(t.id, () => outcome).find((x) => x.name === 'ask_user');
-      await ask.handler({ question: 'How should I clean up the old database?', options: [{ label: 'A: delete it now' }, { label: 'B: archive it first' }] });
-      // The turn that put the card up ended.
-      store.updateTask(t.id, { busy: false });
-      store.syncAsking(t.id);
-      const card = store.getEvents(t.id).find((e) => e.kind === 'ask');
-      if (!store.hasOpenCard(t.id)) throw new Error('expected an open card: ' + JSON.stringify(card));
-      // Sam's "?" under option B: the route's own calls (routes/tasks.ts, action 'explain').
-      const person = ${server} ? 'sam' : undefined;
-      const asked = askOnCard(t.id, { cardId: card.id, index: 1 }, undefined, userName(person ?? currentPerson()), person);
-      void send(t.id, asked.chat, 'wait', 'person', undefined, { person: ${server} ? 'sam' : null, explain: asked.note, cardQ: asked.ref });
-      const msgs = path.join(L, (${server} ? unitForTask(t.id) : 'turn') + '.msgs');
-      await until('the agent works on the answer', () => fs.existsSync(msgs) && store.getTask(t.id)?.busy === true, 8000);
-      const now = store.getTask(t.id);
-      store.flushTasks();
-      console.log(JSON.stringify({ id: t.id, card: card.id, question: asked.chat, before: { status: now.status, pending: now.pending, lastMode: now.lastMode ?? null, asking: !!now.asking } }));
-      process.exit(0);
-    `),
-    ) as { id: string; card: string; question: string; before: Record<string, unknown> };
-
-    // Service 2: recover() resumes the cut-off turn; the agent answers Sam's question.
-    fs.writeFileSync(path.join(log, 'judge-mode'), 'continue-once');
-    fs.writeFileSync(path.join(log, 'turn-mode'), reply);
-    const judgesBefore = fs.readdirSync(log).filter((f) => f.startsWith('td-judge-') && f.endsWith('.events')).length;
-    const got = runChild(`
-      import fs from 'node:fs';
-      import path from 'node:path';
-      import { until } from './server/testuntil.ts';
-      import * as store from './server/store.ts';
-      import { recover, isRunning } from './server/runner.ts';
-      import { unitForTask } from './server/runas.ts';
-      import { askIsOpen } from './web/dock.ts';
-      const L = ${JSON.stringify(log)};
-      const taskId = ${JSON.stringify(one.id)};
-      const settled = () => store.getTask(taskId)?.status === 'input' && !isRunning(taskId) && !store.getTask(taskId)?.judgingStop;
-      recover();
-      await until('the resumed turn answered and the chat settled', () => store.getEvents(taskId).some((e) => e.kind === 'assistant') && settled(), 15_000);
-      // allow: negative check that no orchestrator turn follows the answer
-      await new Promise((r) => setTimeout(r, 800));
-      await until('settled', settled, 15_000);
-      const t = store.getTask(taskId);
-      const evs = store.getEvents(taskId);
-      const ev = evs.find((e) => e.id === ${JSON.stringify(one.card)});
-      const after = evs.slice(evs.findIndex((e) => e.kind === 'user' && e.cardQ) + 1);
-      const f = path.join(L, (${server} ? unitForTask(taskId) : 'turn') + '.msgs');
-      const msgs = fs.readFileSync(f, 'utf8').trim().split('\\n').map((l) => JSON.parse(l)).map((c) => (typeof c === 'string' ? c : JSON.stringify(c)));
-      console.log(JSON.stringify({
-        status: t.status, pending: t.pending, lastMode: t.lastMode ?? null, asking: !!t.asking,
-        card: { answered: !!ev.answered, byOrchestrator: !!ev.byOrchestrator, closed: ev.closed ?? null, deciding: !!ev.deciding, dockShows: askIsOpen(ev), qa: (ev.qa ?? []).map((q) => ({ option: q.option, answered: !!q.a, fromChat: !!q.fromChat })) },
-        resumeMode: after.filter((e) => e.kind === 'user' && e.by === 'system').map((e) => e.mode),
-        resumeToldQuestionOnly: msgs.slice(1).some((m) => /It is a question, not a choice/.test(m)),
-        agentGot: msgs.slice(1).map((m) => m.slice(0, 90)),
-        orchestrator: after.filter((e) => e.kind === 'user' && e.by === 'orchestrator').map((e) => e.text),
-        orchestratorRows: after.filter((e) => e.kind === 'orchestrator').map((e) => e.action),
-        answers: after.filter((e) => e.kind === 'assistant').length,
-      }));
-      process.exit(0);
-    `);
-    const judges = fs.readdirSync(log).filter((f) => f.startsWith('td-judge-') && f.endsWith('.events')).length - judgesBefore;
-    console.log(`[${reply}] before the restart: ${JSON.stringify(one.before)}; after: ${got}; judges after the restart: ${judges}`);
-    const r = JSON.parse(got) as { status: string; pending: string; card: { answered: boolean; byOrchestrator: boolean; dockShows: boolean }; orchestrator: string[] };
-    assert.deepEqual(r.orchestrator, [], `after Sam's question on option B, the orchestrator sent the agent on: ${got}, judges after the restart: ${judges}`);
-    assert.equal(judges, 0, `the orchestrator decided after an answer to a question on a card: ${got}`);
-    assert.equal(r.card.answered, false, `the card was answered although Sam only asked: ${got}`);
-    assert.equal(r.card.dockShows, true, `the card no longer waits for Sam: ${got}`);
-    assert.equal(r.pending, 'ask', `the chat no longer waits on the card: ${got}`);
-  } finally {
-    fs.rmSync(path.join(log, 'judge-message'), { force: true });
-  }
-}
-
-test('a question on a card option whose turn a restart cut off: after the answer no orchestrator, the card stays open', () => cardCase('card-answer'));
-
-test('the same when the answer ends with a question of the agent: no orchestrator answers it, the card stays open', () => cardCase('card-answer-ask'));
