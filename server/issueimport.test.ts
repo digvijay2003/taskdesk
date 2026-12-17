@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+process.env.TZ = 'UTC'; // the server runs in UTC; a person below is in India
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-issueimport-'));
 process.env.TASKDESK_DATA = path.join(dir, 'data');
 process.env.HOME = dir;
@@ -15,6 +16,7 @@ after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 const { importLinear, fromGithub, priorityFromLabels, parseCsv, fromCsv, csvDate, dayFirstDates, csvStatus, csvPriority, importCsv, previewCsv, keyFrom } = await import('./issueimport.ts');
 const issues = await import('./issues.ts');
+const { saveSettings } = await import('./settings.ts');
 
 const node = (n: number) => ({
   id: `lin-${n}`,
@@ -152,7 +154,7 @@ test('CSV: separators, quotes, the columns of Jira, Asana and Trello, dates and 
   const trello = fromCsv(parseCsv('Card ID,Card Name,Card Description,Labels,List Name,Closed,Due Date\nc1,Plan the trip,,travel,To Do,false,\n'), 'my-board.csv');
   assert.deepEqual([trello.items[0].status, trello.items[0].group.name], ['backlog', 'my board']);
   assert.equal(fromCsv(parseCsv('foo,bar\n1,2\n'), 'x.csv').items.length, 0, 'no title column: nothing');
-  // ClickUp: Due Date and Date Created are Unix milliseconds (noon UTC here, the same day in every time zone).
+  // ClickUp: Due Date and Date Created are Unix milliseconds (noon UTC, read here in the server's zone).
   assert.deepEqual(['1797422400000', '1797422400', '12345678901'].map((d) => csvDate(d)), ['2026-12-16', '2026-12-16', null]);
   const clickup = fromCsv(parseCsv('Task ID,Task Name,Status,Due Date,Due Date Text,Date Created,Date Created Text\n86abc,Write report,to do,1797422400000,12/16/2026,1795262400000,11/21/2026\n'), 'clickup.csv');
   assert.deepEqual([clickup.items[0].due, new Date(clickup.items[0].at).toISOString().slice(0, 10)], ['2026-12-16', '2026-11-21']);
@@ -168,6 +170,18 @@ test('CSV import: closed rows are not added, the same file again adds nothing, a
   assert.equal(r.updated, 1);
   assert.equal(issues.listIssues(null).issues.find((i) => i.text === 'Test it')!.status, 'done');
   assert.throws(() => importCsv(null, 'a,b\n1,2\n', 'x.csv'), /title column/);
+});
+
+test('CSV import: a ClickUp date is the day the person set, also on a server in another time zone', () => {
+  // ClickUp keeps a due date without a time at 4:00 where the person set it: 16 Dec in India is 22:30 UTC on the 15th.
+  const due = Date.parse('2026-12-15T22:30:00Z');
+  assert.equal(csvDate(String(due)), '2026-12-15', "no zone known: the server's day, as before");
+  assert.equal(csvDate(String(due), false, 'Asia/Kolkata'), '2026-12-16');
+  saveSettings({ timeZone: 'Asia/Kolkata' }, null);
+  const csv = `Task ID,Task Name,Status,Due Date,Due Date Text\n86xyz,Pay the rent,to do,${due},12/16/2026\n`;
+  assert.equal(previewCsv(csv, 'clickup.csv', null).sample[0].due, '2026-12-16', 'the preview');
+  importCsv(null, csv, 'clickup.csv');
+  assert.equal(issues.listIssues(null).issues.find((i) => i.text === 'Pay the rent')!.due, '2026-12-16', 'the to-do');
 });
 
 test('GitHub: the repository picker lists every page, not only the first 100', async () => {

@@ -21,6 +21,8 @@ import { runAs } from './runas.ts';
 import { capOutput } from './capout.ts';
 import { cleanEnv } from './env.ts';
 import type { IssueStatus } from '../web/issues.ts';
+import { personZone } from './cronzone.ts';
+import { wallOf } from '../web/wallclock.ts';
 
 export type ImportResult = { added: number; updated: number; skipped: number; groups: string[] };
 
@@ -415,12 +417,15 @@ export function dayFirstDates(cells: string[]): boolean {
 
 /** A date in the exports' forms as YYYY-MM-DD: ISO, Jira's 16/Dec/26, US 12/16/2026 (16/12/2026 with `dayFirst`, see
  *  dayFirstDates), German 16.12.2026, "Dec 16, 2026",
- *  and Unix time in milliseconds or seconds (ClickUp's Due Date and Date Created; the text is in its "… Text" columns). */
-export function csvDate(s: string, dayFirst = false): string | null {
+ *  and Unix time in milliseconds or seconds (ClickUp's Due Date and Date Created; the text is in its "… Text" columns),
+ *  as the day it is in `tz` (the person's zone, personZone; the service's own without one). */
+export function csvDate(s: string, dayFirst = false, tz?: string | null): string | null {
   const v = s.trim();
   if (/^\d{10}(?:\d{3})?$/.test(v)) {
-    const d = new Date(v.length === 10 ? +v * 1000 : +v);
-    return ymd(d.getFullYear(), d.getMonth() + 1, d.getDate());
+    // ClickUp keeps a day without a time at 4:00 where the person set it: in UTC that is still the day before for
+    // anyone more than 4 hours east, so a server reads the day in the person's zone (#4696).
+    const d = new Date(wallOf(v.length === 10 ? +v * 1000 : +v, tz ?? undefined));
+    return ymd(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
   }
   let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v);
   if (m) return ymd(+m[1], +m[2], +m[3]);
@@ -453,8 +458,9 @@ function personByCell(): (cell: string) => string | null {
   };
 }
 
-/** The rows of a CSV file as ours. `name`: the file's name, the group when the file names no project. */
-export function fromCsv(rows: string[][], name: string, personOf: (cell: string) => string | null = personByCell()): { items: ImportedIssue[]; columns: Partial<Record<CsvField, string>> } {
+/** The rows of a CSV file as ours. `name`: the file's name, the group when the file names no project; `tz`: the
+ *  person's time zone, for Unix times (csvDate). */
+export function fromCsv(rows: string[][], name: string, personOf: (cell: string) => string | null = personByCell(), tz?: string | null): { items: ImportedIssue[]; columns: Partial<Record<CsvField, string>> } {
   const [header = [], ...body] = rows;
   const col = csvColumns(header);
   const columns = Object.fromEntries(Object.entries(col).map(([f, at]) => [f, [...new Set(at!.map((i) => header[i].trim()))].join(', ')])) as Partial<Record<CsvField, string>>;
@@ -478,8 +484,8 @@ export function fromCsv(rows: string[][], name: string, personOf: (cell: string)
     const assignee = personOf(cell(r, 'assignee'));
     if (status === 'todo' && !assignee) status = 'backlog';
     const labels = [...new Set((col.labels ?? []).flatMap((i) => (r[i] ?? '').split(/[,;|]/).map((l) => l.trim().slice(0, 30)).filter(Boolean)))];
-    const due = csvDate(cell(r, 'due'), dueDayFirst);
-    const created = csvDate(cell(r, 'created'), createdDayFirst);
+    const due = csvDate(cell(r, 'due'), dueDayFirst, tz);
+    const created = csvDate(cell(r, 'created'), createdDayFirst, tz);
     const notes = cell(r, 'notes');
     const url = cell(r, 'url');
     // The same row again (the same file once more, or a newer export): its id, else its title, group and date.
@@ -505,8 +511,8 @@ export function fromCsv(rows: string[][], name: string, personOf: (cell: string)
 export type CsvPreview = { columns: Partial<Record<CsvField, string>>; rows: number; open: number; groups: string[]; sample: { key: string; text: string; status: IssueStatus; priority: number; labels: string[]; due?: string; assigned: boolean }[] };
 
 /** What a CSV file would bring, without importing (the dialog shows it first). */
-export function previewCsv(text: string, name: string): CsvPreview {
-  const { items, columns } = fromCsv(parseCsv(text), name);
+export function previewCsv(text: string, name: string, person: string | null = null): CsvPreview {
+  const { items, columns } = fromCsv(parseCsv(text), name, undefined, personZone(person));
   const open = items.filter((x) => x.status !== 'done' && x.status !== 'canceled');
   return {
     columns,
@@ -518,7 +524,7 @@ export function previewCsv(text: string, name: string): CsvPreview {
 }
 
 export function importCsv(person: string | null, text: string, name: string): ImportResult {
-  const { items } = fromCsv(parseCsv(text), name);
+  const { items } = fromCsv(parseCsv(text), name, undefined, personZone(person));
   if (!items.length) throw new Error('No to-dos found: the file needs a header row with a title column (Summary, Title, Name, Task name or Card name).');
   return importIssues(person, items);
 }

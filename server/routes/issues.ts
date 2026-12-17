@@ -116,7 +116,7 @@ export function register(router: Router) {
           const csv = typeof body.csv === 'string' ? body.csv : '';
           const name = typeof body.name === 'string' ? body.name.slice(0, 120) : 'Imported';
           if (!csv.trim()) return json(res, 400, { error: 'The file is empty.' });
-          return json(res, 200, body.preview ? previewCsv(csv, name) : recordRun(person, 'csv', [name], importCsv(person, csv, name)));
+          return json(res, 200, body.preview ? previewCsv(csv, name, person) : recordRun(person, 'csv', [name], importCsv(person, csv, name)));
         }
         return json(res, 404, { error: 'Not found' });
       }
