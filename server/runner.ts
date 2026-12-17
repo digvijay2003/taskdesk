@@ -10,7 +10,7 @@ import { notABug, offerReport, reportRepo } from './bugreport.ts';
 import { REPAIR_WAIT_MS, addFailure, careForJob, jobRanFine, loadCare, queueRepair, queuedRepairs, saveCare, setRepair, wantsRepair, withCare, type FailureInput } from './care.ts';
 import { isRetroJob, nightSignals, nightWork, retroKit } from './retro.ts';
 import { openModel } from './openmodels.ts';
-import { activity, type By as ActBy } from './activity.ts';
+import { activity, refOf, type By as ActBy } from './activity.ts';
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -90,7 +90,7 @@ import { boxFor, incognitoAvailable, incognitoEngineProblem, INCOGNITO_CONTINUE,
 import { CHAT_WINDOW, FULL_WINDOW, cleanEnv, compactEnv, taskCompactEnv } from './env.ts';
 import { chatContext, newDaySession } from './chatlog.ts';
 import { chatNotesDir, chatNotesShown } from './whatsapp.ts';
-import { linkedLabels } from './channels.ts';
+import { chatTaskId, linkedLabels } from './channels.ts';
 import { gatewayStatus, kitHome, kitJson, kitText } from './kit.ts';
 import { findSecret, pw } from './secrets.ts';
 import { summarize as summarizeLogins, withSeal, withVaultLevels } from './logins.ts';
@@ -7286,11 +7286,22 @@ export function fireReminders(now = Date.now(), deliver: typeof send = send) {
     if (!t.remindAt || t.remindAt > now) continue;
     const then = t.remindThen;
     if (then?.reply && t.status !== 'archived') {
+      // Named by who set it (`by`), not by who owns the task now; older reminders without it: the owner.
+      const who = then.by ? (getPerson(then.by)?.name ?? then.by) : ownerName(t);
+      // Split off the person's messenger chat (splitReminder): the follow-up goes back into the chat (the person's
+      // chat now, also after "new"), whose answers reach the messenger, so the person answers in context. Not during
+      // a fresh scheduled run there: its text stays in the app (channels.ts), so the reminder waits for its end.
+      const chat = then.toChat ? getTask(chatTaskId(t.owner ?? null) ?? '') : undefined;
+      if (then.toChat && chat) {
+        if (chat.freshRun) continue;
+        activity(t.id, 'reminded', 'Reminder: went back to the chat', { ref: refOf(chat.id) });
+        updateTask(t.id, { status: 'archived', pending: null, remindAt: null, remindThen: null });
+        void deliver(chat.id, `[The reminder ${who} set on this chat is due.]\n${then.toChat}`, 'continue', 'system');
+        continue;
+      }
       // A reminder with a follow-up (a "remind" step or option the agent offered): the agent goes on with it.
       activity(t.id, 'reminded', 'Reminder: the agent goes on');
       updateTask(t.id, { remindAt: null, remindThen: null });
-      // Named by who set it (`by`), not by who owns the task now; older reminders without it: the owner.
-      const who = then.by ? (getPerson(then.by)?.name ?? then.by) : ownerName(t);
       void deliver(t.id, `[The reminder ${who} set on this chat is due.]\n${then.reply}`, 'continue', 'system', then.askId);
     } else {
       activity(t.id, 'reminded', 'Reminder: back in Needs input');

@@ -205,7 +205,15 @@ export type Task = {
   remindAt?: number | null;
   /** What happens when the reminder is due, besides coming back: the agent goes on with `reply` (a "remind" step or
    *  option of a card that has one; `askId`: the question card it answers). Null: the task only comes back. */
-  remindThen?: { reply: string; askId?: string; by?: string } | null;
+  remindThen?: {
+    reply: string;
+    askId?: string;
+    by?: string;
+    /** A reminder split off the person's messenger chat (routes/tasks.ts splitReminder): the follow-up as the chat's
+     *  agent gets it. When it is due it goes back into that chat (fireReminders), so the answer reaches the messenger;
+     *  `reply` is the split-off chat's own first message, for when the chat is gone. */
+    toChat?: string;
+  } | null;
   /** Recurring runs Taskdesk starts itself (a Workflow). */
   workflow?: Workflow | null;
   /** A Bot (bots.ts, docs/bots.md): this task has a job instead of an end; its workflow's runs are its wake-ups. */

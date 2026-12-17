@@ -67,6 +67,7 @@ import { claimVoice, joinVoice, voiceOf, voiceResult, voiceTask, type VoiceRef }
 import { claudeCodeReply } from '../movedsignin.ts';
 import { clip } from '../../web/imagerefs.ts';
 import { foldEventsForWire, foldSliceForWire, itemOptsOf, withItems } from '../../shared/items/chatitem.ts';
+import { isChatTask } from '../channels.ts';
 
 /** What a request to /api/tasks/<id>/<action> does, for authz.ts. */
 /** A reminder time for an activity row: "Mon 21 Nov, 09:00", in the time zone of the app that set it (`tz`), else
@@ -200,6 +201,8 @@ export function reminderPrompt(from: Pick<Task, 'id' | 'title' | 'brief'>, reply
  * A reminder with follow-up work on a workflow task: the work goes into a task of its own, in the same folder for the
  * same person, that waits in Later until `until` and then starts with the follow-up as its first message. The
  * workflow task goes on with its runs and is not hidden; a remind option of one of its cards counts as answered.
+ * The person's messenger chat (channels.ts) only parks the reminder there: when it is due, the follow-up goes back
+ * into the chat (`toChat`, fireReminders), the one place whose answers reach the person's messenger.
  */
 async function splitReminder(ctx: Ctx, task: Task, until: number, then: NonNullable<Task['remindThen']>, title?: string, tz?: unknown): Promise<{ newTaskId?: string; error?: string }> {
   if (!fs.existsSync(task.cwd)) return { error: 'The folder of this chat does not exist any more.' };
@@ -215,9 +218,10 @@ async function splitReminder(ctx: Ctx, task: Task, until: number, then: NonNulla
   }
   const next = createTask({ prompt, cwd: task.cwd, provider: want, model, title: title || then.reply.split('\n')[0].slice(0, 80), place: task.place, parentTaskId: task.id, ...(routed ? { route: { pick: 'pending' } as const } : {}), ...origin(ctx, task.owner) });
   // No turn now: it waits in Later, and when it is due its first message starts the session (fireReminders).
-  updateTask(next.id, { status: 'input', pending: null, remindAt: until, remindThen: { reply: prompt, ...(ctx.person ? { by: ctx.person } : {}) } });
+  const toChat = isChatTask(task);
+  updateTask(next.id, { status: 'input', pending: null, remindAt: until, remindThen: { reply: prompt, ...(ctx.person ? { by: ctx.person } : {}), ...(toChat ? { toChat: then.reply } : {}) } });
   if (then.askId) patchEvent(task.id, then.askId, { answered: true });
-  activity(next.id, 'remind', `Reminder set for ${remindLabel(until, tz)}, then the agent starts`, { by: byOf(ctx, task.id) });
+  activity(next.id, 'remind', `Reminder set for ${remindLabel(until, tz)}, then ${toChat ? 'it goes back to the chat' : 'the agent starts'}`, { by: byOf(ctx, task.id) });
   activity(task.id, 'split', `Reminder for ${remindLabel(until, tz)} split off`, { ref: refOf(next.id) });
   activity(next.id, 'split', 'Split off from', { ref: refOf(task.id) });
   if (!title) void laterTitle(next.id, then.reply);

@@ -36,6 +36,7 @@ import { type ChatEvent, type Command, type Link, type NextStep, type Option, ty
 import { isEmoji, reactTarget, toggleReaction } from '../web/reactions.ts';
 import { approvedOption, parseApproval, renewOption } from './approval.ts';
 import { deriveWatch, parseWatch, type CardWatch, type DerivedWatch } from './cardwatch.ts';
+import { isChatTask } from './channels.ts';
 import { askBeforeAnswer, cardNeedsText, closableAsks, questionOnlyDone, closeAsk, openAsks, orchestrate, placeMedia, send } from './runner.ts';
 import { jobConnectors } from './schedgate.ts';
 import { addJob, checkCron, normalizeCron } from './addjob.ts';
@@ -836,6 +837,9 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
           const r = await callApi(ctx(), 'POST', `/api/tasks/${target}/remind`, { ...body, reply: body.text });
           const id = (r.body as { newTaskId?: string } | null)?.newTaskId;
           if (r.status >= 400 || !id) return text(`${r.status}: ${JSON.stringify(r.body)}`, r.status >= 400);
+          // The messenger chat gets the reminder back when it is due (fireReminders): only its answers reach the messenger.
+          const chat = getTask(target);
+          if (isChatTask(chat)) return text(`This is a scheduled chat, so Taskdesk keeps the reminder in a chat of its own (${id}) that waits in Later. When it is due, your text comes back to this chat as a message to you, and what you answer then reaches ${ownerName(chat)} on the messenger. Do not set the reminder here again.`);
           return text(`This is a scheduled chat, so Taskdesk put the reminder into a chat of its own (${id}) in the same folder: it waits in Later and starts on its own when it is due, with your text as its first message. This chat keeps only its recurring runs and stays as it is; do not set the reminder here again.`);
         }
         return call('POST', `/api/tasks/${target}/${action}`, action === 'remind' && body.text ? { ...body, reply: body.text } : body);
