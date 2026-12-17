@@ -1346,6 +1346,15 @@ const scheduledRuns = new Set<string>();
 const runJobs = new Map<string, string>();
 /** The model of a task's next scheduled run (WorkflowJob.model), for a run in the task's own session. */
 const runModels = new Map<string, string>();
+/** A question turn a restart cut off (Task.questionTurn), for the turn that resumes it (resumeAfterRestart). */
+const resumedQuestions = new Map<string, NonNullable<Task['questionTurn']>>();
+
+/** What makes a turn a question turn (settleTurn): the person asked something, or wrote in mode `wait`. Null for any
+ *  other turn. `mode`: the mode a restart resumes it in. */
+function questionTurnOf(run: Run, mode: Mode): Task['questionTurn'] {
+  if (run.before && run.asked) return { mode, before: run.before, askedIds: run.askedIds ?? [] };
+  return mode === 'wait' ? { mode } : null;
+}
 /** Tasks whose gate runs right now (a slow gate never starts twice). */
 const gating = new Set<string>();
 
@@ -2024,6 +2033,9 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   if (failOverAllowed(task0) && !macConnected(task0.owner ?? null) && macFailoverIn(macAwayFor(task0.owner ?? null)) === 0) task0 = moveToServer(task0.id) ?? task0;
   if (!admission && serverMemoryWait(task0)) return holdStart(task0, start(), MEMORY_WAIT);
   let task = task0;
+  // The restart's turn of a question turn it cut off: it answers the same question (settleTurn's question path).
+  const resumed = by === 'system' ? resumedQuestions.get(task0.id) : undefined;
+  resumedQuestions.delete(task0.id);
   const run: Run = {
     abort: new AbortController(),
     inbox: new Inbox(task0.id),
@@ -2035,7 +2047,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     idle: false,
     compactOnly: !!compactRequest(text),
     commandOnly: !task0.incognito && by === 'person' && !explain && isAgentCommand(text, task0.commands),
-    ...(by === 'person' && !redelivered ? { before, asked: explain || asksQuestion(text), askedIds: evIds } : {}),
+    ...(by === 'person' && !redelivered ? { before, asked: explain || asksQuestion(text), askedIds: evIds } : resumed?.before ? { before: resumed.before, asked: true, askedIds: resumed.askedIds ?? [] } : {}),
     ...(by === 'system' && scheduledRuns.has(task0.id) ? { prior: { status: task0.status, pending: task0.pending } } : {}),
   };
   running.set(task.id, run);
@@ -2043,7 +2055,11 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   // An explain click keeps the task where it is (its open question or done card stays live while the agent answers).
   // A turn lifts the skip of the provider it starts on, whoever starts it; the one place that tidies the map.
   const skipped = Object.entries(task0.providerRetryAt ?? {}).filter(([id]) => id !== (task0.provider || 'claude') && skips(task0, id));
+  // A question turn is kept on the task as well (the run is only in memory): a restart resumes it as one. An Explain
+  // click resumes in the chat's own mode, which it does not change.
+  const question = questionTurnOf(run, explain ? (task0.lastMode ?? 'continue') : mode);
   updateTask(task.id, {
+    ...(question || getTask(task.id)?.questionTurn ? { questionTurn: question } : {}),
     busy: true,
     turnStartedAt: Date.now(),
     providerRetryAt: skipped.length ? Object.fromEntries(skipped) : null,
@@ -5590,7 +5606,7 @@ async function settleTurn(taskId: string, run: Run) {
   const goOn = () => {
     if (scheduled && jobId && !run.fresh) updateTask(taskId, { runOn: { jobId, ...(run.prior ? { prior: run.prior } : {}) } });
   };
-  updateTask(taskId, { busy: false, queue: [], liveMessages: can(engineOf(getProvider(task.provider)), 'liveMessages') });
+  updateTask(taskId, { busy: false, queue: [], liveMessages: can(engineOf(getProvider(task.provider)), 'liveMessages'), ...(task.questionTurn ? { questionTurn: null } : {}) });
   broadcast({ type: 'delta-clear', taskId });
   // A turn on the account worked: a problem noted on it before is over (multiplayer).
   if (!outcome.error && !outcome.limit && !outcome.aborted && isServer() && getProvider(task.provider).kind === 'claude') accountWorked(run.account ?? null);
@@ -7763,12 +7779,17 @@ function resumeAfterRestart(t: Task, waiting: Task['queue'], asked: boolean) {
   // A busy task was in a turn, also when it already asked the person and kept working: it goes on where it stopped.
   if (t.status === 'archived') return;
   const note = `The Taskdesk service restarted while you were working. Check where you stopped and continue.${stillOpen(t.id)}`;
+  // The turn answered the person's question (Task.questionTurn): it goes on as that question turn, in its mode, and
+  // ends as it would have without the restart, back where the task was and with no orchestrator (settleTurn).
+  const question = t.questionTurn ?? null;
+  const mode = question?.mode ?? 'continue';
   void stale.then(() => {
+    if (question && !unsent) resumedQuestions.set(t.id, question);
     // The agent never got the message that started the turn: it gets that message now, not the note.
     if (unsent) void deliver(t, unsent, unsent.text, unsent.text + whileWorked(t, queued), unsent.mode ?? 'continue', 'person', undefined, unsent.person ?? null, {});
     // Incognito: only the person's own words (or one neutral line) reach the agent.
-    else if (t.incognito) void send(t.id, queued.length ? queued.join('\n\n') : INCOGNITO_CONTINUE, 'continue', 'system', undefined, { verbatim: true, resume: true });
-    else void send(t.id, note + whileWorked(t, queued), 'continue', 'system', undefined, { resume: true });
+    else if (t.incognito) void send(t.id, queued.length ? queued.join('\n\n') : INCOGNITO_CONTINUE, mode, 'system', undefined, { verbatim: true, resume: true });
+    else void send(t.id, note + whileWorked(t, queued), mode, 'system', undefined, { resume: true });
     // Its open question still waits for the person: keep the task under Needs input while it works.
     if (asked) updateTask(t.id, { status: 'input', pending: 'ask' });
   });
