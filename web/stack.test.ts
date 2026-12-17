@@ -18,6 +18,8 @@ type Case = {
   inFlight?: string[];
   option?: number;
   actor?: string | null;
+  now?: number;
+  filter?: S.StackFilter;
   want: unknown;
 };
 const file = JSON.parse(fs.readFileSync(new URL('./stack.cases.json', import.meta.url), 'utf8')) as { stack: StackData; cases: Case[] };
@@ -58,6 +60,16 @@ for (const c of file.cases) {
           return S.undoKind(card(c.card!));
         case 'openStackOf':
           return S.openStackOf(c.events!)?.id ?? null;
+        case 'monitorStackOf':
+          return S.monitorStackOf(c.events!)?.id ?? null;
+        case 'graceInfo': {
+          const dueAt = S.graceDueAt(s.cards);
+          return { count: S.unsentCards(s.cards).length, dueAt: dueAt ?? 0, sec: S.graceCountdownSec(dueAt, c.now ?? 0) };
+        }
+        case 'filterStackCards':
+          return S.filterStackCards(s.cards, c.filter ?? 'all').map((x) => x.id);
+        case 'filterCountsOf':
+          return S.filterCountsOf(s.cards);
         default:
           throw new Error(`unknown fn ${c.fn}`);
       }

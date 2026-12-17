@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { approvalUrl, openArgs, closeScript, frontScript } = require('./approval.cjs');
 
-const GUARD = 'https://guard.example.ts.net:8443/?r=ab12';
+const GUARD = 'https://guard.example.com:8443/?r=ab12';
 
 test('approvalUrl: https pages only', () => {
   assert.equal(approvalUrl(GUARD), GUARD);
@@ -38,24 +38,15 @@ test('openArgs: a small Chrome app window on the page, on the screen', () => {
 });
 
 test('closeScript: closes the windows on that page, quotes cannot break out', () => {
-  assert.match(closeScript(GUARD), /starts with "https:\/\/guard\.example\.ts\.net:8443\/"/);
+  assert.match(closeScript(GUARD), /starts with "https:\/\/guard\.example\.com:8443\/"/);
   assert.doesNotMatch(closeScript('https://x.example/a"b\\c'), /a"b/);
-  assert.match(closeScript(GUARD, { exact: true }), /starts with "https:\/\/guard\.example\.ts\.net:8443\/\?r=ab12"/);
+  assert.match(closeScript(GUARD, { exact: true }), /starts with "https:\/\/guard\.example\.com:8443\/\?r=ab12"/);
 });
 
 test('frontScript: raises the window of this request and activates Chrome, quotes cannot break out', () => {
   const s = frontScript(GUARD);
-  assert.match(s, /starts with "https:\/\/guard\.example\.ts\.net:8443\/\?r=ab12"/);
+  assert.match(s, /starts with "https:\/\/guard\.example\.com:8443\/\?r=ab12"/);
   assert.match(s, /set index of w to 1/);
   assert.match(s, /activate/);
   assert.doesNotMatch(frontScript('https://x.example/a"b\\c'), /a"b/);
-});
-
-test('secureDnsBlocks: Secure DNS in secure mode cannot find a tailnet page', () => {
-  const { secureDnsBlocks } = require('./approval.cjs');
-  const secure = JSON.stringify({ dns_over_https: { mode: 'secure', templates: 'https://dns.google/dns-query{?dns}' } });
-  assert.equal(secureDnsBlocks(secure, GUARD), true);
-  assert.equal(secureDnsBlocks(secure, 'https://guard.example.com/'), false, 'a public name resolves');
-  assert.equal(secureDnsBlocks(JSON.stringify({ dns_over_https: { mode: 'automatic' } }), GUARD), false);
-  assert.equal(secureDnsBlocks('not json', GUARD), false);
 });

@@ -7,6 +7,9 @@ export type StackEv = Extract<ChatEvent, { kind: 'stack' }>;
 
 /** The option of a pick without an option (server/stack.ts SKIP): Skip, or the person's instructions alone. */
 export const SKIP = -1;
+/** Grace window before queued picks go to the agent (matches server/stack.ts GRACE_MS / BUNDLE_MAX_MS). */
+export const GRACE_MS = 5_000;
+export const BUNDLE_MAX_MS = 15_000;
 
 /** A card that waits for the person: open, or brought back by the agent. */
 export const waitingCard = (c: Pick<StackCard, 'state'>) => c.state === 'open' || c.state === 'back';
@@ -20,6 +23,63 @@ export function openStackOf(events: ChatEvent[]): StackEv | null {
     if (e.kind === 'stack' && !e.hidden && !e.closed && e.cards.some(waitingCard)) return e;
   }
   return null;
+}
+
+/** A stack whose cards are all decided yet still in flight (queued in grace, sent, or running) and not superseded by a
+ *  newer done card: stays in the dock as a live progress monitor until every card finishes or the person closes it. */
+export function monitorStackOf(events: ChatEvent[]): StackEv | null {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i];
+    if (e.hidden) continue;
+    if (e.kind === 'done') return null;
+    if (e.kind === 'stack' && !e.closed) {
+      if (e.cards.some(waitingCard)) return null;
+      if (e.cards.some((c) => c.state === 'decided' || c.state === 'running')) return e;
+    }
+  }
+  return null;
+}
+
+/** Decided cards still inside the 5 s grace window (not yet handed to the agent). */
+export const unsentCards = (cards: StackCard[]): StackCard[] =>
+  cards.filter((c) => c.state === 'decided' && !!c.decision && !c.decision.sent);
+
+/** When queued picks flush to the agent (matches server/stack.ts `flushAt`), or null when none wait in grace. */
+export function graceDueAt(cards: StackCard[]): number | null {
+  const times = unsentCards(cards)
+    .map((c) => c.decision?.at)
+    .filter((t): t is number => typeof t === 'number' && Number.isFinite(t));
+  if (!times.length) return null;
+  return Math.min(Math.max(...times) + GRACE_MS, Math.min(...times) + BUNDLE_MAX_MS);
+}
+
+/** Remaining whole seconds for the grace countdown bar (clamped to 0..BUNDLE_MAX_MS/1000). */
+export function graceCountdownSec(dueAt: number | null, now: number): number {
+  if (dueAt === null) return 0;
+  const rem = Math.min(BUNDLE_MAX_MS, Math.max(0, dueAt - now));
+  return Math.ceil(rem / 1000);
+}
+
+/** Overview & live-monitor filter buckets. */
+export type StackFilter = 'all' | 'open' | 'active' | 'done';
+
+export function filterStackCards(cards: StackCard[], filter: StackFilter, allowWithdrawn = false): StackCard[] {
+  const base = allowWithdrawn ? cards : cards.filter((c) => c.state !== 'withdrawn');
+  if (filter === 'all') return base;
+  if (filter === 'open') return base.filter(waitingCard);
+  if (filter === 'active') return base.filter((c) => c.state === 'decided' || c.state === 'running');
+  return base.filter((c) => c.state === 'done' || c.state === 'failed');
+}
+
+export type FilterCounts = { all: number; open: number; active: number; done: number };
+export function filterCountsOf(cards: StackCard[], allowWithdrawn = false): FilterCounts {
+  const base = allowWithdrawn ? cards : cards.filter((c) => c.state !== 'withdrawn');
+  return {
+    all: base.length,
+    open: base.filter(waitingCard).length,
+    active: base.filter((c) => c.state === 'decided' || c.state === 'running').length,
+    done: base.filter((c) => c.state === 'done' || c.state === 'failed').length,
+  };
 }
 
 /** A card with a question of the person the agent has not answered yet (server/cardqa.ts): it waits at the end of the

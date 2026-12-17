@@ -36,8 +36,9 @@ function recipientsTurn(ctx: Ctx, to: string): boolean {
   const caller = getTask(a.taskId);
   if (!caller || caller.owner !== to || caller.channel) return false;
   // The message that started the caller's current turn: its newest message that is not hidden. Taskdesk's own resume
-  // note after a limit, sign-in or provider switch gives no new work: the message before it started that turn.
-  const last = getEvents(caller.id).findLast((e) => e.kind === 'user' && !e.hidden && !(e.by === 'system' && e.resume));
+  // note after a limit, sign-in, provider switch, restart, computer move or close gives no new work: the message
+  // before it started that turn.
+  const last = getEvents(caller.id).findLast((e) => e.kind === 'user' && !e.hidden && !(e.by !== 'person' && e.resume));
   return !!last && last.kind === 'user' && last.by === 'person' && (last.person ?? caller.owner) === to;
 }
 
@@ -264,6 +265,7 @@ function moveTask(task: Task, from: string, to: string, ctx: Ctx | null): string
     // A reminder's follow-up was written by or for the old owner: it would start a turn as the new owner unseen. The
     // reminder itself stays (the task only comes back to Needs input).
     remindThen: null,
+    endedJobs: null,
     ...(jobs?.length ? { workflow: { jobs: jobs.map((j) => (j.paused ? j : { ...j, paused: at })) } } : {}),
     ...(archived ? { status: 'input' as const, pending: 'reply' as const, remindAt: null } : {}),
   });

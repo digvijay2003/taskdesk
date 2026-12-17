@@ -5,8 +5,8 @@ import { devFixAsk, devServerFor, devStartTarget, isNotListeningDetail, logTail,
 const s = (name: string, port: number | null, url: string | null, configured = true): DevServer => ({ name, port, url, running: false, startedAt: null, configured });
 
 test('matches by origin first', () => {
-  const list = [s('web', 5774, 'https://host.tailXXXX.ts.net:5774'), s('api', 5775, 'https://host.tailXXXX.ts.net:5775')];
-  assert.equal(devServerFor('https://host.tailXXXX.ts.net:5775/v1/models', list)?.name, 'api');
+  const list = [s('web', 5774, 'https://host.example.com:5774'), s('api', 5775, 'https://host.example.com:5775')];
+  assert.equal(devServerFor('https://host.example.com:5775/v1/models', list)?.name, 'api');
 });
 
 test('local addresses match by port', () => {
@@ -16,7 +16,7 @@ test('local addresses match by port', () => {
 });
 
 test('another host with the same port does not match', () => {
-  const list = [s('web', 5774, 'https://host.tailXXXX.ts.net:5774')];
+  const list = [s('web', 5774, 'https://host.example.com:5774')];
   assert.equal(devServerFor('https://other.example.com:5774/', list), null);
 });
 
@@ -49,7 +49,7 @@ test("devServerFor: a share link matches the dev server whose url is the same sh
     { name: "api", port: 8080, url: "taskdesk://netshare/fedcba9876543210", running: true, startedAt: 1, configured: true },
   ];
   assert.equal(devServerFor("http://0123456789abcdef.share.localhost:23456/x", servers)?.name, "web");
-  assert.equal(devServerFor("https://box.tailxxxx.ts.net/s/fedcba9876543210/", servers)?.name, "api");
+  assert.equal(devServerFor("https://box.example.com/s/fedcba9876543210/", servers)?.name, "api");
   assert.equal(devServerFor("taskdesk://netshare/0123456789abcdef", servers)?.name, "web");
   assert.equal(devServerFor("taskdesk://netshare/aaaaaaaaaaaaaaaa", servers), null);
 });

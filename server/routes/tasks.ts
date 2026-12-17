@@ -1,7 +1,7 @@
 import { metrics } from '../goaltypes.ts';
 import { changeMetric, trackingJob } from '../botgoal.ts';
 // Tasks: the list, a new task, and everything done to one task (reply, cards, model, place, archive, terminals, …).
-import { closeStack, pickCard, stackSnapshotOf, undoCard } from '../stackflow.ts';
+import { closeStack, flushStackNow, pickCard, stackSnapshotOf, undoCard } from '../stackflow.ts';
 import path from 'node:path';
 import { claudeOptions, parseTraits, triggerDetail, type OptionDescriptor, type Traits } from '../../web/modeloptions.ts';
 import { projectChats } from '../projectcontext.ts';
@@ -18,7 +18,7 @@ import { answerOffer, buildReport, getStored, mask, previewOf, reportRepo, repor
 import { githubReportPrompt } from '../prompts.ts';
 import type { Router } from './router.ts';
 import { expandHome, json, jsonCached, jsonCachedBy, jsonVersioned, readBody, route } from './router.ts';
-import { archiveCounts, archivePage, archiveQuery, listOf, slimTask } from '../tasklist.ts';
+import { archiveCounts, archivePage, archiveQuery, forPhone, listOf, phoneTask, slimTask } from '../tasklist.ts';
 import { modelFor } from './accounts.ts';
 import { listAccounts } from '../accounts.ts';
 import { folders, gitInfoAs } from './system.ts';
@@ -60,7 +60,7 @@ import { planOf } from '../../web/plan.ts';
 import { activity, byOf, refOf } from '../activity.ts';
 import { addJob, checkCron, normalizeCron } from '../addjob.ts';
 import { botDirOf } from '../../web/botdir.ts';
-import { aiLimitEqual, aiLimitText, botFrom, botTitle, DEFAULT_BOT_FACE, LEVELS, raisesBudget, type Bot } from '../bots.ts';
+import { aiLimitEqual, aiLimitText, botFrom, botTitle, DEFAULT_BOT_FACE, LEVELS, raisesBudget, type Bot, type Level } from '../bots.ts';
 import { isFixedBot } from '../fixedbots.ts';
 import { applyWork, sortWork } from '../worklist.ts';
 import { answerTakeover, declineHandover, handoverOffer, syncOfferCard, takeHandover } from '../handover.ts';
@@ -285,7 +285,7 @@ async function slashData(task: Task, name: SlashOutName): Promise<SlashData> {
 
 /** Requests that start or feed a turn of the task (a message, an answer, a next step, a resume): refused while a task
  *  taken over waits to move, since they would run in the old owner's session. Stop and the takeover itself pass. */
-const TURN_ACTIONS = new Set(['reply', 'next', 'explain', 'stack-ask', 'stack-pick', 'stack-undo', 'slash', 'compact', 'send-now', 'resume', 'start-now', 'voice-retry', 'voice-cancel', 'side', 'work', 'run-job']);
+const TURN_ACTIONS = new Set(['reply', 'next', 'explain', 'stack-ask', 'stack-pick', 'stack-undo', 'stack-flush', 'slash', 'compact', 'send-now', 'resume', 'start-now', 'voice-retry', 'voice-cancel', 'side', 'work', 'run-job']);
 
 function actionOf(method: string, action: string | undefined, body: Record<string, unknown>): Action | null {
   // A slash command's result in the chat (/context, /status, …): it adds a row to the chat, like a message.
@@ -312,6 +312,7 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
     case 'place':
     case 'brief':
     case 'archive':
+      return body.endJobs === true ? 'schedule' : 'archive';
     case 'unarchive':
     case 'remind':
     case 'stop':
@@ -340,8 +341,8 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
     case 'compact': // compacting the session: a message into it
     case 'clear': // a new conversation (/clear): like a model change
       return 'model';
-    case 'restore': // undo: puts back status and reminder, like unarchive
-      return 'unarchive';
+    case 'restore': // undo: puts back status and reminder, like unarchive; restoring ended jobs needs schedule
+      return body.jobs === true ? 'schedule' : 'unarchive';
     case 'unremind':
       return 'remind';
     case 'rewind':
@@ -356,6 +357,7 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
       return 'reply';
     case 'stack-pick': // a decision on a card of a decision stack (stackflow.ts): like answering a card
     case 'stack-undo':
+    case 'stack-flush':
     case 'stack-close':
       return 'answer';
     case 'unschedule':
@@ -582,6 +584,25 @@ function proposeBudget(task: Task, bot: { name: string; face: string; budget: nu
   return `The budget stays $${bot.budget}/month for now: ${ownerName(task)} got a card to approve $${usd}/month. Do not ask again; Taskdesk tells you the answer.`;
 }
 
+/** A Bot's agent asks for a higher level: one card for the person (Approve / Keep); the level changes only on Approve. */
+function proposeLevel(task: Task, bot: Pick<Bot, 'name' | 'face' | 'level'>, level: Level, why: string): string {
+  const open = getEvents(task.id).some((e) => e.kind === 'ask' && !e.answered && !e.closed && e.proposal?.kind === 'level');
+  if (open) return 'Not asked again: a card about the level is still open. Wait for the person.';
+  addEvent(task.id, {
+    kind: 'ask',
+    question: `Raise ${botTitle(bot)} from level ${bot.level} to level ${level} (${LEVELS[level]})?`,
+    context: `Now level ${bot.level}: ${LEVELS[bot.level]}.${why ? ` The Bot says: ${why}` : ''}`,
+    options: [
+      { label: `Approve level ${level}`, reply: 'level-yes' },
+      { label: `Keep level ${bot.level}`, reply: 'level-no' },
+    ],
+    links: [],
+    commands: [],
+    proposal: { kind: 'level', level, from: bot.level },
+  });
+  return `The level stays ${bot.level} for now: ${ownerName(task)} got a card to approve level ${level}. Do not ask again; Taskdesk tells you the answer.`;
+}
+
 /**
  * The person's pick on an agent's GitHub card (`offerDraft`): Send starts the task that posts exactly the approved text
  * (with the person's note), Not now drops it. Only the task's owner decides, never an agent: Send posts in public in
@@ -730,18 +751,36 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     void send(task.id, `${userName()} approved: ${card.question} It runs now; wait for \`GET /api/server-dictation\` to say done (or failed) and report it in one line.`, 'continue', 'system');
     return { status: 200, body: { ok: true } };
   }
-  if (p.kind === 'budget') {
-    // Only a person approves money: never an agent, also not the Bot's own (it proposed it).
-    if (ctx.actor.kind === 'agent' || ctx.via || (isMultiplayer() && !can(ctx, task, 'reply'))) return { status: 403, body: { error: 'Only a person approves a Bot\'s budget.' } };
-    // Approving raises the Bot's spend: the same right as its settings (POST /bot: 'schedule', or an admin on a Bot).
-    // Anyone who may answer the card can still keep the budget as it is; the card stays open on a refusal.
+  if (p.kind === 'budget' || p.kind === 'level') {
+    // Only a person approves money or a higher level: never an agent, also not the Bot's own (it proposed it).
+    if (ctx.actor.kind === 'agent' || ctx.via || (isMultiplayer() && !can(ctx, task, 'reply'))) return { status: 403, body: { error: `Only a person approves a Bot's ${p.kind}.` } };
+    // Approving raises the Bot's spend or level: the same right as its settings (POST /bot: 'schedule', or an admin on a
+    // Bot). Anyone who may answer the card can still keep what the Bot has; the card stays open on a refusal.
     const mayRaise = can(ctx, task, 'schedule') || (!!task.bot && !task.channel && isAdmin(ctx));
-    if (choice === 'budget-yes' && !mayRaise) {
+    if (choice === `${p.kind}-yes` && !mayRaise) {
       const who = task.owner ? (getPerson(task.owner)?.name ?? task.owner) : 'the admin';
-      return { status: 403, body: { error: `Only ${who} or an admin of this server approves this Bot's budget.` } };
+      return { status: 403, body: { error: `Only ${who} or an admin of this server approves this Bot's ${p.kind}.` } };
     }
     patchEvent(task.id, card.id, { answered: true });
     const now = getTask(task.id);
+    if (p.kind === 'level') {
+      const current = now?.bot?.level ?? p.from;
+      if (choice !== 'level-yes' || !now?.bot) {
+        activity(task.id, 'schedule', `Level stays ${current} (${LEVELS[current]})`, { by: byOf(ctx, task.id) });
+        void send(task.id, `${userName()} keeps your level at ${current} (not ${p.level}). Go on within it.`, 'continue', 'system');
+        return { status: 200, body: { ok: true } };
+      }
+      // As for the budget: approving an old card never lowers a level the person raised by hand since.
+      if (p.level <= current) {
+        activity(task.id, 'schedule', `Level stays ${current} (the card asked for ${p.level})`, { by: byOf(ctx, task.id) });
+        void send(task.id, `${userName()} approved the old level card, but your level is already ${current} (it asked for ${p.level}), so it stays ${current}. Go on within it.`, 'continue', 'system');
+        return { status: 200, body: { ok: true } };
+      }
+      updateTask(task.id, { bot: { ...now.bot, level: p.level } });
+      activity(task.id, 'schedule', `Bot changed: level ${p.level} (${LEVELS[p.level]}, approved)`, { by: byOf(ctx, task.id) });
+      void send(task.id, `${userName()} approved your level: now ${p.level} (${LEVELS[p.level]}). It applies from your next session; until then go on within level ${current}.`, 'continue', 'system');
+      return { status: 200, body: { ok: true } };
+    }
     if (choice !== 'budget-yes' || !now?.bot) {
       activity(task.id, 'schedule', `Budget stays $${now?.bot?.budget ?? p.from}/month`, { by: byOf(ctx, task.id) });
       void send(task.id, `${userName()} keeps your budget at $${now?.bot?.budget ?? p.from}/month (not $${p.usd}). Go on within it.`, 'continue', 'system');
@@ -802,7 +841,7 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     }
     updateTask(task.id, { place: mac.id });
     activity(task.id, 'place', `Moved to ${mac.name}`);
-    if (!isRunning(task.id)) void send(task.id, `You are now on ${mac.name}. Continue the task where you stopped.`, 'continue', 'system');
+    if (!isRunning(task.id)) void send(task.id, `You are now on ${mac.name}. Continue the task where you stopped.`, 'continue', 'system', undefined, { resume: true });
     return { status: 200, body: { ok: true, place: mac.id } };
   }
   if (p.kind === 'merge') {
@@ -955,6 +994,12 @@ export function register(router: Router) {
         // An agent's list depends on what it may read: built each time. A person's is the same for all their windows
         // until a task changes (store.ts tasksVersion).
         if (ctx.actor.kind === 'agent') return jsonCached(req, res, listOf(listFor(ctx), url).map(slimTask));
+        if (forPhone(url)) {
+          return jsonCachedBy(req, res, `phone|${ctx.person ?? ''}|${url.searchParams.get('archived') ?? ''}`, tasksVersion(), () => {
+            const now = Date.now();
+            return listOf(listFor(ctx), url).map((t) => phoneTask(t, now));
+          });
+        }
         return jsonCachedBy(req, res, `web|${ctx.person ?? ''}|${url.searchParams.get('archived') ?? ''}`, tasksVersion(), () => listOf(listFor(ctx), url).map(slimTask));
       }
       if (method === 'POST') {
@@ -1409,7 +1454,7 @@ export function register(router: Router) {
           void sendAs(ctx, task.id, text, mode, typeof body.askId === 'string' && !found?.proposal ? body.askId : undefined);
           return json(res, 200, draftAnswer ?? { ok: true });
         }
-        if (action === 'stack-pick' || action === 'stack-undo' || action === 'stack-close') {
+        if (action === 'stack-pick' || action === 'stack-undo' || action === 'stack-flush' || action === 'stack-close') {
           // A decision stack's card (docs/cards.md "Decision stack"): the person's own decision, never an agent's
           // (multiplayer's agent actor, or a local agent's `via` in single-user mode).
           if (byAgent(ctx)) return json(res, 403, { error: 'Only a person decides the cards of a decision stack.' });
@@ -1419,6 +1464,10 @@ export function register(router: Router) {
           const who = userName(person ?? currentPerson());
           if (action === 'stack-close') {
             const r = closeStack(task.id, stackId, who, !!body.reopen);
+            return r.ok ? json(res, 200, r) : json(res, r.status, r);
+          }
+          if (action === 'stack-flush') {
+            const r = flushStackNow(task.id, stackId);
             return r.ok ? json(res, 200, r) : json(res, r.status, r);
           }
           if (action === 'stack-undo') {
@@ -1780,7 +1829,7 @@ export function register(router: Router) {
         }
         if (action === 'archive') {
           stop(task.id);
-          updateTask(task.id, { status: 'archived', pending: null, remindAt: null });
+          updateTask(task.id, { status: 'archived', pending: null, remindAt: null, ...(body.endJobs === true ? { workflow: null, endedJobs: task.workflow?.jobs ?? null } : {}) });
           archiveSideChats(task);
           activity(task.id, 'archive', 'Archived', { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true });
@@ -1812,15 +1861,25 @@ export function register(router: Router) {
           const status = stopped ? 'input' : body.status as Task['status'];
           const pending = stopped ? 'stopped' : PENDINGS.includes(String(body.pending)) ? (body.pending as Task['pending']) : null;
           const remindAt = Number.isFinite(Number(body.remindAt)) && Number(body.remindAt) > Date.now() ? Number(body.remindAt) : null;
+          const rawThen = body.remindThen && typeof body.remindThen === 'object' ? (body.remindThen as { reply?: unknown; askId?: unknown }) : null;
+          const remindThen = remindAt !== null && rawThen && typeof rawThen.reply === 'string' && rawThen.reply
+            ? { reply: rawThen.reply, ...(typeof rawThen.askId === 'string' && rawThen.askId ? { askId: rawThen.askId } : {}) }
+            : null;
           // The state before the undo, read before updateTask changes the task.
           const was = { status: task.status, remindAt: task.remindAt };
-          updateTask(task.id, { status, pending, remindAt });
+          const now = Date.now();
+          const set = task.workflow?.jobs ?? [];
+          const goalIds = new Set(metrics(task.bot).map((g) => g.id));
+          const back = (body.jobs === true ? (task.endedJobs ?? []) : [])
+            .filter((j) => !set.some((x) => (goalIds.has(j.id) ? x.id === j.id : !goalIds.has(x.id) && normalizeCron(x.cron) === normalizeCron(j.cron))))
+            .map((j) => (j.nextRunAt > now ? j : { ...j, nextRunAt: nextCron(j.cron, now, jobZone(task, j)) ?? j.nextRunAt }));
+          updateTask(task.id, { status, pending, remindAt, remindThen, ...(back.length ? { workflow: { jobs: [...set, ...back] } } : {}), ...(body.jobs === true ? { endedJobs: null } : {}) });
           if (body.status === 'archived' && was.status !== 'archived') archiveSideChats(task);
           if (was.status === 'archived' && body.status !== 'archived') activity(task.id, 'unarchive', 'Unarchived (undo)', { by: byOf(ctx, task.id) });
           else if (body.status === 'archived' && was.status !== 'archived') activity(task.id, 'archive', 'Archived again (undo)', { by: byOf(ctx, task.id) });
           else if (was.remindAt && !remindAt) activity(task.id, 'unremind', 'Reminder removed (undo)', { by: byOf(ctx, task.id) });
           if (body.resume === true && !isRunning(task.id)) {
-            void send(task.id, `${userName()} archived this chat by mistake and took it back; that stopped you. Check where you stopped and continue.`, 'continue', 'system');
+            void send(task.id, `${userName()} archived this chat by mistake and took it back; that stopped you. Check where you stopped and continue.`, 'continue', 'system', undefined, { resume: true });
           }
           return json(res, 200, { ok: true });
         }
@@ -1904,9 +1963,11 @@ export function register(router: Router) {
             const added = (bot.team ?? []).some((p) => p !== task.owner && !had.has(p));
             const manager = bot.manager && bot.manager !== task.owner ? bot.manager : null;
             if (added || (manager && manager !== (task.bot?.manager ?? null))) return json(res, 403, { error: 'Only the person adds people to a Bot\'s team or makes someone its manager.' });
-            if (bot.level > (task.bot?.level ?? 1)) return json(res, 403, { error: 'Only the person can raise a Bot\'s autonomy level.' });
             if (!aiLimitEqual(bot.aiLimit, task.bot?.aiLimit)) return json(res, 403, { error: 'Only the person can change a Bot\'s AI usage limit.' });
           }
+          // A higher level from an agent is only a proposal, like a higher budget: its card goes up after the save below.
+          const wantLevel = byAgent && bot.level > (task.bot?.level ?? 1) ? bot.level : null;
+          if (wantLevel !== null) bot.level = task.bot?.level ?? 1;
           // A higher budget from an agent is only a proposal: the budget stays and the person gets a card (answerProposal).
           let budgetAsk: string | null = null;
           if (byAgent && raisesBudget(task.bot, bot)) {
@@ -1944,6 +2005,7 @@ export function register(router: Router) {
             if (!fixed && (was.name !== bot.name || was.face !== bot.face) && task.title === botTitle(was)) updateTask(task.id, { title: botTitle(bot) });
           }
           if (!was && !fixed) makeBotDir(task, bot.dir);
+          const levelAsk = wantLevel !== null ? proposeLevel(task, bot, wantLevel, typeof body.why === 'string' ? body.why.trim().slice(0, 400) : '') : null;
           // An offer that no longer fits (its person left the team) ends; a new one goes out after the save worked.
           const offered = getTask(task.id)?.ownerOffer;
           if (offered && (!offered.taken || offered.bot) && !bot.team?.includes(offered.to)) {
@@ -1955,7 +2017,8 @@ export function register(router: Router) {
             const offer = handoverOffer(ctx, getTask(task.id)!, wantOwner, routeQuestions);
             if ('error' in offer) return json(res, offer.status, { error: `Saved, but not handed over: ${offer.error}` });
           }
-          return json(res, 200, { ok: true, bot, ...(budgetAsk ? { budgetAsked: true, text: budgetAsk } : {}) });
+          const asked = [budgetAsk, levelAsk].filter(Boolean).join(' ');
+          return json(res, 200, { ok: true, bot, ...(budgetAsk ? { budgetAsked: true } : {}), ...(levelAsk ? { levelAsked: true } : {}), ...(asked ? { text: asked } : {}) });
         }
         if (action === 'work') {
           // Add, change or remove one item of a Bot's work list (worklist.ts applyWork); the Bot keeps it through the

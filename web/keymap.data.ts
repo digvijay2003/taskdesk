@@ -43,6 +43,9 @@ export type KeyAction = {
   group: KeyGroup;
   label: string;
   keys: string[];
+  /** Keys that reach the page only in the desktop app: a browser keeps them for itself (⌘N opens a browser window), so
+   *  a browser tab does not show them. */
+  desktop?: string[];
   fixed?: string;
   note?: string;
   where?: string;
@@ -87,7 +90,7 @@ const COMPUTER = 'body[data-settings="mac"]'; // Your computer (⇧D)
 
 export const KEYMAP: KeyAction[] = [
   // ---------- Tasks ----------
-  { id: 'tasks.new', group: 'Chats', label: 'New chat', keys: ['⌘N', 'C'] },
+  { id: 'tasks.new', group: 'Chats', label: 'New chat', keys: ['⌘N', 'C'], desktop: ['⌘N'] },
   { id: 'tasks.search', group: 'Chats', label: 'Search', keys: ['/'] },
   { id: 'tasks.todos', group: 'Chats', label: 'To-dos: board and list', keys: ['G T'] },
   { id: 'tasks.new-todo', group: 'Chats', label: 'New to-do', keys: ['⇧T'] },

@@ -332,9 +332,10 @@ export function cardOf(task: Pick<Task, 'pending' | 'asking'>, events: ReturnTyp
   if (open?.kind === 'ask' && (task.pending === 'ask' || task.asking)) {
     const first = open.options.find((o) => o.kind !== 'remind');
     // A card that asks for a written answer gets no one-tap answer: its options are only suggestions.
+    // Nor a card with several questions: one tap would answer only the first.
     // Nor a merge, split or Mac proposal: Taskdesk's own question, never answered blind from the lock screen.
     // Nor an approval card: only the passkey on its page answers it.
-    return first && !open.input && !open.proposal && !open.approval ? { kind: 'ask', askId: open.id, answer: first.reply ?? first.label, answerLabel: first.label } : { kind: 'ask', askId: open.id };
+    return first && !open.input && !open.more?.length && !open.proposal && !open.approval ? { kind: 'ask', askId: open.id, answer: first.reply ?? first.label, answerLabel: first.label } : { kind: 'ask', askId: open.id };
   }
   return task.pending === 'done' ? { kind: 'done' } : null;
 }
@@ -730,7 +731,8 @@ export function startPush() {
   }
   if (!fcm() && relayUrl()) console.log(`[push] no Firebase key: the public Android app gets its notifications through the push relay (${relayUrl()}), end to end encrypted.`);
   const views = new Map<string, View>();
-  for (const t of listTasks()) views.set(t.id, viewOf(t));
+  // Time 0: a reminder that came due while the service was off still counts as waiting, so it notifies when it fires.
+  for (const t of listTasks()) views.set(t.id, viewOf(t, 0));
   const due = new Map<string, NodeJS.Timeout>();
   const gone = new Map<string, NodeJS.Timeout>();
   onMintEvent((g, change) => {

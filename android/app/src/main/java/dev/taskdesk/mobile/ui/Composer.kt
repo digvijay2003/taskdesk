@@ -172,7 +172,7 @@ fun FileChips(
                 IconButton(onClick = {
                     onFiles(files - u)
                     if (imgNum != null) onRemoveImage?.invoke(imgNum)
-                }, modifier = Modifier.size(32.dp)) { Icon(Icons.Filled.Close, tr("Remove"), Modifier.size(16.dp)) }
+                }) { Icon(Icons.Filled.Close, tr("Remove"), Modifier.size(IconSize.inline)) }
             }
         }
     }

@@ -47,7 +47,11 @@ test('language defaults to en and saves per person', () => {
   assert.equal(settings.getSettings('ana').language, 'en');
   settings.saveSettings({ language: 'de' }, 'ana');
   assert.equal(settings.getSettings('ana').language, 'de');
-  assert.equal(settings.languageOf('fr'), 'en');
+  settings.saveSettings({ language: 'fr' }, 'ana');
+  assert.equal(settings.getSettings('ana').language, 'fr');
+  assert.equal(settings.languageOf('fr'), 'fr');
+  assert.equal(settings.languageOf('es'), 'es');
+  assert.equal(settings.languageOf('ja'), 'en');
   settings.saveSettings({ language: 'en' }, 'ana');
   assert.equal(settings.getSettings('ana').language, 'en');
 });

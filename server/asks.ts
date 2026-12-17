@@ -141,9 +141,10 @@ export function cardBeforeAnswer(events: ChatEvent[], askedIds: string[]): boole
     const e = events[i];
     if (e.hidden || !fromPerson(e)) continue;
     if (e.kind === 'user' && asksQuestion(e.text)) from = i;
-    else if (answeredIn(events, from, i)) return false;
+    // An answered question closed by a later non-question message is done; keep scanning for a newer question.
+    else if (from >= 0 && answeredIn(events, from, i)) from = -1;
   }
-  return !answeredIn(events, from, events.length);
+  return from >= 0 && !answeredIn(events, from, events.length);
 }
 
 const fromPerson = (e: ChatEvent) => e.kind === 'user' && e.by !== 'system' && e.by !== 'orchestrator';

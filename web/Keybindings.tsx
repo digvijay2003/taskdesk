@@ -15,6 +15,7 @@ import {
   KEY_GROUPS,
   changeable,
   customKeys,
+  keysHere,
   keysOf,
   onKeysChange,
   reassignKeys,
@@ -39,6 +40,7 @@ function useCustomKeys(): CustomKeys {
 }
 
 const keysLabel = (keys: string[]) => keys.join("   or   ");
+const inElectron = navigator.userAgent.includes("Electron");
 
 /** Saves a whole new map: the changed ids one by one (the server keeps each person's map), the page follows at once. */
 async function saveMap(next: CustomKeys, was: CustomKeys) {
@@ -65,7 +67,7 @@ export function KeybindingsPage({ shown, flash, hints }: { shown: (a: KeyAction)
   const label = (a: KeyAction) =>
     tr(a.label, a.params ? Object.fromEntries(Object.entries(a.params).map(([k, v]) => [k, tr(v === "linkTarget" ? linkTarget() : here())])) : undefined);
   const hit = (a: KeyAction) => {
-    const keys = keysOf(a, map).join(" ");
+    const keys = keysHere(a, inElectron, map).join(" ");
     return matches([label(a), a.label, a.note, a.note && tr(a.note), tr(a.group), keys, keyText(keys), a.fixed], q);
   };
   const rows = useMemo(() => KEYMAP.filter((a) => shown(a) && hit(a)), [map, q, shown]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -149,7 +151,7 @@ export function KeybindingsPage({ shown, flash, hints }: { shown: (a: KeyAction)
         </span>
       );
     }
-    const keys = keysOf(a, map);
+    const keys = keysHere(a, inElectron, map);
     const mine = Object.prototype.hasOwnProperty.call(map, a.id);
     const recording = rec === a.id;
     return (

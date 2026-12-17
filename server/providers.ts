@@ -33,7 +33,7 @@ import { exhaustedUntil, tierModels, type TierModel } from './fallback.ts';
 import { openModel } from './openmodels.ts';
 import { displayName, learnNames } from './modelnames.ts';
 import { claudeOptions, codexOptions, type OptionDescriptor } from '../web/modeloptions.ts';
-import { kitDir } from './github.ts';
+import { kitCommandLine, kitDir } from './kitcmd.ts';
 import { AGENTS, agentSpec, learnedOptions, sessionModels, sessionOptions, type AcpSession, type AcpAgentSpec } from './acpagents.ts';
 import { acpBin, acpLoginCommand, authMethodsOf, learnedAll, mayProbe, notInstalled, probe } from './acpprobe.ts';
 
@@ -247,8 +247,9 @@ export function inferProvider(model: unknown, fallback: string, providers: Provi
 const LOCAL = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/[^\s'"`$;|&<>]*)?$/;
 const HTTPS = /^https:\/\/([a-z0-9.-]+|\[[0-9a-f:.]+\])(:\d+)?(\/[^\s'"`$;|&<>]*)?$/i;
 
-/** A host on this computer, the local network or the tailnet: loopback, private and link-local ranges (IPv4, IPv6 and
- *  IPv4-mapped), Tailscale's 100.64.0.0/10 and *.ts.net, and .local, .lan, .internal, .home.arpa names. */
+/** A host on this computer or the person's own networks: loopback, private and link-local ranges (IPv4, IPv6 and
+ *  IPv4-mapped), the CGNAT range 100.64.0.0/10, and .local, .lan, .internal, .home.arpa names, and *.ts.net (a VPN of
+ *  the person's own, e.g. a model server on their tailnet; not how Taskdesk is reached). */
 export function nearHost(host: string): boolean {
   const h = host.toLowerCase().replace(/^\[|\]$/g, '');
   if (/^(localhost|[a-z0-9.-]+\.(local|lan|internal|home\.arpa|ts\.net))$/.test(h)) return true;
@@ -266,7 +267,7 @@ export function nearHost(host: string): boolean {
   // ::1, unique local fc00::/7, link-local fe80::/10.
   return h === '::1' || /^f[cd][0-9a-f]{2}:/.test(h) || /^fe[89ab][0-9a-f]:/.test(h);
 }
-/** Is this address on this computer, the local network or the tailnet? Only there a custom endpoint goes without a key by itself. */
+/** Is this address on this computer or the person's own networks? Only there a custom endpoint goes without a key by itself. */
 export function nearAddress(url: string): boolean {
   try {
     return nearHost(new URL(url).hostname);
@@ -515,7 +516,9 @@ export function readKey(name: string | undefined): string | null {
 /** The command the person runs in the terminal to type a key (hidden input). */
 const KEY_NAME = /^[A-Z][A-Z0-9_]{1,63}$/;
 const shellQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
-const kitCommand = () => `${shellQuote(process.execPath)} ${shellQuote(path.join(ROOT, 'kit/bin/taskdesk'))}`;
+/** node and the kit: cmd.exe has no single quotes (kitcmd.ts), so a Windows terminal runs it through `kitCommandLine`. */
+const kitCommand = () =>
+  process.platform === 'win32' ? kitCommandLine() : `${shellQuote(process.execPath)} ${shellQuote(path.join(ROOT, 'kit/bin/taskdesk'))}`;
 
 /**
  * The apiKeyHelper command that hands Claude Code a provider key from where this install keeps it, per platform
@@ -868,11 +871,12 @@ export async function codexPlan(person: string | null | undefined, account?: str
   return plan;
 }
 
-/** Reads the signed-in ChatGPT plan's rate limits from Codex's own app-server over stdio (no model call, ~100 ms). */
-async function readCodexUsage(bin: string, person: string | null | undefined, timeout = 6_000, account?: string): Promise<UsageWindow[] | null> {
-  const raw = await readCodexLimits(bin, person, timeout, account);
+/** One app-server startup per signed-in account. Keep partial answers if either request fails. */
+export async function readCodexStatus(bin: string, person: string | null | undefined, account?: string) {
+  const [raw, identity] = await codexRequests(bin, person, ['account/rateLimits/read', 'account/read'], 6_000, account);
   if (raw !== undefined) codexPlans.set(planKey(person, account), { plan: codexPlanOf(raw), at: Date.now() });
-  return raw ? parseCodexRateLimits(raw) : null;
+  const email = providerEmail((identity as { account?: { email?: unknown } } | null)?.account?.email);
+  return { usage: raw ? parseCodexRateLimits(raw) : null, email };
 }
 
 /** Codex app-server's `account/rateLimits/read` result; null when it answered with an error (no ChatGPT sign-in),
@@ -883,6 +887,13 @@ function readCodexLimits(bin: string, person: string | null | undefined, timeout
 
 /** One request to `codex app-server` as the person: its result, null on an error answer, undefined without an answer. */
 function codexRpc(bin: string, person: string | null | undefined, method: string, timeout = 6_000, account?: string): Promise<unknown> {
+  return codexRequests(bin, person, [method], timeout, account).then(([result]) => result);
+}
+
+/** Match replies by id, since the local identity can arrive before the network limits. */
+function codexRequests(bin: string, person: string | null | undefined, methods: string[], timeout: number, account?: string): Promise<unknown[]> {
+  const results = new Array<unknown>(methods.length);
+  const pending = new Set(methods.map((_, index) => index + 2));
   return new Promise((resolve) => {
     let settled = false;
     let buf = '';
@@ -890,19 +901,19 @@ function codexRpc(bin: string, person: string | null | undefined, method: string
     try {
       child = codexSpawn(bin, ['app-server', '--listen', 'stdio://'], person, account);
     } catch {
-      return resolve(undefined);
+      return resolve(results);
     }
-    const done = (raw: unknown) => {
+    const done = () => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       child.stdin?.end();
       if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
-      resolve(raw);
+      resolve(results);
     };
-    const timer = setTimeout(() => done(undefined), timeout);
-    child.on('error', () => done(undefined));
-    child.on('exit', () => done(undefined));
+    const timer = setTimeout(done, timeout);
+    child.on('error', done);
+    child.on('close', done);
     child.stdin?.on('error', () => {});
     child.stdout?.setEncoding('utf8');
     child.stdout?.on('data', (chunk: string) => {
@@ -918,11 +929,14 @@ function codexRpc(bin: string, person: string | null | undefined, method: string
           continue;
         }
         if (msg.id === 1) {
-          if (msg.error) return done(undefined);
+          if (msg.error) return done();
           child.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'initialized', params: {} })}\n`);
-          child.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', id: 2, method, params: {} })}\n`);
-        } else if (msg.id === 2) {
-          return done(msg.error ? null : msg.result);
+          methods.forEach((method, index) => {
+            child.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', id: index + 2, method, params: {} })}\n`);
+          });
+        } else if (typeof msg.id === 'number' && pending.delete(msg.id)) {
+          results[msg.id - 2] = msg.error ? null : msg.result;
+          if (!pending.size) return done();
         }
       }
     });
@@ -1478,8 +1492,11 @@ export async function providerModels(p: Provider, person?: string | null): Promi
       }
       if (agyList) ids.splice(0, ids.length, ...agyList.models.map((m) => m.id));
     } else if (p.kind === 'ollama') {
-      const j = (await getJson(`${p.baseUrl}/api/tags`)) as { models?: { name: string }[] };
-      ids.push(...(j.models ?? []).map((m) => m.name));
+      // Only models that can call tools: every turn sends tools (Claude Code and the own loop alike), and Ollama refuses
+      // them for any other model ("… does not support tools"), embedding models included. An Ollama that lists no
+      // capabilities keeps all its models, as before.
+      const j = (await getJson(`${p.baseUrl}/api/tags`)) as { models?: { name: string; capabilities?: unknown }[] };
+      ids.push(...(j.models ?? []).filter((m) => !Array.isArray(m.capabilities) || m.capabilities.includes('tools')).map((m) => m.name));
     } else if (p.kind === 'lmstudio') {
       const j = (await getJson(`${p.baseUrl}/v1/models`)) as { data?: { id: string }[] };
       ids.push(...(j.data ?? []).map((m) => m.id).filter((id) => !/embed/i.test(id)));
@@ -1890,12 +1907,11 @@ async function computeProviderStatus(p: Provider, person?: string | null): Promi
       const r = await cliRun('codex', bin, ['login', 'status'], source, 15_000, undefined, account);
       const signedIn = r.ok && !/not logged in/i.test(r.out);
       if (!signedIn) return { ok: false as const, usage: [] as UsageWindow[], out: r.out, verified: false };
-      const usage = await readCodexUsage(bin, source, 6_000, account);
-      return { ok: true as const, usage: usage ?? [], out: r.out, verified: usage != null };
+      const { usage, email } = await readCodexStatus(bin, source, account);
+      return { ok: true as const, email, usage: usage ?? [], out: r.out, verified: usage != null };
     });
     if (checked.result.ok && (checked.source || !perPerson())) {
-      const identity = await codexRpc(bin, checked.source, 'account/read', 6_000, account);
-      const email = providerEmail((identity as { account?: { email?: unknown } } | null)?.account?.email);
+      const email = checked.result.email;
       const plan = chatgptPlanName(codexPlans.get(planKey(checked.source, account))?.plan);
       const from = checked.shared && checked.source ? { sharedFrom: checked.source } : {};
       const mark = checked.source ? { limitOn: checked.source, ...(checked.hits.length ? { limitHits: checked.hits } : {}) } : {};

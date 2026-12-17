@@ -9,6 +9,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -960,6 +967,40 @@ private fun checkText(r: SecretRow): Pair<String, Boolean> = when {
     else -> tr("Works · {when}", "when" to ago(r.check.at.toLong())) to false
 }
 
+/** A key's check as its row's icon (web Secrets.tsx checkText): a warning when it failed, a check when it works, a clock
+ *  while not checked yet, a minus without an automatic check. */
+private fun checkCell(r: SecretRow, text: String, bad: Boolean): Triple<androidx.compose.ui.graphics.vector.ImageVector, CellTone, String> = when {
+    bad -> Triple(LineIcons.Warn, CellTone.BAD, text)
+    r.check == null && r.checkable -> Triple(LineIcons.Clock, CellTone.NONE, tr("Not checked yet"))
+    r.check == null || r.check.ok == null -> Triple(LineIcons.Minus, CellTone.NONE, text)
+    else -> Triple(LineIcons.Check, CellTone.OK, text)
+}
+
+/** What uses a key (web Secrets.tsx UsedCell): up to three first letters (two and +n when more), the names on a long
+ *  press; a terminal for a key only agents and scripts use. */
+@Composable
+private fun UsedCell(r: SecretRow) {
+    val p = LocalPalette.current
+    if (r.usedBy.isEmpty()) {
+        Box(Modifier.width(72.dp), contentAlignment = Alignment.CenterStart) { IconCell(tr("Agents and scripts"), LineIcons.Terminal) }
+        return
+    }
+    val names = r.usedBy.map { usedLabel(it.label, it.kind) }
+    val shown = if (r.usedBy.size > 3) r.usedBy.take(2) else r.usedBy
+    Tip(names.joinToString(", ")) {
+        Row(Modifier.width(72.dp).height(Cell.SIZE).semantics(mergeDescendants = true) { contentDescription = tr("Used by {list}", "list" to names.joinToString(", ")) },
+            horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+            shown.forEach { u ->
+                val n = u.label.substringAfterLast("›").trim().ifEmpty { u.label }
+                Box(Modifier.size(20.dp).background(p.surfaceStrong, RoundedCornerShape(5.dp)), contentAlignment = Alignment.Center) {
+                    Text(n.take(1).uppercase(), style = MaterialTheme.typography.labelSmall, color = p.inkMuted, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            if (r.usedBy.size > shown.size) Text("+${r.usedBy.size - shown.size}", style = MaterialTheme.typography.labelSmall, color = p.inkMuted) // i18n-ignore: a count
+        }
+    }
+}
+
 /**
  * Settings › Passwords and keys › Keys (web SecretsPage): New key, then the keys in three parts (Needs you, In use, Agents and scripts),
  * each opening below its row: its level, what uses it, its check, last use, the name for scripts, Replace and Delete.
@@ -999,15 +1040,23 @@ internal fun SecretsPage(call: SettingsCall, offline: Boolean, onBack: () -> Uni
             Head("${tr(title)} · ${list.size}")
             list.forEach { r ->
                 val (c, bad) = checkText(r)
-                val lv = LEVELS.firstOrNull { it.first == r.level }?.second
                 val pal = LocalPalette.current
-                Row(Modifier.fillMaxWidth().clickable { open = if (open == r.id) null else r.id; creating = false }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                // A row (web Secrets.tsx): the name (and its service) on the left, then icon columns with the words on a long
+                // press: what uses it (up to three letters, or a terminal for agents and scripts), its check, its level;
+                // only a failure is a red line under the name.
+                val titled = r.title.isNotEmpty() && r.title != r.name
+                val under = listOfNotNull(if (titled) r.name else null, if (r.service != "taskdesk") r.service else null).joinToString(" · ")
+                Row(Modifier.fillMaxWidth().clickable { open = if (open == r.id) null else r.id; creating = false }.padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(if (r.title != r.name && r.title.isNotEmpty()) r.title else r.name, color = pal.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(listOfNotNull(if (r.usedBy.isEmpty()) tr("Agents and scripts") else r.usedBy.joinToString(", ") { usedLabel(it.label, it.kind) }, lv?.let { tr(it) }).joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall, color = pal.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (titled) r.title else r.name, color = pal.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, fontFamily = if (titled) null else FontFamily.Monospace)
+                        if (under.isNotEmpty()) Text(under, style = MaterialTheme.typography.bodySmall, color = pal.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis, fontFamily = FontFamily.Monospace)
+                        if (bad) Text(c, style = MaterialTheme.typography.bodySmall, color = pal.danger, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    Text(c, style = MaterialTheme.typography.bodySmall, color = if (bad) pal.danger else pal.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp).fillMaxWidth(0.35f))
+                    Spacer(Modifier.width(6.dp))
+                    UsedCell(r)
+                    val (icon, tone, tip) = checkCell(r, c, bad)
+                    IconCell(tip, icon, tone)
+                    LevelCell(r.level, LEVELS.firstOrNull { it.first == r.level }?.let { "${tr(it.second)} · ${tr(it.third)}" })
                 }
                 if (open == r.id) SecretDetail(call, r, p.devices, offline, onNote = { note = it }, reload = reload, onClose = { open = null })
             }
@@ -1190,7 +1239,7 @@ internal fun WebhooksPage(call: SettingsCall, offline: Boolean, onBack: () -> Un
         }
     }
     ColumnPage(tr(SettingsTree.section("webhooks").key), onBack) {
-        if (privateBase) NoteRow(Note(false, tr("This address is reachable only on your private network (the Taskdesk network or a tailnet), so CI, Sentry or a form on the internet cannot reach it. Put a reverse proxy with a public name in front of Taskdesk and add that name to TASKDESK_PUBLIC_HOSTS; the URLs then use it.")))
+        if (privateBase) NoteRow(Note(false, tr("This address is reachable only on your private network (the Taskdesk network), so CI, Sentry or a form on the internet cannot reach it. Put a reverse proxy with a public name in front of Taskdesk and add that name to TASKDESK_PUBLIC_HOSTS; the URLs then use it.")))
         NoteRow(note)
         created?.let { (n, url) ->
             Head(tr(W.NEW_URL))
@@ -1717,7 +1766,7 @@ private fun PersonRow(
 ) {
     val pal = LocalPalette.current
     var open by remember { mutableStateOf(false) }
-    val title = p.name + (if (mesh || p.login.isEmpty()) "" else " · ${p.login}")
+    val title = p.name
     val step = p.setup
     if (step != null) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1737,7 +1786,7 @@ private fun PersonRow(
             DropdownMenuItem(text = { Text(tr("Remove from server…"), color = pal.danger) }, enabled = !lastAdmin, onClick = { open = false; onAskRemove() })
         }
     }
-    // Not joined yet, on a Taskdesk network server: the link with its time left, or a new one once it ran out.
+    // Not joined yet (the server is on the Taskdesk network): the link with its time left, or a new one once it ran out.
     if (p.invited && mesh) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             if (live != null) {
@@ -1762,9 +1811,10 @@ private fun PersonRow(
 
 /**
  * Settings › Team (admins of a shared server; web PeoplePage): the people on this server and adding one. Add person
- * (top right) opens one row at the top of the list: name, on a Tailscale server their login, Member or Admin, Add. A
- * root unit makes their account in seconds, without a restart; the new person shows at once with the step it is at,
- * then (Taskdesk network) Copy invite link with the time it is still valid.
+ * (top right) opens one row at the top of the list: name, Member or Admin, Add. A root unit makes their account in
+ * seconds, without a restart; the new person shows at once with the step it is at, then Copy invite link (to the
+ * Taskdesk network) with the time it is still valid. A server without the Taskdesk network cannot add anyone (people
+ * join it with a code): Add person is off and a note says so, like the web and the iPhone.
  */
 @Composable
 internal fun PeoplePage(call: SettingsCall, offline: Boolean, onBack: () -> Unit) {
@@ -1776,7 +1826,6 @@ internal fun PeoplePage(call: SettingsCall, offline: Boolean, onBack: () -> Unit
     var note by remember { mutableStateOf<Note?>(null) }
     var adding by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
-    var login by remember { mutableStateOf("") }
     var admin by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
     var confirming by remember { mutableStateOf<String?>(null) }
@@ -1802,12 +1851,13 @@ internal fun PeoplePage(call: SettingsCall, offline: Boolean, onBack: () -> Unit
     LaunchedEffect(busy) { while (busy) { delay(1000); load() } }
     LaunchedEffect(Unit) { while (true) { delay(15_000); now = System.currentTimeMillis() } }
     val installed = d != null && st?.installed != false
-    val canAdd = installed && name.isNotBlank() && (d?.mesh == true || login.isNotBlank()) && !sending && !offline
-    fun closeAdd() { adding = false; name = ""; login = ""; admin = false }
+    val mesh = d?.mesh == true
+    val canAdd = installed && mesh && name.isNotBlank() && !sending && !offline
+    fun closeAdd() { adding = false; name = ""; admin = false }
     fun add() {
         error = null; sending = true
         scope.launch {
-            runCatching { call.send<PersonAdded>("/api/people-admin", buildMap { put("name", name); if (d?.mesh != true) put("login", login); put("admin", admin) }) }
+            runCatching { call.send<PersonAdded>("/api/people-admin", mapOf("name" to name, "admin" to admin)) }
                 .onSuccess { closeAdd(); load() }
                 .onFailure { error = it.message }
             sending = false
@@ -1842,19 +1892,19 @@ internal fun PeoplePage(call: SettingsCall, offline: Boolean, onBack: () -> Unit
         }
     }
     ColumnPage(tr(SettingsTree.section("people").key), onBack, actions = {
-        if (d != null) TextButton(onClick = { if (adding) closeAdd() else adding = true }, enabled = installed && !offline) { Text(tr("Add person")) }
+        if (d != null) TextButton(onClick = { if (adding) closeAdd() else adding = true }, enabled = installed && mesh && !offline) { Text(tr("Add person")) }
     }) {
         SetFoot(tr("Everyone who can sign in to this server. Each person has their own chats, keys and connectors."))
         error?.let { NoteRow(Note(false, it)) }
         NoteRow(note)
         if (d != null && st?.installed == false) NoteRow(Note(false, tr("This server cannot add people from the app yet. An admin runs scripts/install-server.sh once, with TASKDESK_MULTIPLAYER=1.")))
+        if (d != null && st?.installed != false && !mesh) NoteRow(Note(false, tr("Set up the Taskdesk network on this server first: people join it with a code.")))
         if (st?.state == "failed" && st.kind != "remove") NoteRow(Note(false, tr("{name} could not be added.", "name" to (st.name ?: "")) + (st.message?.let { "\n$it" } ?: "")))
         if (st?.state == "failed" && st.kind == "remove") NoteRow(Note(false, tr("Removing {name} did not finish.", "name" to (st.name ?: "")) + (st.message?.let { "\n$it" } ?: "")))
 
         Head(tr(P.ON_SERVER))
-        if (adding && d != null) {
+        if (adding && d != null && mesh) {
             Field(name, { name = it.take(40) }, tr("Name"), enabled = !sending, onDone = { if (canAdd) add() })
-            if (!d.mesh) Field(login, { login = it }, tr("Tailscale login"), "name@example.com", enabled = !sending, keyboard = KeyboardType.Email, onDone = { if (canAdd) add() })
             PickRow(tr("Role"), if (admin) "admin" else "member", listOf("member" to tr("Member"), "admin" to tr("Admin")), enabled = !sending) { admin = it == "admin" }
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = { closeAdd() }) { Text(tr("Cancel")) }

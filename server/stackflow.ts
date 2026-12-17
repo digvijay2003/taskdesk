@@ -140,6 +140,29 @@ export async function flushStacks(taskId: string, now = Date.now()) {
   if (parts.length) await sender?.(taskId, parts.join('\n\n'));
 }
 
+export type FlushNowOutcome =
+  | { ok: true; flushed: number; stack: StackSnapshot }
+  | { ok: false; status: number; error: string; stack?: StackSnapshot };
+
+/** Immediately sends a stack's queued picks (during the 5 s grace window) without waiting for the timer or blocking HTTP. */
+export function flushStackNow(taskId: string, stackId: string, now = Date.now()): FlushNowOutcome {
+  const ev = stackById(taskId, stackId);
+  if (!ev) return { ok: false, status: 404, error: 'No such stack in this chat.' };
+  if (ev.closed) return { ok: false, status: 409, error: 'This stack is closed.', stack: snapshot(ev) };
+  const task = getTask(taskId);
+  if (!task || task.status === 'archived') return { ok: false, status: 409, error: 'This chat is archived.', stack: snapshot(ev) };
+  const s = asStack(ev);
+  const cards = unsent(s);
+  if (!cards.length) return { ok: true, flushed: 0, stack: snapshot(ev) };
+  const sent = new Set(cards.map((c) => c.id));
+  patchEvent(taskId, ev.id, { cards: ev.cards.map((c) => (sent.has(c.id) && c.decision ? { ...c, decision: { ...c.decision, sent: true } } : c)) });
+  scheduleFlush(taskId, now);
+  const updated = stackById(taskId, ev.id) ?? ev;
+  const text = bundleText(task, s, cards);
+  void Promise.resolve(sender?.(taskId, text)).catch((e) => console.error('stack flush send failed:', e));
+  return { ok: true, flushed: cards.length, stack: snapshot(updated) };
+}
+
 /** A bundle's words: one person's picks keep the format the agent and the chat already read; picks by several people
  *  get a section each under their own name, and the closing line stays once. */
 function bundleText(task: { owner?: string }, s: Stack, cards: StackCard[]): string {

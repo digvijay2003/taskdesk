@@ -16,6 +16,8 @@ export type ServerCaps = {
   logins: boolean;
   vault: boolean;
   awakeReady: boolean;
+  /** Whether keep awake also holds with the lid closed (macOS/Linux: true; Windows: false). Older servers omit it (true). */
+  awakeLid?: boolean;
   incognito: boolean;
   /** Bots for this person (feature flag, server/bots.ts botsOn). An older server has none. */
   bots: boolean;
@@ -53,6 +55,7 @@ const ALL: ServerCaps = {
   logins: true,
   vault: true,
   awakeReady: true,
+  awakeLid: true,
   incognito: false,
   bots: true,
 };

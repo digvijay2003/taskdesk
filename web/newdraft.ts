@@ -8,6 +8,28 @@ import { type Repeat } from './repeat.ts';
 export type DraftFile = { path: string; image: boolean };
 export type Draft = { text: string; project: string | null; folder?: string; files?: DraftFile[]; repeat?: Repeat; error?: string; id?: string };
 
+// pagehide cannot wait for a batch of uploads. Keep the completed files in their original order
+// even while another upload is pending. A normal failure can still wait for the whole batch.
+export function startFiles(uploads: Promise<DraftFile | null>[]) {
+  const done: (DraftFile | null)[] = [];
+  const uploaded = () => done.filter((file): file is DraftFile => !!file);
+  const settled = Promise.all(uploads.map(async (upload, i) => {
+    done[i] = await upload;
+  })).then(uploaded);
+  return { uploaded, settled };
+}
+
+export type PendingStart = {
+  project?: string;
+  folder?: string;
+  repeat?: Repeat;
+  files?: ReturnType<typeof startFiles>;
+};
+
+export function interruptedStart(id: string, text: string, { project, folder, files, repeat }: PendingStart): Draft {
+  return { id, text, project: project ?? null, folder, files: files?.uploaded(), repeat };
+}
+
 // Keep edits in this tab if the browser blocks storage or runs out of space.
 const unsaved = new Map<string, string | null>();
 export const read = (k: string) => {

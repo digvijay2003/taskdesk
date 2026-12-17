@@ -105,6 +105,7 @@ struct BotFaceView: View {
     let face: String
     var size: CGFloat = 24
     var state: BotAvatarState = .idle
+    var blinking = false
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -194,7 +195,7 @@ struct BotFaceView: View {
 
             case .idle, .working:
                 let ew = 4.2 * s
-                let eh = 7.4 * s
+                let eh = (blinking ? 2.8 : 7.4) * s
                 let lEye = RoundedRectangle(cornerRadius: ew / 2).path(in: CGRect(x: cx - 6.2 * s - ew / 2, y: cy - 3.5 * s - eh / 2, width: ew, height: eh))
                 let rEye = RoundedRectangle(cornerRadius: ew / 2).path(in: CGRect(x: cx + 6.2 * s - ew / 2, y: cy - 3.5 * s - eh / 2, width: ew, height: eh))
                 ctx.fill(lEye, with: .color(featureColor))

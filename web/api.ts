@@ -28,17 +28,16 @@ import type { AutoDraft, InboxSource, InboxThread } from './inbox-rules.ts';
 import type { CareReports, CareStatus } from './care.ts';
 
 /** A published page (server/publish.ts): one public link, its versions each with their own. */
-/** `mode`: what shows; `sso`: a picture of the sign-in account is known; `from`: whose it is (GitHub, Google; a server
- *  before it leaves it out); `url`: the picture's address, if any. */
-export type ProfilePicture = { mode: 'sso' | 'upload' | 'initials'; sso: boolean; from?: string; url?: string };
+/** `mode`: what shows (an upload or the initial); `url`: the picture's address, if any. */
+export type ProfilePicture = { mode: 'upload' | 'initials'; url?: string };
 export type PublishedPage = { key: string; title: string; at: number; url: string; versions: { n: number; at: number; event: string; url: string }[] };
 
 /** Settings › Team: who is on this server, how they sign in and how far adding the last person got. */
 export type PeopleAdmin = {
-  /** `invited`: added here and not joined yet (no sign-in, no device); `setup`: root is still at it (account, gateway,
-   *  invite link), they are not on the server yet; `invite`: their invite link while it is valid (network servers). */
-  people: { id: string; name: string; admin: boolean; login: string; invited?: boolean; setup?: 'account' | 'gateway' | 'invite'; invite?: { code: string; expires: number } }[];
-  /** A Taskdesk network server: no login to type, the new person joins with a code. */
+  /** `invited`: added here and not joined yet (no device); `setup`: root is still at it (account, gateway, invite
+   *  link), they are not on the server yet; `invite`: their invite link while it is valid. */
+  people: { id: string; name: string; admin: boolean; invited?: boolean; setup?: 'account' | 'gateway' | 'invite'; invite?: { code: string; expires: number } }[];
+  /** The server runs the Taskdesk network: the new person joins it with a code (without it nobody can be added). */
   mesh: boolean;
   /** The admin who looks (their own row has no role change or Remove). */
   me?: string;
@@ -220,9 +219,13 @@ export type SiteLoginRequest = { id: string; taskId: string; taskTitle: string; 
 export type LiveAccess = { kind: 'account' | 'login' | 'computer'; id: string; taskId: string; taskTitle: string; what: 'logins' | 'card' | 'key' | 'change' | 'read' | 'write' | 'computer'; name: string; scopes?: string[]; once?: boolean; amount?: string; until?: number; by?: 'phone' | 'mac' };
 /** An open approval only the iPhone can give (a protected account, an SMS code). */
 export type PhoneOnlyRequest = { id: string; kind: 'protected' | 'connector' | 'sms'; taskId: string; taskTitle: string; reason: string; what: string; createdAt: number };
+/** An open Computer guard request (server/macguard.ts), shown on the chat's and global approval card. */
+export type MacGuardRequest = { id: string; kind: 'mac'; taskId: string; taskTitle: string; reason: string; what: string; createdAt: number; onMac?: boolean };
+/** A recently failed approval that can be tried again (POST /api/site-logins/retry). */
+export type FailedApproval = { id: string; kind: 'login' | 'card' | 'secret' | 'connector' | 'protected'; taskId: string; taskTitle: string; reason: string; what: string; error: string; createdAt: number };
 export type SiteLoginsPage =
   | { available: false }
-  | { available: true; minutes: number; key: { code: string } | null; mac: { code: string; host: string; at: number | null; publicKey?: string } | null; macToAdd: { host: string } | null; vaults: { slug: string; name: string; tier: 'free' | 'request'; items: number | null; sealedMac: boolean; manager?: 'onepassword' | 'bitwarden' | 'keepassxc' | 'taskdesk' }[]; requests: SiteLoginRequest[]; phoneOnly?: PhoneOnlyRequest[] };
+  | { available: true; minutes: number; key: { code: string } | null; mac: { code: string; host: string; at: number | null; publicKey?: string } | null; macToAdd: { host: string } | null; vaults: { slug: string; name: string; tier: 'free' | 'request'; items: number | null; sealedMac: boolean; manager?: 'onepassword' | 'bitwarden' | 'keepassxc' | 'taskdesk' }[]; requests: SiteLoginRequest[]; phoneOnly?: PhoneOnlyRequest[]; macGuards?: MacGuardRequest[]; failed?: FailedApproval[] };
 /** Taskdesk's own password manager (server/routes/passwords.ts). */
 export type PwLevel = 'free' | 'approval' | 'never';
 export type PwVault = { slug: string; name: string; level: PwLevel; logins: number; cards: number; notes: number; passkeys?: number; secrets?: number; archived: number; onPhone: boolean; onComputer?: boolean; from: { vault: string; sync: boolean; at?: number; error?: string; count?: number } | null; createdAt: number };
@@ -437,7 +440,7 @@ export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelle
   | ({ kind: 'tool'; name: string; summary: string; input: string; result?: string; isError?: boolean; file?: string; added?: number; removed?: number; /** a subagent's step: its progress (web/stepsub.ts) */ sub?: StepSub } & Partial<ToolItem>)
   /** A decision stack (server/stack.ts, web/stack.ts): many prepared decisions, one after the other. */
   | ({ kind: 'stack' } & StackData)
-  | { kind: 'ask'; question: string; context?: string; options: Option[]; /** the person may tick several options (else one choice) */ multi?: boolean; /** more questions on the same card, one page each (multiask.ts) */ more?: { question: string; options: Option[]; multi?: boolean }[]; /** a small next-step box: one action and Not now (ask_user `offer`) */ offer?: boolean; /** the card asks for a written answer: a text field first, options below */ input?: { placeholder?: string }; /** a small form in the card: values only the person has (ask_user `fields`) */ fields?: CardField[]; links: Link[]; commands: Command[]; media?: string[]; /** questions on the options and their answers (server/cardqa.ts) */ qa?: CardQuestion[]; answered?: boolean; /** the orchestrator answered it, not the person: shows "Answered by Taskdesk" */ byOrchestrator?: boolean; /** server mode: a sign-in page for the server browser */ browser?: string; /** a passkey OK on a page of another site (server/approval.ts): opens in-app, closes by itself */ approval?: { url: string; label?: string; check?: string; done?: number; /** when the site's request ends (ms) */ expires?: number; /** when Taskdesk saw it end: the page has nothing to approve any more */ expired?: number }; /** a merge or split card: only its buttons answer it */ proposal?: { kind: 'merge' | 'split' | 'move' | 'mac' | 'budget' | 'bug' | 'takeover' | 'risky-login' | 'hard-site' | 'site-blocked'; report?: string; /** split: the new task's title and brief */ title?: string; brief?: string; /** takeover: the person the Bot is offered to, and its owner (web/takeover.ts) */ to?: string; from?: string }; /** a tickbox under the options (a blocked-site card's Report to Taskdesk, server/siteblock.ts) */ tick?: { label: string; on: boolean; hint?: string }; /** the agent closed it (close_question, a done report): why */ closed?: string; /** Mac commands approved but not done yet (by index) */ mac?: Record<number, { state: 'queued' | 'running'; by: string }> }
+  | { kind: 'ask'; question: string; context?: string; options: Option[]; /** the person may tick several options (else one choice) */ multi?: boolean; /** more questions on the same card, one page each (multiask.ts) */ more?: { question: string; options: Option[]; multi?: boolean }[]; /** a small next-step box: one action and Not now (ask_user `offer`) */ offer?: boolean; /** the card asks for a written answer: a text field first, options below */ input?: { placeholder?: string }; /** a small form in the card: values only the person has (ask_user `fields`) */ fields?: CardField[]; links: Link[]; commands: Command[]; media?: string[]; /** questions on the options and their answers (server/cardqa.ts) */ qa?: CardQuestion[]; answered?: boolean; /** the orchestrator answered it, not the person: shows "Answered by Taskdesk" */ byOrchestrator?: boolean; /** server mode: a sign-in page for the server browser */ browser?: string; /** a passkey OK on a page of another site (server/approval.ts): opens in-app, closes by itself */ approval?: { url: string; label?: string; check?: string; done?: number; /** when the site's request ends (ms) */ expires?: number; /** when Taskdesk saw it end: the page has nothing to approve any more */ expired?: number }; /** a merge or split card: only its buttons answer it */ proposal?: { kind: 'merge' | 'split' | 'move' | 'mac' | 'budget' | 'level' | 'bug' | 'takeover' | 'risky-login' | 'hard-site' | 'site-blocked'; report?: string; /** split: the new task's title and brief */ title?: string; brief?: string; /** takeover: the person the Bot is offered to, and its owner (web/takeover.ts) */ to?: string; from?: string }; /** a tickbox under the options (a blocked-site card's Report to Taskdesk, server/siteblock.ts) */ tick?: { label: string; on: boolean; hint?: string }; /** the agent closed it (close_question, a done report): why */ closed?: string; /** Mac commands approved but not done yet (by index) */ mac?: Record<number, { state: 'queued' | 'running'; by: string }> }
   | { kind: 'done'; summary: string; links: Link[]; media?: string[]; qa?: CardQuestion[]; nextSteps?: NextStep[]; todos?: Todo[]; chosen?: number; reminded?: number[]; chosenMany?: number[]; newTaskIds?: string[]; newTaskId?: string }
   | ({ kind: 'orchestrator'; action: 'continue' | 'answer' | 'escalate'; text: string; reason?: string } & Partial<StepNote>)
   | ({ kind: 'command'; label: string; command: string; exitCode: number | null; secret?: boolean; output?: string; askId?: string; index?: number; where?: 'mac'; approvedBy?: string } & Partial<StepNote>)
@@ -501,6 +504,7 @@ export class ApiError extends Error {
 export type StackSnapshot = StackData & { id: string };
 export type StackPickReply = { ok: true; card: StackCard; stack?: StackSnapshot };
 export type StackUndoReply = { ok: true; kind: 'silent' | 'reopened' | 'ask'; card?: StackCard; stack?: StackSnapshot };
+export type StackFlushReply = { ok: true; flushed: number; stack?: StackSnapshot };
 export type StackCloseReply = { ok: true; already?: boolean; reopened?: boolean; stack?: StackSnapshot };
 export type StackAskReply = { ok: true; question?: CardQuestion; stack?: StackSnapshot };
 
@@ -571,7 +575,7 @@ function list<T>(url: string, what: string): Promise<T[]> {
 }
 
 export type PlaceStatus = { ok: boolean; error?: string; claude?: string; account?: string | null; memTotalMb?: number; memAvailableMb?: number; cpus?: number; load?: number; cpuPct?: number; diskFree?: number; diskTotal?: number; git?: boolean; checkedAt: number };
-export type Place = { id: string; name: string; ssh?: string; home?: string; /** the person's own Mac, through Taskdesk there */ mac?: boolean; default: boolean; tasks: number; status: PlaceStatus };
+export type Place = { id: string; name: string; ssh?: string; home?: string; /** custom Claude Code binary path on an SSH place */ claude?: string; /** the person's own Mac, through Taskdesk there */ mac?: boolean; default: boolean; tasks: number; status: PlaceStatus };
 
 export type Upload = { path: string; name: string; size: number };
 export type VoiceMeta = { id: string; seconds: number; state: 'pending' | 'done' | 'empty' | 'failed'; text?: string; error?: string; /** dictated text sent before it was ready: a plain message, no audio */ asText?: boolean };
@@ -890,7 +894,7 @@ const rawApi = {
   install: (only?: InstallItem['id'][]) => call<InstallStatus>('POST', '/api/install', only ? { only } : {}),
   models: () => list<Model>('/api/models', 'model list'),
   places: (fresh = false) => list<Place>(`/api/places${fresh ? '?fresh=1' : ''}`, 'place list'),
-  addPlace: (body: { id?: string; name: string; ssh: string; home?: string }) => call<Place>('POST', '/api/places', body),
+  addPlace: (body: { id?: string; name: string; ssh: string; home?: string; claude?: string }) => call<Place>('POST', '/api/places', body),
   removePlace: (id: string) => call('POST', `/api/places/${id}/remove`, {}),
   defaultPlace: (place: string) => call('POST', '/api/places/default', { place }),
   setPlace: (taskId: string, place: string) => call('POST', `/api/tasks/${taskId}/place`, { place }),
@@ -976,13 +980,16 @@ const rawApi = {
     call<StackPickReply>('POST', `/api/tasks/${id}/stack-pick`, { stack, card, option, rev, ...opts }, undefined, key),
   stackUndo: (id: string, stack: string, card: string) =>
     call<StackUndoReply>('POST', `/api/tasks/${id}/stack-undo`, { stack, card }),
+  stackFlush: (id: string, stack: string) =>
+    call<StackFlushReply>('POST', `/api/tasks/${id}/stack-flush`, { stack }),
   stackClose: (id: string, stack: string, reopen?: boolean) =>
     call<StackCloseReply>('POST', `/api/tasks/${id}/stack-close`, { stack, ...(reopen ? { reopen: true } : {}) }),
   account: () => call<AccountInfo>('GET', '/api/account'),
   // `tz`: the activity row names the time in the zone the person saw it in (routes/tasks.ts remindLabel).
   remind: (id: string, until: number, from?: RemindFrom) => call('POST', `/api/tasks/${id}/remind`, { until, ...from, tz: Intl.DateTimeFormat().resolvedOptions().timeZone }),
-  restore: (id: string, s: { status: Status; pending: Pending; remindAt?: number | null; resume?: boolean }) =>
+  restore: (id: string, s: { status: Status; pending: Pending; remindAt?: number | null; remindThen?: { reply: string; askId?: string } | null; resume?: boolean; jobs?: boolean }) =>
     call('POST', `/api/tasks/${id}/restore`, s),
+  archiveBot: (id: string) => call('POST', `/api/tasks/${id}/archive`, { endJobs: true }),
   action: (id: string, action: 'archive' | 'unarchive' | 'stop' | 'resume' | 'delete' | 'unremind' | 'unschedule') => call('POST', `/api/tasks/${id}/${action}`, {}),
   /** What going back to a message would change: files (dry run) and whether the conversation can go back. */
   rewindPreview: (id: string, eventId: string) => call<RewindPreview>('POST', `/api/tasks/${id}/rewind-preview`, { eventId }),
@@ -1208,6 +1215,7 @@ const rawApi = {
   siteLoginsSync: (vault?: string) => call<{ asked: string[]; mac: boolean }>('POST', '/api/site-logins/sync', vault ? { vault } : {}),
   siteLoginsDeny: (id: string) => call<{ ok: boolean }>('POST', '/api/site-logins/deny', { id }),
   siteLoginsAskPhone: (id: string) => call<{ ok: boolean; sent: number }>('POST', '/api/site-logins/ask-phone', { id }),
+  siteLoginsRetry: (id: string) => call<{ ok: boolean; id: string }>('POST', '/api/site-logins/retry', { id }),
   /** What the person approved that still runs (server/liveaccess.ts): protected accounts, website logins, the computer. */
   approvalsLive: () => call<{ live: LiveAccess[] }>('GET', '/api/approvals/live'),
   /** End now: ends one live access (only the person's own click; agents are refused). */
@@ -1343,7 +1351,7 @@ const rawApi = {
   me: () => call<import('./team.ts').Me>('GET', '/api/me'),
   /** The person's own profile picture on a shared server (server/avatars.ts). */
   profilePicture: () => call<ProfilePicture>('GET', '/api/profile-picture'),
-  setProfilePicture: (body: { data: string } | { mode: 'sso' }) => call<ProfilePicture>('POST', '/api/profile-picture', body),
+  setProfilePicture: (body: { data: string }) => call<ProfilePicture>('POST', '/api/profile-picture', body),
   // Multiplayer: my own connectors and keys (my taskdesk on the server).
   kitConnectors: () => call<{ connectors: KitConnector[] }>('GET', '/api/connectors/list'),
   kitSearch: (q: string) => call<{ results: KitSearchHit[] }>('GET', `/api/connectors/search?q=${encodeURIComponent(q)}`),
@@ -1353,9 +1361,10 @@ const rawApi = {
   keys: () => call<KitKeys>('GET', '/api/connectors/keys'),
   setKey: (name: string, value: string) => call<KitKeys & { ok: boolean }>('POST', '/api/connectors/keys', { name, value }),
   deleteKey: (name: string) => call<KitKeys & { ok: boolean }>('DELETE', `/api/connectors/keys/${encodeURIComponent(name)}`),
-  // The phone app's pairing link (iPhone and Android) for me (my own token): a QR code in ⇧I. Never stored or logged.
-  // `mesh`: the server runs the Taskdesk network; then `url` is there only when Tailscale runs too (PairPhone.tsx).
-  mobilePair: () => call<{ url?: string; host?: string; port?: number; mesh?: boolean }>('GET', '/api/mobile/pair'),
+  // Whether the phone app (iPhone and Android) can pair here: ⇧I.
+  // `mesh`: the server runs the Taskdesk network, so ⇧I shows its phone invite link (PairPhone.tsx). A computer without
+  // a server, or a server without the network, answers 409 with why.
+  mobilePair: () => call<{ mesh?: boolean }>('GET', '/api/mobile/pair'),
   // The Taskdesk network (server/mesh.ts): my devices, and a one-time invite link for a new one (the person only).
   mesh: () => call<{ on: boolean; control: string | null; devices: MeshDevice[] }>('GET', '/api/mesh'),
   meshJoin: (kind: 'desktop' | 'phone') => call<{ code: string; control: string; target: string; expires: string; short?: { address: string; code: string }; shortPort?: number }>('POST', '/api/mesh/join', { kind }),
@@ -1363,10 +1372,10 @@ const rawApi = {
   meshJoinDrop: () => call<{ ok: boolean }>('DELETE', '/api/mesh/join'),
   // Adding people to a shared server (server/addperson.ts): an admin's own click; root does it (scripts/server/people-request.sh).
   peopleAdmin: () => call<PeopleAdmin>('GET', '/api/people-admin'),
-  addPerson: (body: { name: string; login?: string; admin?: boolean }) => call<{ rid: string; id: string }>('POST', '/api/people-admin', body),
+  addPerson: (body: { name: string; admin?: boolean }) => call<{ rid: string; id: string }>('POST', '/api/people-admin', body),
   setPersonAdmin: (id: string, admin: boolean) => call<{ id: string; admin: boolean }>('POST', `/api/people-admin/${encodeURIComponent(id)}`, { admin }),
   removePerson: (id: string) => call<PersonRemoved>('DELETE', `/api/people-admin/${encodeURIComponent(id)}`),
-  /** A new invite link for a person who has not joined yet (Taskdesk network servers). */
+  /** A new invite link for a person who has not joined yet. */
   newInvite: (id: string) => call<{ code: string; expires: number }>('POST', `/api/people-admin/${encodeURIComponent(id)}/invite`),
   meshRemove: (id: string) => call<{ ok: boolean }>('DELETE', `/api/mesh/devices/${encodeURIComponent(id)}`),
   meshRename: (id: string, name: string) => call<{ ok: boolean; name: string }>('POST', `/api/mesh/devices/${encodeURIComponent(id)}/rename`, { name }),
@@ -1619,7 +1628,7 @@ export type MemoryNote = MemoryNoteMeta & { body: string; text: string };
 export type MemoryHit = { name: string; description: string; type: string | null; updated: string | null; score: number; excerpt: string };
 export type MemoryLint = { notes: number; bytes: number; indexBytes: number; indexOver: boolean; duplicates: { a: string; b: string; score: number }[]; noType: string[]; noDescription: string[]; tooLong: string[]; notInIndex: string[]; indexWithoutNote: string[]; gonePaths: { name: string; path: string }[]; secrets?: string[] };
 export type MemoryState = { mode: MemoryMode; setting: MemoryMode; dir: string; notes: MemoryNoteMeta[]; lint: MemoryLint; trash: { name: string; at: number }[] };
-export type Language = 'en' | 'de';
+export type Language = 'en' | 'de' | 'es' | 'fr';
 /** The order of the person's providers (subscriptions and API keys alike) for Automatic and when one runs out (server/fallback.ts). */
 /** `modes`: the person's own switch per provider (missing = the default: subscriptions auto, everything paid per use or local ask first). */
 export type SwitchMode = 'auto' | 'ask';
@@ -1637,7 +1646,7 @@ export type SidebarProject = { id: string; name: string; cwd?: string; instructi
 export type Sidebar = { sort: 'list' | 'groups' | 'folders'; projects: SidebarProject[]; taskProjects: Record<string, string> };
 /** How Automatic picks (server/modelroute.ts). */
 export type RouteMode = 'economy' | 'balanced' | 'quality';
-/** Keep awake (⇧W): on = the Mac does not sleep while a task works; ready = the pmset sudoers rule exists, else command sets it up. */
+/** Keep awake (⇧W): on = the computer does not sleep while a task works; ready = allowed now (pmset sudoers on macOS, systemd-inhibit on Linux, PowerShell on Windows), else command sets it up; lid = closed lid stays awake too (macOS/Linux). */
 /** This Mac's health (server/system.ts). Disk: free/total bytes, low = below 5% or 20 GB, saveError = Taskdesk cannot save.
  *  CPU: busy percent now and over the last minute, cpuHigh = 90% or more for a minute. Memory: used/total bytes, memLow = under pressure. */
 export type SystemStatus = {
@@ -1654,7 +1663,7 @@ export type LoadHistory = {
   /** Server mode: the person's paired computer (its history with `machine=computer`), null without one. */
   computer?: { name: string } | null;
 };
-export type AwakeStatus = { on: boolean; working: number; holding: boolean; ready: boolean; command: string | null };
+export type AwakeStatus = { on: boolean; working: number; holding: boolean; ready: boolean; command: string | null; lid?: boolean };
 export type CuaPermissions = { installed: boolean; accessibility: boolean; screenRecording: boolean };
 /** Import from your computer: the paired computer, what a scan found there, and the last import's results. */
 export type ImportPartId = 'claude' | 'connectors' | 'memory' | 'claudeMd' | 'git' | 'github' | 'passwords';

@@ -25,7 +25,9 @@ export function agoText(at: number, now: number, opts?: { seconds?: boolean; dat
     if (m < 60) return t("{n} min ago", { n: m });
     const h = Math.round(s / 3600);
     if (h < 24) return t("{n} h ago", { n: h });
-    return new Date(at).toLocaleDateString(uiLocale(), { day: "numeric", month: "short" });
+    // Another year's date names its year: "5 Jan" seen on 3 Jan 2027 would read as two days ago.
+    const year = new Date(at).getFullYear() !== new Date(now).getFullYear();
+    return new Date(at).toLocaleDateString(uiLocale(), { day: "numeric", month: "short", ...(year ? { year: "numeric" } : {}) });
   }
   const m = Math.round((now - at) / 60_000);
   if (m < 1) return t("just now");

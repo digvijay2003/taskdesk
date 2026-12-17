@@ -220,7 +220,7 @@ export function formatTranscript(opts: TranscriptOpts): string {
     const firstIn = goal >= 0 && tail(maxChars).includes(lines[goal]);
     out = first && !firstIn ? `${first}\n…\n${tail(maxChars - first.length)}` : `…\n${tail(maxChars)}`;
   }
-  return out;
+  return scrubSecrets(out);
 }
 
 export type HandoverSummaryOpts = {
@@ -308,7 +308,7 @@ export function handoverSummary(opts: HandoverSummaryOpts): string {
     sections.push(`Last ${lastAssistant.length} assistant message(s) verbatim:\n${asstLines.join('\n')}`);
   }
 
-  return `--- Handover summary (always complete, never truncated) ---\n${sections.join('\n\n')}\n--- End handover summary ---`;
+  return scrubSecrets(`--- Handover summary (always complete, never truncated) ---\n${sections.join('\n\n')}\n--- End handover summary ---`);
 }
 
 /** Explicit instructions for a new session taking over after a model/provider/place/owner switch. */

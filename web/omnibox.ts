@@ -123,10 +123,17 @@ export function inlineFor(top: HistEntry | undefined, q: string): string {
   return typed + addr.slice(typed.length);
 }
 
+/** A number or a version ("3.14", "1.2.3", "v2.0.1"): dotted, its last label digits only, and no IPv4 address. A site's
+ *  last label has a letter, so this is words to search for, not an address. */
+export function numberLike(q: string): boolean {
+  const host = q.trim().split(/[:/?#]/)[0];
+  return /^[\w-]+(\.[\w-]+)+$/.test(host) && /\.\d+$/.test(host) && !/^\d{1,3}(\.\d{1,3}){3}$/.test(host);
+}
+
 /** Does the input look like an address (opens it) rather than words to search for? */
 export function looksLikeUrl(q: string): boolean {
   const s = q.trim();
-  if (!s || /\s/.test(s)) return false;
+  if (!s || /\s/.test(s) || numberLike(s)) return false;
   return /^[a-z][a-z0-9+.-]*:\/\//i.test(s) || /^(localhost|\[::1\])(:\d+)?(\/|$)/i.test(s) || /^[\w-]+(\.[\w-]+)+(:\d+)?(\/|$|\?|#)/.test(s) || /^\d{1,3}(\.\d{1,3}){3}(:\d+)?/.test(s);
 }
 

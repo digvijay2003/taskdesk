@@ -47,6 +47,10 @@ struct TaskListView: View {
     @State private var tab: MainTab = .tasks
     @ObservedObject private var push = Push.shared
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var botBlinking = false
     /// Where the person was is opened again once per launch (LastOpen), not each time this view comes back.
     private static var reopenTried = false
     @State private var section: Section4 = .input
@@ -172,6 +176,7 @@ struct TaskListView: View {
     private var hiddenSections: Set<SideRow> { SideHide.read(hiddenSectionsRaw) }
     private func sideShown(_ row: SideRow) -> Bool { SideHide.isShown(hiddenSections, row) }
     private var showBotsTab: Bool { botsOn }
+    private var animateBotsTab: Bool { showBotsTab && !reduceMotion && scenePhase == .active }
     @State private var showInboxChannels = false
     private var showInboxTab: Bool { store.inboxOn && store.pairing?.isDemo == false }
     private var showTodosTab: Bool { sideShown(.todos) }
@@ -231,8 +236,7 @@ struct TaskListView: View {
 
     private var rootTabs: some View {
         // The tab bar's own taps go through this binding (a tab switched in code does not): only they tick.
-        // Tab icons stay outlined, also the picked one (iOS fills SF Symbols in a tab bar by itself; the Bots icon is drawn
-        // and never filled, so the bar looked mixed): `.symbolVariants(.none)` on each tab's label.
+        // Keep the SF Symbols outlined even when selected. The Bots mascot supplies its own colors.
         TabView(selection: Binding(get: { tab }, set: { t in if t != tab { Haptics.selection() }; tab = t })) {
             tasksPage
                 .tabItem { Label(tr("Chats"), systemImage: "bubble.left").environment(\.symbolVariants, .none) }
@@ -241,7 +245,11 @@ struct TaskListView: View {
             // Bots (docs/bots.md): the folder tree of the Bots, only while Bots are on for the person and not hidden on this device.
             if showBotsTab {
                 NavigationStack { botsPage }
-                    .tabItem { Label { Text(tr("Bots")) } icon: { BotTabIcon.image } }
+                    .tabItem {
+                        Label { Text(tr("Bots")) } icon: {
+                            BotTabIcon.image(for: colorScheme, blinking: animateBotsTab && botBlinking)
+                        }
+                    }
                     .tag(MainTab.bots)
             }
             // To-dos: one stable NavigationStack and tab tag so loading `store.issueList` never swaps tab controllers
@@ -269,6 +277,20 @@ struct TaskListView: View {
                 .tabItem { Label(tr("Settings"), systemImage: "gearshape").environment(\.symbolVariants, .none) }
                 .badge(store.brokenLogins > 0 ? Text("!") : nil)
                 .tag(MainTab.settings)
+        }
+        .task(id: animateBotsTab) {
+            botBlinking = false
+            guard animateBotsTab else { return }
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(for: .seconds(4.5))
+                    botBlinking = true
+                    try await Task.sleep(for: .milliseconds(150))
+                    botBlinking = false
+                } catch {
+                    return
+                }
+            }
         }
         // A priority task that needs me while I look elsewhere: a banner at the top, on every tab.
         // Below it, a voice recording whose box is not on screen (another task, the list, New task closed): it goes on,
@@ -736,13 +758,23 @@ struct TaskListView: View {
     }
 
     @ViewBuilder private var rows: some View {
-        // Transition banner while the pairing is over Tailscale; remove with the Tailscale code (TAS-298).
-        if let text = ServerInfo.tailscaleNotice(tailscale: store.pairing?.overTailscale == true) {
-            TailscaleNote(text: text)
-                .id("list-top-note")
-                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 6, trailing: 0))
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
+        if let sys = store.shownSystem {
+            let fixTask = store.tasks.first { $0.systemFix == true && $0.status != "archived" }
+            let canFix = fixTask != nil || !store.multiplayer || store.me?.admin == true
+            SystemNoticeBanner(
+                sys: sys,
+                fixTask: fixTask,
+                fixing: store.fixingSystem,
+                onFix: canFix ? {
+                    if let t = fixTask { open(t.id) }
+                    else { Task { if let t = await store.fixSystem() { open(t.id) } } }
+                } : nil,
+                onHide: sys.canHide ? { withAnimation(.snappy) { store.hideSystemNotice() } } : nil
+            )
+            .id("list-system-notice")
+            .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 8, trailing: 16))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
         }
         if store.shadowing {
             // No list with a known viewer yet. A saved list stays visible while it updates.
@@ -955,7 +987,6 @@ struct TaskListView: View {
     /// The first row the list shows (what a tile page scrolls to when it opens), in the order of `rows`; nil while
     /// there is none (shadow rows, an empty page).
     private var topRow: String? {
-        if ServerInfo.tailscaleNotice(tailscale: store.pairing?.overTailscale == true) != nil { return "list-top-note" }
         if store.shadowing { return nil }
         if let t = offers.first { return t.id }
         if let t = pins.first { return t.id }
@@ -2189,25 +2220,34 @@ struct RobotMark: View {
     }
 }
 
-/// The Bots tab's icon: the same Lucide robot as the Bot rows (SF Symbols has none; "cpu" looked like a chip). Drawn once
-/// into a template image so the tab bar tints it like its other icons.
-enum BotTabIcon {
-    @MainActor static let image: Image = {
-        let view = Canvas { ctx, size in
-            let k = min(size.width, size.height) / 24
-            var p = Path()
-            p.move(to: CGPoint(x: 12 * k, y: 8 * k)); p.addLine(to: CGPoint(x: 12 * k, y: 4 * k)); p.addLine(to: CGPoint(x: 8 * k, y: 4 * k))
-            p.addRoundedRect(in: CGRect(x: 4 * k, y: 8 * k, width: 16 * k, height: 12 * k), cornerSize: CGSize(width: 2 * k, height: 2 * k))
-            for (x1, y1, x2, y2) in [(2.0, 14.0, 4.0, 14.0), (20.0, 14.0, 22.0, 14.0), (15.0, 13.0, 15.0, 15.0), (9.0, 13.0, 9.0, 15.0)] {
-                p.move(to: CGPoint(x: x1 * k, y: y1 * k)); p.addLine(to: CGPoint(x: x2 * k, y: y2 * k))
-            }
-            ctx.stroke(p, with: .color(.black), style: StrokeStyle(lineWidth: 1.9 * k, lineCap: .round, lineJoin: .round))
-        }.frame(width: 26, height: 26)
-        let r = ImageRenderer(content: view)
-        r.scale = 3
-        guard let ui = r.uiImage else { return Image(systemName: "face.smiling") }
-        return Image(uiImage: ui.withRenderingMode(.alwaysTemplate))
-    }()
+/// A native tab item takes an image, so render the mascot's two blink frames once per appearance.
+@MainActor private enum BotTabIcon {
+    private static let light = Frames(scheme: .light)
+    private static let dark = Frames(scheme: .dark)
+
+    static func image(for scheme: ColorScheme, blinking: Bool) -> Image {
+        let frames = scheme == .dark ? dark : light
+        return blinking ? frames.closed : frames.open
+    }
+
+    private struct Frames {
+        let open: Image
+        let closed: Image
+
+        @MainActor init(scheme: ColorScheme) {
+            open = Self.render(scheme: scheme, blinking: false)
+            closed = Self.render(scheme: scheme, blinking: true)
+        }
+
+        @MainActor private static func render(scheme: ColorScheme, blinking: Bool) -> Image {
+            let face = BotFaceView(face: BotGlyph.defaultFace, size: 30, blinking: blinking)
+                .environment(\.colorScheme, scheme)
+            let renderer = ImageRenderer(content: face)
+            renderer.scale = 3
+            guard let icon = renderer.uiImage else { return Image(systemName: "face.smiling") }
+            return Image(uiImage: icon.withRenderingMode(.alwaysOriginal)).renderingMode(.original)
+        }
+    }
 }
 
 /// The views as a segmented control (Active · Later · Archive · Flows), as in iOS: "Share to…"'s (SharePicker.swift). The
@@ -2476,5 +2516,73 @@ struct ArchiveSearchMore: View {
                 .listRowBackground(Color.clear).listRowSeparator(.hidden)
                 .onAppear { Task { await store.searchArchive(query, first: false) } }
         }
+    }
+}
+
+/// Server health warning banner above the list (matches web/App.tsx `SystemLine`).
+/// Hides until the next calendar day via `onHide`; "Disk full: cannot save" never hides (`onHide == nil`).
+private struct SystemNoticeBanner: View {
+    let sys: SystemStatus
+    let fixTask: TaskItem?
+    let fixing: Bool
+    let onFix: (() -> Void)?
+    let onHide: (() -> Void)?
+
+    private static func gb(_ bytes: Double) -> String {
+        let g = bytes / 1_073_741_824
+        return g >= 100 ? String(format: "%.0f GB", g) : String(format: "%.1f GB", g)
+    }
+
+    private var title: String {
+        [
+            !(sys.saveError ?? "").isEmpty ? tr("Disk full: cannot save") : sys.low ? tr("Disk almost full") : nil,
+            sys.memLow ? tr("Memory almost full") : nil,
+            sys.cpuHigh ? tr("CPU busy for a minute") : nil,
+        ].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private var meta: String {
+        let diskBad = sys.low || !(sys.saveError ?? "").isEmpty
+        return [
+            diskBad ? tr("{free} free of {total}", ["free": Self.gb(sys.free), "total": Self.gb(sys.total)]) : nil,
+            sys.memLow ? tr("{used} of {total} used", ["used": Self.gb(sys.memUsed), "total": Self.gb(sys.memTotal)]) : nil,
+            sys.cpuHigh ? tr("CPU {n}% over the last minute", ["n": Int(sys.cpuAvg.rounded())]) : nil,
+            fixTask.map { $0.status == "working" ? tr("An agent is on it") : tr("An agent waits for you") },
+        ].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Palette.danger)
+                if !meta.isEmpty {
+                    Text(meta).font(.caption).foregroundStyle(Palette.danger.opacity(0.85))
+                }
+            }
+            Spacer(minLength: 4)
+            if let onFix {
+                Button(action: onFix) {
+                    Text(fixTask != nil ? tr("Open") : fixing ? tr("Starting…") : tr("Fix it"))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Palette.danger)
+                        .padding(.horizontal, 9).padding(.vertical, 5)
+                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(Palette.danger, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .disabled(fixing)
+            }
+            if let onHide {
+                Button(action: onHide) {
+                    Image(systemName: "xmark")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Palette.danger.opacity(0.8))
+                        .frame(width: 28, height: 28)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tr("Hide until tomorrow"))
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 9)
+        .background(Palette.dangerSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }

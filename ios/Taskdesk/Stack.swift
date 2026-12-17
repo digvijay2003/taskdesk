@@ -40,8 +40,12 @@ struct StackCard: Codable, Equatable, Identifiable {
 enum Stacks {
     /// The option of a pick without an option (server/stack.ts SKIP): Skip, or the person's instructions alone.
     static let skip = -1
+    /// Grace window before queued picks go to the agent (matches server/stack.ts GRACE_MS / BUNDLE_MAX_MS).
+    static let graceMs: Double = 5_000
+    static let bundleMaxMs: Double = 15_000
 
     struct Counts: Equatable { var total = 0, waiting = 0, decided = 0, running = 0, done = 0, failed = 0, withdrawn = 0 }
+    struct FilterCounts: Equatable { var all = 0, open = 0, active = 0, done = 0 }
 
     /// A card that waits for the person: open, or brought back by the agent.
     static func waiting(_ c: StackCard) -> Bool { c.state == "open" || c.state == "back" }
@@ -60,6 +64,60 @@ enum Stacks {
     /// The stack that waits: the newest one not closed, with a card that waits (rewound ones never reach the phone).
     static func openStack(_ events: [ChatEvent]) -> ChatEvent? {
         events.last { $0.kind == "stack" && ($0.closed ?? "").isEmpty && ($0.cards ?? []).contains(where: waiting) }
+    }
+
+    /// A stack whose cards are all decided yet still in flight (queued in grace, sent, or running) and not superseded
+    /// by a newer done card: stays in the dock as a live progress monitor (web/stack.ts `monitorStackOf`).
+    static func monitorStack(_ events: [ChatEvent]) -> ChatEvent? {
+        for e in events.reversed() {
+            if e.kind == "done" { return nil }
+            if e.kind == "stack", (e.closed ?? "").isEmpty {
+                let cards = e.cards ?? []
+                if cards.contains(where: waiting) { return nil }
+                if cards.contains(where: { $0.state == "decided" || $0.state == "running" }) { return e }
+            }
+        }
+        return nil
+    }
+
+    /// Decided cards still inside the 5 s grace window (not yet handed to the agent).
+    static func unsent(_ cards: [StackCard]) -> [StackCard] {
+        cards.filter { $0.state == "decided" && $0.decision != nil && $0.decision?.sent != true }
+    }
+
+    /// When queued picks flush to the agent (matches server/stack.ts `flushAt`), or nil when none wait in grace.
+    static func graceDueAt(_ cards: [StackCard]) -> Double? {
+        let times = unsent(cards).compactMap { $0.decision?.at }.filter { $0.isFinite }
+        guard let earliest = times.min(), let latest = times.max() else { return nil }
+        return min(latest + graceMs, earliest + bundleMaxMs)
+    }
+
+    /// Remaining whole seconds for the grace countdown bar (clamped to 0..bundleMaxMs/1000).
+    static func graceCountdownSec(_ dueAt: Double?, now: Double) -> Int {
+        guard let dueAt else { return 0 }
+        let rem = min(bundleMaxMs, max(0, dueAt - now))
+        return Int(ceil(rem / 1000.0))
+    }
+
+    /// Overview & live-monitor filter buckets ("all", "open", "active", "done").
+    static func filterCards(_ cards: [StackCard], filter: String, allowWithdrawn: Bool = false) -> [StackCard] {
+        let base = allowWithdrawn ? cards : shown(cards)
+        switch filter {
+        case "open": return base.filter(waiting)
+        case "active": return base.filter { $0.state == "decided" || $0.state == "running" }
+        case "done": return base.filter { $0.state == "done" || $0.state == "failed" }
+        default: return base
+        }
+    }
+
+    static func filterCounts(_ cards: [StackCard], allowWithdrawn: Bool = false) -> FilterCounts {
+        let base = allowWithdrawn ? cards : shown(cards)
+        return FilterCounts(
+            all: base.count,
+            open: base.filter(waiting).count,
+            active: base.filter { $0.state == "decided" || $0.state == "running" }.count,
+            done: base.filter { $0.state == "done" || $0.state == "failed" }.count
+        )
     }
 
     /// Applies optimistic local closes so a closed stack leaves the dock at once, before the server confirms.
@@ -268,6 +326,8 @@ struct StackDockCard: View {
     let undo: (StackCard) async throws -> String
     /// A question on a card (the text; the option's index, nil for the whole card): the agent answers into the card.
     let ask: (StackCard, String, Int?) async throws -> Void
+    /// Flush queued picks inside the 5 s grace window immediately (`stack-flush`).
+    var flush: () async throws -> Void = {}
     /// Close the stack without deciding the rest (optimistic: leaves the dock at once, rolls back on refusal).
     let close: () -> Void
     /// Hardware keyboard 1–9 pick trigger from `TaskChat` (iPad).
@@ -292,6 +352,10 @@ struct StackDockCard: View {
     @State private var info: (card: String, text: String)?
     @State private var plain = false
     @State private var overview = false
+    @State private var overviewFilter = "all"
+    @State private var monitorFilter = "all"
+    @State private var flushing = false
+    @State private var clock = Date().timeIntervalSince1970 * 1000
     @State private var note = ""
     @State private var noteOpen = false
     @State private var leftOut: [Int] = []
@@ -305,7 +369,17 @@ struct StackDockCard: View {
     private var rawCards: [StackCard] { event.cards ?? [] }
     private var cards: [StackCard] { Stacks.applyPendingPicks(rawCards, pending: pending) }
     private var allDecided: Bool { !cards.contains(where: Stacks.waiting) }
-    private var finishingView: Bool { allDecided && at == nil }
+    private var monitorMode: Bool { allDecided && at == nil }
+    private var unsent: [StackCard] { Stacks.unsent(cards) }
+    private var dueAt: Double? { Stacks.graceDueAt(cards) }
+    private var graceSec: Int { Stacks.graceCountdownSec(dueAt, now: clock) }
+    private var gracePct: Double {
+        guard let dueAt else { return 0 }
+        return max(0, min(1, (dueAt - clock) / Stacks.graceMs))
+    }
+    private var latestUnsent: StackCard? {
+        unsent.max { ($0.decision?.at ?? 0) < ($1.decision?.at ?? 0) }
+    }
     private var pinned: String? { pin.flatMap { p in (cards.contains { $0.id == p && Stacks.waiting($0) }) ? p : nil } }
     private var card: StackCard? { Stacks.current(cards, skipped: [], at: at ?? pinned) }
     private var canUndo: Bool { cards.contains { Stacks.undoKind($0) != nil } }
@@ -313,17 +387,12 @@ struct StackDockCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
+            if !unsent.isEmpty { graceBar }
             dots
             if overview {
-                StackOverview(cards: cards) { id in go(id); overview = false }
-            } else if finishingView {
-                HStack(spacing: 8) {
-                    if inFlight.isEmpty { Image(systemName: "checkmark").foregroundStyle(Palette.live) }
-                    Text(!inFlight.isEmpty ? tr("All decided. Sending your answers to the agent…") : tr("All decided. Your answers go to the agent."))
-                        .font(.callout)
-                        .shimmer(!inFlight.isEmpty)
-                }
-                .padding(.vertical, 6)
+                StackOverview(cards: cards, filter: $overviewFilter, inFlight: inFlight) { id in go(id); overview = false }
+            } else if monitorMode {
+                liveMonitor
             } else if let c = card {
                 cardBody(c)
             } else {
@@ -334,7 +403,7 @@ struct StackDockCard: View {
         .background(Palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Palette.line, lineWidth: 0.5))
         .gesture(DragGesture(minimumDistance: 30).onEnded { v in
-            guard !overview, !finishingView, Stacks.shown(cards).count > 1 else { return }
+            guard !overview, !monitorMode, Stacks.shown(cards).count > 1 else { return }
             guard abs(v.translation.width) > abs(v.translation.height) * 1.4 else { return }
             if v.translation.width < -60 { navigate(1) } else if v.translation.width > 60 { navigate(-1) }
         })
@@ -345,8 +414,17 @@ struct StackDockCard: View {
             if pruned != pending { pending = pruned }
         }
         .onChange(of: keyPickSeq) { _, _ in
-            guard !overview, !finishingView, let idx = keyPickIndex, let c = card, Stacks.waiting(c), c.options.indices.contains(idx) else { return }
+            guard !overview, !monitorMode, let idx = keyPickIndex, let c = card, Stacks.waiting(c), c.options.indices.contains(idx) else { return }
             choose(c, idx)
+        }
+        .task(id: dueAt) {
+            guard dueAt != nil else { return }
+            clock = Date().timeIntervalSince1970 * 1000
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                if Task.isCancelled { break }
+                clock = Date().timeIntervalSince1970 * 1000
+            }
         }
         .onAppear { pinShown() }
     }
@@ -355,25 +433,161 @@ struct StackDockCard: View {
         let cCounts = Stacks.counts(cards)
         return HStack(spacing: 8) {
             Text(event.title ?? tr("Decisions")).font(.subheadline.weight(.semibold)).lineLimit(1)
-            if let c = card, !finishingView {
-                let p = Stacks.position(cards, c.id)
-                let runningPart = cCounts.running > 0 ? " · " + tr("{n} running", ["n": cCounts.running]) : ""
-                Text(tr("{n} of {of}", ["n": p.n, "of": p.of]) + " · " + tr("{n} wait", ["n": cCounts.waiting]) + runningPart)
+            if monitorMode {
+                let doneCount = cCounts.done + cCounts.failed
+                let runPart = cCounts.running > 0 ? " · " + tr("{n} running", ["n": cCounts.running]) : ""
+                let queuedPart = !unsent.isEmpty ? " · " + tr("{n} queued", ["n": unsent.count]) : ""
+                Text(tr("{done} of {total} done", ["done": doneCount, "total": cCounts.total]) + runPart + queuedPart)
                     .font(.caption).foregroundStyle(Palette.inkFaint).lineLimit(1)
+            } else if let c = card {
+                let p = Stacks.position(cards, c.id)
+                HStack(spacing: 4) {
+                    Text(tr("{n} of {of}", ["n": p.n, "of": p.of]) + " ·").font(.caption).foregroundStyle(Palette.inkFaint)
+                    Button(tr("{n} wait", ["n": cCounts.waiting])) {
+                        withAnimation(Motion.tap) { overviewFilter = "open"; overview = true }
+                    }
+                    .font(.caption).buttonStyle(.plain).foregroundStyle(Palette.inkMuted).underline()
+                    if cCounts.running > 0 {
+                        Text("·").font(.caption).foregroundStyle(Palette.inkFaint)
+                        Button(tr("{n} running", ["n": cCounts.running])) {
+                            withAnimation(Motion.tap) { overviewFilter = "active"; overview = true }
+                        }
+                        .font(.caption).buttonStyle(.plain).foregroundStyle(Palette.inkMuted).underline()
+                    }
+                }
+                .lineLimit(1)
             }
             Spacer(minLength: 4)
-            Button(overview ? tr("Back to the card") : tr("Overview")) { withAnimation(Motion.tap) { overview.toggle() } }
+            if !monitorMode {
+                Button(overview ? tr("Back to the card") : tr("Overview")) {
+                    withAnimation(Motion.tap) {
+                        if !overview { overviewFilter = "all" }
+                        overview.toggle()
+                    }
+                }
                 .font(.caption.weight(.semibold)).foregroundStyle(Palette.ink)
-            if !finishingView {
+            }
+            if inFlight.isEmpty {
                 Button { close() } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Palette.inkFaint)
-                        .frame(width: 28, height: 28)
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(IconButtonStyle(tint: Palette.inkFaint))
                 .accessibilityLabel(tr("Close decision stack"))
+            }
+        }
+    }
+
+    private var graceBar: some View {
+        let busy = flushing || !inFlight.isEmpty
+        let text: String = (busy || graceSec <= 0)
+            ? tr("Sending to the agent…")
+            : unsent.count == 1
+                ? tr("Sending 1 decision in {s}s", ["s": graceSec])
+                : tr("Sending {n} decisions in {s}s", ["n": unsent.count, "s": graceSec])
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                if busy || graceSec <= 0 {
+                    ShimmerText(text, font: .caption)
+                } else {
+                    Text(text).font(.caption.weight(.medium)).foregroundStyle(Palette.ink)
+                }
+                Spacer(minLength: 4)
+                Button(tr("Send now")) { flushNow() }
+                    .font(.caption.weight(.semibold))
+                    .buttonStyle(ChipButtonStyle(size: .sm))
+                    .disabled(busy)
+                if let latest = latestUnsent {
+                    Button(tr("Undo")) { Task { _ = await takeBack(latest) } }
+                        .font(.caption.weight(.semibold))
+                        .buttonStyle(.plain)
+                        .foregroundStyle(Palette.inkMuted)
+                        .disabled(busy || undoing != nil)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.top, 8)
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Rectangle().fill(Palette.line)
+                    Rectangle().fill(Palette.ink).frame(width: geo.size.width * (busy ? 0 : gracePct))
+                }
+            }
+            .frame(height: 2)
+        }
+        .background(Palette.surfaceHover, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private var liveMonitor: some View {
+        let visible = Stacks.filterCards(cards, filter: monitorFilter, allowWithdrawn: false)
+        let rows = visible.isEmpty ? Stacks.filterCards(cards, filter: "all", allowWithdrawn: false) : visible
+        return VStack(alignment: .leading, spacing: 8) {
+            if let error { banner(error, Palette.dangerSoft) }
+            StackProgressBar(cards: cards)
+            StackFilterBar(cards: cards, filter: $monitorFilter)
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(rows) { c in
+                    let ph = Stacks.decisionPhase(c, inFlight: inFlight)
+                    HStack(spacing: 6) {
+                        Button { withAnimation(Motion.tap) { go(c.id) } } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 6) {
+                                    phaseBadge(c, phase: ph)
+                                    Text(c.id).font(.caption2.monospaced()).foregroundStyle(Palette.inkFaint)
+                                    Text(c.question).font(.callout.weight(.medium)).foregroundStyle(Palette.ink).lineLimit(1)
+                                }
+                                HStack(spacing: 4) {
+                                    if let d = c.decision {
+                                        Text("→ " + d.label).font(.caption).foregroundStyle(Palette.ink).lineLimit(1)
+                                    }
+                                    if let n = c.note, !n.isEmpty {
+                                        Text("· " + n).font(.caption).foregroundStyle(Palette.inkMuted).lineLimit(1)
+                                    }
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, 6)
+                            .padding(.leading, 8)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        if ph == "queued" {
+                            Button(tr("Undo")) { Task { _ = await takeBack(c) } }
+                                .font(.caption.weight(.semibold))
+                                .buttonStyle(.plain)
+                                .foregroundStyle(Palette.inkMuted)
+                                .padding(.trailing, 8)
+                                .disabled(undoing == c.id)
+                        }
+                    }
+                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Palette.line, lineWidth: 0.5))
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func phaseBadge(_ c: StackCard, phase: String?) -> some View {
+        switch phase {
+        case "saving": ShimmerText(tr("Saving…"), font: .caption2)
+        case "running": ShimmerText(tr("Running"), font: .caption2)
+        case "queued": Badge(tr("Queued"), tone: .neutral, size: .sm)
+        case "sent": Badge(tr("Sent"), tone: .now, size: .sm)
+        default: StackStateTag(state: c.state)
+        }
+    }
+
+    private func flushNow() {
+        guard !flushing, inFlight.isEmpty, !unsent.isEmpty else { return }
+        flushing = true
+        error = nil
+        Task {
+            defer { flushing = false }
+            do {
+                try await flush()
+            } catch {
+                Haptics.error()
+                self.error = error.localizedDescription
             }
         }
     }
@@ -381,7 +595,7 @@ struct StackDockCard: View {
     private var dots: some View {
         FlowLayout(spacing: 2) {
             ForEach(Stacks.shown(cards)) { c in
-                let isCur = !finishingView && c.id == card?.id
+                let isCur = !monitorMode && c.id == card?.id
                 let phase = Stacks.decisionPhase(c, inFlight: inFlight)
                 let fill: Color = phase == "sent" ? Palette.info.opacity(0.72) : phase == "saving" ? Palette.inkMuted.opacity(0.55) : Stacks.color(c.state)
                 RoundedRectangle(cornerRadius: 2).fill(fill)
@@ -491,6 +705,9 @@ struct StackDockCard: View {
                     }
                     if Stacks.counts(cards).waiting > 0 {
                         Button(tr("Back to next open")) { withAnimation(Motion.tap) { go(nil) } }
+                            .font(.callout).buttonStyle(.plain).foregroundStyle(Palette.inkMuted)
+                    } else if allDecided {
+                        Button(tr("Back to live monitor")) { withAnimation(Motion.tap) { go(nil) } }
                             .font(.callout).buttonStyle(.plain).foregroundStyle(Palette.inkMuted)
                     }
                 }
@@ -744,37 +961,125 @@ struct StackStateTag: View {
     }
 }
 
+/// Segmented progress bar across done, failed, active (running/sent), queued, and open cards.
+struct StackProgressBar: View {
+    let cards: [StackCard]
+    var body: some View {
+        let shown = Stacks.shown(cards)
+        if shown.count >= 2 {
+            let total = Double(shown.count)
+            let done = Double(shown.filter { $0.state == "done" }.count)
+            let failed = Double(shown.filter { $0.state == "failed" }.count)
+            let active = Double(shown.filter { $0.state == "running" || ($0.state == "decided" && $0.decision?.sent == true) }.count)
+            let queued = Double(shown.filter { $0.state == "decided" && $0.decision?.sent != true }.count)
+            GeometryReader { geo in
+                HStack(spacing: 1) {
+                    if done > 0 { Rectangle().fill(Palette.live).frame(width: geo.size.width * (done / total)) }
+                    if failed > 0 { Rectangle().fill(Palette.danger).frame(width: geo.size.width * (failed / total)) }
+                    if active > 0 { Rectangle().fill(Palette.info).frame(width: geo.size.width * (active / total)) }
+                    if queued > 0 { Rectangle().fill(Palette.inkMuted).frame(width: geo.size.width * (queued / total)) }
+                    Spacer(minLength: 0)
+                }
+            }
+            .frame(height: 4)
+            .background(Palette.line)
+            .clipShape(Capsule())
+        }
+    }
+}
+
+/// Horizontally scrollable state filter chips for Overview and Live Monitor.
+struct StackFilterBar: View {
+    let cards: [StackCard]
+    @Binding var filter: String
+    var allowWithdrawn: Bool = false
+    var body: some View {
+        let fc = Stacks.filterCounts(cards, allowWithdrawn: allowWithdrawn)
+        let buckets: [(id: String, label: String, count: Int)] = [
+            ("all", tr("All"), fc.all),
+            ("open", tr("Open"), fc.open),
+            ("active", tr("Active"), fc.active),
+            ("done", tr("Done"), fc.done),
+        ].filter { $0.id == "all" || $0.count > 0 }
+        if buckets.count > 2 {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(buckets, id: \.id) { b in
+                        let on = filter == b.id
+                        Button {
+                            withAnimation(Motion.tap) { filter = b.id }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text(b.label)
+                                Text("\(b.count)").font(.caption2.monospaced()).opacity(0.78)
+                            }
+                            .font(.caption.weight(.medium))
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .foregroundStyle(on ? Palette.onInk : Palette.inkMuted)
+                            .background(on ? Palette.ink : Color.clear, in: Capsule())
+                            .overlay(Capsule().strokeBorder(on ? Palette.ink : Palette.line, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Every card with its state and answer: the dock's overview and, folded in the chat, the stack's row.
 struct StackOverview: View {
     let cards: [StackCard]
+    var filter: Binding<String>? = nil
+    var inFlight: Set<String> = []
     var onGo: ((String) -> Void)? = nil
     var allowWithdrawn: Bool = false
+    @State private var localFilter = "all"
+
+    private var activeFilter: Binding<String> { filter ?? $localFilter }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(cards) { c in
-                let clickable = onGo != nil && (allowWithdrawn || c.state != "withdrawn")
-                Button { onGo?(c.id) } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        StackStateTag(state: c.state)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(c.question).font(.callout).multilineTextAlignment(.leading).foregroundStyle(Palette.ink)
-                            if let n = c.note { Text(n).font(.caption).foregroundStyle(Palette.inkMuted) }
-                        }
-                        Spacer(minLength: 4)
-                        if let d = c.decision {
-                            VStack(alignment: .trailing, spacing: 2) {
-                                Text(d.label).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
-                                if let n = d.note, !n.isEmpty {
-                                    Text(n).font(.caption2).foregroundStyle(Palette.inkFaint).multilineTextAlignment(.trailing)
+        let filtered = Stacks.filterCards(cards, filter: activeFilter.wrappedValue, allowWithdrawn: allowWithdrawn)
+        let rows = filtered.isEmpty ? Stacks.filterCards(cards, filter: "all", allowWithdrawn: allowWithdrawn) : filtered
+        VStack(alignment: .leading, spacing: 8) {
+            StackProgressBar(cards: cards)
+            StackFilterBar(cards: cards, filter: activeFilter, allowWithdrawn: allowWithdrawn)
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(rows) { c in
+                    let clickable = onGo != nil && (allowWithdrawn || c.state != "withdrawn")
+                    let ph = inFlight.isEmpty && c.state != "decided" ? nil : Stacks.decisionPhase(c, inFlight: inFlight)
+                    Button { onGo?(c.id) } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            if ph == "saving" {
+                                ShimmerText(tr("Saving…"), font: .caption2)
+                            } else if ph == "queued" {
+                                Badge(tr("Queued"), tone: .neutral, size: .sm)
+                            } else if ph == "sent" {
+                                Badge(tr("Sent"), tone: .now, size: .sm)
+                            } else {
+                                StackStateTag(state: c.state)
+                            }
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(c.question).font(.callout).multilineTextAlignment(.leading).foregroundStyle(Palette.ink)
+                                if let n = c.note { Text(n).font(.caption).foregroundStyle(Palette.inkMuted) }
+                            }
+                            Spacer(minLength: 4)
+                            if let d = c.decision {
+                                VStack(alignment: .trailing, spacing: 2) {
+                                    Text(d.label).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
+                                    if let n = d.note, !n.isEmpty {
+                                        Text(n).font(.caption2).foregroundStyle(Palette.inkFaint).multilineTextAlignment(.trailing)
+                                    }
                                 }
                             }
                         }
+                        .padding(.vertical, 7).contentShape(Rectangle())
                     }
-                    .padding(.vertical, 7).contentShape(Rectangle())
+                    .buttonStyle(.plain)
+                    .disabled(!clickable)
+                    Divider()
                 }
-                .buttonStyle(.plain)
-                .disabled(!clickable)
-                Divider()
             }
         }
     }

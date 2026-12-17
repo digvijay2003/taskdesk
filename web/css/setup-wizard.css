@@ -12,10 +12,10 @@
 .wz-top-right { display: inline-flex; align-items: center; gap: 8px; flex-wrap: nowrap; justify-content: flex-end; margin-left: auto; pointer-events: auto; -webkit-app-region: no-drag; }
 .wz-top-sep { width: 1px; height: 14px; background: var(--line); flex-shrink: 0; }
 .wz-agent-btn { height: 28px; padding: 0 10px; font-size: var(--fs-xs); font-weight: 500; gap: 6px; white-space: nowrap; pointer-events: auto; -webkit-app-region: no-drag; }
-.wz-agent-btn svg { width: 13px; height: 13px; opacity: 0.75; }
+.wz-agent-btn svg { width: 12px; height: 12px; opacity: 0.75; }
 .wz-agent-box { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 14px; border-radius: var(--radius-md); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
 .wz-agent-box-text { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: var(--fs-sm); line-height: 1.45; color: var(--ink-muted); }
-.wz-agent-box-text svg { width: 15px; height: 15px; flex-shrink: 0; color: var(--ink-muted); }
+.wz-agent-box-text svg { width: 16px; height: 16px; flex-shrink: 0; color: var(--ink-muted); }
 .wz-agent-box-text b { color: var(--ink); font-weight: 600; }
 @media (max-width: 480px) {
   .wz-agent-box { flex-direction: column; align-items: stretch; }
@@ -65,7 +65,7 @@
 .wz-intro { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
 .wz-intro li { display: flex; gap: 14px; align-items: flex-start; }
 .wz-intro .tw-intro-icon { flex: none; width: 36px; height: 36px; }
-.wz-intro .tw-intro-icon svg { width: 18px; height: 18px; }
+.wz-intro .tw-intro-icon svg { width: 20px; height: 20px; }
 .wz-intro li > span:last-child { display: flex; flex-direction: column; gap: 3px; font-size: var(--fs-sm); line-height: 1.5; color: var(--ink-muted); }
 .wz-intro b { color: var(--ink); font-size: var(--fs-md); }
 .tm-local-head { margin-top: 8px; }
@@ -79,9 +79,10 @@
 /* S1: the one recommendation, then "I already have a server" folded below it. */
 .wz-rec { border: 1px solid var(--ink); border-radius: var(--radius-lg); padding: 14px 16px; background: var(--bg); }
 .wz-rec-head { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; flex-wrap: wrap; }
-.wz-rec-head svg { width: 18px; height: 18px; }
-/* In a choice card (S2's host list) the card's muted span color must not reach the badge, and it keeps a gap from the name. */
+.wz-rec-head svg { width: 20px; height: 20px; }
+/* In a choice card (S1/S2/S2b) the card's muted span color must not reach the badge, and it keeps a gap from the name. */
 .tour-use b .badge { margin-left: 8px; }
+.tour-use b .badge.now { color: var(--on-action); }
 .wz-rec-steps { margin: 0; padding-left: 20px; color: var(--ink-muted); font-size: var(--fs-md); }
 .wz-rec-steps li { margin: 3px 0; }
 .wz-own { margin-top: 14px; }
@@ -94,7 +95,7 @@
 .df-node b { font-size: var(--fs-md); font-weight: 600; color: var(--ink); letter-spacing: -0.01em; }
 .df-node small { color: var(--ink-muted); font-size: var(--fs-sm); }
 .df-icons { position: relative; display: inline-flex; gap: 6px; align-items: center; justify-content: center; height: 34px; padding: 0 11px; border-radius: var(--radius-md); background: var(--surface-hover); color: var(--ink); }
-.df-icons svg { width: 17px; height: 17px; }
+.df-icons svg { width: 16px; height: 16px; }
 .df-node.main { min-width: 132px; padding: 14px 20px; border-radius: var(--radius-lg); background: var(--surface-hover); color: var(--ink); border: 1px solid var(--line); }
 .df-node.main b { color: var(--ink); }
 .df-node.main .df-icons { width: 32px; height: 32px; padding: 0; border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line-soft); }
@@ -106,7 +107,7 @@
 .df-track i { position: absolute; top: -2.25px; left: 0; width: 6px; height: 6px; border-radius: 50%; background: var(--live); animation: df-go 2.1s linear infinite; }
 .df-link.both .df-track i.back { animation-name: df-back; animation-delay: 1.05s; background: var(--ink-muted); }
 .df figcaption { display: flex; align-items: center; justify-content: center; gap: 5px; margin-top: 12px; color: var(--ink-muted); font-size: var(--fs-sm); }
-.df figcaption svg { width: 13px; height: 13px; }
+.df figcaption svg { width: 12px; height: 12px; }
 @keyframes df-go { from { left: 0; opacity: 0; } 15% { opacity: 1; } 85% { opacity: 1; } to { left: calc(100% - 6px); opacity: 0; } }
 @keyframes df-back { from { left: calc(100% - 6px); opacity: 0; } 15% { opacity: 1; } 85% { opacity: 1; } to { left: 0; opacity: 0; } }
 @keyframes df-pulse { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--live) 0%, transparent); } }

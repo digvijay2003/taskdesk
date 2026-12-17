@@ -1749,6 +1749,7 @@ export function retryLogin(person: string, grantId: string, now = Date.now()): L
   if (g.state !== 'ended' || g.endedBy !== 'error' || now - (g.decidedAt ?? g.createdAt) > RETRY_MS) throw new Error('This request cannot be tried again: the agent asks again if it still needs it.');
   const paused = pausedNote(person, g.vaults, now);
   if (paused) throw new Error(paused);
+  if (g.retry === false) throw new Error('This request cannot be tried again: the agent asks again if it still needs it.');
   const open = load().grants.find((x) => x.retryOf === g.id && (x.state === 'pending' || x.state === 'approving'));
   if (open) return open;
   const copy: LoginGrant = {

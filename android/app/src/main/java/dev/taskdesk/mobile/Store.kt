@@ -20,10 +20,13 @@ import dev.taskdesk.mobile.api.Me
 import dev.taskdesk.mobile.api.Model
 import dev.taskdesk.mobile.api.Place
 import dev.taskdesk.mobile.api.ProviderUsage
+import dev.taskdesk.mobile.api.SystemStatus
 import dev.taskdesk.mobile.api.TaskItem
 import dev.taskdesk.mobile.api.TodosPage
 import dev.taskdesk.mobile.push.Push
 import dev.taskdesk.mobile.vault.Passwords
+import java.util.Calendar
+import java.util.Locale
 import java.util.TimeZone
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -141,6 +144,36 @@ class Store(app: Application) : AndroidViewModel(app) {
         val next = if (id in foldedProjects.value) foldedProjects.value - id else foldedProjects.value + id
         foldedProjects.value = next
         prefs.edit().putStringSet("foldedProjects", next).apply()
+    }
+    /** Server health (GET /api/system): disk, memory and CPU warning notice above the task list. */
+    val system = MutableStateFlow<SystemStatus?>(null)
+    val fixingSystem = MutableStateFlow(false)
+    private fun sysHideKey(p: Pairing? = pairing.value) = "sysNoticeHiddenDay.${p?.let(Servers::idOf).orEmpty()}"
+    val systemHiddenDay = MutableStateFlow(prefs.getString(sysHideKey(pairing.value), "") ?: "")
+    private var systemAt = 0L
+
+    fun hideSystemNotice() {
+        val day = localDay()
+        systemHiddenDay.value = day
+        prefs.edit().putString(sysHideKey(), day).apply()
+    }
+
+    fun fixSystem() {
+        val p = pairing.value ?: return
+        if (fixingSystem.value) return
+        fixingSystem.value = true
+        viewModelScope.launch {
+            try {
+                val t = Api(p).fixSystem()
+                if (pairing.value != p) return@launch
+                includeTask(t)
+                open(t.id)
+            } catch (e: Throwable) {
+                toast.value = Toast(e.message ?: tr("Could not start fix"))
+            } finally {
+                fixingSystem.value = false
+            }
+        }
     }
     private val _segment = MutableStateFlow(Segment.ACTIVE)
     val segment: StateFlow<Segment> = _segment
@@ -388,17 +421,20 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     /** An invite link is being used (the node joins the Taskdesk network); its error when it failed. */
     val joining = MutableStateFlow(false)
-    val joinError = MutableStateFlow<String?>(null)
+    val joinError = MutableStateFlow(if (SavedServers.hasOld(app)) Pairing.OLD_CODE else null)
 
-    /** A pairing link or a Taskdesk network invite link (the camera app, or pasted): true when it was one. A new server
-     *  is added to the saved ones and becomes the current one; the others stay. `done`: an invite link's result once it
-     *  is known (true: paired), for the server setup's Connect (setup/). */
+    /** A Taskdesk network invite link (the camera app, or pasted): true when it was one. A new server is added to the
+     *  saved ones and becomes the current one; the others stay. `done`: an invite link's result once it is known (true:
+     *  paired), for the server setup's Connect (setup/). An old pairing link (`Pairing.isOldCode`) shows `OLD_CODE`
+     *  where the join's errors show and counts as read (the scanner does not say "not a code"). */
     fun pair(link: String, done: ((Boolean) -> Unit)? = null): Boolean {
         Pairing.parseJoin(link)?.let { join(it, done); return true }
-        val p = Pairing.parse(link) ?: return false
-        paired(p)
-        done?.invoke(true)
-        return true
+        if (Pairing.isOldCode(link)) {
+            joinError.value = Pairing.OLD_CODE
+            done?.invoke(false)
+            return true
+        }
+        return false
     }
 
     /**
@@ -795,6 +831,10 @@ class Store(app: Application) : AndroidViewModel(app) {
                 // The person's own list settings (Sort by urgency, Show Bots, Only my tasks, Developer), changed on another device.
                 readPersonal(api, p)
             }
+            if (!p.isDemo && now - systemAt > 30_000) {
+                systemAt = now
+                runCatching { val s = api.system(); if (pairing.value == p) system.value = s }
+            }
             if ((tab.value == Tab.TASKS || tab.value == Tab.BOTS) && openTask.value == null && now - botsAt > 20_000) {
                 botsAt = now
                 runCatching { bots.value = api.bots() }
@@ -808,7 +848,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             if (pairing.value != p) return
             ErrorLog.add("Reading chats failed", e)
-            // Out of reach (no tailnet, the Taskdesk is down): view only with what the cache has.
+            // Out of reach (no network, the Taskdesk is down): view only with what the cache has.
             offline.value = true
             loaded.value = true
             failChatLoad(gen, e)
@@ -1463,6 +1503,26 @@ class Store(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Sends queued picks inside the 5 s grace window immediately (`stack-flush`) and patches local state from the snapshot. */
+    fun stackFlush(id: String, stack: ChatEvent, done: (Boolean, String?) -> Unit = { _, _ -> }) {
+        if (offline.value) { done(false, tr("Offline: view only.")); return }
+        val p = pairing.value ?: run { done(false, tr("Did not go through.")); return }
+        viewModelScope.launch {
+            try {
+                val (code, reply) = Api(p).stackAction(id, "stack-flush", mapOf("stack" to stack.id))
+                patchStackLocal(id, stack.id, reply)
+                if (code == 409) done(false, reply.error ?: tr("Did not go through."))
+                else {
+                    done(true, null)
+                    if (reply.stack == null) refreshNow()
+                }
+            } catch (e: Exception) {
+                if (e !is ApiException) ErrorLog.add("stack-flush failed", e)
+                done(false, e.message ?: tr("Did not go through."))
+            }
+        }
+    }
+
     /** Close a decision stack without deciding the rest: patches it closed at once so it leaves the dock immediately;
      *  `stack-close` runs behind, and a refusal rolls the patch back with the reason as a toast. */
     fun stackClose(id: String, stack: ChatEvent) {
@@ -1944,6 +2004,8 @@ class Store(app: Application) : AndroidViewModel(app) {
         // Another server: its lists load again, so their screens shimmer again until the first answer.
         modelsLoaded.value = false; usageLoaded.value = false; todosLoaded.value = false
         projects.value = null; projectsAt = 0
+        system.value = null; systemAt = 0
+        systemHiddenDay.value = prefs.getString(sysHideKey(pairing.value), "") ?: ""
         chatLoadGen++; chatLoaded.value = false; chatLoadError.value = null; chatLoggedError = null
         starting.clear(); startedAt.clear(); keptIds.clear()
         listEtag = null
@@ -2142,6 +2204,10 @@ class Store(app: Application) : AndroidViewModel(app) {
         /** The phone listener's limit for one upload (server/mobile.ts UPLOAD_LIMIT). */
         const val MAX_UPLOAD = 50 * 1024 * 1024
         private val PRETTY = kotlinx.serialization.json.Json { prettyPrint = true }
+        fun localDay(): String {
+            val c = Calendar.getInstance()
+            return String.format(Locale.US, "%04d-%02d-%02d", c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
+        }
     }
 }
 

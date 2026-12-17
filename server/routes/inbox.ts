@@ -45,7 +45,7 @@
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import { composeInCode, composeTooLong, fetchInCode, gmailInCode, gmailLabels, searchInCode, type GmailOp, mirrorActions, mirrorInCode, type MirrorState, readableConnectors, readMailInCode, readSlackInCode, sendInCode, slackMembersInCode, slackReactInCode, sendInput, type SendHow, sendsInCode, startInboxSync, syncPerson, syncSoon } from '../inboxsync.ts';
-import { briefThread as brief, threadOfTask, addSource, autoOf, rulesOf, setRules, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, recordSent, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
+import { briefThread as brief, threadOfTask, addSource, autoOf, rulesOf, setRules, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, recordSent, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, snoozeSession, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
 import { channelName, slackReplyTarget, styleStudyPrompt } from '../../web/inbox-rules.ts';
 import { gmailQuery, parseSearch, searchThreads, slackQuery } from '../../web/inboxsearch.ts';
 import { contactsOf } from '../../web/mailcompose.ts';
@@ -566,16 +566,6 @@ export function register(router: Router) {
     }
     return json(res, 404, { error: 'Not found' });
   });
-}
-
-/** The conversation's snooze, set on its session as the same reminder (or removed with it). */
-export function snoozeSession(t: Pick<InboxThread, 'task' | 'snoozeUntil' | 'state'>) {
-  const task = t.task ? getTask(t.task) : undefined;
-  if (!task) return;
-  const until = t.snoozeUntil && t.snoozeUntil > Date.now() ? t.snoozeUntil : null;
-  if ((task.remindAt ?? null) === until) return;
-  if (until) updateTask(task.id, { remindAt: until, status: task.status === 'archived' ? 'input' : task.status });
-  else if (task.remindAt) updateTask(task.id, { remindAt: null });
 }
 
 /**

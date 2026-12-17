@@ -13,6 +13,7 @@ import { stepNote } from './stepnote.ts';
 import { actIcon, activityItem } from './activityitem.ts';
 import { foldTurns, type FoldRow } from '../feed/turnfold.ts';
 import { shownRows } from './hiddenrows.ts';
+import { THINK_MAX } from './thinking.ts';
 
 /** What toItem reads: any stored (or served) event. Every field is checked before use. */
 export type ItemEvent = { id?: unknown; at?: unknown; kind?: unknown } & Record<string, unknown>;
@@ -24,6 +25,8 @@ export type ToItemOptions = {
   liveSince?: number;
   /** At most this much of an output or an edit's text (default ITEM_OUTPUT_MAX); the phones get less. */
   outputMax?: number;
+  /** At most this much of a thought's text (default THINK_MAX); the phones get less. */
+  thinkMax?: number;
 };
 
 /** How much of a step's output, a command's output and an edit's old and new text an item carries (the full output
@@ -163,7 +166,8 @@ function toolEventItem(ev: ItemEvent, o: ToItemOptions): ChatItem {
     case 'think': {
       const ms = num(input.ms);
       const text = str(ev.result);
-      return clean({ ...common, type: 'reasoning' as const, text: text === undefined ? undefined : cutText(text, max).text, durationMs: ms });
+      const thinkMax = o.thinkMax ?? THINK_MAX;
+      return clean({ ...common, type: 'reasoning' as const, text: text === undefined ? undefined : cutText(text, thinkMax).text, durationMs: ms });
     }
     case 'command': {
       const command = toolArgs({ name, input: ev.input }).command ?? str(ev.cmd) ?? pick('command', 'cmd') ?? t.label;

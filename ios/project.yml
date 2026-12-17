@@ -84,7 +84,6 @@ targets:
           - CFBundleURLName: dev.taskdesk.otpauth  # verification codes: a site's QR code or link (AddCodeSheet)
             CFBundleURLSchemes: [otpauth]
         NSAppTransportSecurity:
-          NSAllowsArbitraryLoads: true  # Tailscale IPs (100.64/10) are not "local" for ATS; Pairing.isTailnet limits the hosts, WireGuard encrypts
           # The Taskdesk network: plain http only to the app's own node on this device (MeshNet.swift); WireGuard encrypts.
           NSExceptionDomains:
             127.0.0.1:

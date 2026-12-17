@@ -352,11 +352,12 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
       location.href = DEMO_OPEN_URL;
     };
     const rentOk = !!app?.serverSetupStart || canRent;
-    const whereChoices: { id: 'rent' | 'existing'; title: string; icon: React.ReactNode; disabled?: boolean }[] = [
+    const whereChoices: { id: 'rent' | 'existing'; title: string; icon: React.ReactNode; badge?: string; disabled?: boolean }[] = [
       {
         id: 'rent',
         title: tr('Set up a new server for me'),
         icon: <I.server />,
+        badge: tr('Recommended'),
         disabled: !rentOk,
       },
       {
@@ -387,6 +388,7 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
                 k={String(i + 1)}
                 title={o.title}
                 icon={o.icon}
+                badge={o.badge ? <Badge size="sm" tone="now">{o.badge}</Badge> : undefined}
                 disabled={o.disabled}
                 onPick={() => !o.disabled && setWhere(o.id)}
               />

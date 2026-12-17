@@ -217,6 +217,8 @@ export type Task = {
   } | null;
   /** Recurring runs Taskdesk starts itself (a Workflow). */
   workflow?: Workflow | null;
+  /** Routines ended by End Bot: filled by `archive` (`endJobs: true`) and emptied by Undo (`restore`, `jobs: true`). */
+  endedJobs?: WorkflowJob[] | null;
   /** A Bot (bots.ts, docs/bots.md): this task has a job instead of an end; its workflow's runs are its wake-ups. */
   bot?: Bot | null;
   /** A Bot's work list (worklist.ts): its one-off items with Backlog / In progress / Done. */
@@ -353,7 +355,7 @@ export type UserBy = 'person' | 'orchestrator' | 'system' | 'coordinator';
 
 /** A card Taskdesk itself shows (streams.ts), answered by Taskdesk and not by the agent: merge this task into
  *  another one (`other`), or split a part off into its own task. */
-export type Proposal = { kind: 'merge'; other: string } | { kind: 'split'; title: string; brief: string } | { kind: 'move'; place: string } | { kind: 'mac' } | { kind: 'budget'; usd: number; from: number } | { kind: 'bug'; report: string } | { kind: 'security'; action: 'apply-close-ssh' | 'undo' | 'confirm' } | { kind: 'dictation' } | { kind: 'takeover'; to: string; from: string } | HardSiteProposal | SiteBlockedProposal;
+export type Proposal = { kind: 'merge'; other: string } | { kind: 'split'; title: string; brief: string } | { kind: 'move'; place: string } | { kind: 'mac' } | { kind: 'budget'; usd: number; from: number } | { kind: 'level'; level: Bot['level']; from: Bot['level'] } | { kind: 'bug'; report: string } | { kind: 'security'; action: 'apply-close-ssh' | 'undo' | 'confirm' } | { kind: 'dictation' } | { kind: 'takeover'; to: string; from: string } | HardSiteProposal | SiteBlockedProposal;
 
 /** The card of siteblock.ts: a site refused the server browser. */
 export type { SiteBlockedProposal } from './siteblock.ts';
@@ -936,6 +938,39 @@ function readEventsText(taskId: string): string {
   }
 }
 
+/** Below this size a chat file stays as it is. */
+const COMPACT_MIN = 4e6;
+/** Tasks whose compaction failed in this process (not tried again until a restart). */
+const compactFailed = new Set<string>();
+/** The bytes of patch lines in the file storedEvents read last (only patches make a file worth compacting). */
+let patchBytes = 0;
+
+/**
+ * Writes a chat file again as its events alone, with every patch in them, when the patches make up more than half of
+ * it: each change of a card stack writes all its cards again, and a busy Bot's chat grew to 160 MB of which 33 MB were
+ * events. Reading such a file took the server a second each time, and it left the events cache at once (larger than
+ * EVENTS_BUDGET), so every read was from disk. Reads the same afterwards (the loader above drops nothing a patch
+ * would bring back); never while lines of the task still wait to be written. Returns the file's size.
+ */
+function compactEvents(taskId: string, list: ChatEvent[], size: number, patchBytes: number): number {
+  if (size < COMPACT_MIN || patchBytes * 2 < size || unwritten.has(taskId) || deleted.has(taskId) || compactFailed.has(taskId)) return size;
+  const text = list.length ? `${list.map((e) => JSON.stringify(e)).join('\n')}\n` : '';
+  if (text.length * 2 > size) return size;
+  try {
+    writeAtomic(eventsFile(taskId), text);
+  } catch (e) {
+    // The file is as it was (the rename did not happen). No half-written copy stays behind, and no retry on every
+    // read until the next start (a full disk).
+    fs.rmSync(`${eventsFile(taskId)}.tmp`, { force: true });
+    compactFailed.add(taskId);
+    console.error(`[store] could not compact the events of ${taskId}: ${(e as Error).message}`);
+    return size;
+  }
+  broken.delete(taskId);
+  console.log(`[store] compacted the events of ${taskId}: ${(size / 1e6).toFixed(1)} MB → ${(text.length / 1e6).toFixed(1)} MB`);
+  return text.length;
+}
+
 function storedEvents(taskId: string): ChatEvent[] {
   // Newest use last (the Map keeps insertion order): trimEvents drops from the front.
   eventsUsed.delete(taskId);
@@ -959,6 +994,7 @@ function storedEvents(taskId: string): ChatEvent[] {
   {
     const seen = new Map<string, ChatEvent>();
     size = text.length;
+    patchBytes = 0;
     for (const line of text.split('\n')) {
       if (!line) continue;
       let rec;
@@ -968,6 +1004,7 @@ function storedEvents(taskId: string): ChatEvent[] {
         continue; // half a line from a write that failed (disk full)
       }
       if (rec.patch) {
+        patchBytes += line.length;
         const ev = seen.get(rec.patch);
         if (ev) Object.assign(ev, rec.fields);
         // A field patched to undefined is left out of the JSON line: `unset` names it, so it goes on reading too.
@@ -987,6 +1024,7 @@ function storedEvents(taskId: string): ChatEvent[] {
   for (const ev of list) {
     if (ev.kind === 'ask' && ev.hidden === 'replaced') delete ev.hidden;
   }
+  size = compactEvents(taskId, list, size, patchBytes);
   events.set(taskId, list);
   askIndex.set(taskId, list.filter((e) => e.kind === 'ask' || e.kind === 'stack'));
   lastAt.set(taskId, list.reduce((m, e) => Math.max(m, e.at), 0));
@@ -1426,7 +1464,7 @@ function syncPlan(taskId: string) {
 /** Whether a card of the task waits for the person: not answered, not closed, not still with the orchestrator. */
 export const hasOpenCard = (taskId: string) => askEvents(taskId).some((e) => e.kind === 'ask' && !e.hidden && !e.answered && !e.closed && !e.deciding);
 
-/** A card Taskdesk itself suggests (a merge, split or move, a bug report, a budget, a security or dictation step),
+/** A card Taskdesk itself suggests (a merge, split or move, a bug report, a budget, a level, a security or dictation step),
  *  not one that holds the agent: a Mac command card (`mac`) waits for the person like a question. */
 export const isSuggestion = (e: { proposal?: Proposal }) => !!e.proposal && e.proposal.kind !== 'mac';
 /** A task takeover card (handover.ts): it is only for the recipient, so it puts the task in nobody's Needs you and

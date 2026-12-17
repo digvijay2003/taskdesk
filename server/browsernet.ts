@@ -1,6 +1,6 @@
 // Where the server browser appears to be: an optional proxy for its traffic (a VPN exit, e.g. a WireGuard exit through
 // wireproxy) and a matching time zone and language. Only the browser: the service, the agents and deploys keep the
-// server's own connection. Loopback, the tailnet and .local stay direct (local dev servers, the person's machines).
+// server's own connection. Loopback, the Taskdesk network (100.64.0.0/10) and .local stay direct (local dev servers, the person's machines).
 //   TASKDESK_BROWSER_PROXY=socks5://127.0.0.1:25344   (socks5:// or http://, host:port)
 //   TASKDESK_BROWSER_TZ=America/New_York              (IANA zone; set it with the proxy, a zone that does not match
 //                                                      the IP is itself a bot signal)
@@ -31,8 +31,8 @@ const noLogin = (p: string | null): p is string => !!p && !p.includes('@');
 const ZONE = /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){1,2}$|^UTC$/;
 const LANG = /^[a-z]{2,3}(-[A-Z]{2})?$/;
 
-/** Loopback, the tailnet and .local never take an exit (Chrome connects to them itself). */
-const BYPASS = '--proxy-bypass-list=<-loopback>;localhost;127.0.0.1;[::1];*.ts.net;100.64.0.0/10;*.local';
+/** Loopback, the Taskdesk network and .local never take an exit (Chrome connects to them itself). */
+const BYPASS = '--proxy-bypass-list=<-loopback>;localhost;127.0.0.1;[::1];100.64.0.0/10;*.local';
 
 let localPort: number | null = null;
 /** The local proxy's port (browserproxy.ts, in the browser host or this service); null: none runs. */
@@ -301,7 +301,7 @@ export function routedPac(fallback: string | null, routes: ProxyRoute[]): string
   return [
     'function FindProxyForURL(url, host) {',
     '  host = host.toLowerCase();',
-    '  if (host === "localhost" || dnsDomainIs(host, ".ts.net") || dnsDomainIs(host, ".local") || /^(127\\.|10\\.|192\\.168\\.|100\\.(6[4-9]|[7-9]\\d|1[01]\\d|12[0-7])\\.)/.test(host) || host === "[::1]") return "DIRECT";',
+    '  if (host === "localhost" || dnsDomainIs(host, ".local") || /^(127\\.|10\\.|192\\.168\\.|100\\.(6[4-9]|[7-9]\\d|1[01]\\d|12[0-7])\\.)/.test(host) || host === "[::1]") return "DIRECT";',
     `  var routes = ${JSON.stringify(table)};`,
     '  for (var r = 0; r < routes.length; r++) {',
     '    for (var i = 0; i < routes[r].s.length; i++) {',

@@ -53,7 +53,7 @@ export function blockOfTitle(title: string): BlockHow | null {
   return null;
 }
 
-/** The person's own page: on this machine, its network, the tailnet, or a name for tests. Its 403 is no block, and no
+/** The person's own page: on this machine, its local network, the Taskdesk network, or a name for tests. Its 403 is no block, and no
  *  exit helps there. */
 export const ownHost = (host: string): boolean => !siteHost(host) || isLocalHost(host) || nearHost(host) || host.endsWith('.test');
 

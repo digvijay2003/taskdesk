@@ -51,7 +51,9 @@ export type ShellTok = { t: string; k?: "cmd" | "sudo" | "flag" | "str" | "var" 
  *  $VARS, comments and the operators | && ; >. */
 export function shellTokens(line: string): ShellTok[] {
   const out: ShellTok[] = [];
-  const re = /(\s+)|(#.*$)|('(?:[^'\\]|\\.)*'?|"(?:[^"\\]|\\.)*"?)|(\|\||&&|[|;&]|>>?|<)|(\$\{?\w+\}?)|([^\s|;&<>'"]+)/g;
+  // A `#` starts a comment only at the start of a word (line start, after whitespace or an operator), not after a
+  // variable (`$DIR#frag`) or a closing quote (`"a"#b`), where the shell keeps it as part of the word.
+  const re = /(\s+)|((?<![^\s|;&<>])#.*$)|('(?:[^'\\]|\\.)*'?|"(?:[^"\\]|\\.)*"?)|(\|\||&&|[|;&]|>>?|<)|(\$\{?\w+\}?)|([^\s|;&<>'"]+)/g;
   let start = true;
   for (let m = re.exec(line); m; m = re.exec(line)) {
     const [s, ws, com, str, op, v, word] = m;

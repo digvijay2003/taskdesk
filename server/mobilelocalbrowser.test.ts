@@ -21,7 +21,7 @@ after(() => {
 test("the phone's web view opens a task's files without the bearer token; the API still needs it", async () => {
   const url = localBrowserUrlFor({ id: 't', cwd: work }, 'page.html');
   let apiCalls = 0;
-  const server = http.createServer(mobileHandler(async () => void apiCalls++, () => {}, async () => undefined));
+  const server = http.createServer(mobileHandler(async () => void apiCalls++, () => {}));
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   try {
@@ -41,7 +41,7 @@ test('the phone apps up to 0.5.0 still get the pages: as `previews`, all at /pre
   fs.writeFileSync(path.join(work, 'offer.pdf'), '%PDF-1.4');
   const t = createTask({ prompt: 'x', cwd: work, model: 'opus' });
   updateTask(t.id, { localBrowserPages: [{ url: localBrowserUrlFor({ id: t.id, cwd: work }, 'offer.pdf'), label: 'Offer', at: 1 }] });
-  const server = http.createServer(mobileHandler(async () => {}, () => {}, async () => undefined));
+  const server = http.createServer(mobileHandler(async () => {}, () => {}));
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   try {

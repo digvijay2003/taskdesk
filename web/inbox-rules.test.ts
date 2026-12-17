@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { answeredMessage, avatarHue, channelLogo, focusDm, foldThread, initials, isSlackDm, mailReplyFields, readable, type ShownMessage } from "./inbox-rules.ts";
+import { answeredMessage, avatarHue, channelLogo, firstMessages, focusDm, foldThread, initials, isSlackDm, mailReplyFields, readable, type ShownMessage } from "./inbox-rules.ts";
 
 test("channelLogo: brand logos, mail by connector or address", () => {
   assert.equal(channelLogo("slack"), "slack");
@@ -159,4 +159,15 @@ test("threadOrder: keeps nested replies at depth >= 2, self-replies, and reply c
     fmt(threadOrder([m("r", 1), m("c2", 3, "c1"), m("c1", 2, "c2"), m("c3", 4, "c2")])),
     ["r:0", "c1:0", "c2:1", "c3:1"],
   );
+});
+
+test("a failed first message goes back only to its own conversation", () => {
+  const a = firstMessages(new Map(), { id: "a", value: { draft: "", sent: "Ask A" } });
+  const b = firstMessages(a, { id: "b", value: { draft: "Editing B", sent: null } });
+  const failed = firstMessages(b, { id: "a", value: { draft: "Ask A", sent: null } });
+  assert.equal(failed.get("b")?.draft, "Editing B");
+  assert.equal(failed.get("a")?.draft, "Ask A");
+  assert.equal(b.get("a")?.sent, "Ask A");
+  const linked = firstMessages(b, { id: "a", value: null });
+  assert.deepEqual([...linked.keys()], ["b"]);
 });

@@ -345,15 +345,18 @@ export class Store {
       project: input.project === undefined ? (existing?.project ?? null) : input.project || null,
     }
     writeAtomic(this.file(name), renderNote(meta, text))
-    // The index: the note's line (a title given now wins, else the line it had).
+    // The index: the note's line with its description now (a title given now wins, else the title the line had), so the
+    // index agents get never keeps a description the note no longer has.
     const lines = this.indexLines()
     const f = `${name}.md`
-    if (input.title || !lines.has(f)) {
+    const had = lines.get(f)
+    const kept = !input.title && had ? /^\s*[-*]\s*\[(.+?)\]\([^)\s]+\.md\)/.exec(had)?.[1] : undefined
+    if (input.title || !had || kept) {
       // A hashed name says little: the index line keeps the words it came from.
-      const line = indexLine({ ...meta, file: f, title: input.title || (name === given || name === slugOf(from) ? undefined : [...oneLine(from)].slice(0, 80).join('')) })
+      const line = indexLine({ ...meta, file: f, title: input.title || kept || (name === given || name === slugOf(from) ? undefined : [...oneLine(from)].slice(0, 80).join('')) })
       const idx = this.indexText()
-      const next = lines.has(f) ? idx.replace(lines.get(f), () => line) : `${idx.replace(/\n*$/, idx ? '\n' : '')}${line}\n`
-      writeAtomic(path.join(this.dir, INDEX), next)
+      const next = had ? idx.replace(had, () => line) : `${idx.replace(/\n*$/, idx ? '\n' : '')}${line}\n`
+      if (next !== idx) writeAtomic(path.join(this.dir, INDEX), next)
     }
     const stones = this.tombstones()
     if (stones[f]) {

@@ -165,6 +165,14 @@ export function keysOf(a: KeyAction, map: CustomKeys = custom): string[] {
   return a.keys;
 }
 
+/** The keys an action shows where the page runs: in a browser tab its defaults without the desktop app's own (keymap.data.ts
+ *  `desktop`). The person's own keys show as they set them. */
+export function keysHere(a: KeyAction, electron: boolean, map: CustomKeys = custom): string[] {
+  const keys = keysOf(a, map);
+  if (electron || !a.desktop || Object.prototype.hasOwnProperty.call(map, a.id)) return keys;
+  return keys.filter((k) => !a.desktop!.includes(k));
+}
+
 /** Keys as an action shows them: its own keys, or the person's key for the same default where that text names one
  *  (the ⌘K palette, the menu: "⌘K" shows "⌘J" once the palette has ⌘J). Prefers an action that works everywhere. */
 export function shownKeys(defaultText: string, map: CustomKeys = custom): string {

@@ -29,6 +29,7 @@ import { LiveVideo, NotCapturable, liveVideoArgs } from './livevideo.ts';
 import { ChallengeWatcher, isCloudflareCookie } from './cfsolve.ts';
 import { pinBox, pinValue } from '../web/pin.ts';
 import { blankTab, tabForUrl } from '../web/tabpick.ts';
+import { numberLike } from '../web/omnibox.ts';
 import { keepTabs, maxTabs, openerTask, TabActivity, TAB_SWEEP_MS, type TabTaskKind, taskKindOf, watchTabs } from './browsertabs.ts';
 import { getTask, onChange, openSignInCards } from './store.ts';
 import { openApprovalTaskIds } from './taskapprovals.ts';
@@ -389,7 +390,10 @@ export class ServerBrowser {
       });
     };
     sock.on('data', onHead);
-    sock.on('connect', () => {
+    sock.on('connect', async () => {
+      // A host that started again by itself has no local proxy: it gets the settings first, so Chrome gets the new port.
+      // No answer: this start fails and comes again.
+      if (localProxyPort()) await applyProxyConfig().catch((e: Error) => sock.destroy(e));
       sock.write(JSON.stringify({ op: 'ensure', name: o.name, bin: o.bin, dir: o.dir, args: this.args(), env, xvfb: o.xvfb ?? null }) + '\n');
     });
   }
@@ -720,7 +724,7 @@ type Viewer = {
   acks?: boolean;
   inflight?: number;
 };
-/** Frames on their way to a viewer that confirms them: the link's buffers (tailscale, TCP) never fill with old pictures. */
+/** Frames on their way to a viewer that confirms them: the link's buffers (the Taskdesk network, TCP) never fill with old pictures. */
 const FRAMES_IN_FLIGHT = 2;
 /** A viewer gets the next frame only when less than this is still on its way (one frame in flight, little lag). */
 const FRAME_BUFFER = 48_000;
@@ -971,6 +975,8 @@ export function navUrl(input: string): string | null {
   if (s === 'about:blank' || /^https?:\/\//i.test(s)) return webUrl(s);
   if (/^[a-z][a-z0-9+.-]*:/i.test(s) && !/^[a-z0-9.-]+:\d+/i.test(s)) return null;
   if (/\s/.test(s) || !/^[^/]+\.[^/]+|^(localhost|\[::1\])(:\d+)?(\/|$)/i.test(s)) return null;
+  // A number or a version ("3.14", "1.2.3") is words: the URL parser would read it as an IPv4 address.
+  if (numberLike(s)) return null;
   try {
     return new URL(`${/^localhost|^127\.|^\[::1\]/i.test(s) ? 'http' : 'https'}://${s}`).href;
   } catch {

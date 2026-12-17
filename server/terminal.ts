@@ -53,6 +53,34 @@ function armIdle(term: Term) {
 // On the Mac the CLI reads the Keychain.
 export const shellEnv = () => cleanEnv({ TERM: 'xterm-256color', COLORTERM: 'truecolor', ...(isServer() ? claudeLoginEnv() : {}) });
 
+/** The shell a terminal runs: Windows has no /bin/zsh (cmd.exe, ComSpec), a systemd service has no SHELL (bash on a
+ *  server), else the person's own login shell. */
+export const terminalShell = (): string =>
+  process.platform === 'win32' ? process.env.ComSpec || 'cmd.exe' : process.env.SHELL || (isServer() ? '/bin/bash' : '/bin/zsh');
+
+/** What that shell runs `command` with: `-lic` for a POSIX login shell; cmd.exe takes one command line instead
+ *  (`/d /s /c`), and strips the first and last quote of what follows it, so a command that starts quoted is wrapped
+ *  once more (a kit command line does: kitcmd.ts `kitCommandLine`). A string goes to node-pty verbatim as the command
+ *  line; an array it builds itself, which escapes the inner quotes cmd.exe needs (server/terminal.test.ts). */
+export function shellArgs(command: string | undefined): string[] | string {
+  if (process.platform !== 'win32') return command ? ['-lic', command] : ['-l'];
+  if (!command) return [];
+  return `/d /s /c ${command.startsWith('"') ? `"${command}"` : command}`;
+}
+
+/** node-pty on Windows stops a ConPTY's worker thread only when the pty is killed, never when its process ended by
+ *  itself: every sign-in, card command or shell that ran to the end would leave a thread behind, and a process (the
+ *  service, `node --test`) that never exits. Dispose what the pty's agent still holds — its own field, guarded, and
+ *  only where there is one. */
+function releasePty(proc: pty.IPty): void {
+  if (process.platform !== 'win32') return;
+  try {
+    (proc as unknown as { _agent?: { _conoutSocketWorker?: { dispose?: () => void } } })._agent?._conoutSocketWorker?.dispose?.();
+  } catch {
+    // another node-pty layout: nothing of ours to release
+  }
+}
+
 /** Start a shell, or run one command in an interactive shell (the terminal closes when it exits). `person`: the
  *  person opened it (their click, not an agent's call); only then do its processes call the API as the person. */
 export function openTerminal(opts: {
@@ -75,10 +103,7 @@ export function openTerminal(opts: {
     const cmd = runAsCommand(person, 'pty', opts.command ? ['-i', '-c', opts.command] : [], { cwd: opts.cwd, env: { TERM: 'xterm-256color', COLUMNS: '100', LINES: '24' }, unit, ...(opts.taskId ? { tmp: tmpKeyForTask(opts.taskId) } : {}), ...(opts.account ? { account: opts.account } : {}) });
     proc = pty.spawn(cmd.file, cmd.args, { name: 'xterm-256color', cols: 100, rows: 24, cwd: '/', env: { PATH: '/usr/sbin:/usr/bin:/sbin:/bin', LANG: process.env.LANG || 'C.UTF-8', TERM: 'xterm-256color' } });
   } else {
-    // A systemd service has no SHELL: bash on a server.
-    const shell = process.env.SHELL || (isServer() ? '/bin/bash' : '/bin/zsh');
-    const args = opts.command ? ['-lic', opts.command] : ['-l'];
-    proc = pty.spawn(shell, args, { name: 'xterm-256color', cols: 100, rows: 24, cwd: opts.cwd, env: shellEnv() });
+    proc = pty.spawn(terminalShell(), shellArgs(opts.command), { name: 'xterm-256color', cols: 100, rows: 24, cwd: opts.cwd, env: shellEnv() });
   }
   const term: Term = { id, taskId: opts.taskId ?? null, person: person?.id ?? null, unit, byPerson: opts.person === true, proc, buffer: '', exitCode: null, sockets: new Set(), idle: null, onExit: opts.onExit };
   if (opts.command) term.buffer = `\x1b[2m$ ${opts.command}\x1b[0m\r\n`;
@@ -89,6 +114,7 @@ export function openTerminal(opts: {
     for (const s of term.sockets) s.send(JSON.stringify({ type: 'data', data: d }));
   });
   proc.onExit(({ exitCode }) => {
+    releasePty(proc);
     term.exitCode = exitCode;
     armIdle(term);
     const note = `\r\n\x1b[2m[exited with code ${exitCode}]\x1b[0m\r\n`;

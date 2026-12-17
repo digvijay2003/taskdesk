@@ -537,29 +537,25 @@ struct BotsBoardView: View {
     }
 
     @ViewBuilder private func botRowContent(_ b: BotStats) -> some View {
-        if b.isAssistant {
-            // The Personal Assistant lives in WhatsApp: its row only shows how it is doing.
-            BotRow(b: b)
-        } else {
-            HStack(spacing: 8) {
-                Button { Haptics.selection(); openBot(b.id) } label: {
-                    HStack(spacing: 8) {
-                        BotRow(b: b)
-                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.inkFaint)
-                    }
-                    .contentShape(Rectangle())
+        // The Personal Assistant runs in WhatsApp, but like the web its chat opens here to read along.
+        HStack(spacing: 8) {
+            Button { Haptics.selection(); openBot(b.id) } label: {
+                HStack(spacing: 8) {
+                    BotRow(b: b)
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.inkFaint)
                 }
-                .buttonStyle(.plain)
-                if !b.isFixed && !store.offline && !busy {
-                    Menu {
-                        botMenuItems(b)
-                    } label: {
-                        Image(systemName: "ellipsis").font(.subheadline).foregroundStyle(Palette.inkMuted)
-                            .frame(width: 28, height: 28)
-                    }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel(tr("More"))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if !b.isFixed && !store.offline && !busy {
+                Menu {
+                    botMenuItems(b)
+                } label: {
+                    Image(systemName: "ellipsis").font(.subheadline).foregroundStyle(Palette.inkMuted)
+                        .frame(width: 28, height: 28)
                 }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(tr("More"))
             }
         }
     }

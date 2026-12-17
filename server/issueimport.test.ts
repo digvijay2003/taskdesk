@@ -121,6 +121,9 @@ test('GitHub issues: status, priority from labels, colors, the number kept, peop
 
 test('CSV: separators, quotes, the columns of Jira, Asana and Trello, dates and words', () => {
   assert.deepEqual(parseCsv('a;b\n"x;1";"say ""hi"""\n'), [['a', 'b'], ['x;1', 'say "hi"']]);
+  // A comma inside a quoted header name is no separator: the ;-file and the tab file are read by theirs.
+  assert.deepEqual(parseCsv('Name;"Due date, local";"Tags, list"\nShip it;2026-12-20;"a, b"\n'), [['Name', 'Due date, local', 'Tags, list'], ['Ship it', '2026-12-20', 'a, b']]);
+  assert.deepEqual(parseCsv('"Title, short"\tStatus\nA, B\tDone\n'), [['Title, short', 'Status'], ['A, B', 'Done']]);
   assert.deepEqual(parseCsv('\uFEFFa,b\r\n1,"two\nlines"\r\n\r\n'), [['a', 'b'], ['1', 'two\nlines']]);
   // One column: no separator in the header, so a comma or semicolon in a title is part of it.
   assert.deepEqual(parseCsv('Title\nBuy milk, eggs and bread\nCall Anna; ask about Friday\n"Quoted, too"\n'), [['Title'], ['Buy milk, eggs and bread'], ['Call Anna; ask about Friday'], ['Quoted, too']]);

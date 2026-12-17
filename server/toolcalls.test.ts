@@ -74,3 +74,15 @@ test('tool calls persist durably across a service restart and scrub secrets', as
   store.deleteTask(t.id);
   assert.ok(!fs.existsSync(file), 'toolcalls file removed on deleteTask');
 });
+
+test('argsLine scrubs OAuth-style keys and secrets at any nesting depth', () => {
+  const access = argsLine({ access_token: 'abc123', refresh_token: 'def456', client_secret: 's3cr3t', 'x-api-key': 'k9', title: 'Keep me' });
+  assert.ok(!access.includes('abc123'));
+  assert.ok(!access.includes('def456'));
+  assert.ok(!access.includes('s3cr3t'));
+  assert.ok(!access.includes('k9'));
+  assert.ok(access.includes('"title":"Keep me"'));
+  const deep = argsLine({ a: { b: { c: { d: { e: { password: 'hunter2' } } } } }, t: 'x' });
+  assert.ok(!deep.includes('hunter2'));
+  assert.ok(deep.includes('"t":"x"'));
+});

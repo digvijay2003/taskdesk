@@ -498,13 +498,13 @@ describe('HTTP trigger & management routes', () => {
   });
 });
 
-test('webhook base: a tailnet or Taskdesk network name is never offered as public', () => {
+test('webhook base: a Taskdesk network name is never offered as public', () => {
   const pick = routes.pickWebhookBase;
   const mesh = { name: 'taskdesk.mesh.internal', control: 'https://192-0-2-7.sslip.io' };
   // A real public name (a reverse proxy) wins over private ones.
-  assert.deepEqual(pick({ server: true, publicHosts: ['srv.tailxxxx.ts.net', 'taskdesk.example.com'], requestHost: 'srv.tailxxxx.ts.net', rawHost: null, mesh }), { url: 'https://taskdesk.example.com', public: true });
-  // Only a tailnet name: shown, but marked private.
-  assert.deepEqual(pick({ server: true, publicHosts: ['srv.tailxxxx.ts.net'], requestHost: 'srv.tailxxxx.ts.net', rawHost: null }), { url: 'https://srv.tailxxxx.ts.net', public: false });
+  assert.deepEqual(pick({ server: true, publicHosts: ['taskdesk.mesh.internal', 'taskdesk.example.com'], requestHost: 'taskdesk.mesh.internal', rawHost: null, mesh }), { url: 'https://taskdesk.example.com', public: true });
+  // Only a private address: shown, but marked private.
+  assert.deepEqual(pick({ server: true, publicHosts: ['100.64.0.9'], requestHost: '100.64.0.9', rawHost: null }), { url: 'https://100.64.0.9', public: false });
   // The Taskdesk network: its name and its control host (Headscale holds 443) are private.
   assert.equal(pick({ server: true, publicHosts: ['taskdesk.mesh.internal', '192-0-2-7.sslip.io'], requestHost: 'taskdesk.mesh.internal', rawHost: null, mesh }).public, false);
   assert.equal(pick({ server: true, publicHosts: [], requestHost: '100.64.0.5', rawHost: null }).public, false);

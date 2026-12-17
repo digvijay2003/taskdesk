@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,10 +12,13 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
@@ -53,14 +57,16 @@ import dev.taskdesk.mobile.Stacks
 import dev.taskdesk.mobile.api.ChatEvent
 import dev.taskdesk.mobile.api.StackCard
 import dev.taskdesk.mobile.tr
+import kotlinx.coroutines.delay
 
 /** What the stack's card does: a pick (reconciles 200/409 server snapshots), taking a decision back (or asking the
- *  agent to, once it runs), and a question on the card or one of its options (`index` null: the whole card). */
+ *  agent to, once it runs), flushing queued grace picks, and a question on the card or one of its options. */
 class StackActions(
     val pick: (stack: ChatEvent, card: StackCard, option: Int, note: String?, skip: List<Int>, done: (Stacks.PickOutcome) -> Unit) -> Unit,
     val undo: (stack: ChatEvent, card: StackCard, done: (String?, String?) -> Unit) -> Unit,
     val openUrl: (String) -> Unit,
     val ask: (stack: ChatEvent, card: StackCard, text: String, index: Int?, done: (Boolean, String?) -> Unit) -> Unit = { _, _, _, _, _ -> },
+    val flush: (stack: ChatEvent, done: (Boolean, String?) -> Unit) -> Unit = { _, _ -> },
     val close: (stack: ChatEvent) -> Unit = {},
 )
 
@@ -112,6 +118,10 @@ fun StackDockCard(stack: ChatEvent, a: StackActions) {
     var undoIds by rememberSaveable(stack.id) { mutableStateOf(listOf<String>()) }
     var plain by rememberSaveable(stack.id) { mutableStateOf(false) }
     var overview by rememberSaveable(stack.id) { mutableStateOf(false) }
+    var overviewFilter by rememberSaveable(stack.id) { mutableStateOf("all") }
+    var monitorFilter by rememberSaveable(stack.id) { mutableStateOf("all") }
+    var flushing by remember(stack.id) { mutableStateOf(false) }
+    var clock by remember(stack.id) { mutableStateOf(System.currentTimeMillis().toDouble()) }
     var note by rememberSaveable(stack.id) { mutableStateOf("") }
     var noteOpen by rememberSaveable(stack.id) { mutableStateOf(false) }
     var leftOut by rememberSaveable(stack.id) { mutableStateOf(listOf<Int>()) }
@@ -127,7 +137,20 @@ fun StackDockCard(stack: ChatEvent, a: StackActions) {
     // Notice shown on the next card (e.g. after asking a question or a card being withdrawn).
     var info by rememberSaveable(stack.id) { mutableStateOf<Pair<String, String>?>(null) }
     val allDecided = cards.none { Stacks.waiting(it) }
-    val finishingView = allDecided && at == null
+    val monitorMode = allDecided && at == null
+    val unsent = remember(cards) { Stacks.unsent(cards) }
+    val dueAt = remember(cards) { Stacks.graceDueAt(cards) }
+    LaunchedEffect(dueAt) {
+        if (dueAt == null) return@LaunchedEffect
+        clock = System.currentTimeMillis().toDouble()
+        while (true) {
+            delay(250)
+            clock = System.currentTimeMillis().toDouble()
+        }
+    }
+    val graceSec = Stacks.graceCountdownSec(dueAt, clock)
+    val gracePct = if (dueAt == null) 0f else ((dueAt - clock) / Stacks.GRACE_MS).toFloat().coerceIn(0f, 1f)
+    val latestUnsent = remember(unsent) { unsent.maxByOrNull { it.decision?.at ?: 0.0 } }
     val pinned = pin?.takeIf { id -> cards.any { it.id == id && Stacks.waiting(it) } }
     val card = Stacks.current(cards, emptyList(), at ?: pinned)
     val canUndo = cards.any { Stacks.undoKind(it) != null }
@@ -257,12 +280,22 @@ fun StackDockCard(stack: ChatEvent, a: StackActions) {
         }
     }
 
+    fun flushNow() {
+        if (flushing || inFlight.isNotEmpty() || unsent.isEmpty()) return
+        flushing = true
+        error = null
+        a.flush(stack) { ok, err ->
+            flushing = false
+            if (!ok && err != null) error = err
+        }
+    }
+
     val swipePx = with(density) { 64.dp.toPx() }
     val counts = Stacks.counts(cards)
     Column(
         Modifier.fillMaxWidth().background(p.surface, RoundedCornerShape(12.dp)).border(1.dp, p.line, RoundedCornerShape(12.dp))
-            .pointerInput(stack.id, card?.id, cards, overview, finishingView) {
-                if (overview || finishingView || Stacks.shown(cards).size < 2) return@pointerInput
+            .pointerInput(stack.id, card?.id, cards, overview, monitorMode) {
+                if (overview || monitorMode || Stacks.shown(cards).size < 2) return@pointerInput
                 var dx = 0f
                 detectHorizontalDragGestures(onDragStart = { dx = 0f }, onDragEnd = { if (dx < -swipePx) navigate(1) else if (dx > swipePx) navigate(-1) }) { _, d -> dx += d }
             }
@@ -271,22 +304,62 @@ fun StackDockCard(stack: ChatEvent, a: StackActions) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stack.title ?: tr("Decisions"), fontWeight = FontWeight.SemiBold, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            if (card != null && !finishingView) {
+            if (monitorMode) {
+                val doneCount = counts.done + counts.failed
+                val runPart = if (counts.running > 0) " · " + tr("{n} running", "n" to counts.running) else ""
+                val queuedPart = if (unsent.isNotEmpty()) " · " + tr("{n} queued", "n" to unsent.size) else ""
+                Text(tr("{done} of {total} done", "done" to doneCount, "total" to counts.total) + runPart + queuedPart, style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1)
+            } else if (card != null) {
                 val (n, of) = Stacks.position(cards, card.id)
-                val runningPart = if (counts.running > 0) " · " + tr("{n} running", "n" to counts.running) else ""
-                Text(tr("{n} of {of}", "n" to n, "of" to of) + " · " + tr("{n} wait", "n" to counts.waiting) + runningPart, style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(tr("{n} of {of}", "n" to n, "of" to of) + " ·", style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1)
+                    Text(
+                        tr("{n} wait", "n" to counts.waiting),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = p.inkMuted,
+                        textDecoration = TextDecoration.Underline,
+                        maxLines = 1,
+                        modifier = Modifier.clickable { overviewFilter = "open"; overview = true },
+                    )
+                    if (counts.running > 0) {
+                        Text("·", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                        Text(
+                            tr("{n} running", "n" to counts.running),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = p.inkMuted,
+                            textDecoration = TextDecoration.Underline,
+                            maxLines = 1,
+                            modifier = Modifier.clickable { overviewFilter = "active"; overview = true },
+                        )
+                    }
+                }
             }
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = { overview = !overview }) { Text(if (overview) tr("Back to the card") else tr("Overview")) }
-            if (!finishingView) {
-                IconButton(onClick = { a.close(stack) }, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Filled.Close, tr("Close decision stack"), Modifier.size(16.dp), tint = p.inkFaint)
+            if (!monitorMode) {
+                TextButton(onClick = { if (!overview) overviewFilter = "all"; overview = !overview }) {
+                    Text(if (overview) tr("Back to the card") else tr("Overview"))
+                }
+            }
+            if (inFlight.isEmpty()) {
+                IconButton(onClick = { a.close(stack) }) {
+                    Icon(Icons.Filled.Close, tr("Close decision stack"), Modifier.size(IconSize.inline), tint = p.inkFaint)
                 }
             }
         }
+        if (unsent.isNotEmpty()) {
+            GraceBar(
+                count = unsent.size,
+                sec = graceSec,
+                pct = gracePct,
+                flushing = flushing || inFlight.isNotEmpty(),
+                canUndo = latestUnsent != null && undoing == null,
+                onFlush = ::flushNow,
+                onUndo = { latestUnsent?.let(::takeBack) },
+            )
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Stacks.shown(cards).forEach { c ->
-                val cur = !finishingView && c.id == card?.id
+                val cur = !monitorMode && c.id == card?.id
                 val phase = Stacks.decisionPhase(c, inFlight)
                 val fill = when (phase) {
                     "saving" -> p.inkMuted.copy(alpha = 0.55f)
@@ -311,11 +384,17 @@ fun StackDockCard(stack: ChatEvent, a: StackActions) {
             }
         }
         when {
-            overview -> StackOverview(cards) { id -> overview = false; go(id) }
-            finishingView -> {
-                if (inFlight.isNotEmpty()) ShimmerText(tr("All decided. Sending your answers to the agent…"), Modifier.padding(vertical = 6.dp))
-                else Text(tr("All decided. Your answers go to the agent."), color = p.ink, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 6.dp))
-            }
+            overview -> StackOverview(cards, filter = overviewFilter, onFilter = { overviewFilter = it }, inFlight = inFlight) { id -> overview = false; go(id) }
+            monitorMode -> LiveMonitor(
+                cards = cards,
+                filter = monitorFilter,
+                onFilter = { monitorFilter = it },
+                inFlight = inFlight,
+                undoing = undoing,
+                error = error,
+                onGo = { id -> go(id) },
+                onUndo = ::takeBack,
+            )
             card == null -> Text(tr("Every card is decided. The agent works on them; their state shows in the overview."), color = p.inkMuted, style = MaterialTheme.typography.bodyMedium)
             else -> {
                 val waits = Stacks.waiting(card)
@@ -380,7 +459,7 @@ fun StackDockCard(stack: ChatEvent, a: StackActions) {
                                 }
                                 if (showRec) Text(tr("Recommended"), style = MaterialTheme.typography.labelSmall, color = p.onInk.copy(alpha = 0.72f))
                                 IconButton(onClick = { asking = if (asking == k) null else k }) {
-                                    Icon(Glyphs.Help, tr("Ask about this option"), tint = if (first) p.onInk.copy(alpha = 0.75f) else p.inkFaint.copy(alpha = 0.7f), modifier = Modifier.size(18.dp))
+                                    Icon(Glyphs.Help, tr("Ask about this option"), tint = if (first) p.onInk.copy(alpha = 0.75f) else p.inkFaint.copy(alpha = 0.7f), modifier = Modifier.size(IconSize.row))
                                 }
                             }
                             if (asking == k) AskField(onSend = { ask(it, k) }, onClose = { asking = null }, key = stack.id + ":" + card.id + ":" + k)
@@ -407,6 +486,8 @@ fun StackDockCard(stack: ChatEvent, a: StackActions) {
                             }
                             if (counts.waiting > 0) {
                                 TextButton(onClick = { go(null) }) { Text(tr("Back to next open")) }
+                            } else if (allDecided) {
+                                TextButton(onClick = { go(null) }) { Text(tr("Back to live monitor")) }
                             }
                         }
                     }
@@ -438,11 +519,11 @@ fun StackDockCard(stack: ChatEvent, a: StackActions) {
                         if (canUndo) TextButton(onClick = ::undoLast, enabled = undoing == null) { Text(tr("Undo")) }
                     }
                     if (Stacks.shown(cards).size > 1) {
-                        IconButton(onClick = { navigate(-1) }, modifier = Modifier.size(36.dp)) {
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, tr("Previous card"), tint = p.inkMuted, modifier = Modifier.size(20.dp))
+                        IconButton(onClick = { navigate(-1) }) {
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, tr("Previous card"), tint = p.inkMuted, modifier = Modifier.size(IconSize.row))
                         }
-                        IconButton(onClick = { navigate(1) }, modifier = Modifier.size(36.dp)) {
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, tr("Next card"), tint = p.inkMuted, modifier = Modifier.size(20.dp))
+                        IconButton(onClick = { navigate(1) }) {
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, tr("Next card"), tint = p.inkMuted, modifier = Modifier.size(IconSize.row))
                         }
                     }
                 }
@@ -477,30 +558,210 @@ private fun PlainWords(card: StackCard, explaining: Boolean, onExplain: () -> Un
     }
 }
 
-/** Every card with its state and answer: the dock's overview and, folded in the chat, the stack's row. */
 @Composable
-fun StackOverview(cards: List<StackCard>, allowWithdrawn: Boolean = false, onGo: ((String) -> Unit)? = null) {
+private fun GraceBar(
+    count: Int,
+    sec: Int,
+    pct: Float,
+    flushing: Boolean,
+    canUndo: Boolean,
+    onFlush: () -> Unit,
+    onUndo: () -> Unit,
+) {
     val p = LocalPalette.current
-    Column {
-        cards.forEach { c ->
-            val go = onGo != null && (allowWithdrawn || c.state != "withdrawn")
+    val text = when {
+        flushing || sec <= 0 -> tr("Sending to the agent…")
+        count == 1 -> tr("Sending 1 decision in {s}s", "s" to sec)
+        else -> tr("Sending {n} decisions in {s}s", "n" to count, "s" to sec)
+    }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(p.bubble)) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(Modifier.weight(1f)) {
+                if (flushing || sec <= 0) ShimmerText(text)
+                else Text(text, color = p.ink, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+            }
+            OutlinedButton(onClick = onFlush, enabled = !flushing) { Text(tr("Send now")) }
+            if (canUndo) TextButton(onClick = onUndo, enabled = !flushing) { Text(tr("Undo")) }
+        }
+        Box(Modifier.fillMaxWidth().height(2.dp).background(p.line)) {
+            Box(Modifier.fillMaxWidth(if (flushing) 0f else pct).fillMaxHeight().background(p.ink))
+        }
+    }
+}
+
+@Composable
+private fun StackProgressBar(cards: List<StackCard>) {
+    val p = LocalPalette.current
+    val shown = Stacks.shown(cards)
+    if (shown.size < 2) return
+    val total = shown.size.toFloat()
+    val done = shown.count { it.state == "done" }.toFloat()
+    val failed = shown.count { it.state == "failed" }.toFloat()
+    val active = shown.count { it.state == "running" || (it.state == "decided" && it.decision?.sent == true) }.toFloat()
+    val queued = shown.count { it.state == "decided" && it.decision?.sent != true }.toFloat()
+    Row(
+        Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(50)).background(p.line),
+        horizontalArrangement = Arrangement.spacedBy(1.dp),
+    ) {
+        if (done > 0f) Box(Modifier.weight(done).fillMaxHeight().background(p.live))
+        if (failed > 0f) Box(Modifier.weight(failed).fillMaxHeight().background(p.danger))
+        if (active > 0f) Box(Modifier.weight(active).fillMaxHeight().background(p.info))
+        if (queued > 0f) Box(Modifier.weight(queued).fillMaxHeight().background(p.inkMuted))
+        val rem = total - done - failed - active - queued
+        if (rem > 0f) Spacer(Modifier.weight(rem))
+    }
+}
+
+@Composable
+private fun StackFilterBar(
+    cards: List<StackCard>,
+    filter: String,
+    onFilter: (String) -> Unit,
+    allowWithdrawn: Boolean = false,
+) {
+    val p = LocalPalette.current
+    val fc = Stacks.filterCounts(cards, allowWithdrawn)
+    val buckets = listOf(
+        Triple("all", tr("All"), fc.all),
+        Triple("open", tr("Open"), fc.open),
+        Triple("active", tr("Active"), fc.active),
+        Triple("done", tr("Done"), fc.done),
+    ).filter { it.first == "all" || it.third > 0 }
+    if (buckets.size <= 2) return
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        buckets.forEach { (id, label, count) ->
+            val on = filter == id
             Row(
-                Modifier.fillMaxWidth().then(if (go) Modifier.clickable { onGo?.invoke(c.id) } else Modifier).padding(vertical = 7.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(if (on) p.ink else Color.Transparent)
+                    .border(1.dp, if (on) p.ink else p.line, RoundedCornerShape(50))
+                    .clickable { onFilter(id) }
+                    .padding(horizontal = 9.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                StackStateTag(c.state)
-                Column(Modifier.weight(1f)) {
-                    Text(c.question, color = p.ink, style = MaterialTheme.typography.bodyMedium)
-                    c.note?.let { Text(it, color = p.inkMuted, style = MaterialTheme.typography.bodySmall) }
-                }
-                c.decision?.let { d ->
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(d.label, color = p.inkMuted, style = MaterialTheme.typography.labelMedium)
-                        d.note?.takeIf { it.isNotBlank() }?.let { Text(it, color = p.inkFaint, style = MaterialTheme.typography.bodySmall) }
+                Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium, color = if (on) p.onInk else p.inkMuted)
+                Text(count.toString(), style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace), color = (if (on) p.onInk else p.inkMuted).copy(alpha = 0.78f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun StackPhaseTag(card: StackCard, phase: String?) {
+    val p = LocalPalette.current
+    when (phase) {
+        "saving" -> ShimmerText(tr("Saving…"))
+        "running" -> ShimmerText(tr("Running"))
+        "queued" -> Text(
+            tr("Queued"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = p.inkMuted,
+            modifier = Modifier.background(p.bubble, RoundedCornerShape(50)).padding(horizontal = 6.dp, vertical = 2.dp),
+        )
+        "sent" -> Text(
+            tr("Sent"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = p.onInk,
+            modifier = Modifier.background(p.info, RoundedCornerShape(50)).padding(horizontal = 6.dp, vertical = 2.dp),
+        )
+        else -> StackStateTag(card.state)
+    }
+}
+
+@Composable
+private fun LiveMonitor(
+    cards: List<StackCard>,
+    filter: String,
+    onFilter: (String) -> Unit,
+    inFlight: Set<String>,
+    undoing: String?,
+    error: String?,
+    onGo: (String) -> Unit,
+    onUndo: (StackCard) -> Unit,
+) {
+    val p = LocalPalette.current
+    val filtered = Stacks.filterCards(cards, filter, allowWithdrawn = false)
+    val rows = filtered.ifEmpty { Stacks.filterCards(cards, "all", allowWithdrawn = false) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        error?.let { Banner(it, p.danger.copy(alpha = 0.14f)) }
+        StackProgressBar(cards)
+        StackFilterBar(cards, filter, onFilter)
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            rows.forEach { c ->
+                val ph = Stacks.decisionPhase(c, inFlight)
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).border(0.5.dp, p.line, RoundedCornerShape(8.dp)).background(p.surface),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(
+                        Modifier.weight(1f).clickable { onGo(c.id) }.padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            StackPhaseTag(c, ph)
+                            Text(c.id, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), color = p.inkFaint, maxLines = 1)
+                            Text(c.question, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            c.decision?.let { d -> Text("→ " + d.label, style = MaterialTheme.typography.bodySmall, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            c.note?.takeIf { it.isNotBlank() }?.let { n -> Text("· $n", style = MaterialTheme.typography.bodySmall, color = p.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        }
+                    }
+                    if (ph == "queued") {
+                        TextButton(onClick = { onUndo(c) }, enabled = undoing != c.id) { Text(tr("Undo")) }
                     }
                 }
             }
-            Box(Modifier.fillMaxWidth().background(p.line).heightIn(min = 0.5.dp, max = 0.5.dp))
+        }
+    }
+}
+
+/** Every card with its state and answer: the dock's overview and, folded in the chat, the stack's row. */
+@Composable
+fun StackOverview(
+    cards: List<StackCard>,
+    allowWithdrawn: Boolean = false,
+    filter: String? = null,
+    onFilter: ((String) -> Unit)? = null,
+    inFlight: Set<String> = emptySet(),
+    onGo: ((String) -> Unit)? = null,
+) {
+    val p = LocalPalette.current
+    var localFilter by remember { mutableStateOf("all") }
+    val activeFilter = filter ?: localFilter
+    val setFilter: (String) -> Unit = onFilter ?: { localFilter = it }
+    val filtered = Stacks.filterCards(cards, activeFilter, allowWithdrawn)
+    val rows = filtered.ifEmpty { Stacks.filterCards(cards, "all", allowWithdrawn) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        StackProgressBar(cards)
+        StackFilterBar(cards, activeFilter, setFilter, allowWithdrawn)
+        Column {
+            rows.forEach { c ->
+                val go = onGo != null && (allowWithdrawn || c.state != "withdrawn")
+                val ph = if (inFlight.isEmpty() && c.state != "decided") null else Stacks.decisionPhase(c, inFlight)
+                Row(
+                    Modifier.fillMaxWidth().then(if (go) Modifier.clickable { onGo?.invoke(c.id) } else Modifier).padding(vertical = 7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    StackPhaseTag(c, ph)
+                    Column(Modifier.weight(1f)) {
+                        Text(c.question, color = p.ink, style = MaterialTheme.typography.bodyMedium)
+                        c.note?.let { Text(it, color = p.inkMuted, style = MaterialTheme.typography.bodySmall) }
+                    }
+                    c.decision?.let { d ->
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(d.label, color = p.inkMuted, style = MaterialTheme.typography.labelMedium)
+                            d.note?.takeIf { it.isNotBlank() }?.let { Text(it, color = p.inkFaint, style = MaterialTheme.typography.bodySmall) }
+                        }
+                    }
+                }
+                Box(Modifier.fillMaxWidth().background(p.line).heightIn(min = 0.5.dp, max = 0.5.dp))
+            }
         }
     }
 }

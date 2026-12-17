@@ -19,7 +19,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { DATA_DIR, broadcast } from './store.ts';
+import { DATA_DIR, broadcast, getTask, updateTask } from './store.ts';
 import { setAside } from './setaside.ts';
 import { AUTO_DEFAULT, cleanLevel, cleanState, keptThreads, lastOther, MAX_MESSAGES, MAX_THREADS, type AutoDraft, type InboxData, type InboxMessage, type InboxSource, type InboxThread, type SourceSync, type ThreadState } from '../web/inbox-rules.ts';
 import { searchParticipants } from '../web/inboxsearch.ts';
@@ -598,6 +598,16 @@ export function markMirrored(person: string | null, id: string, now = Date.now()
   save(person, data);
 }
 
+/** The conversation's snooze, set on its session as the same reminder (or removed with it). */
+export function snoozeSession(t: Pick<InboxThread, 'task' | 'snoozeUntil' | 'state'>) {
+  const task = t.task ? getTask(t.task) : undefined;
+  if (!task) return;
+  const until = t.snoozeUntil && t.snoozeUntil > Date.now() ? t.snoozeUntil : null;
+  if ((task.remindAt ?? null) === until) return;
+  if (until) updateTask(task.id, { remindAt: until, status: task.status === 'archived' ? 'input' : task.status });
+  else if (task.remindAt) updateTask(task.id, { remindAt: null });
+}
+
 /**
  * The Gmail inbox, mirrored: a conversation archived in Gmail is Done here, one moved back into the Gmail inbox opens
  * here again (a snooze ends with it), and read / unread follow Gmail. Not for a thread Taskdesk changed in Gmail a moment
@@ -620,7 +630,9 @@ export function applyMirror(person: string | null, sourceId: string, m: { inbox:
     const before = JSON.stringify([t.state, t.unread, t.snoozeUntil]);
     if (inbox.has(t.ext)) {
       if (t.state === 'done' || t.snoozeUntil) {
+        const snoozed = !!t.snoozeUntil;
         t.snoozeUntil = undefined;
+        if (snoozed) snoozeSession(t); // the mail back in the inbox ends the session's reminder too (#4083)
         if (t.state === 'done') {
           t.state = t.draft ? 'draft' : 'needs';
           t.backAt = now;

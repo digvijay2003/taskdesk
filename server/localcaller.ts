@@ -18,10 +18,10 @@
 // - no process found (another Unix user, it went away, the lookup failed or took too long): an agent for this
 //   request only, not kept for the connection (callerOf). Fails closed.
 //
-// The same rule holds on the service's unix sockets (unixCallerOf): the admin socket and the one `tailscale serve`
-// forwards to are 0600, but agents of a single-user server run as the service's own user and can connect to both.
+// The same rule holds on the service's unix sockets (unixCallerOf): the admin socket and the one the Taskdesk network
+// node's serve forwards to are 0600, but agents of a single-user server run as the service's own user and can connect to both.
 // There the kernel names the connecting process too (SO_PEERCRED), and a process of the service's own user is judged
-// by the rules above; a process of another user (root's tailscaled, the admin's `sudo` scripts) is not one of ours.
+// by the rules above; a process of another user (the network node, the admin's `sudo` scripts) is not one of ours.
 //
 // The pure parts (parsers, `classify`) are tested in localcaller.test.ts, the lookups with real processes on Linux.
 import { execFile, spawn } from 'node:child_process';
@@ -395,7 +395,7 @@ export function serviceCgroup(text: string): string | null {
 
 // --- unix sockets ----------------------------------------------------------------------------------------------------
 
-/** Who connected to one of the service's unix sockets: a process of another user (root's tailscaled, a script run with
+/** Who connected to one of the service's unix sockets: a process of another user (the network node, a script run with
  *  sudo), or one of the service's own user, judged like a caller on the TCP port. */
 export type UnixCaller = { kind: 'other-user'; uid: number } | Caller;
 
@@ -458,7 +458,7 @@ export function unixCallerOf(sock: net.Socket, rules: () => Rules, o: { platform
 export const unixCallerKnown = (sock: net.Socket): UnixCaller | undefined => unixKnown.get(sock);
 
 /** Did an agent open this unix connection (a process of the service's own user that Taskdesk started or that carries a
- *  task, or one the lookup could not name)? Then it did not come through `tailscale serve` or the Taskdesk network. */
+ *  task, or one the lookup could not name)? Then it did not come through the Taskdesk network. */
 export function agentPeer(sock: net.Socket): boolean {
   return unixKnown.get(sock)?.kind === 'agent';
 }

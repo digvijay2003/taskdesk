@@ -248,3 +248,27 @@ test('4 & 5. read_history MCP tool searches, paginates, scrubs secrets, and incl
   assert.ok(bounded.length <= READ_HISTORY_MAX_CHARS + 500, `bounded output: ${bounded.length}`);
   assert.ok(bounded.includes('nextOffset:'), 'reports nextOffset when truncated by char budget');
 });
+
+test('handover summary and transcript scrub API keys and bearer tokens', () => {
+  const userKey = 'sk-ant-' + 'api03-usersecret1234567890';
+  const assistantToken = 'tok_' + '9876543210abcdef';
+  const toolToken = 'ghp_' + '1234567890abcdefghij';
+  const callKey = 'sk-or-' + 'v1-callsecret1234567890';
+  const t = store.createTask({ prompt: `Use ${userKey}`, cwd: dir, model: 'opus', title: 'Secret Handover' });
+  store.addEvent(t.id, { kind: 'user', text: `Use key ${userKey} please`, by: 'person', mode: 'continue' });
+  store.addEvent(t.id, { kind: 'assistant', text: `Saved Bearer ${assistantToken}` });
+  store.addEvent(t.id, { kind: 'tool', name: 'Bash', summary: `curl -H "Authorization: Bearer ${assistantToken}" ${toolToken}`, input: '' });
+  noteToolCall(t.id, 'set_title', { note: callKey }, false, Date.now());
+  clearToolCallsCache();
+
+  const handover = buildHandover(t.id, 'moved', 'continue');
+  const conversation = transcript(t.id, 20_000);
+  for (const [label, text] of [['handover', handover], ['transcript', conversation]] as const) {
+    assert.ok(!text.includes(userKey), `${label} scrubs API key in user message`);
+    assert.ok(!text.includes(assistantToken), `${label} scrubs bearer token`);
+    assert.ok(!text.includes(toolToken), `${label} scrubs token in tool summary`);
+    assert.ok(!text.includes(callKey), `${label} scrubs key in persisted tool call args`);
+    assert.ok(text.includes('[hidden]'), `${label} shows scrub marker`);
+    assert.ok(text.includes('Bearer [hidden]'), `${label} keeps bearer label`);
+  }
+});

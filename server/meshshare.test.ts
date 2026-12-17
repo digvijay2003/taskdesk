@@ -26,7 +26,6 @@ const {
   proxyShare,
   resetShareCache,
   servePhoneShare,
-  shareTailnetRedirect,
   shareDeepLink,
   shareIdOf,
   shareOriginUrl,
@@ -85,7 +84,7 @@ test('share path, per-share host, origin URL and deep link parsing', () => {
   assert.equal(shareOriginUrl(id, '127.0.0.1:5270', null), `http://${id}.share.localhost:5270`);
   assert.equal(shareOriginUrl(id, 'localhost:23456', null), `http://${id}.share.localhost:23456`);
   assert.equal(shareOriginUrl(id, 'taskdesk.mesh.internal', 'taskdesk.mesh.internal'), `http://${id}.share.taskdesk.mesh.internal`);
-  assert.equal(shareOriginUrl(id, 'box.tailxxxx.ts.net', null), null);
+  assert.equal(shareOriginUrl(id, 'box.example.com', null), null);
 
   assert.equal(parseShareDeepLink(shareDeepLink(id)), id);
   assert.equal(parseShareDeepLink('taskdesk://join?control=https://example.com'), null);
@@ -248,16 +247,6 @@ test('deep link: taskdesk://netshare/<id>, the older taskdesk://share/<id> still
   assert.equal(shareDeepLink(id), `taskdesk://netshare/${id}`);
   assert.equal(parseShareDeepLink(`taskdesk://share/${id}`), id);
   assert.equal(parseShareDeepLink('taskdesk://share?id=7D9F3A2E-1C4B-4E8A-9F00-123456789ABC'), null);
-});
-
-test('tailnet address: kept only when it is a tailnet https address; /s/ on a ts.net host goes there', () => {
-  const good = createShare({ port: 5173, owner: 'td-alice', tailnet: 'https://box.tailxxxx.ts.net:5173/' });
-  assert.equal(good.tailnet, 'https://box.tailxxxx.ts.net:5173');
-  assert.equal(shareTailnetRedirect(good, 'box.tailxxxx.ts.net', '/a', '?b=1'), 'https://box.tailxxxx.ts.net:5173/a?b=1');
-  assert.equal(shareTailnetRedirect(good, 'taskdesk.mesh.internal', '/'), null);
-  const bad = createShare({ port: 5174, owner: 'td-alice', tailnet: 'https://example.com/' });
-  assert.equal(bad.tailnet, undefined);
-  assert.equal(shareTailnetRedirect(bad, 'box.tailxxxx.ts.net', '/'), null);
 });
 
 test('servePhoneShare: the page at its root for the people who may open it, 404 and 403 otherwise', async () => {

@@ -342,9 +342,22 @@ test('every suggestion label names the time it sets', () => {
   assert.deepEqual(rows.map((s) => s.label), ['This weekend', 'This week']);
   assert.deepEqual(rows.map((s) => s.at), [d(2026, 11, 21), d(2026, 11, 23)]);
   // A label that parseWhen cannot read back as the same time is a label that lies about the row.
-  for (const q of ['this week', 'this we', 'next week', 'tomorrow', 'tom eve', 'fri 3', 'dec 24', '2', 'tonight', 'tonight 9', 'next fr', 'in 2 hours', '3pm']) {
+  for (const q of ['this week', 'this we', 'next week', 'tomorrow', 'tom eve', 'fri 3', 'dec 24', '2', 'tonight', 'tonight 9', 'tonight 1', 'this evening 1', 'tomorrow evening 1', 'friday evening 1', 'next fr', 'in 2 hours', '3pm']) {
     for (const s of suggestWhen(q, NOW)) assert.equal(parseWhen(s.label, NOW), s.at, `${q} → ${s.label}`);
   }
+});
+
+test("an am hour from 1 to 5 after an evening is that night's small hours, as its row says", () => {
+  // NOW is Friday 12:08. "tonight 1am" was the 1:00 already behind, so nothing; the row "Friday evening 1 AM" set
+  // Saturday 1:00 but typed in it gave Friday 1:00.
+  assert.equal(parseWhen('tonight 1am', NOW), d(2026, 11, 21, 1));
+  assert.equal(parseWhen('tonight at 2 a.m.', NOW), d(2026, 11, 21, 2));
+  assert.equal(parseWhen('this evening 5am', NOW), d(2026, 11, 21, 5));
+  assert.equal(parseWhen('tomorrow night 1am', NOW), d(2026, 11, 22, 1));
+  // 6 am and later, a pm and the morning keep their meaning.
+  assert.equal(parseWhen('tomorrow evening at 8am', NOW), d(2026, 11, 21, 8));
+  assert.equal(parseWhen('tonight 1pm', NOW), d(2026, 11, 20, 13));
+  assert.equal(parseWhen('tomorrow morning 1am', NOW), d(2026, 11, 21, 1));
 });
 
 test('whenText: a past day names its date, not just the weekday', () => {

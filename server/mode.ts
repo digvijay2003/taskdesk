@@ -20,7 +20,7 @@ export const caps = {
   keychain: !server,
   /** The Electron app shell (window tiling, the app menu). */
   electron: !server,
-  /** Keep awake with pmset while tasks work. */
+  /** Keep awake while tasks work (pmset on macOS, systemd-inhibit on Linux, SetThreadExecutionState on Windows). */
   awake: !server,
   /** Local speech to text with whisper.cpp (dictate.ts still needs whisper-server and the model). On by default, also on
    *  a server, where install-server.sh builds it; TASKDESK_DICTATION=0 turns it off there. */
@@ -48,7 +48,7 @@ export function testInstance(env: NodeJS.ProcessEnv = process.env, home = os.hom
 export const hubName = () => (server ? os.hostname() : 'This computer');
 
 /** Extra Host names the API and the web UI answer to in server mode (TASKDESK_PUBLIC_HOSTS, comma list),
- * for example the tailnet name that `tailscale serve` forwards. Empty on the Mac. */
+ * for example the server's own https name behind a reverse proxy. Empty on the Mac. */
 export function publicHosts(): string[] {
   if (!server) return [];
   return (process.env.TASKDESK_PUBLIC_HOSTS ?? '')

@@ -5,20 +5,20 @@ import { hireBrief } from '../hirebrief.ts';
 import type { Router } from './router.ts';
 import { json, jsonCachedBy, readBody, route } from './router.ts';
 import { isAdmin } from '../authz.ts';
-import { getEvents, getTask, listTasks, tasksVersion } from '../store.ts';
+import { eventsRev, getTask, lastEventAt, listTasks, rawEvents, tasksVersion } from '../store.ts';
 import { readConfig, summary } from '../whatsapp.ts';
 import { chatTaskId, linkedLabels } from '../channels.ts';
 import { readChat } from '../chatlog.ts';
 import { inBotTeam } from '../../web/view.ts';
-import { loadLedgerRows } from '../usagelog.ts';
+import { costOf, loadLedgerRows, paidOf } from '../usagelog.ts';
 import { botsShown } from '../settings.ts';
 import { autoOf, readInbox } from '../inbox.ts';
 import { managerStats } from '../inboxmanager.ts';
-import { assistantStats, familyOf, monthStart, paidSpentOf, spentOf, statsOf, subscriptionPctOf, weekStart, type BotStats } from '../bots.ts';
+import { assistantStats, familyOf, monthStart, paidSpentOf, shippedOf, spentOf, statsOf, subLedgerOf, subscriptionPctFrom, sumsByTask, weekStart, type BotStats } from '../bots.ts';
 import { cachedClaudeSubPct } from '../accounts.ts';
 import { cachedProviderSubPcts } from '../providers.ts';
 import { personZone } from '../cronzone.ts';
-import type { LedgerRow, UsageRow } from '../usagelog.ts';
+import type { UsageRow } from '../usagelog.ts';
 
 export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
@@ -58,18 +58,21 @@ function botsFor(person: string | null, everyone: boolean): BotStats[] {
   const earliest = owners.size ? Math.min(...[...owners].flatMap((o) => [weekStart(now, personZone(o)), monthStart(now, personZone(o))])) : now;
   const ledger = owners.size ? loadLedgerRows(earliest, now) : [];
   const usageRows: UsageRow[] = ledger.filter((r): r is UsageRow => 'm' in r);
-  const weekLedgerOf = (owner: string | null | undefined): LedgerRow[] => {
+  // Once per owner, not once per Bot: a week of rows is tens of thousands, and every Bot of an owner reads the same.
+  const weekLedgerOf = perOwner((owner) => {
     const since = weekStart(now, personZone(owner));
     return ledger.filter((r) => r.t >= since);
-  };
-  const weekOf = (owner: string | null | undefined): UsageRow[] => {
+  });
+  // Per task sums: each Bot then adds up its family's few tasks instead of walking every row again.
+  const weekOf = perOwner((owner) => {
     const since = weekStart(now, personZone(owner));
-    return usageRows.filter((r) => r.t >= since);
-  };
-  const monthUsageOf = (owner: string | null | undefined): UsageRow[] => {
+    return sumsByTask(usageRows.filter((r) => r.t >= since), costOf);
+  });
+  const monthUsageOf = perOwner((owner) => {
     const since = monthStart(now, personZone(owner));
-    return usageRows.filter((r) => r.t >= since);
-  };
+    return sumsByTask(usageRows.filter((r) => r.t >= since), paidOf);
+  });
+  const subLedger = perOwner((owner) => subLedgerOf(weekLedgerOf(owner), owner));
   const planPctCache = new Map<string, Partial<Record<string, number>>>();
   const planPctOf = (owner: string | null | undefined) => {
     const key = owner ?? '';
@@ -81,12 +84,12 @@ function botsFor(person: string | null, everyone: boolean): BotStats[] {
     return p;
   };
   const aiUsageFor = (fam: Set<string>, owner: string | null | undefined) => ({
-    subPct: subscriptionPctOf(fam, weekLedgerOf(owner), { owner, planPct: planPctOf(owner) }),
+    subPct: subscriptionPctFrom(fam, subLedger(owner), planPctOf(owner)),
     paidUsd: paidSpentOf(fam, monthUsageOf(owner)),
   });
   const bots = mine.map((t) => {
     const fam = familyOf(t.id, all);
-    return statsOf(t, getEvents(t.id), spentOf(fam, weekOf(t.owner)), now, personZone(t.owner), aiUsageFor(fam, t.owner));
+    return statsOf(t, shippedCount(t.id, now), spentOf(fam, weekOf(t.owner)), now, personZone(t.owner), aiUsageFor(fam, t.owner));
   });
   bots.sort((a, b) => Number(b.needsYou) - Number(a.needsYou) || a.bot.name.localeCompare(b.bot.name));
   // The personal assistant (the WhatsApp chat, hidden in the task lists) comes last, as its own kind of Bot.
@@ -102,6 +105,30 @@ function botsFor(person: string | null, everyone: boolean): BotStats[] {
     bots.push(im(spentOf(fam, weekOf(owner)), now, aiUsageFor(fam, owner)));
   }
   return bots;
+}
+
+/** A function of the owner, worked out once per owner. */
+function perOwner<T>(fn: (owner: string | null | undefined) => T): (owner: string | null | undefined) => T {
+  const seen = new Map<string | null | undefined, T>();
+  return (owner) => {
+    if (!seen.has(owner)) seen.set(owner, fn(owner));
+    return seen.get(owner)!;
+  };
+}
+
+/** Each Bot's count of PRs shipped in the last 7 days, kept until its chat changes (a new event or a patch: a rewind
+ *  hides one, a streamed text grows) or the hour turns (the window moves on). Counting it on every build read every Bot's whole chat: a busy Bot's chat is larger than the
+ *  events cache (store.ts EVENTS_BUDGET), so each build read it from disk again and the whole server stood still
+ *  for seconds, many times a minute. */
+const shipped = new Map<string, { key: string; n: number }>();
+function shippedCount(id: string, now: number): number {
+  const key = `${eventsRev(id)}|${lastEventAt(id)}|${Math.floor(now / 3_600_000)}`;
+  const hit = shipped.get(id);
+  if (hit?.key === key) return hit.n;
+  const n = shippedOf(rawEvents(id), now - 7 * 86_400_000).length;
+  if (shipped.size > 1000) shipped.clear(); // Bots deleted long ago
+  shipped.set(id, { key, n });
+  return n;
 }
 
 /** The person's WhatsApp chat task, if they have one: its stats for the Bots views (read only; nothing changes in
@@ -129,6 +156,6 @@ function managerOf(person: string | null): ((aiCost: number, now: number, aiUsag
   const t = d.manager ? getTask(d.manager) : undefined;
   const on = autoOf(person).on;
   if (!t || !on || t.status === 'archived' || (person !== null && t.owner !== person)) return null;
-  const fn = (aiCost: number, now: number, aiUsage = { subPct: 0, paidUsd: 0 }) => managerStats(t, d, on, aiCost, now, aiUsage);
+  const fn = (aiCost: number, now: number, aiUsage = { subPct: 0, paidUsd: 0 }) => managerStats(t, d, on, aiCost, now, aiUsage, personZone(t.owner));
   return Object.assign(fn, { task: { id: t.id } });
 }

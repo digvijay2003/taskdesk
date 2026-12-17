@@ -75,7 +75,8 @@ Android (`android/…/Theme.kt`) apps use the same tokens and button kinds. Wher
      and scale from 95 %) for what opens over the page, the same as the shadcn overlays. Going: a short fade.
    - Hover and press change colour only. `prefers-reduced-motion` stops all of it. Determinate progress stays a
      `Progress` bar (`PartProgress` on the iPhone, `Progress` on Android). Lint: `spinner`, `loading-static` (web,
-     iPhone, Android, the desktop app's pages).
+     iPhone, Android, the desktop app's pages). A skeleton names itself for VoiceOver with
+     `.accessibilityLabel(Text(tr("Loading…")))`: that label is read, not shown, so the lint leaves it alone.
 8. **Keycaps.** `<Kbd>`: on the Mac the modifiers are drawn glyphs (⇧ ⌘ ⌥ ⌃ ↵ ⌫ ⇥ and the arrows,
    `web/ui/keycap.ts`), elsewhere the words ("Ctrl+Shift+K"). Never a raw `<kbd>`.
    Use `<Button kbd="E">` to keep the shortcut out of the accessible name. For other controls, use `<Kbd hint>`
@@ -97,6 +98,10 @@ The gallery at `#/design` shows the set. Keep the shared cases in `web/ui/parts.
 - Centre a symbol on its text. For wrapping labels use **IconRow** with `wrap` on web or **IconLabel** on phones so it stays on the first line. Keep accessible names for standalone marks and icon buttons. Hide decorative icons from screen readers.
 
 ## Design lint
+
+The small element checks catch text glyphs used as icons (`icon-text`), off-scale symbols and compressed Android
+icon buttons (`icon-size`), hand-positioned icons (`icon-offset`) and custom phone dots or filter chips (`part-raw`).
+Use `Count` and `StatusMark` on web instead of writing their CSS classes directly. Use `Kbd` for keyboard labels.
 
 `pnpm design:check` (CI, job "Typecheck, test, build") reads web, iOS and Android and fails on new raw colors,
 font sizes, radii, z-index values, fixed inline styles, inline `<svg>` outside `web/icons.tsx`, own dialogs,

@@ -237,6 +237,14 @@ test('CSV preview ignores quoted separators when the sample ends inside a cell',
   assert.deepEqual(rows[2], ['43', note]);
 });
 
+test('CSV preview keeps a semicolon file when a space sits before a quoted comma', async () => {
+  const csv = 'Name; "a, b, c, d"; "e, f"\nx;y;z\n';
+  assert.equal(guessSep(csv), ';');
+  const rows = populatedPreviewRows(await documentPage('csv', 'notes.csv', Buffer.from(csv), ''));
+  assert.deepEqual(rows[0], ['Name', 'a, b, c, d', 'e, f']);
+  assert.deepEqual(rows[1], ['x', 'y', 'z']);
+});
+
 test('viewer libraries: only the files the viewer pages load', () => {
   assert.ok(libFile('pdfjs/build/pdf.min.mjs'));
   assert.ok(libFile('pdfjs/web/pdf_viewer.css'));

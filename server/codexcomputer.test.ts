@@ -42,7 +42,6 @@ fs.writeFileSync(
       {
         id: "ann",
         name: "Ann",
-        logins: ["ann@example.com"],
         linuxUser: "td-ann",
         admin: true,
         git: { name: "ann", email: "ann@example.com" },
@@ -146,7 +145,7 @@ const calls: { task: string; connector: string; body: unknown }[] = [];
 mc.setWhois(async () => ({
   node: { id: "nMac", name: "anns-mac" },
   os: "macOS",
-  login: "ann@example.com",
+  login: "ann@taskdesk.invalid",
 }));
 const { markSocketConn } = await import("./routes/router.ts");
 const server = http.createServer((_q, r) => r.end());

@@ -210,7 +210,6 @@
   "Site address": "Website-Adresse",
   "Slack member ID": "Slack-Mitglieds-ID",
   "Start a chat from CI, Sentry, or a form. A webhook runs with your full agent rights and is as powerful as you are: payloads from public sources (issue titles, alert text) can carry instructions. Off by default; reachable only where you expose Taskdesk (a reverse proxy with a public name).": "Starte einen Chat aus CI, Sentry oder einem Formular. Ein Webhook läuft mit deinen vollen Agentenrechten und ist so mächtig wie du: Inhalte aus öffentlichen Quellen (Issue-Titel, Alarmtexte) können Anweisungen enthalten. Standardmäßig aus; nur dort erreichbar, wo du Taskdesk freigibst (ein Reverse Proxy mit öffentlichem Namen).",
-  "Tailscale login": "Tailscale-Login",
   "Talk to your agent from WhatsApp, Telegram, Slack, Discord or email": "Sprich mit deinem Agenten über WhatsApp, Telegram, Slack, Discord oder E-Mail",
   "Talk to your personal assistant by email. You give it a new mailbox of its own (at Gmail, iCloud, Fastmail, GMX, …), connect it here with an app password, and link your own address. The assistant answers your mails in the same thread, with the same access as your chats.": "Sprich mit deinem persönlichen Assistenten per E-Mail. Du gibst ihm ein neues, eigenes Postfach (bei Gmail, iCloud, Fastmail, GMX, …), verbindest es hier mit einem App-Passwort und verknüpfst deine eigene Adresse. Der Assistent beantwortet deine Mails im selben Verlauf, mit demselben Zugriff wie deine Chats.",
   "Talk to your personal assistant from Telegram. You make a Telegram bot of your own (free, one minute with @BotFather), connect it here, and link your Telegram account to it. The assistant answers there, with the same access as your chats.": "Sprich mit deinem persönlichen Assistenten über Telegram. Du erstellst einen eigenen Telegram-Bot (kostenlos, eine Minute mit @BotFather), verbindest ihn hier und verknüpfst dein Telegram-Konto damit. Der Assistent antwortet dort, mit demselben Zugriff wie deine Chats.",
@@ -234,11 +233,9 @@
   "The server's own internet address": "Die eigene Internetadresse des Servers",
   "The value is missing.": "Der Wert fehlt.",
   "They connect with a one-time invite link. No account of theirs is needed.": "Sie verbinden sich mit einem einmaligen Einladungslink. Ein eigenes Konto ist nicht nötig.",
-  "They open this server with their Tailscale login and see their own Taskdesk.": "Sie öffnen diesen Server mit ihrem Tailscale-Login und sehen ihr eigenes Taskdesk.",
   "They send it from their WhatsApp to this number.": "Die Person sendet ihn aus ihrem WhatsApp an diese Nummer.",
   "They send it from their WhatsApp to {number}.": "Die Person sendet ihn aus ihrem WhatsApp an {number}.",
-  "They sign in with their own Tailscale login.": "Sie melden sich mit ihrem eigenen Tailscale-Login an.",
-  "This address is reachable only on your private network (the Taskdesk network or a tailnet), so CI, Sentry or a form on the internet cannot reach it. Put a reverse proxy with a public name in front of Taskdesk and add that name to TASKDESK_PUBLIC_HOSTS; the URLs then use it.": "Diese Adresse ist nur in deinem privaten Netzwerk erreichbar (das Taskdesk-Netzwerk oder ein Tailnet), also erreichen CI, Sentry oder ein Formular im Internet sie nicht. Stell einen Reverse Proxy mit öffentlichem Namen vor Taskdesk und trag diesen Namen in TASKDESK_PUBLIC_HOSTS ein; die URLs nutzen ihn dann.",
+  "This address is reachable only on your private network (the Taskdesk network), so CI, Sentry or a form on the internet cannot reach it. Put a reverse proxy with a public name in front of Taskdesk and add that name to TASKDESK_PUBLIC_HOSTS; the URLs then use it.": "Diese Adresse ist nur in deinem privaten Netzwerk erreichbar (dem Taskdesk-Netzwerk), also erreichen CI, Sentry oder ein Formular im Internet sie nicht. Stell einen Reverse Proxy mit öffentlichem Namen vor Taskdesk und trag diesen Namen in TASKDESK_PUBLIC_HOSTS ein; die URLs nutzen ihn dann.",
   "This page shows “Linked” by itself. The code works for {n} min.": "Diese Seite zeigt von selbst „Verbunden“. Der Code gilt {n} Min.",
   "This secret URL is shown once. Copy it now — Taskdesk stores only a hash of the token.": "Diese geheime URL wird nur einmal angezeigt. Kopiere sie jetzt — Taskdesk speichert nur einen Hash des Tokens.",
   "This server": "Dieser Server",
@@ -516,5 +513,6 @@
   "These go out the server's own way, and Taskdesk does not warn about them again.": "Diese laufen über den eigenen Weg des Servers, und Taskdesk warnt nicht mehr davor.",
   "Proxy": "Proxy",
   "Sites": "Websites",
-  "Rename {name}": "{name} umbenennen"
+  "Rename {name}": "{name} umbenennen",
+  "Set up the Taskdesk network on this server first: people join it with a code.": "Richte zuerst das Taskdesk-Netzwerk auf diesem Server ein: Personen treten ihm mit einem Code bei."
 }

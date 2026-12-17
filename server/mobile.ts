@@ -1,16 +1,14 @@
-// The iPhone app's door into Taskdesk: a second listener on this Mac's Tailscale address only (never 0.0.0.0),
-// with a bearer token from ~/.taskdesk/mobile-token. It opens a small part of the API: read tasks and chats,
+// The phone app's door into Taskdesk (iPhone, Android): a second listener on 127.0.0.1 only, which the server's
+// Taskdesk network node forwards the phone port to (mesh.ts; only on a server with the network: a computer without a
+// server has no phone app), with a bearer token from ~/.taskdesk/mobile-token. It opens a small part of the API: read tasks and chats,
 // a push stream of what changed (/api/stream, mobilestream.ts), reply, answer questions, pick a next step or tick a to-do of a done card, start, stop, resume, archive and remind tasks, dictation, and the media files of the chat,
 // who the phone acts as (/api/me), the people on a shared server (/api/people), its push token (/api/push, push.ts)
 // and the server browser's status and live view (a ticket from /api/browser/ticket, then the WebSocket /browser/<profile>, mobileUpgrade).
 // Multiplayer (people.json): one token per person (<DATA_DIR>/mobile-tokens/<person>), so a request acts as that
-// person and goes through the same rules as the app (authz.ts). The shared token is not accepted there. When
-// `tailscale whois` works, the phone's Tailscale login must also be the token's person.
+// person and goes through the same rules as the app (authz.ts). The shared token is not accepted there.
 import fs from 'node:fs';
 import http from 'node:http';
-import os from 'node:os';
 import path from 'node:path';
-import { execFile, execFileSync } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Duplex } from 'node:stream';
 import { slashList } from '../web/slash.ts';
@@ -20,12 +18,12 @@ import { THINK_PHONE_MAX } from './thinking.ts';
 import { cut, isThinking, QUIET_TOOLS, toolArgs, toolItem } from '../web/toolitem.ts';
 import { DATA_DIR, eventsVersion, getEvents, getTask, isHiddenTask, listTasks, ownerOnlyTask, shownTasks, tasksVersion, type ChatEvent, type Task } from './store.ts';
 import { fixedBotShown } from './fixedbots.ts';
-import { archiveCounts, archivePage, archiveQuery, listOf, slimTask } from './tasklist.ts';
+import { archiveCounts, archivePage, archiveQuery, forPhone, listOf, phoneTask, slimTask } from './tasklist.ts';
 import { can, isAdmin } from './authz.ts';
 import { LOCAL_CTX, byAgent, type Ctx } from './ctx.ts';
 import { tcpFromThisMachine } from './identity.ts';
 import { mobileCtx } from './localctx.ts';
-import { getPerson, isMultiplayer, listPeople, personByLogin } from './people.ts';
+import { getPerson, isMultiplayer, listPeople } from './people.ts';
 import { isLocalBrowserPath, LEGACY_PREVIEW_PREFIX, localBrowserAccess, serveLocalBrowser } from './localbrowser.ts';
 import { AVATAR_PATH, serveAvatar } from './avatars.ts';
 import { isServer } from './mode.ts';
@@ -71,14 +69,16 @@ const AUDIO_LIMIT = 30 * 1024 * 1024;
 const UPLOAD_LIMIT = 50 * 1024 * 1024;
 /** A password manager's export file (Settings › Passwords and keys › Import, base64 in JSON): routes/passwords.ts reads up to 45 MB. */
 const IMPORT_LIMIT = 45 * 1024 * 1024;
+/** Shared notification sounds (routes/sounds.ts enforces exact 1 MB SOUND_MAX with a friendly message). */
+const SOUND_LIMIT = 2 * 1024 * 1024;
 /** The largest request body the listener takes for a path (exported for tests). */
 export function bodyLimitOf(pathname: string): number {
   if (pathname === '/api/dictate' || pathname === '/api/voice') return AUDIO_LIMIT;
   if (pathname === '/api/upload') return UPLOAD_LIMIT;
+  if (pathname === '/api/sounds') return SOUND_LIMIT;
   if (pathname === '/api/passwords/import' || pathname === '/api/passwords/preview') return IMPORT_LIMIT;
   return BODY_LIMIT;
 }
-const TAILSCALE_V4 = /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+$/;
 
 /** Single-user: the shared pairing token; made when the listener starts (or on first use), only readable by this user. */
 export function mobileToken(): string {
@@ -184,36 +184,6 @@ function readToken(file: string): string | null {
   }
 }
 
-// TASKDESK_TAILSCALE_BIN first: on a server with the Taskdesk network, scripts/server/mesh.sh points it at its shim
-// (taskdesk-tailscale), which asks both the Taskdesk network's node and the system Tailscale.
-const TAILSCALE_BINS = [...(process.env.TASKDESK_TAILSCALE_BIN ? [process.env.TASKDESK_TAILSCALE_BIN] : []), '/usr/local/bin/tailscale', '/opt/homebrew/bin/tailscale', '/Applications/Tailscale.app/Contents/MacOS/Tailscale', '/usr/bin/tailscale', '/usr/sbin/tailscale'];
-
-/** The Tailscale login of a peer address, or null when whois does not know it; undefined when whois cannot be asked
- *  (no tailscale binary here). */
-export type Whois = (ip: string) => Promise<string | null | undefined>;
-
-const whoisCache = new Map<string, { login: string | null; until: number }>();
-export const tailscaleWhois: Whois = async (ip) => {
-  const bin = TAILSCALE_BINS.find((b) => fs.existsSync(b));
-  if (!bin) return undefined;
-  const hit = whoisCache.get(ip);
-  if (hit && hit.until > Date.now()) return hit.login;
-  const login = await new Promise<string | null>((resolve) => {
-    execFile(bin, ['whois', '--json', ip], { timeout: 5000 }, (err, out) => {
-      if (err) return resolve(null);
-      try {
-        const v = (JSON.parse(String(out)) as { UserProfile?: { LoginName?: unknown } }).UserProfile?.LoginName;
-        resolve(typeof v === 'string' && v ? v : null);
-      } catch {
-        resolve(null);
-      }
-    });
-  });
-  // A known peer for 5 minutes; an unknown one is asked again after 30 s.
-  whoisCache.set(ip, { login, until: Date.now() + (login ? 300_000 : 30_000) });
-  return login;
-};
-
 const sameToken = (given: string, want: string) => {
   const a = Buffer.from(given);
   const b = Buffer.from(want);
@@ -221,18 +191,18 @@ const sameToken = (given: string, want: string) => {
 };
 
 /**
- * Who a phone request acts as, or null (401). Single-user: the shared token; a request from this machine is judged by
- * the local-caller rule (the person's own process, else an agent), while a phone on the tailnet is the local person.
- * Multiplayer: the person whose own token it carries; when whois knows the peer, its login must be that person too.
- * A request from this machine itself has no Tailscale login: the token identifies the person (whois is skipped).
+ * Who a phone request acts as, or null (401). Single-user: the shared token; every request reaches the listener from
+ * this machine (the Taskdesk network's node forwards phones to 127.0.0.1), so it is judged by the local-caller rule
+ * (localctx.ts `mobileCtx`: the network's node and the person's own process are the person, an agent stays an agent).
+ * Multiplayer: the person whose own token it carries; the token is the key.
  */
-export async function mobileCtxFor(req: http.IncomingMessage, whois: Whois = tailscaleWhois, localCtx = mobileCtx): Promise<Ctx | null> {
+export async function mobileCtxFor(req: http.IncomingMessage, localCtx = mobileCtx): Promise<Ctx | null> {
   const m = /^Bearer (.+)$/.exec(req.headers.authorization ?? '');
   if (!m) return null;
   if (!isMultiplayer()) {
     if (!sameToken(m[1], mobileToken())) return null;
-    // A local process using the shared token (the desktop app, or an agent that read mobile-token) is judged like any
-    // local caller (localcaller.ts), never automatically the person; a phone on the tailnet is not from this machine.
+    // A local process using the shared token (an agent that read mobile-token) is judged like any local caller
+    // (localcaller.ts), never automatically the person. The listener takes only loopback (`fromLoopback`).
     return tcpFromThisMachine(req) ? localCtx(req, LOCAL_CTX) : LOCAL_CTX;
   }
   const person = listPeople().find((p) => {
@@ -240,29 +210,7 @@ export async function mobileCtxFor(req: http.IncomingMessage, whois: Whois = tai
     return t !== null && sameToken(m[1], t);
   });
   if (!person) return null;
-  const ip = (req.socket.remoteAddress ?? '').replace(/^::ffff:/, '');
-  if (ip !== '127.0.0.1' && ip !== '::1') {
-    const login = await whois(ip);
-    // whois answered: the phone's login must be this person's. No whois here (undefined): the token alone.
-    if (login !== undefined && (login === null || personByLogin(login)?.id !== person.id)) return null;
-  }
   return { person: person.id, actor: { kind: 'person', person: person.id } };
-}
-
-/** This Mac's Tailscale IPv4 address (100.64.0.0/10), or null when Tailscale is not running. */
-export function tailscaleIp(): string | null {
-  const forced = process.env.TASKDESK_MOBILE_HOST;
-  if (forced) return TAILSCALE_V4.test(forced) ? forced : null;
-  for (const bin of TAILSCALE_BINS) {
-    if (!fs.existsSync(bin)) continue;
-    try {
-      const ip = execFileSync(bin, ['ip', '-4'], { encoding: 'utf8', timeout: 5000 }).trim().split('\n')[0];
-      if (TAILSCALE_V4.test(ip)) return ip;
-    } catch {
-      // try the next binary
-    }
-  }
-  return null;
 }
 
 /** The person's own phone-listener token for a web UI request: their own (multiplayer) or the shared one (single-user).
@@ -285,45 +233,32 @@ export function phoneTokenReply(ctx: Ctx, mobileTarget: string | null): { status
   if (ctx.actor.kind === 'agent' || ctx.via) return { status: 403, body: { error: 'Only the person\'s own phone asks for its token.' } };
   const r = phoneToken(ctx);
   if (!r.ok) return { status: r.status, body: { error: r.error } };
-  if (!mobileTarget) return { status: 409, body: { error: 'This server is not on the Taskdesk network: pair with the QR code of Settings › Environments › Taskdesk network › Add a phone (⇧I) instead.' } };
+  if (!mobileTarget) return { status: 409, body: { error: NO_NETWORK } };
   return { status: 200, body: { token: r.token, target: mobileTarget } };
 }
 
-/** The pairing link for the person of a web UI or phone request (GET /api/mobile/pair, routes/mobile.ts): their own
- *  token (multiplayer) or the shared one (single-user), with this machine's Tailscale address. Refused for an agent and
- *  for a request that is not a person in multiplayer (nobody). The phone listener allows it too (`allowed`): a paired
- *  phone shows the same QR code to pair another phone of the same person while the Taskdesk network is off; its
- *  bearer token is that person's, so the link never carries anyone else's. Never logs the token. */
-export type PairResult = { ok: true; url: string; host: string; port: number } | { ok: false; status: number; error: string };
-export function pairLink(ctx: Ctx, host: string | null = tailscaleIp()): PairResult {
+/** What a computer without a server answers about the phone app (GET /api/mobile/pair). */
+export const PHONE_NEEDS_SERVER = 'The phone app needs a Taskdesk server.';
+const NO_NETWORK = 'This server has no Taskdesk network yet: an admin sets it up first (scripts/server/mesh.sh, docs/mesh.md); the phone app reaches the server only through it.';
+
+/** What GET /api/mobile/pair answers for the person of a web UI request (pure). A phone pairs only through the
+ *  server's Taskdesk network, with the phone invite link (⇧I makes it with POST /api/mesh/join, the person's own
+ *  click): `{mesh: true}` says so. A computer without a server has no phone app; a server without the network has no
+ *  way in for it yet. Refusals (an agent, another person, the listener off) come first. */
+export function pairReply(ctx: Ctx, opts: { server: boolean; mesh: boolean }): { status: number; body: Record<string, unknown> } {
   // Never for an agent (also in single-user mode, where its actor is 'system' with `via`): only the person's own click.
-  if (byAgent(ctx)) return { ok: false, status: 403, error: 'Forbidden' };
+  if (byAgent(ctx)) return { status: 403, body: { error: 'Forbidden' } };
   const own = phoneToken(ctx);
-  if (!own.ok) return own;
-  const token = own.token;
-  if (!host || !TAILSCALE_V4.test(host)) return { ok: false, status: 503, error: 'Tailscale is not running on this machine, so the phone cannot reach it.' };
-  return { ok: true, url: `taskdesk://pair?host=${host}&port=${MOBILE_PORT}&token=${token}`, host, port: MOBILE_PORT };
+  if (!own.ok) return { status: own.status, body: { error: own.error } };
+  if (!opts.server) return { status: 409, body: { error: PHONE_NEEDS_SERVER } };
+  if (!opts.mesh) return { status: 409, body: { error: NO_NETWORK } };
+  return { status: 200, body: { mesh: true } };
 }
 
-/** What GET /api/mobile/pair answers (pure). A server on the Taskdesk network (docs/mesh.md) pairs a phone with the
- *  phone invite link instead (⇧I makes it with POST /api/mesh/join, the person's own click), so a missing Tailscale is
- *  no error there: `mesh: true`, plus the Tailscale link when Tailscale runs too (offered as the other way). Refusals
- *  (an agent, another person, the listener off) stay refusals. */
-export function pairReply(r: PairResult, mesh: boolean): { status: number; body: Record<string, unknown> } {
-  if (r.ok) return { status: 200, body: { url: r.url, host: r.host, port: r.port, mesh } };
-  if (mesh && r.status === 503) return { status: 200, body: { mesh: true } };
-  return { status: r.status, body: { error: r.error } };
-}
-
-/** Only Tailscale peers (and this Mac) may talk to the listener, also if a packet for the address arrives on another interface. */
-function fromTailnet(req: http.IncomingMessage): boolean {
+/** Only the network's node on this machine may talk to the listener (it binds 127.0.0.1 only anyway). */
+function fromLoopback(req: http.IncomingMessage): boolean {
   const a = (req.socket.remoteAddress ?? '').replace(/^::ffff:/, '');
-  return TAILSCALE_V4.test(a) || a.startsWith('fd7a:115c:a1e0:') || a === '127.0.0.1' || a === '::1';
-}
-
-/** The address is still on one of this Mac's interfaces. */
-function isLocal(ip: string): boolean {
-  return Object.values(os.networkInterfaces()).some((list) => list?.some((i) => i.address === ip));
+  return a === '127.0.0.1' || a === '::1';
 }
 
 function json(res: http.ServerResponse, status: number, body: unknown) {
@@ -341,8 +276,8 @@ export function slimEvents(list: ChatEvent[], opts: WithItemsOptions = {}) {
   // Rewound events (`hidden`) are gone from the conversation: the web hides them too.
   const visible = list.filter((e) => !(e as { hidden?: boolean }).hidden);
   // The typed item (shared/items/chatitem.ts) next to the older fields, made from the whole event with `requestStatus`
-  // and `keep` computed across the list; outputs as short as the phone's result.
-  const enriched = withItems(visible, { ...opts, outputMax: RESULT_MAX });
+  // and `keep` computed across the list; outputs as short as the phone's result, thoughts as long as its cut thought.
+  const enriched = withItems(visible, { ...opts, outputMax: RESULT_MAX, thinkMax: THINK_PHONE_MAX });
   return enriched.map((e) => {
     const slim = slimEvent(e);
     return e.item ? { ...slim, item: e.item } : slim;
@@ -394,7 +329,7 @@ const KV_MAX = 30;
 const KV_VALUE_MAX = 240;
 const RESULT_MAX = 1500;
 
-const TASK_ACTIONS = new Set(['reply', 'react', 'send-now', 'cancel-queued', 'explain', 'next', 'todo', 'archive', 'unarchive', 'stop', 'resume', 'start-now', 'compact', 'clear', 'remind', 'unremind', 'place', 'card-command', 'stack-pick', 'stack-undo', 'stack-close', 'stack-ask',
+const TASK_ACTIONS = new Set(['reply', 'react', 'send-now', 'cancel-queued', 'explain', 'next', 'todo', 'archive', 'unarchive', 'stop', 'resume', 'start-now', 'compact', 'clear', 'remind', 'unremind', 'place', 'card-command', 'stack-pick', 'stack-undo', 'stack-flush', 'stack-close', 'stack-ask',
   // One chat only. routes/tasks.ts checks its normal write right per action and handover.ts checks the owner.
   'delete', 'rewind-preview', 'rewind', 'fork', 'side', 'context', 'slash', 'handover',
   // A Bot from the phone (docs/bots.md): its settings and End Bot, work list and routines.
@@ -477,13 +412,10 @@ export function allowed(method: string, parts: string[]): boolean {
   // The phone is the person's own (its bearer token), never an agent: mesh.ts refuses agents for both.
   // Shares: a link to the server's own page on another port opens by sharing that port first (web/netlinks.ts `port`).
   // Settings › Environments › Shared links: the list (GET /api/mesh/shares) and Stop (DELETE /api/mesh/shares/<id>).
-  // Settings › Environments › Taskdesk network while it is off: pair another phone of the person with their own
-  // Tailscale pairing link (routes/mobile.ts, pairLink: the token of the person this phone's bearer token names, never
-  // another's; agents never reach this listener and pairLink refuses them anyway). Only GET; POST /api/mobile/token stays off.
-  if (parts[1] === 'mobile' && parts.length === 3 && parts[2] === 'pair') return method === 'GET';
-  // Settings › Environments › Load: the last 1 to 30 days of this server's (or the person's paired computer's)
-  // one-minute samples, read only (routes/system.ts). The rest of /api/system (fixes, folders) stays on the computer.
-  if (parts[1] === 'system' && parts.length === 3 && parts[2] === 'history') return method === 'GET';
+  // No /api/mobile here: a phone adds another phone only with the Taskdesk network's join code (POST /api/mesh/join).
+  // System health notice (GET /api/system, POST /api/system/fix — routes/system.ts lets only an admin start a fix)
+  // and Settings › Environments › Load (GET /api/system/history, read only).
+  if (parts[1] === 'system') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && ((parts[2] === 'history' && method === 'GET') || (parts[2] === 'fix' && method === 'POST')));
   if (parts[1] === 'mesh') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && parts[2] === 'shares' && method === 'GET') || (parts.length === 3 && (parts[2] === 'join' || parts[2] === 'shares') && method === 'POST') || (parts.length === 4 && (parts[2] === 'devices' || parts[2] === 'shares') && method === 'DELETE') || (parts.length === 5 && parts[2] === 'devices' && parts[4] === 'rename' && method === 'POST');
   // Settings › AI providers › Preferred AI model: the model new tasks start on, or Automatic (routes/accounts.ts).
   if (parts[1] === 'use' && parts.length === 2) return method === 'POST';
@@ -583,6 +515,10 @@ export function allowed(method: string, parts: string[]): boolean {
   if (parts[1] === 'profile-picture' && parts.length === 2) return method === 'GET' || method === 'POST';
   // The favourite models of the model picker (the same list on every device): read and save the whole list.
   if (parts[1] === 'settings' && parts.length === 3 && parts[2] === 'favorites') return method === 'GET' || method === 'POST';
+  // Settings › Notifications › Sound (routes/sounds.ts): list, add, fetch and remove shared notification sounds.
+  if (parts[1] === 'sounds') return (parts.length === 2 && (method === 'GET' || method === 'POST')) || (parts.length === 3 && (method === 'GET' || method === 'DELETE'));
+  // Settings › Keybindings (routes/settings.ts): read and change the person's own shortcuts across every device.
+  if (parts[1] === 'keybindings' && parts.length === 2) return method === 'GET' || method === 'POST';
   // clipboard_set (clipboard.ts): the phone takes the newest clip while it is open, or the one a notification's Copy names.
   if (parts[1] === 'clipboard') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && method === 'GET') || (parts.length === 4 && parts[3] === 'copied' && method === 'POST');
   if (parts[1] === 'settings' && parts.length === 3 && parts[2] === 'clipboard') return method === 'POST';
@@ -919,42 +855,35 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
 /** Who opens this /local-browser/ (or legacy /preview/) address on the phone listener (the person whose task's files these are, or a person who
  *  may read that task, like the web: `can(ctx, task, 'read')` in index.ts).
  *  - With the bearer token (the app's own requests: its web view's scheme handler on iOS, `shouldInterceptRequest` on
- *    Android, also over the Taskdesk network's proxy): that person, the same check as the API.
- *  - Without it (a web view that loads the tailnet address straight): single-user the local person; multiplayer the
- *    person whois names. No whois here (no Tailscale): `'token'`, the page's own token alone, as before.
- *  null: refused (a wrong bearer token, a login that is no person of this server). */
-export async function localBrowserCtx(req: http.IncomingMessage, whois: Whois): Promise<Ctx | 'token' | null> {
-  if (req.headers.authorization) return mobileCtxFor(req, whois);
+ *    Android, through the Taskdesk network's proxy): that person, the same check as the API.
+ *  - Without it: single-user the local person; multiplayer `'token'`, the page's own token alone.
+ *  null: refused (a wrong bearer token). */
+export async function localBrowserCtx(req: http.IncomingMessage): Promise<Ctx | 'token' | null> {
+  if (req.headers.authorization) return mobileCtxFor(req);
   if (!isMultiplayer()) return LOCAL_CTX;
-  const ip = (req.socket.remoteAddress ?? '').replace(/^::ffff:/, '');
-  if (ip === '127.0.0.1' || ip === '::1') return 'token';
-  const login = await whois(ip);
-  if (login === undefined) return 'token';
-  const person = login ? personByLogin(login) : undefined;
-  return person ? { person: person.id, actor: { kind: 'person', person: person.id } } : null;
+  return 'token';
 }
 
 /** The listener's request handler (exported for tests). */
-export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = tailscaleWhois, localCtx = mobileCtx): http.RequestListener {
+export function mobileHandler(api: ApiHandler, media: Handler, localCtx = mobileCtx): http.RequestListener {
   return (req, res) => {
-    if (!fromTailnet(req)) return void req.socket.destroy();
+    if (!fromLoopback(req)) return void req.socket.destroy();
     // Before anything awaits: the body's hash, so a repeated send with another body is told apart (idempotency.ts).
     if (req.headers['idempotency-key']) tapBody(req);
     const url = requestUrl(req);
     if (!url) return void res.writeHead(400).end();
     // A task's files in the phone's web view (localbrowser.ts): a web view cannot send the bearer token with a page's
-    // pictures and scripts, so the page's own token is the key here, as on the web. On a shared server the phone's
-    // Tailscale login must be a person of this server, when whois knows it.
+    // pictures and scripts, so the page's own token is the key here, as on the web.
     if (isLocalBrowserPath(url.pathname)) {
-      void localBrowserCtx(req, whois).then((ctx) => {
+      void localBrowserCtx(req).then((ctx) => {
         if (!ctx) return json(res, 404, { error: 'Not found' });
         // Another person's task (or their WhatsApp chat) answers like a missing token: nothing to probe.
-        // No login known (loopback, no whois): the token alone shows only what the agent opened, never the folder.
+        // Only the page's own token (no bearer token, multiplayer): it shows only what the agent opened, never the folder.
         serveLocalBrowser(req, res, url, (root) => (ctx === 'token' ? 'opened' : ctx.person === null ? true : localBrowserAccess(ctx, root)));
       });
       return;
     }
-    mobileCtxFor(req, whois, localCtx)
+    mobileCtxFor(req, localCtx)
       .then((ctx) => {
         if (!ctx) return json(res, 401, { error: 'Unauthorized' });
         // Tells the phone this server dedups repeated sends (idempotency.ts), so it may send a lost one again.
@@ -976,8 +905,10 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
         }
         // The list (tasklist.ts): slim, gzipped, with an ETag (an unchanged list is a 304 without a body);
         // `?archived=none` without the archive, which comes in pages from /api/tasks/archive.
+        const compact = url.pathname === '/api/tasks' && forPhone(url);
+        const now = Date.now();
         const listed = (t: Task) => {
-          const s = slimTask(t);
+          const s = compact ? phoneTask(t, now) : slimTask(t);
           const preview = previewOf(t);
           // The apps up to 0.5.0 read these pages as `previews` and open only /preview/ addresses. Goes after 2027-06-30.
           const previews = s.localBrowserPages?.map((p) => ({ ...p, url: p.url.replace(/^\/local-browser\//, LEGACY_PREVIEW_PREFIX) }));
@@ -989,7 +920,7 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
         // An Inbox conversation the person wrote into is shown, but only to its owner (ownerOnlyTask): hence one list per person.
         // A fixed Bot (the assistant, the Inbox manager) joins while it works or needs the person (fixedbots.ts), its owner's only.
         const phoneTasks = () => [...shownTasks(), ...listTasks().filter((t) => isHiddenTask(t) && fixedBotShown(t))].filter((t) => !ownerOnlyTask(t) || ctx.person === null || t.owner === ctx.person);
-        if (url.pathname === '/api/tasks' && method === 'GET' && !url.searchParams.has('project')) return void jsonCachedBy(req, res, `phone|${ctx.person ?? ''}|${url.searchParams.get('archived') ?? ''}`, tasksVersion(), () => listOf(phoneTasks().filter((t) => !quietAway(t, viewOf(t))), url).map(listed));
+        if (url.pathname === '/api/tasks' && method === 'GET' && !url.searchParams.has('project')) return void jsonCachedBy(req, res, `mobile|${compact}|${ctx.person ?? ''}|${url.searchParams.get('archived') ?? ''}`, tasksVersion(), () => listOf(phoneTasks().filter((t) => !quietAway(t, viewOf(t))), url).map(listed));
         if (url.pathname === '/api/tasks/archive' && method === 'GET') {
           const list = phoneTasks();
           if (url.searchParams.get('counts') === '1') return void jsonCached(req, res, archiveCounts(list, ctx.person, isAdmin(ctx)));
@@ -1029,7 +960,7 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
         if (url.pathname === '/api/stream' && method === 'GET') {
           // At every heartbeat the token is checked again like a new request: a revoked one or a removed person ends it.
           watchTokens();
-          return void openStream(ctx, req, res, url, async () => (await mobileCtxFor(req, whois, localCtx))?.person === ctx.person);
+          return void openStream(ctx, req, res, url, async () => (await mobileCtxFor(req, localCtx))?.person === ctx.person);
         }
         // A send the app repeats after it lost the answer (same Idempotency-Key) gets the first answer again instead of
         // running twice (idempotency.ts; docs/mesh.md "Requests and the connection").
@@ -1059,16 +990,16 @@ const refuse = (socket: Duplex, status: string) => socket.end(`HTTP/1.1 ${status
  * one-time ticket from /api/browser/ticket (checked by handleLiveView). A browser page cannot set the Authorization
  * header on a WebSocket; one with an Origin is refused anyway. Everything else (the app's /ws, terminals) stays off.
  */
-export function mobileUpgrade(liveView: LiveViewUpgrade, whois: Whois = tailscaleWhois, localCtx = mobileCtx) {
+export function mobileUpgrade(liveView: LiveViewUpgrade, localCtx = mobileCtx) {
   return (req: http.IncomingMessage, socket: Duplex, head: Buffer) => {
-    // A phone that drops while whois runs: without a listener that error ends the whole service.
+    // A phone that drops while the check runs: without a listener that error ends the whole service.
     socket.on('error', () => {});
-    if (!fromTailnet(req)) return void socket.destroy();
+    if (!fromLoopback(req)) return void socket.destroy();
     const url = requestUrl(req);
     if (!url) return void socket.destroy();
     const parts = url.pathname.split('/').filter(Boolean);
     if (parts[0] !== 'browser' || parts.length !== 2 || req.headers.origin || !isServer()) return void refuse(socket, '404 Not Found');
-    mobileCtxFor(req, whois, localCtx)
+    mobileCtxFor(req, localCtx)
       .then((ctx) => {
         if (!ctx) return refuse(socket, '401 Unauthorized');
         let profile = '';
@@ -1084,15 +1015,12 @@ export function mobileUpgrade(liveView: LiveViewUpgrade, whois: Whois = tailscal
   };
 }
 
-/** The Tailscale address the iPhone listener is bound to now (null: off, no Tailscale, or failed). */
-let bound: string | null = null;
-/** The Tailscale listener is up: the pairing QR code (`pairLink`) needs its address. A server only on the Taskdesk
- *  network pairs phones with the network's phone invite link instead (Settings › Environments › Taskdesk network › Add a phone, ⇧I;
- *  caps.ts `has('iphone')`). */
-export const mobileListening = () => bound !== null;
+/** The listener behind the Taskdesk network's node is up (caps.ts `mobile`). */
+let bound = false;
+export const mobileListening = () => bound;
 
 /** Whether this instance opens the phone listener. A second instance (a test or a branch, `TASKDESK_PORT` other than
- *  5270) must not: on a server it would take the tailnet phone port before the real service gets it back after a
+ *  5270) must not: on a server it would take the phone port before the real service gets it back after a
  *  restart, and the phones would talk to the test instance (2026-12-14: a test instance held it for 14 hours).
  *  `TASKDESK_MOBILE_PORT` set, or the desktop app's own service (which may move off 5270), still opens it. Pure. */
 export function phoneListenerWanted(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -1106,46 +1034,21 @@ export function startMobile(api: ApiHandler, media: Handler, liveView?: LiveView
     if (process.env.TASKDESK_MOBILE !== '0') console.log(`No phone listener: a second instance (TASKDESK_PORT=${process.env.TASKDESK_PORT}); set TASKDESK_MOBILE_PORT for one`);
     return;
   }
+  // The Taskdesk network (mesh.ts) is the phone's only way in: its node is userspace (no address on this machine), and
+  // its `serve` forwards the phone port to 127.0.0.1. Without it (a computer, a server without the network): no phone.
+  if (!meshConfig()) return;
   // Make the tokens now, the pairing script reads them. Single-user: the shared one. Multiplayer: one per person
   // (people.json is read once at startup, so a new person gets theirs on the next restart).
   if (isMultiplayer()) ensureMobileTokens();
   else mobileToken();
-  const server = http.createServer(mobileHandler(api, media));
-  if (liveView) server.on('upgrade', mobileUpgrade(liveView));
-
-  // One 'listening' and one 'error' handler for every try: a callback per listen() would pile up while the port is
-  // taken (a retry every minute), and the same error is logged once, not every minute.
-  let trying: string | null = null;
-  let lastError = '';
-  server.on('listening', () => {
-    bound = trying;
-    lastError = '';
-    console.log(`Taskdesk for the phone app (iPhone, Android) on http://${bound}:${MOBILE_PORT} (Tailscale only)`);
+  const loop = http.createServer(mobileHandler(api, media));
+  if (liveView) loop.on('upgrade', mobileUpgrade(liveView));
+  loop.on('error', (err) => {
+    console.error(`Mobile listener on 127.0.0.1:${MOBILE_PORT} failed: ${err.message}`);
+    bound = false;
   });
-  server.on('error', (err) => {
-    if (err.message !== lastError) console.error(`Mobile listener on port ${MOBILE_PORT} failed: ${err.message} (tried again every minute)`);
-    lastError = err.message;
-    bound = null;
+  loop.listen(MOBILE_PORT, '127.0.0.1', () => {
+    bound = true;
+    console.log(`Taskdesk for the phone app on the Taskdesk network (127.0.0.1:${MOBILE_PORT} behind its node)`);
   });
-  const bind = () => {
-    const ip = tailscaleIp();
-    if (!ip || ip === bound || !isLocal(ip)) return;
-    if (bound) {
-      server.close();
-      server.closeAllConnections();
-    }
-    trying = ip;
-    server.listen(MOBILE_PORT, ip);
-  };
-  bind();
-  // Tailscale may start after the service, or the address may change: check again every minute.
-  setInterval(bind, 60_000).unref();
-  // The Taskdesk network (mesh.ts): its node is userspace (no address on this machine), and `tailscale serve` there
-  // forwards the phone port to 127.0.0.1. A loopback request needs the person's token, as before.
-  if (meshConfig()) {
-    const loop = http.createServer(mobileHandler(api, media));
-    if (liveView) loop.on('upgrade', mobileUpgrade(liveView));
-    loop.on('error', (err) => console.error(`Mobile listener on 127.0.0.1:${MOBILE_PORT} failed: ${err.message}`));
-    loop.listen(MOBILE_PORT, '127.0.0.1', () => console.log(`Taskdesk for the phone app on the Taskdesk network (127.0.0.1:${MOBILE_PORT} behind its node)`));
-  }
 }

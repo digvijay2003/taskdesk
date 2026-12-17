@@ -26,7 +26,7 @@ class ApiException(val code: Int, message: String, val body: String? = null) : E
 
 /**
  * The phone listener's calls (server/mobile.ts; the same allowlist as the iPhone app, ios/Taskdesk/API.swift):
- * plain HTTP on the tailnet, the pairing token as a bearer token.
+ * plain HTTP to the Taskdesk network's node on the phone (WireGuard encrypts the rest), the pairing token as a bearer token.
  */
 class Api(private val pairing: Pairing) {
     /** The demo pairing ("Try the demo"): every call is answered by Demo.handle on the phone. */
@@ -117,8 +117,8 @@ class Api(private val pairing: Pairing) {
     }
 
     /**
-     * Where the phone listener is: its tailnet address, or on the Taskdesk network the node's local proxy
-     * (http://127.0.0.1:<port>, started when it is not running; MeshNode).
+     * Where the phone listener is: on the Taskdesk network the node's local proxy (http://127.0.0.1:<port>, started
+     * when it is not running; MeshNode); the demo's own address otherwise.
      */
     private suspend fun base(): String = pairing.mesh?.let { MeshNode.base(it) } ?: pairing.baseUrl
 
@@ -139,7 +139,7 @@ class Api(private val pairing: Pairing) {
     /** The calm words after a request waited its whole budget (docs/mesh.md "Requests and the connection"); the
      *  technical detail is in the error log, not in front of the person. */
     private fun awayMessage(): String =
-        if (pairing.mesh != null) tr("Taskdesk is not reachable right now. Check your phone's connection.") else tr("Taskdesk is not reachable right now. Is Tailscale on?")
+        tr("Taskdesk is not reachable right now. Check your phone's connection.")
 
     /**
      * One request through the connection, by the rule both phone apps share (ConnectionRules, web/connection.cases.json):
@@ -342,6 +342,10 @@ class Api(private val pairing: Pairing) {
     suspend fun meshJoin(kind: String): MeshJoin = json.decodeFromString(MeshJoin.serializer(), send("/api/mesh/join", "POST", mapOf("kind" to kind)))
     suspend fun meshRemove(id: String) { send("/api/mesh/devices/$id", "DELETE") }
     suspend fun meshRename(id: String, name: String) { send("/api/mesh/devices/$id/rename", "POST", mapOf("name" to name)) }
+    /** Server health (GET /api/system): disk, memory and CPU warning status. */
+    suspend fun system(): SystemStatus = json.decodeFromString(SystemStatus.serializer(), send("/api/system"))
+    /** Starts or opens the agent chat that frees up disk, memory or CPU (POST /api/system/fix). */
+    suspend fun fixSystem(): TaskItem = json.decodeFromString(TaskItem.serializer(), send("/api/system/fix", "POST", emptyMap<String, Any?>()))
     /** Settings › Environments › Load: `computer` for the paired computer's history. */
     suspend fun loadHistory(days: Int, computer: Boolean): LoadHistory =
         json.decodeFromString(LoadHistory.serializer(), send("/api/system/history?days=$days" + if (computer) "&machine=computer" else ""))
@@ -362,6 +366,12 @@ class Api(private val pairing: Pairing) {
     /** The favourite models of the model picker (the same list on every device) and saving the whole list. */
     suspend fun favorites(): List<dev.taskdesk.mobile.ModelRows.Pick> = json.decodeFromString(FavoritesPage.serializer(), send("/api/settings/favorites")).favorites
     suspend fun setFavorites(list: List<dev.taskdesk.mobile.ModelRows.Pick>) { send("/api/settings/favorites", "POST", mapOf("favorites" to list.map { mapOf("provider" to it.provider, "model" to it.model) })) }
+    /** Settings › Keybindings (GET/POST /api/keybindings): read, change one key, or reset all to defaults. */
+    suspend fun keybindings(): KeybindingList = json.decodeFromString(KeybindingList.serializer(), send("/api/keybindings"))
+    suspend fun setKeybinding(id: String, keys: String?): KeybindingList =
+        json.decodeFromString(KeybindingList.serializer(), send("/api/keybindings", "POST", mapOf("id" to id, "keys" to keys)))
+    suspend fun resetKeybindings(): KeybindingList =
+        json.decodeFromString(KeybindingList.serializer(), send("/api/keybindings", "POST", mapOf("reset" to true)))
     /** Slow client: the server may ask each provider for its limits first (the iPhone waits 35 s too). */
     suspend fun providers(): List<ProviderUsage> = providersPage().providers
     suspend fun providersPage(): ProvidersPage {
@@ -496,7 +506,7 @@ class Api(private val pairing: Pairing) {
     suspend fun personal(): JsonObject = json.parseToJsonElement(send("/api/settings/personal")).jsonObject
     /** Saves one of them (POST /api/settings/personal, one key at a time; defaultFolder a path or null); the whole view back. */
     suspend fun savePersonal(key: String, value: Any?): JsonObject = json.parseToJsonElement(send("/api/settings/personal", "POST", mapOf(key to value))).jsonObject
-    /** Settings › Profile › Profile picture (a shared server only): what is set; an upload is a data URL, `{mode: "sso"}` the sign-in account's. */
+    /** Settings › Profile › Profile picture (a shared server only): what is set; an upload is a data URL. */
     suspend fun profilePicture(): ProfilePicture = json.decodeFromString(ProfilePicture.serializer(), send("/api/profile-picture"))
     suspend fun setProfilePicture(body: Map<String, Any?>): ProfilePicture = json.decodeFromString(ProfilePicture.serializer(), send("/api/profile-picture", "POST", body))
     /** Settings › Voice: the person's languages, words and snippets (GET /api/speech/prefs), saved with POST /api/speech/prefs. */
@@ -539,6 +549,28 @@ class Api(private val pairing: Pairing) {
     /** One attachment, saved where the agent can read it; the message then names its `path`. */
     suspend fun upload(bytes: ByteArray, name: String): Upload =
         json.decodeFromString(Upload.serializer(), sendRaw("/api/upload?name=" + java.net.URLEncoder.encode(name, "UTF-8"), "POST", bytes.toRequestBody(OCTET), slow = true))
+
+    /** Shared sounds for Settings › Notifications › Sound (server/routes/sounds.ts). */
+    suspend fun sounds(): List<SharedSound> =
+        json.decodeFromString(kotlinx.serialization.builtins.ListSerializer(SharedSound.serializer()), send("/api/sounds"))
+
+    suspend fun addSound(bytes: ByteArray, name: String): SharedSound =
+        json.decodeFromString(
+            SharedSound.serializer(),
+            sendRaw("/api/sounds?name=" + java.net.URLEncoder.encode(name, "UTF-8"), "POST", bytes.toRequestBody(OCTET), slow = true),
+        ).copy(mine = true, removable = true)
+
+    suspend fun soundBytes(id: String): ByteArray = withContext(Dispatchers.IO) {
+        val req = Request.Builder().url(base() + "/api/sounds/${enc(id)}").authorized().build()
+        client.newCall(req).execute().use { r ->
+            if (!r.isSuccessful) throw ApiException(r.code, tr("Error {code}", "code" to r.code))
+            r.body?.bytes() ?: ByteArray(0)
+        }
+    }
+
+    suspend fun removeSound(id: String) {
+        send("/api/sounds/${enc(id)}", "DELETE")
+    }
 
     /** A voice message (16 kHz mono WAV), transcribed by Taskdesk after it was sent; its id goes with a reply or a new task.
      *  `key`: the recording's own Idempotency-Key (VoiceOutbox keeps one per recording), so a recording sent again is

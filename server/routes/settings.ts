@@ -16,6 +16,7 @@ import { broadcast } from '../store.ts';
 import { fallbackOf } from '../fallback.ts';
 import { awakeSettingChanged } from '../awake.ts';
 import { ctxPerson, isAdmin, personHome } from '../authz.ts';
+import { byAgent } from '../ctx.ts';
 import { defaultFolderOf, homeRelative } from '../folderpick.ts';
 import os from 'node:os';
 import { ROUTE_MODES, type RouteMode } from '../modelroute.ts';
@@ -178,7 +179,7 @@ export function register(router: Router) {
     // The UI language from the phone apps (mobile.ts allows it): each person's own, the same one the web uses.
     if (parts[1] === 'settings' && parts[2] === 'language' && parts.length === 3 && method === 'POST') {
       const body = await readBody(req);
-      if (body.language !== 'en' && body.language !== 'de') return json(res, 400, { error: 'language must be en or de' });
+      if (body.language !== 'en' && body.language !== 'de' && body.language !== 'es' && body.language !== 'fr') return json(res, 400, { error: 'language must be en, de, es or fr' });
       return json(res, 200, { language: saveSettings({ language: languageOf(body.language) }).language });
     }
     // Settings › Profile on the phone apps (mobile.ts allows it): the person's own name. Only the person, never an agent
@@ -299,7 +300,7 @@ export function register(router: Router) {
           return json(res, 200, personalView(ctx.person));
         }
         if (key === 'agentTodos') {
-          if (ctx.actor.kind === 'agent') return json(res, 403, { error: 'Only the person changes what agents may do with their to-dos.' });
+          if (byAgent(ctx)) return json(res, 403, { error: 'Only the person changes what agents may do with their to-dos.' });
           if (!AGENT_TODOS.includes(body.agentTodos as never)) return json(res, 400, { error: 'agentTodos must be auto, ask or off' });
           saveSettings({ agentTodos: agentTodosOf(body.agentTodos) });
           return json(res, 200, personalView(ctx.person));
@@ -347,7 +348,7 @@ export function register(router: Router) {
         // What agents may do with the person's to-dos (agentTodos: auto, ask (default), off) is each person's own; only
         // the person changes it, never an agent (an agent could otherwise give itself the right).
         if (body.agentTodos !== undefined && Object.keys(body).length === 1) {
-          if (ctx.actor.kind === 'agent') return json(res, 403, { error: 'Only the person changes what agents may do with their to-dos.' });
+          if (byAgent(ctx)) return json(res, 403, { error: 'Only the person changes what agents may do with their to-dos.' });
           if (!AGENT_TODOS.includes(body.agentTodos as never)) return json(res, 400, { error: 'agentTodos must be auto, ask or off' });
           return json(res, 200, saveSettings({ agentTodos: agentTodosOf(body.agentTodos) }));
         }
@@ -394,7 +395,7 @@ export function register(router: Router) {
         if (typeof body.namesInAppLanguage === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ namesInAppLanguage: body.namesInAppLanguage }));
         // UI language (web/i18n.ts) is each person's own too.
         if (typeof body.language === 'string' && Object.keys(body).length === 1) {
-          if (body.language !== 'en' && body.language !== 'de') return json(res, 400, { error: 'language must be en or de' });
+          if (body.language !== 'en' && body.language !== 'de' && body.language !== 'es' && body.language !== 'fr') return json(res, 400, { error: 'language must be en, de, es or fr' });
           return json(res, 200, saveSettings({ language: languageOf(body.language) }));
         }
         // Compact at 400k or 1M (fullContext): each person's own default for their tasks.

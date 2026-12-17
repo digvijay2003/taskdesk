@@ -217,6 +217,9 @@ type Props = {
   onBeside?: () => void;
 };
 
+/** The groups made with + since the app was opened: Mine shows them while they are still empty. */
+let madeGroups: string[] = [];
+
 export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = false, onBeside }: Props) {
   const tr = useT();
   const [data, setData] = useState<IssueList | null>(null);
@@ -444,7 +447,8 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
   // Build Mine's tabs before filtering the list so a search stays in the selected group.
   const scoped = useMemo(() => (data?.issues ?? []).filter((i) => shownFor(i, who, me, team, simple)), [data, who, me, team, simple]);
   const showOlder = !simple && view === "board" && allDone;
-  const mineGroups = useMemo(() => mineGroupIds(scoped, who, me, team, simple, Date.now(), showOlder ? Infinity : doneWindowMs(doneWindow)), [team, who, me, simple, scoped, showOlder, doneWindow]);
+  const [made, setMade] = useState(madeGroups);
+  const mineGroups = useMemo(() => mineGroupIds(scoped, who, me, team, simple, Date.now(), showOlder ? Infinity : doneWindowMs(doneWindow), made), [team, who, me, simple, scoped, showOlder, doneWindow, made]);
   const tabs = useMemo(() => mineGroups ? groups.filter((g) => mineGroups.has(g.id)) : groups, [groups, mineGroups]);
   const noGroup = mineGroups ? mineGroups.has("none") : data?.issues.some((i) => !i.group);
   useEffect(() => {
@@ -1303,7 +1307,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
         ))}
         {noGroup && <GroupChip on={group === "none"} onClick={() => setGroup("none")} label={tr("No group")} />}
         </div>
-        <NewGroup groups={groups} onDone={(g) => g && setGroup(g.id)} onError={flash} multi={multi} />
+        <NewGroup groups={groups} onDone={(g) => { if (g) { setMade((madeGroups = [...madeGroups, g.id])); setGroup(g.id); } }} onError={flash} multi={multi} />
       </div>}
       {!simple && view === "board" && quick}
       <div className="is-body">

@@ -220,10 +220,11 @@ enum IssueRules {
     static func recentEnough(_ i: Issue, now: Double = Date().timeIntervalSince1970 * 1000, windowMs: Double = 14 * 86_400_000) -> Bool { !closed(i) || recentDone(i, now: now, windowMs: windowMs) }
     /// The group chips under the filter (web/issues.ts mineGroupIds, web/issues.cases.json "mineGroups"): with several
     /// people Mine offers only the groups with a to-do of mine on screen (open, or done within the window; "none" for one
-    /// without a group), so a group only someone else's to-dos use never shows; Everyone, or alone, every group (nil).
-    static func mineGroupIds(_ items: [Issue], who: Who, me: String, team: Bool, simple: Bool, now: Double = Date().timeIntervalSince1970 * 1000, windowMs: Double) -> Set<String>? {
+    /// without a group), plus groups just made with + in this session (`made`), so a group only someone else's to-dos use
+    /// never shows; Everyone, or alone, every group (nil).
+    static func mineGroupIds(_ items: [Issue], who: Who, me: String, team: Bool, simple: Bool, now: Double = Date().timeIntervalSince1970 * 1000, windowMs: Double, made: [String] = []) -> Set<String>? {
         guard team && who == .mine else { return nil }
-        return Set(items.filter { shown($0, who: who, me: me, team: team, simple: simple) && recentEnough($0, now: now, windowMs: windowMs) }
+        return Set(made).union(items.filter { shown($0, who: who, me: me, team: team, simple: simple) && recentEnough($0, now: now, windowMs: windowMs) }
             .map { ($0.group ?? "").isEmpty ? "none" : $0.group! })
     }
 
@@ -536,7 +537,6 @@ struct IssuesView: View {
     @State private var newGroup = false
     @State private var groupName = ""
     @State private var tagsOpen = false
-    @State private var draftGroup: String?
     @State private var showDone = false
     @State private var showOlder = false
     private var searching: Bool { !SearchMatch.terms(query).isEmpty }
@@ -570,11 +570,11 @@ struct IssuesView: View {
     }
     /// Keep the group chips independent of the query so search stays within the selected group.
     private var chipGroups: [IssueGroup] {
-        let ids = IssueRules.mineGroupIds(store.issueList?.issues ?? [], who: who, me: me, team: team, simple: simple, windowMs: !simple && showOlder ? .infinity : doneWindow.ms)
+        let ids = IssueRules.mineGroupIds(store.issueList?.issues ?? [], who: who, me: me, team: team, simple: simple, windowMs: !simple && showOlder ? .infinity : doneWindow.ms, made: store.madeIssueGroups)
         return store.issueGroups.filter { ids?.contains($0.id) ?? true }
     }
     private var hasUngrouped: Bool {
-        let ids = IssueRules.mineGroupIds(scoped, who: who, me: me, team: team, simple: simple, windowMs: !simple && showOlder ? .infinity : doneWindow.ms)
+        let ids = IssueRules.mineGroupIds(scoped, who: who, me: me, team: team, simple: simple, windowMs: !simple && showOlder ? .infinity : doneWindow.ms, made: store.madeIssueGroups)
         return ids?.contains("none") ?? (store.issueList?.issues.contains { ($0.group ?? "").isEmpty } ?? false)
     }
     private var shown: [Issue] {
@@ -739,15 +739,15 @@ struct IssuesView: View {
                 groupName = ""
                 Task {
                     if let id = await store.newIssueGroup(name) {
-                        if team && who == .mine { draftGroup = id; adding = true }
-                        else { groupFilter = id }
+                        if !store.madeIssueGroups.contains(id) { store.madeIssueGroups.append(id) }
+                        groupFilter = id
                     }
                 }
             }.disabled(groupName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             Button(tr("Cancel"), role: .cancel) { groupName = "" }
         }
         .sheet(item: $editing) { i in IssueEditor(issue: i, openTask: openTask).environmentObject(store) }
-        .sheet(isPresented: $adding, onDismiss: { draftGroup = nil; draftColumn = nil }) {
+        .sheet(isPresented: $adding, onDismiss: { draftColumn = nil }) {
             newEditor.environmentObject(store)
         }
     }
@@ -756,7 +756,7 @@ struct IssuesView: View {
         let key = draftColumn?.key
         let status = groupBy == .status ? key : groupBy == .who && key != "people" ? key : nil
         let mine = draftColumn == nil ? simple || !team || who == .mine : status != "backlog"
-        let current = draftGroup ?? (["all", "none"].contains(groupFilter) ? nil : groupFilter)
+        let current = ["all", "none"].contains(groupFilter) ? nil : groupFilter
         let group = groupBy == .group && key != nil ? (key == "" ? nil : key) : current
         return IssueEditor(issue: nil, defaultGroup: group, mine: mine, defaultStatus: status,
                            defaultPriority: groupBy == .priority ? key.flatMap { Int($0) } : nil,
@@ -1481,7 +1481,7 @@ struct IssueEditor: View {
     private func actionRow(_ icon: String, _ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: icon).font(.system(size: 14, weight: .semibold)).frame(width: 20)
+                Image(systemName: icon).font(.body.weight(.semibold)).frame(width: 24)
                 Text(title).font(.body)
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.inkFaint)

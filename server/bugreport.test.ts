@@ -17,7 +17,7 @@ const { saveSettings, getSettings } = await import('./settings.ts');
 
 const ok = (status = 200, body: unknown = { ok: true }) => async () => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
-test('mask: secrets, emails, phones, IPs, homes, tailnet hosts and known words', () => {
+test('mask: secrets, emails, phones, IPs, homes, old *.ts.net hosts and known words', () => {
   // Fake values, put together at run time so secret scanners do not flag the test itself.
   const fake = ['sk', 'ant', 'api03', 'AbCdEf12345' + '67890abcdef1234'].join('-');
   const text = `ANTHROPIC_API_KEY=${fake} mail anna@example.com call +49 6221 1234567 from 192.0.2.10 in /home/td-alice/repo on box.tail1234.ts.net by Alice Example token: ${'abcdef'}123456`;  // private-scan: allow fake test values for the masking

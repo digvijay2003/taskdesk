@@ -257,6 +257,7 @@ export const UNDO_TABLE: Record<string, Entry> = {
   siteLoginsAskMac: { what: () => t("Asked your computer for an approval"), why: () => t("The request is out; deny it there.") },
   siteLoginsAskPhone: { what: () => t("Asked your phone for an approval"), why: () => t("The request is out; deny it there.") },
   siteLoginsDeny: { what: () => t("Denied a login request"), why: SECURITY },
+  siteLoginsRetry: { what: () => t("Retried a failed approval"), why: SECURITY },
   approvalsEnd: { what: () => t("Ended an access"), why: () => t("An ended access never comes back by Undo: the agent asks again and you approve it anew.") },
   macForgetRefused: { what: () => t("Forgot a refused computer"), why: SECURITY },
   chromeBridgeInstall: { what: () => t("Installed the browser connection"), why: SECURITY },
@@ -284,7 +285,7 @@ export const AT_CLICK = [
   // "Use for new chats" (ModelsPage.tsx, dialogs.tsx useForNew): its undo puts back the default, the order and the account.
   "useForNew",
   "setModel", "use", "switchAccount", "defaultPlace", "openSideChat", "setSeen", "create", "todoTask", "reply", "setBugOffers", "setClipboard",
-  "remind", "fork", "setBot", "nameJob", "cronJob", "setWork", "rename", "saveSettings", "accountOrder", "providerEmail",
+  "remind", "fork", "setBot", "archiveBot", "nameJob", "cronJob", "setWork", "rename", "saveSettings", "accountOrder", "providerEmail",
   "addTodo", "editTodo", "deleteTodo", "addTodoGroup", "editTodoGroup", "deleteTodoGroup",
   "addIssue", "editIssue", "deleteIssue", "restoreIssue", "addIssueGroup", "editIssueGroup", "deleteIssueGroup", "setIssueLabel", "deleteIssueLabel",
   "speechPrefs", "speechMachine",
@@ -313,7 +314,7 @@ export const NO_STEP = [
   "meshJoinDrop",
   // A widget page's preview address: only adds the page to the task's page list in the local browser, like opening it.
   "widgetLocalBrowser",
-  // The profile picture (Settings › Updates and system): the row itself is the way back (Use initials, Use your GitHub picture, Upload…).
+  // The profile picture (Settings › Updates and system): the row itself is the way back (Use initials, Upload…).
   "setProfilePicture",
   // A dev server (web/devservers.ts): starting it again is its own undo; nothing of the person's data changes.
   "devServerStart", "devServerRestart", "devServerStop",

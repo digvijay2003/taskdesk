@@ -78,3 +78,11 @@ test("agoText follows the UI language", async () => {
     setLang("en");
   }
 });
+
+test("agoText date: a day of another year shows its year", () => {
+  const jan2026 = Date.UTC(2026, 0, 5, 12);
+  const jan2027 = Date.UTC(2027, 0, 3, 12);
+  assert.equal(agoText(jan2026, jan2027, { date: true }), new Date(jan2026).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }));
+  // The same year keeps the short date.
+  assert.equal(agoText(NOW - 10 * DAY, NOW, { date: true }), new Date(NOW - 10 * DAY).toLocaleDateString(undefined, { day: "numeric", month: "short" }));
+});

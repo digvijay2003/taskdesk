@@ -39,6 +39,7 @@ import {
   focusDm,
   foldThread,
   isSlackDm,
+  firstMessages,
   mailReplyFields,
   slackDmTarget,
   type InboxData,
@@ -971,7 +972,7 @@ function Offers({ offers, reload, flash }: { offers: Offer[] | null; reload: () 
         </div>
       )}
       <p className="muted">
-        {offers.length ? tr("Another account?") : tr("No Gmail or Slack connector to add.")} {tn("Connect Gmail or Slack under Connectors ({key}); it shows here then.", { key: <Kbd>⇧M</Kbd> })}
+        {offers.length ? tr("Another account?") : tr("No Gmail or Slack connector to add.")} {tn("Connect Gmail or Slack under Connectors {key}; it shows here then.", { key: <span className="ib-keep">(<Kbd>⇧M</Kbd>)</span> })}
       </p>
       <p className="muted">
         {tn("These are your own accounts. To write with your personal assistant itself (its own WhatsApp, Telegram, Slack, Discord or mailbox), see {link}.", { link: <a href="#/settings/whatsapp">{tr("Settings › Messenger apps")}</a> })}
@@ -2266,14 +2267,12 @@ export function InboxNoSession({ id, data, flash }: { id: string; data: InboxSta
   const tr = useT();
   const t = data.threads.find((x) => x.id === id);
   const slackEmoji = useSlackEmoji(data.sources.some((x) => x.id === t?.source && x.channel === "slack"));
-  const [draft, setDraft] = useState("");
-  // The first message, shown at once while the chat starts (the real chat replaces this view when it is there).
-  const [sent, setSent] = useState<string | null>(null);
+  const [messages, update] = useReducer(firstMessages, new Map());
+  const { draft, sent } = messages.get(id) ?? { draft: "", sent: null };
+  const setDraft = (text: string) => update({ id, value: { draft: text, sent: null } });
   const [drafting, setDrafting] = useState(false);
   const box = useRef<HTMLTextAreaElement | null>(null);
   useEffect(() => {
-    setDraft("");
-    setSent(null);
     setDrafting(false);
   }, [id]);
   const model = data.auto?.resolved?.model;
@@ -2281,13 +2280,14 @@ export function InboxNoSession({ id, data, flash }: { id: string; data: InboxSta
   const send = () => {
     const text = draft.trim();
     if (!t || !text || sent !== null) return;
-    setSent(text);
-    setDraft("");
+    update({ id, value: { draft: "", sent: text } });
     api.inboxSession(t.id, text).then(
       // Show the chat now: the thread's link comes with the next Inbox load too, but that load can take seconds.
-      (r) => window.dispatchEvent(new CustomEvent(INBOX_LINK_EVENT, { detail: { thread: t.id, task: r.task } })),
+      (r) => {
+        update({ id, value: null });
+        window.dispatchEvent(new CustomEvent(INBOX_LINK_EVENT, { detail: { thread: t.id, task: r.task } }));
+      },
       (e: Error) => {
-        setSent(null);
         setDraft(text);
         flash(e.message);
       },

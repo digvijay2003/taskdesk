@@ -17,7 +17,8 @@ import kotlinx.serialization.json.longOrNull
 import java.io.File
 import java.security.MessageDigest
 
-/** One saved server: where the phone listener is (Tailscale or the Taskdesk network) and its name (may be empty). */
+/** One saved server: where the phone listener is on the Taskdesk network and its name (may be empty). An entry of an
+ *  older build without `meshControl` went straight to host:port (Tailscale) and no longer loads (`Pairing.isOld`). */
 @Serializable data class ServerEntry(
     val id: String,
     val name: String = "",
@@ -65,12 +66,20 @@ object SavedServers {
         return prefs(ctx).getString(CURRENT, null)
     }
 
-    /** A saved server with its token; null when it is not saved or its token cannot be read. */
+    /** A saved server with its token; null when it is not saved, its token cannot be read or it is an older build's
+     *  pairing straight to a host (`Pairing.isOld`). */
     fun pairing(ctx: Context, id: String): Pairing? {
         if (id == DEMO) return Pairing.demo
         val e = list(ctx).firstOrNull { it.id == id } ?: return null
         val token = TokenStore.read(ctx, tokenFile(id)) ?: return null
-        return e.pairing(token)
+        return e.pairing(token).takeIf { !it.isOld }
+    }
+
+    /** The current server is an older build's pairing straight to it (`Pairing.isOld`): the pairing screen says why it
+     *  shows. Once another server is paired it is no longer current (the old entry stays in the list until removed). */
+    fun hasOld(ctx: Context): Boolean {
+        val id = current(ctx) ?: return false
+        return list(ctx).firstOrNull { it.id == id }?.pairing("")?.isOld == true
     }
 
     fun currentPairing(ctx: Context): Pairing? = current(ctx)?.let { pairing(ctx, it) }

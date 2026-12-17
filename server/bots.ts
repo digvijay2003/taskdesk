@@ -38,11 +38,85 @@ export function aiLimitState(limit: AiLimit | null | undefined, usage: { subPct:
   return limit.usd <= 0 ? 'ok' : usage.paidUsd >= limit.usd ? 'over' : usage.paidUsd >= limit.usd * 0.8 ? 'near' : 'ok';
 }
 
-/** Actual pay-per-use $ spend (OpenRouter, API keys, metered calls) of the Bot and its workers; subscription calls = $0. */
-export function paidSpentOf(ids: Set<string>, rows: UsageRow[]): number {
+/** Actual pay-per-use $ spend (OpenRouter, API keys, metered calls) of the Bot and its workers; subscription calls = $0.
+ *  `rows` may also be the per-task sums of `sumsByTask` (one pass for many Bots). */
+export function paidSpentOf(ids: Set<string>, rows: UsageRow[] | Map<string, number>): number {
+  return Math.round(sumOf(ids, rows, paidOf) * 100) / 100;
+}
+
+/** `value` of the rows, summed per task: read once, then asked for every Bot. */
+export function sumsByTask(rows: UsageRow[], value: (r: UsageRow) => number): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const r of rows) if (r.task) m.set(r.task, (m.get(r.task) ?? 0) + value(r));
+  return m;
+}
+
+function sumOf(ids: Set<string>, rows: UsageRow[] | Map<string, number>, value: (r: UsageRow) => number): number {
   let c = 0;
-  for (const r of rows) if (r.task && ids.has(r.task)) c += paidOf(r);
-  return Math.round(c * 100) / 100;
+  if (rows instanceof Map) for (const id of ids) c += rows.get(id) ?? 0;
+  else for (const r of rows) if (r.task && ids.has(r.task)) c += value(r);
+  return c;
+}
+
+type Use = { cost: number; tok: number };
+/** One owner's subscription use of a week, per provider in all and per task: read once, then asked for every Bot
+ *  (`subscriptionPctFrom`). Walking every row for every Bot made the Bots list take seconds. */
+export type SubLedger = { owner: Map<string, Use>; byTask: Map<string, Map<string, Use>> };
+
+export function subLedgerOf(rows: LedgerRow[], owner?: string | null): SubLedger {
+  const sl: SubLedger = { owner: new Map(), byTask: new Map() };
+  const add = (m: Map<string, Use>, k: string, cost: number, tok: number) => {
+    const u = m.get(k) ?? (m.set(k, { cost: 0, tok: 0 }), m.get(k)!);
+    u.cost += cost;
+    u.tok += tok;
+  };
+  for (const r of rows) {
+    if (owner && r.p && r.p !== owner) continue;
+    let key: string;
+    let cost = 0;
+    let tok: number;
+    if ('antigravityTokens' in r) {
+      key = 'antigravity';
+      tok = r.antigravityTokens;
+    } else {
+      if (paidPerUse(r) || (r.v && LOCAL_PROVIDERS.has(r.v))) continue;
+      key = r.v || 'claude';
+      cost = costOf(r);
+      tok = tokensOfRow(r);
+    }
+    add(sl.owner, key, cost, tok);
+    if (r.task) add(sl.byTask.get(r.task) ?? (sl.byTask.set(r.task, new Map()), sl.byTask.get(r.task)!), key, cost, tok);
+  }
+  return sl;
+}
+
+/** Percentage of the owner's weekly subscription capacity used by the Bot and its workers (`ids`) across all
+ *  subscription providers, from the owner's `subLedgerOf`. */
+export function subscriptionPctFrom(ids: Set<string>, sl: SubLedger, planPct?: Partial<Record<string, number>>): number {
+  const bot = new Map<string, Use>();
+  for (const id of ids)
+    for (const [k, u] of sl.byTask.get(id) ?? []) {
+      const b = bot.get(k) ?? (bot.set(k, { cost: 0, tok: 0 }), bot.get(k)!);
+      b.cost += u.cost;
+      b.tok += u.tok;
+    }
+  let maxPct = 0;
+  for (const [k, b] of bot) {
+    if (b.cost <= 0 && b.tok <= 0) continue;
+    const o = sl.owner.get(k) ?? { cost: 0, tok: 0 };
+    const live = planPct?.[k];
+    let pct: number;
+    if (typeof live === 'number' && Number.isFinite(live) && live >= 0) {
+      const share = o.cost > 0 ? Math.min(1, b.cost / o.cost) : o.tok > 0 ? Math.min(1, b.tok / o.tok) : 0;
+      pct = live * share;
+    } else if (b.cost > 0) {
+      pct = (b.cost / WEEKLY_SUBSCRIPTION_FALLBACK_USD) * 100;
+    } else {
+      pct = (b.tok / WEEKLY_SUBSCRIPTION_FALLBACK_TOKENS) * 100;
+    }
+    if (pct > maxPct) maxPct = pct;
+  }
+  return Math.round(maxPct * 10) / 10;
 }
 
 /** Percentage of the owner's weekly subscription capacity used by the Bot and its workers across all subscription providers. */
@@ -51,45 +125,7 @@ export function subscriptionPctOf(
   rows: LedgerRow[],
   opts?: { owner?: string | null; planPct?: Partial<Record<string, number>> },
 ): number {
-  const byProvider = new Map<string, { botCost: number; ownerCost: number; botTok: number; ownerTok: number }>();
-  const get = (k: string) => byProvider.get(k) ?? (byProvider.set(k, { botCost: 0, ownerCost: 0, botTok: 0, ownerTok: 0 }), byProvider.get(k)!);
-  for (const r of rows) {
-    if (opts?.owner && r.p && r.p !== opts.owner) continue;
-    const isBot = !!r.task && ids.has(r.task);
-    if ('antigravityTokens' in r) {
-      const b = get('antigravity');
-      b.ownerTok += r.antigravityTokens;
-      if (isBot) b.botTok += r.antigravityTokens;
-      continue;
-    }
-    if (paidPerUse(r) || (r.v && LOCAL_PROVIDERS.has(r.v))) continue;
-    const key = r.v || 'claude';
-    const b = get(key);
-    const cost = costOf(r);
-    const tok = tokensOfRow(r);
-    b.ownerCost += cost;
-    b.ownerTok += tok;
-    if (isBot) {
-      b.botCost += cost;
-      b.botTok += tok;
-    }
-  }
-  let maxPct = 0;
-  for (const [k, b] of byProvider) {
-    if (b.botCost <= 0 && b.botTok <= 0) continue;
-    const live = opts?.planPct?.[k];
-    let pct: number;
-    if (typeof live === 'number' && Number.isFinite(live) && live >= 0) {
-      const share = b.ownerCost > 0 ? Math.min(1, b.botCost / b.ownerCost) : b.ownerTok > 0 ? Math.min(1, b.botTok / b.ownerTok) : 0;
-      pct = live * share;
-    } else if (b.botCost > 0) {
-      pct = (b.botCost / WEEKLY_SUBSCRIPTION_FALLBACK_USD) * 100;
-    } else {
-      pct = (b.botTok / WEEKLY_SUBSCRIPTION_FALLBACK_TOKENS) * 100;
-    }
-    if (pct > maxPct) maxPct = pct;
-  }
-  return Math.round(maxPct * 10) / 10;
+  return subscriptionPctFrom(ids, subLedgerOf(rows, opts?.owner), opts?.planPct);
 }
 
 /** What the Bot may do without asking (everything above it becomes a card). */
@@ -145,6 +181,19 @@ export function automaticFace(_topic = '', _existing: string[] = []) {
 }
 
 export { slugOf };
+
+/** The Bot once these people left it: its manager is the owner again when theirs left, and with nobody else on the team
+ *  there is nobody else to ask. */
+export function withoutPeople(b: Bot, gone: (id: string) => boolean): Bot {
+  const team = (b.team ?? []).filter((p) => !gone(p));
+  const bot: Bot = { ...b, team };
+  if (!team.length) {
+    delete bot.team;
+    delete bot.notify;
+  }
+  if (bot.manager && !team.includes(bot.manager)) delete bot.manager;
+  return bot;
+}
 
 /** Whether an agent's change would raise a Bot's budget. A new Bot starts with no budget. */
 export function raisesBudget(prev: Pick<Bot, 'budget'> | null | undefined, next: Pick<Bot, 'budget'>): boolean {
@@ -278,10 +327,8 @@ export function familyOf(taskId: string, tasks: Pick<Task, 'id' | 'parentTaskId'
 }
 
 /** Dollars of AI use of the Bot and its workers in `rows` (list-price equivalent): shown, never capped. */
-export function spentOf(ids: Set<string>, rows: UsageRow[]): number {
-  let c = 0;
-  for (const r of rows) if (r.task && ids.has(r.task)) c += costOf(r);
-  return Math.round(c * 100) / 100;
+export function spentOf(ids: Set<string>, rows: UsageRow[] | Map<string, number>): number {
+  return Math.round(sumOf(ids, rows, costOf) * 100) / 100;
 }
 
 export type BudgetState = 'ok' | 'near' | 'over';
@@ -289,7 +336,7 @@ export const budgetState = (budget: number, spent: number): BudgetState => (budg
 
 const PR = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/g;
 /** Pull requests the Bot named in the last week (its messages, done cards and links): its "shipped" count. */
-export function shippedOf(events: ChatEvent[], since: number): string[] {
+export function shippedOf(events: readonly ChatEvent[], since: number): string[] {
   const seen = new Set<string>();
   for (const e of events) {
     if (e.at < since || e.hidden) continue;
@@ -430,7 +477,9 @@ export function assistantStats(
   };
 }
 
-export function statsOf(t: Task, events: ChatEvent[], aiCost: number, now = Date.now(), tz?: string | null, aiUsage: { subPct: number; paidUsd: number } = { subPct: 0, paidUsd: 0 }): BotStats {
+/** `events`: the Bot's chat, or the count of PRs it shipped in the last 7 days when the caller keeps that count
+ *  (routes/bots.ts: reading every Bot's whole chat on each list build stalled the server). */
+export function statsOf(t: Task, events: readonly ChatEvent[] | number, aiCost: number, now = Date.now(), tz?: string | null, aiUsage: { subPct: number; paidUsd: number } = { subPct: 0, paidUsd: 0 }): BotStats {
   const bot = t.bot!;
   const jobs = t.workflow?.jobs ?? [];
   const runs = jobs.map((j) => j.lastRunAt ?? 0).filter(Boolean);
@@ -457,7 +506,7 @@ export function statsOf(t: Task, events: ChatEvent[], aiCost: number, now = Date
     aiSubPct: aiUsage.subPct,
     aiPaid: aiUsage.paidUsd,
     aiLimitState: limitState,
-    shipped: shippedOf(events, now - 7 * 86_400_000).length,
+    shipped: typeof events === 'number' ? events : shippedOf(events, now - 7 * 86_400_000).length,
     tally: jobs.reduce((a, j) => ({ checks: a.checks + (j.tally?.checks ?? 0), runs: a.runs + (j.tally?.runs ?? 0), quiet: a.quiet + (j.tally?.quiet ?? 0) }), { checks: 0, runs: 0, quiet: 0 }),
     lastWake: runs.length ? Math.max(...runs) : null,
     nextWake: next.length ? Math.min(...next) : null,

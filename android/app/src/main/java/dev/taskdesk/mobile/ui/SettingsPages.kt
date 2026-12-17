@@ -174,10 +174,10 @@ internal fun ProfilePage(me: Me?, offline: Boolean, actions: SettingsActions, on
 
 /** Settings › Notifications: this phone's push (the switch, its status and a test) and the kinds that reach it. */
 @Composable
-internal fun NotificationsPage(demo: Boolean, onBack: () -> Unit) {
+internal fun NotificationsPage(demo: Boolean, offline: Boolean, api: (() -> dev.taskdesk.mobile.api.Api)?, onBack: () -> Unit) {
     SettingsPage(tr(SettingsTree.section("notifications").key), onBack) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
-            item { NotificationsSection(demo) }
+            item { NotificationsSection(demo, offline, api) }
             item { Spacer8() }
         }
     }
@@ -287,6 +287,8 @@ internal fun AppPage(offline: Boolean, demo: Boolean, actions: SettingsActions, 
             item { Text(tr(a.LANGUAGE), color = LocalPalette.current.ink, modifier = Modifier.padding(start = 16.dp, top = 12.dp)) }
             item { RadioRow("English", I18n.lang == Lang.EN) { setLanguage(ctx, "en") } } // i18n-ignore: language names stay as written
             item { RadioRow("Deutsch", I18n.lang == Lang.DE) { setLanguage(ctx, "de") } } // i18n-ignore: language names stay as written
+            item { RadioRow("Español", I18n.lang == Lang.ES) { setLanguage(ctx, "es") } } // i18n-ignore: language names stay as written
+            item { RadioRow("Français", I18n.lang == Lang.FR) { setLanguage(ctx, "fr") } } // i18n-ignore: language names stay as written
             item { Text(tr(a.APPEARANCE), color = LocalPalette.current.ink, modifier = Modifier.padding(start = 16.dp, top = 12.dp)) }
             item { RadioRow(tr("System"), themeMode == dev.taskdesk.mobile.AppTheme.SYSTEM) { dev.taskdesk.mobile.AppTheme.set(ctx, dev.taskdesk.mobile.AppTheme.SYSTEM) } }
             item { RadioRow(tr("Light"), themeMode == dev.taskdesk.mobile.AppTheme.LIGHT) { dev.taskdesk.mobile.AppTheme.set(ctx, dev.taskdesk.mobile.AppTheme.LIGHT) } }
@@ -853,22 +855,22 @@ private fun ProviderEditForm(
                         IconButton(
                             onClick = { selectedModels = ProviderModels.move(selectedModels, idx, -1) },
                             enabled = idx > 0,
-                            modifier = Modifier.size(28.dp),
+                            modifier = Modifier.size(DenseIconButton),
                         ) {
-                            Icon(Icons.Filled.KeyboardArrowUp, tr("Move up"), tint = if (idx > 0) p.inkMuted else p.inkFaint, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Filled.KeyboardArrowUp, tr("Move up"), tint = if (idx > 0) p.inkMuted else p.inkFaint, modifier = Modifier.size(IconSize.row))
                         }
                         IconButton(
                             onClick = { selectedModels = ProviderModels.move(selectedModels, idx, 1) },
                             enabled = idx < selectedModels.lastIndex,
-                            modifier = Modifier.size(28.dp),
+                            modifier = Modifier.size(DenseIconButton),
                         ) {
-                            Icon(Icons.Filled.KeyboardArrowDown, tr("Move down"), tint = if (idx < selectedModels.lastIndex) p.inkMuted else p.inkFaint, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Filled.KeyboardArrowDown, tr("Move down"), tint = if (idx < selectedModels.lastIndex) p.inkMuted else p.inkFaint, modifier = Modifier.size(IconSize.row))
                         }
                         IconButton(
                             onClick = { selectedModels = ProviderModels.toggle(selectedModels, modelId) },
-                            modifier = Modifier.size(28.dp),
+                            modifier = Modifier.size(DenseIconButton),
                         ) {
-                            Icon(Icons.Filled.Close, tr("Remove"), tint = p.inkMuted, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Filled.Close, tr("Remove"), tint = p.inkMuted, modifier = Modifier.size(IconSize.inline))
                         }
                     }
                     if (idx < selectedModels.lastIndex) HorizontalDivider(color = p.line)
@@ -905,9 +907,9 @@ private fun ProviderEditForm(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(IconSize.inline), contentAlignment = Alignment.Center) {
                             if (opt.selected) {
-                                Icon(Icons.Filled.Check, null, tint = p.ink, modifier = Modifier.size(15.dp))
+                                Icon(Icons.Filled.Check, null, tint = p.ink, modifier = Modifier.size(IconSize.inline))
                             }
                         }
                         Column(Modifier.weight(1f)) {
@@ -964,7 +966,7 @@ private fun CardMenu(entries: List<MenuEntry>) {
     val p = LocalPalette.current
     var shown by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { shown = true }, Modifier.size(32.dp)) { Icon(Icons.Filled.MoreVert, tr("More"), tint = p.inkMuted) }
+        IconButton(onClick = { shown = true }) { Icon(Icons.Filled.MoreVert, tr("More"), tint = p.inkMuted) }
         DropdownMenu(shown, { shown = false }) {
             entries.forEach { e ->
                 DropdownMenuItem(
@@ -985,7 +987,7 @@ private fun FoldHeading(title: String, shut: Boolean, onToggle: () -> Unit) {
         Text(title, style = MaterialTheme.typography.labelLarge, color = p.inkMuted, modifier = Modifier.weight(1f))
         Icon(
             if (shut) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.Filled.KeyboardArrowDown,
-            if (shut) tr("Show") else tr("Fold"), tint = p.inkFaint, modifier = Modifier.size(18.dp),
+            if (shut) tr("Show") else tr("Fold"), tint = p.inkFaint, modifier = Modifier.size(IconSize.row),
         )
     }
 }
@@ -1046,7 +1048,7 @@ private fun SharingEditor(owner: String, sharedWith: List<String>, people: List<
             Box {
                 TextButton(onClick = { picking = true }) {
                     Text(name(s.owner))
-                    Icon(Icons.Filled.KeyboardArrowDown, null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Filled.KeyboardArrowDown, null, modifier = Modifier.size(IconSize.row))
                 }
                 DropdownMenu(picking, { picking = false }) {
                     (listOf("company") + people.map { it.id }).forEach { o ->
@@ -1119,7 +1121,7 @@ private fun AiModelsTop(actions: SettingsActions, accounts: List<AccountUsage>, 
                 Row(Modifier.fillMaxWidth().clickable(enabled = !offline) { picking = true }, verticalAlignment = Alignment.CenterVertically) {
                     Text(tr(A.PREFERRED_MODEL), color = p.ink, modifier = Modifier.weight(1f))
                     Text(if (use == null) "…" else current ?: tr("Automatic"), style = MaterialTheme.typography.bodySmall, color = p.inkMuted) // i18n-ignore: loading
-                    Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = p.inkFaint, modifier = Modifier.size(18.dp))
+                    Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = p.inkFaint, modifier = Modifier.size(IconSize.row))
                 }
                 androidx.compose.material3.DropdownMenu(picking, { picking = false }) {
                     androidx.compose.material3.DropdownMenuItem(text = { Text(tr("Automatic"), fontWeight = if (auto) FontWeight.SemiBold else null) }, onClick = {

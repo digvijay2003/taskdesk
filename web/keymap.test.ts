@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { KEYMAP, actionById, clashes, eventInit, keysOf, makeRemap, menuKeys, normKeys, parseSeq, reassignKeys, seqText, setCustomKeys, shownKeys, stepOf, withKeys, type KeyAction } from "./keymap.ts";
+import { KEYMAP, actionById, clashes, eventInit, keysHere, keysOf, makeRemap, menuKeys, normKeys, parseSeq, reassignKeys, seqText, setCustomKeys, shownKeys, stepOf, withKeys, type KeyAction } from "./keymap.ts";
 
 test("key texts: one written form, sequences, and what is no key", () => {
   assert.equal(normKeys("⌘⇧K"), "⇧⌘K");
@@ -309,4 +309,11 @@ test("flushing a held sequence prefix still blocks freed defaults", (t) => {
   } finally {
     setCustomKeys({});
   }
+});
+
+test('New task in a browser tab shows only C: ⌘N stays in the desktop app, where the page gets it', () => {
+  const a = KEYMAP.find((x) => x.id === 'tasks.new')!;
+  assert.deepEqual(keysHere(a, false, {}), ['C']);
+  assert.deepEqual(keysHere(a, true, {}), ['⌘N', 'C']);
+  assert.deepEqual(keysHere(a, false, { 'tasks.new': '⌘N' }), ['⌘N']); // the person's own key shows as they set it
 });

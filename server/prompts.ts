@@ -1,6 +1,7 @@
 // Text the agents and the orchestrator read. Server mode (TASKDESK_MODE=server) swaps the Mac-only parts:
 // no Mac, no Cua Driver, no person's Chrome; the server browser (browser.ts), headless Playwright and the server's env file instead.
 import { desktopService, hubName, isServer, sudoBlocked } from './mode.ts';
+import { languageName, type Language } from './settings.ts';
 import { type ComputerPlatform, computerName } from '../web/device.ts';
 import { browserExits, carefulSites } from './browsernet.ts';
 import { loadSensitive } from './sensitive.ts';
@@ -26,38 +27,34 @@ export function browserNetNote(n: string, env: NodeJS.ProcessEnv = process.env):
 }
 
 /**
- * How an agent on a server puts a page it runs on the tailnet, for the preview next to the chat (`ui` open_local_browser).
- * TASKDESK_PREVIEW_COMMAND names a server's own command (e.g. a sudo helper that gives each person a port range);
- * `<port>` stands for the port. Plain `tailscale serve` needs the agents' user to be a Tailscale operator.
+ * A server's own command that a dev server's port is given to when it starts (e.g. a sudo helper that gives each
+ * person a port range), TASKDESK_PREVIEW_COMMAND; `<port>` stands for the port. None by default: on the Taskdesk
+ * network a dev server's page goes out as a share link (devservers.ts), nothing to run.
  */
-export function previewCommand(env: NodeJS.ProcessEnv = process.env): string {
-  return env.TASKDESK_PREVIEW_COMMAND?.trim() || 'tailscale serve --bg --https=<port> http://127.0.0.1:<port>';
+export function previewCommand(env: NodeJS.ProcessEnv = process.env): string | null {
+  return env.TASKDESK_PREVIEW_COMMAND?.trim() || null;
 }
 
 /** Optional command to un-expose a port when a dev server stops (`<port>` stands for the port). */
 export function previewStopCommand(env: NodeJS.ProcessEnv = process.env): string | null {
-  if (env.TASKDESK_PREVIEW_STOP_COMMAND?.trim()) return env.TASKDESK_PREVIEW_STOP_COMMAND.trim();
-  if (!env.TASKDESK_PREVIEW_COMMAND?.trim()) return 'tailscale serve --https=<port> off';
-  return null;
+  return env.TASKDESK_PREVIEW_STOP_COMMAND?.trim() || null;
 }
 
-/** The server runs the Taskdesk network (docs/mesh.md): its people's devices may have no Tailscale, so pages the agents
- *  run go out as share links (meshshare.ts), never as tailnet addresses. */
+/** The server runs the Taskdesk network (docs/mesh.md), the way its people's devices reach it: pages the agents run
+ *  go out as share links (meshshare.ts). */
 export const meshNet = (env: NodeJS.ProcessEnv = process.env) => !!meshConfig(env);
 
 /** The pages an agent shows by URL (the preview's address rule). */
 export function pagesByUrl(n: string, env: NodeJS.ProcessEnv = process.env): string {
   return meshNet(env)
     ? `pages on ${n}'s computer (http://localhost:<port>) and share links of this server (taskdesk://netshare/<id>, from the dev server start call or \`share_port\`)`
-    : `pages on ${n}'s computer (http://localhost:<port>) and tailnet pages (https://….ts.net)`;
+    : `pages on ${n}'s computer (http://localhost:<port>)`;
 }
 
-/** How a page the agent runs on the server reaches the preview: a share link on the Taskdesk network, else the tailnet. */
-export function serverPagesNote(env: NodeJS.ProcessEnv = process.env): string {
+/** How a page the agent runs on the server reaches the local browser: a share link on the server's Taskdesk network. */
+export function serverPagesNote(): string {
   const lifecycle = 'Start chat previews with the dev server API, which owns the process across model switches and quota handoffs. A process started in the agent shell can be killed at a handoff even if it was backgrounded or detached.';
-  if (meshNet(env))
-    return `${lifecycle} The dev server start call returns its network-only link (taskdesk://netshare/<id>). Use \`share_port\` for a service that already runs independently of the agent, or for a manual fallback when the dev server API returns unsupported. Open the share link in the local browser and use it on cards so devices without Tailscale can open it too.`;
-  return `${lifecycle} The dev server start call puts its port on the tailnet. For an independently running service or a manual fallback when the dev server API returns unsupported, publish it with \`${previewCommand(env)}\` and open its tailnet link in the local browser.`;
+  return `${lifecycle} The dev server start call returns its network-only link (taskdesk://netshare/<id>). Use \`share_port\` for a service that already runs independently of the agent, or for a manual fallback when the dev server API returns unsupported. Open the share link in the local browser and use it on cards too, never a localhost address or a host name of this server: the devices reach this server only over its Taskdesk network.`;
 }
 
 /** What the task owner has paired: `computer` = the platform of their paired computer (macchannel.ts `computerPlatform`),
@@ -69,15 +66,16 @@ export type AgentDevices = {
   /** Retry failed server-browser steps (captchas, bot checks, or anything else that fails there) on the paired computer when online (settings.ts `captchaOnComputer`, default on). */
   captchaOnComputer?: boolean;
   /** The person's app language (settings `language`): the agent's language until they write. */
-  language?: 'en' | 'de';
+  language?: Language;
   /** What agents may do with the person's own to-dos (settings.ts `agentTodos`): auto, ask (the default) or off. */
   agentTodos?: 'auto' | 'ask' | 'off';
+
 };
 
 /** The language a task writes in before the person wrote anything (a task that starts with a system brief: setup,
  *  nightly care, a re-login, scheduled runs): the app's language, then the person's own. */
-export const languageLine = (n: string, language?: 'en' | 'de') =>
-  `- Language: write in the language ${n} writes in. Until ${n} has written anything in this chat (a chat that starts with a brief, a scheduled run), write in ${language === 'de' ? 'German' : 'English'}, the language of ${n}'s Taskdesk app; switch once ${n} writes in another language. Never say why you switch.`;
+export const languageLine = (n: string, language?: Language) =>
+  `- Language: write in the language ${n} writes in. Until ${n} has written anything in this chat (a chat that starts with a brief, a scheduled run), write in ${languageName(language)}, the language of ${n}'s Taskdesk app; switch once ${n} writes in another language. Never say why you switch.`;
 
 /** The prompt's line about the person's paired computer; without one, that there is none (say "your computer"). Mac-only tools (`cua_mac`, the Mac's
  *  Chrome) and the macOS-builds-in-CI note only for a Mac; Cua Driver on a Windows PC or a Linux desktop is `cua_pc`. */
@@ -244,7 +242,7 @@ export const systemFixPrompt = (n: string, problems: string[], mac = !S && proce
 
 Find the cause first, then fix what is safe:
 - Disk: measure what takes the space (\`du -xhd1\` on the home folder and its big folders; \`df -h /\`). Safe to remove without asking: caches that rebuild by themselves (${mac ? '\`~/Library/Caches\`, \`pnpm store prune\`, \`npm cache clean --force\`, \`brew cleanup\`, Xcode DerivedData, old iOS simulators with \`xcrun simctl delete unavailable\`, \`.next\`, \`dist\` and build output folders of repos, Colima/Docker images that no container uses' : '\`~/.cache\` (but not \`~/.cache/ms-playwright\`), \`pnpm store prune\`, \`npm cache clean --force\`, \`.next\`, \`dist\` and build output folders of repos, Docker images and build cache that no container uses (\`docker image prune\`, \`docker builder prune\`)'}), and leftover temp files of agents. Never remove documents, photos, videos, mail, repos, \`node_modules\` of a repo another chat works in, Git history, \`~/.taskdesk\`, \`~/.claude\` or anything you are not sure about: list those with their size and ask ${n} once.
-- Memory and CPU: list the top processes ${mac ? '(\`ps -Ao pid,ppid,%cpu,rss,etime,command -r | head -30\` and by memory with \`-m\`)' : '(\`ps -eo pid,ppid,%cpu,rss,etime,args --sort=-%cpu | head -30\` and by memory with \`--sort=-rss\`)'}. Stop processes that are clearly left over: dev servers, test runners, headless browsers, \`node\` or \`python\` processes that an agent started and that no running chat still needs, stuck builds. Stop each by its PID, never with \`pkill\` or \`killall\`. Do not quit ${S ? 'the Taskdesk service, Docker or Tailscale' : `${n}'s own apps (Chrome, Slack, editors, the Taskdesk app and service)`} and do not stop processes of a Taskdesk chat that is still working: ask ${n} instead, with what each one uses.
+- Memory and CPU: list the top processes ${mac ? '(\`ps -Ao pid,ppid,%cpu,rss,etime,command -r | head -30\` and by memory with \`-m\`)' : '(\`ps -eo pid,ppid,%cpu,rss,etime,args --sort=-%cpu | head -30\` and by memory with \`--sort=-rss\`)'}. Stop processes that are clearly left over: dev servers, test runners, headless browsers, \`node\` or \`python\` processes that an agent started and that no running chat still needs, stuck builds. Stop each by its PID, never with \`pkill\` or \`killall\`. Do not quit ${S ? 'the Taskdesk service, Docker or the network services' : `${n}'s own apps (Chrome, Slack, editors, the Taskdesk app and service)`} and do not stop processes of a Taskdesk chat that is still working: ask ${n} instead, with what each one uses.
 
 At the end, measure again and report in report_done: what took the space or the load, what you removed or stopped and how much it freed, the numbers before and after, and anything left that ${n} must decide.`;
 

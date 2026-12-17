@@ -9,7 +9,7 @@
 // this service's last error lines about the task, and the task's technical trail (tool names, failed steps, errors,
 // the orchestrator's reasons; never what the person or the agent wrote), optionally a screenshot. Every text is masked
 // before it is stored or sent: keys and tokens, email addresses, phone numbers, IP addresses, home folders, the
-// people's names and logins, this machine's host and tailnet names. The preview shows exactly what leaves.
+// people's names, this machine's host names and *.ts.net names (old chats still hold them). The preview shows exactly what leaves.
 //
 // Sending: POST JSON to TASKDESK_REPORT_URL (default the Taskdesk team's endpoint; `off` keeps reports here only and
 // offers none), 15 s, no redirects. 200/201 with ok is sent; a 400 is refused (never tried again); anything else is
@@ -114,7 +114,7 @@ const NETRC = /(\b(?:machine\s+\S+|default)(?:\s+(?:login|account|port)\s+\S+)*\
 const CURL_USER = /(\bcurl\b[^\r\n]*?\s(?:-u\s*|--user[\s=]+)(?:\\*["'])?[^\s:"']*:)(?!\[secret\])([^\s"']+)/g;
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** The words this install knows that would name someone or something: people, logins, Linux users, homes, hosts. */
+/** The words this install knows that would name someone or something: people, Linux users, homes, hosts. */
 export function knownWords(): string[] {
   const words = new Set<string>();
   const add = (w: string | undefined | null) => {
@@ -135,10 +135,6 @@ export function knownWords(): string[] {
     for (const part of p.name.split(/\s+/)) add(part);
     add(p.linuxUser);
     add(path.join(process.env.TASKDESK_PEOPLE_HOME ?? '/home', p.linuxUser));
-    for (const l of p.logins) {
-      add(l);
-      add(l.split('@')[0]);
-    }
     add(p.git?.name);
     add(p.git?.email);
   }
@@ -149,7 +145,7 @@ export function knownWords(): string[] {
 /** A masked value keeps its quotes. */
 const quoted = (_: string, before: string, quote = '') => `${before}${quote}[secret]${quote}`;
 
-/** A text as it may leave: secrets, emails, phone numbers, IPs, tailnet names and the known words replaced. */
+/** A text as it may leave: secrets, emails, phone numbers, IPs, old *.ts.net host names and the known words replaced. */
 export function mask(text: string, known: string[] = knownWords()): string {
   let t = text;
   for (const w of known) {

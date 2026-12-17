@@ -185,7 +185,7 @@ On the iPhone, the one place in a chat that needs the person: pinned between the
 - **Several questions** (`more` on ask_user, web/multiask.ts; iPhone `MultiAsk.swift`, Android `MultiAsk.kt`, the same cases in web/multiask.cases.json): one page per question with "‹ 1 of 3 ›"
   in a grey head, radio buttons (or tick boxes with `multi`), Other with a text field, Skip, and Next / Submit (⌘↵).
   Number keys pick on the shown page. Nothing goes out before Submit; then one message lists each question with its
-  answer ("(skipped)" for a skipped one). The orchestrator never answers such a card. The phone apps show the same pages (Other with its text field, Skip,
+  answer ("(skipped)" for a skipped one). The orchestrator never answers such a card. Its notification has no one-tap answer. The phone apps show the same pages (Other with its text field, Skip,
   Next / Submit), without the keys.
 - **Next-step box** (`offer` on ask_user; web for now): one optional follow-up as a small box like Claude's: the
   recap (`context`, muted), the question, the action as the primary button (⌘↵, 1) and "Not now" (2, and the ×),
@@ -375,7 +375,7 @@ with `limitLogin`, `limitFailed` or `limitRemoved`) shows one row at the end of 
 apps: "The Claude account hit its usage limit. Switch the account and the chat goes on." with **Switch account**, or
 "The Claude login expired. Sign in again (or switch the account), then reply to go on." with **Sign in again**. After a
 failed turn it says "{provider} could not finish the turn. Taskdesk goes on when another subscription has room." and
-the chat list row shows "!" and "Turn failed"; for a removed provider "{provider} was removed. Pick another model to go
+the chat list row shows "!" and "Turn failed"; for a removed provider (only when no close replacement is ready: `replaceRemoved` in `runner.ts` first moves the chat to another provider of the same kind, then of the same engine where Taskdesk may switch by itself, keeping model and effort) "{provider} was removed. Pick another model to go
 on." and the row keeps the gauge with "No model". The web opens ⇧A; the phone apps open their account list: "Use this account" puts it first
 (`POST /api/accounts/switch`), "Sign in again" on a rejected login starts Taskdesk's automatic re-login
 (`POST /api/accounts/:id/relogin`, shared server). These two are the only account changes the phone may make

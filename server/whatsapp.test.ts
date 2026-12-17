@@ -58,6 +58,14 @@ test('markdown becomes WhatsApp text; long text is cut at paragraphs', () => {
   assert.deepEqual(ch.chunks(long).map((c) => c[0]), ['a', 'b']);
 });
 
+test('WhatsApp: code goes out as written, the text around it is still rewritten', () => {
+  assert.equal(wa.toWhatsApp('```bash\n# install deps\necho "<b>hi</b>"\n```'), '```bash\n# install deps\necho "<b>hi</b>"\n```');
+  assert.equal(
+    wa.toWhatsApp('Run `List<String>` or `__init__` then **go**\n## After <b>this</b>'),
+    'Run `List<String>` or `__init__` then *go*\n*After this*',
+  );
+});
+
 test('cards: question with numbered options, done with numbered next steps; orchestrator rows stay out', () => {
   const ask = wa.outgoing(ev({ kind: 'ask', question: 'Which one?', options: [{ label: 'A (Recommended)' }, { label: 'B' }, { label: 'Later', kind: 'remind', at: '+1h' }], links: [], commands: [] }));
   assert.match(ask!.text, /Which one\?/);

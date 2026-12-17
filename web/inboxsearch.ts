@@ -55,12 +55,13 @@ function tokens(q: string): Token[] {
   return out;
 }
 
-/** Keep the fields needed by from: and to: when the list omits older messages. */
+/** Keep the fields needed by from:, to: and has:attachment when the list omits older messages. */
 export function searchParticipants(messages: InboxMessage[]) {
   const from = new Set<string>();
   const to = new Set<string>();
   let sent = false;
   let received = false;
+  let hasAttachment = false;
   for (const m of messages) {
     if (m.fromMe) sent = true;
     else {
@@ -69,8 +70,9 @@ export function searchParticipants(messages: InboxMessage[]) {
       if (m.addr) from.add(m.addr);
     }
     if (m.to) to.add(m.to);
+    if (m.files?.length) hasAttachment = true;
   }
-  return { from: [...from].join("\n"), to: [...to].join("\n"), sent, received };
+  return { from: [...from].join("\n"), to: [...to].join("\n"), sent, received, hasAttachment };
 }
 
 /** Reads what the person typed. Pure. */
@@ -136,7 +138,7 @@ export function matchThread(t: InboxThread & { starred?: boolean }, s: InboxSear
   if (s.in === "inbox" && (t.state === "done" || snoozed)) return false;
   if (s.unread !== undefined && !!t.unread !== s.unread) return false;
   if (s.starred !== undefined && !!t.starred !== s.starred) return false;
-  if (s.attachment !== undefined && t.messages.some((m) => m.files?.length) !== s.attachment) return false;
+  if (s.attachment !== undefined && (t.searchParticipants?.hasAttachment ?? t.messages.some((m) => m.files?.length)) !== s.attachment) return false;
   const subject = t.subject ?? "";
   if (!s.subject.every((v) => has(subject, v))) return false;
   if (s.notSubject.some((v) => has(subject, v))) return false;

@@ -15,6 +15,8 @@ final class StackTests: XCTestCase {
         var inFlight: [String]?
         var option: Int?
         var actor: String?
+        var now: Double?
+        var filter: String?
         var want: Want
     }
     /// `want` is a text, a list of texts, a yes or no, null or an object of numbers.
@@ -62,6 +64,19 @@ final class StackTests: XCTestCase {
             case "askingCard": got = .bool(Stacks.asking(try XCTUnwrap(card, c.name)))
             case "undoKind": got = text(Stacks.undoKind(try XCTUnwrap(card, c.name)))
             case "openStackOf": got = text(Stacks.openStack(c.events ?? [])?.id)
+            case "monitorStackOf": got = text(Stacks.monitorStack(c.events ?? [])?.id)
+            case "graceInfo":
+                let dueAt = Stacks.graceDueAt(cards)
+                got = .numbers([
+                    "count": Stacks.unsent(cards).count,
+                    "dueAt": Int(dueAt ?? 0),
+                    "sec": Stacks.graceCountdownSec(dueAt, now: c.now ?? 0),
+                ])
+            case "filterStackCards":
+                got = .list(Stacks.filterCards(cards, filter: c.filter ?? "all").map(\.id))
+            case "filterCountsOf":
+                let fc = Stacks.filterCounts(cards)
+                got = .numbers(["all": fc.all, "open": fc.open, "active": fc.active, "done": fc.done])
             default: XCTFail("unknown fn \(c.fn)"); continue
             }
             XCTAssertEqual(got, c.want, c.name)

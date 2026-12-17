@@ -12,7 +12,8 @@ struct SetupWizardView: View {
     @ObservedObject private var engine = PhoneSetupEngine.shared
     @State private var flow = SetupFlow.begin(SetupFlow.phone)
     @State private var started = false
-    @State private var scanning = false
+    /// An older build's pairing that no longer loads (`Pairing.hasOld`): the scan screen at once, with why.
+    @State private var scanning = Pairing.hasOld
 
     // S1: "I already have a server" open.
     @State private var ownOpen = false
@@ -631,7 +632,9 @@ struct SetupWizardView: View {
 
     private func joinInvite() {
         guard !joining else { return }
-        guard let url = URL(string: invite.trimmingCharacters(in: .whitespacesAndNewlines)), let p = Pairing.from(url: url) else {
+        let url = URL(string: invite.trimmingCharacters(in: .whitespacesAndNewlines))
+        if let url, Pairing.isOldCode(url) { joinError = Pairing.oldCodeText; return }
+        guard let url, let p = Pairing.from(url: url) else {
             joinError = tr("Not a Taskdesk connection code")
             return
         }

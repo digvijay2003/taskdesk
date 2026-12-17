@@ -5,14 +5,13 @@ import { SETUP_ITEMS, applyAction, isDesktopAgent, isMailConnector, itemsFor, lo
 
 const empty: Stored = { skipped: {}, done: {} };
 
-test('the phone item: not applicable only with neither the phone listener nor the Taskdesk network', () => {
-  assert.deepEqual(phoneState({ listener: false, mesh: false, phones: [], seen: false }), { ok: false, na: 'The phone listener is not set up here' });
-  // A server on the Taskdesk network: phones join and pair through its node, no Tailscale listener needed.
-  assert.deepEqual(phoneState({ listener: false, mesh: true, phones: [], seen: false }), { ok: false });
-  assert.deepEqual(phoneState({ listener: false, mesh: true, phones: ['Pixel'], seen: false }), { ok: true, detail: 'Pixel' });
-  assert.deepEqual(phoneState({ listener: false, mesh: true, phones: [], seen: true }), { ok: true, detail: 'Phone paired' });
-  assert.deepEqual(phoneState({ listener: true, mesh: false, phones: ['', ''], seen: false }), { ok: true, detail: '2 phones' });
-  assert.equal(resolveOne('iphone', phoneState({ listener: false, mesh: true, phones: [], seen: false }), empty).state, 'todo');
+test('the phone item: only with the Taskdesk network (the phone app needs a Taskdesk server)', () => {
+  assert.deepEqual(phoneState({ mesh: false, phones: [], seen: false }), { ok: false, na: 'The phone app needs a Taskdesk server' });
+  assert.deepEqual(phoneState({ mesh: true, phones: [], seen: false }), { ok: false });
+  assert.deepEqual(phoneState({ mesh: true, phones: ['Pixel'], seen: false }), { ok: true, detail: 'Pixel' });
+  assert.deepEqual(phoneState({ mesh: true, phones: [], seen: true }), { ok: true, detail: 'Phone paired' });
+  assert.deepEqual(phoneState({ mesh: true, phones: ['', ''], seen: false }), { ok: true, detail: '2 phones' });
+  assert.equal(resolveOne('iphone', phoneState({ mesh: true, phones: [], seen: false }), empty).state, 'todo');
 });
 
 test('the phone item has no steps: its button opens Settings › Environments › Add phone, which walks through it (App Store, then the code)', () => {
@@ -23,6 +22,7 @@ test('the phone item has no steps: its button opens Settings › Environments �
     assert.match(phone.agent.how, /App Store/);
     assert.doesNotMatch(phone.agent.you, /TestFlight|Xcode/);
   }
+  assert.ok(!/tailscale|tailnet/i.test(JSON.stringify(SETUP_ITEMS)), 'no item names Tailscale');
 });
 
 test('the passwords item names the password manager really connected', () => {
@@ -282,9 +282,10 @@ test('background setup work: start marks running, detected check promotes to don
   assert.match(prompt, /- Background:/);
 });
 
-test('itemsFor: keep awake only on macOS itself, not on the Linux desktop app\'s own service', () => {
+test('itemsFor: keep awake is included on macOS, Linux and Windows local services', () => {
   assert.ok(itemsFor('mac', undefined, 'darwin').some((i) => i.id === 'awake'));
-  assert.ok(!itemsFor('mac', undefined, 'linux').some((i) => i.id === 'awake'));
+  assert.ok(itemsFor('mac', undefined, 'linux').some((i) => i.id === 'awake'));
+  assert.ok(itemsFor('mac', undefined, 'win32').some((i) => i.id === 'awake'));
   assert.ok(itemsFor('mac', undefined, 'linux').some((i) => i.id === 'chrome'));
 });
 

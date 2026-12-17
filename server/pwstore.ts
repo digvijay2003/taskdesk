@@ -992,18 +992,23 @@ export async function copyConnected(person: string, from: unknown, to: unknown, 
   const token = readVaultToken(person, src.slug);
   if (!token) throw new Error(`The token of ${src.name} is missing on the server.`);
   const m = await managerFor(src.manager);
-  // A vault renamed in its password manager: the read finds it by its new name (and keeps it).
-  const list = await byName(person, src, token, undefined, (name) => m.listItems(token, name));
-  const items: ImportedItem[] = [];
   let failed = 0;
-  for (const meta of list.slice(0, 5000)) {
-    try {
-      const { meta: full, secrets: s } = await m.getItem(token, src.name, meta.id);
-      if (!full) continue;
-      items.push({ kind: 'login', title: full.title, urls: full.hosts.map((h) => `https://${h}`), username: s.username, password: s.password, totp: s.otp, sourceId: `${src.slug}/${full.id}`, folder: src.name });
-    } catch {
-      failed++;
+  // A vault renamed in its password manager: the read finds it by its new name (and keeps it).
+  const getItems = m.getItems?.bind(m);
+  const logins = getItems ? await byName(person, src, token, undefined, (name) => getItems(token, name)) : [];
+  if (!getItems) {
+    const list = await byName(person, src, token, undefined, (name) => m.listItems(token, name));
+    for (const meta of list.slice(0, 5000)) {
+      try {
+        logins.push(await m.getItem(token, src.name, meta.id));
+      } catch {
+        failed++;
+      }
     }
+  }
+  const items: ImportedItem[] = [];
+  for (const { meta, secrets: s } of logins.slice(0, 5000)) {
+    if (meta) items.push({ kind: 'login', title: meta.title, urls: meta.hosts.map((h) => `https://${h}`), username: s.username, password: s.password, totp: s.otp, sourceId: `${src.slug}/${meta.id}`, folder: src.name });
   }
   const r = importItems(person, v.slug, items, `connected:${src.manager}`);
   const after = mustRead(person, v.slug);

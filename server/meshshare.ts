@@ -28,9 +28,6 @@ export type MeshShare = {
   /** Empty = owner only; otherwise the named people on this server who may also open the link. */
   people: string[];
   task?: string;
-  /** The same page on the server's tailnet (`https://<host>.ts.net:<port>`), when the server also runs Tailscale: a
-   *  device on Tailscale opens that instead of the sandboxed `/s/<id>/` (dev servers, devservers.ts). */
-  tailnet?: string;
   createdAt: number;
 };
 
@@ -141,7 +138,7 @@ export const SHARE_HEADER = 'x-taskdesk-share';
 /**
  * The share a request of a per-share origin is for: its Host (`<id>.share.localhost`, `<id>.share.<meshName>`), or
  * SHARE_HEADER from the desktop app's network proxy. The server's network node answers only its own names
- * (`tailscale serve` has no wildcard), so the proxy sends such a request to the server's own name with the header;
+ * (its `serve` has no wildcard), so the proxy sends such a request to the server's own name with the header;
  * it is routed exactly like the Host form, and the share's access check is the same.
  */
 export function shareIdOf(rawHost: string, header: string | string[] | undefined, mesh: string | null = null): string | null {
@@ -153,7 +150,7 @@ export function shareIdOf(rawHost: string, header: string | string[] | undefined
 
 /**
  * Builds the isolated per-share origin URL (`http://<id>.share.localhost:<port>` or `http://<id>.share.<mesh>`)
- * for a request arriving on `rawHost`, or null when the host does not support share subdomains (e.g. `*.ts.net`).
+ * for a request arriving on `rawHost`, or null when the host does not support share subdomains (any other name).
  */
 export function shareOriginUrl(id: string, rawHost: string | undefined, mesh: string | null = null): string | null {
   if (!SHARE_ID_RE.test(id) || !rawHost) return null;
@@ -271,7 +268,6 @@ export function createShare(opts: {
   owner: string;
   people?: string[];
   task?: string;
-  tailnet?: string;
   blockedPorts?: number[];
   multi?: boolean;
   now?: number;
@@ -287,7 +283,6 @@ export function createShare(opts: {
   }
   const cleanPeople = [...new Set((opts.people ?? []).map((p) => String(p).trim()).filter((p) => p && p !== opts.owner))];
   const label = String(opts.label ?? '').trim().slice(0, 120) || `Port ${opts.port}`;
-  const tailnet = opts.tailnet && /^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.ts\.net(:\d+)?\/?$/i.test(opts.tailnet) ? opts.tailnet.replace(/\/$/, '') : undefined;
   const list = load();
   // Reuse an existing share by the same owner on the same port (updating label/people) to avoid duplicate links.
   const existing = list.find((s) => s.owner === opts.owner && s.port === opts.port);
@@ -297,7 +292,6 @@ export function createShare(opts: {
       label,
       people: cleanPeople,
       ...(opts.task ? { task: opts.task } : {}),
-      ...(tailnet ? { tailnet } : {}),
     };
     save(list.map((s) => (s.id === existing.id ? updated : s)));
     return updated;
@@ -309,7 +303,6 @@ export function createShare(opts: {
     owner: opts.owner,
     people: cleanPeople,
     ...(opts.task ? { task: opts.task } : {}),
-    ...(tailnet ? { tailnet } : {}),
     createdAt: opts.now ?? Date.now(),
   };
   save([...list, share]);
@@ -489,15 +482,6 @@ export function proxyShareUpgrade(
   socket.on('error', () => up.destroy());
   socket.on('close', () => up.destroy());
   up.on('close', () => socket.destroy());
-}
-
-/** Where `/s/<id>/<rest>` sends a device that reached the server on its tailnet name (`*.ts.net`): the share's own
- *  tailnet address (kept by devservers.ts), or null (another host, or a share without one: the sandboxed fallback). */
-export function shareTailnetRedirect(share: MeshShare, rawHost: string | undefined, rest: string, search = ''): string | null {
-  if (!share.tailnet || !rawHost) return null;
-  const host = rawHost.trim().toLowerCase().replace(/:\d+$/, '');
-  if (!host.endsWith('.ts.net')) return null;
-  return `${share.tailnet}${rest.startsWith('/') ? rest : `/${rest}`}${search}`;
 }
 
 /**

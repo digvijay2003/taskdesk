@@ -4,9 +4,9 @@
 // POST /api/usage/plan {account, plan} picks an account's plan (admins; the single person outside a shared server).
 import { setImmediate, setTimeout } from 'node:timers/promises';
 import type { Router } from './router.ts';
-import { json, readBody, route } from './router.ts';
+import { json, jsonGz, readBody, route } from './router.ts';
 import { SOURCES, VENDORS, detectPlan, feeRows, loadPicks, planPrices, savePick, type FeeRow, type Sub } from '../fees.ts';
-import { KINDS, accountEmailOf, accountOf, codexPlan, googleAccountPlan, getProvider, listProviders, type Kind } from '../providers.ts';
+import { KINDS, accountEmailOf, accountOf, codexPlan, googleAccountPlan, listProviders, type Kind } from '../providers.ts';
 import { agentSpec } from '../acpagents.ts';
 import { kitJson } from '../kit.ts';
 import { planTokenOf } from '../accounts.ts';
@@ -136,11 +136,12 @@ export function plansLoading(s: Pick<PlanSnapshot, 'busy'>): PlanVendor[] {
 /** The ACP agents (Kiro, Cursor, …) tasks ran on in the period: they report no usage, so their cost is not counted. */
 function otherAgents(ctx: Ctx, all: boolean, from: number, to: number): string[] {
   const names = new Set<string>();
+  const providers = new Map(listProviders().map((p) => [p.id, p]));
   for (const t of listTasks()) {
     if (!t.provider || t.updatedAt < from || t.createdAt > to) continue;
     if (!all && (!ctx.person || t.owner !== ctx.person)) continue;
-    const p = getProvider(t.provider);
-    if (p.kind === 'acp') names.add(agentSpec(p.agent)?.label ?? p.name);
+    const p = providers.get(t.provider);
+    if (p?.kind === 'acp') names.add(agentSpec(p.agent)?.label ?? p.name);
   }
   return [...names].sort();
 }
@@ -210,7 +211,7 @@ export function register(router: Router) {
     const subscriptions = fees.reduce((x, f) => x + f.inPeriod, 0);
     if (compact) {
       const perUse = split.providers.reduce((sum, p) => sum + p.perUse, 0);
-      return json(res, 200, {
+      return jsonGz(req, res, 200, {
         ...report,
         total: { cost: split.work, perUse, subscriptions, paid: subscriptions + perUse, calls: rows.length },
         // Old apps: wait for the plans and say "Updating subscription costs…". plansLoading: the vendors not known yet.
@@ -238,7 +239,7 @@ export function register(router: Router) {
     return json(res, 200, {
       ...summary,
       ...report,
-      total: { ...summary.total, perUse: summary.total.paid, subscriptions, paid: summary.total.paid + subscriptions },
+      total: { ...summary.total, cost: split.work, perUse: summary.total.paid, subscriptions, paid: summary.total.paid + subscriptions },
       daily: summary.daily.map((d) => ({ ...d, paid: d.paid + subscriptions / span })),
     });
   });

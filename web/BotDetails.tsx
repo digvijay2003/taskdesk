@@ -43,7 +43,7 @@ import { toggleAllJobs, toggleJob } from "./jobs.tsx";
 import { ago } from "./md.tsx";
 import { cronText, schedTitle } from "./Panel.tsx";
 import { amAdmin, getMe, initial, isMine, isMultiplayer, myId, personColor, personName } from "./team.ts";
-import { Button, Chip, Dialog, IconButton, Select, Skeleton, Switch } from "./ui.tsx";
+import { Button, Chip, Dialog, IconButton, IconRow, Select, Skeleton, Switch } from "./ui.tsx";
 import { record, undoable } from "./undo.ts";
 import { safeHref } from "./links.ts";
 import { STATUS_LABEL, type WorkStatus } from "./worklist.ts";
@@ -241,10 +241,7 @@ function LevelPicker({
           );
         })}
       </div>
-      <div className="bento-lv-hint">
-        <I.info />
-        <span>{tr(LEVEL_DESCRIPTIONS[level])}</span>
-      </div>
+      <IconRow as="div" wrap className="bento-lv-hint" icon={<I.info />}>{tr(LEVEL_DESCRIPTIONS[level])}</IconRow>
     </>
   );
 }
@@ -1377,8 +1374,8 @@ function WorkView({ task, autoAdd }: { task: Task; autoAdd?: boolean }) {
   const onCount = jobs.filter((j) => !j.paused).length;
   const allOn = jobs.length > 0 && onCount === jobs.length;
   const workItems = task.work ?? [];
-  const [adding, setAdding] = useState(!!autoAdd);
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState<{ text: string } | null>(autoAdd ? { text: "" } : null);
+  const adding = draft !== null;
   const [busy, setBusy] = useState(false);
   const addInput = useRef<HTMLInputElement>(null);
 
@@ -1387,7 +1384,7 @@ function WorkView({ task, autoAdd }: { task: Task; autoAdd?: boolean }) {
   }, [adding]);
 
   const addWork = async () => {
-    const title = draft.trim();
+    const title = draft?.text.trim();
     if (!title || busy) return;
     setBusy(true);
     try {
@@ -1396,8 +1393,8 @@ function WorkView({ task, autoAdd }: { task: Task; autoAdd?: boolean }) {
         () => api.setWork(task.id, { title, status: "backlog" }),
         (r) => r.item && api.setWork(task.id, { id: r.item.id, remove: true }),
       );
-      setDraft("");
-      setAdding(false);
+      // The input stays editable while Add is pending. Only close the edit that was submitted.
+      setDraft((current) => current === draft ? null : current);
     } catch (e) {
       flash((e as Error).message);
     } finally {
@@ -1522,7 +1519,7 @@ function WorkView({ task, autoAdd }: { task: Task; autoAdd?: boolean }) {
       )}
 
       {mine && !adding && (
-        <Button variant="outline" className="bento-dashed-btn" onClick={() => setAdding(true)}>
+        <Button variant="outline" className="bento-dashed-btn" onClick={() => setDraft({ text: "" })}>
           <I.plus /> {tr("Add work")}
         </Button>
       )}
@@ -1536,12 +1533,12 @@ function WorkView({ task, autoAdd }: { task: Task; autoAdd?: boolean }) {
         >
           <Input
             ref={addInput}
-            value={draft}
+            value={draft.text}
             placeholder={tr("What should run, and when?")}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={(e) => setDraft({ text: e.target.value })}
             className="bento-flex1"
           />
-          <Button variant="primary" type="submit" busy={busy} disabled={busy || !draft.trim()}>
+          <Button variant="primary" type="submit" busy={busy} disabled={busy || !draft.text.trim()}>
             {tr("Add")}
           </Button>
         </form>

@@ -35,6 +35,7 @@ test('Mine offers only groups with visible rows, including ungrouped and recent 
   assert.deepEqual([...visibleGroupIds(mine(true), 100, 10)], ['work', 'none', 'recent']);
   assert.deepEqual([...visibleGroupIds(mine(false), 100, Infinity)], ['work', 'recent', 'old']);
   assert.equal(visibleGroupIds([], 100, 10).size, 0);
+  assert.deepEqual([...mineGroupIds([], 'mine', 'me', true, false, 100, 10, ['new', 'next'])!], ['new', 'next'], 'groups just made, still empty');
 });
 
 test('what each filter shows; what agents do never shows', () => {
@@ -210,7 +211,7 @@ test('the shared Display cases (web/issues.cases.json, also run by the phone app
     names: { titles: string[]; titleOrder: string[]; labels: string[]; labelOrder: string[] };
     defaults: { list: string; board: string; boardHasNone: boolean }; recent: { now: number; cases: { status: string; doneAgoDays: number; shown: boolean }[] };
     lanes: { cases: { who: Who; team: boolean; lanes: string[]; people: string }[] };
-    mineGroups: { now: number; me: string; rows: { group?: string; status: string; assignee: string | null; doneAgoDays: number }[]; cases: { who: Who; team: boolean; simple: boolean; windowDays: number | null; expect: string[] | null }[] };
+    mineGroups: { now: number; me: string; rows: { group?: string; status: string; assignee: string | null; doneAgoDays: number }[]; cases: { who: Who; team: boolean; simple: boolean; windowDays: number | null; made?: string[]; expect: string[] | null }[] };
   };
   for (const m of c.moves) assert.deepEqual(dropFields(c.rows[0], m.by, m.from, m.to, m.name), m.expect);
   for (const o of c.ordering) assert.equal([...c.rows].sort(orderSorter<Row>(o.order, o.dir)).map((x) => x.n).join(''), o.expect, `${o.order} ${o.dir}`);
@@ -232,7 +233,7 @@ test('the shared Display cases (web/issues.cases.json, also run by the phone app
   const mg = c.mineGroups;
   const mgRows = mg.rows.map((r) => ({ ...r, doneAt: mg.now - r.doneAgoDays * 86_400_000, updatedAt: 0 }));
   for (const m of mg.cases) {
-    const ids = mineGroupIds(mgRows, m.who, mg.me, m.team, m.simple, mg.now, m.windowDays === null ? Infinity : m.windowDays * 86_400_000);
+    const ids = mineGroupIds(mgRows, m.who, mg.me, m.team, m.simple, mg.now, m.windowDays === null ? Infinity : m.windowDays * 86_400_000, m.made);
     assert.deepEqual(ids && [...ids].sort(), m.expect, `group chips ${JSON.stringify(m)}`);
   }
 });

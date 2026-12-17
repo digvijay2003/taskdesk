@@ -347,13 +347,10 @@ export function GoalDetailChart({ goal }: { goal: Goal }) {
     : <div className="goal-head"><Trend goal={goal} /></div>;
 }
 
-export function ChatGraph({ task, graph }: { task: Task; graph: ReturnType<typeof useChatGraph> }) {
+export function ChatGraph({ task, graph, onOpen }: { task: Task; graph: ReturnType<typeof useChatGraph>; onOpen?: (goalId: string) => void }) {
   const tr = useT();
   const { available, goal, hidden, choose, toggle } = graph;
-  const chartId = useId();
-  const [expandedGoal, setExpandedGoal] = useState<string>();
   if (!goal || hidden) return null;
-  const expanded = expandedGoal === goal.id;
   return (
     <div className="bot-chat-graph">
       <div className="bot-chat-graph-inner">
@@ -362,16 +359,10 @@ export function ChatGraph({ task, graph }: { task: Task; graph: ReturnType<typeo
             options={available.map((item) => ({ value: item.id, label: item.metric }))} />
         )}
         <div className="bot-chat-graph-tile">
-          <GoalTile task={task} goal={goal} expanded={expanded} controls={expanded ? chartId : undefined}
-            onOpen={() => setExpandedGoal(expanded ? undefined : goal.id)} />
+          <GoalTile task={task} goal={goal} onOpen={() => onOpen?.(goal.id)} />
           <IconButton className="bot-chat-graph-hide" size="sm" label={tr("Hide graph")} tip={tr("Hide graph · Restore from More actions")}
             onClick={toggle}><I.close /></IconButton>
         </div>
-        {expanded && (
-          <Card id={chartId} className="bot-chat-graph-detail">
-            <GoalDetailChart key={goal.id} goal={goal} />
-          </Card>
-        )}
       </div>
     </div>
   );

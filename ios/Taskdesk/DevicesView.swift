@@ -33,12 +33,6 @@ struct DevicesView: View {
         // like it did nothing.
         ScrollViewReader { proxy in
             List {
-                // Transition banner while the pairing is over Tailscale; remove with the Tailscale code (TAS-298).
-                if store.pairing?.isDemo != true, let text = ServerInfo.tailscaleNotice(tailscale: store.pairing?.overTailscale == true) {
-                    Section { TailscaleNote(text: text) }
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
-                }
                 if let error { Section { Text(error).foregroundStyle(.red).font(.subheadline) }.id("top-error") }
                 addMenu
                 if places != nil, mesh != nil {
@@ -158,12 +152,51 @@ struct DevicesView: View {
         }
     }
 
+    /// The web's icon columns (web/Places.tsx, Android DevicesScreen.kt): a state dot, the name with under it only what
+    /// is wrong (red) or the host/net name, then fixed cells: new chats start here, runs agents, free memory, running
+    /// chats; a long press on a cell says it in words.
     private func deviceRow(_ device: EnvDevice) -> some View {
-        HStack {
+        let offline = device.state == .offline
+        let sub: String? = if let err = device.error {
+            err.isEmpty ? tr("Not reachable") : "\(tr("Not reachable")) · \(err)"
+        } else if device.me {
+            device.netName
+        } else if device.place == nil && offline {
+            tr("Offline")
+        } else {
+            device.ssh ?? device.host
+        }
+        let stateTip: String? = switch device.state {
+        case .working: device.tasks == 1 ? tr("Working · 1 chat") : tr("Working · {n} chats", ["n": device.tasks])
+        case .online: tr("Online")
+        case .offline: tr("Offline")
+        case .unknown: nil
+        }
+        let dotTone: DotTone = device.error != nil ? .bad : (device.state == .working || device.state == .online) ? .ok : offline ? .wait : .muted
+        let runs = device.kind == .computer && device.place != nil && !offline && device.error == nil
+        let chats = device.place != nil && device.error == nil
+        let actions = deviceActions(device)
+        return HStack(spacing: 6) {
             Button { selected = selected == device.id ? nil : device.id } label: {
-                EnvDeviceLabel(device: device).frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 8) {
+                    Dot(tone: dotTone, label: stateTip).frame(width: 14, height: IconCol.side).tipOnHold(stateTip)
+                    IconColWho(name: device.me ? tr("This device") : device.name, sub: sub, bad: device.error != nil)
+                    HStack(spacing: 0) {
+                        IconCell(symbol: device.isDefault ? "plus" : nil, tip: device.isDefault ? tr("New chats start here") : nil)
+                        IconCell(symbol: runs ? "play" : nil, tip: runs ? tr("Runs agents") : nil)
+                        if let mb = device.memMb {
+                            NumCell(n: Int((mb / 1024).rounded()), symbol: "memorychip", tip: tr("{n} GB free", ["n": String(format: "%.1f", mb / 1024)]), width: 52, text: tr("{n} GB", ["n": Int((mb / 1024).rounded())]))
+                        } else {
+                            NumCell(n: nil, symbol: "memorychip", tip: "", width: 52)
+                        }
+                        if chats {
+                            NumCell(n: device.tasks, symbol: "bubble.left", tip: device.tasks == 1 ? tr("1 chat") : tr("{n} chats", ["n": device.tasks]), width: 34, text: "\(device.tasks)")
+                        } else {
+                            NumCell(n: nil, symbol: "bubble.left", tip: "", width: 34)
+                        }
+                    }
+                }
             }.buttonStyle(.borderless)
-            let actions = deviceActions(device)
             let canRename = device.device != nil
             if !actions.isEmpty || canRename {
                 Menu {
@@ -175,8 +208,10 @@ struct DevicesView: View {
                     }
                     actionButtons(device, actions)
                 } label: {
-                    Image(systemName: "ellipsis").frame(width: 32, height: 32)
+                    Image(systemName: "ellipsis").frame(width: 28, height: 28)
                 }.accessibilityLabel(tr("Actions"))
+            } else {
+                Color.clear.frame(width: 28, height: 1)
             }
         }
     }

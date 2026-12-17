@@ -80,7 +80,9 @@ object Cards {
         open.lastOrNull { it.proposal == null }?.let { return Dock(ask = it) }
         Stacks.openStack(events)?.let { return Dock(stack = it) }
         open.lastOrNull { it.proposal != null && proposalShown(it.proposal, me) }?.let { return Dock(proposal = it) }
-        return Dock(done = openDoneOf(events))
+        openDoneOf(events)?.let { return Dock(done = it) }
+        Stacks.monitorStack(events)?.let { return Dock(stack = it) }
+        return Dock()
     }
 
     /** What the toast says after a proposal's option (`reply`: the option's reply): a takeover's yes or no, else "Sent". */
@@ -245,9 +247,12 @@ object Cards {
         }
     }
 
+    private val EMPHASIS = Regex("""(^|[^\p{L}\p{N}_])(__?)(?=\S)(.+?)(?<=\S)\2(?![\p{L}\p{N}_])""")
+
     /** The first sentence of a done card's summary: what an older done card folds to. */
     fun firstSentence(text: String): String {
-        val t = text.trim().replace(Regex("[*_`#]"), "").lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().trim()
+        // `_`/`__` only as emphasis: an underscore inside a name (`parse_date`) stays (web/headline.ts `noMarks`).
+        val t = text.trim().replace(EMPHASIS, "$1$3").replace(Regex("[*`#]"), "").lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().trim()
         val m = Regex("""^(.+?[.!?])(\s|$)""").find(t)
         return m?.groupValues?.get(1) ?: t
     }

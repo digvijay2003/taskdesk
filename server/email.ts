@@ -311,7 +311,7 @@ export function emailStatus(person: string | null): EmailStatus {
 
 const live = (person: string | null) => conns.get(keyOf(person))?.state === 'connected' && isLinked(person) && !!files.read(person).to;
 
-/** An address on this machine, a private network, link-local or the tailnet (100.64.0.0/10): never a mail server. */
+/** An address on this machine, a private network, link-local or the CGNAT range of the Taskdesk network (100.64.0.0/10): never a mail server. */
 export { internalAddress };
 
 /** The server's address, looked up once and checked, so the connection goes where the check looked. */

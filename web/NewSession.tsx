@@ -1,6 +1,6 @@
 import { Camera } from "./Camera.tsx";
 // Start a task like a new session in Claude Code desktop: a big composer in the middle, folder and model in its bar.
-import { type Draft, type DraftFile, openDraft, read, saveDraft, shownError, write } from './newdraft.ts';
+import { type Draft, type startFiles, openDraft, read, saveDraft, shownError, write } from './newdraft.ts';
 import { modKey } from './keys.ts';
 import { keptKey, RefChips, useAttachments } from './Attach.tsx';
 import { cutLine, dropRef, goneRefs, insertRef, plainRefs, promptFirstLine } from './imagerefs.ts';
@@ -157,7 +157,7 @@ export type NewTask = {
   project?: string;
   projectId?: string;
   /** its uploaded files: a failed or undone start brings them back with the text */
-  files?: Promise<DraftFile[]>;
+  files?: ReturnType<typeof startFiles>;
   /** The repeat choice of this start (not of the next New task). */
   repeat?: Repeat;
 };

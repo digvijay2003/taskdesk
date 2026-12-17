@@ -12,8 +12,12 @@ import kotlinx.serialization.Serializable
 object Stacks {
     /** The option of a pick without an option (server/stack.ts SKIP): Skip, or the person's instructions alone. */
     const val SKIP = -1
+    /** Grace window before queued picks go to the agent (matches server/stack.ts GRACE_MS / BUNDLE_MAX_MS). */
+    const val GRACE_MS = 5_000.0
+    const val BUNDLE_MAX_MS = 15_000.0
 
     data class Counts(val total: Int, val waiting: Int, val decided: Int, val running: Int, val done: Int, val failed: Int, val withdrawn: Int)
+    data class FilterCounts(val all: Int, val open: Int, val active: Int, val done: Int)
 
     /** An optimistic local pick held while `stack-pick` is in flight or before the server's update arrives (web/stack.ts). */
     @Serializable
@@ -49,6 +53,61 @@ object Stacks {
     /** The stack that waits: the newest one not closed and not rewound, with a card that waits. */
     fun openStack(events: List<ChatEvent>): ChatEvent? =
         events.lastOrNull { it.kind == "stack" && it.hidden == null && it.closed.isNullOrEmpty() && it.cards.orEmpty().any(::waiting) }
+
+    /** A stack whose cards are all decided yet still in flight (queued in grace, sent, or running) and not superseded
+     *  by a newer done card: stays in the dock as a live progress monitor (web/stack.ts `monitorStackOf`). */
+    fun monitorStack(events: List<ChatEvent>): ChatEvent? {
+        for (i in events.lastIndex downTo 0) {
+            val e = events[i]
+            if (e.hidden != null) continue
+            if (e.kind == "done") return null
+            if (e.kind == "stack" && e.closed.isNullOrEmpty()) {
+                val cards = e.cards.orEmpty()
+                if (cards.any(::waiting)) return null
+                if (cards.any { it.state == "decided" || it.state == "running" }) return e
+            }
+        }
+        return null
+    }
+
+    /** Decided cards still inside the 5 s grace window (not yet handed to the agent). */
+    fun unsent(cards: List<StackCard>): List<StackCard> =
+        cards.filter { it.state == "decided" && it.decision != null && it.decision.sent != true }
+
+    /** When queued picks flush to the agent (matches server/stack.ts `flushAt`), or null when none wait in grace. */
+    fun graceDueAt(cards: List<StackCard>): Double? {
+        val times = unsent(cards).mapNotNull { it.decision?.at }.filter { it.isFinite() }
+        if (times.isEmpty()) return null
+        return minOf(times.max() + GRACE_MS, times.min() + BUNDLE_MAX_MS)
+    }
+
+    /** Remaining whole seconds for the grace countdown bar (clamped to 0..BUNDLE_MAX_MS/1000). */
+    fun graceCountdownSec(dueAt: Double?, now: Double): Int {
+        if (dueAt == null) return 0
+        val rem = (dueAt - now).coerceIn(0.0, BUNDLE_MAX_MS)
+        return kotlin.math.ceil(rem / 1000.0).toInt()
+    }
+
+    /** Overview & live-monitor filter buckets ("all", "open", "active", "done"). */
+    fun filterCards(cards: List<StackCard>, filter: String, allowWithdrawn: Boolean = false): List<StackCard> {
+        val base = if (allowWithdrawn) cards else shown(cards)
+        return when (filter) {
+            "open" -> base.filter(::waiting)
+            "active" -> base.filter { it.state == "decided" || it.state == "running" }
+            "done" -> base.filter { it.state == "done" || it.state == "failed" }
+            else -> base
+        }
+    }
+
+    fun filterCounts(cards: List<StackCard>, allowWithdrawn: Boolean = false): FilterCounts {
+        val base = if (allowWithdrawn) cards else shown(cards)
+        return FilterCounts(
+            all = base.size,
+            open = base.count(::waiting),
+            active = base.count { it.state == "decided" || it.state == "running" },
+            done = base.count { it.state == "done" || it.state == "failed" },
+        )
+    }
 
     /** Applies optimistic local closes so a closed stack leaves the dock at once, before the server confirms. */
     fun applyingClosed(events: List<ChatEvent>, closed: Map<String, String>): List<ChatEvent> =

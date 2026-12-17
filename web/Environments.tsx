@@ -12,7 +12,7 @@ import { api, type MeshDevice, type PairedMacRow, type Place } from "./api.ts";
 import { computerLabel } from "./device.ts";
 import { ENV_EVENT, takeEnvironmentsAction } from "./envaction.ts";
 import { usePlaces } from "./Places.tsx";
-import { actionsFor, envDevices, fitView, GROUPS, layoutMap, removeTarget, zoomAt, type EnvAction, type EnvDevice, type EnvKind, type MapLayout, type View } from "./envmap.ts";
+import { actionsFor, envDevices, fitView, GROUPS, layoutMap, placeSaveBody, removeTarget, zoomAt, type EnvAction, type EnvDevice, type EnvKind, type MapLayout, type View } from "./envmap.ts";
 import { JoinBox, useMeshJoin, useMeshShares, useMeshSsh } from "./Network.tsx";
 import { SetAdvanced } from "./Settings.tsx";
 import type { Servers } from "./ServerSwitch.tsx";
@@ -95,8 +95,8 @@ export function EnvironmentsPage({ flash, servers, mesh, places: placesOn, serve
   const devices = useMemo(() => {
     const basePlaces = (places ?? []).map((p) => ({ ...p, name: serverText(p.name) }));
     const hasMyMac = basePlaces.some((p) => p.id === "my-mac");
-    // Paired computers that are not on the Taskdesk network and not already shown as my-mac (e.g. an offline Tailscale
-    // computer or a second paired Mac) still appear under Computers and on the map.
+    // Paired computers that are not on the Taskdesk network and not already shown as my-mac (e.g. an offline computer
+    // or a second paired Mac) still appear under Computers and on the map.
     const extraMacPlaces = macs
       .filter((m) => !meshDevices.some((d) => d.id === m.id) && !(m.primary && hasMyMac))
       .map((m) => ({
@@ -214,8 +214,9 @@ export function EnvironmentsPage({ flash, servers, mesh, places: placesOn, serve
     } else if (what === "place" && d.place) {
       const p = places?.find((x) => x.id === d.place) as Place | undefined;
       setPlaces((l) => l?.filter((x) => x.id !== d.place) ?? l);
-      if (p?.ssh) record(tr("Removed {name}", { name: d.name }), () => api.addPlace({ name: p.name, ssh: p.ssh! }).then(() => reload()));
-      flash(tr("Removed {name}.", { name: d.name }), { undo: !!p?.ssh });
+      const undoPlace = p ? placeSaveBody(p, p.name) : null;
+      if (undoPlace) record(tr("Removed {name}", { name: d.name }), () => api.addPlace(undoPlace).then(() => reload()));
+      flash(tr("Removed {name}.", { name: d.name }), { undo: !!undoPlace });
       api.removePlace(d.place).catch((e) => (setError((e as Error).message), reload()));
     } else if (what === "server" && d.server) {
       servers.remove(d.server);
@@ -247,10 +248,12 @@ export function EnvironmentsPage({ flash, servers, mesh, places: placesOn, serve
       flash(tr("Renamed to {name}.", { name: clean }), { undo: true });
     } else if (d.kind === "ssh" && d.place) {
       const p = places?.find((x) => x.id === d.place);
-      if (!p?.ssh) return;
-      await api.addPlace({ id: p.id, name: clean, ssh: p.ssh, ...(p.home ? { home: p.home } : {}) });
+      const body = p ? placeSaveBody(p, clean) : null;
+      if (!p || !body) return;
+      await api.addPlace(body);
       void reload();
-      record(tr("Renamed to {name}.", { name: clean }), () => api.addPlace({ id: p.id, name: prevName, ssh: p.ssh!, ...(p.home ? { home: p.home } : {}) }).then(() => reload()));
+      const undoBody = placeSaveBody(p, prevName);
+      record(tr("Renamed to {name}.", { name: clean }), () => (undoBody ? api.addPlace(undoBody).then(() => reload()) : Promise.resolve()));
       flash(tr("Renamed to {name}.", { name: clean }), { undo: true });
     }
   };

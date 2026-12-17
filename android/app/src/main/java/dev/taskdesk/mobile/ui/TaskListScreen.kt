@@ -227,9 +227,11 @@ fun TaskListScreen(
     /** "Share to…" (SharePickerScreen.kt): the list picks where a share goes. A row or a Bot is the pick (`onOpen`),
      *  New task sits on top, a search filters the rows; no swipes, no menus. */
     pick: ListPick? = null,
-    /** Transition banner (ServerInfo.tailscaleNotice): the pairing is over Tailscale; null: none. Remove with the
-     *  Tailscale code (TAS-298). */
-    tailscaleNotice: String? = null,
+    /** Server health warning notice (GET /api/system, web/App.tsx SystemLine); null when healthy or hidden until tomorrow. */
+    systemNotice: dev.taskdesk.mobile.api.SystemStatus? = null,
+    fixingSystem: Boolean = false,
+    onFixSystem: (() -> Unit)? = null,
+    onHideSystem: (() -> Unit)? = null,
     /** Two saved servers or more: the current one's name under the title, a tap lists them to switch (or add one). */
     servers: ServerChoice? = null,
     /** The person's projects (Projects.kt): while they sort by projects, the rows go under a heading per project. */
@@ -393,7 +395,16 @@ fun TaskListScreen(
                     }
                 }
             }
-            if (pick == null && tailscaleNotice != null) TailscaleNote(tailscaleNotice)
+            if (pick == null && systemNotice != null) {
+                val fixTask = tasks.firstOrNull { it.systemFix == true && it.status != "archived" }
+                SystemNoticeBanner(
+                    sys = systemNotice,
+                    fixTask = fixTask,
+                    fixing = fixingSystem,
+                    onFix = if (fixTask != null) ({ onOpen(fixTask.id) }) else onFixSystem,
+                    onHide = if (systemNotice.canHide) onHideSystem else null,
+                )
+            }
             // The first read after coming to the front (the iPhone's "Updating…"), else offline or the last error.
             if (updating && !offline && tasks.isNotEmpty()) ShimmerText(tr("Updating…"), Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium)
             else if (offline) Text(tr("Offline · view only"), color = p.inkFaint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
@@ -536,7 +547,7 @@ fun TaskListScreen(
                         if (s.head != null) item(key = "head-" + s.head.substringBefore(" ·")) {
                             val offer = s.head.startsWith(OFFER_HEAD)
                             Row(Modifier.semantics(mergeDescendants = true) { heading() }.padding(start = 16.dp, top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                if (offer) { Icon(Glyphs.Handover, null, tint = p.info, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(6.dp)) }
+                                if (offer) { Icon(Glyphs.Handover, null, tint = p.info, modifier = Modifier.size(IconSize.inline)); Spacer(Modifier.width(6.dp)) }
                                 Text(sectionHead(s.head), style = MaterialTheme.typography.labelMedium, fontWeight = if (offer) FontWeight.SemiBold else FontWeight.Medium, color = if (offer) p.info else p.inkMuted)
                             }
                         }
@@ -783,15 +794,15 @@ private fun ProjectHead(
             .padding(start = 12.dp, top = 10.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(if (folded) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.Filled.KeyboardArrowDown, null, tint = p.inkMuted, modifier = Modifier.size(18.dp))
+        Icon(if (folded) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.Filled.KeyboardArrowDown, null, tint = p.inkMuted, modifier = Modifier.size(IconSize.row))
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
             Text(name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false).padding(start = 4.dp))
             Text("$count", style = MaterialTheme.typography.labelMedium, color = p.inkFaint, modifier = Modifier.padding(start = 6.dp))
         }
-        if (onNew != null) IconButton(onClick = onNew) { Icon(Icons.Filled.Add, tr("New chat in {project}", "project" to name), tint = p.inkMuted, modifier = Modifier.size(20.dp)) }
+        if (onNew != null) IconButton(onClick = onNew) { Icon(Icons.Filled.Add, tr("New chat in {project}", "project" to name), tint = p.inkMuted, modifier = Modifier.size(IconSize.row)) }
         if (onOpen != null || onNew != null || onEdit != null || onRemove != null) Box {
-            IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, tr("More"), tint = p.inkMuted, modifier = Modifier.size(20.dp)) }
+            IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, tr("More"), tint = p.inkMuted, modifier = Modifier.size(IconSize.row)) }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 if (onOpen != null) DropdownMenuItem(text = { Text(tr("Open project")) }, onClick = { menu = false; onOpen() })
                 if (onNew != null) DropdownMenuItem(text = { Text(tr("New chat in {project}", "project" to name)) }, onClick = { menu = false; onNew() })
@@ -837,7 +848,7 @@ private fun ViewTiles(tiles: List<ViewTile>, onSegment: (Segment) -> Unit) {
                 verticalArrangement = Arrangement.Center,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(t.icon, null, tint = p.inkMuted, modifier = Modifier.size(20.dp))
+                    Icon(t.icon, null, tint = p.inkMuted, modifier = Modifier.size(IconSize.row))
                     if (t.loading) Skeleton(Modifier.padding(start = 6.dp), width = 24.dp, height = 12.dp)
                     else (t.count ?: 0).takeIf { it > 0 }?.let { Count(it, modifier = Modifier.padding(start = 6.dp)) }
                 }
@@ -848,12 +859,68 @@ private fun ViewTiles(tiles: List<ViewTile>, onSegment: (Segment) -> Unit) {
     }
 }
 
-/** Transition banner: this phone reaches the server over Tailscale, which the next release drops; says to join the
- *  Taskdesk network (ServerInfo.tailscaleNotice). A line like the list's offline and error lines, above the task list
- *  and at the top of Settings › Environments. Remove with the Tailscale code (TAS-298). */
+/** Server health warning banner above the task list (matches web/App.tsx SystemLine and iOS SystemNoticeBanner).
+ *  Hides until the next calendar day via `onHide`; "Disk full: cannot save" never hides (`onHide == null`). */
 @Composable
-internal fun TailscaleNote(text: String) {
-    Text(text, color = LocalPalette.current.inkMuted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+private fun SystemNoticeBanner(
+    sys: dev.taskdesk.mobile.api.SystemStatus,
+    fixTask: TaskItem?,
+    fixing: Boolean,
+    onFix: (() -> Unit)?,
+    onHide: (() -> Unit)?,
+) {
+    val p = LocalPalette.current
+    fun gb(bytes: Double): String {
+        val g = bytes / 1_073_741_824.0
+        return if (g >= 100) String.format(java.util.Locale.US, "%.0f GB", g) else String.format(java.util.Locale.US, "%.1f GB", g)
+    }
+    val diskBad = sys.low || !sys.saveError.isNullOrEmpty()
+    val title = listOfNotNull(
+        if (!sys.saveError.isNullOrEmpty()) tr("Disk full: cannot save") else if (sys.low) tr("Disk almost full") else null,
+        if (sys.memLow) tr("Memory almost full") else null,
+        if (sys.cpuHigh) tr("CPU busy for a minute") else null,
+    ).joinToString(" · ")
+    val meta = listOfNotNull(
+        if (diskBad) tr("{free} free of {total}", "free" to gb(sys.free), "total" to gb(sys.total)) else null,
+        if (sys.memLow) tr("{used} of {total} used", "used" to gb(sys.memUsed), "total" to gb(sys.memTotal)) else null,
+        if (sys.cpuHigh) tr("CPU {n}% over the last minute", "n" to kotlin.math.round(sys.cpuAvg).toInt()) else null,
+        fixTask?.let { if (it.status == "working") tr("An agent is on it") else tr("An agent waits for you") },
+    ).joinToString(" · ")
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(p.dangerSoft)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, color = p.danger, style = MaterialTheme.typography.labelLarge)
+            if (meta.isNotEmpty()) Text(meta, color = p.danger.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall)
+        }
+        if (onFix != null) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .border(1.dp, p.danger, RoundedCornerShape(6.dp))
+                    .clickable(enabled = !fixing, role = Role.Button, onClick = onFix)
+                    .padding(horizontal = 9.dp, vertical = 5.dp),
+            ) {
+                Text(
+                    if (fixTask != null) tr("Open") else if (fixing) tr("Starting…") else tr("Fix it"),
+                    color = p.danger,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
+        }
+        if (onHide != null) {
+            IconButton(onClick = onHide, modifier = Modifier.size(28.dp)) {
+                Icon(Icons.Filled.Close, contentDescription = tr("Hide until tomorrow"), tint = p.danger.copy(alpha = 0.8f), modifier = Modifier.size(16.dp))
+            }
+        }
+    }
 }
 
 /** The task list as "Share to…" (SharePickerScreen.kt): what was shared on top, New task (`onNew`), Close. */
@@ -997,7 +1064,7 @@ internal fun TaskRow(t: TaskItem, v: View, unread: Boolean = false, owner: dev.t
         // Priority: an amber bolt before the title, and how long it still lasts when it has an end.
         val priority = t.isPriority()
         if (priority) {
-            Icon(Glyphs.Bolt, tr("Priority"), tint = p.amber, modifier = Modifier.size(16.dp))
+            Icon(Glyphs.Bolt, tr("Priority"), tint = p.amber, modifier = Modifier.size(IconSize.inline))
             Spacer(Modifier.width(4.dp))
         }
         if (offerFrom != null) Column(Modifier.weight(1f)) {
@@ -1066,7 +1133,7 @@ fun FittedSegments(labels: List<String>, selected: Int, onSelect: (Int) -> Unit,
 internal fun ago(at: Long, now: Long = System.currentTimeMillis()): String {
     if (now - at in 0 until 60_000) return tr("Just now")
     // Android's own words follow the phone's language; in German the app's own (the phone may be in English).
-    if (dev.taskdesk.mobile.I18n.lang == dev.taskdesk.mobile.Lang.DE && now >= at) {
+    if (dev.taskdesk.mobile.I18n.lang != dev.taskdesk.mobile.Lang.EN && now >= at) {
         val m = (now - at) / 60_000
         return when {
             m < 60 -> tr("{n} min ago", "n" to m)
@@ -1124,7 +1191,7 @@ private fun ServerSwitcher(servers: ServerChoice) {
                 Text(tr("Chats"), fontWeight = FontWeight.SemiBold)
                 servers.currentLabel?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkMuted, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
             }
-            Icon(androidx.compose.material.icons.Icons.Filled.ArrowDropDown, null, tint = p.inkMuted, modifier = Modifier.size(20.dp))
+            Icon(androidx.compose.material.icons.Icons.Filled.ArrowDropDown, null, tint = p.inkMuted, modifier = Modifier.size(IconSize.row))
         }
         DropdownMenu(open, onDismissRequest = { open = false }) {
             servers.entries.forEach { e ->

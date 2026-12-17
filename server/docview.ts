@@ -317,8 +317,10 @@ export function parseDelimited(text: string, sep: string): string[][] {
           i++;
         } else q = false;
       } else f += ch;
-    } else if (ch === '"' && f === '') q = true;
-    else if (ch === sep) {
+    } else if (ch === '"' && f.trim() === '') {
+      f = '';
+      q = true;
+    } else if (ch === sep) {
       row.push(f);
       f = '';
     } else if (ch === '\n' || ch === '\r') {
@@ -1117,7 +1119,7 @@ export async function documentPage(kind: string, name: string, buf: Buffer, shim
 /** A CSV's separator: comma, semicolon (Excel in many countries) or tab. */
 export function guessSep(head: string): string {
   // Remove quoted fields before splitting into records, including a field cut short by the sample boundary.
-  const unquoted = head.replace(/^\uFEFF/, '').replace(/(^|[,;\t\r\n])"(?:[^"]|"")*(?:"|$)/g, '$1');
+  const unquoted = head.replace(/^\uFEFF/, '').replace(/(^|[,;\t\r\n])[ \t]*"(?:[^"]|"")*(?:"|$)/g, '$1');
   const rows = unquoted.split(/\r\n?|\n/).slice(0, 5).filter(Boolean);
   const line = rows.join('\n');
   const count = (c: string) => line.split(c).length - 1;

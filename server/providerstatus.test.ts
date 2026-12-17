@@ -57,3 +57,32 @@ test('invalidation during a status probe: the stale result is not cached', async
     invalidateProviderStatus();
   }
 });
+
+test('Codex reads limits and identity in one process, matching reversed and partial replies', async () => {
+  const { readCodexStatus } = await import('./providers.ts');
+  const bin = path.join(dir, 'fake-codex');
+  const starts = path.join(dir, 'starts');
+  fs.writeFileSync(bin, `#!/usr/bin/env node
+    const fs = require('node:fs');
+    const starts = ${JSON.stringify(starts)};
+    fs.appendFileSync(starts, 'x');
+    const first = fs.readFileSync(starts, 'utf8') === 'x';
+    const send = msg => console.log(JSON.stringify(msg));
+    let limits;
+    require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+      const { id, method } = JSON.parse(line);
+      if (method === 'initialize') send({ id, result: {} });
+      if (method === 'account/rateLimits/read') limits = id;
+      if (method === 'account/read') {
+        send({ id, result: { account: { email: 'alex@example.com' } } });
+        send(first ? { id: limits, result: { rateLimits: { primary: { usedPercent: 23 } } } }
+                   : { id: limits, error: { code: 401 } });
+      }
+    });
+  `, { mode: 0o755 });
+  const result = await readCodexStatus(bin, null);
+  assert.equal(result.email, 'alex@example.com');
+  assert.equal(result.usage?.[0].pct, 23);
+  assert.deepEqual(await readCodexStatus(bin, null), { email: 'alex@example.com', usage: null });
+  assert.equal(fs.readFileSync(starts, 'utf8'), 'xx');
+});

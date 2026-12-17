@@ -5,7 +5,7 @@ import { previewUrlHere } from './netlinks.ts';
 const SHARE_HOST = /^[a-f0-9]{12,32}\.share\.localhost$/i;
 
 /** What a local browser row says: the agent's label, else the page's host and path. A host name is cut to its first label
- *  (host.tailXXXX.ts.net: host); an IP address stays whole, or 127.0.0.1 would show as "127". */
+ *  (host.example.com: host); an IP address stays whole, or 127.0.0.1 would show as "127". */
 export function localBrowserName(p: { url: string; label: string }): string {
   if (p.label.trim()) return p.label.trim();
   // A share link the agent opened without a label: say what it is, not "netshare/<id>/".
@@ -77,7 +77,7 @@ export function localBrowserAgo(at: number, now: number): string {
 
 /** Why a page in the local browser did not load, from the webview's error: `local` a page on the person's computer,
  *  `stopped` nothing listens at its address any more (its dev server ended, or its task closed the port when it was
- *  done; tailscale serve answers HTTP 502 with an empty body when the local port is closed), `other` the rest (or when
+ *  done; a proxy in front answers HTTP 502 with an empty body when the local port is closed), `other` the rest (or when
  *  the dev server is known to be running and the failure is an HTTP/upstream error). */
 export function localBrowserFailure(url: string, error: string, serverRunning = false): 'local' | 'stopped' | 'other' {
   if (/^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(:\d+)?(\/|$)/i.test(url)) return 'local';

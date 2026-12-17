@@ -146,6 +146,15 @@ test('cardBeforeAnswer: a later message of the person in the same turn closes th
   // The follow-up asks something itself: that one needs its answer now.
   assert.equal(cardBeforeAnswer([q, said('Three messages …', 's1'), user('And why to Alex?', 'u2'), tool('t1')], ['u1']), true);
   assert.equal(cardBeforeAnswer([q, said('Three messages …', 's1'), user('And why to Alex?', 'u2'), tool('t1'), said('Because …', 's2')], ['u1']), false);
+  // Answered, then a non-question message, later work and then a new question: that later question is still unanswered.
+  assert.equal(
+    cardBeforeAnswer([q, said('Three messages …', 's1'), user('Something looks broken right now.', 'u2'), tool('t1'), user('And why to Alex?', 'u3'), tool('t2')], ['u1']),
+    true,
+  );
+  assert.equal(
+    cardBeforeAnswer([q, said('Three messages …', 's1'), user('Something looks broken right now.', 'u2'), tool('t1'), user('And why to Alex?', 'u3'), tool('t2'), said('Because …', 's2')], ['u1']),
+    false,
+  );
   // A message Taskdesk sends (a decision stack's picks) neither answers nor closes the window.
   assert.equal(cardBeforeAnswer([q, user('[Decision stack "Mail"] Alice decided a card: …', 'm1', 'system'), tool('t1')], ['u1']), true);
   assert.equal(cardBeforeAnswer([q, tool('t1'), said('The answer …', 's1'), user('[Decision stack "Mail"] Alice decided a card: …', 'm1', 'system')], ['u1']), false);

@@ -127,13 +127,13 @@ export async function linearTeams(key: string): Promise<{ key: string; name: str
   return d.teams.nodes.map((t) => ({ key: t.key, name: t.name })).sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** A person for an email: on a shared server by their logins or git email; alone, everyone is "me". */
+/** A person for an email: on a shared server by their git email; alone, everyone is "me". */
 function personByEmail(): (email: string) => string | null {
   if (!isMultiplayer()) return () => 'me';
   const people = listPeople();
   return (email) => {
     const e = email.toLowerCase();
-    return people.find((p) => p.logins.some((l) => l.toLowerCase() === e) || p.git.email.toLowerCase() === e)?.id ?? null;
+    return people.find((p) => p.git.email.toLowerCase() === e)?.id ?? null;
   };
 }
 
@@ -309,7 +309,8 @@ export async function importGithub(personId: string | null, repos: string[]): Pr
  * list of one column: each line is one cell, so a title with a comma ("Buy milk, eggs and bread") stays whole. */
 export function parseCsv(text: string): string[][] {
   const t = text.replace(/^﻿/, '');
-  const head = t.slice(0, t.search(/\r?\n/) >>> 0 || t.length);
+  // The header line without its quoted names, so "Due date, local" in a ;-file is no comma separator.
+  const head = t.slice(0, t.search(/\r?\n/) >>> 0 || t.length).replace(/"(?:[^"]|"")*"/g, '');
   const [best, parts] = [',', ';', '\t'].map((s) => [s, head.split(s).length] as const).sort((a, b) => b[1] - a[1])[0];
   const sep = parts > 1 ? best : null;
   const rows: string[][] = [];
@@ -439,13 +440,13 @@ export function csvDate(s: string, dayFirst = false): string | null {
 
 const KEY_LIKE = /^([A-Za-z][A-Za-z0-9]{0,9})-(\d{1,7})$/;
 
-/** A person for an assignee cell (email, login or name); alone, anyone named is "me". */
+/** A person for an assignee cell (email, name or id); alone, anyone named is "me". */
 function personByCell(): (cell: string) => string | null {
   if (!isMultiplayer()) return (c) => (c.trim() ? 'me' : null);
   const people = listPeople();
   return (cell) => {
     for (const part of cell.split(/[,;]/).map((x) => x.trim().toLowerCase()).filter(Boolean)) {
-      const p = people.find((x) => x.logins.some((l) => l.toLowerCase() === part) || x.git.email.toLowerCase() === part || x.name.toLowerCase() === part || x.id === part);
+      const p = people.find((x) => x.git.email.toLowerCase() === part || x.name.toLowerCase() === part || x.id === part);
       if (p) return p.id;
     }
     return null;

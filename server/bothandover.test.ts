@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { until } from './testuntil.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-bothandover-'));
 const data = path.join(dir, 'data');
@@ -453,6 +454,25 @@ test('the recipient’s own agent may take an offer for them; the moved task run
   assert.equal(now.remindThen ?? null, null, 'the old owner’s follow-up never runs as bob');
   assert.equal(now.status, 'input', 'an archived task comes back to Needs you');
   assert.equal(now.remindAt, null);
+});
+
+test('a resume note emitted by an archive undo keeps the recipient’s turn for the takeover', async () => {
+  const t = store.createTask({ prompt: 'check the release', cwd: path.join(dir, 'home', 'td-ann', 'Source'), model: 'opus', owner: 'ann' });
+  assert.equal((await offerTask(ctx('ann'), t.id, 'bob')).status, 200);
+  const bobs = store.createTask({ prompt: 'take it', cwd: dir, model: 'opus', owner: 'bob' });
+  store.addEvent(bobs.id, { kind: 'user', text: 'take Ann’s task', by: 'person', person: 'bob', mode: 'continue' });
+  store.updateTask(bobs.id, { status: 'archived' });
+  const restored = await callApi(ctx('bob'), 'POST', `/api/tasks/${bobs.id}/restore`, { status: 'input', pending: 'reply', resume: true });
+  assert.equal(restored.status, 200);
+  const note = await until('archive-undo resume note', () =>
+    store.getEvents(bobs.id).find((e) => e.kind === 'user' && e.by === 'system' && /archived this chat by mistake/.test(e.text)),
+  );
+  assert.ok(note.kind === 'user' && note.resume === true);
+  // An automatic place-move continuation by the orchestrator also leaves the person's message as the turn's start.
+  store.addEvent(bobs.id, { kind: 'user', text: 'You are now on another computer. Continue the task where you stopped.', by: 'orchestrator', mode: 'continue', resume: true });
+  const r = await take(agentOf('bob', bobs.id), t.id);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(store.getTask(t.id)!.owner, 'bob');
 });
 
 test('the recipient may bring an offered task back from Archive and Reminders; others may not', async () => {

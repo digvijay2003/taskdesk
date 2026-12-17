@@ -405,3 +405,14 @@ test('optional AI usage limit (% of subscription or $ actual spend) validates an
   assert.equal(bots.aiLimitState({ mode: 'spend', usd: 25 }, { subPct: 0, paidUsd: 20 }), 'near');
   assert.equal(bots.aiLimitState({ mode: 'spend', usd: 25 }, { subPct: 0, paidUsd: 25 }), 'over');
 });
+
+test('managerStats: the Inbox manager reports its own monthly budget and spend', async () => {
+  const { managerStats } = await import('./inboxmanager.ts');
+  const now = Date.now();
+  const bot = { name: 'Inbox manager', face: 'g:smile', job: 'Sort mail', budget: 10, level: 1, dir: '', since: now - 1000, spends: [{ at: now, usd: 25, what: 'api' }] };
+  const t = { id: 'manager', title: 'Inbox manager', createdAt: now - 1000, updatedAt: now, status: 'input', bot } as never;
+  const stats = managerStats(t, { threads: [], sources: [], managerBatch: {} } as never, true, 0, now);
+  assert.equal(stats.spent, 25);
+  assert.equal(stats.budget, 10);
+  assert.equal(stats.budgetState, 'over');
+});

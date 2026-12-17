@@ -26,7 +26,7 @@ async function listener(slow = 0) {
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ id: `t${made.length}`, prompt: body.prompt }));
   };
-  const server = http.createServer(mobileHandler(api, () => {}, async () => undefined));
+  const server = http.createServer(mobileHandler(api, () => {}));
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   const post = (p: string, body: unknown, key?: string) =>
@@ -150,8 +150,8 @@ async function counting(opts: { slow?: number; status?: number } = {}) {
     res.writeHead(opts.status ?? 200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ run: n }));
   };
-  // Stub localCtx alongside whois: these tests exercise phone idempotency over loopback, not local-caller process lookup.
-  const server = http.createServer(mobileHandler(api, () => {}, async () => undefined, async (_req, ctx) => ctx));
+  // Stub localCtx: these tests exercise phone idempotency over loopback, not local-caller process lookup.
+  const server = http.createServer(mobileHandler(api, () => {}, async (_req, ctx) => ctx));
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const port = (server.address() as { port: number }).port;
   const post = (body: unknown, key: string) =>

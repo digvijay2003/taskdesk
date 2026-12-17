@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import type { ChatEvent } from './store.ts';
 import { approvedNote, checkApprovals, checkOnce, expiredByTime, httpsUrl, openApproval, parseApproval, parseExpires, renewOption, SLOW_MS, WATCH_MS, watched, type Approval } from './approval.ts';
 
-const GUARD = 'https://guard.example.ts.net:8443/?r=ab12';
-const CHECK = 'https://guard.example.ts.net:8443/api/proof/ab12';
+const GUARD = 'https://guard.example.com:8443/?r=ab12';
+const CHECK = 'https://guard.example.com:8443/api/proof/ab12';
 
 const ask = (over: Partial<Extract<ChatEvent, { kind: 'ask' }>> & { approval?: Approval } = {}): ChatEvent => ({
   id: 'a1',

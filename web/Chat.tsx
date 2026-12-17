@@ -6,6 +6,7 @@ import { botTitleText } from "./botface.ts";
 import { ChatGraph, useChatGraph } from "./BotGoal.tsx";
 import { botAlertOf, BotFace, followBotPointer, stopBotPointer } from "./BotFace.tsx";
 import { deferSend, keptKey, RefChips, useAttachments } from "./Attach.tsx";
+import { splitForRestore } from "./restore.ts";
 import { dropRef, goneRefs, imageRef, insertRef, refParts, splitAttachments } from "./imagerefs.ts";
 import { DictationState, HoldBar, useDictationBox, useHoldMark, useVoice, VoiceBar, VoiceError, VoiceHead, VoiceLive, VoiceMic, VOICE_CANCEL, VOICE_RETRY, isVoiceCancelKey, isVoiceRetryKey } from "./Voice.tsx";
 import { around, dictate, takeWorking, type Dictated } from "./voicetext.ts";
@@ -14,7 +15,7 @@ import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState
 import { newMarkIndex, readSeen, saveSeen, seenNow } from "./newmark.ts";
 import { workingText } from "./working.ts";
 import { automationSummary, errorSummary } from "../shared/items/originsummary.ts";
-import { canResume, TaskActions } from "./optimistic.ts";
+import { canResume, canStop, TaskActions } from "./optimistic.ts";
 import {
   api,
   nowLine,
@@ -48,6 +49,7 @@ import { widgetVersions } from "./widget.ts";
 import { appPage, linkChoice, openExternal, openLink, openLinkAs, previewLink, safeHref } from "./links.ts";
 import { LinkChoicePopup } from "./LinkChoice.tsx";
 import { Lightbox, isVideo, mediaSrc } from "./Lightbox.tsx";
+import { useRetrySrc } from "./mediaretry.ts";
 import { useModels } from "./Models.tsx";
 import { providerOf } from "./provideraccount.ts";
 import { creditBalance, isCreditOffer, limitOffers } from "./defaultModel.ts";
@@ -93,6 +95,7 @@ import { useHasStream, useStream } from "./streamstore.ts";
 import { StackRow } from "./Stack.tsx";
 import { QuestionThread } from "./CardQA.tsx";
 import { EmbeddedChat, owns, useOwns } from "./chatowner.ts";
+import { headline } from "./headline.ts";
 
 /** An "Explain" click as a short message: only what it asks about, not the whole instruction to the agent. */
 function explainText(text: string): string {
@@ -211,7 +214,7 @@ export function QuoteBlock({ quote, source, onClick, onRemove }: { quote: Quote;
             p
           ) : (
             <span key={i} className="quote-img">
-              <I.image size={13} />
+              <I.image size={12} />
               {tr("Image {n}", { n: p.n })}
             </span>
           ),
@@ -357,13 +360,22 @@ function UserMsg({ text, author, label, voice, onVoiceRetry, onVoiceCancel, chil
   );
 }
 
+/** A message's image tile: tries again when it fails to load (mediaretry.ts). */
+function MediaImg({ src, alt }: { src: string; alt: string }) {
+  const shown = useRetrySrc(src);
+  return <img src={shown.src} alt={alt} onLoad={mediaLoaded} onError={shown.onError} draggable={false} />;
+}
+
 /** A preview image downscaled in high quality to the size it shows at (Chrome's own downscale of a big screenshot
  *  into a card is soft). The full file stays for the lightbox. */
-function SharpImg({ src, alt, onOpen }: { src: string; alt: string; onOpen: (from: DOMRect) => void }) {
+function SharpImg({ src: file, alt, onOpen }: { src: string; alt: string; onOpen: (from: DOMRect) => void }) {
   const tr = useT();
+  // A failed load (the service restarting) tries again (mediaretry.ts); a new try is a new src, so it sharpens again.
+  const { src, onError } = useRetrySrc(file);
   const ref = useRef<HTMLImageElement>(null);
   const [shown, setShown] = useState(src);
   const done = useRef(0);
+  useEffect(() => setShown(src), [src]);
   useEffect(() => {
     const img = ref.current;
     if (!img) return;
@@ -404,7 +416,7 @@ function SharpImg({ src, alt, onOpen }: { src: string; alt: string; onOpen: (fro
   }, [src]);
   return (
     <button type="button" className="media-thumb" onClick={(e) => onOpen((e.currentTarget.querySelector("img") ?? e.currentTarget).getBoundingClientRect())} data-tip={tr("Open full size")} aria-label={tr("Open {name} full size", { name: alt })}>
-      <img ref={ref} src={shown} alt={alt} onLoad={mediaLoaded} draggable={false} />
+      <img ref={ref} src={shown} alt={alt} onLoad={mediaLoaded} onError={shown === src ? onError : undefined} draggable={false} />
       <span className="media-expand" aria-hidden="true">
         <I.expand />
       </span>
@@ -440,7 +452,7 @@ export function MediaList({ paths, tiles, picked, captions }: { paths: string[];
               data-tip={name}
               aria-label={tr("Open {name} full size", { name })}
             >
-              <img src={mediaSrc(p)} alt={name} onLoad={mediaLoaded} draggable={false} />
+              <MediaImg src={mediaSrc(p)} alt={name} />
             </button>
           );
         })}
@@ -557,7 +569,7 @@ function ChoiceChips({ links }: { links: Link[] }) {
           onClick={(e) => {
             if (e.metaKey || e.ctrlKey || e.shiftKey) return; // opens on this device, as before
             e.preventDefault();
-            if (!e.altKey && previewLink(l)) return; // desktop app: a tailnet or localhost page opens next to the chat
+            if (!e.altKey && previewLink(l)) return; // desktop app: a share link or localhost page opens next to the chat
             const how = linkChoice();
             if (how && !e.altKey) openLinkAs(l.url, how);
             else ask(l, e.currentTarget);
@@ -608,10 +620,8 @@ export function usePicks(keys: boolean, onSend: (picked: number[]) => void, offs
   return { picked, toggle, send, clear: () => setPicked([]) };
 }
 
-/** One answer for several picked options: each option's reply as a list. */
-export function combineReplies(replies: string[]): string {
-  return replies.length === 1 ? replies[0] : `I pick several of the options:\n${replies.map((r) => `- ${r}`).join("\n")}`;
-}
+/** One answer for several picked options (web/dock.ts, shared with the chat canary). */
+export { combineReplies } from "./dock.ts";
 
 /** The tick box next to an option or a next step. Its name says which one it ticks (`label`): a screen reader moves
  *  from box to box and would otherwise hear the same sentence at each. */
@@ -852,13 +862,6 @@ export function AskCard({
       </CollapsibleContent>
     </Collapsible>
   );
-}
-
-/** The first sentence of a summary as plain text, for a one-line preview. */
-export function headline(md: string): string {
-  const line = md.split("\n").map((l) => l.replace(/^[#>*\-\s]+/, "").replace(/[*_`]|\[([^\]]*)\]\([^)]*\)/g, "$1").trim()).find(Boolean) ?? "";
-  const m = /^(.+?[.!?])(\s|$)/.exec(line);
-  return m ? m[1] : line;
 }
 
 /** A done card that is no longer open (a reply came after it, a step was picked): it stays in the chat, folded to the
@@ -1778,6 +1781,7 @@ export function Chat(props: {
   /** Shown right under the header: channel tiles, schedule or side chats. */
   top?: ReactNode | (() => ReactNode);
   onBotDetails?: () => void;
+  onOpenBotGoal?: (goalId: string) => void;
   botDetailsExpanded?: boolean;
   /** A side chat in the side panel's Side chat tab (App.tsx): no header (the tab strip above names it), its own reply
    *  box, and the app's chat keys only while the person works in it (chatowner.ts). */
@@ -2318,14 +2322,11 @@ export function Chat(props: {
   // A queued or rewound message comes back into the reply box, with its quote above the box and its files as tiles
   // (images renumbered after those already there); text in the box stays below.
   const restoreMessage = (raw: string, id?: string) => {
-    const { files: paths, refs } = splitAttachments(raw);
-    const images = [...refs.entries()].sort((a, b) => a[0] - b[0]).map(([, path]) => path);
-    const others = paths.filter((p) => !images.includes(p));
-    const before = paths.length ? files.restore([...images.map((path) => ({ path, image: true })), ...others.map((path) => ({ path, image: false }))]) : 0;
-    const { quote: q, body } = splitQuote(bodyOf(raw));
+    const { files: restored, quote: q, body } = splitForRestore(raw);
+    const before = restored.length ? files.restore(restored) : 0;
     if (q) setQuote({ ...q, id: sourceOf(quotable, q, id)?.id ?? "" });
-    const text = (q ? body.trim() : bodyOf(raw)).replace(/\[image[ \u00A0]#(\d+)\]/g, (_, n: string) => imageRef(Number(n) + before));
-    setDraft((cur) => (cur.trim() ? `${text}\n\n${cur}` : text));
+    const text = body.replace(/\[image[ \u00A0]#(\d+)\]/g, (_, n: string) => imageRef(Number(n) + before));
+    if (text) setDraft((cur) => (cur.trim() ? `${text}\n\n${cur}` : text));
     onOpenComposer();
   };
   // Edit a queued message (like Claude's desktop app): it leaves the queue and comes back into the reply box.
@@ -2773,11 +2774,18 @@ export function Chat(props: {
             </UiButton>
           </div>
         )}
-        {!task.busy && task.status === "working" && !(task.placeWait && hasPrioritizeNotice) && (
+        {!task.busy && task.status === "working" && (
           <div className="working">
-            <span className={botStarting ? undefined : "td-shimmer-text"}>{task.placeWait ? tr("Waiting for room…") : botStarting ? tr("Preparing first steps…") : turnStarting ? tr("Starting…") : tr("Waiting for the orchestrator…")}</span>
-            {/* Start now right at the waiting line when no Waiting for room notice already shows Prioritize above it. */}
-            {task.placeWait && <StartNowButton taskId={task.id} inline />}
+            {!(task.placeWait && hasPrioritizeNotice) && (
+              <>
+                <span className={botStarting ? undefined : "td-shimmer-text"}>{task.placeWait ? tr("Waiting for room…") : botStarting ? tr("Preparing first steps…") : turnStarting ? tr("Starting…") : tr("Waiting for the orchestrator…")}</span>
+                {/* Start now right at the waiting line when no Waiting for room notice already shows Prioritize above it. */}
+                {task.placeWait && <StartNowButton taskId={task.id} inline />}
+              </>
+            )}
+            <UiButton type="button" variant="link" size="sm" className="link-btn" data-hint="stop" onClick={() => actions.stop(task)} aria-keyshortcuts={ariaKeys("X")}>
+              {tr("Stop")} <Kbd hint>X</Kbd>
+            </UiButton>
           </div>
         )}
     </>
@@ -3252,7 +3260,7 @@ export function Chat(props: {
         </div>
       </header>}
       {handoverOpen && <TaskHandoverDialog task={task} onClose={() => setHandoverOpen(false)} />}
-      {showGoal && <ChatGraph key={task.id} task={task} graph={graph} />}
+      {showGoal && <ChatGraph key={task.id} task={task} graph={graph} onOpen={props.onOpenBotGoal} />}
       {!embedded && (typeof props.top === "function" ? props.top() : props.top)}
 
       <div className="chat-row">
@@ -3548,7 +3556,7 @@ export function Chat(props: {
                 )}
                 {/* The mic sits next to the send button; while its text is written down the pill takes its place. */}
                 {!dictation.working && !hold.phase && <VoiceMic voice={voice} />}
-                {voice.recording ? null : task.busy && !draft.trim() && !files.items.length && !dictation.working ? (
+                {voice.recording ? null : canStop(task) && !draft.trim() && !files.items.length && !dictation.working ? (
                   <IconButton className="send stop" onClick={() => actions.stop(task)} tip={tr("Stop · X")} data-hint="stop" label={tr("Stop")}>
                     <I.stop />
                   </IconButton>

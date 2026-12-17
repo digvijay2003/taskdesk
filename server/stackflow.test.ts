@@ -263,3 +263,39 @@ test('pickCard returns authoritative stack on 200 and 409; undoCard does not blo
     flow.setStackSender(toSent);
   }
 });
+
+test('flushStackNow sends queued picks immediately, cancels the grace timer, is idempotent, and refuses closed stacks', async () => {
+  sent.length = 0;
+  const t = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm' });
+  flow.changeStack(t.id, { title: 'Two', add: cards });
+  const st = flow.currentStack(t.id)!;
+  const now = Date.now();
+  assert.ok(flow.pickCard(t.id, st.id, { card: 'pr-1', option: 0, rev: 1, by: 'janik' }, now).ok);
+  assert.ok(store.getTask(t.id)!.stackDue);
+
+  // Flush immediately during the 5 s grace window: marks sent, clears stackDue, and dispatches asynchronously
+  let release = () => {};
+  flow.setStackSender((taskId, text) => {
+    toSent(taskId, text);
+    return new Promise<void>((r) => (release = r));
+  });
+  try {
+    const r = flow.flushStackNow(t.id, st.id, now + 500);
+    assert.ok(r.ok && r.flushed === 1 && r.stack.cards[0].decision?.sent === true);
+    assert.equal(store.getTask(t.id)!.stackDue, undefined);
+    assert.equal(sent.length, 1);
+
+    // Repeating flushStackNow when nothing is queued is idempotent (0 flushed, no duplicate message)
+    const r2 = flow.flushStackNow(t.id, st.id, now + 600);
+    assert.ok(r2.ok && r2.flushed === 0);
+    assert.equal(sent.length, 1);
+  } finally {
+    release();
+    flow.setStackSender(toSent);
+  }
+
+  // Closed stack returns 409 with authoritative snapshot
+  flow.closeStack(t.id, st.id, 'Janik');
+  const closed = flow.flushStackNow(t.id, st.id, now + 700);
+  assert.ok(!closed.ok && closed.status === 409 && closed.stack?.closed);
+});

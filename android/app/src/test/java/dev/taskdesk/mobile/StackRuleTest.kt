@@ -65,6 +65,20 @@ class StackRuleTest {
                 "undoKind" -> text(Stacks.undoKind(card!!))
                 "askingCard" -> JsonPrimitive(Stacks.asking(card!!))
                 "openStackOf" -> text(Stacks.openStack(json.decodeFromJsonElement(ListSerializer(ChatEvent.serializer()), o["events"]!!))?.id)
+                "monitorStackOf" -> text(Stacks.monitorStack(json.decodeFromJsonElement(ListSerializer(ChatEvent.serializer()), o["events"]!!))?.id)
+                "graceInfo" -> {
+                    val dueAt = Stacks.graceDueAt(cards)
+                    val now = o["now"]?.jsonPrimitive?.content?.toDoubleOrNull() ?: 0.0
+                    buildJsonObject {
+                        put("count", Stacks.unsent(cards).size)
+                        put("dueAt", (dueAt ?: 0.0).toInt())
+                        put("sec", Stacks.graceCountdownSec(dueAt, now))
+                    }
+                }
+                "filterStackCards" -> list(Stacks.filterCards(cards, str(o["filter"]) ?: "all").map { it.id })
+                "filterCountsOf" -> Stacks.filterCounts(cards).let { fc ->
+                    buildJsonObject { put("all", fc.all); put("open", fc.open); put("active", fc.active); put("done", fc.done) }
+                }
                 else -> error("unknown fn $fn")
             }
             assertEquals(name, o["want"], got)

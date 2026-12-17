@@ -60,6 +60,17 @@ final class AttachmentDraft: ObservableObject {
         if let imgNum { onImageRemoved?(imgNum) }
     }
     func clear() { items = [] }
+    /// Takes these files out of the box at once when a message goes (the chat already shows it); the box's text was
+    /// sent with their `[image #n]` labels, so the labels are not touched. `putBack` returns them when sending failed.
+    func take(_ ids: [UUID]) -> [Item] {
+        let taken = items.filter { ids.contains($0.id) }
+        items.removeAll { ids.contains($0.id) }
+        return taken
+    }
+    func putBack(_ taken: [Item]) {
+        let back = taken.filter { t in !items.contains { $0.id == t.id } }
+        items = back + items
+    }
 
     func add(_ data: Data, name: String, thumbnail: UIImage?, api: API?) {
         let item = Item(name: name, size: data.count, thumbnail: thumbnail)
@@ -246,7 +257,7 @@ struct AttachmentChips: View {
                 if let t = it.thumbnail {
                     Image(uiImage: t).resizable().scaledToFill()
                 } else {
-                    Image(systemName: "doc").font(.system(size: 14)).foregroundStyle(Palette.inkMuted)
+                    Image(systemName: "doc").iconSize(.regular).foregroundStyle(Palette.inkMuted)
                 }
             }
             .frame(width: 32, height: 32)
@@ -268,7 +279,7 @@ struct AttachmentChips: View {
             }
             .frame(maxWidth: 140, alignment: .leading)
             Button { withAnimation(.snappy) { files.remove(it.id) } } label: {
-                Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Palette.inkMuted)
+                Image(systemName: "xmark").font(.caption2.weight(.bold)).foregroundStyle(Palette.inkMuted)
                     .frame(width: 20, height: 20).background(Palette.surfaceStrong, in: Circle())
                     .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
             }

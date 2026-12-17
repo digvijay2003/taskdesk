@@ -25,12 +25,17 @@ import { STACK_INSTRUCTIONS_KEY } from "./keymap.data.ts";
 import { DictationState, useDictationBox, useVoice, VoiceBar, VoiceError, VoiceMic } from "./Voice.tsx";
 import { around, dictate } from "./voicetext.ts";
 import {
+  GRACE_MS,
   SKIP,
   applyPendingPicks,
   askingCard,
   countsOf,
   currentOf,
   decisionPhase,
+  filterCountsOf,
+  filterStackCards,
+  graceCountdownSec,
+  graceDueAt,
   nextAfter,
   positionOf,
   prunePendingPicks,
@@ -39,11 +44,13 @@ import {
   stackLine,
   STATE_WORD,
   undoKind,
+  unsentCards,
   waitingCard,
   waitsFor,
   type DecisionPhase,
   type PendingPick,
   type StackEv,
+  type StackFilter,
 } from "./stack.ts";
 import { I } from "./icons.tsx";
 
@@ -78,6 +85,10 @@ export function StackDock({ task, stack, onClose }: { task: Task; stack: StackEv
   const [at, setAt] = useState<string | null>(null);
   const [plain, setPlain] = useState(false);
   const [overview, setOverview] = useState(false);
+  const [overviewFilter, setOverviewFilter] = useState<StackFilter>("all");
+  const [monitorFilter, setMonitorFilter] = useState<StackFilter>("all");
+  const [flushing, setFlushing] = useState(false);
+  const [clock, setClock] = useState(() => Date.now());
   const [comment, setComment] = useState("");
   const [commentOpen, setCommentOpen] = useState(false);
   const [sendingComment, setSendingComment] = useState(false);
@@ -108,6 +119,38 @@ export function StackDock({ task, stack, onClose }: { task: Task; stack: StackEv
   );
   const allDecided = !effectiveStack.cards.some(waitingCard);
   const anyInFlight = inFlightIds.size > 0;
+  const unsent = useMemo(() => unsentCards(effectiveStack.cards), [effectiveStack.cards]);
+  const dueAt = useMemo(() => graceDueAt(effectiveStack.cards), [effectiveStack.cards]);
+  useEffect(() => {
+    if (dueAt === null) return;
+    setClock(Date.now());
+    const id = window.setInterval(() => setClock(Date.now()), 250);
+    return () => window.clearInterval(id);
+  }, [dueAt]);
+  const graceSec = graceCountdownSec(dueAt, clock);
+  const gracePct = dueAt === null ? 0 : Math.max(0, Math.min(100, ((dueAt - clock) / GRACE_MS) * 100));
+  const latestUnsent = useMemo(() => {
+    if (!unsent.length) return null;
+    return unsent.reduce((best, c) => ((c.decision?.at ?? 0) >= (best.decision?.at ?? 0) ? c : best), unsent[0]);
+  }, [unsent]);
+  const flushNow = async () => {
+    if (flushing || anyInFlight || !unsent.length) return;
+    setError(null);
+    setFlushing(true);
+    try {
+      const res = await api.stackFlush(task.id, stack.id);
+      syncFromPayload(res);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) syncFromPayload(e.data as { stack?: StackSnapshot; card?: StackCard });
+      setError((e as Error).message);
+    } finally {
+      setFlushing(false);
+    }
+  };
+  const openOverview = (filter: StackFilter = "all") => {
+    setOverviewFilter(filter);
+    setOverview(true);
+  };
   // The card on screen stays there while the stack changes under it (an answer brings another card back to its place).
   const [pin, setPin] = useState<string | null>(null);
   // An option's question field, by index.
@@ -376,7 +419,7 @@ export function StackDock({ task, stack, onClose }: { task: Task; stack: StackEv
   // Close goes off the screen at once (App.tsx patches the stack event as closed, optimistic.ts) and the call runs
   // behind; a refused close brings the stack back and says why (Tim, 15.12.2026: it waited for the round trip).
   const closeStack = async () => {
-    if (allDecided && at === null) return;
+    if (anyInFlight) return;
     const title = stack.title;
     try {
       await onClose(stack.id);
@@ -417,10 +460,42 @@ export function StackDock({ task, stack, onClose }: { task: Task; stack: StackEv
     if (!explainQ && !card.explain?.trim()) void requestExplain();
   };
   const skip = () => void pick(SKIP);
-  const finishingView = allDecided && at === null;
-  const keys = useRef({ pick, navigate, skip, toggleComment, closeComment, commentOpen, plain: toggleExplain, overview, decidedView, waitingCount: counts.waiting, go, closeOverview: () => setOverview(false) });
-  keys.current = { pick, navigate, skip, toggleComment, closeComment, commentOpen, plain: toggleExplain, overview, decidedView, waitingCount: counts.waiting, go, closeOverview: () => setOverview(false) };
-  useExplainKey(!overview && !!card && !decidedView && !finishingView, (k) => card && k < card.options.length && setAsking(k));
+  const monitorMode = allDecided && at === null;
+  const keys = useRef({
+    pick,
+    navigate,
+    skip,
+    toggleComment,
+    closeComment,
+    commentOpen,
+    plain: toggleExplain,
+    overview,
+    decidedView,
+    waitingCount: counts.waiting,
+    allDecided,
+    go,
+    closeOverview: () => setOverview(false),
+    flushNow,
+    hasUnsent: unsent.length > 0,
+  });
+  keys.current = {
+    pick,
+    navigate,
+    skip,
+    toggleComment,
+    closeComment,
+    commentOpen,
+    plain: toggleExplain,
+    overview,
+    decidedView,
+    waitingCount: counts.waiting,
+    allDecided,
+    go,
+    closeOverview: () => setOverview(false),
+    flushNow,
+    hasUnsent: unsent.length > 0,
+  };
+  useExplainKey(!overview && !!card && !decidedView && !monitorMode, (k) => card && k < card.options.length && setAsking(k));
   const mine = useOwns();
   useEffect(() => {
     const num = (e: Event) => {
@@ -436,7 +511,15 @@ export function StackDock({ task, stack, onClose }: { task: Task; stack: StackEv
         keys.current.closeOverview();
         return;
       }
-      if (overview || finishingView) return;
+      // Shift+Enter flushes queued decisions in the 5 s grace window immediately (from triage or live monitor).
+      if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && e.key === "Enter" && !isTyping(e) && keys.current.hasUnsent) {
+        if (inOverlay(e) || document.activeElement?.closest(".term, .xterm, iframe, webview")) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (!e.repeat) void keys.current.flushNow();
+        return;
+      }
+      if (overview || monitorMode) return;
       if (modKey(e) && !(e.metaKey && e.ctrlKey)) {
         if (e.key === "Enter" && !isTyping(e)) {
           if (inOverlay(e) || document.activeElement?.closest(".term, .xterm, iframe, webview")) return;
@@ -463,7 +546,7 @@ export function StackDock({ task, stack, onClose }: { task: Task; stack: StackEv
           keys.current.closeComment();
           return;
         }
-        if (keys.current.decidedView && keys.current.waitingCount > 0) {
+        if (keys.current.decidedView && (keys.current.waitingCount > 0 || keys.current.allDecided)) {
           e.preventDefault();
           e.stopImmediatePropagation();
           keys.current.go(null);
@@ -488,7 +571,7 @@ export function StackDock({ task, stack, onClose }: { task: Task; stack: StackEv
       window.removeEventListener(DOCK_KEY, num);
       window.removeEventListener("keydown", letters, true);
     };
-  }, [overview, finishingView]);
+  }, [overview, monitorMode]);
 
   const phaseText =
     phase === "saving"
@@ -501,15 +584,49 @@ export function StackDock({ task, stack, onClose }: { task: Task; stack: StackEv
             ? tr("Agent is working on this")
             : null;
 
+  const graceBar = unsent.length > 0 && (
+    <GraceBar
+      count={unsent.length}
+      sec={graceSec}
+      pct={gracePct}
+      flushing={flushing || anyInFlight}
+      canUndo={!!latestUnsent && undoing === null}
+      onFlush={() => void flushNow()}
+      onUndo={() => latestUnsent && void undoCard(latestUnsent)}
+    />
+  );
+
   return (
     <div ref={root} className="dock-card stack-card" aria-label={tr("Decision stack")}>
       <div className="stack-head">
         <span className="stack-title">{effectiveStack.title}</span>
         <span className="stack-meta">
-          {pos ? tr("{n} of {of}", { n: pos.n, of: pos.of }) : ""} · {tr("{n} wait", { n: counts.waiting })}
-          {counts.running ? ` · ${tr("{n} running", { n: counts.running })}` : ""}
+          {monitorMode ? (
+            <>
+              {tr("{done} of {total} done", { done: counts.done + counts.failed, total: counts.total })}
+              {counts.running ? ` · ${tr("{n} running", { n: counts.running })}` : ""}
+              {unsent.length ? ` · ${tr("{n} queued", { n: unsent.length })}` : ""}
+            </>
+          ) : (
+            <>
+              {pos ? tr("{n} of {of}", { n: pos.n, of: pos.of }) : ""} ·{" "}
+              {/* design-lint: allow inline count link inside the card header summary */}
+              <button type="button" className="stack-meta-jump" onClick={() => openOverview("open")}>
+                {tr("{n} wait", { n: counts.waiting })}
+              </button>
+              {counts.running > 0 && (
+                <>
+                  {" · "}
+                  {/* design-lint: allow inline count link inside the card header summary */}
+                  <button type="button" className="stack-meta-jump" onClick={() => openOverview("active")}>
+                    {tr("{n} running", { n: counts.running })}
+                  </button>
+                </>
+              )}
+            </>
+          )}
         </span>
-        {!finishingView && (
+        {!anyInFlight && (
           <CloseX
             className="stack-close"
             label={tr("Close decision stack")}
@@ -518,19 +635,26 @@ export function StackDock({ task, stack, onClose }: { task: Task; stack: StackEv
           />
         )}
       </div>
+      {graceBar}
       {overview ? (
-        <Overview stack={effectiveStack} onGo={(id) => (setOverview(false), go(id))} />
-      ) : finishingView ? (
-        <div className="stack-empty stack-finishing" role="status" aria-live="polite">
-          {anyInFlight ? (
-            <Shimmer>{tr("All decided. Sending your answers to the agent…")}</Shimmer>
-          ) : (
-            <>
-              <span className="stack-finished-mark" aria-hidden="true"><I.check /></span>
-              {tr("All decided. Your answers go to the agent.")}
-            </>
-          )}
-        </div>
+        <Overview
+          stack={effectiveStack}
+          filter={overviewFilter}
+          onFilter={setOverviewFilter}
+          inFlight={inFlightIds}
+          onGo={(id) => (setOverview(false), go(id))}
+        />
+      ) : monitorMode ? (
+        <LiveMonitor
+          stack={effectiveStack}
+          filter={monitorFilter}
+          onFilter={setMonitorFilter}
+          inFlight={inFlightIds}
+          undoing={undoing}
+          error={error}
+          onGo={(id) => go(id)}
+          onUndo={(c) => void undoCard(c)}
+        />
       ) : !card ? (
         <div className="stack-empty">{tr("Every card is decided. The agent works on them; their state shows in the overview.")}</div>
       ) : (
@@ -635,11 +759,15 @@ export function StackDock({ task, stack, onClose }: { task: Task; stack: StackEv
                     {undoKind(card) === "undo" ? tr("Change answer") : tr("Ask to undo")}
                   </Button>
                 )}
-                {counts.waiting > 0 && (
+                {counts.waiting > 0 ? (
                   <Button size="sm" variant="ghost" onClick={() => go(null)}>
                     {tr("Back to next open")}
                   </Button>
-                )}
+                ) : allDecided ? (
+                  <Button size="sm" variant="ghost" onClick={() => go(null)}>
+                    {tr("Back to live monitor")}
+                  </Button>
+                ) : null}
               </div>
             </div>
           ) : (
@@ -708,7 +836,7 @@ export function StackDock({ task, stack, onClose }: { task: Task; stack: StackEv
         </div>
       )}
       <div className="stack-foot">
-        {!overview && card && !finishingView && (
+        {!overview && card && !monitorMode && (
           <>
             <Button size="sm" variant="ghost" onClick={toggleExplain} kbd="W" aria-expanded={plain} tip={tr("What it means, in plain words, and the risks")}>
               {tr("Explain")}
@@ -729,17 +857,197 @@ export function StackDock({ task, stack, onClose }: { task: Task; stack: StackEv
             )}
           </>
         )}
-        <Button size="sm" variant="ghost" className="stack-overview-toggle" onClick={() => setOverview((v) => !v)} kbd="B" aria-expanded={overview} tip={tr("Every card with its state")}>
-          {overview ? tr("Back to the card") : tr("Overview")}
-        </Button>
-        {!overview && card && !finishingView && (
+        {!monitorMode && (
+          <Button size="sm" variant="ghost" className="stack-overview-toggle" onClick={() => (overview ? setOverview(false) : openOverview("all"))} kbd="B" aria-expanded={overview} tip={tr("Every card with its state")}>
+            {overview ? tr("Back to the card") : tr("Overview")}
+          </Button>
+        )}
+        {!overview && card && !monitorMode && (
           <div className="stack-nav">
             <Button size="sm" variant="ghost" onClick={() => navigate(-1)} kbd="←" aria-label={tr("Previous card")} tip={tr("Previous card")} />
             <Button size="sm" variant="ghost" onClick={() => navigate(1)} kbd="→" aria-label={tr("Next card")} tip={tr("Next card")} />
           </div>
         )}
       </div>
-      <Dots stack={effectiveStack} current={finishingView ? null : card?.id ?? null} inFlight={inFlightIds} onGo={(id) => (setOverview(false), go(id))} />
+      <Dots stack={effectiveStack} current={monitorMode ? null : card?.id ?? null} inFlight={inFlightIds} onGo={(id) => (setOverview(false), go(id))} />
+    </div>
+  );
+}
+
+/** Visible 5 s batch-grace bar with countdown, Send now (⇧↵) and instant Undo while picks wait to flush. */
+function GraceBar({
+  count,
+  sec,
+  pct,
+  flushing,
+  canUndo,
+  onFlush,
+  onUndo,
+}: {
+  count: number;
+  sec: number;
+  pct: number;
+  flushing: boolean;
+  canUndo: boolean;
+  onFlush: () => void;
+  onUndo: () => void;
+}) {
+  const tr = useT();
+  const label =
+    flushing || sec <= 0
+      ? tr("Sending to the agent…")
+      : count === 1
+        ? tr("Sending 1 decision in {s}s", { s: sec })
+        : tr("Sending {n} decisions in {s}s", { n: count, s: sec });
+  return (
+    <div className="stack-grace" role="status" aria-live="polite">
+      <div className="stack-grace-row">
+        <span className="stack-grace-label">{flushing || sec <= 0 ? <Shimmer>{label}</Shimmer> : label}</span>
+        <div className="stack-grace-actions">
+          <Button size="sm" variant="outline" disabled={flushing} onClick={onFlush} kbd="⇧↵" tip={tr("Send queued decisions to the agent right away")}>
+            {tr("Send now")}
+          </Button>
+          {canUndo && (
+            <Button size="sm" variant="ghost" disabled={flushing} onClick={onUndo} tip={tr("Take back the newest queued decision")}>
+              {tr("Undo")}
+            </Button>
+          )}
+        </div>
+      </div>
+      <div className="stack-grace-track" aria-hidden="true">
+        <div className="stack-grace-fill" style={{ width: `${flushing ? 0 : pct}%` }} />
+      </div>
+    </div>
+  );
+}
+
+/** Segmented progress bar across done, failed, running/sent, queued, and open cards. */
+function StackProgress({ cards }: { cards: StackCard[] }) {
+  const shown = cards.filter((c) => c.state !== "withdrawn");
+  if (shown.length < 2) return null;
+  const total = shown.length;
+  const done = shown.filter((c) => c.state === "done").length;
+  const failed = shown.filter((c) => c.state === "failed").length;
+  const active = shown.filter((c) => c.state === "running" || (c.state === "decided" && c.decision?.sent)).length;
+  const queued = shown.filter((c) => c.state === "decided" && !c.decision?.sent).length;
+  return (
+    <div className="stack-progress" aria-hidden="true">
+      {done > 0 && <span className="stack-seg done" style={{ width: `${(done / total) * 100}%` }} />}
+      {failed > 0 && <span className="stack-seg failed" style={{ width: `${(failed / total) * 100}%` }} />}
+      {active > 0 && <span className="stack-seg active" style={{ width: `${(active / total) * 100}%` }} />}
+      {queued > 0 && <span className="stack-seg queued" style={{ width: `${(queued / total) * 100}%` }} />}
+    </div>
+  );
+}
+
+/** Horizontally scrollable state filter pills for Overview and Live Monitor. */
+function StackFilterBar({
+  cards,
+  filter,
+  onFilter,
+  allowWithdrawn = false,
+}: {
+  cards: StackCard[];
+  filter: StackFilter;
+  onFilter: (f: StackFilter) => void;
+  allowWithdrawn?: boolean;
+}) {
+  const tr = useT();
+  const fc = filterCountsOf(cards, allowWithdrawn);
+  const buckets = (
+    [
+      { id: "all" as const, label: tr("All"), count: fc.all },
+      { id: "open" as const, label: tr("Open"), count: fc.open },
+      { id: "active" as const, label: tr("Active"), count: fc.active },
+      { id: "done" as const, label: tr("Done"), count: fc.done },
+    ] as const
+  ).filter((b) => b.id === "all" || b.count > 0);
+  if (buckets.length <= 2) return null;
+  return (
+    <div className="stack-filters" role="group" aria-label={tr("Filter cards")}>
+      {buckets.map((b) => (
+        // design-lint: allow compact filter chip inside horizontal scroll bar
+        <button
+          key={b.id}
+          type="button"
+          className={`stack-filter${filter === b.id ? " on" : ""}`}
+          aria-pressed={filter === b.id}
+          onClick={() => onFilter(b.id)}
+        >
+          <span>{b.label}</span>
+          <span className="stack-filter-n">{b.count}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Live progress monitor shown in the dock after the last pick while decisions flush and the agent processes cards. */
+function LiveMonitor({
+  stack,
+  filter,
+  onFilter,
+  inFlight,
+  undoing,
+  error,
+  onGo,
+  onUndo,
+}: {
+  stack: StackEv;
+  filter: StackFilter;
+  onFilter: (f: StackFilter) => void;
+  inFlight: ReadonlySet<string>;
+  undoing: string | null;
+  error: string | null;
+  onGo: (id: string) => void;
+  onUndo: (c: StackCard) => void;
+}) {
+  const tr = useT();
+  const visible = filterStackCards(stack.cards, filter, false);
+  const rows = visible.length ? visible : filterStackCards(stack.cards, "all", false);
+  return (
+    <div className="stack-monitor" role="region" aria-label={tr("Live progress")}>
+      {error && <div className="stack-banner error">{error}</div>}
+      <StackProgress cards={stack.cards} />
+      <StackFilterBar cards={stack.cards} filter={filter} onFilter={onFilter} />
+      <div className="stack-monitor-list">
+        {rows.map((c) => {
+          const ph = decisionPhase(c, inFlight);
+          const phaseBadge =
+            ph === "saving" ? (
+              <span className="stack-monitor-phase"><Shimmer>{tr("Saving…")}</Shimmer></span>
+            ) : ph === "running" ? (
+              <span className="stack-monitor-phase running"><Shimmer>{tr("Running")}</Shimmer></span>
+            ) : ph === "queued" ? (
+              <Badge tone="neutral" size="sm">{tr("Queued")}</Badge>
+            ) : ph === "sent" ? (
+              <Badge tone="now" size="sm">{tr("Sent")}</Badge>
+            ) : (
+              <StateBadge c={c} />
+            );
+          return (
+            <div key={c.id} className="stack-monitor-row">
+              {/* design-lint: allow whole-row jump into a decided card from live monitor */}
+              <button type="button" className="stack-monitor-main" onClick={() => onGo(c.id)}>
+                <div className="stack-monitor-top">
+                  {phaseBadge}
+                  <span className="stack-id">{c.id}</span>
+                  <span className="stack-monitor-q">{c.question}</span>
+                </div>
+                <div className="stack-monitor-sub">
+                  {c.decision && <span className="stack-monitor-ans">→ {c.decision.label}</span>}
+                  {c.note && <span className="stack-note"> · {c.note}</span>}
+                </div>
+              </button>
+              {ph === "queued" && (
+                <Button size="sm" variant="ghost" disabled={undoing === c.id} onClick={() => onUndo(c)} tip={tr("The card waits for you again")}>
+                  {tr("Undo")}
+                </Button>
+              )}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -770,39 +1078,71 @@ function Dots({ stack, current, inFlight, onGo }: { stack: StackEv; current: str
 }
 
 /** Every card with its state and answer: the overview (B) and, folded in the chat, the summary at the end. */
-export function Overview({ stack, onGo, allowWithdrawn = false }: { stack: StackEv; onGo?: (id: string) => void; allowWithdrawn?: boolean }) {
+export function Overview({
+  stack,
+  onGo,
+  allowWithdrawn = false,
+  filter: controlledFilter,
+  onFilter,
+  inFlight,
+}: {
+  stack: StackEv;
+  onGo?: (id: string) => void;
+  allowWithdrawn?: boolean;
+  filter?: StackFilter;
+  onFilter?: (f: StackFilter) => void;
+  inFlight?: ReadonlySet<string>;
+}) {
   const tr = useT();
+  const [localFilter, setLocalFilter] = useState<StackFilter>("all");
+  const activeFilter = controlledFilter ?? localFilter;
+  const setFilter = onFilter ?? setLocalFilter;
+  const filtered = filterStackCards(stack.cards, activeFilter, allowWithdrawn);
+  const rows = filtered.length ? filtered : filterStackCards(stack.cards, "all", allowWithdrawn);
   return (
-    <div className="stack-overview">
-      <table>
-        <thead>
-          <tr>
-            <th>{tr("State")}</th>
-            <th>{tr("Card")}</th>
-            <th>{tr("Answer")}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {stack.cards.map((c) => {
-            const clickable = !!onGo && (allowWithdrawn || c.state !== "withdrawn");
-            return (
-              <tr key={c.id} onClick={clickable ? () => onGo(c.id) : undefined} className={clickable ? "go" : undefined}>
-                <td>
-                  <StateBadge c={c} />
-                </td>
-                <td className="q">
-                  <span className="stack-id">{c.id}</span> {c.question}
-                  {c.note && <div className="stack-note">{c.note}</div>}
-                </td>
-                <td>
-                  {c.decision?.label ?? ""}
-                  {c.decision?.note && <div className="stack-note">{c.decision.note}</div>}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+    <div className="stack-overview-wrap">
+      <StackProgress cards={stack.cards} />
+      <StackFilterBar cards={stack.cards} filter={activeFilter} onFilter={setFilter} allowWithdrawn={allowWithdrawn} />
+      <div className="stack-overview">
+        <table>
+          <thead>
+            <tr>
+              <th>{tr("State")}</th>
+              <th>{tr("Card")}</th>
+              <th>{tr("Answer")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((c) => {
+              const clickable = !!onGo && (allowWithdrawn || c.state !== "withdrawn");
+              const ph = inFlight ? decisionPhase(c, inFlight) : null;
+              return (
+                <tr key={c.id} onClick={clickable ? () => onGo(c.id) : undefined} className={clickable ? "go" : undefined}>
+                  <td>
+                    {ph === "saving" ? (
+                      <Shimmer>{tr("Saving…")}</Shimmer>
+                    ) : ph === "queued" ? (
+                      <Badge tone="neutral" size="sm">{tr("Queued")}</Badge>
+                    ) : ph === "sent" ? (
+                      <Badge tone="now" size="sm">{tr("Sent")}</Badge>
+                    ) : (
+                      <StateBadge c={c} />
+                    )}
+                  </td>
+                  <td className="q">
+                    <span className="stack-id">{c.id}</span> {c.question}
+                    {c.note && <div className="stack-note">{c.note}</div>}
+                  </td>
+                  <td>
+                    {c.decision?.label ?? ""}
+                    {c.decision?.note && <div className="stack-note">{c.decision.note}</div>}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

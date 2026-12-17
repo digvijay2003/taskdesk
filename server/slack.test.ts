@@ -162,6 +162,12 @@ test('mrkdwn out, plain text in', () => {
   assert.equal(sl.reactionName('🦄'), null);
 });
 
+test('mrkdwn: a link whose address has brackets links the whole address', () => {
+  assert.equal(sl.toSlack('[Foo](https://en.wikipedia.org/wiki/Foo_(bar))'), '<https://en.wikipedia.org/wiki/Foo_(bar)|Foo>');
+  assert.equal(sl.toSlack('see [docs](https://example.com/a_(b)_c) (old)'), 'see <https://example.com/a_(b)_c|docs> (old)');
+  assert.equal(sl.toSlack('([site](https://example.com))'), '(<https://example.com|site>)');
+});
+
 test('mrkdwn: a command keeps its first word, on a card and in a one-line ``` span', async () => {
   const ch = await import('./channels.ts');
   for (const command of ['sudo systemctl restart nginx', 'reboot', 'cd app\nnpm test']) {

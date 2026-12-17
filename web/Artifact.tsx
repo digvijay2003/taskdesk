@@ -107,17 +107,14 @@ const URL_RE =
 
 export const isArtifact = (url: string) => ARTIFACT_RE.test(url);
 
-/** A tailnet page over https: a browser can show it in an <iframe> too (claude.ai refuses frames; localhost is not
- *  this device's, and an https page cannot frame http). */
-const TAILNET = /^https:\/\/[\w-]+\.[\w-]+\.ts\.net(:\d+)?(\/|$)/;
-/** In an <iframe> (not the desktop app's webview): a task's files everywhere, tailnet pages in a browser. */
+/** In an <iframe> (not the desktop app's webview): a task's files everywhere, share links in a browser. */
 /** A share link of the server (server/meshshare.ts) on this page's own origin: `/s/<id>/`, which the server sends on to
- *  the share's tailnet address or serves in a sandbox (a browser; the desktop app shows it in its webview). */
+ *  the share's own origin or serves in a sandbox (a browser; the desktop app shows it in its webview). */
 const sharePage = (url: string) => !inElectron && typeof location !== "undefined" && /^\/s\/[a-f0-9]{12,32}(\/|$)/.test(url.startsWith(location.origin) ? url.slice(location.origin.length) : url);
 /** A share's own origin on this computer (`<id>.share.localhost`, netlinks.ts `shareUrlHere`): a browser resolves it to
  *  this computer like the page itself, and it is an origin of its own, so it frames safely. */
 const SHARE_LOCAL = /^http:\/\/[a-f0-9]{12,32}\.share\.localhost(:\d+)?(\/|$)/;
-const inFrame = (url: string) => isFilePreview(url) || sharePage(url) || (!inElectron && (TAILNET.test(url) || SHARE_LOCAL.test(url)));
+const inFrame = (url: string) => isFilePreview(url) || sharePage(url) || (!inElectron && SHARE_LOCAL.test(url));
 /** The desktop app shows any http(s) site in a session of its own (electron/main.cjs WEB_PARTITION); an older app
  *  refuses them, so only one that says it can. */
 const webInApp = inElectron && typeof window !== "undefined" && (typeof (window as Window & { taskdeskApp?: { localBrowser?: unknown; webPreview?: unknown } }).taskdeskApp?.localBrowser === "function" || typeof (window as Window & { taskdeskApp?: { webPreview?: unknown } }).taskdeskApp?.webPreview === "function");
@@ -132,7 +129,7 @@ const outsideSite = (url: string) => {
 };
 /** In a browser another https site shows in a sandboxed <iframe> when it allows frames (server/framecheck.ts asks it). */
 export const outsideFramed = (url: string) => !inElectron && /^https:\/\//i.test(url) && outsideSite(url);
-/** A task's files (/preview/…) show in every client, tailnet pages in a browser too; claude.ai and this computer's
+/** A task's files (/preview/…) show in every client, share links in a browser too; claude.ai and this computer's
  *  pages in the desktop app's webview (links.ts `PREVIEW_OK`); any other site in the desktop app's own web session,
  *  and in a browser when the site allows frames. */
 export const canPreview = (url: string) => inFrame(url) || (inElectron && (PREVIEW_OK.test(url) || (webInApp && outsideSite(url)))) || outsideFramed(url);
@@ -668,7 +665,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
       setFailed(next);
       setFailedDetail("");
     };
-    // tailscale serve and Taskdesk's share proxy return HTTP 502/503/504 on upstream failures: Electron does not
+    // Taskdesk's share proxy returns HTTP 502/503/504 on upstream failures: Electron does not
     // emit did-fail-load for HTTP errors, only did-navigate with httpResponseCode. Show the dead-server state instead
     // of a blank white pane.
     const onNavigate = (e: Event) => {

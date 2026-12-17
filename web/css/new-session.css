@@ -21,18 +21,18 @@
   position: relative;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  padding: 3px;
+  padding: 2px;
   border-radius: var(--radius-full);
   background: var(--surface-hover);
   box-shadow: inset 0 0 0 1px var(--line-soft);
-  min-width: 248px;
+  min-width: 228px;
 }
 .ns-mode-thumb {
   position: absolute;
-  top: 3px;
-  bottom: 3px;
-  left: 3px;
-  width: calc(50% - 3px);
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  width: calc(50% - 2px);
   border-radius: var(--radius-full);
   background: var(--surface);
   box-shadow: 0 1px 3px rgb(var(--ink-rgb) / 0.1), 0 0 0 1px var(--line);
@@ -47,14 +47,14 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 16px;
+  gap: 5px;
+  height: 26px;
+  padding: 0 14px;
   border: 0;
   border-radius: var(--radius-full);
   background: transparent;
   color: var(--ink-muted);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-xs);
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
@@ -64,8 +64,8 @@
 .ns-mode-tab.on { color: var(--ink); font-weight: 600; }
 .ns-mode-tab:active { transform: scale(0.97); }
 .ns-mode-tab:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
-.ns-mode-tab > svg { width: 15px; height: 15px; flex: none; }
-.ns-mode-tab > svg.rim { width: 19px; height: 19px; }
+.ns-mode-tab > svg { width: 14px; height: 14px; flex: none; }
+.ns-mode-tab > svg.rim { width: 17px; height: 17px; }
 
 .ns-mode-panel { display: flex; flex-direction: column; gap: 12px; width: 100%; }
 @media (prefers-reduced-motion: no-preference) {

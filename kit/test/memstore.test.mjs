@@ -91,6 +91,14 @@ test('the name memory is refused: on a case-insensitive disk (a Mac) memory.md i
   assert.throws(() => store.forget('memory'), /Not a note name/)
 })
 
+test('save: a new description of a note reaches its index line, so agents do not get the old one; its title stays', () => {
+  const { store } = fresh()
+  store.save({ name: 'staging-db', title: 'Staging database', type: 'reference', description: 'Staging database runs on port 5432 of db1', body: 'db1:5432' })
+  store.save({ name: 'staging-db', type: 'reference', description: 'Staging database moved to port 6543 of db2', body: 'db2:6543' })
+  assert.equal(store.indexText(), '- [Staging database](staging-db.md) — Staging database moved to port 6543 of db2\n')
+  assert.match(store.brief().text, /port 6543 of db2/)
+})
+
 test('save: a description or name with no Latin letters (Bengali, Japanese) gets a stable note- name', () => {
   const { store } = fresh()
   const bn = { type: 'user', description: 'ছোট উত্তর পছন্দ করে', body: 'Short replies.' }

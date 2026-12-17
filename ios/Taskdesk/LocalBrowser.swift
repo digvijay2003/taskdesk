@@ -14,9 +14,9 @@ import WebKit
 // - `/preview/<token>/…`: a task's files Taskdesk serves itself (server/preview.ts). The web view asks for them at
 //   `taskdesk-preview://task/preview/…` and `PreviewScheme` fetches each one (the page, its pictures, scripts and
 //   relative links) through the app's own connection: the bearer token, and on the Taskdesk network the node's proxy
-//   with its per-start secret (MeshNet.swift), so they load over Tailscale and the Taskdesk network alike. The
-//   server's headers (the sandbox CSP) come along; the phone listener checks the person may read the task.
-// - an https page (a tailnet host, claude.ai): straight in the web view.
+//   with its per-start secret (MeshNet.swift). The server's headers (the sandbox CSP) come along; the phone listener
+//   checks the person may read the task.
+// - an https page (claude.ai, a public site): straight in the web view.
 // - localhost / 127.0.0.1: runs on the person's computer, out of the phone's reach: a note.
 // - a share link (`taskdesk://netshare/<id>`, `/s/<id>/…`; NetLinks.swift, the web's netlinks.ts): `ShareScheme` loads
 //   it at `taskdesk-share://<id>/…` (an origin of its own per share) from the server's `/s/<id>/…` through the app's

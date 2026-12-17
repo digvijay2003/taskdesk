@@ -39,7 +39,7 @@ async function phone(localCtx?: LocalCtx) {
     res.writeHead(r.status, { 'content-type': 'application/json' });
     res.end(JSON.stringify(r.body));
   };
-  const server = http.createServer(mobileHandler(api, () => {}, async () => undefined, localCtx));
+  const server = http.createServer(mobileHandler(api, () => {}, localCtx));
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   const post = async (p: string, body: unknown, key?: string) => {

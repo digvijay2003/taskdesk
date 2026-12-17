@@ -14,7 +14,7 @@ import { noteToolCall, toolCallsOf } from './toolcalls.ts';
 import { readHistory, type HistoryKind } from './sessionhandover.ts';
 import { isThinking } from '../web/toolitem.ts';
 import { getPlace, isMacPlace, isRemote, listPlaces } from './places.ts';
-import { fileTarget, localBrowserUrlFor } from './localbrowser.ts';
+import { fileTarget, localBrowserUrlFor, refuseSecret } from './localbrowser.ts';
 import { widgetLocalBrowser } from './widgetpage.ts';
 import { createShare, deleteShare, shareDeepLink, sharePath } from './meshshare.ts';
 import { getProvider } from './providers.ts';
@@ -106,8 +106,8 @@ const cleanLinks = (links?: Link[]): Link[] =>
 /** Card links that open in the local browser next to the chat (web/links.ts `previewable`). */
 const PREVIEW_LINKS = (n: string) =>
   meshNet()
-    ? `A share link of this server (taskdesk://netshare/<id>, from \`share_port\` or the dev server start call; never a .ts.net address) or a page on ${n}'s computer (http://localhost) opens in the local browser next to the chat with one click, also on ${n}'s phone.`
-    : `A tailnet page (https://….ts.net) or a page on ${n}'s computer (http://localhost) opens in the local browser next to the chat with one click.`;
+    ? `A share link of this server (taskdesk://netshare/<id>, from \`share_port\` or the dev server start call; never a host name of this server) or a page on ${n}'s computer (http://localhost) opens in the local browser next to the chat with one click, also on ${n}'s phone.`
+    : `A page on ${n}'s computer (http://localhost) opens in the local browser next to the chat with one click.`;
 /** A workflow task gets no reminder of its own: later work is split off, and that needs the work in words. */
 const WORKFLOW_REMIND_NEEDS_TEXT = 'This is a scheduled chat: it keeps only its recurring runs and gets no reminder of its own. Give the reminder a `text` that stands on its own (what to do then, with the background it needs); Taskdesk then puts it into a chat of its own that waits until then and starts with that text.';
 
@@ -835,7 +835,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
     ),
     def(
       'api',
-      `Do anything ${n} can do in the Taskdesk app, without a click: one call of the app's own API (find it with \`api_list\`), in process and as ${n}${multi ? ' (the same rights as their own clicks)' : ''}. Fill \`\${…}\` in the path with the values (use \`self\` for this chat, e.g. \`/api/tasks/self/bot\`), and pass the call's arguments as body. For a flow that needs ${n} in a browser (adding a Claude account, a connector sign-in), the result has the link: open it in ${n}'s browser yourself (computer use or the browser tools) and finish it there; ask ${n} only for what only they can do (2FA). A Bot: \`POST /api/tasks/self/bot\` (or \`/api/tasks/<id>/bot\`) with \`{name, face, job, level, company, unit, budget, team, manager, notify}\` (\`face\` a drawn icon \`"g:<glyph>:<color>"\`, glyph one of flask coffee bell calendar checklist timer note heart bolt star smile ghost owl sun moon cloud home gift ticket book cap atom dna planet bulb palette brush inbox, color one of red orange yellow green teal blue purple pink; \`level\` 0–3: watch, propose, merge, deploy; \`unit\` its team in the org, \`"Engineering / Platform"\` for a subteam; \`team\` the people who work with it; \`budget\` is monthly company spend in $, raising it asks ${n} on a card).`,
+      `Do anything ${n} can do in the Taskdesk app, without a click: one call of the app's own API (find it with \`api_list\`), in process and as ${n}${multi ? ' (the same rights as their own clicks)' : ''}. Fill \`\${…}\` in the path with the values (use \`self\` for this chat, e.g. \`/api/tasks/self/bot\`), and pass the call's arguments as body. For a flow that needs ${n} in a browser (adding a Claude account, a connector sign-in), the result has the link: open it in ${n}'s browser yourself (computer use or the browser tools) and finish it there; ask ${n} only for what only they can do (2FA). A Bot: \`POST /api/tasks/self/bot\` (or \`/api/tasks/<id>/bot\`) with \`{name, face, job, level, company, unit, budget, team, manager, notify}\` (\`face\` a drawn icon \`"g:<glyph>:<color>"\`, glyph one of flask coffee bell calendar checklist timer note heart bolt star smile ghost owl sun moon cloud home gift ticket book cap atom dna planet bulb palette brush inbox, color one of red orange yellow green teal blue purple pink; \`level\` 0–3: watch, propose, merge, deploy, raising it asks ${n} on a card; \`unit\` its team in the org, \`"Engineering / Platform"\` for a subteam; \`team\` the people who work with it; \`budget\` is monthly company spend in $, raising it asks ${n} on a card).`,
       {
         method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
         path: z.string().describe('The API path, starting with /api/, e.g. /api/accounts/add or /api/tasks/self/bot'),
@@ -1926,6 +1926,8 @@ export async function fileLocalBrowserUrl(taskId: string, file: string): Promise
   let local = file.replace(/^file:\/\//, '');
   if (isRemote(place) || isMacPlace(place)) {
     if (!path.isAbsolute(local)) throw new Error('This chat runs on another computer: give the absolute path of one file (HTML, PDF, image, Markdown); folders cannot be shown from there.');
+    // Before the copy: its name starts with a stamp, which hides a name like `.npmrc`.
+    refuseSecret(path.basename(local));
     const [got] = await placeMedia(taskId, [local]);
     if (!got || got === local) throw new Error(`Could not copy ${local} from ${place.name}. Show it with a URL instead.`);
     local = got;
