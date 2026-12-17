@@ -11,6 +11,7 @@ import { Lightbox } from './Lightbox.tsx';
 import { ago } from './md.tsx';
 import { appPage, safeHref } from './links.ts';
 import { routeLink } from './netlinks.ts';
+import { trimLinkEnd } from './panellinks.ts';
 import { prQuery } from './prs.ts';
 import { Button, Segmented } from './ui.tsx';
 import { FullView } from './Widget.tsx';
@@ -30,7 +31,7 @@ const foundIn = perEvent((event: ChatEvent): Link[] => {
   const links = event.kind === 'ask' || event.kind === 'done' ? [...event.links] : [];
   const text = event.kind === 'ask' ? event.context : event.kind === 'done' ? event.summary : event.kind === 'assistant' ? event.text : undefined;
   for (const match of (text ?? '').matchAll(URL_RE)) {
-    links.push({ label: match[1] ?? '', url: match[2] ?? match[3].replace(/[.,;:]+$/, '') });
+    links.push({ label: match[1] ?? '', url: match[2] ?? trimLinkEnd(match[3]) });
   }
   return links;
 });

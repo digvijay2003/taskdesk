@@ -15,6 +15,7 @@ import { isServerMode, linkTarget } from "./mode.ts";
 import { openExternal, openLink, PREVIEW_OK, previewNavKey, safeHref } from "./links.ts";
 import { previewUrlHere } from "./netlinks.ts";
 import { canonicalLink } from "./deeplink.ts";
+import { trimLinkEnd } from "./panellinks.ts";
 import { readWidgetMsg } from "./widget.ts";
 import { canCapture, FrameHost, framePlace, frameShot, frameSrc, frameViewShot, isFilePreview, isWidgetPreview, shownAddress } from "./framehost.ts";
 import { attachShot, flashNote, shotName } from "./shot.ts";
@@ -144,7 +145,7 @@ export function artifactsIn(links: Link[], ...texts: (string | undefined)[]): Li
   for (const l of links) if (isArtifact(l.url) && !out.has(l.url)) out.set(l.url, l);
   for (const text of texts) {
     for (const m of (text ?? "").matchAll(URL_RE)) {
-      const url = (m[2] ?? m[3]).replace(/[.,;:]+$/, "");
+      const url = trimLinkEnd(m[2] ?? m[3]);
       if (isArtifact(url) && !out.has(url))
         out.set(url, { label: m[1] ?? "", url });
     }

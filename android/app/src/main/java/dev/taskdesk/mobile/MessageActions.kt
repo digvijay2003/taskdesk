@@ -137,7 +137,8 @@ object ChatLinks {
     data class Item(val label: String, val url: String, val host: String)
 
     private val LINK_RE = Regex("""\[([^\]]+)\]\((https?://[^)\s]+)\)|(https?://[^\s)<>"'`]+)""")
-    private val TRAILING_PUNCT = Regex("""[.,;:]+$""")
+    // Where the chat's Markdown ends a bare link: not its `.,;:!?` nor the `*_~` of bold, italics or strikethrough (web/panellinks.ts trimLinkEnd).
+    private val TRAILING_PUNCT = Regex("""[.,;:!?*_~]+$""")
     private val SCHEME = Regex("""^https?://""")
 
     fun extract(events: List<ChatEvent>): List<Item> {

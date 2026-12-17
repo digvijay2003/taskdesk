@@ -322,7 +322,8 @@ enum ChatLinks {
     }
 
     private static let linkRe = try! NSRegularExpression(pattern: #"\[([^\]]+)\]\((https?://[^)\s]+)\)|(https?://[^\s)<>"'`]+)"#)
-    private static let trailingPunct = try! NSRegularExpression(pattern: #"[.,;:]+\z"#)
+    // Where the chat's Markdown ends a bare link: not its `.,;:!?` nor the `*_~` of bold, italics or strikethrough (web/panellinks.ts trimLinkEnd).
+    private static let trailingPunct = try! NSRegularExpression(pattern: #"[.,;:!?*_~]+\z"#)
 
     /// Links the agent offered (newest card first), then web links from the agent's recent messages (web/LinkPicker.tsx taskLinks).
     static func extract(_ events: [ChatEvent]) -> [Item] {
