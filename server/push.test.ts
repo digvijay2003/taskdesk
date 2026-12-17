@@ -308,3 +308,21 @@ test('webActions: recommended answer, archive on done, remind and reply, transla
   assert.equal(askDe.actions?.[0]?.title, 'Empfohlene Antwort senden');
   saveSettings({ language: 'en' });
 });
+
+test('the badge counts what the lists show: not the assistant’s chat between its answers, nor the Inbox’s sessions', async () => {
+  const { createTask, updateTask } = await import('./store.ts');
+  const { badgeFor } = await import('./push.ts');
+  const before = badgeFor(null);
+  // A chat whose done card waits in Needs you.
+  const chat = createTask({ prompt: 'Fix the login page', cwd: '/tmp', model: 'sonnet' });
+  updateTask(chat.id, { status: 'input', pending: 'done' });
+  // The assistant's chat after an answer (read in the messenger) and two Inbox conversations after their turns: hidden
+  // tasks (store.ts isHiddenTask) without a row in any list.
+  const assistant = createTask({ prompt: 'What is on my calendar today?', cwd: '/tmp', model: 'sonnet', channel: 'whatsapp', title: 'WhatsApp' });
+  updateTask(assistant.id, { status: 'input', pending: 'reply' });
+  for (const title of ['Invoice 1043', 'Lunch on Friday?']) updateTask(createTask({ prompt: title, cwd: '/tmp', model: 'sonnet', channel: 'inbox', title }).id, { status: 'input', pending: null });
+  assert.equal(badgeFor(null), before + 1, 'only the chat');
+  // A fixed Bot that needs the person has a row in Needs you (fixedbots.ts fixedBotShown), so it counts.
+  updateTask(assistant.id, { pending: 'ask' });
+  assert.equal(badgeFor(null), before + 2, 'the chat and the assistant');
+});

@@ -29,6 +29,8 @@ import { FCM_TOKEN_RE, fcmConfig, fcmData, fcmSend, type FcmConfig } from './fcm
 import { notifyBrowsers, type WebNote, type WebSub } from './webpush.ts';
 import { keyOf, relayBody, relayBundle, relayFcmProject, relayRegister, relaySend, relayUnregister, relayUrl, tokenHash } from './pushrelay.ts';
 import { onMintEvent } from './sitelogins.ts';
+import { isHiddenTask } from './store.ts';
+import { fixedBotShown } from './fixedbots.ts';
 
 export type ApnsEnv = 'development' | 'production';
 /** What a notification is about. Each phone can turn single kinds off (Settings › Notifications on the iPhone, `off`):
@@ -523,10 +525,12 @@ async function sendViaRelay(d: Device, relay: NonNullable<Device['relay']>, payl
 }
 
 /** The badge: the tasks in Needs input of this person (single-user: all). */
-function badgeFor(person: string | null): number {
+export function badgeFor(person: string | null): number {
   const now = Date.now();
+  // Only what the lists show (server/mobile.ts, web/App.tsx): a hidden task (store.ts isHiddenTask: the assistant's
+  // chat between its answers, the Inbox's conversation sessions) counts only as a fixed Bot with a row (fixedbots.ts).
   // A teammate's task offered to the person counts too (web/view.ts viewFor): it waits for their Take it over.
-  return listTasks().filter((t) => (person !== null && t.owner !== person && offeredTo(t, person)) || (viewOf(t, now) === 'input' && !quietAway(t, 'input') && (person === null || needsPerson(t, person)))).length;
+  return listTasks().filter((t) => (!isHiddenTask(t) || fixedBotShown(t, now)) && ((person !== null && t.owner !== person && offeredTo(t, person)) || (viewOf(t, now) === 'input' && !quietAway(t, 'input') && (person === null || needsPerson(t, person))))).length;
 }
 
 /** The browsers (Web Push, webpush.ts) of the person a task belongs to: the same rule as the phones. */
