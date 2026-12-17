@@ -77,8 +77,10 @@ export const remindLabel = (at: number, tz?: unknown): string => timeLabel(at, t
  * When a reminder fires and what it does then, from a request: `until` (ms), or `at` (text, remindAtOf), with an
  * optional `reply` for the agent; or a "remind" step of the latest done card (`step`), or a "remind" option of a
  * question card (`askId` + `option`), whose `at` counts from now and whose `reply` goes to the agent when it is due.
+ * Only a new time (H in Later, the phone apps, an agent's reminder without `text`) moves the reminder the task waits
+ * with: its follow-up stays (`kept`), with who set it and its card.
  */
-export function resolveRemind(task: Task, body: Record<string, unknown>, now = Date.now()): { until: number; then: Task['remindThen']; title?: string } | { error: string } {
+export function resolveRemind(task: Task, body: Record<string, unknown>, now = Date.now()): { until: number; then: Task['remindThen']; title?: string; kept?: true } | { error: string } {
   const events = () => getEvents(task.id);
   let at: unknown = body.until ?? body.at;
   let reply = typeof body.reply === 'string' ? body.reply.trim() : '';
@@ -113,6 +115,7 @@ export function resolveRemind(task: Task, body: Record<string, unknown>, now = D
       })
     : Number(at);
   if (until === null || !Number.isFinite(until) || until <= now) return { error: 'Pick a time in the future.' };
+  if (!reply && body.step === undefined && !askId && task.remindAt && task.remindThen?.reply) return { until, then: task.remindThen, kept: true, ...(title ? { title: clip(title, 90) } : {}) };
   return { until, then: reply ? { reply, ...(askId ? { askId } : {}) } : null, ...(title ? { title: clip(title, 90) } : {}) };
 }
 
@@ -121,11 +124,13 @@ export function resolveRemind(task: Task, body: Record<string, unknown>, now = D
  * becomes why the task waits (the reminder's `title`, else laterTitle writes one), so Later reads as a list of reasons.
  * A workflow task stays clean: a reminder with follow-up work goes into a task of its own (splitReminder).
  */
-async function remindTask(ctx: Ctx, task: Task, until: number, then: Task['remindThen'], title?: string, tz?: unknown): Promise<{ newTaskId?: string; error?: string }> {
+async function remindTask(ctx: Ctx, task: Task, until: number, then: Task['remindThen'], title?: string, tz?: unknown, kept = false): Promise<{ newTaskId?: string; error?: string }> {
   tz = zoneOrNull(tz) ?? personZone(task.owner);
-  if (task.workflow?.jobs?.length && then?.reply) return splitReminder(ctx, task, until, then, title, tz);
+  if (!kept && task.workflow?.jobs?.length && then?.reply) return splitReminder(ctx, task, until, then, title, tz);
   // Who set a follow-up: fireReminders names them (a teammate in a Bot's thread, or the person before a handover).
-  updateTask(task.id, { remindAt: until, remindThen: then ? { ...then, ...(ctx.person ? { by: ctx.person } : {}) } : null, status: task.status === 'archived' ? 'input' : task.status });
+  // A kept one (only the time moved) stays theirs.
+  const remindThen = then && !kept ? { ...then, ...(ctx.person ? { by: ctx.person } : {}) } : then;
+  updateTask(task.id, { remindAt: until, remindThen, status: task.status === 'archived' ? 'input' : task.status });
   activity(task.id, 'remind', `Reminder set for ${remindLabel(until, tz)}${then ? ', then the agent goes on' : ''}`, { by: byOf(ctx, task.id) });
   if (title) renameForLater(task.id, title);
   else void laterTitle(task.id, then?.reply);
@@ -1734,7 +1739,7 @@ export function register(router: Router) {
           if (card?.reminded?.includes(Number(body.step))) return json(res, 200, { ok: true, already: true });
           const r = resolveRemind(task, body);
           if ('error' in r) return json(res, 400, { error: r.error });
-          const done2 = await remindTask(ctx, task, r.until, r.then, r.title, body.tz);
+          const done2 = await remindTask(ctx, task, r.until, r.then, r.title, body.tz, r.kept);
           if (done2.error) return json(res, 400, { error: done2.error });
           if (card) patchEvent(task.id, card.id, { reminded: [...(card.reminded ?? []), Number(body.step)] });
           return json(res, 200, { ok: true, until: r.until, ...(done2.newTaskId ? { newTaskId: done2.newTaskId } : {}) });

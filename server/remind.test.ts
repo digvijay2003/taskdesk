@@ -338,6 +338,67 @@ test('a workflow task keeps only its runs: a reminder with follow-up work become
   assert.equal(store.getTask(w.id)!.remindAt, until);
 });
 
+// H in Later (web) and the phone apps send only the new time; so does an agent's task_action remind without text.
+const remindRows = (id: string) => store.getEvents(id).filter((e) => e.kind === 'activity' && e.act === 'remind').map((e) => (e as { text: string }).text);
+const fireAt = (at: number, id: string) => {
+  const sent: unknown[][] = [];
+  fireReminders(at, (async (...a: unknown[]) => void sent.push(a)) as never);
+  return sent.filter((a) => a[0] === id);
+};
+
+test('moving a reminder to another time keeps its follow-up, with who set it and its card (#4214)', async () => {
+  const t = newTask();
+  store.updateTask(t.id, { remindAt: Date.now() + 2 * H, remindThen: { reply: 'Check the ticket again', askId: 'ask-1', by: 'ann' } });
+  const later = Date.now() + 20 * H;
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/remind`, { until: later })).status, 200);
+  assert.equal(store.getTask(t.id)!.remindAt, later);
+  assert.deepEqual(store.getTask(t.id)!.remindThen, { reply: 'Check the ticket again', askId: 'ask-1', by: 'ann' });
+  assert.match(remindRows(t.id).at(-1)!, /, then the agent goes on$/);
+  assert.equal(fireAt(later - 1, t.id).length, 0);
+  const sent = fireAt(later, t.id);
+  assert.equal(sent.length, 1, 'the agent goes on at the new time');
+  assert.match(String(sent[0][1]), /The reminder ann set .* is due\.\]\nCheck the ticket again$/);
+  assert.equal(sent[0][4], 'ask-1');
+});
+
+test('a moved reminder: a new follow-up replaces the old one, removing it drops it, a card step sets its own (#4214)', async () => {
+  const t = newTask();
+  store.updateTask(t.id, { remindAt: Date.now() + 2 * H, remindThen: { reply: 'Check the ticket again' } });
+  const later = Date.now() + 20 * H;
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/remind`, { until: later, reply: 'Call the carrier' })).status, 200);
+  assert.deepEqual(store.getTask(t.id)!.remindThen, { reply: 'Call the carrier' });
+  // A remind step of a done card is a new reminder, not a move: one without a reply only brings the task back.
+  await tools(t.id)('report_done').handler({ summary: 'Waiting', next_steps: [{ label: 'Look again tomorrow', description: 'd', kind: 'remind', at: '+1d' }] });
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/remind`, { step: 0 })).status, 200);
+  assert.equal(store.getTask(t.id)!.remindThen, null);
+  // Removed, then set again with only a time: nothing is left to keep.
+  store.updateTask(t.id, { remindAt: Date.now() + 2 * H, remindThen: { reply: 'Check the ticket again' } });
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/unremind`, {})).status, 200);
+  assert.equal(store.getTask(t.id)!.remindThen, undefined);
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/remind`, { until: later })).status, 200);
+  assert.equal(store.getTask(t.id)!.remindThen, null);
+  assert.equal(fireAt(later, t.id).length, 0);
+});
+
+test('a reminder split off a workflow task, moved to another time, still starts with its message then (#4214)', async () => {
+  const w = newTask();
+  store.updateTask(w.id, { title: 'Slack watch', workflow: { jobs: [{ id: 'j1', cron: '7 * * * *', prompt: 'watch', nextRunAt: Date.now() + H }] } });
+  const r = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${w.id}/remind`, { until: Date.now() + 2 * H, reply: 'Check the porting and cancel the contract' });
+  const id = (r.body as { newTaskId?: string }).newTaskId!;
+  assert.ok(id, 'split off');
+  const first = store.getTask(id)!.remindThen;
+
+  const later = Date.now() + 20 * H;
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${id}/remind`, { until: later })).status, 200);
+  assert.equal(store.getTask(id)!.remindAt, later);
+  assert.deepEqual(store.getTask(id)!.remindThen, first);
+  assert.match(remindRows(id).at(-1)!, /, then the agent goes on$/);
+  assert.equal(store.getTask(w.id)!.remindAt ?? null, null, 'the workflow task stays as it is');
+  const sent = fireAt(later, id);
+  assert.equal(sent.length, 1);
+  assert.match(String(sent[0][1]), /Check the porting/);
+});
+
 test('task_action remind on a workflow task needs text; schedule refuses a one-date cron', async () => {
   const w = newTask();
   store.updateTask(w.id, { workflow: { jobs: [{ id: 'j1', cron: '7 * * * *', prompt: 'watch', nextRunAt: Date.now() + H }] } });
