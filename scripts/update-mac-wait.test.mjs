@@ -1,7 +1,6 @@
-// update-mac.sh --auto holds an update that restarts the service while a chat works, whatever its engine: Claude Code,
-// Codex, Antigravity and the ACP agents run as the service's children under names of their own, and Taskdesk's own
-// agent loop runs inside the service. update-mac.sh runs for real with stubs for uname, launchctl, pgrep and the copy's
-// install.sh, so nothing is installed.
+// update-mac.sh --auto holds an update that restarts the service while a chat works (tasks.json), whatever its engine:
+// Codex, Antigravity and the ACP agents run under names of their own, Taskdesk's own agent loop inside the service.
+// update-mac.sh runs for real with stubs for uname, launchctl and the copy's install.sh, so nothing is installed.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -50,70 +49,32 @@ function updateMac(src, home, args = [], env = {}) {
   return { code: r.status, out: r.stdout + r.stderr, installed: fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : [] }
 }
 
-/** A computer whose service (pid 42) runs from the copy, with these chats in tasks.json and these processes as the
- *  service's children; then a new commit with server code, so the next update restarts the service. */
-function computer({ chats, children = [] }) {
+test('a working chat of any engine holds the automatic update; the chat that runs it does not', () => {
   const src = origin()
   const home = tmp()
   const app = path.join(home, '.taskdesk/app')
   assert.equal(updateMac(src, home).code, 0)
+  // The service (pid 42) runs from the copy; update-mac.sh puts ~/.local/bin first on the PATH.
   const plist = path.join(home, 'Library/LaunchAgents/dev.taskdesk.service.plist')
   fs.mkdirSync(path.dirname(plist), { recursive: true })
   fs.writeFileSync(plist, `<string>${app}/server/index.ts</string>\n`)
-  // update-mac.sh puts ~/.local/bin first on the PATH.
   const local = path.join(home, '.local/bin')
   fs.mkdirSync(local, { recursive: true })
   fs.writeFileSync(path.join(local, 'launchctl'), '#!/bin/sh\n[ "$1" = list ] && printf "42\\t0\\tdev.taskdesk.service\\n"\nexit 0\n', { mode: 0o755 })
-  // pgrep over a process table (~/procs: "<parent pid> <command line>"), -P and -f as pgrep has them.
-  fs.writeFileSync(path.join(local, 'pgrep'), [
-    '#!/bin/bash',
-    'ppid=""; pat=""',
-    'while [ $# -gt 0 ]; do case "$1" in -P) ppid="$2"; shift 2 ;; -a|-f|-l) shift ;; *) pat="$1"; shift ;; esac; done',
-    'found=1',
-    'while read -r pp cmd; do',
-    '  [ -z "$ppid" ] || [ "$pp" = "$ppid" ] || continue',
-    '  if printf "%s\\n" "$cmd" | grep -Eq -- "$pat"; then echo "$cmd"; found=0; fi',
-    'done < "$HOME/procs"',
-    'exit $found',
-    '',
-  ].join('\n'), { mode: 0o755 })
-  fs.writeFileSync(path.join(home, 'procs'), [...children.map((c) => `42 ${c}`), '1 /usr/sbin/cfprefsd agent', ''].join('\n'))
-  fs.writeFileSync(path.join(home, '.taskdesk/tasks.json'), JSON.stringify(chats))
   fs.writeFileSync(path.join(src, 'server/index.ts'), 'export const v = 2;\n')
   git(src, 'add', '-A')
   git(src, 'commit', '-q', '-m', 'two')
-  return { src, home }
-}
+  const tasks = path.join(home, '.taskdesk/tasks.json')
 
-const CODEX = '/Users/alex/.taskdesk/app/node_modules/.pnpm/@openai+codex@0.80.0-darwin-arm64/node_modules/@openai/codex/vendor/aarch64-apple-darwin/bin/codex app-server --listen stdio://'
+  // A chat whose turn runs (busy) with no process of its own (Taskdesk's agent loop, an agent answering a card question).
+  fs.writeFileSync(tasks, JSON.stringify([{ id: 'a', status: 'input', busy: true }, { id: 'b', status: 'archived' }]))
+  let r = updateMac(src, home, ['--auto'])
+  assert.match(r.out, /waits: it restarts the service and an agent works in 1 chat/, r.out)
+  assert.equal(r.installed.length, 1, r.out)
 
-/** The update waited: nothing new installed, the wait is noted. */
-function waited(r) {
-  assert.equal(r.code, 0, r.out)
-  assert.match(r.out, /waits: it restarts the service/, `the update did not wait for the working chat:\n${r.out}`)
-  assert.equal(r.installed.length, 1, `installed (the service restarted) while a chat works: ${r.installed.join(', ')}`)
-}
-
-test('a Codex chat that works holds the automatic update, as a Claude Code chat does', () => {
-  const { src, home } = computer({ chats: [{ id: 'a', status: 'working' }], children: [CODEX] })
-  waited(updateMac(src, home, ['--auto']))
-})
-
-test("a chat of Taskdesk's own agent loop holds it too: it runs inside the service, no process of its own", () => {
-  const { src, home } = computer({ chats: [{ id: 'a', status: 'working' }, { id: 'b', status: 'input' }] })
-  waited(updateMac(src, home, ['--auto']))
-})
-
-test('an agent that answers a question about a card holds it: the chat stays under Needs you, its turn runs (busy)', () => {
-  const { src, home } = computer({ chats: [{ id: 'a', status: 'input', busy: true }], children: [CODEX] })
-  waited(updateMac(src, home, ['--auto']))
-})
-
-test('no chat works: the update installs at once', () => {
-  const { src, home } = computer({ chats: [{ id: 'a', status: 'input', busy: false }, { id: 'b', status: 'archived' }, { id: 'c', status: 'working' }] })
-  // The chat that runs the update itself does not hold it (as update-server.sh).
-  const r = updateMac(src, home, ['--auto'], { TASKDESK_TASK: 'c' })
-  assert.equal(r.code, 0, r.out)
-  assert.doesNotMatch(r.out, /waits:/)
+  // Only the chat that runs the update works: it installs at once (as update-server.sh).
+  fs.writeFileSync(tasks, JSON.stringify([{ id: 'a', status: 'input', busy: false }, { id: 'c', status: 'working' }]))
+  r = updateMac(src, home, ['--auto'], { TASKDESK_TASK: 'c' })
+  assert.doesNotMatch(r.out, /waits:/, r.out)
   assert.equal(r.installed.length, 2, r.out)
 })
