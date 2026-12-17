@@ -36,14 +36,16 @@ type Def = [key: string, tone: NoteTone, icon: NoteIcon, displayKey?: string];
  *  server/macplace.ts). */
 const STATUS: Def[] = [
   // Your computer as the task's place (runner.ts waitForMac, moveToMac, failover, closing)
-  ['Your computer is still not connected. This task goes on by itself when it connects, or move it: ⌘K → Run this task on….', 'warn', 'computer'],
-  ['Your computer is not connected right now (a restart, sleep or a network drop). This task goes on by itself as soon as it connects again.', 'retry', 'computer'],
-  ['Your computer is not connected right now (a restart, sleep or a network drop). This task goes on there as soon as it connects again, or on {place} if it is not back within {s} s.', 'retry', 'computer'],
-  ['Your computer went offline and did not come back within {s} s, so this task moved to {place} and goes on there. Files that were not committed and pushed there are not here. Move it back with ⌘K → Run this task on….', 'warn', 'computer'],
-  ['This task runs on your computer {name}: {reason}. It moves back to {hub} by itself when your computer goes offline (work that is not pushed stays there), or with ⌘K › Run this task on….', 'info', 'computer'],
+  ['Your computer is still not connected. This task goes on by itself when it connects, or move it: ⌘K → Run this task on….', 'warn', 'computer', 'Computer offline. Waiting for it to reconnect.'],
+  ['Your computer is not connected right now (a restart, sleep or a network drop). This task goes on by itself as soon as it connects again.', 'retry', 'computer', 'Computer disconnected. Waiting to reconnect.'],
+  ['Your computer is not connected right now (a restart, sleep or a network drop). This task goes on there as soon as it connects again, or on {place} if it is not back within {s} s.', 'retry', 'computer', 'Computer disconnected. Moving to {place} in {s} s if offline.'],
+  ['Your computer went offline and did not come back within {s} s, so this task moved to {place} and goes on there. Files that were not committed and pushed there are not here. Move it back with ⌘K → Run this task on….', 'warn', 'computer', 'Moved to {place} (computer offline).'],
+  ['This task runs on your computer {name}: {reason}. It moves back to {hub} by itself when your computer goes offline (work that is not pushed stays there), or with ⌘K › Run this task on….', 'info', 'computer', 'Runs on {name}: {reason}.'],
   ["{name} is closing the computer, but this task's session there did not end, so it stays on the computer. Stop it (X) and move it with ⌘K › Run this task on….", 'warn', 'computer'],
   ['Your computer could not take this task ({why}), so it goes on on {place}.', 'info', 'computer'],
-  ['Waiting for room: {reason}. This task starts by itself as soon as the server or your computer has room (on the server after {n} min at the latest), or start it now on the server (Start now in the chat).', 'info', 'clock'],
+  ['Waiting for room: {reason}. This task starts by itself as soon as the server or your computer has room (on the server after {n} min at the latest), or start it now on the server (Start now in the chat).', 'info', 'clock', 'Waiting for room: {reason}.'],
+  ['Waiting for room: {reason}. This chat starts by itself as soon as the server or your computer has room (on the server after {n} min at the latest), or start it now on the server (Start now in the chat).', 'info', 'clock', 'Waiting for room: {reason}.'],
+  ['Waiting for room: {reason}. This chat starts automatically when memory pressure drops. You can also choose Start now in the chat.', 'info', 'clock', 'Waiting for room: {reason}.'],
   ['Not run on your computer.', 'info', 'computer'],
   // Folders and places (places.ts prepareFolder, macplace.ts prepareMacFolder, routes/tasks.ts)
   ['Cloning {origin} into {dir} on {place}…', 'info', 'folder'],
@@ -126,7 +128,7 @@ const SYSTEM: Def[] = [
 ];
 
 /** Phrases that fill a var of a line above (a wait's reason, a limit's text): translated as a part of it. */
-export const NOTE_PARTS = ['the server is busy', 'the server has room', 'you prefer your computer and it has room', 'usage limit', 'the code stays as it is', 'no file changed since then'] as const;
+export const NOTE_PARTS = ['the server is busy', 'the server is under high memory pressure', 'the server has room', 'you prefer your computer and it has room', 'usage limit', 'the code stays as it is', 'no file changed since then'] as const;
 /** Templates that fill a var of a line above (what a rewind did to the code). */
 const PART_DEFS: Def[] = [
   ['restored {n} files (+{added} −{removed})', 'info', 'rewind'],

@@ -57,6 +57,7 @@
     ],
     "todos": [
       { "title": "View", "rows": [{ "label": "Show in the sidebar" }, { "label": "To-do style" }, { "label": "Show done ones" }] },
+      { "title": "AI agents", "rows": [{ "label": "Add and edit to-dos" }] },
       { "title": "Groups", "rows": [] },
       { "title": "Bring in to-dos", "rows": [{ "label": "Import to-dos" }] }
     ],
@@ -95,6 +96,7 @@
     "app": [
       { "title": "", "rows": [
         { "label": "Language", "on": ["web", "ios", "android"] },
+        { "label": "Appearance", "on": ["web", "ios", "android"] },
         { "label": "Developer tools" },
         { "label": "Agents may use the clipboard", "on": ["web", "ios", "android"] }
       ] },
@@ -194,8 +196,7 @@
     "browser": [
       { "title": "", "rows": [
         { "label": "Live view" },
-        { "label": "Home IP" },
-        { "label": "Network exit per site" },
+        { "label": "Residential IP" },
         { "label": "Sign out after each chat" }
       ] },
       { "title": "Your Chrome", "rows": [

@@ -2,6 +2,7 @@
 // Reiner, Stefanie & Me" in the head, links instead of raw `<mailto:…>`, and the sign-off's tail (signature, quoted
 // mail, footers) folded behind "···". Pure and tested (mailview.test.ts); the HTML side is in MailBody.tsx.
 import { norm } from "./inboxsearch.ts";
+import { firstNameOf } from "./snippets.ts";
 
 export type Addr = { name: string; email: string };
 
@@ -47,12 +48,13 @@ export function parseAddrs(v: string | undefined): Addr[] {
   return out.filter((a) => a.email || a.name);
 }
 
-/** The short name Superhuman shows: "Stecher, Stefanie - LBV" → Stefanie, "Reiner Oslislo" → Reiner, jane.doe@x → Jane. */
+/** The short name Superhuman shows: "Stecher, Stefanie - LBV" → Stefanie, "Reiner Oslislo" → Reiner, jane.doe@x → Jane.
+ *  Titles and degrees are no first name ("Dr. Jane Doe, PhD" → Jane): the same rules as a snippet's {first_name}
+ *  (`firstNameOf` in snippets.ts). An address that gives no name there ("support@x") still reads as "Support". */
 export function firstName(a: Addr): string {
-  let n = a.name.replace(/\s+-\s+.*$/, "").replace(/\(.*?\)/g, "").trim();
-  if (n.includes(",")) n = n.split(",")[1]?.trim() || n.split(",")[0];
-  const word = n.split(/\s+/).filter(Boolean)[0];
-  if (word && !word.includes("@")) return word;
+  const n = a.name.replace(/\s+-\s+.*$/, "").replace(/\(.*?\)/g, "").trim();
+  const named = firstNameOf(formatAddr({ name: n, email: a.email }));
+  if (named) return named;
   const local = (a.email || n).replace(/@.*/, "").split(/[._+-]/).filter(Boolean)[0] ?? "";
   return local ? local[0].toUpperCase() + local.slice(1) : a.email;
 }
@@ -143,7 +145,8 @@ export function linkify(text: string): Seg[] {
   const out: Seg[] = [];
   const plain = (t: string) => {
     if (!t) return;
-    const re = new RegExp(`(${WEB_URL})|([\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+)`, "g");
+    // An apostrophe belongs to an address between its letters (sean.o'brien@x, d'angelo@x), not around it ('a@x').
+    const re = new RegExp(`(${WEB_URL})|([\\w.+-]+(?:'[\\w.+-]+)*@[\\w-]+(?:\\.[\\w-]+)+)`, "g");
     let last = 0;
     for (const m of t.matchAll(re)) {
       const i = m.index ?? 0;

@@ -1,7 +1,7 @@
-// A Bot's budget card (proposeBudget / answerProposal in routes/tasks.ts): approving a higher budget needs the same
+// A Bot's budget and level cards (proposeBudget, proposeLevel / answerProposal in routes/tasks.ts): approving needs the same
 // right as Bot settings (the owner, or an admin of the server); others on the server, also its team, get 403 and the
-// card stays open. Keeping the budget stays open to anyone who may answer the card. Approving an old card never
-// lowers a budget the owner already raised by hand.
+// card stays open. Keeping what it has stays open to anyone who may answer the card. Approving an old card never
+// lowers what the owner already raised by hand.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -39,6 +39,21 @@ test('budget card: a teammate or another person cannot approve; the owner can', 
   const ok = await callApi(ctx('ann'), 'POST', `/api/tasks/${t.id}/reply`, { text: 'budget-yes', askId: card.id });
   assert.equal(ok.status, 200, JSON.stringify(ok.body));
   assert.equal(store.getTask(t.id)!.bot!.budget, 500);
+});
+
+test('level card: a teammate or another person cannot approve; an old card does not lower a level the owner raised by hand', async () => {
+  const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', owner: 'ann' });
+  store.updateTask(t.id, { bot: { name: 'Ops', face: '🤖', job: 'j', budget: 5, level: 1, dir: '~/.claude/bots/o', since: 1, metric: null, spends: [], team: ['bob'], manager: 'bob' } as never });
+  const agent = { person: 'ann', actor: { kind: 'agent' as const, taskId: t.id, person: 'ann' }, via: t.id };
+  assert.equal((await callApi(agent, 'POST', `/api/tasks/${t.id}/bot`, { level: 2 })).status, 200);
+  const card = () => store.getEvents(t.id).find((e) => e.kind === 'ask' && e.proposal?.kind === 'level') as { id: string; answered?: boolean };
+  const approve = async (p: string) => (await callApi(ctx(p), 'POST', `/api/tasks/${t.id}/reply`, { text: 'level-yes', askId: card().id })).status;
+  assert.deepEqual([await approve('bob'), await approve('eve')], [403, 403]);
+  assert.equal(store.getTask(t.id)!.bot!.level, 1);
+  assert.notEqual(card().answered, true, 'the card stays open');
+  assert.equal((await callApi(ctx('ann'), 'POST', `/api/tasks/${t.id}/bot`, { level: 3 })).status, 200);
+  assert.equal(await approve('ann'), 200);
+  assert.equal(store.getTask(t.id)!.bot!.level, 3, 'the old level 2 card keeps the higher level');
 });
 
 test('approving an old budget card does not lower a budget the owner raised by hand', async () => {

@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { engineStatus, exitCodeOf, foldEventsForWire, foldSliceForWire, ITEM_OUTPUT_MAX, originOf, toItem, withItems, type ItemEvent } from './chatitem.ts';
+import { THINK_MAX } from './thinking.ts';
 import { CHAT_ITEM_TYPES } from '../contracts/chatitem.gen.ts';
 
 type Schema = Record<string, unknown> & { $ref?: string; allOf?: Schema[]; oneOf?: Schema[]; properties?: Record<string, Schema>; required?: string[]; enum?: string[]; const?: string; type?: string | string[]; additionalProperties?: Schema };
@@ -189,6 +190,15 @@ test('withItems puts each item next to its event, leaves the event as it is', ()
   assert.ok(!('item' in list[0]), 'the stored event is not changed');
 });
 
+test('a reasoning item keeps the thought cap, not the output cap', () => {
+  const ev = { id: 'th', at: 1, kind: 'tool', name: 'Thinking', summary: 'Thought', input: '{}', result: 'x'.repeat(THINK_MAX + 500) };
+  const item = toItem(ev);
+  assert.equal(item?.type, 'reasoning');
+  assert.equal(item?.text?.length, THINK_MAX);
+  const shorter = toItem({ ...ev, result: 'x'.repeat(ITEM_OUTPUT_MAX + 500) });
+  assert.equal(shorter?.type === 'reasoning' ? shorter.text?.length : 0, ITEM_OUTPUT_MAX + 500);
+});
+
 test('exitCodeOf, engineStatus and originOf', () => {
   assert.equal(exitCodeOf('Exit code 127\nnot found'), 127);
   assert.equal(exitCodeOf('  Exit code 2'), 2);
@@ -342,4 +352,16 @@ test('withItems: computes keep on finished turns, keeps running subagents, skips
   assert.deepEqual(stub.files, ['src/a.ts']);
   const slice = foldSliceForWire(out, 'fold-a1', { live: true, liveSince: 5000 });
   assert.deepEqual(slice.map((e) => e.id), ['a1', 't1']);
+});
+
+test('Waiting for room status notice attaches prioritize action', () => {
+  const item = toItem({
+    id: 'w1',
+    at: 1000,
+    kind: 'status',
+    text: 'Waiting for room: the server is under high memory pressure. This chat starts automatically when memory pressure drops. You can also choose Start now in the chat.',
+  });
+  assert.ok(item && item.type === 'notice');
+  assert.equal(item.labelKey, 'Waiting for room: {reason}.');
+  assert.deepEqual(item.action, { key: 'prioritize' });
 });

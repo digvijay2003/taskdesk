@@ -264,7 +264,7 @@ function tableHtml(rows: Map<number, Map<number, Cell>>, widths: Map<number, num
     h += '</tr>';
   }
   h += '</tbody></table></div>';
-  if (nRows > MAX_ROWS || nCols > MAX_COLS) h = `<div class="note">Showing the first ${Math.min(nRows, MAX_ROWS)} rows and ${cols} columns of ${nRows} × ${nCols}. Download the file for all of it.</div>` + h;
+  if (nRows > MAX_ROWS || nCols > MAX_COLS) h = `<div class="note">Showing the first ${Math.min(nRows, MAX_ROWS)} rows and ${Math.min(nCols, MAX_COLS)} columns of ${nRows} × ${nCols}. Download the file for all of it.</div>` + h;
   return h;
 }
 
@@ -317,8 +317,10 @@ export function parseDelimited(text: string, sep: string): string[][] {
           i++;
         } else q = false;
       } else f += ch;
-    } else if (ch === '"' && f === '') q = true;
-    else if (ch === sep) {
+    } else if (ch === '"' && f.trim() === '') {
+      f = '';
+      q = true;
+    } else if (ch === sep) {
       row.push(f);
       f = '';
     } else if (ch === '\n' || ch === '\r') {
@@ -409,6 +411,33 @@ function textAround(section: string, cur: string | undefined): [string, string] 
   return [join(parts.slice(0, first)), join(parts.slice(last + 1))];
 }
 
+/** The text a format section shows without its number: quoted and escaped text, plain characters, the currency of
+ *  `[$€-407]`. `_x` pads with a space, `*x` fills with one x, `?` is a space; colours and conditions are dropped.
+ *  Null for a broken section (an unclosed quote or bracket): the cell then shows its number. */
+function sectionText(section: string): string | null {
+  let out = '';
+  for (let i = 0; i < section.length; i++) {
+    const ch = section[i]!;
+    if (ch === '"') {
+      const end = section.indexOf('"', i + 1);
+      if (end < 0) return null;
+      out += section.slice(i + 1, end);
+      i = end;
+    } else if (ch === '[') {
+      const end = section.indexOf(']', i);
+      if (end < 0) return null;
+      out += /^\[\$([^\]-]*)/.exec(section.slice(i, end + 1))?.[1] ?? '';
+      i = end;
+    } else if (ch === '\\' || ch === '*') out += section[++i] ?? '';
+    else if (ch === '_') {
+      out += ' ';
+      i++;
+    } else if (ch === '?') out += ' ';
+    else if (ch !== '@') out += ch;
+  }
+  return out.trim();
+}
+
 /** A cell's number as Excel would show it with that format (the common cases: dates, times, decimals, thousands,
  *  percent, a currency sign; anything else falls back to the plain number). Pure. */
 export function formatNumber(v: number, code: string | undefined, date1904 = false): string {
@@ -450,6 +479,10 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
     const time = hours + minutes + seconds + fraction + period;
     return hasDate && hasTime ? `${date} ${time}` : hasTime ? time : date;
   }
+  // A section without digits shows only its own text, and so does zero where every digit is optional (`?`):
+  // Accounting's zero is "$ -", `0;-0;"none"` shows "none", `;;;` hides the number.
+  const text = !/general/i.test(bare) && (!/[0#?]/.test(bare) || (v === 0 && !/[0#]/.test(bare))) ? sectionText(pick) : null;
+  if (text !== null) return text;
   const pct = bare.includes('%');
   const sci = /E[+-]/i.test(bare);
   // Decimals: as many as the format has 0s after the point; `#`s after them are shown only when not zero ("0.0#":
@@ -1086,7 +1119,7 @@ export async function documentPage(kind: string, name: string, buf: Buffer, shim
 /** A CSV's separator: comma, semicolon (Excel in many countries) or tab. */
 export function guessSep(head: string): string {
   // Remove quoted fields before splitting into records, including a field cut short by the sample boundary.
-  const unquoted = head.replace(/^\uFEFF/, '').replace(/(^|[,;\t\r\n])"(?:[^"]|"")*(?:"|$)/g, '$1');
+  const unquoted = head.replace(/^\uFEFF/, '').replace(/(^|[,;\t\r\n])[ \t]*"(?:[^"]|"")*(?:"|$)/g, '$1');
   const rows = unquoted.split(/\r\n?|\n/).slice(0, 5).filter(Boolean);
   const line = rows.join('\n');
   const count = (c: string) => line.split(c).length - 1;

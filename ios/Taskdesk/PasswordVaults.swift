@@ -362,7 +362,7 @@ enum PwLevel {
     static let all = ["free", "approval", "never"]
     static func rank(_ l: String) -> Int { all.firstIndex(of: l) ?? 0 }
     static func name(_ l: String) -> String { l == "free" ? tr("Free for agents") : l == "approval" ? tr("Agents ask first") : tr("Never for agents") }
-    static func icon(_ l: String) -> String { l == "free" ? "lock.open" : l == "approval" ? "faceid" : "hand.raised" }
+    static func icon(_ l: String) -> String { LevelIcon.of(l) }
     static func detail(_ l: String) -> String {
         l == "free" ? tr("Agents fill its logins at once.") : l == "approval" ? tr("Agents ask, you approve here with {biometry}.", ["biometry": Biometry.name]) : tr("Only you, here and in Taskdesk; agents never get them.")
     }
@@ -851,11 +851,10 @@ struct PwCodeChip: View {
 }
 
 extension PwShared {
-    /// The app's half of saving from other apps: tells the extension where to send a save itself (a Tailscale pairing
-    /// only; the Taskdesk network needs the app's node) and sends the saves that waited. Each time the app opens.
+    /// The app's half of saving from other apps: sends the saves that waited (the extension cannot reach the server:
+    /// the Taskdesk network goes through the app's node). Each time the app opens.
     @MainActor static func sendSaves(_ api: API) async {
         let p = api.pairing
-        setServer(p.mesh == nil && !p.isDemo ? p.baseURL.map { Server(base: $0.absoluteString, token: p.token, sid: p.id) } : nil)
         guard !pending().isEmpty, !p.isDemo else { return }
         // Only the saves made for this server; the others wait until the app is on theirs again.
         let sent = await flush(for: p.id) { body in

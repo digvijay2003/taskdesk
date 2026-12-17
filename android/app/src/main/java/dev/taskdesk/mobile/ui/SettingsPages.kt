@@ -32,7 +32,6 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -175,10 +174,10 @@ internal fun ProfilePage(me: Me?, offline: Boolean, actions: SettingsActions, on
 
 /** Settings › Notifications: this phone's push (the switch, its status and a test) and the kinds that reach it. */
 @Composable
-internal fun NotificationsPage(demo: Boolean, onBack: () -> Unit) {
+internal fun NotificationsPage(demo: Boolean, offline: Boolean, api: (() -> dev.taskdesk.mobile.api.Api)?, onBack: () -> Unit) {
     SettingsPage(tr(SettingsTree.section("notifications").key), onBack) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
-            item { NotificationsSection(demo) }
+            item { NotificationsSection(demo, offline, api) }
             item { Spacer8() }
         }
     }
@@ -277,6 +276,7 @@ internal fun AppPage(offline: Boolean, demo: Boolean, actions: SettingsActions, 
     val linksWhere by LinkOpening.where.collectAsState()
     val serverBrowser by LinkOpening.serverBrowser.collectAsState()
     val haptics by dev.taskdesk.mobile.Haptics.on.collectAsState()
+    val themeMode by dev.taskdesk.mobile.AppTheme.mode.collectAsState()
     val full by dev.taskdesk.mobile.Wide.fullWidth(ctx).collectAsState()
     val hiddenSections by dev.taskdesk.mobile.SideHide.hidden.collectAsState()
     val a = SettingsTree.App
@@ -287,6 +287,12 @@ internal fun AppPage(offline: Boolean, demo: Boolean, actions: SettingsActions, 
             item { Text(tr(a.LANGUAGE), color = LocalPalette.current.ink, modifier = Modifier.padding(start = 16.dp, top = 12.dp)) }
             item { RadioRow("English", I18n.lang == Lang.EN) { setLanguage(ctx, "en") } } // i18n-ignore: language names stay as written
             item { RadioRow("Deutsch", I18n.lang == Lang.DE) { setLanguage(ctx, "de") } } // i18n-ignore: language names stay as written
+            item { RadioRow("Español", I18n.lang == Lang.ES) { setLanguage(ctx, "es") } } // i18n-ignore: language names stay as written
+            item { RadioRow("Français", I18n.lang == Lang.FR) { setLanguage(ctx, "fr") } } // i18n-ignore: language names stay as written
+            item { Text(tr(a.APPEARANCE), color = LocalPalette.current.ink, modifier = Modifier.padding(start = 16.dp, top = 12.dp)) }
+            item { RadioRow(tr("System"), themeMode == dev.taskdesk.mobile.AppTheme.SYSTEM) { dev.taskdesk.mobile.AppTheme.set(ctx, dev.taskdesk.mobile.AppTheme.SYSTEM) } }
+            item { RadioRow(tr("Light"), themeMode == dev.taskdesk.mobile.AppTheme.LIGHT) { dev.taskdesk.mobile.AppTheme.set(ctx, dev.taskdesk.mobile.AppTheme.LIGHT) } }
+            item { RadioRow(tr("Dark"), themeMode == dev.taskdesk.mobile.AppTheme.DARK) { dev.taskdesk.mobile.AppTheme.set(ctx, dev.taskdesk.mobile.AppTheme.DARK) } }
             // Developer tools: the module's switch (web/features.ts "developer"); not in the demo.
             actions.call?.let { c -> item { Column { FeatureSwitch(c, "developer", offline) } } }
             // Agents may use the clipboard (clipboard_set): the person's own, on all their devices; this phone copies while open.
@@ -849,22 +855,22 @@ private fun ProviderEditForm(
                         IconButton(
                             onClick = { selectedModels = ProviderModels.move(selectedModels, idx, -1) },
                             enabled = idx > 0,
-                            modifier = Modifier.size(28.dp),
+                            modifier = Modifier.size(DenseIconButton),
                         ) {
-                            Icon(Icons.Filled.KeyboardArrowUp, tr("Move up"), tint = if (idx > 0) p.inkMuted else p.inkFaint, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Filled.KeyboardArrowUp, tr("Move up"), tint = if (idx > 0) p.inkMuted else p.inkFaint, modifier = Modifier.size(IconSize.row))
                         }
                         IconButton(
                             onClick = { selectedModels = ProviderModels.move(selectedModels, idx, 1) },
                             enabled = idx < selectedModels.lastIndex,
-                            modifier = Modifier.size(28.dp),
+                            modifier = Modifier.size(DenseIconButton),
                         ) {
-                            Icon(Icons.Filled.KeyboardArrowDown, tr("Move down"), tint = if (idx < selectedModels.lastIndex) p.inkMuted else p.inkFaint, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Filled.KeyboardArrowDown, tr("Move down"), tint = if (idx < selectedModels.lastIndex) p.inkMuted else p.inkFaint, modifier = Modifier.size(IconSize.row))
                         }
                         IconButton(
                             onClick = { selectedModels = ProviderModels.toggle(selectedModels, modelId) },
-                            modifier = Modifier.size(28.dp),
+                            modifier = Modifier.size(DenseIconButton),
                         ) {
-                            Icon(Icons.Filled.Close, tr("Remove"), tint = p.inkMuted, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Filled.Close, tr("Remove"), tint = p.inkMuted, modifier = Modifier.size(IconSize.inline))
                         }
                     }
                     if (idx < selectedModels.lastIndex) HorizontalDivider(color = p.line)
@@ -901,9 +907,9 @@ private fun ProviderEditForm(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(IconSize.inline), contentAlignment = Alignment.Center) {
                             if (opt.selected) {
-                                Icon(Icons.Filled.Check, null, tint = p.ink, modifier = Modifier.size(15.dp))
+                                Icon(Icons.Filled.Check, null, tint = p.ink, modifier = Modifier.size(IconSize.inline))
                             }
                         }
                         Column(Modifier.weight(1f)) {
@@ -960,7 +966,7 @@ private fun CardMenu(entries: List<MenuEntry>) {
     val p = LocalPalette.current
     var shown by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { shown = true }, Modifier.size(32.dp)) { Icon(Icons.Filled.MoreVert, tr("More"), tint = p.inkMuted) }
+        IconButton(onClick = { shown = true }) { Icon(Icons.Filled.MoreVert, tr("More"), tint = p.inkMuted) }
         DropdownMenu(shown, { shown = false }) {
             entries.forEach { e ->
                 DropdownMenuItem(
@@ -981,7 +987,7 @@ private fun FoldHeading(title: String, shut: Boolean, onToggle: () -> Unit) {
         Text(title, style = MaterialTheme.typography.labelLarge, color = p.inkMuted, modifier = Modifier.weight(1f))
         Icon(
             if (shut) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.Filled.KeyboardArrowDown,
-            if (shut) tr("Show") else tr("Fold"), tint = p.inkFaint, modifier = Modifier.size(18.dp),
+            if (shut) tr("Show") else tr("Fold"), tint = p.inkFaint, modifier = Modifier.size(IconSize.row),
         )
     }
 }
@@ -1042,7 +1048,7 @@ private fun SharingEditor(owner: String, sharedWith: List<String>, people: List<
             Box {
                 TextButton(onClick = { picking = true }) {
                     Text(name(s.owner))
-                    Icon(Icons.Filled.KeyboardArrowDown, null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Filled.KeyboardArrowDown, null, modifier = Modifier.size(IconSize.row))
                 }
                 DropdownMenu(picking, { picking = false }) {
                     (listOf("company") + people.map { it.id }).forEach { o ->
@@ -1053,10 +1059,10 @@ private fun SharingEditor(owner: String, sharedWith: List<String>, people: List<
         }
         Text(tr("Shared with"), color = p.inkMuted, style = MaterialTheme.typography.bodySmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = s.everyone, onClick = { change(AccountMenu.everyoneChip(s)) }, label = { Text(tr("Everyone")) })
-            if (s.owner != "company") FilterChip(selected = AccountMenu.none(s, people), onClick = { change(AccountMenu.privateChip(s, people)) }, label = { Text(tr("Private")) })
+            Chip(on = s.everyone, onClick = { change(AccountMenu.everyoneChip(s)) }, label = tr("Everyone"))
+            if (s.owner != "company") Chip(on = AccountMenu.none(s, people), onClick = { change(AccountMenu.privateChip(s, people)) }, label = tr("Private"))
             AccountMenu.others(s, people).forEach { o ->
-                FilterChip(selected = !s.everyone && o.id in s.sharedWith, onClick = { change(AccountMenu.toggle(s, o.id)) }, label = { Text(name(o.id)) })
+                Chip(on = !s.everyone && o.id in s.sharedWith, onClick = { change(AccountMenu.toggle(s, o.id)) }, label = name(o.id))
             }
         }
     }
@@ -1115,7 +1121,7 @@ private fun AiModelsTop(actions: SettingsActions, accounts: List<AccountUsage>, 
                 Row(Modifier.fillMaxWidth().clickable(enabled = !offline) { picking = true }, verticalAlignment = Alignment.CenterVertically) {
                     Text(tr(A.PREFERRED_MODEL), color = p.ink, modifier = Modifier.weight(1f))
                     Text(if (use == null) "…" else current ?: tr("Automatic"), style = MaterialTheme.typography.bodySmall, color = p.inkMuted) // i18n-ignore: loading
-                    Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = p.inkFaint, modifier = Modifier.size(18.dp))
+                    Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = p.inkFaint, modifier = Modifier.size(IconSize.row))
                 }
                 androidx.compose.material3.DropdownMenu(picking, { picking = false }) {
                     androidx.compose.material3.DropdownMenuItem(text = { Text(tr("Automatic"), fontWeight = if (auto) FontWeight.SemiBold else null) }, onClick = {
@@ -1202,16 +1208,6 @@ private fun UsageCardBox(modifier: Modifier = Modifier, content: @Composable () 
     ) { content() }
 }
 
-@Composable
-private fun Badge(text: String, bad: Boolean, strong: Boolean = false) {
-    val p = LocalPalette.current
-    Text(
-        text, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold,
-        color = if (bad) p.danger else if (strong) p.onInk else p.inkMuted,
-        modifier = Modifier.background(if (bad) p.danger.copy(alpha = 0.12f) else if (strong) p.ink else p.surfaceStrong, RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 3.dp),
-    )
-}
-
 /**
  * One Claude account: state, problem, bars, the tasks running on it and when it was checked. `onUse`/`onRelogin`: the
  * account switch of a task's limit row puts its buttons here (none on the Usage page).
@@ -1230,9 +1226,9 @@ internal fun AccountCard(a: AccountUsage, onUse: (() -> Unit)? = null, onRelogin
                 // The web's second line: email (when not the name), org, plan, claude.ai connectors, usage cap.
                 AccountMenu.sub(a).takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkFaint) }
             }
-            SettingsRules.rowBadge(state)?.let { b -> Badge(b.text, b.bad, strong = b.strong) }
+            SettingsRules.rowBadge(state)?.let { b -> AccountBadge(b) }
             // In use but out of room right now: new tasks still start here and wait (web/inuse.ts).
-            if (inUse == true && state != SettingsRules.RowState.InUse) { Spacer(Modifier.width(6.dp)); Badge(tr("In use"), bad = false, strong = true) }
+            if (inUse == true && state != SettingsRules.RowState.InUse) { Spacer(Modifier.width(6.dp)); Badge(tr("In use"), tone = BadgeTone.now) }
             menu?.invoke()
         }
         SettingsRules.accountProblem(a)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.danger) }
@@ -1245,7 +1241,7 @@ internal fun AccountCard(a: AccountUsage, onUse: (() -> Unit)? = null, onRelogin
                 UsageBar(tr("Week"), a.usage?.sevenDay?.pct, a.usage?.sevenDay?.resetsAt)
             }
         }
-        AccountFooter(tasks = a.tasks?.size ?: 0, usableAgain = state.usableAgain, checked = SettingsRules.checkedAgo(a.checkedAt ?: a.usage?.at))
+        AccountFooter(tasks = a.tasks?.size, usableAgain = state.usableAgain, checked = SettingsRules.checkedAgo(a.usage?.at ?: a.checkedAt))
         below()
     }
 }
@@ -1308,14 +1304,14 @@ internal fun ProviderCard(
             }
             if (account != null) {
                 val b = SettingsRules.accountRowBadge(pr, account.inUse)
-                Badge(b.text, b.bad, strong = b.strong)
+                AccountBadge(b)
                 // In use but out of room right now: new tasks still start here and wait (web/inuse.ts).
-                if (account.inUse && SettingsRules.rowState(pr, true) != SettingsRules.RowState.InUse) { Spacer(Modifier.width(6.dp)); Badge(tr("In use"), bad = false, strong = true) }
+                if (account.inUse && SettingsRules.rowState(pr, true) != SettingsRules.RowState.InUse) { Spacer(Modifier.width(6.dp)); Badge(tr("In use"), tone = BadgeTone.now) }
             } else if (pr.ready && limit == null && inUse) {
-                Badge(tr("In use"), bad = false, strong = true)
+                Badge(tr("In use"), tone = BadgeTone.now)
             } else {
-                Badge(if (!pr.ready) tr("Not ready") else if (limit != null) tr("Limited") else tr("Ready"), bad = !pr.ready || limit != null)
-                if (inUse) { Spacer(Modifier.width(6.dp)); Badge(tr("In use"), bad = false, strong = true) }
+                Badge(if (!pr.ready) tr("Not ready") else if (limit != null) tr("Limited") else tr("Ready"), tone = if (!pr.ready) BadgeTone.bad else if (limit != null) BadgeTone.warn else BadgeTone.neutral)
+                if (inUse) { Spacer(Modifier.width(6.dp)); Badge(tr("In use"), tone = BadgeTone.now) }
             }
             menu?.invoke()
         }
@@ -1325,7 +1321,7 @@ internal fun ProviderCard(
             if (i > 0) androidx.compose.material3.HorizontalDivider(color = p.line)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(g.name, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = p.ink, modifier = Modifier.weight(1f))
-                if (g.limited) Badge(tr("Limited"), true)
+                if (g.limited) Badge(tr("Limited"), BadgeTone.warn)
             }
             if (g.limited) g.limitedUntil?.let { Text(tr("Usable again {when}", "when" to RemindTimes.text(it.toLong())), style = MaterialTheme.typography.bodySmall, color = p.inkMuted) }
             g.windows.forEach { w -> UsageBar(w.label, w.pct, w.resetsAt) }
@@ -1396,3 +1392,12 @@ private fun setLanguage(ctx: android.content.Context, code: String) {
     I18n.set(ctx, code)
 }
 
+
+@Composable
+internal fun AccountBadge(b: SettingsRules.RowBadge) {
+    Badge(b.text, when {
+        b.strong -> BadgeTone.now
+        b.bad -> BadgeTone.bad
+        else -> BadgeTone.neutral
+    })
+}

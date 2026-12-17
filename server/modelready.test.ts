@@ -143,7 +143,7 @@ test('custom endpoints saved before: the key name and the address fix only at re
   const saved = [
     { ...CUSTOM, id: 'custom-3', baseUrl: 'https://api.example.com/v1' },
     { ...CUSTOM, id: 'custom-4', name: 'Keyless gateway', keyless: true },
-    { ...CUSTOM, id: 'custom-5', baseUrl: 'https://gpu.tail0000.ts.net' },
+    { ...CUSTOM, id: 'custom-5', baseUrl: 'https://gpu.example.internal' },
   ];
   const r = run({ BIN: process.execPath }, saved, `
     const fs = await import('node:fs');
@@ -158,18 +158,18 @@ test('custom endpoints saved before: the key name and the address fix only at re
     console.log(JSON.stringify({
       v1: [g('custom-3').baseUrl, g('custom-3').key],
       keyless: [g('custom-4').key ?? null, m.looksReady(g('custom-4'), null), p.needsKey(g('custom-4'))],
-      tailnet: [g('custom-5').key ?? null, m.looksReady(g('custom-5'), null)],
+      nearby: [g('custom-5').key ?? null, m.looksReady(g('custom-5'), null)],
       file: file.map((x) => [x.id, x.baseUrl, x.key ?? null, x.keyless ?? false]),
     }));
   `);
   assert.deepEqual(r.v1, ['https://api.example.com', 'CUSTOM_API_EXAMPLE_COM_API_KEY']);
   assert.deepEqual(r.keyless, [null, true, false]);
-  assert.deepEqual(r.tailnet, [null, true]);
+  assert.deepEqual(r.nearby, [null, true]);
   // Saving (an edit of another provider) writes the list as it was: no default key name, the address untouched.
   assert.deepEqual(r.file, [
     ['custom-3', 'https://api.example.com/v1', null, false],
     ['custom-4', 'https://llm.example.com', null, true],
-    ['custom-5', 'https://gpu.tail0000.ts.net', null, false],
+    ['custom-5', 'https://gpu.example.internal', null, false],
   ]);
 });
 
@@ -317,7 +317,9 @@ test('a local server without a model is not ready; it is once a model is there',
     const p = await import('./providers.ts');
     const m = await import('./modelready.ts');
     let names = [];
-    const srv = http.createServer((q, res) => res.end(JSON.stringify(q.url === '/api/tags' ? { models: names.map((name) => ({ name })) } : { data: names.map((id) => ({ id })) })));
+    // What Ollama says each model can do (no entry: an Ollama that lists no capabilities).
+    const caps = { 'text-embedding-nomic': ['embedding'], 'gemma2:9b': ['completion'], 'qwen3:8b': ['completion', 'tools', 'thinking'] };
+    const srv = http.createServer((q, res) => res.end(JSON.stringify(q.url === '/api/tags' ? { models: names.map((name) => ({ name, ...(caps[name] ? { capabilities: caps[name] } : {}) })) } : { data: names.map((id) => ({ id })) })));
     await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
     const baseUrl = 'http://127.0.0.1:' + srv.address().port;
     const out = {};
@@ -329,8 +331,17 @@ test('a local server without a model is not ready; it is once a model is there',
       const none = await seen();
       names = ['text-embedding-nomic'];
       const embed = await seen();
+      // A chat model that cannot call tools: no turn can run on it.
+      names = ['gemma2:9b'];
+      const noTools = await seen();
+      // Without capabilities in the list, a model counts as before.
+      names = ['llama3.1:8b'];
+      const unknown = await seen();
+      // Next to one that can, only that one is offered.
+      names = ['qwen3:8b', 'gemma2:9b'];
+      const mixed = await seen();
       names = ['qwen3:8b'];
-      out[kind] = { none, embed, one: await seen() };
+      out[kind] = { none, embed, noTools, unknown, mixed, one: await seen() };
       p.removeProvider(add.id);
     }
     srv.close();
@@ -339,7 +350,11 @@ test('a local server without a model is not ready; it is once a model is there',
   assert.deepEqual(r.ollama.none, [false, 'Running, but no model yet: add one in Ollama', false, ['not-there']]);
   assert.deepEqual(r.lmstudio.none, [false, 'Running, but no model yet: add one in LM Studio', false, ['not-there']]);
   assert.deepEqual(r.lmstudio.embed, r.lmstudio.none);
+  assert.deepEqual(r.ollama.embed, r.ollama.none);
+  assert.deepEqual(r.ollama.noTools, r.ollama.none);
+  assert.deepEqual(r.ollama.unknown, [true, 'Running · 1 model', true, ['not-there', 'llama3.1:8b']]);
   assert.deepEqual(r.ollama.one, [true, 'Running · 1 model', true, ['not-there', 'qwen3:8b']]);
+  assert.deepEqual(r.ollama.mixed, r.ollama.one);
   assert.deepEqual(r.lmstudio.one, [true, 'Running · 1 model', true, ['not-there', 'qwen3:8b']]);
 });
 
@@ -413,4 +428,17 @@ test('manual account selection ("Use for new chats"): overrides default/autoStar
   assert.deepEqual(r.active.acctOrder, ['codex', 'codex-2']);
   assert.deepEqual(r.afterFallback, { agent: 'codex', account: 'codex-2' });
   assert.equal(r.afterUse, null);
+});
+
+test('removing a numbered account drops its folder and never recycles its number', () => {
+  const result = run({}, [CODEX], `
+    const p = await import('./providers.ts');
+    const fs = await import('node:fs');
+    const second = p.addProvider({ kind: 'codex' });
+    const home = p.codexAccountEnv(second.id).CODEX_HOME;
+    fs.writeFileSync(home + '/auth.json', '{}');
+    await p.removeProvider(second.id);
+    console.log(JSON.stringify([fs.existsSync(home), p.addProvider({ kind: 'codex' }).id]));
+  `);
+  assert.deepEqual(result, [false, 'codex-3']);
 });

@@ -1,3 +1,6 @@
+import { projectChange } from '../projectchange.ts';
+import { can } from '../authz.ts';
+import { getTask } from '../store.ts';
 import { baseIdOf } from '../providers.ts';
 import { addProjectFile, projectFileList, PROJECT_FILE_BYTES, removeProjectFile } from '../projectfiles.ts';
 import { sidebarOf } from '../../web/sidesort.ts';
@@ -8,11 +11,12 @@ import { featuresOf } from '../../web/features.ts';
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import { KEYMAP, actionById, changeable, clashes, keysOf, normKeys, withKeys } from '../../web/keymap.ts';
-import { NAME_RULE, favoritesOf, getSettings, type Settings, languageOf, memoryModeOf, saveSettings, setOwnName, useMacOf, MAC_TASKS } from '../settings.ts';
+import { AGENT_TODOS, agentTodosOf, NAME_RULE, favoritesOf, getSettings, type Settings, languageOf, memoryModeOf, saveSettings, setOwnName, useMacOf, MAC_TASKS } from '../settings.ts';
 import { broadcast } from '../store.ts';
 import { fallbackOf } from '../fallback.ts';
 import { awakeSettingChanged } from '../awake.ts';
 import { ctxPerson, isAdmin, personHome } from '../authz.ts';
+import { byAgent } from '../ctx.ts';
 import { defaultFolderOf, homeRelative } from '../folderpick.ts';
 import os from 'node:os';
 import { ROUTE_MODES, type RouteMode } from '../modelroute.ts';
@@ -77,7 +81,7 @@ function savePlacement(body: Record<string, unknown>, ctx: Parameters<typeof ctx
 const PERSONAL_SWITCHES = ['smartOrder', 'bots', 'onlyMine', 'sameTask', 'quietFyi', 'fullContext'] as const;
 function personalView(person: string | null) {
   const s = getSettings();
-  return { smartOrder: s.smartOrder, bots: s.bots, onlyMine: s.onlyMine, sameTask: s.sameTask, quietFyi: s.quietFyi, fullContext: s.fullContext, defaultFolder: s.defaultFolder,
+  return { smartOrder: s.smartOrder, bots: s.bots, onlyMine: s.onlyMine, sameTask: s.sameTask, quietFyi: s.quietFyi, fullContext: s.fullContext, agentTodos: s.agentTodos, defaultFolder: s.defaultFolder,
     // Settings › Behavior › To-dos: simple checklist or advanced (web/issues.ts `todoStyle`).
     todoStyle: s.todoStyle,
     // Settings › To-dos › Show done ones (web/issues.ts `doneWindow`).
@@ -115,6 +119,17 @@ export function register(router: Router) {
       if (body.sort !== 'list' && body.sort !== 'folders') return json(res, 400, { error: 'sort must be list or folders' });
       const sidebar = getSettings(ctx.person).sidebar;
       return json(res, 200, saveSettings({ sidebar: sidebarOf({ ...sidebar, sort: body.sort }) }, ctx.person).sidebar);
+    }
+    if (parts[1] === 'projects' && parts[2] === 'change' && parts.length === 3 && method === 'POST') {
+      const body = await readBody(req);
+      if (body.action === 'move') {
+        const task = typeof body.task === 'string' && getTask(body.task);
+        if (!task || !can(ctx, task, 'read')) return json(res, 404, { error: 'Chat not found.' });
+      }
+      const result = projectChange(getSettings(ctx.person).sidebar, body);
+      if ('error' in result) return json(res, 400, result);
+      const sidebar = saveSettings({ sidebar: result.sidebar }, ctx.person).sidebar;
+      return json(res, 200, { sidebar, id: result.id });
     }
     if (parts[1] === 'projects' && parts[3] === 'files' && parts.length === 4) {
       const id = parts[2];
@@ -164,7 +179,7 @@ export function register(router: Router) {
     // The UI language from the phone apps (mobile.ts allows it): each person's own, the same one the web uses.
     if (parts[1] === 'settings' && parts[2] === 'language' && parts.length === 3 && method === 'POST') {
       const body = await readBody(req);
-      if (body.language !== 'en' && body.language !== 'de') return json(res, 400, { error: 'language must be en or de' });
+      if (body.language !== 'en' && body.language !== 'de' && body.language !== 'es' && body.language !== 'fr') return json(res, 400, { error: 'language must be en, de, es or fr' });
       return json(res, 200, { language: saveSettings({ language: languageOf(body.language) }).language });
     }
     // Settings › Profile on the phone apps (mobile.ts allows it): the person's own name. Only the person, never an agent
@@ -284,6 +299,12 @@ export function register(router: Router) {
           saveSettings({ doneWindow: doneWindowOf(body.doneWindow) });
           return json(res, 200, personalView(ctx.person));
         }
+        if (key === 'agentTodos') {
+          if (byAgent(ctx)) return json(res, 403, { error: 'Only the person changes what agents may do with their to-dos.' });
+          if (!AGENT_TODOS.includes(body.agentTodos as never)) return json(res, 400, { error: 'agentTodos must be auto, ask or off' });
+          saveSettings({ agentTodos: agentTodosOf(body.agentTodos) });
+          return json(res, 200, personalView(ctx.person));
+        }
         if (!(PERSONAL_SWITCHES as readonly string[]).includes(key)) return json(res, 400, { error: `${key} is not a setting the phone changes.` });
         if (typeof body[key] !== 'boolean') return json(res, 400, { error: `${key} must be true or false` });
         saveSettings({ [key]: body[key] } as Partial<Settings>);
@@ -324,6 +345,13 @@ export function register(router: Router) {
         if (typeof body.sameTask === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ sameTask: body.sameTask }));
         // "Runs decide what needs you" (quietFyi) is each person's own too.
         if (typeof body.quietFyi === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ quietFyi: body.quietFyi }));
+        // What agents may do with the person's to-dos (agentTodos: auto, ask (default), off) is each person's own; only
+        // the person changes it, never an agent (an agent could otherwise give itself the right).
+        if (body.agentTodos !== undefined && Object.keys(body).length === 1) {
+          if (byAgent(ctx)) return json(res, 403, { error: 'Only the person changes what agents may do with their to-dos.' });
+          if (!AGENT_TODOS.includes(body.agentTodos as never)) return json(res, 400, { error: 'agentTodos must be auto, ask or off' });
+          return json(res, 200, saveSettings({ agentTodos: agentTodosOf(body.agentTodos) }));
+        }
         // Smart order of Needs you (rank.ts) is each person's own too.
         if (typeof body.smartOrder === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ smartOrder: body.smartOrder }));
         // "Bring the Mac app to the front" is each person's own too.
@@ -367,7 +395,7 @@ export function register(router: Router) {
         if (typeof body.namesInAppLanguage === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ namesInAppLanguage: body.namesInAppLanguage }));
         // UI language (web/i18n.ts) is each person's own too.
         if (typeof body.language === 'string' && Object.keys(body).length === 1) {
-          if (body.language !== 'en' && body.language !== 'de') return json(res, 400, { error: 'language must be en or de' });
+          if (body.language !== 'en' && body.language !== 'de' && body.language !== 'es' && body.language !== 'fr') return json(res, 400, { error: 'language must be en, de, es or fr' });
           return json(res, 200, saveSettings({ language: languageOf(body.language) }));
         }
         // Compact at 400k or 1M (fullContext): each person's own default for their tasks.

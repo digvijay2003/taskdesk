@@ -40,6 +40,11 @@ class BotsTodosTest {
         assertEquals("Mon, Wed 08:00, 18:00", BotRules.cronWords("0 8,18 * * 1,3"))
         assertEquals("0 0 1 * *", BotRules.cronWords("0 0 1 * *"))
         assertEquals("nonsense", BotRules.cronWords("nonsense"))
+        // A step of 1 is every hour; every few minutes or hours on some days only shows the line as it is.
+        assertEquals("Every hour at :00", BotRules.cronWords("0 */1 * * *"))
+        assertEquals("0 */2 * * 1-5", BotRules.cronWords("0 */2 * * 1-5"))
+        assertEquals("30 * * * 1-5", BotRules.cronWords("30 * * * 1-5"))
+        assertEquals("*/30 * * * 6", BotRules.cronWords("*/30 * * * 6"))
     }
 
     @Test fun whenText() {
@@ -96,6 +101,11 @@ class BotsTodosTest {
         assertFalse(NewTaskRules.notYet(500, "a1b2c3d4", started, 1_500L))
         assertFalse(NewTaskRules.notYet(404, "ffffffff", started, 1_500L))
         assertFalse(NewTaskRules.notYet(404, null, started, 1_500L))
+
+        // While a new task's create call is still in flight, the open chat does not fire GET /events yet.
+        assertFalse(NewTaskRules.canRead("a1b2c3d4", setOf("a1b2c3d4")))
+        assertTrue(NewTaskRules.canRead("a1b2c3d4", emptySet()))
+        assertFalse(NewTaskRules.canRead(null, emptySet()))
     }
 
     /** #1106: an error line a read left goes with the next read that works; an action's error stays. */

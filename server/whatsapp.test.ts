@@ -58,6 +58,14 @@ test('markdown becomes WhatsApp text; long text is cut at paragraphs', () => {
   assert.deepEqual(ch.chunks(long).map((c) => c[0]), ['a', 'b']);
 });
 
+test('WhatsApp: code goes out as written, the text around it is still rewritten', () => {
+  assert.equal(wa.toWhatsApp('```bash\n# install deps\necho "<b>hi</b>"\n```'), '```bash\n# install deps\necho "<b>hi</b>"\n```');
+  assert.equal(
+    wa.toWhatsApp('Run `List<String>` or `__init__` then **go**\n## After <b>this</b>'),
+    'Run `List<String>` or `__init__` then *go*\n*After this*',
+  );
+});
+
 test('cards: question with numbered options, done with numbered next steps; orchestrator rows stay out', () => {
   const ask = wa.outgoing(ev({ kind: 'ask', question: 'Which one?', options: [{ label: 'A (Recommended)' }, { label: 'B' }, { label: 'Later', kind: 'remind', at: '+1h' }], links: [], commands: [] }));
   assert.match(ask!.text, /Which one\?/);
@@ -232,6 +240,7 @@ test('unlink while connect() is awaiting version check aborts without creating a
 function fakeBaileys(me: string) {
   const handlers: Record<string, (u: unknown) => void> = {};
   const calls = { logout: 0, pair: 0 };
+  const sent: string[] = [];
   const mock = {
     useMultiFileAuthState: async () => ({ state: { creds: {}, keys: {} }, saveCreds: async () => {} }),
     fetchLatestWaWebVersion: async () => ({ version: [2, 3000, 1] }),
@@ -241,12 +250,14 @@ function fakeBaileys(me: string) {
       end() {},
       logout: async () => void calls.logout++,
       requestPairingCode: async () => (calls.pair++, 'ABCDEFGH'),
+      readMessages: async () => {},
+      sendMessage: async (_to: string, m: { text: string }) => void sent.push(m.text),
     }),
     makeCacheableSignalKeyStore: (k: unknown) => k,
     Browsers: { ubuntu: () => ['Ubuntu', 'Chrome', '1'] },
     DisconnectReason: { loggedOut: 401, restartRequired: 515 },
   };
-  return { mock, handlers, calls };
+  return { mock, handlers, calls, sent };
 }
 
 test('quotedText: replies sent as a voice note, photo, video, file or sticker keep the quoted message (and captions)', () => {
@@ -291,6 +302,33 @@ test('the own WhatsApp number is refused as the linked one', async () => {
     assert.throws(() => wa.setAllow(person, ['+15550177', '+15550188']), /linked to/);
     await wa.unlink('gina');
   } finally {
+    wa.setBaileysForTest(null);
+  }
+});
+
+test('messages that waited while Taskdesk was away run in order before a live one; older than 24 hours: one line says so', async () => {
+  wa.setAllow({ person: 'hana', actor: { kind: 'person', person: 'hana' } }, ['+1 555 0100']);
+  const fake = fakeBaileys('15550188');
+  wa.setBaileysForTest(fake.mock as never);
+  try {
+    const linking = wa.link('hana');
+    await until('the socket listens', () => fake.handlers['messages.upsert']);
+    fake.handlers['connection.update']({ qr: 'qr-data' });
+    await linking;
+    const msg = (text: string, hoursAgo: number, key: object = {}) => ({ key: { id: `${text}${hoursAgo}`, remoteJid: '15550100@s.whatsapp.net', fromMe: false, ...key }, message: { conversation: text }, messageTimestamp: Math.floor(Date.now() / 1000) - hoursAgo * 3600 });
+    const ignored = [msg('own', 1, { fromMe: true }), msg('group', 1, { remoteJid: '1@g.us' }), msg('stranger', 1, { remoteJid: '15550199@s.whatsapp.net' })]; // private-scan: allow fake WhatsApp group id
+    // WhatsApp can hand these over before the connection counts as open.
+    fake.handlers['messages.upsert']({ type: 'append', messages: [...ignored, msg('/new', 26), msg('/new', 25), msg('/new', 23)] });
+    await new Promise((r) => setImmediate(r));
+    fake.handlers['connection.update']({ connection: 'open' });
+    fake.handlers['messages.upsert']({ type: 'notify', messages: [msg('/help', 0)] });
+    await until('the live message answered', () => fake.sent.some((t) => /Numbers answer/.test(t)));
+    assert.deepEqual(fake.sent.slice(0, -1), ['Taskdesk was away. Your messages from more than 24 hours ago did not run: send them again if you still need them.', 'OK, the next message starts a fresh chat.']);
+    const chat = path.join(dir, 'data', 'whatsapp', 'hana', 'chat');
+    const log = fs.readdirSync(chat).flatMap((f) => fs.readFileSync(path.join(chat, f), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { from: string; text: string }));
+    assert.deepEqual(log.filter((l) => l.from === 'person').map((l) => l.text), ['/new', '/help']);
+  } finally {
+    await wa.unlink('hana');
     wa.setBaileysForTest(null);
   }
 });

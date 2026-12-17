@@ -358,6 +358,17 @@ export const DEFAULT_DONE_WINDOW: DoneWindow = '14d';
 /** The saved window; anything unknown is the default (14 days). */
 export const doneWindowOf = (v: unknown): DoneWindow => (DONE_WINDOWS.some((w) => w.id === v) ? (v as DoneWindow) : DEFAULT_DONE_WINDOW);
 export const doneWindowMs = (w: DoneWindow): number => DONE_WINDOWS.find((x) => x.id === w)!.ms;
+
+/** What AI agents may do with the person's own to-dos (`agentTodos` in settings, Settings › To-dos › AI agents). */
+export type AgentTodos = 'auto' | 'ask' | 'off';
+export const AGENT_TODOS: AgentTodos[] = ['auto', 'ask', 'off'];
+export const AGENT_TODO_MODES: { id: AgentTodos; name: string; tip: string }[] = [
+  { id: 'auto', name: 'Automatically', tip: 'AI agents add and edit to-dos you need to do on their own' }, // i18n-ignore: translated where shown
+  { id: 'ask', name: 'Only when I ask', tip: 'AI agents add or edit your to-dos only when you tell them to or approve it' }, // i18n-ignore: translated where shown
+  { id: 'off', name: 'Never', tip: "AI agents can't add, edit or tick your to-dos" }, // i18n-ignore: translated where shown
+];
+export const DEFAULT_AGENT_TODOS: AgentTodos = 'ask';
+export const agentTodosOf = (v: unknown): AgentTodos => (AGENT_TODOS.includes(v as AgentTodos) ? (v as AgentTodos) : DEFAULT_AGENT_TODOS);
 export const recentEnough = (i: { status: string; doneAt?: number; updatedAt: number }, now: number, windowMs: number = RECENT_DONE_MS) => (i.status !== 'done' && i.status !== 'canceled') || now - (i.doneAt ?? i.updatedAt) < windowMs;
 
 /** Groups with a matching row in Mine, including Done only while it is visible. */
@@ -368,9 +379,9 @@ export function visibleGroupIds(items: (Parameters<typeof recentEnough>[0] & { g
 }
 /** The group chips under the filter (web/issues.cases.json "mineGroups", also run by the phone apps): with several
  *  people Mine offers only the groups with a visible row of mine, so a group only someone else's to-dos use never
- *  shows; Everyone, or alone, every group (null). */
-export function mineGroupIds(items: (Parameters<typeof recentEnough>[0] & { group?: string; assignee: string | null })[], who: Who, me: string, team: boolean, simple: boolean, now: number, windowMs: number): Set<string> | null {
-  return team && who === 'mine' ? visibleGroupIds(items.filter((i) => shownFor(i, who, me, team, simple)), now, windowMs) : null;
+ *  shows; Everyone, or alone, every group (null). `made`: the groups just made with +, still empty. */
+export function mineGroupIds(items: (Parameters<typeof recentEnough>[0] & { group?: string; assignee: string | null })[], who: Who, me: string, team: boolean, simple: boolean, now: number, windowMs: number, made: string[] = []): Set<string> | null {
+  return team && who === 'mine' ? new Set([...made, ...visibleGroupIds(items.filter((i) => shownFor(i, who, me, team, simple)), now, windowMs)]) : null;
 }
 
 /** Display properties: what a row or card shows besides its title (Linear's chips). All on by default. */

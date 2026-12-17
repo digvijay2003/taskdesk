@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { EventEmitter } from 'node:events';
 import type { Readable, Writable } from 'node:stream';
+import { recordRawEvent } from './engines/rawrecord.ts';
 
 /** What Acp needs of the agent's process: a ChildProcess, or a RelayChild (relaychild.ts) when agy runs under the relay. */
 export type AcpChild = EventEmitter & { stdin: Writable | null; stdout: Readable | null; stderr?: Readable | null };
@@ -26,6 +27,17 @@ export function agySupportsSteer(initRes: unknown): boolean {
   const major = Number(m[1]);
   const minor = Number(m[2]);
   return major > 1 || (major === 1 && minor >= 5);
+}
+
+/** Whether a steering `session/prompt` rejection means the agent declined concurrent steering (safe to fall back to
+ *  next-turn queueing) rather than a real turn failure (auth expiry, quota limit, or process exit). */
+export function isAcpSteerDeclined(err: unknown): boolean {
+  const e = err as { code?: unknown; message?: unknown } | null;
+  const msg = typeof e?.message === 'string' ? e.message : String(err ?? '');
+  if (NOT_SIGNED_IN.test(msg) || GOOGLE_VERIFICATION.test(msg)) return false;
+  if (/quota|limit (reached|exceeded)|RESOURCE_EXHAUSTED|rate.?limit|ended \(|ENOENT|exit \d+/i.test(msg)) return false;
+  if (e?.code === -32601) return true;
+  return /busy|in progress|already running|active prompt|concurrent|not supported|cannot steer|method not found|unknown method|invalid request/i.test(msg);
 }
 
 /** Where install-agy.sh puts the pinned CLI: root-owned, so agy's own updater cannot replace it. */
@@ -75,13 +87,65 @@ export function parseUsage(out: string): UsageWindow[] {
  * Antigravity's plan also offers Claude and GPT models (and their own usage group). Taskdesk runs Claude through
  * its own accounts, so the Antigravity provider shows and uses only Google's models and the Gemini limits.
  */
+/**
+ * Antigravity sometimes fails a turn at its very start, before the model ran, and only says so as the turn's last text
+ * ("⚠ agent executor error: generating and executing: serializing trajectory: maxMessageTokens must be positive, got 0",
+ * agy 1.5.21). The turn then ends normally. The same session works at the next try, so the runner tries again at once
+ * instead of leaving the chat with the error. Only these start failures count, never other text of the agent.
+ */
+export const AGY_START_FAILURE = /^⚠\s*agent executor error:.*maxMessageTokens must be positive/i;
+export function agyStartFailure(lastText: string | undefined): string | null {
+  const t = (lastText ?? '').trim();
+  const line = t.slice(t.lastIndexOf('\n') + 1).trim();
+  return AGY_START_FAILURE.test(line) ? line.replace(/^⚠\s*/, '') : null;
+}
+
 export const isGoogleModel = (id: string) => /^gemini-/i.test(id);
 export const googleModels = <T extends { id: string }>(list: T[]): T[] => list.filter((m) => isGoogleModel(m.id));
 export const googleUsage = (list: UsageWindow[]): UsageWindow[] => list.filter((u) => /gemini/i.test(u.group));
 
 /** agy says it has no sign-in. */
-export const GOOGLE_VERIFICATION = /\bVALIDATION_REQUIRED\b|verify your (?:google )?account|reauth required by Google Workspace/i;
+import { GOOGLE_VERIFICATION } from '../web/tourSignIn.ts';
+import { quotaText } from './fallback.ts';
+export { GOOGLE_VERIFICATION };
 export const NOT_SIGNED_IN = /sign in|authentication required|not (logged|signed) in|log in to/i;
+
+/**
+ * Antigravity emits runtime, API, quota and verification failures as an `agent_message_chunk` starting with `⚠ ` and
+ * still resolves `session/prompt` with `stopReason: "end_turn"` instead of a JSON-RPC error. Parses a trailing `⚠ `
+ * failure block out of `text` so the runner handles it as a real turn error / limit / verification hold rather than an
+ * ordinary assistant reply (pure, tested in antigravity.test.ts).
+ */
+export type AgyWarning = {
+  /** Any normal assistant text before the trailing `⚠ ` error block (empty when the whole message was the error). */
+  before: string;
+  /** The failure text without the leading `⚠ ` mark (may span multiple lines, e.g. schema validation details). */
+  message: string;
+  /** How the runner should settle it: quota limit, Google account verification, sign-out, or API/executor error. */
+  kind: 'limit' | 'verification' | 'signed_out' | 'error';
+};
+
+const AGY_GRPC_ERROR = /^[A-Z][A-Z0-9_]{2,}\s*\(code\s+\d{3}\)\s*:/;
+const AGY_RUNTIME_ERROR = /^(?:(?:agent executor error|model error|api error|request failed|internal error|stream error|connection error)\s*:|Error\s+\d{3}\b)/i;
+
+export function parseAgyWarning(text: string | undefined): AgyWarning | null {
+  const t = (text ?? '').trim();
+  if (!t) return null;
+  const idx = t.startsWith('⚠ ') ? 0 : (() => {
+    const pos = t.lastIndexOf('\n⚠ ');
+    return pos >= 0 ? pos + 1 : -1;
+  })();
+  if (idx < 0) return null;
+  const before = idx > 0 ? t.slice(0, idx).trim() : '';
+  const raw = t.slice(idx);
+  const message = raw.slice(2).trim();
+  if (!message) return null;
+  if (quotaText(raw) || quotaText(message)) return { before, message, kind: 'limit' };
+  if (GOOGLE_VERIFICATION.test(message) || /^verification required\b/i.test(message)) return { before, message, kind: 'verification' };
+  if (NOT_SIGNED_IN.test(message) || /^UNAUTHENTICATED\s*\(code\s+\d{3}\)/.test(message)) return { before, message, kind: 'signed_out' };
+  if (AGY_GRPC_ERROR.test(message) || AGY_RUNTIME_ERROR.test(message)) return { before, message, kind: 'error' };
+  return null;
+}
 
 /**
  * stdio → HTTP bridge for the taskdesk MCP server: argv[1] is the endpoint, the task token comes in the env
@@ -176,6 +240,7 @@ export class Acp {
   }
 
   private handle(m: Msg) {
+    if (m.method || m.error) recordRawEvent('acp', m);
     if (m.method) {
       if (m.method === 'session/update') {
         const u = (m.params as { update?: Record<string, unknown> } | undefined)?.update;
@@ -280,6 +345,27 @@ export function rejectPermission(params: Record<string, unknown>) {
   const options = (Array.isArray(params.options) ? params.options : []) as { optionId?: string; kind?: string }[];
   const pick = options.find((o) => o.kind === 'reject_once') ?? options.find((o) => o.kind === 'reject_always');
   return pick?.optionId ? { outcome: { outcome: 'selected', optionId: pick.optionId } } : { outcome: { outcome: 'cancelled' } };
+}
+
+const READ_ONLY_TOOLS = new Set(['read_file', 'Read', 'grep_search', 'grep', 'Grep', 'find_by_name', 'glob', 'Glob', 'list_dir', 'LS']);
+const READ_ONLY_KINDS = new Set(['read', 'search']);
+
+/** True when an ACP permission request is strictly a local read-only file/search tool (pure, tested). */
+export function isReadOnlyPermission(params: Record<string, unknown>): boolean {
+  const tc = (params.toolCall ?? {}) as Record<string, unknown>;
+  const name = str(tc.name) || str(((tc._meta as Record<string, unknown> | undefined)?.['x.ai/tool'] as { name?: unknown } | undefined)?.name);
+  const kind = str(tc.kind);
+  if (/^mcp_/.test(name)) return false;
+  if (kind === 'execute' || kind === 'edit' || kind === 'delete' || kind === 'move' || kind === 'fetch') return false;
+  if (name === 'run_command' || name === 'write_file' || name === 'edit_file') return false;
+  return READ_ONLY_TOOLS.has(name) || READ_ONLY_KINDS.has(kind);
+}
+
+/** A read-only one-shot session's answer to a permission request: when `readFiles` is true, allow local file reads and
+ *  searches once (matching Claude's `tools: ['Read', 'Grep', 'Glob']` in oneShot); reject everything else (pure, tested). */
+export function readOnlyPermission(params: Record<string, unknown>, readFiles: boolean): { allowed: boolean; response: ReturnType<typeof allowOncePermission> } {
+  if (readFiles && isReadOnlyPermission(params)) return { allowed: true, response: allowOncePermission(params) };
+  return { allowed: false, response: rejectPermission(params) };
 }
 
 // ---- Updates → chat events ----
@@ -409,9 +495,16 @@ export class Updates {
   /** Thinking chunks since the last other update, and when the first came. */
   private thought = '';
   private thoughtFrom = 0;
+  /** Optional callback fired when all in-flight tool calls finish (step boundary for mid-turn steering). */
+  onStepBoundary?: () => void;
   constructor(sink: Sink, servers: string[] = []) {
     this.sink = sink;
     this.servers = servers;
+  }
+
+  /** Whether any tool call is currently in progress. */
+  get busy(): boolean {
+    return this.calls.size > 0;
   }
 
   /** Text that came since the last tool call and is not in the chat yet (a detach keeps it). */
@@ -421,6 +514,10 @@ export class Updates {
   /** A reattach: the text the earlier service held goes on from here. */
   restore(text: string) {
     this.text = text + this.text;
+  }
+  /** Replace the unflushed text buffer (e.g. stripping a trailing Antigravity `⚠ ` failure block before flushing). */
+  replaceHeld(text: string) {
+    this.text = text;
   }
 
   /** The thinking so far as one step (before the text or step that follows it). */
@@ -481,13 +578,19 @@ export class Updates {
             merged[k] = k === '_meta' && typeof v === 'object' && typeof merged[k] === 'object' ? { ...(merged[k] as object), ...(v as object) } : v;
           }
           u = merged;
-          if (str(u.status) === 'completed' || str(u.status) === 'failed') this.calls.delete(id);
-          else this.calls.set(id, u);
+          const wasOpen = this.calls.has(id);
+          if (str(u.status) === 'completed' || str(u.status) === 'failed') {
+            this.calls.delete(id);
+            if (wasOpen && this.calls.size === 0) this.onStepBoundary?.();
+          } else this.calls.set(id, u);
         }
         const name = str(u.name);
         const ev = toolEvent(u, this.servers);
+        // The text before any tool call goes into the chat first, also before a taskdesk tool, which has no row of its
+        // own (toolEvent null): ask_user and report_done read the chat to see whether the agent answered (asks.ts
+        // cardBeforeAnswer, cardWithoutText), and their card belongs after that text.
+        this.flush();
         if (ev) {
-          this.flush();
           const status = str(u.status);
           this.sink.tool(str(u.toolCallId), ev, status === 'completed' || status === 'failed');
         }

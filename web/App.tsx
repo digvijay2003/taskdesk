@@ -2,7 +2,8 @@ import { PHONE_QUERY, useMedia } from "./useMedia.ts";
 import { BotDetails, BotTopBento, type BentoViewKind } from "./BotDetails.tsx";
 import type { AskGoal } from "./BotGoal.tsx";
 import { expression } from "./botface.ts";
-import { ariaKeys, keyText, isPanelKey, modKey } from "./keys.ts";
+import { ariaKeys, keyText, isPanelKey, modKey, onlyModKey } from "./keys.ts";
+import { buildBotSidebar, isModHoldEnd, isModHoldKey, jumpDigit, jumpIndexMap, jumpLabel, MOD_HOLD_DELAY_MS, type BotFolderNode } from "./sidejump.ts";
 import { environmentsAction } from "./envaction.ts";
 import { setCustomKeys, type KeyAction } from "./keymap.ts";
 import { KeybindingsPage } from "./Keybindings.tsx";
@@ -11,7 +12,7 @@ import { StarPrompt, StarTick } from "./StarPrompt.tsx";
 import { noteSent } from "./star.ts";
 import { KeyHint } from "./KeyHint.tsx";
 import { OFF_KEY as KEY_HINTS_OFF } from "./keyhints.ts";
-import { cloneElement, Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { cloneElement, Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { runNextNow, runJobNow, toggleAllJobs, toggleJob } from "./jobs.tsx";
 import {
   api,
@@ -50,13 +51,13 @@ import { SoundPick } from "./SoundPick.tsx";
 import { agentCommandAllowed, agentTarget, openOnRaise } from "./stayput.ts";
 import { clearShown, ensureWebPush, onWebPushOpen } from "./webpush.ts";
 import { PROJECT_SETTINGS, ProjectPage } from "./ProjectPage.tsx";
-import { type Draft, notStarted, readWaiting, rescueStart, saveWaiting } from "./newdraft.ts";
+import { type Draft, type PendingStart, interruptedStart, notStarted, readWaiting, rescueStart, saveWaiting } from "./newdraft.ts";
 import { NEW_TASK_FOCUS, NewSession, newTaskId, openRepeat, type NewTask } from "./NewSession.tsx";
 import { cancelableVoice, retryableVoice, type Recording } from "./voice.ts";
 import { joinSaid, type Dictated } from "./voicetext.ts";
 import { I } from "./icons.tsx";
 import { ROW_WORD_TEXT, rowKind, rowMark, rowMarkText, rowWord } from "./rowstatus.ts";
-import { BotFace, followBotPointer, startBotRowHover, stopBotPointer, stopBotRowHover } from "./BotFace.tsx";
+import { BotFace, followBotPointer, startBotRowHover, stopBotPointer, stopBotRowHover, type BotAlert } from "./BotFace.tsx";
 import { ago, duration, folderName } from "./md.tsx";
 import { agoText } from "./ago.ts";
 import { splitIssueKey } from "./issuekey.ts";
@@ -79,7 +80,7 @@ import { TerminalPane } from "./TerminalLazy.tsx";
 import type { TermSpec } from "./Terminal.tsx";
 import { ChangesView, FilesView, dropFiles, focusChangeFile, openFilesOf, openInFiles, useOpenFiles } from "./SidePane.tsx";
 import { LocalBrowserList } from "./LocalBrowserList.tsx";
-import { localBrowserKind, localBrowserName, localBrowserTabName, mergeSeen, pageToOpen } from "./localbrowser.ts";
+import { localBrowserKind, localBrowserMoved, localBrowserName, localBrowserTabName, mergeSeen, pageToOpen } from "./localbrowser.ts";
 import { OPEN_FILE_EVENT, chatPath, type OpenFileDetail } from "./filetree.ts";
 import { baseName } from "./sidepane.ts";
 import { RightPanel, useChangeCounts, type LauncherItem, type PanelTab } from "./RightPanel.tsx";
@@ -101,7 +102,11 @@ import { amAdmin, canDo, filterTasks, isMine, nextWho, isMultiplayer, myBot, myI
 import { HANDOVER_EVENT, OFFER_HEAD, handoverShown, offeredToMe, withOffers } from "./takeover.ts";
 import { Avatar } from "./Team.tsx";
 import { AccountRow } from "./AccountRow.tsx";
-import { getLang, langOf, serverText, setLang, t as tr, useLang, type Lang, uiLocale, whenAt } from "./i18n.ts";
+import { LANGUAGES, getLang, langOf, serverText, setLang, t as tr, useLang, type Lang, uiLocale, whenAt } from "./i18n.ts";
+import { setThemePref, themeOf, useThemePref } from "./theme.ts";
+
+// ⌘K's language commands, each written in the language it switches to (i18n-ignore: each language names itself).
+const SWITCH_TO: Record<Lang, string> = { en: "Switch to English", de: "Auf Deutsch umstellen", es: "Cambiar a español", fr: "Passer en français" };
 import { LOAD_MACHINE, LoadPage } from "./Load.tsx";
 import { Logins, SIGNIN_CHANNEL, SIGNIN_POPUP, popupFor } from "./Logins.tsx";
 import { CHROME_BRIDGE_EVENT, MAC_EVENT, MacDialog, ComputerPlacement, YourChrome, PendingComputerNotice, SITE_LOGINS_EVENT, closingText, openMacLog, SiteLoginRequests, useApprovalPrompts, MAC_TASKS, USE_MAC, refreshMac, useMac } from "./Mac.tsx";
@@ -147,14 +152,14 @@ import { LaterPage, SCHEDULED_ACT, ScheduledPage, type ScheduledAct } from "./Ta
 import { SidePane } from "./Side.tsx";
 import { clampShare, openTodoCount, readSide } from "./side.ts";
 import { WORK_EVENT, type WorkEvent, type WorkTab } from "./WorkList.tsx";
-import { BotSettings, BotTiles, companiesOf, unitsOf, TEMPLATES, type BotTemplate } from "./Bots.tsx";
+import { BotSettings, companiesOf, unitsOf, TEMPLATES, type BotTemplate } from "./Bots.tsx";
 import { archivedBots, botsBehind } from "./botlist.ts";
 import type { BuildExtra } from "./HireBot.tsx";
-import { Badge, Button, CloseX, Count, Dot, Empty, Highlight, IconButton, Notice, SearchEmpty, SearchField, Segmented, Select, SetRowsSkeleton, SidebarRow, StatusMark, Kbd } from "./ui.tsx";
+import { Badge, Button, CloseX, Count, Dot, Empty, Highlight, IconButton, Notice, SearchEmpty, SearchField, Segmented, Select, SetRowsSkeleton, Shimmer, Skeleton, SidebarRow, StatusMark, Kbd } from "./ui.tsx";
 import { ChatSkeleton, SidebarDrawersSkeleton, SidebarTasksSkeleton } from "./skeletons.tsx";
 import { CHAT_STEPS, chatStepsMode, chatStepsOf, type ChatSteps } from "./turnfold.ts";
 import { Input } from "./components/ui/input.tsx";
-import { FolderHead, MAX_FOLDER_DEPTH, NewBotFolderPopover } from "./BotFolders.tsx";
+import { FolderHead, MAX_FOLDER_DEPTH, NewBotFolderPopover, NewFolderButton } from "./BotFolders.tsx";
 import { builderPrompt } from "./botdir.ts";
 import { emptyNav, visit as navVisit, step as navStep, canBack as navCanBack, canForward as navCanForward, type NavStack } from "./navstack.ts";
 import { parseRoute, routeHash, sameRoute, settingsSection, type Route } from "./route.ts";
@@ -166,7 +171,7 @@ import { appendStream, clearStream } from "./streamstore.ts";
 import { watchDictationEdits } from "./dictlearn.ts";
 import { history as undoHistory, isMuted, quote, record, recordCant, undoLast } from "./undo.ts";
 import { readHidden, setHidden, SIDE_HIDDEN_KEY, SIDE_ROW_NAME, SIDE_ROWS, SIDEBAR_GROUP_ROWS, type SideRow } from "./sidehide.ts";
-import { canResume, KeptUnsent, patches, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
+import { canResume, canStop, KeptUnsent, patches, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
 import { doneInInbox, stepFromLeft, upNext } from "./inbox.ts";
 
 /**
@@ -216,13 +221,24 @@ const srvBeforeOf = (): ServerBefore | undefined => {
 };
 import { dockOf, withNote } from "./dock.ts";
 import { DOCK_KEY } from "./Dock.tsx";
-import { appVersionLabel, behindLabel, serverVersionLabel, tailscaleNotice, updateLabel } from "./serverinfo.ts";
+import { appVersionLabel, behindLabel, serverVersionLabel, updateLabel } from "./serverinfo.ts";
 import { desktopReporter, deviceId, deviceRows, type SeenDevice } from "./devices.ts";
 import { clientOs, computerLabel, computerName } from "./device.ts";
 import { isTyping, inOverlay } from "./typing.ts";
 import { badgeClass } from "./ui/classes.ts";
 import { lazyPage, PageSkeleton } from "./lazypage.tsx";
 import { inDemo, LEAVE_DEMO_EVENT, OPEN_TASK_EVENT } from "./demolink.ts";
+
+// While the sidebar glides in or out (⌘B): its content keeps the width the column had open (css/sidebar-toggle.css). A
+// class on the body, not on .app, whose className React sets on every render.
+let sideGlideTimer: ReturnType<typeof setTimeout> | undefined;
+const sideGlide = () => {
+  const w = document.querySelector<HTMLElement>(".app > .side")?.getBoundingClientRect().width ?? 0;
+  if (w > 0) document.documentElement.style.setProperty("--side-glide-w", `${w}px`);
+  document.body.classList.add("side-anim");
+  clearTimeout(sideGlideTimer);
+  sideGlideTimer = setTimeout(() => document.body.classList.remove("side-anim"), 320);
+};
 
 // Opened on demand (web/lazypage.tsx): not part of the start bundle.
 const DesignGallery = lazyPage(() => import("./DesignGallery.tsx").then((m) => m.DesignGallery));
@@ -240,8 +256,7 @@ const MemoryPage = lazyPage(() => import("./Memory.tsx").then((m) => m.MemoryPag
 const MacBrowserDialog = lazyPage(() => import("./Browser.tsx").then((m) => m.MacBrowserDialog));
 const ServerBrowser = lazyPage(() => import("./Browser.tsx").then((m) => m.ServerBrowser));
 const AgentBrowserPage = lazyPage(() => import("./AgentBrowser.tsx").then((m) => m.AgentBrowserPage));
-const BrowserSitesPage = lazyPage(() => import("./AgentBrowser.tsx").then((m) => m.BrowserSitesPage));
-const HomeIpPage = lazyPage(() => import("./AgentBrowser.tsx").then((m) => m.HomeIpPage));
+const ResidentialIpPage = lazyPage(() => import("./AgentBrowser.tsx").then((m) => m.ResidentialIpPage));
 const SignOutSitesPage = lazyPage(() => import("./AgentBrowser.tsx").then((m) => m.SignOutSitesPage));
 const HireBot = lazyPage(() => import("./HireBot.tsx").then((m) => m.HireBot), <PageSkeleton kind="hire" />);
 const IssuesPage = lazyPage(() => import("./Issues.tsx").then((m) => m.IssuesPage), <IssuesSkeleton />);
@@ -407,6 +422,8 @@ export function App() {
   const [serverTasks, setTasks] = useState<Task[]>([]);
   // Every action shows at once; the service gets it in the background (web/optimistic.ts).
   const { tasks: tasksAll, mutate, add: addNow, pending: pendingTasks } = useOptimisticTasks(serverTasks);
+  const pendingTasksRef = useRef(pendingTasks);
+  pendingTasksRef.current = pendingTasks;
   // The newest mutate for undo steps that run long after the click (undo.ts).
   const mutateRef = useRef(mutate);
   mutateRef.current = mutate;
@@ -511,6 +528,8 @@ export function App() {
   const versionsRef = useRef(new Map<string, string>());
   const syncChatRef = useRef<(id: string) => void>(() => {});
   const loadEvents = useCallback((id: string, first = false, again = false, ahead = false) => {
+    // A newly started task whose POST /api/tasks is still in flight is not on the server yet: no 404 before creation.
+    if (pendingTasksRef.current.has(id)) return;
     const q = evLoads.current;
     if (!ahead) q.ahead.delete(id);
     if (q.busy.has(id)) {
@@ -552,14 +571,14 @@ export function App() {
             // A change that came live while this load ran (a card answered meanwhile) can be missing from its answer:
             // ask for what changed since the answer's version.
             if (version && newerVersion(live, version)) syncChatRef.current(next);
-            // The chat as the service has it now: my messages still marked "Sending" settle against it (unsent.ts).
+            // The chat as the service has it now: my optimistic messages settle against it (unsent.ts).
             chatLoadedRef.current(next);
             q.tries.delete(next);
             if (evErrorsRef.current[next]) setEvErrors(({ [next]: _gone, ...rest }) => rest);
           })
           .catch((e: unknown) => {
             // A chat that has nothing to show yet: the error instead of placeholders, and the error log (#1322).
-            if (!hasChat(next)) {
+            if (!hasChat(next) && !pendingTasksRef.current.has(next)) {
               const msg = e instanceof Error ? e.message : String(e);
               setEvErrors((m) => (m[next] === msg ? m : { ...m, [next]: msg }));
               reportError("error", new Error(chatLoadError(next, msg)));
@@ -650,9 +669,9 @@ export function App() {
   useEffect(() => saveWaiting(waiting), [waiting]);
   // A start whose answer got lost but that did start shows in the list: its draft waits no more (#2973).
   useEffect(() => setWaiting((list) => notStarted(list, (id) => serverTasks.some((t) => t.id === id))), [serverTasks]);
-  // Starts not through yet (their project): a reload now puts the text back under New task, not under a task that
+  // Starts not through yet (their project and schedule): a reload now puts the draft back under New task, not under a task that
   // may never exist (keepDraft, #2976).
-  const starting = useRef(new Map<string, string | null>());
+  const starting = useRef(new Map<string, PendingStart>());
   const takeDraft = useCallback((draft: Draft) => {
     setWaiting((list) => list.filter((d) => d !== draft));
   }, []);
@@ -819,9 +838,10 @@ export function App() {
   const [setupForced, setSetupForced] = useState(false);
   // The UI language (web/i18n.ts): English or German, each person's own.
   const [lang] = useLang();
+  const themeChoice = useThemePref();
   const changeLanguage = useCallback((next: Lang) => {
     const was = getLang();
-    if (was !== next) record(tr("Language {name}", { name: tr(next === "de" ? "German" : "English") }), () => changeLanguageRef.current(was));
+    if (was !== next) record(tr("Language {name}", { name: tr(LANGUAGES.find((l) => l.code === next)?.name ?? "English") }), () => changeLanguageRef.current(was));
     setLang(next);
     api.saveSettings({ language: next }).catch(() => {});
   }, []);
@@ -855,6 +875,7 @@ export function App() {
   const [awakeFor, setAwakeFor] = useState({ awakeServer: true, awakeComputerUse: true });
   // Server mode (TASKDESK_MODE=server on Linux): no keep awake, no Electron menu.
   const [server, setServer] = useState(false);
+  const [setupLoaded, setSetupLoaded] = useState(false);
   // The server's own name (/api/setup `hub` on a server): the saved servers keep it (ServerSwitch.tsx).
   const [hubName, setHubName] = useState("");
   const servers = useServers(hubName);
@@ -879,6 +900,7 @@ export function App() {
       .then((s) => {
         setMode(s.mode, s.hub);
         setServer(s.mode === "server");
+        setSetupLoaded(true);
         setHubName(s.mode === "server" ? s.hub ?? "" : "");
         setCaps({ incognito: s.mode === "server", ...(s.incognito !== undefined ? { incognito: s.incognito } : {}), ...s.caps });
         setSrvCaps(getCaps());
@@ -1316,6 +1338,34 @@ export function App() {
   const [reconnect, setReconnect] = useState<{ since: number; nextAt: number | null; attempt: number } | null>(null);
   const retryNowRef = useRef<() => void>(() => {});
   const [sys, setSys] = useState<SystemStatus | null>(null);
+  // The red notice's × hides warnings until the next calendar day (per server/origin); "Disk full: cannot save" never hides.
+  const [sysHiddenDay, setSysHiddenDay] = useState<string>(() => {
+    try { return localStorage.getItem(SYS_HIDE_KEY) ?? ""; } catch { return ""; }
+  });
+  const [sysDay, setSysDay] = useState(() => localDay());
+  const hideSysNotice = useCallback(() => {
+    const day = localDay();
+    setSysDay(day);
+    setSysHiddenDay(day);
+    try { localStorage.setItem(SYS_HIDE_KEY, day); } catch {}
+  }, []);
+  useEffect(() => {
+    const on = (e: StorageEvent) => {
+      if (e.key === SYS_HIDE_KEY || e.key === null) {
+        try { setSysHiddenDay(localStorage.getItem(SYS_HIDE_KEY) ?? ""); } catch {}
+      }
+    };
+    window.addEventListener("storage", on);
+    return () => window.removeEventListener("storage", on);
+  }, []);
+  useEffect(() => {
+    if (sysHiddenDay !== sysDay) return;
+    const now = new Date();
+    const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
+    const t = setTimeout(() => setSysDay(localDay()), Math.max(1000, nextMidnight - now.getTime() + 50));
+    return () => clearTimeout(t);
+  }, [sysHiddenDay, sysDay]);
+  const sysWarnHidden = !!sys && !sys.saveError && sysHiddenDay === sysDay;
   // Other hosts (places over SSH, and the person's paired Mac while it is connected): their CPU, memory and disk
   // under this machine's line. Checked every minute.
   const [hosts, setHosts] = useState<Place[]>([]);
@@ -1354,7 +1404,10 @@ export function App() {
   const [myTodoCount, setMyTodoCount] = useState<number | null>(null);
   // The sidebar: ⌘B or the button top left hides it, like Claude's; the choice is kept per device.
   const [sideOff, setSideOff] = useState(() => store.get("sideOff") === "1");
-  const toggleSide = useCallback(() => setSideOff((v) => { store.set("sideOff", v ? "0" : "1"); return !v; }), []);
+  const toggleSide = useCallback(() => {
+    sideGlide();
+    setSideOff((v) => { store.set("sideOff", v ? "0" : "1"); return !v; });
+  }, []);
   // Artifact previews next to the chat: one per task, kept when the person switches to another task and back,
   // and kept over a reload. Other tasks' panes stay mounted (hidden), so scroll and page state survive.
   // Closing one keeps its address (`closed`), so V or ⌘K "Local browser" opens it again;
@@ -1667,9 +1720,15 @@ export function App() {
   const [srvUpdate, setSrvUpdate] = useState<ServerUpdate | null>(null);
   const srvUpdateRef = useRef<ServerUpdate | null>(null);
   srvUpdateRef.current = srvUpdate;
+  // Whether the server's update state was read at least once: before that (or when it can't be read) the Updates row
+  // claims nothing, instead of "Up to date".
+  const [srvUpdateRead, setSrvUpdateRead] = useState<"loading" | "ok" | "failed">("loading");
   const loadSrvUpdate = useCallback(() => {
     if (!server) return;
-    api.serverUpdate().then(setSrvUpdate).catch(() => setSrvUpdate(null));
+    api
+      .serverUpdate()
+      .then((s) => (setSrvUpdate(s), setSrvUpdateRead("ok")))
+      .catch(() => (setSrvUpdate(null), setSrvUpdateRead("failed")));
   }, [server]);
   useEffect(() => {
     if (!server) return;
@@ -2002,19 +2061,19 @@ export function App() {
   }, [flash]);
   // New task: it shows, opens and has its message at once; the service makes it in the background (instant UI).
   const startTask = useCallback(
-    ({ task: t, text, create, voice, project, projectId, folder, files }: NewTask) => {
+    ({ task: t, text, create, voice, project, projectId, folder, files, repeat }: NewTask) => {
       setCreating(false);
       if (!hasChat(t.id)) storeChat(t.id, []);
       setTab("working");
       openOnSelect.current = t.id;
       setSelected(t.id);
       noteSent();
-      starting.current.set(t.id, project ?? null);
+      starting.current.set(t.id, { project, folder, files, repeat });
       // `id`: the start may have gone through (its answer got lost): Start again sends the same id (#2973).
       // With its uploaded files (#2970): the text's "[image #n]" keeps its file.
       const bringBack = async (error?: string, pickedFolder?: string, id?: string) => {
-        const back = text ? await (files ?? Promise.resolve([])).catch(() => []) : [];
-        if (text) setWaiting((list) => [...list, { text, project: project ?? null, folder: pickedFolder, ...(back.length ? { files: back } : {}), error, ...(id ? { id } : {}) }]);
+        const back = text ? await (files?.settled ?? Promise.resolve([])).catch(() => []) : [];
+        if (text) setWaiting((list) => [...list, { text, project: project ?? null, folder: pickedFolder, ...(back.length ? { files: back } : {}), ...(repeat ? { repeat } : {}), error, ...(id ? { id } : {}) }]);
         else if (error) flash(error); // Voice only: there are no words to recover.
         setCreating(true);
       };
@@ -2133,7 +2192,11 @@ export function App() {
       .then((a) => {
         if (!on) return say(tr("Keep awake off: the computer sleeps as usual."));
         if (!a.ready) return say(tr("Keep awake on, but this computer does not let Taskdesk stop sleep yet. SETUP.md, “Keep awake”, has the one-time step."));
-        say(a.working ? tr(a.working === 1 ? "Keep awake on: the computer stays awake while {n} chat work, lid closed too." : "Keep awake on: the computer stays awake while {n} chats work, lid closed too.", { n: a.working }) : tr("Keep awake on: the computer stays awake while a chat works, lid closed too."));
+        if (a.lid === false) {
+          say(a.working ? tr(a.working === 1 ? "Keep awake on: the computer stays awake while {n} chat works." : "Keep awake on: the computer stays awake while {n} chats work.", { n: a.working }) : tr("Keep awake on: the computer stays awake while a chat works."));
+        } else {
+          say(a.working ? tr(a.working === 1 ? "Keep awake on: the computer stays awake while {n} chat work, lid closed too." : "Keep awake on: the computer stays awake while {n} chats work, lid closed too.", { n: a.working }) : tr("Keep awake on: the computer stays awake while a chat works, lid closed too."));
+        }
       })
       .catch((e) => {
         setKeepAwake(!on);
@@ -2597,7 +2660,7 @@ export function App() {
     (t) => t.pending === "limit" && t.status === "input",
   );
   useEffect(() => {
-    if (!loaded) return;
+    if (!loaded || !setupLoaded) return;
     const ids = new Set(limited.map((t) => t.id));
     const seen = limitSeen.current;
     limitSeen.current = ids;
@@ -2608,7 +2671,7 @@ export function App() {
     else if (server) flash(ids.size === 1 ? tr("A chat waits for a usage limit; Taskdesk moves it to an account with room · ⇧A accounts") : tr("{n} chats wait for a usage limit; Taskdesk moves them to an account with room · ⇧A accounts", { n: ids.size }));
     // Never over the welcome tour: it would replace the tour's page; the footer and Needs you still show the limit.
     else if (!tourRef.current && !firstStart.current) setAccounts(true);
-  }, [loaded, limited.map((t) => t.id).join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [loaded, setupLoaded, server, limited.map((t) => t.id).join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A new UI build: never reload under the person's hands. It loads when the window is in the background, after
   // 15 seconds without input (a banner top right counts down; any input starts it again), or at once with ⇧U or a
@@ -2627,9 +2690,6 @@ export function App() {
   // (#1180); Settings › Updates and system › Version keeps showing it.
   const [appUpdate, setAppUpdate] = useState<AppUpdate | null>(null);
   const [appUpdateClosed, setAppUpdateClosed] = useState<string | null>(() => sessionStorage.getItem(APP_UPDATE_CLOSED_KEY));
-  // The banner of the release before Tailscale goes (TAS-298, serverinfo.ts tailscaleNotice): closed for this session.
-  // Remove with the Tailscale code.
-  const [tsNoticeClosed, setTsNoticeClosed] = useState(() => sessionStorage.getItem("td-ts-notice-closed") === "1");
   useEffect(() => {
     const d = desktopUpdater();
     if (!d?.onAppUpdate) return;
@@ -2787,9 +2847,9 @@ export function App() {
         // Events may have come while offline: load the chats again, but keep showing the old ones meanwhile.
         // Also the open chat and chats whose load failed, which have no events yet (#1322). The open chat only while the
         // task list has it: the first connect comes before the list, whose arrival then loads it (chatload.ts).
-        const open = openChatToLoad(selectedRef.current, (id) => tasksRef.current.some((t) => t.id === id));
+        const open = openChatToLoad(selectedRef.current, (id) => tasksRef.current.some((t) => t.id === id), pendingTasksRef.current);
         // A loaded chat asks only for what changed since its version (syncChat).
-        for (const id of reloadOnReconnect(loadedChats(), open, Object.keys(evErrorsRef.current))) {
+        for (const id of reloadOnReconnect(loadedChats(), open, Object.keys(evErrorsRef.current), pendingTasksRef.current)) {
           if (hasChat(id) && !evErrorsRef.current[id]) syncChatRef.current(id);
           else loadEvents(id, id === selectedRef.current, true, partialRef.current.has(id));
         }
@@ -3058,7 +3118,28 @@ export function App() {
   const task = sideMove ? sideMove.main : taskOpen;
   // On wide screens the Bot Bento sidebar is always open by default; on narrow/phone screens it stays closed until tapped.
   const wideDetails = useMedia("(min-width: 981px)");
-  const botId = task?.bot && !task.channel ? task.id : null;
+  const fixedBotStats = task && (task.channel === "whatsapp" || (task.channel === "inbox" && !task.listed))
+    ? bots.find((b) => b.id === task.id)
+    : undefined;
+  const isFixedBot = !!task && (task.channel === "whatsapp" || (task.channel === "inbox" && !task.listed && !inbox?.threads.some((th) => th.task === task.id)));
+  const botTask = useMemo(() => {
+    if (!task) return null;
+    if (!isFixedBot) return task;
+    const baseBot = fixedBotStats?.bot ?? {
+      name: task.channel === "whatsapp" ? tr("Personal Assistant") : tr("Inbox manager"),
+      face: "g:smile",
+      job: task.channel === "whatsapp"
+        ? tr("Your personal assistant in WhatsApp: travel and bookings, reminders, mails and the daily summary. You talk to it there; it runs there.")
+        : tr("Goes through every new message of your Inbox: archives what your sorting rules say, writes drafts where a reply makes sense, and sums up what you need to know."),
+      budget: 0,
+      level: 1 as const,
+      dir: "",
+      since: task.createdAt,
+      spends: [],
+    };
+    return { ...task, bot: { ...baseBot, ...(task.bot ?? {}) } };
+  }, [task, isFixedBot, fixedBotStats, tr]);
+  const botId = botTask?.bot ? botTask.id : null;
   const [botPanel, setBotPanel] = useState<{ id: string; open: boolean } | null>(null);
   const [botInitialView, setBotInitialView] = useState<{ view: BentoViewKind; param?: string; nonce: number } | null>(null);
   useEffect(() => setBotPanel(null), [botId]);
@@ -3125,8 +3206,23 @@ export function App() {
   // scrolls to its end (`ArchiveMore`), and a search there asks the server, which knows the whole archive.
   // `archiveNext`: undefined until the first page, then the cursor of the next one (null at the end).
   const [archiveNext, setArchiveNext] = useState<string | null | undefined>(undefined);
-  // Draft: how many tasks the archive holds (the first page's `total`), for the folded Archive section's number.
-  const [archiveTotal, setArchiveTotal] = useState(0);
+  // Refresh the tile independently of paging. Only a change to the archive membership needs another count.
+  const archiveMembership = useMemo(() => tasks
+    .filter((t) => t.status === "archived")
+    .map((t) => [t.id, t.owner, viewFor(t, mp ? myId() : null), !!t.bot].join(":"))
+    .sort().join(","), [tasks, mp]);
+  const [archiveCounts, setArchiveCounts] = useState<Awaited<ReturnType<typeof api.archiveCounts>> | null>(null);
+  useEffect(() => {
+    if (!loaded) return;
+    let live = true;
+    setArchiveCounts(null);
+    api.archiveCounts().then((c) => live && setArchiveCounts(c), () => live && setArchiveCounts({}));
+    return () => { live = false; };
+  }, [loaded, archiveMembership]);
+  const readingArchive = archiveCounts === null;
+  const onlyMyArchive = mp && who === "mine";
+  const archiveTotal = (onlyMyArchive ? archiveCounts?.mine : archiveCounts?.total) ?? null;
+  const archivedChats = (onlyMyArchive ? archiveCounts?.myChats : archiveCounts?.chats) ?? null;
   const archiveBusy = useRef(false);
   const loadArchive = useCallback((before: string | null) => {
     if (archiveBusy.current) return;
@@ -3136,7 +3232,6 @@ export function App() {
       .then((page) => {
         setTasks((live) => mergeSome(live, page.tasks));
         setArchiveNext(page.next);
-        if (before === null && typeof page.total === "number") setArchiveTotal(page.total);
       })
       .catch(() => {})
       .finally(() => {
@@ -3239,12 +3334,17 @@ export function App() {
   // chat counts too (a person with only the Personal Assistant).
   const botKey = !botsShown ? "" : tasksAll.filter((t) => t.bot || t.channel).map((t) => `${t.id}:${t.status}:${t.pending ?? ""}:${t.asking ? 1 : 0}:${t.busy ? 1 : 0}:${t.bot?.metric?.at ?? 0}:${t.bot?.face ?? ""}:${t.bot?.name ?? ""}`).join(",");
   // A Bot unarchived, archived or hired is read at once: until then All Bots would miss it (#1365).
+  const [botsRead, setBotsRead] = useState<string | null>(null);
+  const statsOf = (id: string) => bots.find((b) => b.id === id) ?? (!botKey || botsRead === botKey ? null : undefined);
   const botsLag = useRef(false);
   botsLag.current = botsBehind(tasksAll, bots, mp ? myBot : undefined);
   useEffect(() => {
     if (!botKey) return setBots([]);
     let live = true;
-    const load = () => api.bots().then((b) => live && setBots(b), () => {});
+    const load = () => api.bots().then(
+      (b) => { if (live) { setBots(b); setBotsRead(botKey); } },
+      () => { if (live) setBotsRead(botKey); },
+    );
     const soon = window.setTimeout(load, botsLag.current ? 0 : 1500);
     const iv = window.setInterval(load, 60_000);
     return () => {
@@ -3276,7 +3376,7 @@ export function App() {
       .sort((a, b) => (a.channel === "whatsapp" ? -1 : 0) - (b.channel === "whatsapp" ? -1 : 0))
       .flatMap((b) => {
         const t = allById.get(b.id);
-        return t && t.status !== "archived" ? [{ ...t, bot: { ...b.bot, company: PERSONAL_PROJECT, unit: "" } }] : [];
+        return t && t.status !== "archived" ? [{ ...t, bot: { ...b.bot, ...(t.bot ?? {}), company: PERSONAL_PROJECT, unit: "" } }] : [];
       });
   }, [bots, allById]);
   // Ended Bots: the same rule and the same people as All Bots' "Ended Bots" (web/botlist.ts), so both list the same.
@@ -3381,6 +3481,7 @@ export function App() {
       await api.action(t.id, "stop").catch(() => {});
       await api.action(t.id, "delete");
     });
+    setCreating(false);
     go({ page: "home" }, true);
     setSideMode("bots");
     // The new task is not in the list yet: put it in now, so its tab opens and the selection does not move on to
@@ -3722,7 +3823,7 @@ export function App() {
     const want: string[] = [];
     // The open task only while the list has it: the one saved at the last start can be gone by now (chatload.ts).
     // Load the open chat as soon as the list arrives without waiting for the live socket; ws.onopen syncs any delta.
-    const open = openChatToLoad(selected, (id) => tasksAll.some((t) => t.id === id));
+    const open = openChatToLoad(selected, (id) => tasksAll.some((t) => t.id === id), pendingTasks);
     if (open) want.push(open);
     // The open Inbox thread's own session (its chat shows beside the thread).
     if (task && task.id !== selected) want.unshift(task.id);
@@ -3735,12 +3836,13 @@ export function App() {
       for (const t of list.slice(0, PREFETCH_TOP)) want.push(t.id);
     }
     for (const id of want) {
+      if (pendingTasks.has(id)) continue;
       const open = id === selected || id === task?.id || id === sideChatId;
       if (!hasChat(id)) loadEvents(id, open, false, !open);
       // Loaded ahead with only its end: opening it loads the whole chat (the end shows at once meanwhile).
       else if (open && partialRef.current.has(id)) loadEvents(id, true, true);
     }
-  }, [connected, loaded, selected, task?.id, sideChatId, tasks, list, who]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [connected, loaded, selected, task?.id, sideChatId, tasks, list, who, pendingTasks]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Git info of the open task: on open, and each time its agent starts or stops.
   const busy = task?.busy;
@@ -3781,25 +3883,6 @@ export function App() {
     },
     [visibleRows, rowSel, tab, workingTab, now, chatOf, leftId],
   );
-  // The next task that needs the person, for the "Next" button: below the open one first, then above it.
-  const nextInput = useMemo(() => {
-    const others = byTab.input.filter((t) => t.id !== selected);
-    if (!others.length) return null;
-    if (tab !== "input")
-      return { task: others[0], keys: "⌘1", left: others.length };
-    const i = visibleRows.findIndex((t) => t.id === selected);
-    const isInput = (t: Task) =>
-      t.id !== selected && viewFor(t, isMultiplayer() ? myId() : null, now) === "input";
-    const after = visibleRows.slice(i + 1).find(isInput);
-    const before = visibleRows.slice(0, Math.max(i, 0)).reverse().find(isInput);
-    const t = after ?? before;
-    return t ? { task: t, keys: after ? "J" : "K", left: others.length } : null;
-  }, [byTab, visibleRows, selected, tab, now]);
-  const goNextInput = useCallback(() => {
-    if (!nextInput) return;
-    if (tab !== "input") setTab("input");
-    setSelected(nextInput.task.id);
-  }, [nextInput, tab]);
   const switchTab = useCallback(
     (to: View) => {
       // Without a Working tab, G W and ⌘2 go to Active (Working is its lower part).
@@ -3935,16 +4018,16 @@ export function App() {
   // Undo (Z): one history for the whole app (undo.ts). An archive / reminder change keeps the task's state from before
   // it; Z puts that back and opens the task where it then is.
   // `what` is one key with {title} (the task's quoted title goes in), e.g. "Archived {title}".
-  const remember = useCallback((t: Task, what: string, vars: Record<string, string> = {}, reminder = false) => {
-    const before = { id: t.id, title: t.title, status: t.status, pending: t.pending, remindAt: t.remindAt ?? null, busy: !!t.busy };
+  const remember = useCallback((t: Task, what: string, vars: Record<string, string> = {}, reminder = false, jobs = false) => {
+    const before = { id: t.id, title: t.title, status: t.status, pending: t.pending, remindAt: t.remindAt ?? null, remindThen: t.remindThen ?? null, busy: !!t.busy };
     // Working between turns (no turn running): the archive's stop ends that, so Undo brings it back stopped, with
     // Resume, as the service does (routes/tasks.ts restore, #2616).
     if (before.status === "working" && !before.busy) Object.assign(before, { status: "input", pending: "stopped" });
     // A reminder may rename the task for Later (server runner.ts); taking the reminder back takes that name back too.
     record(tr(what, { ...vars, title: quote(t.title) }), async () => {
       if (!tasksRef.current.some((x) => x.id === before.id)) throw new Error(tr("The chat is gone."));
-      const p = mutateRef.current(before.id, { status: before.status, pending: before.pending, remindAt: before.remindAt }, () =>
-        api.restore(before.id, { status: before.status, pending: before.pending, remindAt: before.remindAt, resume: before.busy }),
+      const p = mutateRef.current(before.id, { status: before.status, pending: before.pending, remindAt: before.remindAt, remindThen: before.remindThen }, () =>
+        api.restore(before.id, { status: before.status, pending: before.pending, remindAt: before.remindAt, remindThen: before.remindThen, resume: before.busy, ...(jobs ? { jobs } : {}) }),
       );
       const now = tasksRef.current.find((x) => x.id === before.id);
       if (reminder && now && now.title !== before.title) void api.rename(before.id, before.title).catch(() => {});
@@ -3964,10 +4047,10 @@ export function App() {
   const keepDraft = useCallback((taskId: string, text?: string) => {
     const t = text?.trim();
     if (!t) return;
-    if (starting.current.has(taskId)) {
+    const start = starting.current.get(taskId);
+    if (start) {
       // A start still on its way (the page goes): under New task, with its id. Written now, the page may not draw again.
-      const project = starting.current.get(taskId) ?? null;
-      const d: Draft = { text: t, project, id: taskId };
+      const d = interruptedStart(taskId, t, start);
       saveWaiting(rescueStart(readWaiting(), d));
       setWaiting((list) => rescueStart(list, d));
       return;
@@ -4105,14 +4188,12 @@ export function App() {
         return;
       }
       if (denied(t, "schedule")) return;
-      const jobs = t.workflow?.jobs ?? [];
-      if (jobs.length) {
-        setTasks((live) => live.map((x) => (x.id === t.id ? { ...x, workflow: null } : x)));
-        void Promise.all(jobs.map((j) => api.unscheduleJob(t.id, j.id).catch(() => {})));
-      }
-      archiveRow(t);
+      const name = t.bot?.name ?? t.title;
+      remember(t, "Ended the Bot {name}", { name }, false, true);
+      flash(tr("Ended the Bot {name}", { name }), { undo: true });
+      void mutate(t.id, { ...patches.archive(), ...patches.unschedule() }, () => api.archiveBot(t.id)).catch((e) => flash((e as Error).message));
     },
-    [archiveRow, denied],
+    [archiveRow, denied, remember, flash, mutate],
   );
   // A Bot's folder is its own project and team (bot.company, bot.unit): the sidebar and the Bots page read the same.
   const botProjectOf = (t: Task) => t.bot?.company?.trim() || NO_FOLDER;
@@ -4123,6 +4204,82 @@ export function App() {
     const unit = proj === NO_FOLDER ? "" : botUnitOf(t);
     return unit ? `${proj} / ${unit}` : proj;
   };
+  const botSidebar = useMemo(
+    () =>
+      buildBotSidebar({
+        activeBots: activeBotTasks,
+        fixedBots: fixedBotTasks,
+        botOrder,
+        isPinned: (t) => isPinned(t, pinWho()),
+        botSort,
+        botPathOf,
+        botFolders,
+        projectNames: sidebarSort.projects.map((p) => p.name),
+        shutBotProjects,
+        personalProject: PERSONAL_PROJECT,
+        noFolder: NO_FOLDER,
+      }),
+    [activeBotTasks, fixedBotTasks, botOrder, botSort, botFolders, sidebarSort.projects, shutBotProjects, who, mp],
+  );
+  // Exact top-to-bottom visible list in the active sidebar mode (Chats or Bots) for ⌘1–⌘9 / Ctrl+1–Ctrl+9.
+  const jumpTasks = useMemo(
+    () => (botsMode && !query.trim() ? botSidebar.visible : folderSort && !query.trim() ? visibleRows : sections.map((s) => s.t)),
+    [botsMode, query, botSidebar.visible, folderSort, visibleRows, sections],
+  );
+  const jumpTasksRef = useRef(jumpTasks);
+  jumpTasksRef.current = jumpTasks;
+  const jumpIndexById = useMemo(() => jumpIndexMap(jumpTasks), [jumpTasks]);
+  // Holding ⌘ (Mac) or Ctrl (Windows/Linux) shows ⌘1–⌘9 / Ctrl+1–Ctrl+9 badges on the active sidebar rows.
+  const [modHold, setModHold] = useState(false);
+  useEffect(() => {
+    if (phone || sideOff) {
+      setModHold(false);
+      return;
+    }
+    let timer: number | null = null;
+    const clear = () => {
+      if (timer !== null) {
+        window.clearTimeout(timer);
+        timer = null;
+      }
+      setModHold(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isModHoldKey(e)) {
+        if (e.repeat || timer !== null) return;
+        // Skip while an overlay that uses ⌘1–⌘9 itself or records keys is open.
+        if (document.querySelector(".mp-pop, .kb-ask") || (document.activeElement as HTMLElement | null)?.closest?.(".browser-pane")) return;
+        timer = window.setTimeout(() => {
+          timer = null;
+          setModHold(true);
+        }, MOD_HOLD_DELAY_MS);
+        return;
+      }
+      if (jumpDigit(e) !== null) return;
+      clear();
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (isModHoldEnd(e)) clear();
+    };
+    const onVis = () => {
+      if (document.hidden) clear();
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("keyup", onKeyUp, true);
+    window.addEventListener("blur", clear);
+    window.addEventListener("contextmenu", clear, true);
+    window.addEventListener("pointerdown", clear, true);
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      clear();
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("keyup", onKeyUp, true);
+      window.removeEventListener("blur", clear);
+      window.removeEventListener("contextmenu", clear, true);
+      window.removeEventListener("pointerdown", clear, true);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [phone, sideOff]);
   const moveBotToProject = useCallback(
     async (botId: string, path: string) => {
       const [project = "", ...sub] = path.split(" / ");
@@ -4672,6 +4829,17 @@ export function App() {
     if (t) setSide(false);
     setPanel(!panel || besideSettings || side);
   }, [changePanel, panel, besideSettings, side, setPanel]);
+  const openBotGoal = useCallback((goalId: string) => {
+    const t = openTaskRef.current;
+    if (t && panelOpenRef.current) {
+      changePanel(t, hidePanel);
+      setLauncher(false);
+    }
+    if (t) setSide(false);
+    setSettings(null);
+    setBotInitialView({ view: "goal", param: goalId, nonce: Date.now() });
+    setPanel(true);
+  }, [changePanel, setPanel]);
   // The agent's `ui` panel action: the open task's Details tab on or off.
   const uiPanelRef = useRef((show: boolean) => void show);
   uiPanelRef.current = (show: boolean) => {
@@ -5000,7 +5168,7 @@ export function App() {
         label: tr("Stop the agent"),
         group: "This chat",
         keys: "X",
-        when: !!task?.busy,
+        when: !!task && canStop(task),
         run: () => task && void stopTask(task),
       },
       {
@@ -5097,7 +5265,7 @@ export function App() {
           ]
         : PRIORITY_CHOICES.map((c, i) => ({
             id: `priority-${c.minutes}`,
-            label: tr("Priority: {choice}", { choice: lang === "de" ? tr(c.label) : c.label.toLowerCase() }),
+            label: tr("Priority: {choice}", { choice: lang === "de" ? tr(c.label) : tr(c.label).toLowerCase() }),
             group: "This chat",
             keys: i === 0 ? "⇧ X" : undefined,
             hint: tr("Pinned at the top, its questions pop up over other chats"),
@@ -5288,6 +5456,7 @@ export function App() {
         id: "rename",
         label: tr("Rename"),
         group: "This chat",
+        keys: "⌥ R",
         when: !!task,
         run: () =>
           !denied(task, "rename") &&
@@ -5456,7 +5625,6 @@ export function App() {
         id: "memory",
         label: tr("Memory: what agents remember about you…"),
         group: "Taskdesk",
-        keys: "⇧ J",
         hint: undefined,
         run: () => setSettings("memory"),
       },
@@ -6113,14 +6281,14 @@ export function App() {
         when: !!task && !phone,
         run: toggleSettingsBeside,
       },
-      {
-        id: "language",
+      // One command per other language, each named in its own language.
+      ...LANGUAGES.filter((l) => l.code !== lang).map((l) => ({
+        id: l.code === "de" ? "language" : `language-${l.code}`,
         // i18n-ignore: each language names itself
-        label: lang === "de" ? "Switch to English" : "Auf Deutsch umstellen",
-
+        label: SWITCH_TO[l.code],
         group: "Taskdesk",
-        run: () => changeLanguage(lang === "de" ? "en" : "de"),
-      },
+        run: () => changeLanguage(l.code),
+      })),
       {
         id: "help",
         label: tr("Keyboard shortcuts"),
@@ -6385,7 +6553,7 @@ export function App() {
   const linksToServer = linksInServerBrowser(server, task, !!task && isMine(task));
   const linksToServerRef = useRef(linksToServer);
   linksToServerRef.current = linksToServer;
-  // Mac app: a tailnet or claude.ai page, or localhost when the task runs on the Mac, opens in the local browser next to the
+  // Desktop app: a claude.ai page, a share link, or localhost when the task runs on the Mac, opens in the local browser next to the
   // chat (links.ts `previewable`), before the server browser or Chrome. Taskdesk's own pages never do, except a task's
   // files (/preview/…, server/preview.ts), which open in the local browser in every client.
   const previewHere = (label: string, href: string | null | undefined) => {
@@ -6606,19 +6774,25 @@ export function App() {
         setPalette((p) => !p);
         return;
       }
-      // ⌘F (Ctrl+F): find in the open task's chat. Without an open task the key does nothing of ours.
-      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f" && selectedRef.current) {
+      // ⌘F (Ctrl+F): find in the open task's chat. Without an open task the key does nothing of ours. ⌃⌘F stays the
+      // Mac's full screen (`onlyModKey`).
+      if (onlyModKey(e) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f" && selectedRef.current) {
         e.preventDefault();
         window.dispatchEvent(new Event(OPEN_FIND));
         return;
       }
-      if (
-        (e.metaKey || e.ctrlKey) &&
-        ["1", "2", "3", "4", "5"].includes(e.key)
-      ) {
-        e.preventDefault();
-        switchTab(TABS[Number(e.key) - 1].id);
-        return;
+      const ji = jumpDigit(e);
+      if (ji !== null) {
+        const target = jumpTasksRef.current[ji];
+        if (target) {
+          e.preventDefault();
+          setCreating(false);
+          setBotsBoard(false);
+          leaveListPage();
+          setSelected(chatOf(target.id));
+          setPhoneChat(true);
+          return;
+        }
       }
       // ⇧⌘,: Settings beside the chat or full screen (e.code: ⇧, gives "<" on many layouts).
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.code === "Comma") {
@@ -6698,7 +6872,7 @@ export function App() {
         report ||
         e.metaKey ||
         e.ctrlKey ||
-        (e.altKey && !(/^Digit[1-9]$/.test(e.code) && !e.shiftKey))
+        (e.altKey && !((/^Digit[1-9]$/.test(e.code) || e.code === "KeyR") && !e.shiftKey))
       )
         return;
       // The reply box is open but lost focus without a click elsewhere (a re-render): letters are text, never shortcuts. Put them into the box.
@@ -6773,7 +6947,10 @@ export function App() {
       // By key position (e.code). Where ⇧7 types "/" (German and other layouts), "/" opens the search first: option 7 is a click there.
       // ⌥1–9 asks the agent to explain an option or next step of the newest card, without picking it (Chat.tsx ExplainBtn).
       if (e.altKey) {
-        if (task) act(() => window.dispatchEvent(new CustomEvent(EXPLAIN, { detail: Number(e.code.slice(5)) - 1 })));
+        if (e.code === "KeyR" && task && !creating && !LIST_PAGES.has(routeRef.current.page))
+          act(() => !denied(task, "rename") && document.querySelector<HTMLButtonElement>(".title-btn")?.click());
+        else if (/^Digit[1-9]$/.test(e.code) && task)
+          act(() => window.dispatchEvent(new CustomEvent(EXPLAIN, { detail: Number(e.code.slice(5)) - 1 })));
         return;
       }
       if (e.key === "/") act(() => searchRef.current?.focus());
@@ -6832,7 +7009,7 @@ export function App() {
       else if (sk === "O" && mp) act(toggleOnlyMine);
       else if (k === "o" && mp && !onlyMine) act(() => setWho((w) => nextWho(w)));
       else if (k === "i" && task && task.status !== "archived" && !task.channel && !sideKeys) act(() => void setPinned(task, !isPinned(task, pinWho())));
-      else if (k === "x" && kt?.busy)
+      else if (k === "x" && kt && canStop(kt))
         act(() => void stopTask(kt));
       else if (k === "x" && kt && canResume(kt))
         act(() => void resumeTask(kt));
@@ -7040,7 +7217,7 @@ export function App() {
       // The sites that go out through another exit and the sites signed out after each task: lists that grow, so each
       // a page of its own inside Agent browser.
       browser: server && has("browser", caps)
-        ? [{ id: "home-ip" as const, label: tr("Home IP") }, { id: "browser-sites" as const, label: tr("Network exit per site") }, { id: "browser-signout" as const, label: tr("Sign out after each chat") }]
+        ? [{ id: "residential-ip" as const, label: tr("Residential IP") }, { id: "browser-signout" as const, label: tr("Sign out after each chat") }]
         : [],
     },
   );
@@ -7050,6 +7227,18 @@ export function App() {
   const MOVED: Partial<Record<SettingsId, SettingsId>> = { reports: "care", general: "behavior", features: "app", network: "places", ...(mp ? { connectors: "logins" as const } : {}) };
   const settingsWant = settings ? (MOVED[settings] ?? settings) : settings;
   const settingsId = settingsWant && settingsSections.some((s) => s.id === settingsWant) ? settingsWant : "behavior";
+  // `add-phone` (the setup checklist's phone item, also what the setup agent opens as #/settings/add-phone): Settings ›
+  // Environments › Add phone, which walks through it (get the app, scan the code); without Environments the phone
+  // app's own pairing page. False: this app has neither.
+  const openAddPhone = () => {
+    if (settingsSections.some((x) => x.id === "places")) return setSettings("places"), environmentsAction("phone"), true;
+    if (!settingsSections.some((x) => x.id === "phone")) return false;
+    setSettings("phone");
+    return true;
+  };
+  useEffect(() => {
+    if ((settings as string) === "add-phone" && !openAddPhone()) setSettings(null);
+  }, [settings]); // eslint-disable-line react-hooks/exhaustive-deps
   const closeSettings = () => setSettings(null);
   // A provider's sign-in from the Models page: the terminal takes the window, and when it ends the page comes back.
   const modelsSignIn = (label: string, call: () => Promise<{ terminalId: string }>) => {
@@ -7085,7 +7274,9 @@ export function App() {
                 const versions = [running && (server ? tr("Server {version}", { version: running }) : tr("Taskdesk {version}", { version: running })), app && tr("Desktop app {version}", { version: app })].filter(Boolean).join(" · ");
                 const srv = server && srvUpdate ? updateLabel(srvUpdate) : null;
                 const line = care ? updateLine(care.update) : null;
-                const badge = updateReady ? { tone: "now" as const, text: tr("New version ready") } : updBusy ? { tone: "now" as const, text: tr("Updating…") } : appUpdate ? { tone: "now" as const, text: tr("Update ready") } : srv ? srv : line?.warn ? { tone: "warn" as const, text: line.text.split(/[;:]/)[0] } : { tone: "ok" as const, text: tr("Up to date") };
+                // A server whose update state isn't read yet (or can't be read) is not "Up to date": that is unknown.
+                const unread = server && !srvUpdate && !line?.warn ? srvUpdateRead : null;
+                const badge = updateReady ? { tone: "now" as const, text: tr("New version ready") } : updBusy ? { tone: "now" as const, text: tr("Updating…") } : appUpdate ? { tone: "now" as const, text: tr("Update ready") } : srv ? srv : line?.warn ? { tone: "warn" as const, text: line.text.split(/[;:]/)[0] } : unread ? null : { tone: "ok" as const, text: tr("Up to date") };
                 const canUpdate = updateReady || appUpdate || updBusy || macUpdater() || !!(server && srvUpdate?.installed);
                 const waiting = srvUpdate?.state === "waiting";
                 // Says in words that nobody has to update by hand (a new person saw "Update now" and thought they had
@@ -7095,9 +7286,9 @@ export function App() {
                 const lastUpdate = server && srvUpdate?.updatedAt ? agoText(srvUpdate.updatedAt, Date.now()) : null;
                 const autoLine = selfUpdates ? (lastUpdate ? tr("Updates itself · last update {t}", { t: lastUpdate }) : tr("Updates itself")) : undefined;
                 return (
-                  <SetRow label={tr("Updates")} status={line?.warn && badge.text === line.text.split(/[;:]/)[0] ? line.text.slice(badge.text.length + 1).trim().replace(/^./, (c) => c.toUpperCase()) || undefined : line?.warn ? line.text : autoLine} tip={[versions, server ? tr("This server updates itself every 5 minutes on its channel") : macUpdater() ? tr("This computer looks for a new version of its channel every 5 minutes") : tr("Taskdesk loads a new version by itself")].filter(Boolean).join("\n")}>
+                  <SetRow label={tr("Updates")} status={line?.warn && badge?.text === line.text.split(/[;:]/)[0] ? line.text.slice((badge?.text.length ?? 0) + 1).trim().replace(/^./, (c) => c.toUpperCase()) || undefined : line?.warn ? line.text : autoLine} tip={[versions, server ? tr("This server updates itself every 5 minutes on its channel") : macUpdater() ? tr("This computer looks for a new version of its channel every 5 minutes") : tr("Taskdesk loads a new version by itself")].filter(Boolean).join("\n")}>
                     {running && <code className="set-upd-ver">{running}</code>}
-                    <Badge tone={badge.tone}>{badge.text}</Badge>
+                    {badge ? <Badge tone={badge.tone}>{badge.text}</Badge> : unread === "loading" ? <Shimmer>{tr("Checking…")}</Shimmer> : <Badge tone="neutral" tip={tr("The server's update state can't be read right now.")}>{tr("Unknown")}</Badge>}
                     {canUpdate && (
                       <Button size="sm" variant={updateReady || waiting || (appUpdate && !updBusy) ? "primary" : "outline"} onClick={server && srvUpdate?.installed && !updateReady && !appUpdate ? updateServerNow : updateNow} tip={updBusy ? tr("Show the update's progress · ⇧U") : appUpdate && !updateReady ? tr("Restart the desktop app into the new version · ⇧U") : selfUpdates ? tr("Not needed: it updates itself. Update now skips the wait · ⇧U") : tr("Update now · ⇧U")}>
                         {updateReady ? tr("Load it now") : updBusy ? tr("Show progress") : appUpdate ? tr("Restart to update") : tr("Update now")}
@@ -7109,7 +7300,8 @@ export function App() {
             </SetGroup>
   );
   const updateSettings = (
-            <SetAdvanced groups title={tr("Update settings")}>
+            <div className="set-adv-groups" role="group" aria-label={tr("Update settings")}>
+              {updatesGroup}
             {server && srvUpdate && <ServerUpdates s={srvUpdate} onAsk={askSrvUpdate} onNow={updateServerNow} busy={updBusy} desktop={desktopChannel} onMatch={matchDesktop} />}
             {!server && localVersion?.channel && (
               <SetGroup title={tr("This computer")}>
@@ -7153,12 +7345,12 @@ export function App() {
                 ))}
               </SetGroup>
             )}
-            </SetAdvanced>
+            </div>
   );
   // Your computer › This computer: its power.
   const thisComputer = !server && (
             <SetGroup title={tr("This computer")}>
-              {<SetSwitch label={tr("Keep the computer awake while chats work")} keys="⇧W" tip={tr("No sleep, lid closed too, while a chat works")} status={caps.awakeReady ? undefined : tr("This computer does not allow it yet: SETUP.md, “Keep awake”, has the one-time step")} on={keepAwake} onChange={toggleAwake} />}
+              {<SetSwitch label={tr("Keep the computer awake while chats work")} keys="⇧W" tip={tr(caps.awakeLid === false ? "No sleep while a chat works" : "No sleep, lid closed too, while a chat works")} status={caps.awakeReady ? undefined : tr("This computer does not allow it yet: SETUP.md, “Keep awake”, has the one-time step")} on={keepAwake} onChange={toggleAwake} />}
               {!server && keepAwake && (
                 <>
                   <SetSwitch
@@ -7255,7 +7447,10 @@ export function App() {
             <SetTitle title={tr("App")} />
             <SetGroup>
               <SetRow label={tr("Language")}>
-                <Segmented as="span" label={tr("Language")} value={lang} options={[{ value: "en", label: "English" }, { value: "de", label: "Deutsch" }]} onChange={(v) => changeLanguage(v as Lang)} /> {/* i18n-ignore: each language names itself */}
+                <Segmented as="span" label={tr("Language")} value={lang} options={[{ value: "en", label: "English" }, { value: "de", label: "Deutsch" }, { value: "es", label: "Español" }, { value: "fr", label: "Français" }]} onChange={(v) => changeLanguage(v as Lang)} /> {/* i18n-ignore: each language names itself */}
+              </SetRow>
+              <SetRow label={tr("Appearance")} tip={tr("Light, dark, or the look of your system; this device")}>
+                <Segmented as="span" label={tr("Appearance")} value={themeChoice} options={[{ value: "system", label: tr("System") }, { value: "light", label: tr("Light") }, { value: "dark", label: tr("Dark") }]} onChange={(v) => setThemePref(themeOf(v))} />
               </SetRow>
               {featureSwitch("developer")}
               <SetSwitch label={tr("Agents may use the clipboard")} tip={tr("An agent puts text you will paste (a command, a draft, an address) into the clipboard of the device you use: at once in the desktop app and the phone app, with a Copy button (⌥⇧C) in a browser; never passwords or codes; all your devices")} on={clipboardOn} onChange={toggleClipboard} />
@@ -7368,7 +7563,6 @@ export function App() {
         return (
           <>
             <SetTitle title={tr("Maintenance")} />
-            {updatesGroup}
             {updateSettings}
             {care === null && (
               <SetGroup title={tr("Automatic repairs")}>
@@ -7615,16 +7809,14 @@ export function App() {
       case "browser":
         return server ? (
           <>
-            <AgentBrowserPage onOpenLive={() => (closeSettings(), setBrowserOpen({}))} onSites={() => setSettings("browser-sites")} onSignOut={() => setSettings("browser-signout")} onHomeIp={() => setSettings("home-ip")} />
+            <AgentBrowserPage onOpenLive={() => (closeSettings(), setBrowserOpen({}))} onSignOut={() => setSettings("browser-signout")} onResidential={() => setSettings("residential-ip")} />
             <YourChrome />
           </>
         ) : (
           <MacBrowserDialog onClose={closeSettings} onDone={flash} />
         );
-      case "browser-sites":
-        return <BrowserSitesPage flash={flash} />;
-      case "home-ip":
-        return <HomeIpPage flash={flash} />;
+      case "residential-ip":
+        return <ResidentialIpPage flash={flash} />;
       case "browser-signout":
         return <SignOutSitesPage flash={flash} />;
     }
@@ -7685,16 +7877,17 @@ export function App() {
   };
   const askGoal: AskGoal = (text, baselineId) => reply(
     baselineId
-      ? tr("Measure the baseline for the existing goal {goal} (ID {id}). Use its saved measurement definition and source. If available, fill the same draft with the baseline action. Leave tracking off.", { goal: text, id: baselineId })
-      : tr("Propose a measurable Bot goal and check its baseline. Wait for my approval before tracking or optimizing. Goal: {goal}", { goal: text }),
+      ? tr("Measure the baseline for the existing goal {goal} (ID {id}). Use its saved measurement definition and source. If available, fill the same draft with the baseline action and start tracking.", { goal: text, id: baselineId })
+      : tr("Propose a measurable Bot goal, check its baseline, and start tracking once measured. Wait for my approval before optimizing. Goal: {goal}", { goal: text }),
     "continue", undefined, undefined, task ?? undefined,
   );
   const chatEl = task ? (
     <Chat
       stepsMode={stepsMode}
       key={task.id}
-      task={task}
+      task={botTask ?? task}
       onBotDetails={botId ? togglePanel : undefined}
+      onOpenBotGoal={botId ? openBotGoal : undefined}
       botDetailsExpanded={!!botId && (wideDetails ? detailsShown : panel)}
       setupSession={setupTaskOpen}
       events={events[task.id]}
@@ -7742,21 +7935,10 @@ export function App() {
       onTogglePanel={togglePanel}
       sidePanelOpen={!!panelOpen}
       onToggleSidePanel={toggleSidePanel}
-      onOpenDiff={devOn && !task.incognito && canDo(task, "terminal") ? (filePath) => { focusChangeFile(task.id, filePath); openTool(instanceOf(task.id, "changes")); } : undefined}
       onServerBrowser={server ? () => setBrowserOpen({ url: task && isMine(task) ? openBrowserAsk(task, events) : undefined }) : undefined}
-      next={
-        nextInput
-          ? {
-              keys: nextInput.keys,
-              left: nextInput.left,
-              run: goNextInput,
-            }
-          : undefined
-      }
       onSwitchAccount={() => setAccounts(true)}
       onMoveTask={placesShown && !task.incognito && canDo(task, "place") ? () => setPlacesOpen(true) : undefined}
       top={() => {
-        const b = task.bot || task.channel ? bots.find((x) => x.id === task.id) : undefined;
         const activeSched = !task.bot && !task.channel ? (task.workflow?.jobs ?? []).filter((j) => !j.paused) : [];
         const firstJob = activeSched[0];
         const firstJobName = firstJob ? firstJob.title || schedTitle(firstJob.prompt) : "";
@@ -7781,7 +7963,7 @@ export function App() {
         const schedStrip = firstJob ? (
           <div className="sched-strip" role="status">
             <div className="sched-pill">
-              <span className="sched-dot" aria-hidden />
+              <Dot tone="ok" />
               <span className="sched-strip-text">
                 {activeSched.length === 1 ? cronText(firstJob.cron, true) : tr("{n} schedules", { n: activeSched.length })}
                 <span className="sched-pill-note"> · {tr("keeps running even if archived")}</span>
@@ -7801,24 +7983,19 @@ export function App() {
             onClose={(t) => (t.id === task.id ? void archive() : void mutate(t.id, patches.archive(), () => api.action(t.id, "archive")).catch((e) => flash((e as Error).message)))}
           />
         );
-        const botTop = botId && !wideDetails && !detailsHere ? (
+        const botTop = botId && botTask && !wideDetails && !detailsHere ? (
           <BotTopBento
-            task={task}
-            stats={bots.find((x) => x.id === task.id)}
+            task={botTask}
+            stats={statsOf(botTask.id)}
             onExpand={(view, param) => {
               setBotInitialView(view ? { view, param, nonce: Date.now() } : null);
               setPanel(true);
             }}
           />
         ) : null;
-        return botTop || b || schedStrip || tabs ? (
+        return botTop || schedStrip || tabs ? (
           <>
             {botTop}
-            {b && (
-              <div className="bot-tiles-wrap">
-                <BotTiles b={b} now={now} onSettings={() => (b.channel === "inbox" ? openInboxChannels() : b.channel ? setSettings(assistantSection()) : setBotEdit(task.id))} />
-              </div>
-            )}
             {schedStrip}
             {tabs}
           </>
@@ -7986,7 +8163,7 @@ export function App() {
     // A Local browser tab is named by the page it shows, short like a browser tab ("Google", "report"; previewTabName), with a
     // globe for a web page; its list of pages keeps the tool's name.
     const shown = tool === "local-browser" && previews[key] && !previews[key].closed && !previewLists[key] ? previews[key] : null;
-    const moved = shown && previewWhere[key] && previewWhere[key].split("#")[0] !== shown.url.split("#")[0] ? previewWhere[key] : "";
+    const moved = shown ? localBrowserMoved(shown.url, previewWhere[key], location.origin) : "";
     const page = shown ? localBrowserTabName(moved ? { url: moved, label: "" } : shown) : "";
     const file = tool === "files" && key ? openFilesOf(key).active : null;
     // A Files tab open in several tabs: each is named by its file, else numbered ("Files 2"); one alone keeps the tool's name.
@@ -8069,8 +8246,7 @@ export function App() {
         else if (id === "passwords") PasswordsPage.preload();
         else if (id === "secrets") SecretsPage.preload();
         else if (id === "browser") AgentBrowserPage.preload();
-        else if (id === "browser-sites") BrowserSitesPage.preload();
-        else if (id === "home-ip") HomeIpPage.preload();
+        else if (id === "residential-ip") ResidentialIpPage.preload();
         else if (id === "browser-signout") SignOutSitesPage.preload();
         else if (id === "webhooks") WebhooksPane.preload();
         else if (id === "places" || id === "network") EnvironmentsPage.preload();
@@ -8130,6 +8306,7 @@ export function App() {
       const isCurrentChat = t.id === rowSel && !creating && !botsBoard && !listPage;
       const botDrag = !drawer && botsMode && !!t.bot && !t.channel && !isEndedBot(t);
       const rowDrop = botDrag && botDrop?.kind === "row" && botDrop.id === t.id ? ` drop-${botDrop.pos}` : "";
+      const jumpN = !drawer ? jumpIndexById.get(t.id) : undefined;
       return (
         <Fragment key={t.id}>
         {head === OFFER_HEAD && <div className="side-group side-offer"><I.handover />{tr("Waiting for you to take over")}</div>}
@@ -8202,6 +8379,7 @@ export function App() {
           onPointerCancel={t.bot ? stopBotRowHover : undefined}
           className={`srow ${boldRow(t, pinWho(), t.id === rowSel) ? "unread" : ""} ${t.bot ? "bot" : ""} ${isPriority(t, now) ? "prio" : ""} ${offeredToMe(t, myId()) ? "offer" : ""} ${isCurrentChat ? "sel" : ""} ${!drawer && !botsMode && v !== listTab && !(listTab === "input" && v === "working" && !workingTab) && !isPinned(t, pinWho()) ? "moved" : ""}${rowDrop}`}
           aria-current={isCurrentChat ? "true" : undefined}
+          aria-keyshortcuts={jumpN ? ariaKeys(`⌘${jumpN}`) : undefined}
           data-k={rowKind(t, v, needsYou(t))}
           title={`${theirs ? personName(t.owner) + " · " : ""}${rowStatus(t, v, run) || tr("Done")}`}
           onClick={() => {
@@ -8215,7 +8393,13 @@ export function App() {
           {isCurrentChat && <span className="srow-selection" aria-hidden="true" />}
           {t.bot ? (
             <span className="srow-face" aria-hidden="true">
-              <BotFace state={expression(t)} face={face || "🤖"} size={32} rowHover />
+              <BotFace
+                state={expression(t)}
+                alert={(mark === "question" || mark === "error" || mark === "limit" || mark === "passkey" ? mark : null) as BotAlert}
+                face={face || "🤖"}
+                size={28}
+                rowHover
+              />
             </span>
           ) : offeredToMe(t, myId()) ? <span className="srow-offer-mark" aria-hidden="true"><I.handover /></span> : <StatusMark className="row-mark" state={mark} label={markText} title={markText} />}
           <span className="srow-text">
@@ -8246,7 +8430,6 @@ export function App() {
             </span>
           )}
           {((t.bot && anyTimerRow) || (t.busy && t.turnStartedAt && !t.placeWait)) && <span className="srow-col srow-tm">{t.busy && t.turnStartedAt && !t.placeWait && <RowTimer since={t.turnStartedAt} />}</span>}
-          {t.bot && (mark === "question" || mark === "error" || mark === "limit" || mark === "passkey") && <StatusMark className="row-mark" state={mark} label={markText} title={markText} />}
           {t.channel === "inbox" && inboxSourceOf.get(t.id) && (
             <span className="srow-col srow-chan">
               <InboxBadge channel={inboxSourceOf.get(t.id)!.channel} connector={inboxSourceOf.get(t.id)!.connector} account={inboxSourceOf.get(t.id)!.account} small />
@@ -8400,6 +8583,14 @@ export function App() {
               </span>
             </span>
           )}
+          {modHold && jumpN !== undefined && (() => {
+            const label = jumpLabel(jumpN - 1);
+            return (
+              <Kbd className={`srow-kbd${label.length > 3 ? " wide" : ""}`} hint>
+                {label}
+              </Kbd>
+            );
+          })()}
         </button>
         </Fragment>
       );
@@ -8410,7 +8601,7 @@ export function App() {
       className={`${sideOff && !phone ? "side-off " : ""}${phone ? `phone ${phoneChat || creating || pageView || (botsBoard && botsShown) ? "phone-chat" : `phone-list phone-${phoneTab}`} ` : ""}app ${columns}${sideSplit ? " with-split" : ""}`}
       style={sideSplit ? ({ "--chat-col": `${1 - sideShare}fr`, "--side-col": `${sideShare}fr` } as CSSProperties) : undefined}
     >
-      <aside className="side">
+      <aside className={`side${modHold ? " mod-hold" : ""}`}>
         <div className="side-top">
           {/* The saved servers are in Settings › Environments › Connection only (and ⌥⌘1 – ⌥⌘9, G S): the sidebar's top is the app's name. */}
           {!phone && (
@@ -8540,8 +8731,14 @@ export function App() {
             sel={todosPage && !creating}
             listen={(!todosPage || (phone && phoneTab === "todos")) && !sideSplit}
           />}
+          {!phone && !botsShown && (
+            // With Bots off (a feature flag) Chats is the only view: no Chats/Bots switch, the filter sits by the search.
+            <span className="side-sort-slot">
+              <SideSort sidebar={sidebarSort} onChange={saveSidebar} who={who} onWho={setWho} showWho={mp && !onlyMine} />
+            </span>
+          )}
         </div>
-        {!phone && (
+        {!phone && botsShown && (
           <div className="seg-row">
             <Segmented
               tabs
@@ -8557,7 +8754,7 @@ export function App() {
                     <>
                       <I.message />
                       {tr("Chats")}
-                      {loaded && byTab.input.length > 0 && <span className="count strong">{byTab.input.length}</span>}
+                      {loaded && byTab.input.length > 0 && <Count tone="strong">{byTab.input.length}</Count>}
                     </>
                   ),
                 },
@@ -8571,7 +8768,7 @@ export function App() {
                       onPointerCancel: stopBotPointer,
                       label: (
                         <>
-                          <BotFace face="g:smile" size={19} rowHover />
+                          <BotFace face="g:smile" size={28} mascot rowHover />
                           {tr("Bots")}
                         </>
                       ),
@@ -8691,43 +8888,26 @@ export function App() {
             <SidebarTasksSkeleton rows={6} label={tr("Loading")} />
           ) : botsMode && !query.trim() ? (
             activeBotTasks.length + fixedBotTasks.length === 0 ? (
-              <Empty className="side-empty">
-                {tr("No active Bots yet.")}
-              </Empty>
+              <div className="side-bots-empty">
+                <Button
+                  variant="ghost"
+                  size={phone ? "md" : "sm"}
+                  className="side-bots-btn"
+                  onClick={() => setHire({})}
+                  tip={`${tr("New Bot")} · ⇧N`}
+                >
+                  <I.plus />
+                  <span>{tr("New Bot")}</span>
+                </Button>
+              </div>
             ) : (
               (() => {
-                const orderRank = new Map(botOrder.map((id, i) => [id, i]));
-                const sortedActiveBots = [...activeBotTasks].sort((a, b) => {
-                  const ra = orderRank.has(a.id) ? orderRank.get(a.id)! : 1e9;
-                  const rb = orderRank.has(b.id) ? orderRank.get(b.id)! : 1e9;
-                  return ra - rb;
-                });
-                const pinnedBots = sortedActiveBots.filter((t) => isPinned(t, pinWho()));
-                const restBots = sortedActiveBots.filter((t) => !isPinned(t, pinWho()));
                 // One list: every Bot, pinned first, no folders.
-                if (botSort === "list") return <>{[...pinnedBots, ...fixedBotTasks, ...restBots].map((t) => rowFor(t, null, false, botPathOf(t)))}</>;
+                if (botSort === "list") return <>{botSidebar.visible.map((t) => rowFor(t, null, false, botPathOf(t)))}</>;
                 // One folder tree: projects (bot.company), their subfolders (bot.unit), Bots in each.
-                type BotFolder = { path: string; name: string; rows: Task[]; kids: BotFolder[] };
-                const nodes = new Map<string, BotFolder>();
-                const nodeFor = (path: string): BotFolder => {
-                  let n = nodes.get(path);
-                  if (n) return n;
-                  const parts = path.split(" / ");
-                  n = { path, name: parts[parts.length - 1], rows: [], kids: [] };
-                  nodes.set(path, n);
-                  if (parts.length > 1) nodeFor(parts.slice(0, -1).join(" / ")).kids.push(n);
-                  return n;
-                };
-                for (const t of [...fixedBotTasks, ...restBots]) nodeFor(botPathOf(t)).rows.push(t);
-                for (const f of botFolders) nodeFor(f);
-                const projOrder = [
-                  ...(nodes.has(PERSONAL_PROJECT) && !sidebarSort.projects.some((p) => p.name === PERSONAL_PROJECT) ? [PERSONAL_PROJECT] : []),
-                  ...sidebarSort.projects.map((p) => p.name).filter((n) => nodes.has(n)),
-                  ...[...nodes.keys()].filter((k) => !k.includes(" / ") && k !== NO_FOLDER && k !== PERSONAL_PROJECT && !sidebarSort.projects.some((p) => p.name === k)).sort((a, b) => a.localeCompare(b)),
-                  ...(nodes.has(NO_FOLDER) ? [NO_FOLDER] : []),
-                ];
-                const countOf = (n: BotFolder): number => n.rows.length + n.kids.reduce((a, k) => a + countOf(k), 0);
-                const folderNode = (n: BotFolder, depth: number): ReactNode => {
+                const { pinned: pinnedBots, nodes, projOrder } = botSidebar;
+                const countOf = (n: BotFolderNode<Task>): number => n.rows.length + n.kids.reduce((a, k) => a + countOf(k), 0);
+                const folderNode = (n: BotFolderNode<Task>, depth: number): ReactNode => {
                   if (n.path === NO_FOLDER) {
                     return <div key={n.path} className="side-bot-group-list">{n.rows.map((t) => rowFor(t, null, false, n.path))}</div>;
                   }
@@ -8788,7 +8968,7 @@ export function App() {
                           >
                             <span className="side-bot-group-icon"><I.folder /></span>
                             <span className="side-bot-group-label">{label}</span>
-                            <span className="side-drawer-n thin">{countOf(n)}</span>
+                            <Count className="side-drawer-n">{countOf(n)}</Count>
                             <span className="side-drawer-chev"><I.chevron /></span>
                           </button>
                         </FolderHead>
@@ -8871,7 +9051,7 @@ export function App() {
                       >
                         <span className="side-bot-group-icon"><I.folder /></span>
                         <span className="side-bot-group-label">{head === NO_FOLDER ? tr(NO_FOLDER) : head}</span>
-                        <span className="side-drawer-n thin">{counts.get(head) ?? 0}</span>
+                        <Count className="side-drawer-n">{counts.get(head) ?? 0}</Count>
                         {id && <span className="side-drawer-chev"><I.chevron /></span>}
                       </button>
                     </div>
@@ -8883,6 +9063,18 @@ export function App() {
             sections.map(({ t, head }) => rowFor(t, head, !phone && !!query.trim()))
           )}
           {loaded && phone && !botsMode && tab === "archived" && archiveNext && !query.trim() && <ArchiveMore key={archiveNext} onMore={() => loadArchive(archiveNext)} />}
+          {loaded && !query.trim() && botsMode && botSort === "folders" && (
+            <NewFolderButton size={phone ? "md" : "sm"} onCreate={(name) => addBotFolder("", name)} />
+          )}
+          {loaded && !query.trim() && !botsMode && projSide.sort === "folders" && (!phone || (phoneTab === "tasks" && (tab === "input" || tab === "working"))) && (
+            <NewFolderButton
+              size={phone ? "md" : "sm"}
+              onCreate={(name) => {
+                const next = addFolder(sidebarRef.current, name);
+                if (next !== sidebarRef.current) saveSidebar({ ...next, sort: "folders" });
+              }}
+            />
+          )}
         </div>
         {phone && phoneTab === "tasks" && loaded && !query.trim() && (tab === "input" || tab === "working") && (
           // The phone's Chats: Later, Scheduled and Archived as one row of tiles under the list; each opens its list.
@@ -8890,7 +9082,7 @@ export function App() {
             {([
               ["reminders", "Later", "clock", byTab.reminders.length], // i18n-ignore
               ["workflows", "Scheduled", "calendar", byTab.workflows.length], // i18n-ignore
-              ["archived", "Archived", "archive", Math.max(archiveTotal, byTab.archived.length)], // i18n-ignore
+              ["archived", "Archived", "archive", archiveTotal], // i18n-ignore
             ] as const).map(([id, label, icon, n]) => {
               const Ic = I[icon];
               return (
@@ -8899,38 +9091,24 @@ export function App() {
                   <Ic />
                   <span className="phone-tile-text">
                     <span className="phone-tile-label">{tr(label)}</span>
-                    {n > 0 && <span className="phone-tile-n">{n}</span>}
+                    {n === null && readingArchive ? <Skeleton className="sk-archive-count" /> : n !== null && n > 0 && <span className="phone-tile-n">{n}</span>}
                   </span>
                 </button>
               );
             })}
           </nav>
         )}
-        {botsMode && !query.trim() && (
-          <div className="side-bots-bar">
-            <Button
-              variant="ghost"
-              size={phone ? "md" : "sm"}
-              className="side-bots-btn"
-              onClick={() => setHire({})}
-              tip={`${tr("New Bot")} · ⇧N`}
-            >
-              <I.plus />
-              <span>{tr("New Bot")}</span>
-            </Button>
-          </div>
-        )}
         {!loaded && (botsMode || !phone) && <SidebarDrawersSkeleton botsMode={botsMode} />}
         {loaded && !query.trim() && (botsMode || !phone) && (() => {
           const nonBotArchived = byTab.archived.filter((t) => !t.bot);
-          const groups: { id: string; label: string; rows: Task[]; keys?: string; more?: boolean; count?: number; thin?: boolean }[] = botsMode
+          const groups: { id: string; label: string; rows: Task[]; keys?: string; more?: boolean; /** null: not known yet */ count?: number | null; thin?: boolean }[] = botsMode
             ? [
                 { id: "archived-bots", label: "Ended Bots", rows: archivedBotTasks, count: archivedBotTasks.length, thin: true }, // i18n-ignore
               ]
             : [
                 { id: "reminders", label: "Later", rows: byTab.reminders, keys: "G R" }, // i18n-ignore
                 { id: "workflows", label: "Scheduled", rows: flowTasks, keys: "G F" }, // i18n-ignore
-                { id: "archived", label: "Archived", rows: nonBotArchived, keys: "G A", more: true, count: Math.max(archiveTotal - archivedBotTasks.length, nonBotArchived.length), thin: true }, // i18n-ignore
+                { id: "archived", label: "Archived", rows: nonBotArchived, keys: "G A", more: true, count: archivedChats, thin: true }, // i18n-ignore
               ];
           return (
             <div className={`side-drawers${listCutBottom ? " cut" : ""}`}>
@@ -8946,7 +9124,7 @@ export function App() {
                       kbd={g.keys}
                       trailing={
                         g.thin ? (
-                          <span className="side-drawer-n">{g.count ?? g.rows.length}</span>
+                          g.count === null && readingArchive ? <Skeleton className="sk-archive-count" /> : g.count !== null && <span className="side-drawer-n">{g.count ?? g.rows.length}</span>
                         ) : (
                           g.rows.length > 0 && <span className="side-drawer-n">{g.rows.length}</span>
                         )
@@ -8978,8 +9156,8 @@ export function App() {
             </button>
           </div>
         )}
-        {connected && sys && sysProblem(sys) && (
-          <SystemLine sys={sys} hosts={sidebarHosts(hosts, macPage)} fixing={fixing} onFix={fixSystem} server={server} hub={hubName} fixTask={tasks.find((t) => t.systemFix && t.status !== "archived")} dev={devOn} />
+        {connected && sys && sysProblem(sys) && !sysWarnHidden && (
+          <SystemLine sys={sys} hosts={sidebarHosts(hosts, macPage)} fixing={fixing} onFix={fixSystem} onHide={hideSysNotice} server={server} hub={hubName} fixTask={tasks.find((t) => t.systemFix && t.status !== "archived")} dev={devOn} />
         )}
         {behind && (
           <div className="disk-warn behind-warn" role="status" data-tip={behind.tip}>
@@ -9041,7 +9219,7 @@ export function App() {
           const text = !keys ? (conn === 1 ? tr("A connector needs you") : tr("{n} connectors need you", { n: conn })) : !conn ? (keys === 1 ? tr("A key needs you") : tr("{n} keys need you", { n: keys })) : conn === 1 && keys === 1 ? tr("A key and a connector need you") : tr("{n} keys and connectors need you", { n: conn + keys });
           return (
             <button type="button" className="logins-warn" onClick={() => (conn ? setLoginsOpen(true) : setSettings("secrets"))} data-tip={conn ? tr("Connectors · ⇧M") : tr("Keys · G K")} aria-keyshortcuts={conn ? ariaKeys("⇧M") : undefined}>
-              <span className="team-state" />
+              <Dot tone="bad" />
               {text}
               <Kbd hint>{conn ? "⇧M" : "G K"}</Kbd>
             </button>
@@ -9052,10 +9230,23 @@ export function App() {
             While it asks, the GitHub star prompt sits above the account row: part of the sidebar, so it covers no page
             (#1196); with the sidebar hidden it waits here until the sidebar shows again. */}
         <div className="side-bottom">
-        {connected && sys && devOn && !sysProblem(sys) && (
+        {connected && sys && devOn && (!sysProblem(sys) || sysWarnHidden) && (
           <SystemLine dev quiet sys={sys} hosts={sidebarHosts(hosts, macPage)} fixing={fixing} onFix={fixSystem} server={server} hub={hubName} />
         )}
         <StarPrompt />
+        {me?.cloudUrl && (
+          <a
+            className="side-cloud-link"
+            href={me.cloudUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-tip={tr("Manage billing, backups and security")}
+          >
+            <span className="acct-menu-icon"><I.user /></span>
+            <span className="acct-row-name">{tr("Account & billing")}</span>
+            <span className="acct-menu-more"><I.external /></span>
+          </a>
+        )}
         <div className="side-foot">
           <AccountRow
             person={mp && me ? me.person : null}
@@ -9063,6 +9254,7 @@ export function App() {
             admin={!!(mp && me?.admin)}
             connected={connected}
             lang={lang}
+            cloudUrl={me?.cloudUrl}
             onLanguage={changeLanguage}
             onSettings={() => openSettingsFull("general")}
             onModels={() => setAccounts(true)}
@@ -9078,7 +9270,7 @@ export function App() {
             <button type="button" className={phoneTab === "tasks" ? "on" : ""} onClick={() => setPhoneTab("tasks")}>
               <span className="pt-icon">
                 <I.message />
-                {byTab.input.length > 0 && <span className="pt-badge">{byTab.input.length}</span>}
+                {byTab.input.length > 0 && <Count className="pt-badge">{byTab.input.length}</Count>}
               </span>
               {tr("Chats")}
             </button>
@@ -9093,8 +9285,8 @@ export function App() {
                 onPointerCancel={stopBotPointer}
               >
                 <span className="pt-icon">
-                  <BotFace face="g:smile" size={19} rowHover />
-                  {loaded && botsNeedCount > 0 && <span className="pt-badge">{botsNeedCount}</span>}
+                  <BotFace face="g:smile" size={26} mascot rowHover />
+                  {loaded && botsNeedCount > 0 && <Count className="pt-badge">{botsNeedCount}</Count>}
                 </span>
                 {tr("Bots")}
               </button>
@@ -9105,7 +9297,7 @@ export function App() {
             <button type="button" className={phoneTab === "todos" ? "on" : ""} onClick={() => setPhoneTab("todos")}>
               <span className="pt-icon">
                 <I.check />
-                {todoCount > 0 && <span className="pt-badge">{todoCount}</span>}
+                {todoCount > 0 && <Count className="pt-badge">{todoCount}</Count>}
               </span>
               To-dos
             </button>
@@ -9143,6 +9335,8 @@ export function App() {
             developer={devOn}
             projects={sidebarSort.projects}
             initialProject={newTaskProject}
+            initialMode={botsMode ? "bot" : "task"}
+            botBuilder={botsShown ? { companies: companyChoices, units: unitsOf(myBots), onBuild: buildBot } : undefined}
             onStart={(n) => {
               if (n.voice) setNewVoiceOutbox((l) => l.filter((item) => item.task.id !== n.task.id));
               const project = n.project;
@@ -9301,13 +9495,20 @@ export function App() {
         ))}
       </RightPanel>
       {hire && <HireBot key={hire.start?.id ?? "new"} start={hire.start} companies={companyChoices} units={unitsOf(myBots)} onClose={() => setHire(null)} onBuild={buildBot} />}
-      {botId && task && (detailsHere || (panel && !wideDetails && !pageView && !creating && (!phone || phoneChat))) && (
+      {botId && botTask && (detailsHere || (panel && !wideDetails && !pageView && !creating && (!phone || phoneChat))) && (
         <BotDetails
-          key={task.id}
-          task={task}
-          stats={bots.find((b) => b.id === task.id)}
+          key={botTask.id}
+          task={botTask}
+          stats={statsOf(botTask.id)}
           sheet={!wideDetails}
           initialView={botInitialView}
+          onChannelSettings={
+            botTask.channel === "inbox"
+              ? openInboxChannels
+              : botTask.channel === "whatsapp"
+                ? () => setSettings(assistantSection())
+                : undefined
+          }
           onClose={() => {
             setPanel(false);
             setBotInitialView(null);
@@ -9331,6 +9532,7 @@ export function App() {
             if (what === "github") void startTerm(tr("GitHub: sign in"), () => api.githubLogin(star), true);
           }}
           onOpenSection={(id) => {
+            if (id === "add-phone") return openAddPhone();
             // A section of a module that is off (Passwords, a messenger): opening it turns the module on.
             const f = featureOfSection(id);
             const offered = id === "passwords" ? server : id === "whatsapp" ? waOn : id === "telegram" ? !!tg : id === "slack" ? !!sl : id === "discord" ? !!dc : id === "email" ? !!em : true;
@@ -9523,23 +9725,6 @@ export function App() {
           <CloseX label={tr("Not now")} tip={tr("Not now · it is applied at the next start")} onClick={closeAppUpdate} />
         </div>
       )}
-      {me?.tailscale && !tsNoticeClosed && !updateReady && !appUpdate && (
-        <div className="update-banner app-update" role="status">
-          <Dot tone="warn" />
-          <span className="update-text">
-            <strong>{tr("Tailscale support ends")}</strong>
-            <span>{tailscaleNotice(true)}</span>
-          </span>
-          <CloseX
-            label={tr("Not now")}
-            tip={tr("Not now · it shows again at the next start")}
-            onClick={() => {
-              sessionStorage.setItem("td-ts-notice-closed", "1");
-              setTsNoticeClosed(true);
-            }}
-          />
-        </div>
-      )}
       {/* Last in the DOM on purpose: Electron applies drag regions in DOM order, not by z-index, so the
          sidebar's and the heads' drag strips (later in the page) would swallow these buttons' clicks. */}
       {!phone && (
@@ -9607,7 +9792,7 @@ function sidebarHosts(places: Place[], mac: MacPage | null): Place[] {
       mac: true,
       default: m.primary,
       tasks: 0,
-      status: { ok: m.online, ...(m.online ? {} : { error: "not connected" }), memTotalMb: i?.memTotalMb, memAvailableMb: i?.memAvailableMb, cpus: i?.cpus, cpuPct: i?.cpuPct, diskFree: i?.diskFree, diskTotal: i?.diskTotal, checkedAt: Date.now() },
+      status: { ok: m.online, ...(m.online ? {} : { error: "not connected" }), memTotalMb: i?.memTotalMb, memAvailableMb: i?.memAvailableMb, cpus: i?.cpus, cpuPct: i?.cpuPct, diskFree: i?.diskFree, diskTotal: i?.diskTotal, checkedAt: i?.statsAt ?? 0 },
     };
   });
   return [...places.filter((p) => !p.mac), ...rows];
@@ -9618,16 +9803,18 @@ function sidebarHosts(places: Place[], mac: MacPage | null): Place[] {
 function HostLine({ host }: { host: Place }) {
   const s = host.status;
   const mb = 1024 ** 2;
-  const memPct = s.memTotalMb ? Math.round((100 * (s.memTotalMb - (s.memAvailableMb ?? 0))) / s.memTotalMb) : null;
+  // Without the free memory (an older computer's stats) its use is not known: no "RAM 100%".
+  const memPct = s.memTotalMb && s.memAvailableMb != null ? Math.round((100 * (s.memTotalMb - s.memAvailableMb)) / s.memTotalMb) : null;
   const unreachable = !s.memTotalMb;
   const tip = unreachable
     ? s.error ? tr("{name}: not reachable ({error})", { name: host.name, error: s.error }) : tr("{name}: not reachable", { name: host.name })
     : [
         host.name,
         s.cpuPct != null ? (s.cpus ? tr("CPU {pct}% of {n} cores", { pct: s.cpuPct, n: s.cpus }) : `CPU ${s.cpuPct}%`) : "",
-        tr("Memory {used} of {total} used", { used: gb((s.memTotalMb! - (s.memAvailableMb ?? 0)) * mb), total: gb(s.memTotalMb! * mb) }),
+        s.memAvailableMb != null ? tr("Memory {used} of {total} used", { used: gb((s.memTotalMb! - s.memAvailableMb) * mb), total: gb(s.memTotalMb! * mb) }) : "",
         s.diskFree != null && s.diskTotal ? tr("Disk {free} free of {total}", { free: gb(s.diskFree), total: gb(s.diskTotal) }) : "",
-        tr("checked {time}", { time: new Date(s.checkedAt).toLocaleTimeString(uiLocale() ?? [], { hour: "2-digit", minute: "2-digit" }) }),
+        // 0: a computer (older version) that doesn't say when its numbers came: no time is made up for them.
+        s.checkedAt ? tr("checked {time}", { time: new Date(s.checkedAt).toLocaleTimeString(uiLocale() ?? [], { hour: "2-digit", minute: "2-digit" }) }) : "",
       ]
         .filter(Boolean)
         .join(" · ");
@@ -9708,7 +9895,7 @@ function ServerUpdates({ s, onAsk, onNow, busy, desktop, onMatch }: { s: ServerU
         {s.checkedAt && <span className="muted">{tr("checked {t} ago", { t: ago(s.checkedAt) })}</span>}
       </SetRow>
       {s.state === "waiting" && (
-        <SetRow label={tr("Why it waits")} tip={tr("The new version restarts the service. While chats work, restarts are bundled: at most one every 45 minutes. The chats resume after the restart")}>
+        <SetRow label={tr("Why it waits")} tip={tr("The new version restarts the service. While chats work, restarts are bundled: at most one every 15 minutes. The chats resume after the restart")}>
           {s.working ? tr(s.working === 1 ? "{n} chat working: it updates when they are done" : "{n} chats working: it updates when they are done", { n: s.working }) : tr("It updates when no chat works")}
           {s.waitUntil ? tr(", by {time} at the latest", { time: clockAt(s.waitUntil) }) : ""}
         </SetRow>
@@ -9734,7 +9921,7 @@ function ServerUpdates({ s, onAsk, onNow, busy, desktop, onMatch }: { s: ServerU
         <>
           <SetSwitch
             label={tr("Update automatically")}
-            tip={tr("Checks every 5 minutes and installs a new version by itself. While chats work, a restart waits: at most one every 45 minutes")}
+            tip={tr("Checks every 5 minutes and installs a new version by itself. While chats work, a restart waits: at most one every 15 minutes")}
             on={s.auto !== false}
             onChange={(on) => onAsk({ auto: on }, on ? tr("Automatic updates on") : tr("Automatic updates paused (Update now still works)"))}
           />
@@ -9761,12 +9948,15 @@ function ServerUpdates({ s, onAsk, onNow, busy, desktop, onMatch }: { s: ServerU
   );
 }
 
+const SYS_HIDE_KEY = "taskdesk.sysNoticeHiddenDay";
+const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
 /** Something on this machine is near its limit: then the system line shows by itself, with its warning. */
 const sysProblem = (sys: SystemStatus) => sys.low || !!sys.saveError || sys.memLow || sys.cpuHigh;
 
 /** `dev`: the machine list (this machine and the others, one short line each) shows only in developer mode; the red
  *  notice when something is near its limit shows for everyone. */
-function SystemLine({ sys, hosts, fixing, onFix, server = false, hub = "", fixTask, quiet = false, dev = false }: { sys: SystemStatus; hosts: Place[]; fixing: boolean; onFix: () => void; server?: boolean; hub?: string; fixTask?: Task; quiet?: boolean; dev?: boolean }) {
+function SystemLine({ sys, hosts, fixing, onFix, onHide, server = false, hub = "", fixTask, quiet = false, dev = false }: { sys: SystemStatus; hosts: Place[]; fixing: boolean; onFix: () => void; onHide?: () => void; server?: boolean; hub?: string; fixTask?: Task; quiet?: boolean; dev?: boolean }) {
   const diskBad = sys.low || !!sys.saveError;
   const problems = [
     sys.saveError ? tr("Disk full: cannot save") : sys.low ? tr("Disk almost full") : "",
@@ -9774,11 +9964,21 @@ function SystemLine({ sys, hosts, fixing, onFix, server = false, hub = "", fixTa
     sys.cpuHigh ? tr("CPU busy for a minute") : "",
   ].filter(Boolean);
   const memPct = sys.memTotal ? Math.round((100 * sys.memUsed) / sys.memTotal) : 0;
+  // Cannot save: no × (never hides). After the ×, focus moves on to what comes next so a keyboard keeps its place.
+  const canHide = !!onHide && !sys.saveError;
+  const hide = (e: ReactMouseEvent<HTMLButtonElement>) => {
+    const box = e.currentTarget.closest(".disk-warn");
+    const next = [...document.querySelectorAll<HTMLElement>(":is(button, a[href], input, select, textarea, [tabindex]):not([tabindex='-1'])")].find(
+      (el) => box && !box.contains(el) && !el.matches(":disabled") && el.offsetParent !== null && box.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    onHide?.();
+    next?.focus();
+  };
   return (
     <>
-      {problems.length > 0 && (
+      {!quiet && problems.length > 0 && (
         <div
-          className="disk-warn"
+          className={`disk-warn${canHide ? " can-hide" : ""}`}
           role="alert"
           data-tip={
             sys.saveError
@@ -9806,6 +10006,7 @@ function SystemLine({ sys, hosts, fixing, onFix, server = false, hub = "", fixTa
               {fixing ? tr("Starting…") : tr("Fix it")}
             </Button>
           )}
+          {canHide && <CloseX className="disk-warn-x" onClick={hide} label={tr("Hide until tomorrow")} tip={tr("Hide until tomorrow")} />}
         </div>
       )}
       {dev && (
@@ -9898,7 +10099,7 @@ function ReconnectBanner({ state, onRetry }: { state: { since: number; nextAt: n
           : serverAnswer === "none"
             ? { verdict: "server", title: tr("No connection to the server"), hint: tr("Your internet or the way to the server (the Taskdesk network or a VPN) is down. The desktop app tells which."), at: now, checks: [] }
             : null;
-  // Always the exact cause: the desktop app's check names it (no internet, DNS, Tailscale off, refused, HTTP …);
+  // Always the exact cause: the desktop app's check names it (no internet, DNS, the network off, refused, HTTP …);
   // a browser has only its online flag and the server's own answer (browserNet).
   const shownNet = net ?? browserNet;
   const verdict = shownNet ? shownNet.verdict : "server";
@@ -9908,7 +10109,7 @@ function ReconnectBanner({ state, onRetry }: { state: { since: number; nextAt: n
   const left = state.nextAt ? Math.max(0, Math.ceil((state.nextAt - now) / 1000)) : 0;
   return (
     <div className={`netbar ${offline ? "off" : ""}`} role="status" aria-live="polite" data-verdict={verdict}>
-      <span className="netbar-dot" aria-hidden="true" />
+      <Dot tone="accent" className="netbar-dot" />
       <strong>{title}</strong>
       {hint && <span className="netbar-hint">{hint}</span>}
       {net && net.checks.length > 0 && (

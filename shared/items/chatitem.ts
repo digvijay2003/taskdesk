@@ -13,6 +13,7 @@ import { stepNote } from './stepnote.ts';
 import { actIcon, activityItem } from './activityitem.ts';
 import { foldTurns, type FoldRow } from '../feed/turnfold.ts';
 import { shownRows } from './hiddenrows.ts';
+import { THINK_MAX } from './thinking.ts';
 
 /** What toItem reads: any stored (or served) event. Every field is checked before use. */
 export type ItemEvent = { id?: unknown; at?: unknown; kind?: unknown } & Record<string, unknown>;
@@ -24,6 +25,8 @@ export type ToItemOptions = {
   liveSince?: number;
   /** At most this much of an output or an edit's text (default ITEM_OUTPUT_MAX); the phones get less. */
   outputMax?: number;
+  /** At most this much of a thought's text (default THINK_MAX); the phones get less. */
+  thinkMax?: number;
 };
 
 /** How much of a step's output, a command's output and an edit's old and new text an item carries (the full output
@@ -163,7 +166,8 @@ function toolEventItem(ev: ItemEvent, o: ToItemOptions): ChatItem {
     case 'think': {
       const ms = num(input.ms);
       const text = str(ev.result);
-      return clean({ ...common, type: 'reasoning' as const, text: text === undefined ? undefined : cutText(text, max).text, durationMs: ms });
+      const thinkMax = o.thinkMax ?? THINK_MAX;
+      return clean({ ...common, type: 'reasoning' as const, text: text === undefined ? undefined : cutText(text, thinkMax).text, durationMs: ms });
     }
     case 'command': {
       const command = toolArgs({ name, input: ev.input }).command ?? str(ev.cmd) ?? pick('command', 'cmd') ?? t.label;
@@ -321,7 +325,8 @@ function itemOf(ev: ItemEvent, o: ToItemOptions): ChatItem | null {
     }
     case 'status': {
       const n = noteLabel(ev);
-      return clean({ ...base(ev, 'notice', 'completed'), ...n.label, tone: n.tone, text: str(ev.text) ?? '', action: actionOf(ev.action) });
+      const action = actionOf(ev.action) ?? (n.label.labelKey === 'Waiting for room: {reason}.' ? { key: 'prioritize' as const } : undefined);
+      return clean({ ...base(ev, 'notice', 'completed'), ...n.label, tone: n.tone, text: str(ev.text) ?? '', action });
     }
     case 'error': {
       const n = noteLabel(ev);
@@ -399,6 +404,8 @@ export type WithItemsOptions = ToItemOptions & {
   archived?: boolean;
   /** Whether the task is currently showing the login-expired limit banner (hides duplicate login-expired status/error rows). */
   limitLogin?: boolean;
+  /** Whether the task is currently showing any limit banner (hides duplicate limit status/error rows). */
+  limitBanner?: boolean;
 };
 
 const isVoiceEmpty = (ev: ItemEvent) => isObj(ev.voice) && ev.voice.state === 'empty';
@@ -508,7 +515,7 @@ function foldRowsOf(list: ItemEvent[], items: (ChatItem | null)[]): { visibleIdx
       at: num(ev.at),
       by: kind === 'command' ? 'you' : str(ev.by),
       act: activity ? str(ev.act) : undefined,
-      ...((activity && ev.act === 'stop') || kind === 'assistant' || kind === 'status' ? { text: str(ev.text) } : {}),
+      ...((activity && (ev.act === 'stop' || ev.act === 'overlap')) || kind === 'assistant' || kind === 'status' ? { text: str(ev.text) } : {}),
       queued: ev.queued === true,
       cardQ: !!ev.cardQ,
       ...(tone ? { tone } : {}),
@@ -564,7 +571,7 @@ function applyKeep(list: ItemEvent[], items: (ChatItem | null)[], o: WithItemsOp
  *  `requestStatus` on cards and server-computed `keep` on finished turns. Rows the chat leaves out (hiddenrows.ts:
  *  Codex's hook-trust warning, the agent's note that echoes a usage-limit move) are not in the result. */
 export function withItems<E extends object>(all: E[], o: WithItemsOptions = {}): (E & { item?: ChatItem })[] {
-  const list = shownRows(all, { limitLogin: o.limitLogin });
+  const list = shownRows(all, { limitLogin: o.limitLogin, limitBanner: o.limitBanner });
   const evs = list as ItemEvent[];
   const items = evs.map((ev) => toItem(ev, o));
   applyRequestStatus(evs, items, o.archived === true);
@@ -653,6 +660,7 @@ export function itemOptsOf(task: { busy?: boolean; status?: string; pending?: st
     liveSince: live && typeof task.turnStartedAt === 'number' ? task.turnStartedAt : undefined,
     archived: task.status === 'archived',
     limitLogin: task.pending === 'limit' && task.status === 'input' && !!task.limitLogin,
+    limitBanner: task.pending === 'limit' && task.status === 'input',
     ...extra,
   };
 }

@@ -614,6 +614,26 @@ test('Bash reports a signal exit as a failed tool call, keeping partial output',
   assert.match(r.text, /partial.*SIGTERM/s);
 });
 
+test('Write and Edit refuse malformed arguments before changing a file, but allow an empty string', async () => {
+  const file_path = path.join(dir, 'notes.txt');
+  const before = 'active active';
+  fs.writeFileSync(file_path, before);
+  for (const [tool, input] of [
+    ['Write', {}],
+    ['Write', { content: null }],
+    ['Edit', { old_string: before }],
+    ['Edit', { old_string: 'active', new_string: 'done', replace_all: 'false' }],
+  ] as const) {
+    const result = await runBuiltin(tool, { file_path, ...input }, { cwd: dir });
+    assert.equal(result.isError, true);
+    assert.equal(fs.readFileSync(file_path, 'utf8'), before);
+  }
+  await runBuiltin('Edit', { file_path, old_string: ' active', new_string: '' }, { cwd: dir });
+  assert.equal(fs.readFileSync(file_path, 'utf8'), 'active');
+  await runBuiltin('Write', { file_path, content: '' }, { cwd: dir });
+  assert.equal(fs.readFileSync(file_path, 'utf8'), '');
+});
+
 test('Edit refuses Latin-1 without changing the file', async () => {
   const file = path.join(dir, 'legacy.ini');
   const before = Buffer.from('name=café\nenabled=false', 'latin1');

@@ -5,8 +5,9 @@
 // 1. Codex's warning about the hook-trust flag Taskdesk itself sets (server/codexhooks.ts): `codex exec` prints it
 //    twice at the start of every turn. It says nothing to the person.
 // 2. The message Taskdesk sends the agent after a usage-limit move ("{from} ran out of quota (…). Taskdesk moved this
-//    chat to {to}. Continue where you stopped."), when the activity row of that move ("Moved from {from} to {to}: …")
-//    comes right before it: both say the same, so the activity row alone shows.
+//    chat to {to}. Continue where you stopped.", or the automatic fallback's "{to} has room while {from} is at its
+//    usage limit. Taskdesk moved this chat to {to}…"), when the activity row of that move ("Moved from {from} to {to}:
+//    …") comes right before it: both say the same, so the activity row alone shows.
 // 3. Redundant login-expired rows when the chat's login-expired banner already shows (`limitLogin`), and raw
 //    "Failed to authenticate…" assistant error echoes right before a login-expired notice or banner.
 // 4. Consecutive duplicate Taskdesk system/status notices (e.g. an automation or status row recorded twice in a row).
@@ -16,6 +17,8 @@ type Ev = { kind?: unknown; text?: unknown; by?: unknown; act?: unknown; at?: un
 export type HiddenRowOpts = {
   /** Whether the task is currently showing the login-expired limit banner. */
   limitLogin?: boolean;
+  /** Whether the task is currently showing any limit banner (`pending === 'limit' && status === 'input'`). */
+  limitBanner?: boolean;
 };
 
 /** Codex's own words about the flag Taskdesk sets (`--dangerously-bypass-hook-trust`), with or without backticks. */
@@ -26,18 +29,26 @@ export const isOwnFlagNotice = (text: unknown): boolean => typeof text === 'stri
 
 /** A login-expired status row (already shown by the login-expired limit banner when `limitLogin` is active). */
 const LOGIN_EXPIRED_STATUS = /\blogin expired\b|rejected the token of this Claude account/i;
+/** A status/error row already covered by the active limit banner (`limitNoModel`, `limitSignedOut`, `limitFailed`, `limitRemoved`, usage limit). */
+const LIMIT_BANNER_STATUS = /No AI model is connected yet\.|Switch the account or provider \(⇧A\) to go on\.|could not finish the turn:[\s\S]+Taskdesk goes on when another subscription has room\./;
+const LIMIT_BANNER_ERROR = /^The provider "[^"]+" of this task was removed\./;
 /** A raw authentication error echoed by the engine as an assistant row. */
 const AUTH_ERROR_ECHO = /^Failed to authenticate\b/i;
 
 export const isLoginExpiredStatus = (ev: Ev): boolean => ev.kind === 'status' && typeof ev.text === 'string' && LOGIN_EXPIRED_STATUS.test(ev.text);
+export const isLimitBannerNotice = (ev: Ev): boolean =>
+  (ev.kind === 'status' && typeof ev.text === 'string' && (LOGIN_EXPIRED_STATUS.test(ev.text) || LIMIT_BANNER_STATUS.test(ev.text))) ||
+  (ev.kind === 'error' && typeof ev.text === 'string' && LIMIT_BANNER_ERROR.test(ev.text));
 export const isAuthErrorEcho = (ev: Ev): boolean => ev.kind === 'assistant' && typeof ev.text === 'string' && AUTH_ERROR_ECHO.test(ev.text.trim());
 
 /** The labels of Taskdesk's message to the agent after a move at a usage limit (shared/items/noteitem.ts SYSTEM). */
 const MOVE_KEYS = new Set([
   '{from} ran out of quota ({why}). Taskdesk moved this task to {to}. Continue where you stopped.',
   '{from} is signed out ({why}). Taskdesk moved this task to {to}. Continue where you stopped.',
+  '{to} has room while {from} is at its usage limit. Taskdesk moved this task to {to}. Continue where you stopped.',
 ]);
 const MOVE_TEXT = /^(.+?) (?:ran out of quota|is signed out) \([\s\S]+?\)\. Taskdesk moved this (?:task|chat) to /;
+const FALLBACK_TEXT = /^.+? has room while (.+?) is at its usage limit\. Taskdesk moved this (?:task|chat) to /;
 /** How far apart the activity row and the message may be (runner.ts writes them one after the other). */
 const ECHO_MS = 60_000;
 
@@ -47,7 +58,7 @@ const vars = (x: unknown): Record<string, unknown> => (x && typeof x === 'object
 function moveFrom(ev: Ev): string | null {
   if (ev.kind !== 'user' || ev.by !== 'system') return null;
   if (typeof ev.text === 'string') {
-    const m = MOVE_TEXT.exec(ev.text.trim());
+    const m = MOVE_TEXT.exec(ev.text.trim()) ?? FALLBACK_TEXT.exec(ev.text.trim());
     if (m) return m[1];
   }
   let key = typeof ev.labelKey === 'string' ? ev.labelKey : undefined;
@@ -82,7 +93,8 @@ function noteDupKey(ev: Ev): string | null {
 export function hiddenRow(ev: Ev, prev?: Ev | null, opts: HiddenRowOpts = {}, next?: Ev | null): boolean {
   if ((ev.kind === 'status' || ev.kind === 'error') && isOwnFlagNotice(ev.text)) return true;
   if (opts.limitLogin && isLoginExpiredStatus(ev)) return true;
-  if (isAuthErrorEcho(ev) && (opts.limitLogin || (next ? isLoginExpiredStatus(next) : false))) return true;
+  if (opts.limitBanner && isLimitBannerNotice(ev)) return true;
+  if (isAuthErrorEcho(ev) && (opts.limitLogin || opts.limitBanner || (next ? isLoginExpiredStatus(next) : false))) return true;
   if (prev) {
     const k = noteDupKey(ev);
     if (k && k === noteDupKey(prev)) return true;

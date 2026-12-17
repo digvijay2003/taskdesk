@@ -75,7 +75,7 @@ export function toSlack(md: string): string {
   s = esc(s)
     .replace(/^#{1,6}\s+(.+)$/gm, '\u0001$1\u0001')
     .replace(/!\[[^\]]*\]\(([^)]+)\)/g, '$1')
-    .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, (_m, label: string, url: string) => `<${url.replace(/\|/g, '%7C')}|${label}>`)
+    .replace(/\[([^\]]+)\]\((https?:(?:[^()\s]|\([^()\s]*\))+)\)/g, (_m, label: string, url: string) => `<${url.replace(/\|/g, '%7C')}|${label}>`)
     .replace(/\*\*(.+?)\*\*/g, '\u0001$1\u0001')
     .replace(/__(.+?)__/g, '\u0001$1\u0001')
     .replace(/~~(.+?)~~/g, '~$1~')

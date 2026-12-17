@@ -160,15 +160,12 @@ final class VoiceOutbox: ObservableObject {
     }
 
     private func run(_ id: String, store: Store, onFail: (@MainActor (String) -> Void)?) async {
-        guard var api = store.api else { fail(id, APIError.notPaired.errorDescription ?? tr("Not connected yet."), store: store, onFail: onFail); return }
-        // Recorded for another saved server than the one the app is on now: it goes there, with that server's token.
-        // A server on the Taskdesk network is reached only while the app is on it (one node at a time): it waits.
+        guard let api = store.api else { fail(id, APIError.notPaired.errorDescription ?? tr("Not connected yet."), store: store, onFail: onFail); return }
+        // Recorded for another saved server than the one the app is on now: a server on the Taskdesk network is
+        // reached only while the app is on it (one node at a time), so it waits.
         if let sid = items.first(where: { $0.id == id })?.sid, sid != api.pairing.id {
-            guard let p = Pairing.load(id: sid), p.mesh == nil else {
-                fail(id, tr("Not sent: switch to its server to send it."), store: store, onFail: onFail)
-                return
-            }
-            api = API(pairing: p)
+            fail(id, tr("Not sent: switch to its server to send it."), store: store, onFail: onFail)
+            return
         }
         do {
             guard let first = items.first(where: { $0.id == id }) else { return }
@@ -198,7 +195,8 @@ final class VoiceOutbox: ObservableObject {
             guard !text.isEmpty else { throw APIError.http(0, tr("Nothing heard")) }
             if let n = it.newTask {
                 let taskId = it.taskId
-                _ = try await Self.retrying { try await api.newTask(prompt: text, cwd: n.incognito ? "" : n.cwd, place: n.place, id: taskId, incognito: n.incognito, provider: n.provider, model: n.model, traits: n.traits, projectId: n.projectId) }
+                let created = try await Self.retrying { try await api.newTask(prompt: text, cwd: n.incognito ? "" : n.cwd, place: n.place, id: taskId, incognito: n.incognito, provider: n.provider, model: n.model, traits: n.traits, projectId: n.projectId) }
+                store.finishStarting(taskId, task: created)
                 _ = await store.refresh()
             } else {
                 let taskId = it.taskId, askId = it.askId
@@ -217,9 +215,10 @@ final class VoiceOutbox: ObservableObject {
         guard let voiceId = it.voiceId else { return }
         if let n = it.newTask {
             let typed = it.typed, taskId = it.taskId, asText = it.asText == true
-            _ = try await Self.retrying {
+            let created = try await Self.retrying {
                 try await api.newTask(prompt: typed, cwd: n.incognito ? "" : n.cwd, place: n.place, id: taskId, incognito: n.incognito, voice: voiceId, voiceText: asText, provider: n.provider, model: n.model, traits: n.traits, projectId: n.projectId)
             }
+            store.finishStarting(taskId, task: created)
             _ = await store.refresh()
         } else {
             let typed = it.typed, taskId = it.taskId, askId = it.askId, asText = it.asText == true
