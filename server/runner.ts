@@ -65,7 +65,7 @@ import { composeHandover, formatTranscript, handoverInstructions, handoverSummar
 import { PER_SESSION, personAllServers, personNamedServers, personSessionMcp, pickServers, sessionServers, type McpPick } from './mcp.ts';
 import { proxyServer } from './mcpproxy.ts';
 import { repeatsAfterCard } from './cardecho.ts';
-import { computerCua, computerPlatform, execOnMac, liveComputerPlatform, macAwayFor, macGraceMs, macCanSpawn, macConnected, macStatus, macStatusOf, onMacReady, spawnOnMac } from './macchannel.ts';
+import { computerCua, computerPlatform, execOnMac, liveComputerPlatform, macAwayFor, macGraceMs, macCanSpawn, macConnected, macStatus, macStatusOf, onMacReady, spawnOnMac, waitsForComputer } from './macchannel.ts';
 import { CUA_CONNECTORS, CUA_OFF_TOOLS, CUA_SERVER_NAMES, localCuaReady } from './computercua.ts';
 import { cuaPermissions } from './macperms.ts';
 import { computerUseOn } from '../web/features.ts';
@@ -7612,6 +7612,19 @@ export function cutBetweenTurns(t: Pick<Task, 'status' | 'busy' | 'sessionId' | 
   return t.status === 'working' && !t.busy && !!t.sessionId && !t.placeWait && !t.macWait;
 }
 
+/** A question card still marked `deciding` at start: ask_user put it up while the orchestrator decided whether it answers
+ *  it, and that decision ended with the old service (nothing else clears the flag). The card goes to the person, as after
+ *  an escalation: it shows in every app and, like any new card, replaces the earlier open ones. The resumed agent is told
+ *  it is still open (`stillOpen`), so it waits for the answer. */
+function openUndecided(taskId: string) {
+  for (const ev of getEvents(taskId)) {
+    if (ev.kind !== 'ask' || !ev.deciding) continue;
+    patchEvent(taskId, ev.id, { deciding: false });
+    if (ev.answered || ev.closed || ev.hidden) continue;
+    for (const a of openAsks(taskId)) if (a.id !== ev.id && !waitsForComputer(a)) closeAsk(taskId, a.id, 'Replaced by a newer card.');
+  }
+}
+
 /** After a service restart: tasks that were mid-turn go on. */
 export function recover() {
   // A card changed while the service was down: the lists need Task.asking right.
@@ -7633,6 +7646,9 @@ export function recover() {
       // A move to the server that was due: after the grace (counted from this start), unless the Mac is back.
       if (failOverAllowed(t)) armFailover(t.id, macFailoverIn(macAwayFor(t.owner ?? null)));
     }
+  // A card the orchestrator was still deciding on: only a task that was in a turn can have one (or one that already
+  // waits on it, from a restart before this check); the other chats are not read for it.
+  for (const t of listTasks()) if (t.status !== 'archived' && (t.busy || t.status === 'working' || t.pending === 'ask')) openUndecided(t.id);
   for (const t of listTasks()) {
     if (voiced.has(t.id) && !t.busy) continue;
     if (neverStarted(t) && t.ownerFrom) {
