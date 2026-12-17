@@ -218,3 +218,22 @@ test('the file list script keeps its exit codes and NUL-ended paths without GNU-
   assert.equal(all.code, 0);
   assert.match(all.out.toString(), /a\.md\0/);
 });
+
+test('the file list holds only files that are there: one renamed with mv or deleted with rm is gone at once', async () => {
+  const { allFiles } = await import('./taskfiles.ts');
+  const r = path.join(base, 'gone');
+  for (const f of ['src/app.ts', 'my notes.md', 'report-draft.md', 'notes/monday.md', 'notes/tuesday.md']) {
+    fs.mkdirSync(path.dirname(path.join(r, f)), { recursive: true });
+    fs.writeFileSync(path.join(r, f), 'x\n');
+  }
+  const g = (...a: string[]) => execFileSync('git', ['-C', r, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...a], { stdio: 'ignore' });
+  g('init', '-q');
+  g('add', '.');
+  g('commit', '-qm', 'init');
+  // What an agent does in a turn: mv and rm -rf, not git mv or git rm. git's index keeps the old paths until a commit.
+  fs.renameSync(path.join(r, 'report-draft.md'), path.join(r, 'report.md'));
+  fs.rmSync(path.join(r, 'notes'), { recursive: true });
+  const all = await allFiles(undefined, r);
+  assert.deepEqual(all, { paths: ['my notes.md', 'report.md', 'src/app.ts'], more: false });
+  for (const p of all.paths) assert.equal((await readPath(undefined, r, p)).kind, 'file', `${p} opens`);
+});

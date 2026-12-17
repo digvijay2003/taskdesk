@@ -99,9 +99,12 @@ printf '%s\n' '${MARK}'`;
 const SWAP = `LC_ALL=C tr '\\0\\n' '\\n\\0'`;
 
 // The folder's whole file list (the Files tab's filter and list view): git's own list when it is a repository (no
-// ignored files), else find without .git and node_modules. At most MAX_ALL paths.
+// ignored files), else find without .git and node_modules. At most MAX_ALL paths. git's index keeps a file deleted or
+// renamed with rm or mv until the next commit: only the paths that are there stay (a link that points nowhere is there,
+// as in the tree), else the list offers files that open as "Not found.".
 const ALL = `cd -- "$p" || exit 4
-if git -c core.fsmonitor=false rev-parse --is-inside-work-tree >/dev/null 2>&1; then git -c core.fsmonitor=false ls-files -z -co --exclude-standard 2>/dev/null
+if git -c core.fsmonitor=false rev-parse --is-inside-work-tree >/dev/null 2>&1; then git -c core.fsmonitor=false ls-files -z -co --exclude-standard 2>/dev/null |
+  while IFS= read -r -d '' f; do { [ -e "$f" ] || [ -L "$f" ]; } && printf '%s\\0' "$f"; done
 else find . -mindepth 1 \\( -name .git -o -name node_modules \\) -prune -o -type f -print0 2>/dev/null; fi | ${SWAP} | head -n ${MAX_ALL + 1} | ${SWAP}`;
 // Text search in the folder's files ($3, fixed text, any case): git grep in a repository (tracked and untracked, not
 // ignored), else grep. Each hit: path NUL line NUL text (grep: path NUL line:text), at most MAX_HITS, lines cut.
