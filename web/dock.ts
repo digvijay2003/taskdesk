@@ -2,6 +2,7 @@
 // above the reply box. Which ones, given the task's events. Pure, tested in dock.test.ts.
 import { perList } from './evcache.ts';
 import type { ChatEvent, NextStep } from './api.ts';
+import { noMarks } from './headline.ts';
 import { isPagedAnswer } from './multiask.ts';
 import { monitorStackOf, openStackOf, type StackEv } from './stack.ts';
 import { proposalShown } from './takeover.ts';
@@ -143,7 +144,9 @@ export function foldLineText(card: AskEv | DoneEv, t: (k: string, v?: Record<str
   if (card.proposal?.kind === 'risky-login' || card.proposal?.kind === 'hard-site' || card.proposal?.kind === 'site-blocked') return t('Taskdesk warns · {text}', { text: firstLine(card.question) });
   return card.proposal ? t('Taskdesk suggests · {text}', { text: firstLine(card.question) }) : firstLine(card.question);
 }
-const firstLine = (t: string): string => t.replace(/[*`_#>]/g, '').split('\n').map((l) => l.trim()).find(Boolean) ?? '';
+// The first line with text, without Markdown marks: `_` only as emphasis, so `parse_date` keeps it (`noMarks`, as the
+// done card's headline), and `#`/`>` only where they start a heading or a quote, so "#4512" and "a > b" keep theirs.
+const firstLine = (t: string): string => t.split('\n').map((l) => noMarks(l.replace(/^\s*(?:>\s*|#{1,6}(?:\s+|$))*/, '')).trim()).find(Boolean) ?? '';
 
 type CardShape = Pick<AskEv, 'options' | 'input' | 'commands' | 'browser'> & { proposal?: unknown; question?: string; more?: AskEv['more'] };
 

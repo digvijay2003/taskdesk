@@ -155,6 +155,15 @@ test('the open card folds to its line once the person sends something while it s
   assert.equal(foldLineText(ask('Sign in anyway?', { proposal: { kind: 'risky-login' } }) as never), 'Taskdesk warns · Sign in anyway?');
 });
 
+test("the open card's folded line keeps the underscores of names, and a # or > inside the text", () => {
+  assert.equal(foldLineText(done({ summary: 'Fixed the `parse_date` helper in date_utils.ts.\n\n3 tests fixed.' }) as never), 'Done · Fixed the parse_date helper in date_utils.ts.');
+  assert.equal(foldLineText(ask('Should I rename `user_id` to `account_id` in MAX_RETRIES?') as never), 'Should I rename user_id to account_id in MAX_RETRIES?');
+  assert.equal(foldLineText(ask('#4512 is merged: close it if a > b?') as never), '#4512 is merged: close it if a > b?');
+  // The marks still go: emphasis, and a heading's # or a quote's > at the start of a line.
+  assert.equal(foldLineText(done({ summary: '## _Shipped_ the __fix__\n\nMore text.' }) as never), 'Done · Shipped the fix');
+  assert.equal(foldLineText(ask('> **Sign in** again?') as never), 'Sign in again?');
+});
+
 test('an answered card shows what the person picked and their note, or what they wrote', () => {
   const opts = [{ label: 'Send (Recommended)', reply: 'Send' }, { label: 'Send and archive' }, { label: 'Later', kind: 'remind' as const, at: '+2h' }];
   assert.deepEqual(readAnswer(opts, 'Send'), { picked: [0], note: '' });
