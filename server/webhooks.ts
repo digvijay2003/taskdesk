@@ -290,6 +290,10 @@ function eventPayload(obj: Record<string, unknown>, ev: WebhookEvent): WebhookPa
   const action = pick(obj, 'action') ?? pick(obj, 'data.action');
   const subject = SUBJECTS.map((p) => pick(obj, p)).find((v) => typeof v === 'string' && v.trim());
   const title = `${ev.sender} ${ev.event}${typeof action === 'string' ? ` ${action}` : ''}${subject ? `: ${String(subject).trim()}` : ''}`;
+  // The repository, organization and enterprise a GitHub delivery is about: every delivery repeats their pages and the
+  // repository's website (`homepage`), so, like an account's page (below), they would send it into any task that once
+  // printed them (taskForLinks). The delivery's own page (the issue, pull request, run or comment) stays.
+  const shared = new Set(['repository', 'organization', 'enterprise'].map((k) => obj[k]).filter((v) => !!v && typeof v === 'object'));
   // GitHub repeats dozens of API links in every object (`*_url`, and `url` on api.github.com); the web link (GitHub's
   // `html_url`, Sentry's `web_url`) is the one worth reading. CI payloads (`workflow_run`, `check_run`, `check_suite`)
   // list `pull_requests[]` with only an API `url` and no `html_url`, so turn that PR link into its web link before
@@ -299,6 +303,7 @@ function eventPayload(obj: Record<string, unknown>, ev: WebhookEvent): WebhookPa
     obj,
     function (this: Record<string, unknown>, k, v) {
       if (k.endsWith('_url') && k !== 'html_url' && k !== 'web_url') return undefined;
+      if (k === 'homepage' || (shared.has(this) && (k === 'html_url' || k === 'url'))) return undefined;
       if (k === 'url' && typeof this.html_url !== 'string' && typeof v === 'string') {
         const pr = /^https:\/\/api\.github\.com\/repos\/([^/]+\/[^/]+)\/pulls\/(\d+)$/.exec(v);
         if (pr) return `https://github.com/${pr[1]}/pull/${pr[2]}`;
@@ -408,18 +413,24 @@ export function formatWebhookPrompt(webhookName: string, payload: WebhookPayload
 /** How many links of a delivery count (its text is already cut to WEBHOOK_MAX_TEXT). */
 const DELIVERY_LINKS_MAX = 50;
 
-/** The links of a delivery that may name a task's work, most specific first. A link another one of the delivery
- *  extends is left out: that is the context (a pull request's repository), not the subject. */
+/** A sender delivery's own pages in its JSON (eventPayload): the `html_url`, `web_url` or `url` of its objects. */
+const OWN_LINK = /"(?:html_url|web_url|url)": "(https:\/\/[^"\\]+)"/g;
+
+/** The links of a delivery that may name a task's work: the delivery's own pages first (the issue, pull request, run
+ *  or comment it is about), then the links its text names (a comment's body), each in the order they come. Not by
+ *  length: a longer link a comment names is not more the subject than the pull request it is on. A link another one
+ *  of the delivery extends is left out: that is the context (a pull request's repository), not the subject. */
 export function deliveryLinks(text: string): string[] {
   const all = linksIn(text).slice(0, DELIVERY_LINKS_MAX);
+  const own = new Set(linksIn([...text.matchAll(OWN_LINK)].map((m) => m[1]).join('\n')));
   return all
     .filter((u) => !all.some((o) => o !== u && (o.startsWith(`${u}/`) || o.startsWith(`${u}?`))))
-    .sort((a, b) => b.length - a.length);
+    .sort((a, b) => Number(own.has(b)) - Number(own.has(a)));
 }
 
 /** The person's open task whose agent produced one of the links (deliveryLinks), for a webhook that may reply: the
- *  most specific link first, then the newest task. A side chat counts for its main task. Never another person's
- *  task, an archived, incognito or channel task (WhatsApp, the Inbox). */
+ *  delivery's links in their order (its own pages first), then the newest task. A side chat counts for its main task.
+ *  Never another person's task, an archived, incognito or channel task (WhatsApp, the Inbox). */
 export function taskForLinks(person: string | null, links: string[]): { taskId: string; link: string } | null {
   if (!links.length) return null;
   const open = (t: Task | undefined): t is Task => !!t && (t.owner ?? null) === person && t.status !== 'archived' && !t.incognito && !t.channel;

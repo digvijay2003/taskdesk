@@ -564,6 +564,53 @@ test('a delivery goes to the open task whose agent produced one of its links', a
   store.flushTasks(); // before after() removes the data folder
 });
 
+test("a GitHub delivery goes to the task of its own subject: not through the repository's pages, not through a longer link it names", async () => {
+  const store = await import('./store.ts');
+  const mk = (title: string) => store.createTask({ prompt: title, cwd: tmpDir, model: 'sonnet', title }).id;
+  const gh = (event: string, body: object) => {
+    const p = webhooks.parseWebhookPayload(JSON.stringify(body), 'application/json', { sender: 'GitHub', event });
+    assert.equal(p.ok, true);
+    return p.ok ? p.payload.text : '';
+  };
+  const route = (text: string) => webhooks.taskForLinks(null, webhooks.deliveryLinks(text));
+  const repo = 'https://github.com/acme/shop';
+  // As GitHub sends them: every delivery carries the repository (its page, its API links and its website) and who did it.
+  const repository = { full_name: 'acme/shop', html_url: repo, url: 'https://api.github.com/repos/acme/shop', homepage: 'https://shop.example.com', owner: { login: 'acme', html_url: 'https://github.com/acme' } };
+  const sender = { login: 'someone', html_url: 'https://github.com/someone' };
+
+  // One task read the README (it links the website), one cloned the repository, one opened PR #7, one opened PR #12.
+  store.addEvent(mk('docs'), { kind: 'tool', name: 'Read', summary: 'README.md', input: 'README.md', result: '# Shop\nWebsite: https://shop.example.com/' });
+  store.addEvent(mk('clone'), { kind: 'assistant', text: `Cloned ${repo} into ./shop.` });
+  const pr7 = mk('PR 7');
+  store.addEvent(pr7, { kind: 'assistant', text: `Opened ${repo}/pull/7` });
+  const pr12 = mk('PR 12');
+  store.addEvent(pr12, { kind: 'assistant', text: `Opened ${repo}/pull/12` });
+
+  // A new issue that no task produced starts a task of its own.
+  const issue = gh('issues', { action: 'opened', issue: { number: 77, html_url: `${repo}/issues/77`, title: 'Login does nothing', body: 'Click Login.', user: sender }, repository, sender });
+  assert.doesNotMatch(issue, /shop\.example\.com/, "the repository's website is in every delivery: left out");
+  assert.deepEqual(webhooks.deliveryLinks(issue), [`${repo}/issues/77`]);
+  assert.equal(route(issue), null, 'a new issue goes into no task that read the README or cloned the repository');
+  // A delivery with no page of its own (a check suite) names only the repository: it starts a task too.
+  const suite = gh('check_suite', { action: 'completed', check_suite: { status: 'completed', conclusion: 'failure', url: 'https://api.github.com/repos/acme/shop/check-suites/5', pull_requests: [] }, repository, sender });
+  assert.deepEqual(webhooks.deliveryLinks(suite), []);
+  assert.equal(route(suite), null);
+
+  // A comment on PR #7 that names PR #12 (a longer link) goes to the task of PR #7.
+  const comment = gh('issue_comment', { action: 'created', issue: { number: 7, html_url: `${repo}/pull/7`, pull_request: { html_url: `${repo}/pull/7` }, title: 'Fix login', user: sender }, comment: { html_url: `${repo}/pull/7#issuecomment-1`, body: `Same flaky test as in ${repo}/pull/12`, user: sender }, repository, sender });
+  assert.deepEqual(route(comment), { taskId: pr7, link: `${repo}/pull/7` });
+  // A review: GitHub puts its body before its own page. The delivery's own pages still come first.
+  const review = gh('pull_request_review', { action: 'submitted', review: { user: sender, body: `Please also look at ${repo}/issues/45 and ${repo}/pull/12`, state: 'commented', html_url: `${repo}/pull/7#pullrequestreview-9` }, pull_request: { number: 7, title: 'Fix login', html_url: `${repo}/pull/7` }, repository, sender });
+  assert.deepEqual(webhooks.deliveryLinks(review), [`${repo}/pull/7`, `${repo}/issues/45`, `${repo}/pull/12`]);
+  assert.deepEqual(route(review), { taskId: pr7, link: `${repo}/pull/7` });
+  // The subject's own page still routes: a review on PR #12.
+  const review12 = gh('pull_request_review', { action: 'submitted', review: { user: sender, body: 'Looks good', state: 'approved', html_url: `${repo}/pull/12#pullrequestreview-10` }, pull_request: { number: 12, title: 'Speed up', html_url: `${repo}/pull/12` }, repository, sender });
+  assert.deepEqual(route(review12), { taskId: pr12, link: `${repo}/pull/12` });
+  // A plain-text delivery (no sender JSON): its links in the order it names them.
+  assert.deepEqual(webhooks.deliveryLinks(`Deploy of ${repo}/pull/7 failed, see https://ci.example.com/runs/123456789`), [`${repo}/pull/7`, 'https://ci.example.com/runs/123456789']);
+  store.flushTasks(); // before after() removes the data folder
+});
+
 test('webhook base: a request through the phone listener is told apart (its address is not the web address)', () => {
   const at = (localPort: number) => ({ socket: { localPort }, headers: {} }) as unknown as import('node:http').IncomingMessage;
   assert.equal(routes.viaPhoneListener(at(5272)), true);
