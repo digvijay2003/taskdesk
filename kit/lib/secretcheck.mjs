@@ -16,7 +16,9 @@ const BUILTIN = [
   { re: /^xox[bpe]-/, what: 'Slack', url: 'https://slack.com/api/auth.test', auth: 'bearer', method: 'POST', slack: true },
   { re: /^re_/, what: 'Resend', url: 'https://api.resend.com/domains', auth: 'bearer', restrictedOk: true },
   { re: /^sk-or-/, what: 'OpenRouter', url: 'https://openrouter.ai/api/v1/key', auth: 'bearer' },
-  { re: /^sk-(proj-|svcacct-|admin-)?[A-Za-z0-9_-]{20,}$/, what: 'OpenAI', url: 'https://api.openai.com/v1/models', auth: 'bearer', not: /^sk-(or|ant)-/ },
+  // Only OpenAI's own shapes: a project, service account or admin key, or an older key with T3BlbkFJ ("OpenAI" in
+  // base64) in it. DeepSeek, Moonshot (Kimi) and a LiteLLM proxy's keys start with sk- too: they get no check (#4728).
+  { re: /^sk-((proj|svcacct|admin)-[A-Za-z0-9_-]{20,}|[A-Za-z0-9_-]*T3BlbkFJ[A-Za-z0-9_-]*)$/, what: 'OpenAI', url: 'https://api.openai.com/v1/models', auth: 'bearer', not: /^sk-(or|ant)-/ },
   { re: /^pat-(na|eu)\d-/, what: 'HubSpot', url: 'https://api.hubapi.com/account-info/v3/details', auth: 'bearer' },
   { re: /^cal_(live_)?[a-z0-9]/, what: 'Cal.com', url: 'https://api.cal.com/v2/me', auth: 'bearer' },
   { re: /^KEY[0-9A-F]{20,}_/, what: 'Telnyx', url: 'https://api.telnyx.com/v2/balance', auth: 'bearer' },
