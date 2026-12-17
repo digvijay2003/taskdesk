@@ -217,11 +217,18 @@ if [ "$AUTO" = 1 ] && [ "$SERVES_HERE" = 1 ]; then
   # Server code includes the web/ and kit/ files the service imports; when that list cannot be made it counts as changed.
   if ! td_service_same g "$APP_DIR" "$LIVE" "$NEW" server electron/server.cjs package.json pnpm-lock.yaml; then
     SVC_PID="$(launchctl list 2>/dev/null | awk -v l="$LABEL" '$3 == l { print $1 }')"
-    if [ -n "$SVC_PID" ] && [ "$SVC_PID" != - ] && pgrep -a -P "$SVC_PID" -f '(^|/)claude ' >/dev/null 2>&1; then
+    # A chat whose agent works (busy or working in tasks.json, as store.ts agentWorks), whatever its engine: Codex,
+    # Antigravity and the ACP agents run under names of their own (or as node with a script), Taskdesk's own agent loop
+    # inside the service. The chat that runs this script does not count (as in update-server.sh).
+    WORKING="$("${NODE:-node}" -e 'const [f, self] = process.argv.slice(1); const t = JSON.parse(require("fs").readFileSync(f, "utf8"))
+      console.log(Array.isArray(t) ? t.filter((x) => x && x.id !== self && (x.busy === true || x.status === "working")).length : 0)' \
+      "$HOME/.taskdesk/tasks.json" "${TASKDESK_TASK:-}" 2>/dev/null || echo 0)"
+    case "$WORKING" in '' | *[!0-9]*) WORKING=0 ;; esac
+    if [ -n "$SVC_PID" ] && [ "$SVC_PID" != - ] && [ "$WORKING" -gt 0 ]; then
       SINCE="$(cat "$WAIT_FILE" 2>/dev/null || true)"
       case "$SINCE" in '' | *[!0-9]*) SINCE="$(date +%s)"; printf '%s\n' "$SINCE" > "$WAIT_FILE" ;; esac
       if [ $(( $(date +%s) - SINCE )) -lt "$WAIT_MAX" ]; then
-        say "update to $(g rev-parse --short "$NEW") waits: it restarts the service and an agent session is running"
+        say "update to $(g rev-parse --short "$NEW") waits: it restarts the service and an agent works in $WORKING chat(s)"
         exit 0
       fi
       say "update to $(g rev-parse --short "$NEW") waited $(( WAIT_MAX / 60 )) min: restarting now (the sessions resume)"
