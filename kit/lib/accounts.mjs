@@ -8,11 +8,15 @@
 //
 // Which account a login belongs to: oauthAccount in ~/.claude.json is not reliable (desktop-app
 // sessions write their own account there), so the login's own token is asked via Anthropic's profile
-// endpoint, the same one Claude Code uses. When that token has expired, the account recorded by the
-// last add/use counts.
+// endpoint, the same one Claude Code uses. The account recorded by the last add/use is not enough either:
+// a login made outside the kit (Claude Code's own `claude auth login --console/--sso`, which the app runs for
+// Console and SSO, or /login) changes the live login but not the index. So when its access token has run out,
+// a save renews it first (as Claude Code would at its next request) and asks again; only without an answer
+// does the recorded account count, and only if the live refresh token is the one saved for it.
 //
 // Renewal: a saved login is only renewed while it is not the terminal's active account (and its refresh
-// token is not the one in "Claude Code-credentials"); the live login is Claude Code's to refresh. The watcher
+// token is not the one in "Claude Code-credentials"); the live login is Claude Code's to refresh (a save renews it
+// only when its access token has run out, see above). The watcher
 // (lib/watch.mjs) calls renewSaved every 15 minutes: an access token that ends within RENEW_BEFORE is
 // renewed the way Claude Code does it (same token endpoint, client id and scopes), so every saved account
 // keeps a working access token and a refresh token that does not run out. A lock (accounts.lock) keeps a
@@ -225,19 +229,59 @@ export async function checkAccountsUsage({ now = Date.now(), io = {} } = {}) {
   return out
 }
 
-/** The account the terminal app is logged in to, or null. */
-export async function current() {
-  const creds = live()?.claudeAiOauth
+/**
+ * The terminal's login renewed now, the way Claude Code does it, so its owner can be asked. Its old refresh token is
+ * used up then, so the new tokens go back into the login item at once, unless Claude Code renewed it meanwhile (that
+ * copy counts). null when the renewal fails.
+ */
+async function renewLive(creds) {
+  let fresh
+  try {
+    fresh = await refreshLogin(creds)
+  } catch {
+    return null
+  }
+  const blob = live()
+  if (blob?.claudeAiOauth?.refreshToken !== creds.refreshToken) return blob?.claudeAiOauth ?? null
+  try {
+    keychainWrite(LIVE, user(), JSON.stringify({ ...blob, claudeAiOauth: fresh }))
+  } catch {} // the save below still keeps the new tokens in the account's slot
+  return fresh
+}
+
+/**
+ * The account the terminal app is logged in to, or null when that cannot be told. `renew` (a save): when the
+ * live access token has run out, renew it first so Anthropic can say whose login it is.
+ */
+export async function current({ renew = false } = {}) {
+  let creds = live()?.claudeAiOauth
   if (!creds?.refreshToken) return null
   const idx = loadIndex()
-  const who = (await identify(creds)) ?? idx.accounts.find(a => a.email === idx.active) ?? null
+  let who = await identify(creds)
+  if (!who && renew && (creds.expiresAt ?? 0) < Date.now() + 60_000) {
+    const fresh = await renewLive(creds)
+    if (fresh) {
+      creds = fresh
+      who = await identify(creds)
+    }
+  }
+  // No answer from Anthropic: the recorded account only if this is the login saved for it.
+  who ??= idx.accounts.find(a => a.email === idx.active && readSlot(a.email)?.claudeAiOauth?.refreshToken === creds.refreshToken) ?? null
   if (!who) return null
   return { email: who.email, org: who.org ?? '', plan: creds.subscriptionType ?? '', oauthAccount: who.oauthAccount ?? readSlot(who.email)?.oauthAccount ?? null, creds }
 }
 
-/** Stores the current login in its slot (always the freshest tokens). Returns the email or null. */
+/** What the commands print for a login that was not saved because its owner could not be told. */
+export const NOT_SAVED = 'The terminal\'s login was not saved: Anthropic did not say whose it is (no network, or the login was signed out).'
+/** True when the terminal has a Claude login, whether or not it can be told whose it is. */
+export const hasLiveLogin = () => !!live()?.claudeAiOauth?.refreshToken
+
+/**
+ * Stores the current login in its slot (always the freshest tokens). Returns the email, or null when the terminal
+ * has no login or its owner cannot be told: then nothing is written (never another account's slot).
+ */
 export async function saveCurrent() {
-  const cur = await current()
+  const cur = await current({ renew: true })
   if (!cur) return null
   keychainWrite(SAVED, cur.email, JSON.stringify({ claudeAiOauth: cur.creds, oauthAccount: cur.oauthAccount, savedAt: Date.now() }))
   const idx = loadIndex()
@@ -251,7 +295,8 @@ export async function saveCurrent() {
 }
 
 export async function list() {
-  const cur = (await current())?.email
+  // Only a label here: without an answer from Anthropic the recorded account is shown, as before.
+  const cur = (await current())?.email ?? loadIndex().active
   const blocked = blocks()
   return loadIndex().accounts.map(a => {
     const exp = readSlot(a.email)?.claudeAiOauth?.refreshTokenExpiresAt
@@ -263,6 +308,11 @@ export async function list() {
 export async function add({ email } = {}) {
   const before = await saveCurrent()
   if (before) console.log(`Saved ${before}.`)
+  else if (hasLiveLogin()) {
+    // Whose it is could not be told: kept as the login before the switch, as `use` does, since the new login replaces it.
+    keychainWrite(BACKUP, 'before-switch', keychainRead(LIVE, user()) ?? '{}')
+    console.log(`${NOT_SAVED} A copy stays in taskdesk-login-backup until the next switch.`)
+  }
   console.log('Log in to the other account in your browser…')
   const r = spawnSync(claudeCli(), ['auth', 'login', '--claudeai', ...(email ? ['--email', email] : [])], { stdio: 'inherit', env: terminalEnv() })
   // Not there at all (spawn failed): say so, instead of a login that "did not finish".
@@ -356,6 +406,8 @@ async function useUnlocked(query, { force = false } = {}) {
   if (who && who.email !== target.email) throw new Error(`Saved login of ${target.email} belongs to ${who.email}; run taskdesk account add again.`)
   const leaving = await saveCurrent() // keep the freshest tokens of the account we leave
   if (leaving === target.email) return { email: target.email, changed: false }
+  // A login whose owner could not be told stays only in the backup below (BACKUP), never in another account's slot.
+  const unsaved = !leaving && hasLiveLogin()
 
   const raw = keychainRead(LIVE, user())
   const blob = parse(raw)
@@ -379,7 +431,7 @@ async function useUnlocked(query, { force = false } = {}) {
     cj.oauthAccount = { ...cj.oauthAccount, ...slot.oauthAccount }
     writeJson(CLAUDE_JSON, cj)
   }
-  return { email: target.email, changed: true, from: leaving }
+  return { email: target.email, changed: true, from: leaving, unsaved }
 }
 
 export async function remove(query) {

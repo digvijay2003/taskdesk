@@ -669,7 +669,7 @@ async function main() {
       // `account list` = accounts (the name of the server's Mac action account.list)
       if (sub === 'list' || sub === 'ls') return listAccounts()
       if (sub === 'add') return void (await accounts.add({ email: opt('--email') }))
-      if (sub === 'save') return console.log((await accounts.saveCurrent()) ?? 'Terminal is not logged in.')
+      if (sub === 'save') return console.log((await accounts.saveCurrent()) ?? (accounts.hasLiveLogin() ? `${accounts.NOT_SAVED} Run claude once, then save again.` : 'Terminal is not logged in.'))
       if ((sub === 'rm' || sub === 'remove') && who) return console.log(`Forgot ${await accounts.remove(who)}`)
       if (sub === 'usage') {
         for (const r of await accounts.checkAccountsUsage()) {
@@ -694,6 +694,7 @@ async function main() {
       if (!r.changed) console.log(`Terminal: already ${r.email}.`)
       else {
         console.log(`Terminal now uses ${r.email}${r.from ? ` (was ${r.from})` : ''}.`)
+        if (r.unsaved) console.log(`${accounts.NOT_SAVED} A copy stays in taskdesk-login-backup until the next switch.`)
         const running = accounts.runningTerminalSessions().length
         if (running) console.log(`${running} claude session(s) still run on the old login; restart them (claude --continue resumes).`)
       }
