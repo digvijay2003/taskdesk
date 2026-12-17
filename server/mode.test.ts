@@ -188,6 +188,26 @@ test('server mode: several accounts, auto-switch at a usage limit, manual switch
   assert.ok(r.state.limited['claude@example.com'] > Date.now());
 });
 
+test('server mode: a rejected token stays rejected over a restart until the env has a new one', () => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-rejected-'));
+  // One run of the service with this token for WORK; `code` runs before the look at the accounts.
+  const start = (token: string, code = '') =>
+    inMode(
+      { TASKDESK_MODE: 'server', TASKDESK_DATA: data, TASKDESK_ACCOUNT_USAGE: 'off', TASKDESK_ACCOUNTS: 'work,home', TASKDESK_ACCOUNT_WORK_TOKEN: token, TASKDESK_ACCOUNT_HOME_TOKEN: 't-home' },
+      `const a = await import('./accounts.ts');
+       ${code}
+       console.log(JSON.stringify({ uses: a.claudeLogin().account, expired: (await a.listAccounts()).filter((x) => x.expired).map((x) => x.email) }));`,
+    );
+  try {
+    assert.deepEqual(start('t-old', `a.serverTokenRejected('work');`), { uses: 'home', expired: ['work'] });
+    assert.deepEqual(start('t-old'), { uses: 'home', expired: ['work'] }, 'the same token: still rejected');
+    assert.deepEqual(start('t-new', `await a.switchAccount('work', false);`), { uses: 'work', expired: [] }, 'a new token: usable again');
+    assert.doesNotMatch(fs.readFileSync(path.join(data, 'server-accounts.json'), 'utf8'), /t-(old|new|home)/);
+  } finally {
+    fs.rmSync(data, { recursive: true, force: true });
+  }
+});
+
 test('server mode: with auto-switch off a limit keeps the account', () => {
   const r = inMode(
     { TASKDESK_MODE: 'server', TASKDESK_ACCOUNT_AUTOSWITCH: 'off', TASKDESK_ACCOUNT_A_TOKEN: 't-a', TASKDESK_ACCOUNT_B_TOKEN: 't-b' },
@@ -523,4 +543,13 @@ const second = await a.adoptMovedAccount('alice', { email: 'two@example.com', to
 const list = (await a.listAccountsFor({ person: 'alice', actor: { kind: 'person', person: 'alice', admin: true } })).map((x) => x.email);
 console.log(JSON.stringify({ first, second, list }));`;
   assert.deepEqual(inMode({ TASKDESK_MODE: 'server', PEOPLE_JSON }, code), { first: 'added', second: 'known', list: ['one@example.com'] });
+});
+
+test('cloudAccountUrl: returns https origin only for managed servers', async () => {
+  const { cloudAccountUrl } = await import('./mode.ts');
+  assert.equal(cloudAccountUrl({ TASKDESK_MODE: 'server', TASKDESK_CLOUD_URL: 'https://app.taskdesk.dev/billing' }), 'https://app.taskdesk.dev');
+  assert.equal(cloudAccountUrl({ TASKDESK_MODE: 'server', TASKDESK_SECRET_OPENAI_KEY: 'tdai_abc', TASKDESK_OPENAI_BASE_URL: 'https://app.taskdesk.dev/ai/v1' }), 'https://app.taskdesk.dev');
+  assert.equal(cloudAccountUrl({ TASKDESK_MODE: 'server', TASKDESK_SECRET_OPENAI_KEY: 'sk-own', TASKDESK_OPENAI_BASE_URL: 'https://app.taskdesk.dev/ai/v1' }), null);
+  assert.equal(cloudAccountUrl({ TASKDESK_MODE: 'server', TASKDESK_CLOUD_URL: 'http://insecure.example' }), null);
+  assert.equal(cloudAccountUrl({ TASKDESK_CLOUD_URL: 'https://app.taskdesk.dev' }), null);
 });

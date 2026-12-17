@@ -451,7 +451,7 @@ fun ConnectorsScreen(
                                         Text(tr(e.about), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
                                     }
                                     when {
-                                        e.connected != null -> Text(tr("Connected"), color = p.live, style = MaterialTheme.typography.bodySmall)
+                                        e.connected != null -> Badge(tr("Connected"), BadgeTone.ok)
                                         busy == "connect:" + e.id -> BusyMark()
                                         else -> TextButton(onClick = { connect(e) }, enabled = !offline && busy == null) { Text(tr("Connect"), fontWeight = FontWeight.SemiBold) }
                                     }
@@ -620,7 +620,7 @@ private fun CodeSignInPanel(name: String, s: dev.taskdesk.mobile.api.CodeSignIn?
                     TextButton(onClick = { clip.setText(AnnotatedString(code)); copied = true }) { Text(if (copied) tr("Copied") else tr("Copy")) }
                 }
                 TextButton(onClick = { dev.taskdesk.mobile.setup.openUrl(ctx, url) }) { Text(tr("Open Microsoft"), fontWeight = FontWeight.SemiBold) }
-                ShimmerText(tr("Waiting for Microsoft…"), style = MaterialTheme.typography.bodySmall)
+                Text(tr("Finish signing in at Microsoft. Taskdesk continues automatically."), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
             }
         }
     }
@@ -645,7 +645,7 @@ internal fun GithubCodePanel(s: dev.taskdesk.mobile.api.GithubDevice?) {
                     TextButton(onClick = { clip.setText(AnnotatedString(code)); copied = true }) { Text(if (copied) tr("Copied") else tr("Copy")) }
                 }
                 TextButton(onClick = { dev.taskdesk.mobile.setup.openUrl(ctx, s.url.ifEmpty { "https://github.com/login/device" }) }) { Text(tr("Open github.com/login/device"), fontWeight = FontWeight.SemiBold) }
-                ShimmerText(tr("Waiting for GitHub…"), style = MaterialTheme.typography.bodySmall)
+                Text(tr("Finish signing in on GitHub. Taskdesk continues automatically."), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
             }
         }
     }
@@ -671,7 +671,7 @@ private fun SecretRow(s: LoginSecret, page: LoginsPage, busy: Boolean, offline: 
 @Composable
 private fun StatusDot(tone: DotTone) {
     Dot(tone)
-    Spacer(Modifier.width(10.dp))
+    Spacer(Modifier.width(DOT_GAP))
 }
 
 @Composable

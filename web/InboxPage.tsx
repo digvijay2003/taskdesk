@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type Rea
 import { api, type InboxAuto, type InboxRemoteHit, type InboxSearchResult, type ProviderStatus } from "./api.ts";
 import { I } from "./icons.tsx";
 import { ROW_MARK_TEXT, type RowMark as RowMarkKind } from "./rowstatus.ts";
-import { Badge as UiBadge, Button, Chip, CloseX, Empty, IconButton, Notice, SearchEmpty, SearchField, Segmented, Select, Shimmer, StatusMark, Switch, Kbd, Count, type BadgeTone } from "./ui.tsx";
+import { Badge as UiBadge, Button, Chip, CloseX, Empty, IconButton, Notice, SearchEmpty, SearchField, Segmented, Select, Shimmer, StatusMark, Switch, Kbd, Count, Dot, type BadgeTone } from "./ui.tsx";
 import { InboxListSkeleton } from "./skeletons.tsx";
 import { Button as UiButton } from "./components/ui/button.tsx";
 import { Input } from "./components/ui/input.tsx";
@@ -21,6 +21,7 @@ import { Label } from "./components/ui/label.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
 import { ago, Md } from "./md.tsx";
 import {
+  answeredMessage,
   avatarHue,
   channelBadge,
   channelLogo,
@@ -38,6 +39,7 @@ import {
   focusDm,
   foldThread,
   isSlackDm,
+  mailReplyFields,
   slackDmTarget,
   type InboxData,
   type InboxMessage,
@@ -700,7 +702,7 @@ export function InboxList(props: {
       <div key={t.id} className={`ib-row-wrap ${o.leaving ? "leaving" : ""}`}>
         {o.head && <div className="ib-group">{o.head}</div>}
         <div role="option" data-key={t.id} aria-selected={o.sel} className={`ib-row ${o.sel ? "sel" : ""} ${t.unread ? "unread" : ""}`} onClick={() => (o.rowView === "search" && (keptScur = t.id), props.onOpen(t.id))} onMouseMove={() => !o.sel && o.hover()} onMouseEnter={() => isSlackT(t) && prefetchSlack([t], 1)}>
-          <span className="ib-udot" aria-hidden />
+          <Dot size="sm" tone="info" className="ib-udot" />
           <SrcBadge s={s} small />
           <span className="ib-who">
             <Hi text={who(t)} marks={m} />
@@ -753,7 +755,7 @@ export function InboxList(props: {
           onMouseMove={() => !sel && setScur(key)}
           data-tip={outside ? tr("Open in Slack · ↵") : tr("Bring it into the Inbox and open it · ↵")}
         >
-          <span className="ib-udot" aria-hidden />
+          <Dot size="sm" tone="info" className="ib-udot" />
           <SrcBadge s={s} small />
           <span className="ib-who">
             <Hi text={h.from || tr("Unknown")} marks={marks} />
@@ -1525,13 +1527,15 @@ export function InboxThreadPane(props: {
   const sendIt = useCallback((at?: number) => {
     if (!t) return;
     const name = quote(t.subject || who(t));
-    const snapshot = { compose, text: draft, fwdText, remind, broadcast };
+    // Fixed at Send: the message the page shows as answered. The server cannot choose it when the reply goes out, since a
+    // newer one may be there by then (docs/inbox.md).
+    const ms = threadOrder(full?.messages ?? t.messages);
+    const of = isSlackDm(source?.channel, t.ext) ? slackDmTarget(ms, compose.msg) : answeredMessage(ms, compose.msg);
+    const snapshot = { compose: { ...compose, msg: of?.id }, text: draft, fwdText, remind, broadcast };
     if (compose.mode === "forward") {
       const to = (compose.to ?? "").trim();
       if (!to.includes("@")) return flash(tr("Name who to forward it to.")), toBox.current?.focus();
-      // The message forwarded (as shown in the compose) and its attachments the person kept.
-      const ms = threadOrder(full?.messages ?? t.messages);
-      const of = (compose.msg && ms.find((m) => m.id === compose.msg)) || [...ms].reverse().find((m) => !m.fromMe) || ms.at(-1);
+      // The forwarded message's attachments the person kept.
       const files = (of && mail?.get(of.id)?.files ? mail.get(of.id)!.files : []).map((_, i) => i).filter((i) => !compose.drop?.includes(i));
       const body = { text: fwdText, mode: "forward" as const, msg: of?.id, to, cc: compose.cc, files };
       const rem = remind;
@@ -1547,7 +1551,8 @@ export function InboxThreadPane(props: {
     }
     const text = draft.trim();
     if (!text) return flash(tr("Nothing to send: write a reply or ask the agent for a draft."));
-    const how = isMail ? { mode: compose.mode, msg: compose.msg, ...(compose.edited ? { to: compose.to, cc: compose.cc } : {}) } : isSlack && broadcast ? { broadcast: true } : {};
+    if (isMail && compose.edited && !compose.to?.trim()) return flash(tr("Name who it goes to.")), toBox.current?.focus();
+    const how = isMail ? mailReplyFields(compose, of) : isSlack ? { msg: of?.id, ...(broadcast ? { broadcast: true } : {}) } : {};
     // Slack: "@Name" of a known person goes out as a real mention, &, < and > escaped as Slack wants.
     const people = [...Object.entries(slack?.people ?? {}).map(([id, p]) => ({ id, name: p.name, full: p.full })), ...slackMembers.current];
     const body = { text: isSlack ? toSlackText(text, people) : text, ...how };
@@ -1563,7 +1568,7 @@ export function InboxThreadPane(props: {
       (e: Error) => (unhideThread(t.id), flash(tr("Not sent: {error}", { error: e.message }))),
     );
     goNext();
-  }, [t, draft, flash, tr, compose, fwdText, isMail, full, mail, isSlack, broadcast, slack, remind, goNext]);
+  }, [t, draft, flash, tr, compose, fwdText, isMail, full, mail, source?.channel, isSlack, broadcast, slack, remind, goNext]);
   const saveDraft = useCallback(() => {
     if (!t || !dirty) return;
     const old = t.draft?.text ?? null;
@@ -1790,8 +1795,8 @@ export function InboxThreadPane(props: {
   const chat = !!source && source.channel !== "email";
   const dm = isSlackDm(source?.channel, t.ext);
   const fold = dm ? focusDm(shown, unfold) : foldThread(shown, chat, opened, unfold);
-  // A Slack DM: the reply goes into the thread of the newest message from the other side.
-  const target = dm ? slackDmTarget(shown) : undefined;
+  // A Slack DM: the reply goes into the thread of the newest message from the other side (after Undo: the one it answered).
+  const target = dm ? slackDmTarget(shown, compose.msg) : undefined;
   const sending = t.draft?.state === "sending";
   const openIds = (ids: string[]) => setOpened((o) => new Set([...o, ...ids]));
   const toWho = (() => {
@@ -1932,7 +1937,7 @@ export function InboxThreadPane(props: {
   };
   // The compose's recipients: what the person typed, else the answered message's sender, its Reply-To when it has one
   // (Reply), or everyone (Reply all).
-  const answered = (compose.msg && shown.find((m) => m.id === compose.msg)) || [...shown].reverse().find((m) => !m.fromMe) || shown.at(-1);
+  const answered = answeredMessage(shown, compose.msg);
   const worked = answered && compose.mode !== "forward" ? replyRecipients(mailMsg(answered)?.from || answered.from, mailMsg(answered)?.to ?? answered.to, mailMsg(answered)?.cc, me, compose.mode === "all", mailMsg(answered)?.replyTo) : { to: "", cc: "" };
   const cTo = compose.edited || compose.mode === "forward" ? (compose.to ?? "") : worked.to;
   const cCc = compose.edited || compose.mode === "forward" ? (compose.cc ?? "") : worked.cc;
@@ -2032,10 +2037,10 @@ export function InboxThreadPane(props: {
               {labelNames
                 .filter((l) => labels.has(l.id))
                 .map((l) => (
-                  <span key={l.id} className="ib-label-chip">
-                    <span className="ib-label-dot" style={l.color ? { background: l.color } : undefined} />
+                  <UiBadge key={l.id}>
+                    <Dot size="sm" color={l.color || undefined} />
                     {l.name}
-                  </span>
+                  </UiBadge>
                 ))}
             </span>
           )}

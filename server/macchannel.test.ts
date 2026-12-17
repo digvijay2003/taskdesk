@@ -799,3 +799,21 @@ test('one computer under two names', () => {
   // The network writes a dotted host name with dashes.
   assert.equal(mc.sameComputer({ name: 'x', hostName: 'Janes-MacBook-Pro.example.box' }, { name: 'janes-macbook-pro-example-box' }), true);
 });
+
+test('renameMac: custom name shows ahead of reported label and survives reconnect', async () => {
+  mc.unpair('ann');
+  from = '100.64.0.201';
+  agent.startMacAgent();
+  try {
+    await until('pending', () => mc.macStatus('ann').pending?.id === 'nMac');
+    mc.answerPairing('ann', true, 'nMac');
+    await until('connected', () => mc.macConnected('ann', 'nMac'));
+    mc.renameMac('ann', 'nMac', 'Tim Office Air');
+    assert.equal(mc.macCustomName('ann', 'nMac'), 'Tim Office Air');
+    assert.equal(mc.macStatus('ann').macs.find((m) => m.id === 'nMac')?.label, 'Tim Office Air');
+    assert.equal(mc.macStatusOf('ann', 'nMac').label, 'Tim Office Air');
+  } finally {
+    agent.stopMacAgent();
+    mc.unpair('ann');
+  }
+});

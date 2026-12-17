@@ -162,7 +162,7 @@ export class KeptUnsent extends Error {
 const empty = (l: LocalChat) => !l.msgs.length && !Object.keys(l.patches).length;
 
 /** A chat with my changes on top: changed cards and my messages not in the service's copy yet. */
-function withLocal(evs: ChatEvent[], l: LocalChat): ChatEvent[] {
+export function withLocal(evs: ChatEvent[], l: { msgs: PendingMsg[]; patches: Record<string, Pick<LocalPatch, "patch" | "at">> }): ChatEvent[] {
   const patched = Object.keys(l.patches).length
     ? evs.map((e) => {
         const p = l.patches[e.id];

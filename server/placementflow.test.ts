@@ -310,6 +310,29 @@ test('Start now starts a waiting task on the server; Stop drops the wait', async
   assert.equal(store.getTask(b.id)?.placeWait ?? null, null);
 });
 
+test('Stop keeps the messages of a turn that waits for room: Queued, each on its own, for the next turn', async () => {
+  agent.stopMacAgent();
+  await until('offline', () => !mc.macConnected('ann'));
+  const t = newTask();
+  await say(t.id, 'Use the dark blue');
+  await say(t.id, 'and keep the old logo');
+  assert.ok(store.getTask(t.id)?.placeWait, 'waiting for room');
+  runner.stop(t.id);
+  assert.equal(store.getTask(t.id)?.placeWait ?? null, null);
+  assert.deepEqual(store.getTask(t.id)?.unread?.map((m) => m.text), ['Use the dark blue', 'and keep the old logo']);
+  const bubbles = () => store.getEvents(t.id).flatMap((e) => (e.kind === 'user' && !e.hidden ? [e] : []));
+  assert.ok(bubbles().every((e) => e.queued), 'both show Queued');
+  // Cancel on one leaves the other.
+  await runner.cancelQueued(t.id, bubbles()[0].id);
+  assert.deepEqual(store.getTask(t.id)?.unread?.map((m) => m.text), ['and keep the old logo']);
+  // The next message (Resume sends "Continue.") takes it along, first. No model is connected here, so that turn gives
+  // both back, in the order it would have read them.
+  await say(t.id, 'Continue.');
+  assert.equal(runner.startHeld(t.id), true);
+  await until('the next turn took both', () => store.getTask(t.id)?.unread?.map((m) => m.text).join('|') === 'and keep the old logo|Continue.');
+  runner.stop(t.id);
+});
+
 test('waiting too long: it starts on the server', async () => {
   const t = newTask();
   await say(t.id, t.prompt);
@@ -463,6 +486,29 @@ test('Start now overrides high pressure and stopping a waiting turn cancels its 
     assert.equal(store.getTask(cancelled.id)!.busy, false);
   } finally {
     runner.stop(t.id);
+    placement.placementDeps.load = load;
+  }
+});
+
+test('priority waiting chats resume ahead of older non-priority waiting chats', async () => {
+  const load = placement.placementDeps.load;
+  let psi: number | null = 68;
+  placement.placementDeps.load = () => ({ ...load(), psiFull60: psi });
+  const older = newTask();
+  const urgent = newTask();
+  try {
+    await say(older.id, older.prompt);
+    await say(urgent.id, urgent.prompt);
+    store.updateTask(urgent.id, { priority: { at: Date.now(), until: null } });
+    assert.ok(store.getTask(older.id)!.placeWait);
+    assert.ok(store.getTask(urgent.id)!.placeWait);
+    psi = placement.LIMITS.psiFull - 0.01;
+    await runner.retryPlaceWaits();
+    assert.equal(store.getTask(urgent.id)!.placeWait, null, 'priority chat resumes first');
+    assert.ok(store.getTask(older.id)!.placeWait, 'older non-priority chat waits for the next slot');
+  } finally {
+    runner.stop(older.id);
+    runner.stop(urgent.id);
     placement.placementDeps.load = load;
   }
 });

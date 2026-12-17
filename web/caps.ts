@@ -32,6 +32,16 @@ export type Caps = ServerCaps & {
   updater: boolean;
 };
 
+const BOTS_CAP_KEY = 'td-caps-bots';
+function cachedBotsCap(): boolean {
+  try {
+    const v = typeof localStorage !== 'undefined' ? localStorage.getItem(BOTS_CAP_KEY) : null;
+    if (v === '0') return false;
+    if (v === '1') return true;
+  } catch {}
+  return true;
+}
+
 const ALL: ServerCaps = {
   multiplayer: false,
   admin: true,
@@ -44,7 +54,7 @@ const ALL: ServerCaps = {
   vault: true,
   awakeReady: true,
   incognito: false,
-  bots: false,
+  bots: true,
 };
 
 /** The server's caps merged over "everything as before" (a field an older server leaves out stays on). */
@@ -52,9 +62,14 @@ export function serverCaps(c: Partial<ServerCaps> | null | undefined): ServerCap
   return { ...ALL, ...(c ?? {}) };
 }
 
-let current: ServerCaps = ALL;
+let current: ServerCaps = { ...ALL, bots: cachedBotsCap() };
 export function setCaps(c: Partial<ServerCaps> | null | undefined) {
   current = serverCaps(c);
+  try {
+    if (typeof localStorage !== 'undefined' && typeof c?.bots === 'boolean') {
+      localStorage.setItem(BOTS_CAP_KEY, c.bots ? '1' : '0');
+    }
+  } catch {}
 }
 export const getCaps = () => current;
 

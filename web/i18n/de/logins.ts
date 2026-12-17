@@ -146,6 +146,8 @@ export const DE_LOGINS: Record<string, string> = {
 
   // Taskdesk's own vaults (web/PasswordVaults.tsx)
   'Fills at once': 'Füllt sofort aus',
+  'Its sign-in is sealed to your devices: the server cannot read it alone': 'Seine Anmeldung ist an deine Geräte versiegelt: Der Server kann sie allein nicht lesen',
+  'Level: {level}': 'Stufe: {level}',
   'Agents use these logins without asking you. The key is on this server.': 'Agenten nutzen diese Logins, ohne dich zu fragen. Der Schlüssel liegt auf diesem Server.',
   'Asks you': 'Fragt dich',
   'A one-time code from the server, typed at Microsoft; it keeps its name and stays at “Asks you”': 'Ein Einmal-Code vom Server, den du bei Microsoft eingibst; der Connector behält seinen Namen und bleibt auf „Fragt dich“',
@@ -153,6 +155,7 @@ export const DE_LOGINS: Record<string, string> = {
   'Enter this code at Microsoft:': 'Gib diesen Code bei Microsoft ein:',
   'Open Microsoft': 'Microsoft öffnen',
   'Waiting for Microsoft…': 'Warte auf Microsoft…',
+  'Finish signing in at Microsoft. Taskdesk continues automatically.': 'Anmeldung bei Microsoft abschließen. Taskdesk macht automatisch weiter.',
   'Getting a code from Microsoft…': 'Code von Microsoft wird geholt…',
   '{name}: signed in again. Your chats use it from their next turn.': '{name}: wieder angemeldet. Deine Chats nutzen es ab ihrem nächsten Zug.',
   'the sign-in did not finish': 'die Anmeldung wurde nicht abgeschlossen',

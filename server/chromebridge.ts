@@ -387,6 +387,15 @@ function sharedWith(b: PersonBridge, c: ClientEntry, targetId: string | undefine
   return false;
 }
 
+/** `c` owns `targetId`: a tab it created or a popup of one; remembered for its task across reconnects. */
+function ownTarget(b: PersonBridge, c: ClientEntry, targetId: string) {
+  c.own.add(targetId);
+  if (!c.taskId) return;
+  let ids = b.created.get(c.taskId);
+  if (!ids) b.created.set(c.taskId, (ids = new Set()));
+  ids.add(targetId);
+}
+
 type Frame = Record<string, unknown>;
 type Info = { targetId?: string; openerId?: string; type?: string };
 
@@ -411,8 +420,7 @@ function toClient(b: PersonBridge, c: ClientEntry, m: Frame) {
     } else if (pend.method === 'Target.createTarget') {
       c.creating = Math.max(0, c.creating - 1);
       if (res && typeof res.targetId === 'string') {
-        c.own.add(res.targetId);
-        if (c.taskId) (b.created.get(c.taskId) ?? b.created.set(c.taskId, new Set()).get(c.taskId)!).add(res.targetId);
+        ownTarget(b, c, res.targetId);
         touchTab(b, c, res.targetId);
         b.claims.acquire(res.targetId, c.cid, c.label, { targetId: res.targetId });
       }
@@ -444,8 +452,10 @@ function toClient(b: PersonBridge, c: ClientEntry, m: Frame) {
     if (t.type && t.type !== 'page') return send(m);
     if (!mayUse(b, c, t.targetId)) {
       if (t.targetId && t.openerId && mayUse(b, c, t.openerId)) {
-        // A popup: of its own tab it is its own; of a shared tab it lasts as long as that share (OAuth, payment windows).
-        if (c.own.has(t.openerId)) c.own.add(t.targetId);
+        // A popup: of its own tab (or one remembered for its task) it is its own; of a shared tab it lasts as long as
+        // that share (OAuth, payment windows).
+        const ownOpener = c.own.has(t.openerId) || (!!c.taskId && !!b.created.get(c.taskId)?.has(t.openerId));
+        if (ownOpener) ownTarget(b, c, t.targetId);
         else c.via.set(t.targetId, c.via.get(t.openerId) ?? t.openerId);
       }
       else if (c.creating && method !== 'Target.targetInfoChanged') return void c.held.push(m);
@@ -851,9 +861,13 @@ export async function shareChromeTab(person: string | null | undefined, taskId: 
   const tab = view(b, taskId, t);
   const owner = b.shareOwner.get(tabId);
   if (owner && owner !== taskId) throw status(`Tab "${tab.title || tab.url}" is shared with another chat. It can use it until that chat unshares it.`, 409);
-  // A tab another task's agent opened (or a popup of its shared tab) stays that task's, whatever its claim says.
+  // A tab another task's agent opened (or a popup of its own tab) stays that task's, also while its client is
+  // disconnected and whatever its claim says.
   for (const c of b.clients.values()) {
     if (c.taskId !== taskId && (c.own.has(t.targetId) || c.via.has(t.targetId))) throw status(`Tab "${tab.title || tab.url}" belongs to another agent (${c.label}). Share one of the person's own tabs.`, 409);
+  }
+  for (const [ownerTask, ids] of b.created) {
+    if (ownerTask !== taskId && ids.has(t.targetId)) throw status(`Tab "${tab.title || tab.url}" belongs to another agent. Share one of the person's own tabs.`, 409);
   }
   if (tab.claimedBy && tab.claimedBy !== 'this chat') throw status(`Tab "${tab.title || tab.url}" is in use by another agent (${tab.claimedBy}). Share another tab or wait until it finishes.`, 409);
   // A tab Chrome put to sleep runs no page script until it loads again; the extension reloads it first (1.1.1+).

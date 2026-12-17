@@ -76,6 +76,9 @@ function readClock(s: string) {
   };
 }
 
+const NEXT_WORDS = new Set(['next', 'nächste', 'nächsten', 'nächstes', 'nächster']);
+const THIS_WORDS = new Set(['this', 'diese', 'diesen', 'dieses']);
+
 function parseDay(s: string): NamedDay | null {
   const words = s.split(' ');
   const take = (n: number) => words.slice(n).join(' ');
@@ -83,12 +86,15 @@ function parseDay(s: string): NamedDay | null {
   if (w0 === 'today' || w0 === 'heute') return { day: { kind: 'offset', days: 0 }, rest: take(1) };
   if (/^(tomorrow|tmrw|tmr|tom|morgen)$/.test(w0)) return { day: { kind: 'offset', days: 1 }, rest: take(1) };
   if (w0 === 'übermorgen' || (w0 === 'day' && w1 === 'after' && w2 === 'tomorrow')) return { day: { kind: 'offset', days: 2 }, rest: take(w0 === 'day' ? 3 : 1) };
-  const isNext = w0 === 'next' || w0 === 'this' || w0 === 'nächsten' || w0 === 'nächste';
+  // German "next" and "this" change with the noun: nächste Woche, nächsten Montag, nächstes Wochenende, nächster Monat;
+  // diese Woche, diesen Montag, dieses Wochenende.
+  const isThis = THIS_WORDS.has(w0);
+  const isNext = isThis || NEXT_WORDS.has(w0);
   const word = isNext ? w1 : w0;
   const used = isNext ? 2 : 1;
   if (word === 'week' || word === 'woche') return isNext ? { day: { kind: 'weekday', weekday: 1 }, rest: take(used) } : null;
   if (word === 'weekend' || word === 'wochenende' || (word === 'the' && w1 === 'weekend'))
-    return { day: { kind: 'weekend', ...(isNext && w0 !== 'this' ? { next: true } : {}) }, rest: take(word === 'the' ? 2 : used) };
+    return { day: { kind: 'weekend', ...(isNext && !isThis ? { next: true } : {}) }, rest: take(word === 'the' ? 2 : used) };
   if (word === 'month' || word === 'monat') {
     if (!isNext) return null;
     return { day: { kind: 'month', months: 1, first: true }, rest: take(used) };
@@ -225,6 +231,9 @@ export function readReminder(text: string): Reminder | null {
   if (leadingBareHour && (day || relative) && !part) return null;
   const time: ClockTime | undefined = clock ? [clock.hour, clock.minute] : part;
   if (time && clock?.inferHalfDay && part && part[0] > 12 && time[0] < 12) time[0] += 12;
+  // Around noon (noon, lunch, mittag) a bare hour up to 6 is after noon: "lunch at 1" is 13:00, not 1:00 in the night;
+  // "lunch at 11:30" stays the morning.
+  if (time && clock?.inferHalfDay && part && part[0] === 12 && time[0] >= 1 && time[0] <= 6) time[0] += 12;
   // Midnight after an evening ends that evening: "tonight at 12", "tonight 12am" and "tomorrow night 0:30" are the 0:00
   // or 0:30 that follows, not noon or the small hours before. Hour 24 is 0:00 of the next day, as in ISO times.
   if (time && clock && part && part[0] >= 18 && (time[0] === 0 || (time[0] === 12 && clock.inferHalfDay))) time[0] = 24;

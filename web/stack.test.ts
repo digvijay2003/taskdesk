@@ -5,7 +5,21 @@ import fs from 'node:fs';
 import * as S from './stack.ts';
 import type { ChatEvent, StackData } from './api.ts';
 
-type Case = { name: string; fn: string; stack?: StackData; skipped?: string[]; at?: string | null; from?: string | null; card?: string; events?: ChatEvent[]; want: unknown };
+type Case = {
+  name: string;
+  fn: string;
+  stack?: StackData;
+  skipped?: string[];
+  at?: string | null;
+  from?: string | null;
+  card?: string;
+  events?: ChatEvent[];
+  pending?: Record<string, S.PendingPick>;
+  inFlight?: string[];
+  option?: number;
+  actor?: string | null;
+  want: unknown;
+};
 const file = JSON.parse(fs.readFileSync(new URL('./stack.cases.json', import.meta.url), 'utf8')) as { stack: StackData; cases: Case[] };
 
 for (const c of file.cases) {
@@ -20,6 +34,14 @@ for (const c of file.cases) {
           return S.currentOf(s, c.skipped, c.at)?.id ?? null;
         case 'nextAfter':
           return S.nextAfter(s, c.skipped ?? [], c.from ?? null);
+        case 'nextAfterPending': {
+          const eff: StackData = { ...s, cards: S.applyPendingPicks(s.cards, c.pending ?? {}) };
+          return S.nextAfter(eff, c.skipped ?? [], c.from ?? null);
+        }
+        case 'decisionPhase':
+          return S.decisionPhase(card(c.card!), new Set(c.inFlight ?? []));
+        case 'resolvePickConflict':
+          return S.resolvePickConflict(card(c.card!), c.option ?? 0, c.actor ?? null);
         case 'previousOf':
           return S.previousOf(s, c.from ?? null);
         case 'waitsFor':

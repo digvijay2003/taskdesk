@@ -9,6 +9,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.text.style.TextOverflow
 import dev.taskdesk.mobile.FolderSearch
+import dev.taskdesk.mobile.SearchMatch
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -139,28 +140,54 @@ internal fun DefaultFolderRow(s: PersonalSettings, folders: (suspend () -> List<
         scope.launch { list = runCatching { folders?.invoke() }.getOrNull().orEmpty() }
     }
     if (open) {
-        fun pick(path: String?) { open = false; scope.launch { s.put("defaultFolder", path) } }
-        val rows = FolderSearch.rows(list, q)
-        AlertDialog(
-            onDismissRequest = { open = false },
-            title = { Text(tr(SettingsTree.Behavior.DEFAULT_FOLDER)) },
-            text = {
-                Column {
-                    SearchField(q, { q = it }, tr("Search folders, or type a path"))
-                    LazyColumn(Modifier.heightIn(max = 360.dp).padding(top = 8.dp)) {
-                        if (q.isBlank()) item { FolderPick(tr("No default folder"), null, current == null) { pick(null) } }
-                        items(rows, key = { (if (it.typed) "t:" else "f:") + it.path }) { r ->
-                            if (r.typed) FolderPick(tr("Use {path}", "path" to r.path), null, false) { pick(r.path) }
-                            else FolderPick(r.path.trimEnd('/').substringAfterLast('/'), r.path + if (r.recent) " · " + tr("Recent") else "", r.path == current, query = q) { pick(r.path) }
-                        }
-                        if (rows.isEmpty() && q.isNotBlank()) item { SearchEmpty(q, tr("folders"), { q = "" }) }
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = { open = false }) { Text(tr("Cancel")) } },
+        FolderSearchDialog(
+            title = tr(SettingsTree.Behavior.DEFAULT_FOLDER),
+            folders = list,
+            current = current,
+            noneLabel = tr("No default folder"),
+            noneValue = null,
+            onPick = { path -> open = false; scope.launch { s.put("defaultFolder", path) } },
+            onDismiss = { open = false },
         )
     }
+}
+
+/**
+ * Reusable folder search dialog (FolderSearch): searches folders by substring or takes a typed path (~ or /),
+ * with a top "No default folder" or "Automatic" choice.
+ */
+@Composable
+internal fun FolderSearchDialog(
+    title: String,
+    folders: List<Folder>,
+    current: String?,
+    noneLabel: String,
+    noneValue: String?,
+    onPick: (String?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var q by remember { mutableStateOf("") }
+    val rows = FolderSearch.rows(folders, q)
+    val showNone = SearchMatch.terms(q).isEmpty() || (noneValue != null && SearchMatch.matches(listOf("automatic", noneLabel), q))
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column {
+                SearchField(q, { q = it }, tr("Search folders, or type a path"))
+                LazyColumn(Modifier.heightIn(max = 360.dp).padding(top = 8.dp)) {
+                    if (showNone) item { FolderPick(noneLabel, null, current == noneValue) { onPick(noneValue) } }
+                    items(rows, key = { (if (it.typed) "t:" else "f:") + it.path }) { r ->
+                        if (r.typed) FolderPick(tr("Use {path}", "path" to r.path), null, false) { onPick(r.path) }
+                        else FolderPick(r.path.trimEnd('/').substringAfterLast('/'), r.path + if (r.recent) " · " + tr("Recent") else "", r.path == current, query = q) { onPick(r.path) }
+                    }
+                    if (rows.isEmpty() && !showNone && q.isNotBlank()) item { SearchEmpty(q, tr("folders"), { q = "" }) }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel")) } },
+    )
 }
 
 @Composable

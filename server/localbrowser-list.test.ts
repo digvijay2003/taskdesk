@@ -85,9 +85,12 @@ test('localBrowserFailure: a page whose server is gone says so; restartAsk names
   assert.equal(localBrowserFailure('http://LOCALHOST:5173/', 'ERR_CONNECTION_REFUSED'), 'local');
   assert.equal(localBrowserFailure('http://0.0.0.0:5173/', 'ERR_CONNECTION_REFUSED'), 'local');
   assert.equal(localBrowserFailure('https://host.tailXXXX.ts.net:5774/', 'ERR_NAME_NOT_RESOLVED'), 'other');
+  assert.equal(localBrowserFailure('http://0123456789abcdef.share.localhost:38649/', 'HTTP_502', true), 'other');
   const ask = restartAsk({ url: 'https://host.tailXXXX.ts.net:5774/', label: 'AI models demo' });
   assert.match(ask, /"AI models demo" \(https:\/\/host\.tailXXXX\.ts\.net:5774\/\)/);
   assert.match(ask, /start its server again/);
+  const askErr = restartAsk({ url: 'taskdesk://netshare/0123456789abcdef', label: 'Demo', detail: 'HPE_INVALID_CONTENT_LENGTH' });
+  assert.match(askErr, /did not load: HPE_INVALID_CONTENT_LENGTH/);
 });
 
 test('localBrowserAddress: host and port for web pages, empty for task files', () => {

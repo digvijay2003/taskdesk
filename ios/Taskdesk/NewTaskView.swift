@@ -4,6 +4,8 @@ struct NewTaskView: View {
     /// New task in a project (Projects.swift): the head says so and the task goes into it (`projectId`); the project's
     /// folder replaces Automatic on the server, a folder picked here wins.
     var project: ProjectsInfo.Project? = nil
+    /// Opened from Scheduled ("New scheduled chat"): start with Repeat enabled.
+    var startRepeat: Bool = false
     let onCreated: (String) -> Void
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss
@@ -17,17 +19,39 @@ struct NewTaskView: View {
     @State private var place = ""
     /// Incognito: the agent runs in an empty box and knows nothing of the person. No folder, no place.
     @State private var incognito = false
+    /// Repeat on a schedule (web/repeat.ts).
+    @State private var repeatSchedule: RepeatSchedule
+    @State private var pickingRepeat = false
+    @State private var showFolderRef = false
+    @State private var folderRefFromAt = false
+
+    init(project: ProjectsInfo.Project? = nil, startRepeat: Bool = false, onCreated: @escaping (String) -> Void) {
+        self.project = project
+        self.startRepeat = startRepeat
+        self.onCreated = onCreated
+        _repeatSchedule = State(initialValue: startRepeat ? .weekdayDefault : .off)
+        _pickedProjectId = State(initialValue: project?.id)
+    }
     /// The model picked here (nil: the default model; provider "auto": Automatic) and its options (reasoning, speed, …).
     @State private var model: ModelRows.Pick?
     @State private var traits: ModelOptions.Traits = [:]
     @State private var models: [ModelItem] = []
     @State private var providers: [ProviderUsage] = []
     @State private var pickingModel = false
+    @State private var showHireBot = false
     @State private var error: String?
     /// The project of a draft that did not start and came back here (when New task opened outside a project).
     @State private var draftProject: String?
+    /// The project picked on New task (defaults to `project?.id` when opened from a project).
+    @State private var pickedProjectId: String?
+    @State private var creatingProject = false
     /// The waiting draft this New task took: it waits again when New task closes without Start (#3123).
     @State private var took: WaitingDraft?
+
+    private var activeProject: ProjectsInfo.Project? {
+        guard let id = pickedProjectId else { return nil }
+        return store.projects?.project(id) ?? (project?.id == id ? project : nil)
+    }
     @FocusState private var focused: Bool
     // Held, not observed (see TaskDetailView): only the voice row below observes them. Owned by VoiceRecorder, so
     // closing New task never ends a recording (the RecordingPill shows it until the person ends it).
@@ -58,7 +82,14 @@ struct NewTaskView: View {
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                         .allowsHitTesting(false)
                                 }
-                                TextField(livePreview.isEmpty ? tr("What should the agent do?") : "", text: $prompt, axis: .vertical)
+                                TextField(livePreview.isEmpty ? tr("What should the agent do?") : "", text: Binding(get: { prompt }, set: { next in
+                                    let grew = next.count == prompt.count + 1
+                                    prompt = next
+                                    if grew && FolderRefRules.atTrigger(next) && store.api != nil && !store.offline && !incognito {
+                                        folderRefFromAt = true
+                                        showFolderRef = true
+                                    }
+                                }), axis: .vertical)
                                     .lineLimit(4 ... 12).focused($focused)
                                     .pastesFiles(into: files, api: store.api, focused: focused)
                             }
@@ -71,7 +102,11 @@ struct NewTaskView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             HStack(alignment: .center, spacing: 8) {
                                 if voice.phase == .idle {
-                                    AttachButton(files: files, api: store.api).composerSlot()
+                                    AttachButton(files: files, api: store.api,
+                                                 onFolderRef: (store.api != nil && !store.offline && !incognito) ? {
+                                                     folderRefFromAt = false
+                                                     showFolderRef = true
+                                                 } : nil).composerSlot()
                                     DictationStatus(dictation: dictation, quietWhileRecording: true)
                                     Spacer()
                                 } else {
@@ -89,7 +124,29 @@ struct NewTaskView: View {
                             DictationJobStatus(box: DictationJobs.newTask)
                         }
                     }
-                    if !files.isEmpty { AttachmentChips(files: files) }
+                    if !files.isEmpty {
+                        AttachmentChips(files: files) { n in
+                            prompt = ImageRefRules.insertRef(prompt, n)
+                        }
+                    }
+                }
+                if !incognito {
+                    Section {
+                        Button { pickingRepeat = true } label: {
+                            HStack(spacing: 8) {
+                                Label(tr("Repeat"), systemImage: "repeat").foregroundStyle(Palette.ink)
+                                Spacer(minLength: 8)
+                                Text(repeatSchedule.words).foregroundStyle(.secondary).lineLimit(1)
+                                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.inkFaint)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    } footer: {
+                        if repeatSchedule.kind != .off {
+                            Text(tr("First run starts now, then it repeats on this schedule."))
+                        }
+                    }
                 }
                 if !voiceOutbox.unsentNewTasks.isEmpty {
                     Section {
@@ -102,24 +159,83 @@ struct NewTaskView: View {
                     Section {
                         Toggle(isOn: $incognito) { Label(tr("Incognito"), systemImage: "eyeglasses") }
                             .tint(Palette.live) // the global tint (ink) is near white in dark mode: the white knob would vanish
+                            .onChange(of: incognito) { _, on in
+                                if on {
+                                    pickedProjectId = nil
+                                    repeatSchedule.kind = .off
+                                }
+                            }
                     } footer: {
                         Text(incognito ? tr("The agent runs in an empty box. It knows nothing of you, your files, memory or connectors, and nothing of the server.") : tr("An agent that knows nothing of you."))
+                    }
+                }
+                if !incognito {
+                    Section {
+                        Menu {
+                            Button {
+                                pickedProjectId = nil
+                            } label: {
+                                if activeProject == nil { Label(tr("No project"), systemImage: "checkmark") } else { Text(tr("No project")) }
+                            }
+                            if let list = store.projects?.projects, !list.isEmpty {
+                                ForEach(list) { p in
+                                    Button {
+                                        pickedProjectId = p.id
+                                    } label: {
+                                        if activeProject?.id == p.id { Label(p.name, systemImage: "checkmark") } else { Text(p.name) }
+                                    }
+                                }
+                            }
+                            Divider()
+                            Button(tr("New project…"), systemImage: "folder.badge.plus") {
+                                creatingProject = true
+                            }
+                            .disabled(store.offline)
+                        } label: {
+                            HStack(spacing: 8) {
+                                Text(tr("Project")).foregroundStyle(Palette.ink)
+                                Spacer(minLength: 8)
+                                Text(activeProject?.name ?? tr("No project")).foregroundStyle(.secondary).lineLimit(1)
+                                Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(Palette.inkFaint)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                if store.me?.caps?.bots == true && !incognito && files.isEmpty && activeProject == nil {
+                    Section {
+                        Button { showHireBot = true } label: {
+                            Label(tr("Hire a Bot"), systemImage: "person.badge.plus")
+                        }
+                        .disabled(store.offline)
+                    } footer: {
+                        Text(tr("A teammate with a job and its own schedule"))
                     }
                 }
                 // Developer off (Optional features): no folder, model or place here, like the web's New task; the task
                 // starts on the Automatic folder, the default model and the default place (`create`).
                 if !incognito && store.developer {
                 Section {
-                    Picker(tr("Folder"), selection: $cwd) {
-                        Text(tr("Automatic")).tag("auto")
-                        ForEach(folders, id: \.path) { f in
-                            Text((f.path as NSString).lastPathComponent + (f.recent ? "" : " ·")).tag(f.path)
+                    NavigationLink {
+                        FolderSearchView(
+                            current: cwd,
+                            title: tr("Folder"),
+                            noneLabel: tr("Automatic"),
+                            noneValue: "auto",
+                            initialFolders: folders
+                        ) { picked in
+                            cwd = picked ?? "auto"
+                        }
+                    } label: {
+                        LabeledContent(tr("Folder")) {
+                            Text(cwd == "auto" ? tr("Automatic") : DefaultFolderRow.name(cwd))
+                                .foregroundStyle(.secondary)
                         }
                     }
-                    .pickerStyle(.navigationLink)
                     if !cwd.isEmpty && cwd != "auto" { Text(cwd).font(.caption).foregroundStyle(.secondary) }
                 } footer: {
-                    if cwd == "auto", let f = project?.cwd, !f.isEmpty {
+                    if cwd == "auto", let f = activeProject?.cwd, !f.isEmpty {
                         Text(tr("Default working folder: {folder}", ["folder": f]))
                     } else if cwd == "auto" { Text(tr("Taskdesk picks the folder from the chat, or makes a new one.")) }
                 }
@@ -158,7 +274,32 @@ struct NewTaskView: View {
                     }
                 }
             }
-            .navigationTitle(project.map { tr("New chat in {project}", ["project": $0.name]) } ?? tr("New chat"))
+            .sheet(isPresented: $creatingProject) {
+                ProjectEditorSheet(onCreated: { id in pickedProjectId = id })
+                    .environmentObject(store)
+            }
+            .sheet(isPresented: $showHireBot) {
+                HireBotSheet(initial: prompt) { id in
+                    dismiss()
+                    onCreated(id)
+                }
+                .environmentObject(store)
+            }
+            .sheet(isPresented: $pickingRepeat) {
+                RepeatPickerSheet(initial: repeatSchedule, edit: false) { picked in
+                    repeatSchedule = picked
+                }
+            }
+            .sheet(isPresented: $showFolderRef) {
+                if let api = store.api {
+                    let base = cwd == "auto" ? (activeProject?.cwd ?? "") : cwd
+                    FolderRefPicker(api: api, base: base) { label in
+                        prompt = FolderRefRules.insertFolder(prompt, label: label, replaceTrailingAt: folderRefFromAt)
+                        folderRefFromAt = false
+                    }
+                }
+            }
+            .navigationTitle(activeProject.map { tr("New chat in {project}", ["project": $0.name]) } ?? tr("New chat"))
             .scrollDismissesKeyboard(.interactively)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -172,6 +313,8 @@ struct NewTaskView: View {
             .onChange(of: store.shared) { _, _ in takeShared() }
             // A dictated text that is ready goes into the box while New task shows (DictationJobs).
             .onAppear {
+                files.onImageAdded = { n in prompt = ImageRefRules.insertRef(prompt, n) }
+                files.onImageRemoved = { n in prompt = ImageRefRules.dropRef(prompt, n) }
                 DictationJobs.shared.show(DictationJobs.newTask) { said in prompt = LiveSpeech.join(prompt, said) }
                 VoiceRecorder.shared.show(DictationJobs.newTask)
             }
@@ -193,6 +336,7 @@ struct NewTaskView: View {
                         prompt = w.text
                         kept = (w.id, w.text)
                         draftProject = w.projectId
+                        if pickedProjectId == nil { pickedProjectId = w.projectId }
                         error = w.error
                         took = w
                     }
@@ -314,7 +458,7 @@ struct NewTaskView: View {
             CapsuleButton(tr("Delete"), danger: true) { withAnimation { voiceOutbox.discard(it.id) } }
             CapsuleButton(tr("Send"), primary: true) {
                 guard let n = it.newTask else { return }
-                store.add(pendingTask(id: it.taskId, text: it.typed, voice: true, cwd: n.cwd, place: n.place ?? "", incognito: n.incognito))
+                store.start(pendingTask(id: it.taskId, text: it.typed, voice: true, cwd: n.cwd, place: n.place ?? "", incognito: n.incognito))
                 voiceOutbox.retry(it.id, store: store)
                 dismiss()
                 onCreated(it.taskId)
@@ -350,13 +494,15 @@ struct NewTaskView: View {
         let t = pendingTask(id: id, text: text, voice: file != nil, cwd: cwd, place: place, incognito: incognito)
         let files = self.files
         let pick = incognito || !dev ? nil : model, picks = incognito || !dev ? [:] : traits
-        let projectId = project?.id ?? draftProject
+        let projectId = incognito ? nil : activeProject?.id
+        let repeatCron = (incognito || file != nil) ? nil : repeatSchedule.toCron()
+        let tz = repeatCron != nil ? TimeZone.current.identifier : nil
         // The new task shows under its project at once (the projects are read again only every 20 s).
         if let projectId, !incognito { store.projects?.taskProjects[id] = projectId }
         if let file {
             let st = store
             took = nil
-            store.add(t)
+            store.start(t)
             dismiss()
             onCreated(id)
             Task {
@@ -370,19 +516,22 @@ struct NewTaskView: View {
         }
         guard let api = store.api else { return }
         took = nil
-        store.add(t)
+        store.start(t)
         dismiss()
         onCreated(id)
         Task {
             do {
                 let full = await files.composeWhenReady(text)
-                _ = try await api.newTask(prompt: full, cwd: incognito ? "" : cwd, place: place.isEmpty ? nil : place, id: id, incognito: incognito,
-                                       provider: pick?.provider, model: pick?.model, traits: picks, projectId: projectId)
+                let repeatCron = incognito ? nil : repeatSchedule.toCron()
+                let created = try await api.newTask(prompt: full, cwd: incognito ? "" : cwd, place: place.isEmpty ? nil : place, id: id, incognito: incognito,
+                                       provider: pick?.provider, model: pick?.model, traits: picks, projectId: projectId, repeatCron: repeatCron, tz: tz)
+                store.finishStarting(id, task: created)
                 if projectId != nil { store.projectsDue() }
                 _ = await store.refresh()
             } catch {
                 // The answer may be what got lost: when the server knows the id, the task did start.
                 if await api.taskExists(id) == true {
+                    store.finishStarting(id)
                     _ = await store.refresh()
                     return
                 }
@@ -529,7 +678,7 @@ struct SettingsView: View {
                 HStack {
                     Label(tr(e.key), systemImage: e.icon)
                     Spacer()
-                    if store.brokenLogins > 0 { Text(tr("{n} need you", ["n": store.brokenLogins])).font(.caption.weight(.semibold)).foregroundStyle(.red) }
+                    if store.brokenLogins > 0 { Badge(tr("{n} need you", ["n": store.brokenLogins]), tone: .bad, size: .sm) }
                 }
             }
         case "connector-github":
@@ -540,7 +689,7 @@ struct SettingsView: View {
                 HStack {
                     Label(tr(e.key), systemImage: e.icon)
                     Spacer()
-                    if keysNeed > 0 { Text(tr("{n} need you", ["n": keysNeed])).font(.caption.weight(.semibold)).foregroundStyle(.red) }
+                    if keysNeed > 0 { Badge(tr("{n} need you", ["n": keysNeed]), tone: .bad, size: .sm) }
                 }
             }
         case "mac":
@@ -574,7 +723,7 @@ struct SettingsView: View {
                     Label(tr(e.key), systemImage: e.icon)
                     Spacer()
                     if apps.contains(where: \.warn) {
-                        Text(tr("Needs you")).font(.caption.weight(.semibold)).foregroundStyle(.red)
+                        Badge(tr("Needs you"), tone: .bad, size: .sm)
                     } else if linked > 0 {
                         Text(tr("{n} linked", ["n": linked])).font(.caption).foregroundStyle(.secondary)
                     } else if let f = facts, !f.on("assistant") {
@@ -780,6 +929,7 @@ struct AppView: View {
     @EnvironmentObject var store: Store
     @ObservedObject private var l10n = L10n.shared
     @AppStorage(Store.chatFullscreenKey) private var chatFullscreen = false
+    @AppStorage(AppTheme.key) private var appThemeRaw = AppTheme.system.rawValue
     @AppStorage(LinkOpening.whereKey) private var linksWhere = ""
     @AppStorage(Haptics.key) private var haptics = true
     @AppStorage(SideHide.key) private var hiddenSectionsRaw = ""
@@ -795,6 +945,11 @@ struct AppView: View {
                 Picker(tr(A.language), selection: Binding(get: { l10n.lang }, set: { l in Task { await setLanguage(l) } })) {
                     Text("English").tag(Lang.en) // i18n-ignore: a language's own name, the same in every language
                     Text("Deutsch").tag(Lang.de) // i18n-ignore
+                }
+                Picker(tr(A.appearance), selection: Binding<AppTheme>(get: { AppTheme(rawValue: appThemeRaw) ?? .system }, set: { appThemeRaw = $0.rawValue })) {
+                    Text(tr("System")).tag(AppTheme.system)
+                    Text(tr("Light")).tag(AppTheme.light)
+                    Text(tr("Dark")).tag(AppTheme.dark)
                 }
                 if store.pairing != nil, store.pairing?.isDemo != true { FeatureSwitch(id: "developer") }
                 // clipboard_set (server/clipboard.ts): on all the person's devices; this phone copies while the app is open.

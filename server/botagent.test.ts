@@ -18,7 +18,7 @@ const { callApi, resolveSelfPath, taskdeskTools } = await import('./tools.ts');
 const { agentAppend } = await import('./prompts.ts');
 const { LOCAL_CTX } = await import('./ctx.ts');
 
-test('a Bot can propose tracking but only its owner can approve work or start an extra check', async () => {
+test('a Bot can propose and start tracking, while only its owner can approve work or start an extra check', async () => {
   const task = store.createTask({ prompt: 'x', cwd: dir, model: 'opus' });
   const base = `/api/tasks/${task.id}`;
   const agent = { ...LOCAL_CTX, via: task.id };
@@ -26,7 +26,12 @@ test('a Bot can propose tracking but only its owner can approve work or start an
   const proposal = { action: 'propose', metric: 'CI time', source: 'Daily CI median', unit: 'min', target: 5, direction: 'down', value: 13 };
   assert.equal((await callApi(agent, 'POST', `${base}/bot`, { goal: proposal })).status, 200);
   const id = store.getTask(task.id)!.bot!.goal!.id;
-  assert.equal((await callApi(LOCAL_CTX, 'POST', `${base}/bot`, { goal: { action: 'track', id } })).status, 200);
+  assert.equal((await callApi(agent, 'POST', `${base}/bot`, { goal: { action: 'track', id } })).status, 200);
+  assert.equal(store.getTask(task.id)?.bot?.goal?.tracking, true);
+  // A second goal can also be proposed with tracking enabled directly in one call.
+  const proposal2 = { action: 'propose', metric: 'Queue depth', source: 'Daily queue median', unit: 'PRs', target: 2, direction: 'down', value: 7, tracking: true };
+  assert.equal((await callApi(agent, 'POST', `${base}/bot`, { goal: proposal2 })).status, 200);
+  assert.equal(store.getTask(task.id)?.bot?.moreGoals?.[0]?.tracking, true);
   assert.equal((await callApi(agent, 'POST', `${base}/bot`, { goal: { action: 'approve', id } })).status, 400);
   assert.equal((await callApi(LOCAL_CTX, 'POST', `${base}/bot`, { goal: { action: 'approve', id } })).status, 200);
   assert.equal((await callApi(agent, 'POST', `${base}/run-job`, { jobId: id })).status, 403);
@@ -38,9 +43,19 @@ test('a Bot can propose tracking but only its owner can approve work or start an
   const { addJob } = await import('./addjob.ts');
   addJob(task.id, { cron: goalJob().cron, prompt: 'other' });
   assert.ok(goalJob().paused, 'a schedule at the same time does not take over or resume the goal check');
-  assert.equal(store.getTask(task.id)!.workflow!.jobs.length, 2);
+  assert.equal(store.getTask(task.id)!.workflow!.jobs.length, 3);
   assert.equal((await callApi(LOCAL_CTX, 'POST', `${base}/resume-job`, { jobId: id })).status, 200);
   assert.equal(goalJob().paused, null);
+  // Only the person can set or change a Bot's AI usage limit.
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `${base}/bot`, { aiLimit: { mode: 'subscription', pct: 25 } })).status, 200);
+  assert.deepEqual(store.getTask(task.id)?.bot?.aiLimit, { mode: 'subscription', pct: 25 });
+  assert.equal((await callApi(agent, 'POST', `${base}/bot`, { aiLimit: { mode: 'spend', usd: 50 } })).status, 403);
+  assert.equal((await callApi(agent, 'POST', `${base}/bot`, { aiLimit: null })).status, 403);
+  assert.deepEqual(store.getTask(task.id)?.bot?.aiLimit, { mode: 'subscription', pct: 25 });
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `${base}/bot`, { aiLimit: { mode: 'spend', usd: 25 } })).status, 200);
+  assert.deepEqual(store.getTask(task.id)?.bot?.aiLimit, { mode: 'spend', usd: 25 });
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `${base}/bot`, { aiLimit: null })).status, 200);
+  assert.equal(store.getTask(task.id)?.bot?.aiLimit, undefined);
 });
 
 test('an agent renames its own Bot and changes its job; a higher budget waits for the person’s card', async () => {
@@ -113,10 +128,10 @@ test('a session can turn itself into a Bot through the api tool using /api/tasks
   assert.equal(res.isError, undefined, res.content[0]?.text);
   const updated = store.getTask(t.id)!;
   assert.equal(updated.bot?.name, 'Growth Bot');
-  assert.equal(updated.bot?.face, '🚀');
+  assert.equal(updated.bot?.face, 'g:smile');
   assert.equal(updated.bot?.level, 1);
   assert.equal(updated.bot?.company, 'Acme');
-  assert.equal(updated.title, '🚀 Growth Bot');
+  assert.equal(updated.title, 'Growth Bot');
 });
 
 test('a new Bot gets its folder on disk, and its agent reads it with GET /api/tasks/self/bot', async () => {

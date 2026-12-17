@@ -211,7 +211,7 @@ export const UNDO_TABLE: Record<string, Entry> = {
   // The GitHub App of the sign-in: a change drops the old app's token, so going back needs a new sign-in too.
   setGithubApp: { what: () => t("Changed the GitHub App"), why: () => t("Set the other app again in Settings › Connectors › GitHub and sign in again.") },
   // Server browser
-  setHomeIp: { what: () => t("Changed the home IP settings"), why: () => t("Change it again in the browser's settings.") },
+  setHomeIp: { what: () => t("Changed the residential IP settings"), why: () => t("Change it again in the browser's settings.") },
   setCardTick: { what: () => t("Changed a card's tickbox"), why: () => t("Click it again on the card.") },
   browserRoute: { what: () => t("Changed where a site goes out"), why: () => t("Change it again in the browser's settings.") },
   setSensitiveSites: { what: () => t("Changed the sensitive sites"), why: () => t("Change the list again.") },
@@ -295,6 +295,8 @@ export const AT_CLICK = [
   "stackPick", "stackUndo", "stackClose",
   // Keybindings (Keybindings.tsx): a changed key and "Reset all" record their step, whose undo saves the keys as they were.
   "setKeybinding", "resetKeybindings",
+  // Settings › Environments (Environments.tsx): renaming a device records its undo step at the click.
+  "meshRename", "macRename",
 ];
 /** Calls that change nothing a person would take back: they read, check, open or preview something, or keep an edit
  *  that has its own undo (the file editor's ⌘Z). */

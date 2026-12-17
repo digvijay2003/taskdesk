@@ -1,7 +1,7 @@
 import { metrics } from '../goaltypes.ts';
 import { changeMetric, trackingJob } from '../botgoal.ts';
 // Tasks: the list, a new task, and everything done to one task (reply, cards, model, place, archive, terminals, …).
-import { closeStack, pickCard, undoCard } from '../stackflow.ts';
+import { closeStack, pickCard, stackSnapshotOf, undoCard } from '../stackflow.ts';
 import path from 'node:path';
 import { claudeOptions, parseTraits, triggerDetail, type OptionDescriptor, type Traits } from '../../web/modeloptions.ts';
 import { projectChats } from '../projectcontext.ts';
@@ -18,17 +18,17 @@ import { answerOffer, buildReport, getStored, mask, previewOf, reportRepo, repor
 import { githubReportPrompt } from '../prompts.ts';
 import type { Router } from './router.ts';
 import { expandHome, json, jsonCached, jsonCachedBy, jsonVersioned, readBody, route } from './router.ts';
-import { archivePage, archiveQuery, listOf, slimTask } from '../tasklist.ts';
+import { archiveCounts, archivePage, archiveQuery, listOf, slimTask } from '../tasklist.ts';
 import { modelFor } from './accounts.ts';
 import { listAccounts } from '../accounts.ts';
 import { folders, gitInfoAs } from './system.ts';
 import { FileError, allFiles, changesOf, grepFiles, readPath, writePath } from '../taskfiles.ts';
 import { jobZone, personZone, timeLabel, zoneOrNull } from '../cronzone.ts';
-import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, setTaskRouteMode, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, send, startHeld, stop, takeUnread, isRunning, summarize, transcript, HANDOVER_CHARS, backOf } from '../runner.ts';
+import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, setTaskRouteMode, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, goOnAfterMove, send, startHeld, stop, takeUnread, isRunning, summarize, transcript, HANDOVER_CHARS, backOf } from '../runner.ts';
 import { ownerName } from '../tools.ts';
 import { baseIdOf, elsewhereProblem, engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, providerStatus, label as modelLabel } from '../providers.ts';
 import { hubName, isServer } from '../mode.ts';
-import { unsupported } from '../engines.ts';
+import { can as engineCan, unsupported } from '../engines.ts';
 import { autoStart, defaultProvider, looksReady, subscriptionOf } from '../modelready.ts';
 import { afterCardCommand, explainText, withNote } from '../asks.ts';
 import { askOnCard } from '../cardqaflow.ts';
@@ -36,7 +36,9 @@ import { approveCardCommand, autoBy, log as logMac, macAuto, setMacAuto, setMacN
 import { addEvent, copyEvents, createTask, eventsPage, eventsSince, eventsVersion, getEvents, getTask, listTasks, tasksFor, tasksVersion, patchEvent, updateTask, deleteTask, type ChatEvent, type Command, type CreatedBy, type Task } from '../store.ts';
 import { isEmoji, toggleReaction, reactTarget } from '../../web/reactions.ts';
 import { issueKeys, linearIssues } from '../linear.ts';
-import { openTerminal, plainTail } from '../terminal.ts';
+import { phonePanel } from '../phonepanel.ts';
+import { shellBlock } from '../phoneterminal.ts';
+import { openTerminal, phoneSession, phoneIO, plainTail } from '../terminal.ts';
 import { botsShown, currentPerson, getSettings, noteGitFolder, saveSettings, userName } from '../settings.ts';
 import { getPlace, isRemote, listPlaces } from '../places.ts';
 import { AUTO, choosePlace } from '../auto.ts';
@@ -58,7 +60,8 @@ import { planOf } from '../../web/plan.ts';
 import { activity, byOf, refOf } from '../activity.ts';
 import { addJob, checkCron, normalizeCron } from '../addjob.ts';
 import { botDirOf } from '../../web/botdir.ts';
-import { botFrom, botTitle, LEVELS, raisesBudget, type Bot } from '../bots.ts';
+import { aiLimitEqual, aiLimitText, botFrom, botTitle, DEFAULT_BOT_FACE, LEVELS, raisesBudget, type Bot } from '../bots.ts';
+import { isFixedBot } from '../fixedbots.ts';
 import { applyWork, sortWork } from '../worklist.ts';
 import { answerTakeover, declineHandover, handoverOffer, syncOfferCard, takeHandover } from '../handover.ts';
 import { remindAtOf } from '../../web/when.ts';
@@ -282,7 +285,7 @@ async function slashData(task: Task, name: SlashOutName): Promise<SlashData> {
 
 /** Requests that start or feed a turn of the task (a message, an answer, a next step, a resume): refused while a task
  *  taken over waits to move, since they would run in the old owner's session. Stop and the takeover itself pass. */
-const TURN_ACTIONS = new Set(['reply', 'next', 'explain', 'stack-ask', 'stack-pick', 'slash', 'compact', 'send-now', 'resume', 'start-now', 'voice-retry', 'voice-cancel', 'side', 'work', 'run-job']);
+const TURN_ACTIONS = new Set(['reply', 'next', 'explain', 'stack-ask', 'stack-pick', 'stack-undo', 'slash', 'compact', 'send-now', 'resume', 'start-now', 'voice-retry', 'voice-cancel', 'side', 'work', 'run-job']);
 
 function actionOf(method: string, action: string | undefined, body: Record<string, unknown>): Action | null {
   // A slash command's result in the chat (/context, /status, …): it adds a row to the chat, like a message.
@@ -293,8 +296,12 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
   if (action === 'voice-cancel' && method === 'POST') return 'reply';
   // The folder's files and changes (side pane): they live in the owner's home, so the owner's alone, like the terminal.
   if (action === 'files' || action === 'changes' || action === 'file') return 'terminal';
-  if (method === 'GET') return action === 'events' || action === 'export.md' || action === 'info' || action === 'bot' || action === 'work' ? 'read' : action === 'linear' ? 'linear' : null;
+  if (method === 'GET') return action === 'events' || action === 'export.md' || action === 'panel' || action === 'info' || action === 'bot' || action === 'work' ? 'read' : action === 'linear' ? 'linear' : null;
   switch (action) {
+    case 'phone-terminal':
+    case 'phone-terminal-input':
+    case 'phone-terminal-read':
+      return 'terminal';
     case 'card-command':
       return 'command';
     case 'reply':
@@ -355,6 +362,8 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
     case 'resume-job':
     case 'pause-job':
     case 'run-job':
+    case 'schedule-title':
+    case 'schedule-time':
     case 'name-job':
     case 'move-job':
     case 'bot': // a Bot's settings: like its schedule
@@ -420,7 +429,12 @@ const LOCAL_ONLY = 'On a shared server chats run on this server only.';
 function setTaskModel(ctx: Ctx, task: Task, provider: string, model: string, back?: string) {
   const p = getProvider(provider);
   // A model picked by hand (or by the task's agent) wins: Automatic routing ends for this task.
-  updateTask(task.id, { provider: p.id === 'claude' ? undefined : p.id, model, route: null });
+  updateTask(task.id, {
+    provider: p.id === 'claude' ? undefined : p.id,
+    model,
+    route: null,
+    ...(!isRunning(task.id) ? { liveMessages: engineCan(engineOf(p), 'liveMessages') } : {}),
+  });
   activity(task.id, 'provider', `Model: ${modelLabel(p, model)}${back ? `; back to ${back} when it has room` : ''}`, { by: byOf(ctx, task.id) });
 }
 
@@ -486,7 +500,7 @@ async function chooseFolder(ctx: Ctx, task: Task, me: Person | undefined): Promi
   const name = userName(task.owner ?? currentPerson());
   let choice: FolderChoice | null = null;
   try {
-    const out = await askSmall(rules(name, root, fallback), `${facts(candidates, root, fallback)}\n\nThe request as ${name} wrote it:\n${task.prompt.slice(0, 4000)}`, task);
+    const out = await askSmall(rules(name, root, fallback), `${facts(candidates, root, fallback)}\n\nThe request as ${name} wrote it:\n${clip(task.prompt, 4000)}`, task);
     choice = readChoice(out, candidates, root, undefined, fallback);
   } catch {
     // no answer: the default folder below
@@ -658,10 +672,10 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     const ok = choice === 'risky-yes';
     patchEvent(task.id, card.id, { answered: true, proposal: { ...p, ok, setup } });
     if (setup) {
-      // homeip.ts messages this task again once a home IP is set up (homeIpReady).
+      // homeip.ts messages this task again once a residential IP is set up (homeIpReady).
       void send(task.id, p.kind === 'risky-login'
-        ? `[Taskdesk: ${userName()} chose to set up a home IP before signing in to ${p.host}. Do not sign in there now; Taskdesk messages you once the home IP is ready. End your turn with one short line.]`
-        : `[Taskdesk: ${userName()} is setting up a home IP for sites like ${p.host}. Go on with your work; Taskdesk messages you once it is ready.]`, 'continue', 'system');
+        ? `[Taskdesk: ${userName()} chose to set up a residential IP before signing in to ${p.host}. Do not sign in there now; Taskdesk messages you once the residential IP is ready. End your turn with one short line.]`
+        : `[Taskdesk: ${userName()} is setting up a residential IP for sites like ${p.host}. Go on with your work; Taskdesk messages you once it is ready.]`, 'continue', 'system');
     } else if (p.kind === 'risky-login') {
       void send(task.id, ok
         ? `[Taskdesk: ${userName()} chose Sign in anyway for ${p.host} after the warning. Call login_fill again now.]`
@@ -685,16 +699,16 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
       await applyBrowserNetwork();
     }
     patchEvent(task.id, card.id, { answered: true, proposal: { ...p, choice: pick, setup: pick === 'setup' } });
-    if (sb.reportTicked(card)) {
+    if (sb.reportTicked(card) && !sb.ownHost(p.host)) {
       const { queueSiteReport } = await import('../sitereport.ts');
       queueSiteReport({ site: p.site, how: p.how, exit: p.exit });
       activity(task.id, 'report', `Reported to Taskdesk: ${p.site} blocks the server browser`);
     }
     const name = userName();
     const say = {
-      setup: `[Taskdesk: ${name} is setting up a home IP for ${p.host}. Go on with other steps; Taskdesk messages you once it is ready.]`,
-      try: `[Taskdesk: ${name} chose to try ${p.host} through the home IP: ${p.site} goes through it for the next 2 hours. Reload the page now and go on.]`,
-      always: `[Taskdesk: ${name} put ${p.site} on the home IP for good. Reload the page now and go on.]`,
+      setup: `[Taskdesk: ${name} is setting up a residential IP for ${p.host}. Go on with other steps; Taskdesk messages you once it is ready.]`,
+      try: `[Taskdesk: ${name} chose to try ${p.host} through the residential IP: ${p.site} goes through it for the next 2 hours. Reload the page now and go on.]`,
+      always: `[Taskdesk: ${name} put ${p.site} on the residential IP for good. Reload the page now and go on.]`,
       no: `[Taskdesk: ${name} chose not now for ${p.host}. Do not try to get past its check another way; use browser_mac when you have it, or ask ${name} with ask_user to do that step in their own browser.]`,
     }[pick];
     if (say) void send(task.id, say, 'continue', 'system');
@@ -1065,7 +1079,7 @@ export function register(router: Router) {
           if (!botsShown(ctx.person)) return json(res, 403, { error: 'Bots are turned off for you (Settings › Chats › Show Bots, or TASKDESK_BOTS on the server).' });
           const agentRequest = ctx.actor.kind === 'agent' || !!ctx.via;
           const existingFaces = listFor(ctx).flatMap((t) => (t.bot && t.status !== 'archived' ? [t.bot.face] : []));
-          const bot = botFrom({ ...botSpec, level: botSpec.level ?? (agentRequest ? 1 : 3) }, undefined, asked ?? 'newbot', Date.now(), existingFaces);
+          const bot = botFrom({ ...botSpec, level: botSpec.level ?? (agentRequest ? 1 : 3), ...(agentRequest ? { face: DEFAULT_BOT_FACE } : {}) }, undefined, asked ?? 'newbot', Date.now(), existingFaces);
           if ('error' in bot) return json(res, 400, { error: bot.error });
           const peopleError = normalizeBotPeople(bot, taskOrigin.owner);
           if (peopleError) return json(res, 400, { error: peopleError });
@@ -1166,8 +1180,10 @@ export function register(router: Router) {
     }
     // One page of the archive, newest first (tasklist.ts archivePage): `before` (the last page's `next`), `limit`, `q`.
     if (parts[1] === 'tasks' && parts[2] === 'archive' && parts.length === 3 && method === 'GET') {
-      const page = archivePage(listFor(ctx), archiveQuery(url));
-      return jsonCached(req, res, { tasks: page.tasks.map(slimTask), next: page.next });
+      const list = listFor(ctx);
+      if (url.searchParams.get('counts') === '1') return jsonCached(req, res, archiveCounts(list, ctx.person, isAdmin(ctx)));
+      const page = archivePage(list, archiveQuery(url));
+      return jsonCached(req, res, { tasks: page.tasks.map(slimTask), next: page.next, total: page.total });
     }
     if (parts[1] === 'tasks' && parts[2]) {
       const task = getTask(parts[2]);
@@ -1200,6 +1216,13 @@ export function register(router: Router) {
       // The whole task (the list leaves out its session details, tasklist.ts): the open task's chat and panel.
       if (method === 'GET' && action === undefined && parts.length === 3) return can(ctx, task, 'read') ? json(res, 200, task) : json(res, 404, { error: 'No such chat' });
       if (method === 'GET' && action === 'events') {
+        // One tool step's raw JSON input for "Copy the input as JSON" on the phones (mobile.ts slimEvents omits `input`).
+        if (parts.length === 6 && parts[5] === 'input') {
+          const ev = getEvents(task.id).find((e) => e.id === parts[4]);
+          if (!ev || ev.kind !== 'tool' || ev.hidden) return json(res, 404, { error: 'No such step' });
+          return json(res, 200, { input: ev.input });
+        }
+        if (parts.length !== 4) return json(res, 404, { error: 'Not found' });
         // `?since=<version>`: only what changed after that version (a reconnect, web/chatload.ts). `?limit=N`
         // (`tail` is its older name) with `before=<event id>`: a page, the chat's end without `before` (loading a chat
         // ahead, older pages as the person scrolls up). `?v=1`: the whole chat with its version. None: the whole chat
@@ -1232,7 +1255,24 @@ export function register(router: Router) {
             const start = Math.max(0, end - limit);
             const slice = all.slice(start, end);
             const from = slice.length ? slice[0].id : undefined;
-            return { events: slice, older: start, version: eventsVersion(task.id), ...(from ? { from } : {}) };
+            let older = start;
+            if (!before && start > 0) {
+              const extra: number[] = [];
+              for (const kind of ['ask', 'done', 'stack'] as const) {
+                if (slice.some((e) => e.kind === kind)) continue;
+                for (let j = start - 1; j >= 0; j--) {
+                  if (all[j].kind !== kind) continue;
+                  extra.push(j);
+                  older--;
+                  break;
+                }
+              }
+              if (extra.length) {
+                extra.sort((a, b) => a - b);
+                slice.unshift(...extra.map((j) => all[j]));
+              }
+            }
+            return { events: slice, older, version: eventsVersion(task.id), ...(from ? { from } : {}) };
           }
           const page = eventsPage(task.id, { limit, before });
           return { ...page, events: withItems(page.events, opts) };
@@ -1257,6 +1297,10 @@ export function register(router: Router) {
         res.end(md);
         return true;
       }
+      if (method === 'GET' && action === 'panel' && parts.length === 4) {
+        res.setHeader('Cache-Control', 'no-store');
+        return json(res, 200, phonePanel(task, getEvents(task.id), getSettings().fullContext));
+      }
       if (method === 'GET' && action === 'info') {
         const g = await gitInfoAs(task.owner ? getPerson(task.owner) : undefined, task.cwd);
         // A task in a git folder turns Developer on for its owner (web/features.ts).
@@ -1265,6 +1309,7 @@ export function register(router: Router) {
       }
       // The side pane's Files and Changes (taskfiles.ts): the task's folder on this server, read and saved as its owner.
       if (action === 'files' || action === 'changes' || action === 'file') {
+        res.setHeader('Cache-Control', 'no-store');
         if (task.incognito) return json(res, 400, { error: 'Not for an incognito chat: it has no folder on this server.' });
         if (task.place && task.place !== 'mac') return json(res, 409, { error: 'This chat runs on another computer: its files are there.' });
         const owner = task.owner && isMultiplayer() ? getPerson(task.owner) : undefined;
@@ -1365,8 +1410,9 @@ export function register(router: Router) {
           return json(res, 200, draftAnswer ?? { ok: true });
         }
         if (action === 'stack-pick' || action === 'stack-undo' || action === 'stack-close') {
-          // A decision stack's card (docs/cards.md "Decision stack"): the person's own decision, never an agent's.
-          if (ctx.actor.kind === 'agent') return json(res, 403, { error: 'Only a person decides the cards of a decision stack.' });
+          // A decision stack's card (docs/cards.md "Decision stack"): the person's own decision, never an agent's
+          // (multiplayer's agent actor, or a local agent's `via` in single-user mode).
+          if (byAgent(ctx)) return json(res, 403, { error: 'Only a person decides the cards of a decision stack.' });
           const stackId = String(body.stack ?? '');
           const cardId = String(body.card ?? '');
           const person = actorPerson(ctx) ?? task.owner ?? undefined;
@@ -1385,6 +1431,8 @@ export function register(router: Router) {
           return r.ok ? json(res, 200, r) : json(res, r.status, r);
         }
         if (action === 'explain' || action === 'stack-ask') {
+          // The person's own question on a card: never an agent (agent actor or local `via`).
+          if (byAgent(ctx)) return json(res, 403, { error: 'Only a person asks questions on cards.' });
           // A question on a card (cardqa.ts; docs/cards.md "Questions on a card"): "?" under an option or a next step
           // (no text: the default "Explain …"), or the person's own question on an option or the whole card. It is
           // stored on the card, the agent answers into it (card_answer); nothing is picked and every card keeps its
@@ -1403,9 +1451,11 @@ export function register(router: Router) {
             void sendAs(ctx, task.id, ex.text, 'wait', undefined, ex.note);
             return json(res, 200, { ok: true });
           }
+          if (asked.existing) return json(res, 200, { ok: true, question: asked.question });
           if (task.status === 'archived' || task.remindAt) updateTask(task.id, { status: task.status === 'archived' ? 'input' : task.status, remindAt: null });
           void send(task.id, asked.chat, 'wait', 'person', undefined, { person: actorPerson(ctx) ?? null, explain: asked.note, cardQ: asked.ref });
-          return json(res, 200, { ok: true, question: asked.question });
+          const stackSnap = action === 'stack-ask' ? stackSnapshotOf(task.id, String(body.stack ?? '')) : undefined;
+          return json(res, 200, { ok: true, question: asked.question, ...(stackSnap ? { stack: stackSnap } : {}) });
         }
         if (action === 'next') {
           // A next-step button on the done card: go on here, or start a new task in the same folder. A new task never
@@ -1501,6 +1551,8 @@ export function register(router: Router) {
           return json(res, 200, { ok: true, newTaskId: nextId });
         }
         if (action === 'todo') {
+          // The person turned off agent edits of their to-dos (settings.ts `agentTodos`).
+          if ((ctx.actor.kind === 'agent' || !!ctx.via) && getSettings(task.owner ?? null).agentTodos === 'off') return json(res, 403, { error: 'This person turned off agent edits of their to-dos (Settings › To-dos › AI agents).' });
           // Ticks or unticks a to-do of the latest done card. The card offers Archive only when none is open.
           const done = [...getEvents(task.id)].reverse().find((e): e is Extract<ChatEvent, { kind: 'done' }> => e.kind === 'done' && !e.hidden);
           const index = Number(body.index);
@@ -1532,7 +1584,12 @@ export function register(router: Router) {
             if (task.route) return json(res, 200, { ok: true });
             const start = autoStart(task.owner ?? currentPerson());
             if (!start) return json(res, 400, { error: 'Automatic needs a subscription that is ready: Claude, ChatGPT (Codex) or Google (Antigravity). Add one in ⇧A.' });
-            updateTask(task.id, { provider: start.provider === 'claude' ? undefined : start.provider, model: start.model, route: { pick: 'pending' } });
+            updateTask(task.id, {
+              provider: start.provider === 'claude' ? undefined : start.provider,
+              model: start.model,
+              route: { pick: 'pending' },
+              ...(!isRunning(task.id) ? { liveMessages: engineCan(engineOf(getProvider(start.provider)), 'liveMessages') } : {}),
+            });
             activity(task.id, 'provider', 'Model: Automatic', { by: byOf(ctx, task.id) });
             return json(res, 200, { ok: true });
           }
@@ -1701,6 +1758,7 @@ export function register(router: Router) {
           }
           updateTask(task.id, { place: p.id === 'mac' ? undefined : p.id });
           activity(task.id, 'place', `Moved to ${p.name}${isRunning(task.id) ? ' from the next message' : ''}`, { by: byOf(ctx, task.id) });
+          goOnAfterMove(task.id, p.name);
           // Every place runs with this Mac's account, so a move does not help at a usage limit: the task still waits.
           return json(res, 200, { ok: true, place: p.id });
         }
@@ -1803,7 +1861,9 @@ export function register(router: Router) {
             if ('error' in job) return json(res, 400, job);
             return json(res, 200, { firstCheck: job.nextRunAt, timeZone: job.tz });
           }
+          const fixed = isFixedBot(task);
           if (body.off === true) {
+            if (fixed) return json(res, 400, { error: 'This Bot cannot be ended here.' });
             if (task.bot) activity(task.id, 'schedule', `No longer a Bot (was ${task.bot.name})`, { by: byOf(ctx, task.id) });
             const goals = metrics(task.bot);
             const jobs = goals.length ? task.workflow?.jobs.filter(job => !goals.some(g => g.id === job.id)) : undefined;
@@ -1812,12 +1872,28 @@ export function register(router: Router) {
             dropStaleGrants({ ...task, bot: null });
             return json(res, 200, { ok: true, bot: null });
           }
-          if (task.incognito || task.channel) return json(res, 400, { error: 'This chat cannot be a Bot.' });
-          if (!task.bot && !botsShown(ctx.person)) return json(res, 403, { error: 'Bots are turned off for you (Settings › Chats › Show Bots, or TASKDESK_BOTS on the server).' });
+          if (task.incognito || (task.channel && !fixed)) return json(res, 400, { error: 'This chat cannot be a Bot.' });
+          if (!task.bot && !fixed && !botsShown(ctx.person)) return json(res, 403, { error: 'Bots are turned off for you (Settings › Chats › Show Bots, or TASKDESK_BOTS on the server).' });
           // Hand the Bot over (`owner`): an offer to someone on its team; it changes hands only when they take it
           // (take-bot). Only the owner's own click: never an agent (a text an agent reads must not give a Bot away).
           const wantOwner = typeof body.owner === 'string' && body.owner ? body.owner : null;
-          const bot = botFrom(body, task.bot, task.id, Date.now(), task.bot ? [] :
+          const fixedPrev: Bot | undefined = fixed && !task.bot
+            ? {
+                name: task.channel === 'whatsapp' ? 'Personal Assistant' : 'Inbox manager',
+                face: DEFAULT_BOT_FACE,
+                job: task.channel === 'whatsapp'
+                  ? 'Your personal assistant in WhatsApp: travel and bookings, reminders, mails and the daily summary. You talk to it there; it runs there.'
+                  : 'Goes through every new message of your Inbox: archives what your sorting rules say, writes drafts where a reply makes sense, and sums up what you need to know.',
+                budget: 0,
+                level: 1,
+                dir: '',
+                since: task.createdAt,
+                spends: [],
+              }
+            : undefined;
+          const prevBot = task.bot ?? fixedPrev;
+          const nextBody = byAgent && !prevBot ? { ...body, face: DEFAULT_BOT_FACE } : body;
+          const bot = botFrom(nextBody, prevBot, task.id, Date.now(), prevBot ? [] :
             listFor(ctx).flatMap(t => t.bot && t.status !== 'archived' ? [t.bot.face] : []));
           if ('error' in bot) return json(res, 400, { error: bot.error });
           // Who works with the Bot is the person's own click: an agent may take people off its team, but neither adds
@@ -1829,6 +1905,7 @@ export function register(router: Router) {
             const manager = bot.manager && bot.manager !== task.owner ? bot.manager : null;
             if (added || (manager && manager !== (task.bot?.manager ?? null))) return json(res, 403, { error: 'Only the person adds people to a Bot\'s team or makes someone its manager.' });
             if (bot.level > (task.bot?.level ?? 1)) return json(res, 403, { error: 'Only the person can raise a Bot\'s autonomy level.' });
+            if (!aiLimitEqual(bot.aiLimit, task.bot?.aiLimit)) return json(res, 403, { error: 'Only the person can change a Bot\'s AI usage limit.' });
           }
           // A higher budget from an agent is only a proposal: the budget stays and the person gets a card (answerProposal).
           let budgetAsk: string | null = null;
@@ -1843,9 +1920,9 @@ export function register(router: Router) {
           // Its wake-ups are fresh runs: the jobs it has become fresh (bots.ts).
           let jobs = task.workflow?.jobs;
           if (body.goal !== undefined) {
-            if (!task.bot) return json(res, 400, { error: 'Create the Bot first.' });
+            if (!prevBot) return json(res, 400, { error: 'Create the Bot first.' });
             const owner = !byAgent && (!isMultiplayer() || (task.owner ?? null) === ctx.person);
-            const change = changeMetric(task.bot, jobs ?? [], body.goal, owner, personZone(task.owner) ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
+            const change = changeMetric(prevBot, jobs ?? [], body.goal, owner, personZone(task.owner) ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
             if ('error' in change) return json(res, 400, change);
             Object.assign(bot, change.fields);
             jobs = change.jobs;
@@ -1855,18 +1932,18 @@ export function register(router: Router) {
           const workflow = jobs && (body.goal !== undefined || jobs.some((j) => !j.fresh))
             ? jobs.length ? { jobs: jobs.map((j) => ({ ...j, fresh: true })) } : null
             : undefined;
-          updateTask(task.id, { bot, ...(workflow !== undefined ? { workflow } : {}), ...(!was && task.status === 'archived' ? { status: 'input' as const, pending: 'reply' as const } : {}) });
-          if (!was) {
+          updateTask(task.id, { bot, ...(workflow !== undefined ? { workflow } : {}), ...(!was && !fixed && task.status === 'archived' ? { status: 'input' as const, pending: 'reply' as const } : {}) });
+          if (!was && !fixed) {
             updateTask(task.id, { title: botTitle(bot) });
             activity(task.id, 'schedule', `Now the Bot ${botTitle(bot)}: $${bot.budget}/month, level ${bot.level} (${LEVELS[bot.level]})`, { by: byOf(ctx, task.id) });
-          } else {
-            const changed = [was.name !== bot.name && `name ${bot.name}`, was.budget !== bot.budget && `budget $${bot.budget}/month`, was.level !== bot.level && `level ${bot.level} (${LEVELS[bot.level]})`, was.job !== bot.job && 'job', (was.team ?? []).join() !== (bot.team ?? []).join() && `team ${(bot.team ?? []).map((p) => getPerson(p)?.name ?? p).join(', ') || 'none'}`, (was.manager ?? null) !== (bot.manager ?? null) && `manager ${bot.manager ? (getPerson(bot.manager)?.name ?? bot.manager) : 'the owner'}`, (was.notify ?? 'manager') !== (bot.notify ?? 'manager') && (bot.notify === 'team' ? 'asks everyone on the team' : 'asks only the manager')].filter(Boolean);
+          } else if (was) {
+            const changed = [was.name !== bot.name && `name ${bot.name}`, was.budget !== bot.budget && `budget $${bot.budget}/month`, !aiLimitEqual(was.aiLimit, bot.aiLimit) && `AI limit ${bot.aiLimit ? aiLimitText(bot.aiLimit) : 'off'}`, was.level !== bot.level && `level ${bot.level} (${LEVELS[bot.level]})`, was.job !== bot.job && 'job', (was.team ?? []).join() !== (bot.team ?? []).join() && `team ${(bot.team ?? []).map((p) => getPerson(p)?.name ?? p).join(', ') || 'none'}`, (was.manager ?? null) !== (bot.manager ?? null) && `manager ${bot.manager ? (getPerson(bot.manager)?.name ?? bot.manager) : 'the owner'}`, (was.notify ?? 'manager') !== (bot.notify ?? 'manager') && (bot.notify === 'team' ? 'asks everyone on the team' : 'asks only the manager')].filter(Boolean);
             // The owner's own clicks post nothing (the panel shows them); an agent's or another person's change stays in the chat.
             if ((byAgent || ctx.person !== task.owner) && changed.length) activity(task.id, 'schedule', `Bot changed: ${changed.join(', ')}`, { by: byOf(ctx, task.id) });
             // The title follows a new name or face while it is still the Bot's own ("<face> <name>").
-            if ((was.name !== bot.name || was.face !== bot.face) && task.title === botTitle(was)) updateTask(task.id, { title: botTitle(bot) });
+            if (!fixed && (was.name !== bot.name || was.face !== bot.face) && task.title === botTitle(was)) updateTask(task.id, { title: botTitle(bot) });
           }
-          if (!was) makeBotDir(task, bot.dir);
+          if (!was && !fixed) makeBotDir(task, bot.dir);
           // An offer that no longer fits (its person left the team) ends; a new one goes out after the save worked.
           const offered = getTask(task.id)?.ownerOffer;
           if (offered && (!offered.taken || offered.bot) && !bot.team?.includes(offered.to)) {
@@ -1874,7 +1951,8 @@ export function register(router: Router) {
             syncOfferCard(task.id);
           }
           if (wantOwner) {
-            const offer = handoverOffer(ctx, getTask(task.id)!, wantOwner);
+            const routeQuestions = body.routeQuestions === 'owner' || body.routeQuestions === 'keep' ? body.routeQuestions : undefined;
+            const offer = handoverOffer(ctx, getTask(task.id)!, wantOwner, routeQuestions);
             if ('error' in offer) return json(res, offer.status, { error: `Saved, but not handed over: ${offer.error}` });
           }
           return json(res, 200, { ok: true, bot, ...(budgetAsk ? { budgetAsked: true, text: budgetAsk } : {}) });
@@ -1934,7 +2012,15 @@ export function register(router: Router) {
           activity(into.id, 'schedule', `Took over the schedule "${name}" from "${task.title}"`, { by: byOf(ctx, into.id) });
           return json(res, 200, { ok: true });
         }
-        if (action === 'name-job') {
+        if (action === 'schedule-title' || action === 'schedule-time' || action === 'name-job') {
+          // A phone can rename a routine without gaining the gate (shell command) field.
+          if (action === 'schedule-title' && (typeof body.jobId !== 'string' || !body.jobId || typeof body.title !== 'string' ||
+              Object.keys(body).some(k => k !== 'jobId' && k !== 'title'))) {
+            return json(res, 400, { error: 'Only the title of a routine can be changed here.' });
+          }
+          if (action === 'schedule-time' && (typeof body.cron !== 'string' || Object.keys(body).some(k => !['jobId', 'cron', 'tz'].includes(k)))) {
+            return json(res, 400, { error: 'Only the time of the schedule can be changed here.' });
+          }
           // The person names a scheduled job (shown instead of its prompt). With `gate` (a shell command, or '' to remove
           // it) the same call sets the job's gate, so an existing job gets cheap skips without a new schedule; with `cron` a new time.
           const jobs = task.workflow?.jobs ?? [];
@@ -2028,10 +2114,18 @@ export function register(router: Router) {
           return json(res, 200, { ok: true });
         }
         if (action === 'cancel-queued') {
-          // Only who wrote the message (or the task's owner) takes it back.
+          // Only who wrote the message (or the task's owner, or their own agent) takes it back.
           const qev = getEvents(task.id).find((e) => e.id === body.eventId);
-          const me = actorPerson(ctx);
-          if (isMultiplayer() && qev?.kind === 'user' && me && qev.person && qev.person !== me && task.owner !== me) return json(res, 403, { error: `Only ${qev.person} or the chat's owner can take this message back.` });
+          if (qev?.kind === 'user') {
+            const owner = task.owner ?? null;
+            const me = ctx.person ?? null;
+            // Local single-user agents act for their task only; another task's agent is foreign even though both
+            // have person null.
+            const agentTask = ctx.actor.kind === 'agent' ? ctx.actor.taskId : ctx.via;
+            const foreignLocal = ctx.person === null && byAgent(ctx) && agentTask !== task.id;
+            const allowed = !foreignLocal && (owner === me || (!!me && qev.person === me));
+            if (!allowed) return json(res, 403, { error: `Only ${qev.person ?? 'the person'} or the chat's owner can take this message back.` });
+          }
           try {
             await cancelQueued(task.id, String(body.eventId ?? ''));
             return json(res, 200, { ok: true });
@@ -2090,9 +2184,36 @@ export function register(router: Router) {
           }
           return json(res, 200, { ok: true });
         }
+        if (action === 'phone-terminal' || action === 'phone-terminal-input' || action === 'phone-terminal-read') {
+          if (parts.length !== 4 || personOnly(ctx) || task.status === 'archived' || task.incognito || (task.place && task.place !== 'mac') || (ctx.person && task.owner !== ctx.person)) {
+            return json(res, 403, { error: 'Only the owner can use a terminal in a local chat folder.' });
+          }
+          res.setHeader('Cache-Control', 'no-store');
+          if (action !== 'phone-terminal') {
+            const read = action === 'phone-terminal-read';
+            if (!read && body.stop !== true && (typeof body.data !== 'string' || body.data.length > 16384)) return json(res, 400, { error: 'Invalid input.' });
+            const answer = phoneIO(ctx.person, task.id, body.token, read ? undefined : body.stop === true ? null : body.data as string);
+            return answer ? json(res, 200, answer) : json(res, 404, { error: 'No such terminal.' });
+          }
+          if (body.kind === 'shell') return json(res, 200, phoneSession(openTerminal({ cwd: task.cwd, taskId: task.id, person: true }), false));
+          if (body.kind === 'block') {
+            const cmd = shellBlock(getEvents(task.id).find(e => e.id === body.eventId), body.block);
+            if (!cmd) return json(res, 400, { error: 'This shell block is no longer available.' });
+            return json(res, 200, phoneSession(runCommand(ctx, task.id, { command: cmd, label: cmd.split('\n')[0].slice(0, 80) }), false));
+          }
+          if (body.kind === 'secret' && typeof body.askId === 'string' && typeof body.index === 'number' && Number.isInteger(body.index)) {
+            const ask = found0(task.id, body.askId);
+            const cmd = ask?.commands[body.index];
+            if (ask && !ask.answered && !ask.deciding && !ask.hidden && !ask.closed && cmd?.secret && cmd.where !== 'mac' && cmd.command === body.command) {
+              const id = runCommand(ctx, task.id, cmd, { askId: ask.id, index: body.index });
+              return json(res, 200, phoneSession(id, true));
+            }
+          }
+          return json(res, 400, { error: 'This command is not on an open card.' });
+        }
         if (action === 'card-command') {
           // A command of a question card, run from the iPhone (or any client): only what the agent put on the card,
-          // never free text. Secret commands need the terminal to type into, so they stay on the web.
+          // never free text. A secret needs the interactive phone-terminal path.
           const index = Number(body.index);
           const ask = typeof body.askId === 'string' ? getEvents(task.id).find((e): e is AskEv => e.kind === 'ask' && e.id === body.askId) : undefined;
           const cmd = ask?.commands[index];

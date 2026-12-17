@@ -33,7 +33,7 @@
 .mp-rail-btn.off { opacity: 0.5; }
 .mp-rail-btn svg { width: 18px; height: 18px; }
 .mp-fav-tab svg { width: 16px; height: 16px; fill: currentColor; }
-.mp-rail-tag { position: absolute; right: 1px; bottom: 1px; min-width: 12px; height: 12px; padding: 0 2px; border-radius: var(--radius-full); background: var(--ink); color: var(--surface); font-size: 9px; font-weight: 600; line-height: 12px; text-align: center; }
+.mp-rail-tag { position: absolute; right: 1px; bottom: 1px; }
 .mp-rail-sep { flex: none; width: 1px; height: 18px; margin: 0 2px; background: var(--mp-line); }
 .mp-rail-add { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: var(--radius-xs); background: none; color: var(--ink-muted); cursor: pointer; padding: 0; }
 .mp-rail-add:hover { color: var(--ink); background: var(--sidebar-hover); }

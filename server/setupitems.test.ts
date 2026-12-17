@@ -1,7 +1,7 @@
 // The setup checklist's rules: which items show where, how a state is decided, and what the setup agent gets.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SETUP_ITEMS, applyAction, isDesktopAgent, isMailConnector, itemsFor, loginsState, openItems, phoneItemFor, phoneState, resolve, resolveOne, serverCuaState, type Stored } from './setupitems.ts';
+import { SETUP_ITEMS, applyAction, isDesktopAgent, isMailConnector, itemsFor, loginsState, openItems, phoneState, resolve, resolveOne, serverCuaState, type Stored } from './setupitems.ts';
 
 const empty: Stored = { skipped: {}, done: {} };
 
@@ -15,18 +15,14 @@ test('the phone item: not applicable only with neither the phone listener nor th
   assert.equal(resolveOne('iphone', phoneState({ listener: false, mesh: true, phones: [], seen: false }), empty).state, 'todo');
 });
 
-test('the phone item on a server only on the Taskdesk network opens Settings › Environments (its phone invite link), not the QR code', () => {
-  const server = itemsFor('server');
-  const phone = (l: typeof server) => l.find((i) => i.id === 'iphone')!;
-  const mesh = phone(phoneItemFor(server, { listener: false, mesh: true }));
-  assert.equal(mesh.manual.open, 'places');
-  assert.equal(mesh.manual.label, 'Show phone invite link');
-  assert.ok(mesh.manual.steps.some((s) => s.includes('Taskdesk network')));
-  assert.ok(!mesh.manual.steps.some((s) => s.includes('QR code')), 'no QR code step: it needs a Tailscale address');
-  // With the Tailscale listener (also next to the network) or without the network: unchanged.
-  assert.equal(phone(phoneItemFor(server, { listener: true, mesh: true })).manual.open, 'phone');
-  assert.equal(phone(phoneItemFor(server, { listener: true, mesh: false })).manual.open, 'phone');
-  assert.equal(phoneItemFor(server, { listener: false, mesh: false }), server);
+test('the phone item has no steps: its button opens Settings › Environments › Add phone, which walks through it (App Store, then the code)', () => {
+  for (const where of ['mac', 'server'] as const) {
+    const phone = itemsFor(where).find((i) => i.id === 'iphone')!;
+    assert.equal(phone.manual.open, 'add-phone');
+    assert.deepEqual(phone.manual.steps, []);
+    assert.match(phone.agent.how, /App Store/);
+    assert.doesNotMatch(phone.agent.you, /TestFlight|Xcode/);
+  }
 });
 
 test('the passwords item names the password manager really connected', () => {

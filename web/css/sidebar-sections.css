@@ -52,12 +52,14 @@
 .srow-when.srow-when-run { cursor: inherit; color: var(--ink-muted); }
 .srow:hover .srow-when.srow-when-run { height: auto; padding: 2px 4px; background: none; color: var(--ink-muted); }
 .seg-row[hidden] { display: none; }
-.side-drawer-n { min-width: 20px; text-align: right; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; color: var(--ink-muted); }
-.side-drawer-n.thin { font-weight: 300; color: var(--ink-disabled); }
 .srow-pin.danger { color: var(--danger); }
-.side-bots-bar { display: flex; align-items: center; gap: 6px; padding: 2px 10px 6px; flex: none; }
-/* New Bot: a dashed Bento tile (the Bento design of Bot details and New Bot) */
-.side-bots-btn.btn { height: 34px; flex: 1 1 0; min-width: 0; padding-inline: 6px; border: 1.5px dashed var(--line-soft); border-radius: var(--radius-bubble); color: var(--ink-muted); background: transparent; transition: border-color 200ms, color 200ms, background 200ms, transform 260ms cubic-bezier(0.2, 0.9, 0.25, 1.05); }
+.side-new-folder-wrap { position: sticky; bottom: 0; z-index: 2; padding: 8px 0 2px; margin-top: 6px; background: linear-gradient(to bottom, transparent 0%, var(--sidebar) 30%); }
+.side-bots-empty { display: flex; padding: 6px 2px 4px; }
+/* Sticky New Folder button: dashed Bento tile styling below the last chat or Bot */
+.side-bots-btn.btn { height: 34px; width: 100%; min-width: 0; padding-inline: 10px; border: 1.5px dashed var(--line-soft); border-radius: var(--radius-bubble); color: var(--ink-muted); background: var(--sidebar); transition: border-color 200ms, color 200ms, background 200ms, transform 260ms cubic-bezier(0.2, 0.9, 0.25, 1.05); }
+.phone .side-new-folder-wrap { padding: 8px 0 4px; background: linear-gradient(to bottom, transparent 0%, var(--bg) 30%); }
+.phone .side-new-folder-btn.btn { height: 44px; font-size: var(--fs-md); background: var(--bg); }
+.phone .side-list > .srow.bot { padding-block: 9px; gap: 12px; }
 @media (hover: hover) {
   .side-bots-btn.btn:hover { border-color: var(--ink); color: var(--ink); background: var(--surface); }
 }
@@ -94,4 +96,13 @@
 .side-actions.compact .side-item { padding: 0 8px; }
 /* Inbox and To-dos above Search and New task. */
 .side-actions.compact > .side-search, .side-actions.compact > .side-new { margin-top: 6px; }
+/* Sidebar quick-jump badges shown while holding ⌘ (Mac) or Ctrl (Windows/Linux). */
+.srow-kbd { position: absolute; top: 50%; right: 8px; transform: translateY(-50%); z-index: 2; pointer-events: none; display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 20px; padding: 0 5px; border-radius: var(--radius-xs); background: var(--surface); border: 0; box-shadow: var(--shadow-card); color: var(--ink); font-family: var(--font-mono); font-size: var(--fs-2xs); font-weight: 600; line-height: 1; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; animation: srow-kbd-in 90ms ease-out; }
+@keyframes srow-kbd-in { from { opacity: 0; transform: translateY(-50%) scale(0.92); } to { opacity: 1; transform: translateY(-50%) scale(1); } }
+@media (prefers-reduced-motion: reduce) { .srow-kbd { animation: none; } }
+.side.mod-hold .srow:has(.srow-kbd) .srow-acts,
+.side.mod-hold .srow:has(.srow-kbd) .srow-col,
+.side.mod-hold .srow:has(.srow-kbd) .srow-sides { opacity: 0; }
+.side.mod-hold .srow:has(.srow-kbd) .srow-text { padding-right: 36px; }
+.side.mod-hold .srow:has(.srow-kbd.wide) .srow-text { padding-right: 52px; }
 

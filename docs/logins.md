@@ -137,37 +137,37 @@ is then the provider's account, so it is the one to keep in a vault:
 Other sites do the same: LinkedIn, TikTok and X restrict or lock accounts, Amazon and PayPal can put the whole account
 (orders, money) on hold for review.
 
-Taskdesk warns before it happens, but only until the server has a home IP. One list, `server/hardsites.json` (read by
+Taskdesk warns before it happens, but only until the server has a residential IP. One list, `server/hardsites.json` (read by
 `server/hardsites.ts`), names the sites that lock accounts signed in from a server (Meta's sites, LinkedIn, TikTok, X,
 Snapchat, Pinterest, Reddit, Amazon, eBay, Etsy, PayPal, Venmo, Cash App, Coinbase, Robinhood, the big US banks, Upwork,
 Fiverr) and the sites that block or keep checking a server's address (Walmart, Target, Best Buy, Nike, Adidas, Delta,
 United, American Airlines, Uber, Lyft, DoorDash, Instacart, Yelp, Zillow, Discord, Shopify, Claude, ChatGPT). How the
 list is made and how it grows from people's reports: [hard-sites.md](hard-sites.md).
 
-Before a home IP exists:
+Before a residential IP exists:
 
 - `login_fill` and `login_otp` do not fill a site on the list in the server browser until the person saw a warning card
   in the chat and chose **Sign in anyway**. Only the person can pick it (an agent's click gets 403), and it holds for
   that site in that chat. **Not from the server** allows nothing; the agent is told to use `browser_mac` or ask the
-  person to do the step in their own browser. **Set up a home IP** opens Settings › Agent browser › Home IP.
-- An agent's first visit to a site on the list puts up a hint card once per chat (no wait; **Set up a home IP** or
+  person to do the step in their own browser. **Set up a residential IP** opens Settings › Agent browser › Residential IP.
+- An agent's first visit to a site on the list puts up a hint card once per chat (no wait; **Set up a residential IP** or
   **Not now**).
 - Fills in the person's own Chrome (`browser_mac`) never get a warning.
 
-The home IP (`server/homeip.ts`, Settings › Agent browser › Home IP, admins only) is a residential or ISP proxy (IPRoyal's
+The residential IP (`server/homeip.ts`, Settings › Agent browser › Residential IP, admins only) is a residential or ISP proxy (IPRoyal's
 static residential proxies are the recommended provider) as the server browser's `careful` exit. The admin pastes its
 address with the login (`http://user:pass@host:port`, `socks5://…`, or IPRoyal's `host:port:user:pass`); Taskdesk checks
 it through a TLS request to a "what is my IP" page, keeps it in `<data>/browser/home-ip.json` (mode 600, never shown
 again; the local proxy `server/browserproxy.ts` sends the login upstream: `Proxy-Authorization` for HTTP, RFC 1929 for
 SOCKS5) and puts the whole list (plus `challenges.cloudflare.com`) on it, with careful pacing (`server/careful.ts`). Each
-site can be taken off again (it stays off when the list grows, `off`), or **Every site through the home IP** sends
+site can be taken off again (it stays off when the list grows, `off`), or **Every site through the residential IP** sends
 everything there. A careful exit from the server's own settings (`TASKDESK_BROWSER_EXITS`, e.g. Taskdesk Cloud's
 dedicated ISP proxy) counts as set up too and gets the same list once per list version (`HARD_LIST_VERSION`). Chats
 whose card waited for it are told when it is set up.
 
-Once a home IP exists, Taskdesk never warns again: the sites on it go through it, and a site the admin took off it is
+Once a residential IP exists, Taskdesk never warns again: the sites on it go through it, and a site the admin took off it is
 their choice. A site that blocks the server browser anyway (on the list or not) gets the blocked-site card, with Try it
-through the home IP, Always, and a Report to Taskdesk tickbox ([hard-sites.md](hard-sites.md)).
+through the residential IP, Always, and a Report to Taskdesk tickbox ([hard-sites.md](hard-sites.md)).
 
 ## On-request vaults
 

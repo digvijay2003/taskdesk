@@ -277,12 +277,59 @@ export function selfDeviceId(devices: MeshDevice[], ip: string | null): string |
   return devices.find((d) => d.ip && d.ip.toLowerCase() === a)?.id ?? null;
 }
 
+const NAMES_FILE = () => path.join(path.dirname(KEYS_FILE()), 'mesh-names.json');
+function readNames(): Record<string, string> {
+  try {
+    const v = JSON.parse(fs.readFileSync(NAMES_FILE(), 'utf8')) as unknown;
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+function writeNames(names: Record<string, string>) {
+  const file = NAMES_FILE();
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, JSON.stringify(names, null, 2), { mode: 0o600 });
+  fs.renameSync(tmp, file);
+}
+
+/** Custom name the person gave one of their mesh devices, or null if never renamed. */
+export function customDeviceName(ctx: Ctx, id: string): string | null {
+  const user = userFor(ctx);
+  if (!user) return null;
+  const v = readNames()[`${user}/${id}`];
+  return typeof v === 'string' && v.trim() ? v : null;
+}
+
+/** Gives one of the person's own mesh devices a custom display name. */
+export async function renameDevice(ctx: Ctx, id: string, name: string): Promise<{ ok: true; name: string } | { ok: false; status: number; error: string }> {
+  const clean = name.trim().slice(0, 80);
+  if (!clean) return { ok: false, status: 400, error: 'The name is empty.' };
+  const user = userFor(ctx);
+  if (!user || !/^\d+$/.test(id)) return { ok: false, status: 404, error: 'No such device of yours.' };
+  const mine = await meshDevices(ctx);
+  if (!mine.some((d) => d.id === id)) return { ok: false, status: 404, error: 'No such device of yours.' };
+  const names = readNames();
+  names[`${user}/${id}`] = clean;
+  writeNames(names);
+  return { ok: true, name: clean };
+}
+
 /** Removes one of the person's own devices from the mesh (it can no longer reach the server). */
 export async function removeDevice(ctx: Ctx, id: string): Promise<boolean> {
   if (byAgent(ctx) || !/^\d+$/.test(id)) return false;
   const mine = await meshDevices(ctx);
   if (!mine.some((d) => d.id === id)) return false;
   await headscale(['nodes', 'delete', '--identifier', id]);
+  const user = userFor(ctx);
+  if (user) {
+    const names = readNames();
+    if (`${user}/${id}` in names) {
+      delete names[`${user}/${id}`];
+      writeNames(names);
+    }
+  }
   return true;
 }
 

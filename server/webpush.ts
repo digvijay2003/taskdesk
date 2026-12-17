@@ -152,7 +152,10 @@ export function vapid(env: NodeJS.ProcessEnv = process.env): Vapid | null {
       ecdh.generateKeys();
       const raw = ecdh.getPrivateKey();
       d = b64url(Buffer.concat([Buffer.alloc(32 - raw.length), raw])); // always 32 bytes (see vapidFrom)
-      fs.writeFileSync(KEY_FILE, JSON.stringify({ d }), { mode: 0o600 });
+      // Whole or not at all: a half-written key file reads as garbage later and would silently rotate the key.
+      const tmp = `${KEY_FILE}.${process.pid}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify({ d }), { mode: 0o600 });
+      fs.renameSync(tmp, KEY_FILE);
     }
     cachedVapid = vapidFrom(d, subject);
   } catch (e) {

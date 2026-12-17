@@ -240,6 +240,9 @@ class MainActivity : ComponentActivity() {
                 var projectPage by rememberSaveable { mutableStateOf<String?>(null) }
                 val projectsInfo by store.projects.collectAsState()
                 val foldedProjects by store.foldedProjects.collectAsState()
+                val archiveSearchResults by store.archiveSearchResults.collectAsState()
+                val archiveSearchMore by store.archiveSearchMore.collectAsState()
+                val archiveSearchLoading by store.archiveSearchLoading.collectAsState()
                 // A page of a task's preview: beside the chat when the window has room (a foldable, two screens, a
                 // tablet: ui/Beside.kt), else full screen over the chat.
                 // Kept across folding and unfolding (the activity starts again), so the page stays open.
@@ -303,6 +306,16 @@ class MainActivity : ComponentActivity() {
                 val listMe = me ?: savedMe
                 val listTasks = remember(listMe, tasks) { if (listMe == null) emptyList() else ChatHistory.rollUp(tasks) }
                 val listLoaded = loaded && listMe != null
+                // The tile needs the whole archive count, even when none of its pages have been opened.
+                val archiveKey = remember(listTasks) { listTasks.filter { it.status == "archived" }.associate { it.id to it.owner } }
+                var counts by remember(pairing, archiveKey, offline) { mutableStateOf<dev.taskdesk.mobile.api.ArchiveCounts?>(null) }
+                LaunchedEffect(pairing, listLoaded, archiveKey, offline) {
+                    val p = pairing ?: return@LaunchedEffect
+                    if (!listLoaded || offline || p.isDemo) return@LaunchedEffect
+                    counts = try { Api(p).archiveCounts() }
+                    catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (_: Exception) { dev.taskdesk.mobile.api.ArchiveCounts() }
+                }
                 val needs = TeamRule.needsMe(listTasks, Viewer.of(listMe)).size
                 // To-dos: the board (IssuesScreen) when this Taskdesk has it for the phone (GET /api/issues answers), else the plain list.
                 val todosTab = if (issues != null) Store.Tab.ISSUES else Store.Tab.TODOS
@@ -383,28 +396,44 @@ class MainActivity : ComponentActivity() {
                     onPhoneKey = { id, n -> onPhone(id, n).also { if (it) KeyHints.used(this@MainActivity, id) } }
                     onDispose { onPhoneKey = null }
                 }
+                var newTaskRepeat by remember { mutableStateOf(false) }
                 // The task list; with a `pick` it is "Share to…" (a row or Bot takes the share, New task on top).
                 val taskListFor: @Composable (dev.taskdesk.mobile.ui.ListPick?) -> Unit = { pick ->
                     TaskListScreen(
                         listTasks, listLoaded, error, segment, store::setSegment,
                         onOpen = { id -> newTask = false; if (pick != null) store.shareInto(id) else store.open(id) },
-                        onNew = { if (pick != null) store.shareToNew() else { KeyHints.tapped(this@MainActivity, "new"); store.loadNewTask(); newTask = true } },
+                        onNew = { if (pick != null) store.shareToNew() else { KeyHints.tapped(this@MainActivity, "new"); store.loadNewTask(); newTaskRepeat = false; newTask = true } },
                         workingChip = me?.workingChip == true, offline = offline, bots = bots,
                         viewer = Viewer.of(listMe), who = who, onWho = store::setWho, people = people,
                         whoShown = personal.whoShown(Viewer.of(listMe).shared), smartOrder = personal.smartOrder, botsOn = botsOn,
                         hidden = hiddenRows, updating = updating, refreshing = refreshing,
                         onRefresh = store::pullRefresh, onRowAction = store::listAction, onPin = store::setPin, onSeen = store::markSeen,
-                        archiveMore = archiveMore, onArchiveMore = store::loadArchive,
+                        archiveMore = archiveMore,
+                        archiveLoading = counts == null && pairing?.isDemo == false,
+                        archiveTotal = if (pairing?.isDemo == true) archiveKey.size else counts?.total,
+                        archiveMine = if (pairing?.isDemo == true) archiveKey.size else counts?.mine,
+                        onArchiveMore = store::loadArchive,
+                        archiveSearchResults = archiveSearchResults, archiveSearchMore = archiveSearchMore, archiveSearchLoading = archiveSearchLoading,
+                        onArchiveSearch = store::searchArchive,
+                        onRename = store::renameRow,
+                        onMoveProject = { t, pid -> store.moveTaskToProject(t.id, pid) },
+                        onRemindAt = store::remindRow,
                         pick = pick,
                         tailscaleNotice = ServerInfo.tailscaleNotice(pairing?.overTailscale == true),
                         // Two servers or more: the current one's name in the top bar, with the others to switch to.
                         servers = if (pick == null && servers.size >= 2) dev.taskdesk.mobile.ui.ServerChoice.of(servers, serverKey, onSwitch = { store.switchServer(it) }, onAdd = { store.addingServer.value = true }) else null,
                         projects = projectsInfo, foldedProjects = foldedProjects, onFoldProject = store::toggleProject, onSort = store::setListSort,
                         onOpenProject = { pid -> newTask = false; store.open(null); projectPage = pid },
-                        onNewInProject = { pid -> store.loadNewTask(pid); newTaskProject = pid; newTask = true },
+                        onNewInProject = { pid -> store.loadNewTask(pid); newTaskProject = pid; newTaskRepeat = false; newTask = true },
+                        onCreateProject = store::createProject,
+                        onEditProject = store::editProject,
+                        onRemoveProject = store::removeProject,
+                        folders = folders,
                         onBrowser = if (pick == null && hasBrowser) ({ liveUrl = "" }) else null,
                         showLater = showLaterTile,
                         showScheduled = showScheduledTile,
+                        onNewScheduled = if (pick == null) ({ store.loadNewTask(); newTaskProject = null; newTaskRepeat = true; newTask = true }) else null,
+                        onScheduleAction = if (pick == null) ({ tid, act, body -> store.act(tid, act, body) {} }) else null,
                     )
                 }
                 val taskList: @Composable () -> Unit = { taskListFor(null) }
@@ -517,7 +546,7 @@ class MainActivity : ComponentActivity() {
                         }
                         // On a wide window the new task and the chat take the right column, beside the list (Tasks only).
                         newTask && (!frame || tab == Store.Tab.TASKS) -> {
-                            val close = { newTask = false; store.shared.value = null }
+                            val close = { newTask = false; newTaskRepeat = false; store.shared.value = null }
                             BackHandler { close() }
                             NewTaskScreen(
                                 folders, places, models, providers, favorites, store::toggleFavorite, sending, error, offline, voiceOn, shared,
@@ -525,12 +554,17 @@ class MainActivity : ComponentActivity() {
                                 developer = personal.developer,
                                 onBack = close,
                                 onDictate = store::dictate,
-                                onStart = { n -> store.newTask(n.prompt, n.cwd, n.place, n.provider, n.modelId, n.files, n.voice, n.incognito, n.traits, n.projectId) { newTask = false } },
+                                hireApi = if (me?.caps?.bots == true && pairing != null && !pairing!!.isDemo) dev.taskdesk.mobile.api.Api(pairing!!) else null, bots = bots,
+                                onStart = { n -> store.newTask(n.prompt, n.cwd, n.place, n.provider, n.modelId, n.files, n.voice, n.incognito, n.traits, n.projectId, n.repeatCron, n.tz) { newTask = false; newTaskRepeat = false } },
                                 onOpenTask = { tid -> close(); store.refresh(); store.open(tid) },
                                 project = (newTaskProject ?: shared?.projectId)?.let { pid -> projectsInfo?.projects?.firstOrNull { it.id == pid } },
+                                projects = projectsInfo?.projects.orEmpty(),
+                                onCreateProject = store::createProject,
                                 moreWaiting = waitingDrafts.isNotEmpty(),
                                 loading = newTaskLoading,
                                 modelsLoaded = modelsLoaded,
+                                startRepeat = newTaskRepeat,
+                                api = pairing?.takeUnless { it.isDemo }?.let { Api(it) },
                             )
                         }
                         open != null && (!frame || tab == Store.Tab.TASKS) -> {
@@ -593,6 +627,12 @@ class MainActivity : ComponentActivity() {
                                         rename = { store.rename(id, it) },
                                         model = { prov, m -> store.setModel(id, prov, m) },
                                         traits = { t -> store.setTraits(id, t) },
+                                        routeMode = { m -> store.setRouteMode(id, m) },
+                                        pin = { on -> tasks.firstOrNull { it.id == id }?.let { store.setPin(it, on) } },
+                                        continueOn = { offer, done -> store.continueOn(id, offer, done) },
+                                        personRouteMode = personal.routeMode ?: "balanced",
+                                        loadLinear = store::linearIssues,
+                                        loadLimitOffers = store::limitOffers,
                                         loadModels = store::loadModels,
                                         reportBug = { store.askBugReport(id) },
                                         exportMarkdown = { store.exportMarkdown(id) },
@@ -647,6 +687,12 @@ class MainActivity : ComponentActivity() {
                             dev.taskdesk.mobile.ui.ProjectScreen(
                                 projectsInfo!!.projects.first { it.id == pid },
                                 load = { api.projectTasks(pid) },
+                                loadFiles = { api.projectFiles(pid) },
+                                onAddFile = { name, text -> api.addProjectFile(pid, name, text) },
+                                onRemoveFile = { fileId -> api.removeProjectFile(pid, fileId) },
+                                onEdit = { cwd, instructions, icon, color -> store.editProject(pid, cwd, instructions, icon, color) },
+                                onRemove = { store.removeProject(pid) },
+                                folders = folders,
                                 offline = offline,
                                 person = Viewer.of(me).person ?: "",
                                 onBack = { projectPage = null },
@@ -716,7 +762,7 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                     Store.Tab.BOTS -> dev.taskdesk.mobile.ui.BotsScreen(
-                                        bots,
+                                        bots, pairing = pairing!!, person = me?.person,
                                         // Ended Bots: the archived Bots (the task list always carries Bots), newest first.
                                         ended = tasks.filter { it.bot != null && it.status == "archived" }.sortedByDescending { it.archivedTime },
                                         loaded = loaded, offline = offline, refreshing = refreshing,
@@ -817,6 +863,8 @@ class MainActivity : ComponentActivity() {
                                 banner,
                                 onOpen = { store.notificationTap.value = Store.NotificationTap(null, banner.id) },
                                 onLater = store::laterHeadsUp,
+                                peek = dev.taskdesk.mobile.ui.PeekActions(store::openAskOf) { text, askId -> store.quickAnswer(banner, text, askId) },
+                                offline = offline,
                             )
                         }
                         if (pairing != null) dev.taskdesk.mobile.ui.RecordingPill(
@@ -891,7 +939,7 @@ class MainActivity : ComponentActivity() {
             store.pick(card, indices) {
                 store.open(null)
                 store.setTab(Store.Tab.SETTINGS)
-                dev.taskdesk.mobile.ui.SettingsNav.page = "home-ip"
+                dev.taskdesk.mobile.ui.SettingsNav.page = "residential-ip"
             }
         },
         openApproval = { card -> openApproval(id, card) },
@@ -905,8 +953,8 @@ class MainActivity : ComponentActivity() {
         openUrl = { url -> LinkOpening.open(this, url) },
         openBrowser = openBrowser,
         answer = store::answer,
-        stackPick = { st, c, k, note, skip, failed -> store.stackPick(id, st, c, k, note, skip, failed) },
-        stackUndo = { st, c -> store.stackUndo(id, st, c) },
+        stackPick = { st, c, k, note, skip, done -> store.stackPick(id, st, c, k, note, skip, done) },
+        stackUndo = { st, c, done -> store.stackUndo(id, st, c, done) },
         stackAsk = { st, c, text, i, done -> store.stackAsk(id, st, c, text, i, done) },
         stackClose = { st -> store.stackClose(id, st) },
         tick = { card, on -> store.cardTick(id, card, on) },

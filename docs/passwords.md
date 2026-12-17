@@ -111,7 +111,10 @@ refused), Chrome/Edge/Brave, Firefox, Apple Passwords/Safari, LastPass, Dashlane
 Proton Pass (JSON, zip, CSV), NordPass, Keeper, Enpass, RoboForm, and any CSV with recognisable columns. The format is
 detected from the file name and content. Settings › Passwords and keys shows what a file holds before it imports, and says
 where each app exports its passwords. Importing the same file again updates items instead of adding copies (the
-source's item id, else title + websites + username).
+source's item id, else kind + title + websites + username, and the last 4 digits for cards; entries in one file that
+share that key are numbered in file order, so each lands as its own item). It updates only the fields the source gives
+and keeps the rest (such as a one-time-code secret, note, card, folder or website added in Taskdesk); the same holds for
+a connected-vault sync and for moving an item into a vault that already holds the same import.
 
 An export file on the person's paired computer imports without a file picker: `preview` and `import` take
 `{ macPath, mac? }` instead of the file's data (`passwordPreviewFromComputer` / `passwordImportFromComputer` in

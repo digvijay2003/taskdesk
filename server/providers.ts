@@ -27,7 +27,7 @@ import { deleteProviderKey } from './tokenstore.ts';
 import { setAside } from './setaside.ts';
 import { deleteSecret } from '../kit/lib/secrets.mjs';
 import { findSecret, noteSecretCheck, putSecret, pw, removeSecret, secretCheckState, secretKnown, serverSecret } from './secrets.ts';
-import { accountLoginCommand, activeAccount, accountOf as claudeAccountOf, claudeConfigured, claudeSignedInQuiet } from './accounts.ts';
+import { accountLoginCommand, activeAccount, accountOf as claudeAccountOf, claudeConfigured, claudeSignedInQuiet, activeCliExpired } from './accounts.ts';
 import { agentEnvOf, agentKeyNames, agentStoreKey, loginMethodsOf, type LoginMethod, type MethodCommands } from './loginmethods.ts';
 import { exhaustedUntil, tierModels, type TierModel } from './fallback.ts';
 import { openModel } from './openmodels.ts';
@@ -355,6 +355,18 @@ function duplicateProviderError(candidate: Provider, existing: Provider[], exclu
   return `${candidate.name} is already added.`;
 }
 
+// A numbered account owns its login folder and its settings. Keep the highest number even after removal.
+function lastAccountNumber(kind: string, list: Provider[], removing = false): number {
+  const file = path.join(DATA_DIR, `last-${kind}-account`);
+  const saved = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : 1;
+  const last = Math.max(saved, ...accountsOf(kind, list).map((p) => p.id === kind ? 1 : Number(p.id.slice(kind.length + 1))));
+  if (removing && last > saved) {
+    fs.writeFileSync(file + '.tmp', String(last));
+    fs.renameSync(file + '.tmp', file);
+  }
+  return last;
+}
+
 export function addProvider(input: { kind: string; name?: string; baseUrl?: string; key?: string; keyless?: boolean; models?: string[]; agent?: string }, person?: string | null): Provider {
   if (!(input.kind in KINDS) || input.kind === 'claude') throw new Error('Unknown provider type.');
   const kind = input.kind as Kind;
@@ -368,7 +380,14 @@ export function addProvider(input: { kind: string; name?: string; baseUrl?: stri
   const base = kind === 'anthropic' ? 'custom' : spec ? spec.id : kind;
   const label = spec ? spec.label : info.label;
   let id = base;
-  for (let n = 2; list.some((p) => p.id === id); n++) id = `${base}-${n}`;
+  if ((kind === 'codex' || kind === 'antigravity') && list.some((p) => p.id === base)) {
+    let n = lastAccountNumber(kind, list) + 1;
+    // A login folder can outlive a provider removed before we remembered its number.
+    while (kind === 'codex' && !perPerson() && fs.existsSync(codexFolder(`codex-${n}`))) n++;
+    id = `${base}-${n}`;
+  } else {
+    for (let n = 2; list.some((p) => p.id === id); n++) id = `${base}-${n}`;
+  }
   const p: Provider = {
     id,
     kind,
@@ -456,7 +475,24 @@ export function agentKeyEnv(p: Provider, person: string | null | undefined): Rec
   return value ? { [env]: value } : undefined;
 }
 
-export function removeProvider(id: string) {
+export async function removeProvider(id: string) {
+  const list = loadSaved();
+  const p = list.find((x) => x.id === id);
+  if (p && accountOf(p)) {
+    lastAccountNumber(p.kind, list, true);
+    if (!perPerson()) {
+      if (p.kind === 'codex') fs.rmSync(codexFolder(id), { recursive: true, force: true });
+    } else {
+      // Only the owner can clear their home. Antigravity's empty directory itself has a root-owned parent.
+      const cmd = p.kind === 'codex'
+        ? '[[ $CODEX_HOME == "$HOME/.codex-accounts/$1" ]] && rm -rf --one-file-system -- "$CODEX_HOME"'
+        : '[[ $TASKDESK_AGY_HOME == "/var/lib/taskdesk-accounts/$USER/$1" ]] && find "$TASKDESK_AGY_HOME" -xdev -mindepth 1 -delete';
+      await Promise.all(listPeople().map(async (person) => {
+        const r = await cliRun('pty', null, ['-c', cmd, '_', id], person.id, 10000, undefined, id);
+        if (!r.ok) throw new Error('Could not clear the account folder.');
+      }));
+    }
+  }
   providerShares.forget(id);
   invalidateProviderStatus(id);
   for (const k of seenEmails.keys()) if (k.endsWith(`\0${id}`)) seenEmails.delete(k);
@@ -736,9 +772,11 @@ const agyLoginPrefix = (p: { id: string; kind: string }) => (accountOf(p) ? 'HOM
  *  wrapper sets it for the terminal instead. */
 const codexLoginPrefix = (account: string | undefined) => (account && !perPerson() ? `CODEX_HOME='${codexHomeHere(account)}' ` : '');
 
+const codexFolder = (account: string) => path.join(os.homedir(), '.codex-accounts', account);
+
 /** This computer: the Codex folder of another account (made when missing). */
 function codexHomeHere(account: string): string {
-  const dir = path.join(os.homedir(), '.codex-accounts', account);
+  const dir = codexFolder(account);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   return dir;
 }
@@ -1667,6 +1705,28 @@ export function invalidateProviderStatus(id?: string): void {
   for (const k of lastGoodUsage.keys()) if (k.startsWith(prefix)) lastGoodUsage.delete(k);
 }
 
+/** Synchronous snapshot of cached weekly (fallback 5h) subscription % per provider kind (`codex`, `antigravity`). */
+export function cachedProviderSubPcts(person?: string | null, now = Date.now()): Partial<Record<string, number>> {
+  const byKind = new Map<string, number[]>();
+  const list = listProviders();
+  for (const p of list) {
+    if (p.kind !== 'codex' && p.kind !== 'antigravity') continue;
+    const entry = lastGoodUsage.get(`${p.id}\0${person ?? ''}`) ?? lastGoodUsage.get(`${p.id}\0`);
+    if (!entry?.usage.length) continue;
+    const fresh = entry.usage.filter((w) => w.resetsAt === null || w.resetsAt > now);
+    if (!fresh.length) continue;
+    const weeks = fresh.filter((w) => w.window === 'week');
+    const pool = weeks.length ? weeks : fresh;
+    const max = Math.max(...pool.map((w) => Math.max(0, Math.min(100, w.pct))));
+    const arr = byKind.get(p.kind) ?? [];
+    arr.push(max);
+    byKind.set(p.kind, arr);
+  }
+  const out: Partial<Record<string, number>> = {};
+  for (const [k, arr] of byKind) if (arr.length) out[k] = arr.reduce((a, b) => a + b, 0) / arr.length;
+  return out;
+}
+
 /** Pure helper: fall back to recent non-expired usage windows when a live probe succeeded but returned no usage (e.g. CLI timeout). */
 export function fallbackUsage(
   live: UsageWindow[] | undefined,
@@ -1712,22 +1772,29 @@ export function providerStatus(p: Provider, person?: string | null, opts?: { cac
   if (pending && !refresh) return pending;
   const run = computeProviderStatus(p, person).then((raw) => {
     const now = Date.now();
+    // A mutation or a newer refresh may have superseded this run while it probed: its result goes back to its own
+    // caller, but never overwrites or repopulates the caches of the current configuration.
+    const current = statusInFlight.get(key) === run;
     const usageKey = `${p.id}\0${raw.limitOn ?? raw.sharedFrom ?? person ?? ''}`;
     let status = raw;
-    if (raw.ready) {
+    if (raw.ready && current) {
       if (raw.usage?.length) {
         lastGoodUsage.set(usageKey, { at: now, usage: raw.usage });
+        status = { ...raw, checkedAt: now };
       } else if (cacheable) {
-        const kept = fallbackUsage(raw.usage, lastGoodUsage.get(usageKey), now);
-        if (kept?.length) status = { ...raw, usage: kept };
+        const previous = lastGoodUsage.get(usageKey);
+        const kept = fallbackUsage(raw.usage, previous, now);
+        if (previous && kept?.length) status = { ...raw, usage: kept, checkedAt: previous.at };
       }
     }
     const finalStatus = takesCap(p)
-      ? { ...status, cap: getSettings(status.sharedFrom ?? person).providerCaps?.[p.id], checkedAt: now }
+      ? { ...status, cap: getSettings(status.sharedFrom ?? person).providerCaps?.[p.id], checkedAt: status.checkedAt ?? now }
       : status;
     // Only cache ready results: a transient failure or sign-out must allow immediate retry and sign-in polling.
-    if (cacheable && finalStatus.ready) statusCache.set(key, { at: now, status: finalStatus });
-    else statusCache.delete(key);
+    if (current) {
+      if (cacheable && finalStatus.ready) statusCache.set(key, { at: now, status: finalStatus });
+      else statusCache.delete(key);
+    }
     return finalStatus;
   }).finally(() => {
     if (statusInFlight.get(key) === run) statusInFlight.delete(key);
@@ -1764,7 +1831,12 @@ async function computeProviderStatus(p: Provider, person?: string | null): Promi
     return { ...base, ready: true, status: p.kind === 'codex' ? 'Signed in with ChatGPT' : p.kind === 'antigravity' ? 'Signed in · Gemini 4 Neon' : p.kind === 'ollama' ? 'Running · 3 local models' : p.kind === 'lmstudio' ? 'Server on · 2 local models' : 'Key in Keychain · $18.40 credits left', ...(usage ? { usage } : {}) };
   }
   // Taskdesk works without a Claude account too (modelready.ts): then Claude is not ready, the other providers are.
-  if (p.kind === 'claude') return claudeConfigured(person ?? null) ? { ...base, ready: true, email: (perPerson() ? claudeAccountOf({ person: person ?? null, actor: { kind: 'system' } }) : activeAccount())?.email, status: 'Claude account' } : { ...base, ready: false, status: caps.keychain ? 'Not signed in: run claude in a terminal and sign in, or add an account (⇧A)' : 'No Claude account: add one with Add (⇧A)' };
+  if (p.kind === 'claude') {
+    if (!claudeConfigured(person ?? null)) return { ...base, ready: false, status: caps.keychain ? 'Not signed in: run claude in a terminal and sign in, or add an account (⇧A)' : 'No Claude account: add one with Add (⇧A)' };
+    const email = (perPerson() ? claudeAccountOf({ person: person ?? null, actor: { kind: 'system' } }) : activeAccount())?.email;
+    if (await activeCliExpired()) return { ...base, email, ready: false, status: 'Login expired: run claude in a terminal and sign in, or add an account (⇧A)' };
+    return { ...base, email, ready: true, status: 'Claude account' };
+  }
   const openRouterOf = async (key: string, sharedFrom?: string): Promise<ProviderStatus> => {
     const j = (await getJson('https://openrouter.ai/api/v1/key', { Authorization: `Bearer ${key}` })) as { data?: { limit?: number | null; limit_remaining?: number | null; limit_reset?: string | null; usage?: number } };
     const left = j.data?.limit_remaining;
@@ -1774,7 +1846,7 @@ async function computeProviderStatus(p: Provider, person?: string | null): Promi
       ...base,
       ...(sharedFrom ? { sharedFrom, limitOn: sharedFrom } : {}),
       ready: true,
-      status: typeof left === 'number' ? `Key works · $${left.toFixed(2)} left` : `Key works · $${(j.data?.usage ?? 0).toFixed(2)} used`,
+      status: typeof left === 'number' ? `Key works · $${left.toFixed(2)} left` : typeof j.data?.usage === 'number' ? `Key works · $${j.data.usage.toFixed(2)} used` : 'Key works',
       ...(usage.length ? { usage } : {}),
     };
   };

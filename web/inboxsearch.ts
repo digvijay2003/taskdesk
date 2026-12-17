@@ -106,11 +106,23 @@ export const searchesLocally = (s: InboxSearch) =>
   !!(s.terms.length || s.not.length || s.from.length || s.notFrom.length || s.to.length || s.notTo.length || s.subject.length || s.notSubject.length || s.unread !== undefined || s.starred !== undefined || s.attachment !== undefined || s.in || s.excludeLater);
 
 const has = (hay: string, v: string) => searchText(hay).includes(v);
+const ADDRESS = /(?<![\w.+'-])([\w.+'-]+)@[a-z0-9.-]+/g;
+/** A value shaped like a domain that is also an address's whole local part, "jane.doe" for jane.doe@example.com, and whose
+ *  words are the person's name there ("Jane Doe", "Doe, Jane"). The name keeps a lookalike out: github.com@evil.example
+ *  does not match from:github.com unless it also calls itself "Github Com". */
+const namedLocalPart = (hay: string, v: string) => {
+  const h = norm(hay);
+  if (![...h.matchAll(ADDRESS)].some((m) => m[1] === v)) return false;
+  const words = new Set(h.replace(ADDRESS, " ").split(/[^\p{L}\p{N}]+/u).filter(Boolean));
+  return v.split(".").every((w) => words.has(w));
+};
 /** A from:/to: value. A bare domain matches only an address's own domain or a subdomain of it (not
- *  evil-example.com or example.com.attacker.net); anything else matches as text. */
+ *  evil-example.com or example.com.attacker.net), or a named person's whole local part (`namedLocalPart`: from:jane.doe);
+ *  anything else matches as text. */
 const personHas = (hay: string, v: string) =>
   /^(?:[a-z0-9-]+\.)+[a-z]{2,}$/.test(v)
-    ? (norm(hay).match(/@[a-z0-9.-]+/g) ?? []).some((a) => { const d = a.slice(1).replace(/\.+$/, ""); return d === v || d.endsWith(`.${v}`); })
+    ? (norm(hay).match(/@[a-z0-9.-]+/g) ?? []).some((a) => { const d = a.slice(1).replace(/\.+$/, ""); return d === v || d.endsWith(`.${v}`); }) ||
+      namedLocalPart(hay, v)
     : has(hay, v);
 const textOf = (m: InboxMessage) => [m.from, m.addr ?? "", m.text, m.to ?? "", ...(m.files ?? [])].join("\n");
 

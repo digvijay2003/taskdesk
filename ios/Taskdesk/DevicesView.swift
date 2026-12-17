@@ -7,6 +7,8 @@ struct DevicesView: View {
     @State private var mesh: MeshPage?
     @State private var places: [PlaceItem]?
     @State private var removing: MeshDevice?
+    @State private var renaming: MeshDevice?
+    @State private var renameText = ""
     @State private var error: String?
     @State private var busy = false
     @State private var addingPlace = false
@@ -105,6 +107,15 @@ struct DevicesView: View {
         .confirmationDialog(tr("Remove this server?"), isPresented: Binding(get: { removingServer != nil }, set: { if !$0 { removingServer = nil } }), titleVisibility: .visible, presenting: removingServer) { id in
             Button(tr("Remove"), role: .destructive) { store.removeServer(id); removingServer = nil }
         }
+        .alert(renaming.map { tr("Rename {name}", ["name": $0.name]) } ?? "", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { d in
+            TextField(tr("Name"), text: $renameText)
+            Button(tr("Cancel"), role: .cancel) { renaming = nil }
+            Button(tr("Rename")) {
+                let next = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !next.isEmpty, next != d.name else { renaming = nil; return }
+                Task { await rename(d, to: next) }
+            }
+        }
     }
 
     private var devices: [EnvDevice] {
@@ -153,8 +164,17 @@ struct DevicesView: View {
                 EnvDeviceLabel(device: device).frame(maxWidth: .infinity, alignment: .leading)
             }.buttonStyle(.borderless)
             let actions = deviceActions(device)
-            if !actions.isEmpty {
-                Menu { actionButtons(device, actions) } label: {
+            let canRename = device.device != nil
+            if !actions.isEmpty || canRename {
+                Menu {
+                    if let dev = mesh?.devices.first(where: { $0.id == device.device }) {
+                        Button(tr("Rename")) {
+                            renameText = device.name
+                            renaming = dev
+                        }
+                    }
+                    actionButtons(device, actions)
+                } label: {
                     Image(systemName: "ellipsis").frame(width: 32, height: 32)
                 }.accessibilityLabel(tr("Actions"))
             }
@@ -164,7 +184,16 @@ struct DevicesView: View {
     private func deviceDetail(_ device: EnvDevice) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             EnvDeviceLabel(device: device)
-            HStack { actionButtons(device, deviceActions(device)) }.buttonStyle(.borderless)
+            HStack {
+                if let dev = mesh?.devices.first(where: { $0.id == device.device }) {
+                    Button(tr("Rename")) {
+                        fullMap = false
+                        renameText = device.name
+                        renaming = dev
+                    }
+                }
+                actionButtons(device, deviceActions(device))
+            }.buttonStyle(.borderless)
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -333,6 +362,17 @@ struct DevicesView: View {
             await loadMesh()
         } catch { self.error = error.localizedDescription }
         removing = nil
+    }
+
+    private func rename(_ d: MeshDevice, to name: String) async {
+        guard let api = store.api else { return }
+        do {
+            try await api.meshRename(d.id, name: name)
+            await loadMesh()
+            await loadPlaces()
+            error = nil
+        } catch { self.error = error.localizedDescription }
+        renaming = nil
     }
 }
 

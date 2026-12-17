@@ -69,7 +69,7 @@ The QR code holds your token: whoever has it controls your Taskdesk. Never share
 
 ## Push
 
-The TestFlight app needs nothing here: it gets its notifications through the push relay (above). For a build of your
+The App Store and TestFlight app needs nothing here: it gets its notifications through the push relay (above). For a build of your
 own, push notifications need two things: a build signed by a **paid** team, and that team's **APNs key** on the
 Taskdesk side. Apple only takes a notification for an app from the key of the team that signed it, so each person or team who
 builds the app uses their own key.

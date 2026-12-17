@@ -3,9 +3,94 @@
 // its folder in the person's home (bot.md, memory.md, threads.md, journal.md), which only its agent reads and writes.
 // This module keeps the pure parts (validation, the run note, budget, stats) and the budget check before a wake-up.
 import type { ChatEvent, Task } from './store.ts';
-import { costOf, type UsageRow } from './usagelog.ts';
+import { costOf, paidOf, paidPerUse, tokensOfRow, type LedgerRow, type UsageRow } from './usagelog.ts';
 import { botDirOf, slugOf } from '../web/botdir.ts';
 import { instantOf, wallOf } from '../web/wallclock.ts';
+
+/** Optional AI usage limit (provider-agnostic across all AI engines; off by default).
+ *  `subscription`: percentage of the owner's weekly subscription capacity (`1..100`).
+ *  `spend`: actual pay-per-use API dollar spend per calendar month (`0.5..100000`). */
+export type AiLimit =
+  | { mode: 'subscription'; pct: number }
+  | { mode: 'spend'; usd: number };
+
+const LOCAL_PROVIDERS = new Set(['ollama', 'lmstudio']);
+/** Fallback weekly list-price equivalent ($) when a subscription provider hasn't reported live % yet. */
+const WEEKLY_SUBSCRIPTION_FALLBACK_USD = 200;
+/** Fallback weekly token allowance for token-only subscription turns (e.g. Antigravity) when no live % is cached. */
+const WEEKLY_SUBSCRIPTION_FALLBACK_TOKENS = 40_000_000;
+
+export function aiLimitEqual(a: AiLimit | null | undefined, b: AiLimit | null | undefined): boolean {
+  if (!a && !b) return true;
+  if (!a || !b || a.mode !== b.mode) return false;
+  return a.mode === 'subscription' ? a.pct === (b as { pct: number }).pct : a.usd === (b as { usd: number }).usd;
+}
+
+export function aiLimitText(limit: AiLimit): string {
+  return limit.mode === 'subscription' ? `${limit.pct}% of subscription` : `$${limit.usd} actual spend`;
+}
+
+export function aiLimitState(limit: AiLimit | null | undefined, usage: { subPct: number; paidUsd: number }): BudgetState {
+  if (!limit) return 'ok';
+  if (limit.mode === 'subscription') {
+    return limit.pct <= 0 ? 'ok' : usage.subPct >= limit.pct ? 'over' : usage.subPct >= limit.pct * 0.8 ? 'near' : 'ok';
+  }
+  return limit.usd <= 0 ? 'ok' : usage.paidUsd >= limit.usd ? 'over' : usage.paidUsd >= limit.usd * 0.8 ? 'near' : 'ok';
+}
+
+/** Actual pay-per-use $ spend (OpenRouter, API keys, metered calls) of the Bot and its workers; subscription calls = $0. */
+export function paidSpentOf(ids: Set<string>, rows: UsageRow[]): number {
+  let c = 0;
+  for (const r of rows) if (r.task && ids.has(r.task)) c += paidOf(r);
+  return Math.round(c * 100) / 100;
+}
+
+/** Percentage of the owner's weekly subscription capacity used by the Bot and its workers across all subscription providers. */
+export function subscriptionPctOf(
+  ids: Set<string>,
+  rows: LedgerRow[],
+  opts?: { owner?: string | null; planPct?: Partial<Record<string, number>> },
+): number {
+  const byProvider = new Map<string, { botCost: number; ownerCost: number; botTok: number; ownerTok: number }>();
+  const get = (k: string) => byProvider.get(k) ?? (byProvider.set(k, { botCost: 0, ownerCost: 0, botTok: 0, ownerTok: 0 }), byProvider.get(k)!);
+  for (const r of rows) {
+    if (opts?.owner && r.p && r.p !== opts.owner) continue;
+    const isBot = !!r.task && ids.has(r.task);
+    if ('antigravityTokens' in r) {
+      const b = get('antigravity');
+      b.ownerTok += r.antigravityTokens;
+      if (isBot) b.botTok += r.antigravityTokens;
+      continue;
+    }
+    if (paidPerUse(r) || (r.v && LOCAL_PROVIDERS.has(r.v))) continue;
+    const key = r.v || 'claude';
+    const b = get(key);
+    const cost = costOf(r);
+    const tok = tokensOfRow(r);
+    b.ownerCost += cost;
+    b.ownerTok += tok;
+    if (isBot) {
+      b.botCost += cost;
+      b.botTok += tok;
+    }
+  }
+  let maxPct = 0;
+  for (const [k, b] of byProvider) {
+    if (b.botCost <= 0 && b.botTok <= 0) continue;
+    const live = opts?.planPct?.[k];
+    let pct: number;
+    if (typeof live === 'number' && Number.isFinite(live) && live >= 0) {
+      const share = b.ownerCost > 0 ? Math.min(1, b.botCost / b.ownerCost) : b.ownerTok > 0 ? Math.min(1, b.botTok / b.ownerTok) : 0;
+      pct = live * share;
+    } else if (b.botCost > 0) {
+      pct = (b.botCost / WEEKLY_SUBSCRIPTION_FALLBACK_USD) * 100;
+    } else {
+      pct = (b.botTok / WEEKLY_SUBSCRIPTION_FALLBACK_TOKENS) * 100;
+    }
+    if (pct > maxPct) maxPct = pct;
+  }
+  return Math.round(maxPct * 10) / 10;
+}
 
 /** What the Bot may do without asking (everything above it becomes a card). */
 /** A face as text for titles and sentences: a drawn glyph ("g:<glyph>:<color>", web/BotFace.tsx) has none. */
@@ -47,35 +132,16 @@ export type Bot = {
   manager?: string | null;
   /** "manager" (default): only the manager is asked. "team": everyone on the team. */
   notify?: 'manager' | 'team';
+  /** Optional AI usage limit (off/unset by default; pauses scheduled runs when reached). */
+  aiLimit?: AiLimit | null;
 };
 
 export type Spend = { at: number; usd: number; what: string };
 
-const themes: [RegExp, string, string][] = [
-  [/\b(health|doctor|medical|patient\w*|clinic\w*|fitness|arzt|gesundheit)\b/i, 'doctor', 'red'],
-  [/\b(financ\w*|bank\w*|invoices?|accounting|budget\w*|spend\w*|revenue|expenses?|payroll|rechnungen)\b/i, 'banker', 'yellow'],
-  [/\b(ci|code|github|prs?|software|developer|tests?|builds?|bugs?|repositories|pull requests?)\b/i, 'developer', 'teal'],
-  [/\b(infrastructure|servers?|uptime|devops|deploy\w*|construction)\b/i, 'builder', 'blue'],
-  [/\b(growth|garden\w*|plants?|sales|leads?|marketing|conversion)\b/i, 'gardener', 'green'],
-  [/\b(mail|emails?|inbox|messages?)\b/i, 'inbox', 'orange'],
-  [/\b(calendar|meetings?|appointments?|schedule|termine)\b/i, 'calendar', 'purple'],
-  [/\b(design|art|graphics?)\b/i, 'palette', 'pink'],
-  [/\b(research|science|experiments?)\b/i, 'flask', 'teal'],
-  [/\b(support|tickets?)\b/i, 'ticket', 'orange'],
-];
+export const DEFAULT_BOT_FACE = 'g:smile';
 
-export function automaticFace(topic: string, existing: string[]) {
-  const match = themes.find(([pattern]) => pattern.test(topic));
-  const glyph = match?.[1] ?? 'checklist';
-  const colors = new Set([match?.[2] ?? 'purple', 'blue', 'green', 'orange', 'red', 'teal', 'yellow', 'purple', 'pink']);
-  const used = existing.map(face => {
-    const [, icon, color, theme] = face.split(':');
-    return color || themes.find(([, key]) => key === (theme || icon))?.[2] || 'purple';
-  });
-  const count = (color: string) => used.filter(c => c === color).length;
-  const color = [...colors].sort((a, b) => count(a) - count(b))[0];
-  return ['doctor', 'banker', 'developer', 'builder', 'gardener'].includes(glyph)
-    ? `g:smile:${color}:${glyph}` : `g:${glyph}:${color}`;
+export function automaticFace(_topic = '', _existing: string[] = []) {
+  return DEFAULT_BOT_FACE;
 }
 
 export { slugOf };
@@ -145,7 +211,28 @@ export function botFrom(body: Record<string, unknown>, prev: Bot | null | undefi
     if (body.notify !== 'manager' && body.notify !== 'team') return { error: 'notify is "manager" (only the manager is asked) or "team" (everyone on the team).' };
     notify = body.notify;
   }
-  return { ...(prev?.goal ? { goal: prev.goal, moreGoals: prev.moreGoals } : {}), name, face, job, budget, level, dir, since: prev?.since ?? now, metric, spends, ...(company ? { company } : {}), ...(unit ? { unit } : {}), ...(team.length ? { team } : {}), ...(manager ? { manager } : {}), ...(notify === 'team' ? { notify } : {}) };
+  let aiLimit: AiLimit | null | undefined = prev?.aiLimit ?? null;
+  if (body.aiLimit !== undefined) {
+    if (body.aiLimit === null || body.aiLimit === '' || body.aiLimit === 'off') {
+      aiLimit = null;
+    } else if (typeof body.aiLimit === 'object' && !Array.isArray(body.aiLimit)) {
+      const lim = body.aiLimit as Record<string, unknown>;
+      if (lim.mode === 'subscription') {
+        const pct = Math.round(Number(lim.pct));
+        if (!Number.isFinite(pct) || pct < 1 || pct > 100) return { error: 'Subscription AI limit must be 1 to 100%.' };
+        aiLimit = { mode: 'subscription', pct };
+      } else if (lim.mode === 'spend') {
+        const usd = Math.round(Number(lim.usd) * 100) / 100;
+        if (!Number.isFinite(usd) || usd <= 0 || usd > 100_000) return { error: 'Actual spend AI limit must be between $0.01 and $100,000.' };
+        aiLimit = { mode: 'spend', usd };
+      } else {
+        return { error: 'AI usage limit mode must be "subscription" or "spend".' };
+      }
+    } else {
+      return { error: 'AI usage limit must be { mode: "subscription", pct } or { mode: "spend", usd }, or null (off).' };
+    }
+  }
+  return { ...(prev?.goal ? { goal: prev.goal, moreGoals: prev.moreGoals } : {}), name, face, job, budget, level, dir, since: prev?.since ?? now, metric, spends, ...(company ? { company } : {}), ...(unit ? { unit } : {}), ...(team.length ? { team } : {}), ...(manager ? { manager } : {}), ...(notify === 'team' ? { notify } : {}), ...(aiLimit ? { aiLimit } : {}) };
 }
 
 /** A team path, cleaned: levels split at "/", "›" or ">", trimmed, empty ones dropped, at most 3 levels of 30
@@ -222,6 +309,12 @@ export type BotStats = {
   budgetState: BudgetState;
   /** AI use of the Bot and its workers this week (list-price equivalent, Settings › AI cost); information only. */
   aiCost: number;
+  /** Percentage of the owner's weekly subscription capacity used by the Bot and its workers across subscription providers. */
+  aiSubPct: number;
+  /** Actual pay-per-use AI dollar spend of the Bot and its workers this calendar month. */
+  aiPaid: number;
+  /** AI usage limit state when `bot.aiLimit` is set. */
+  aiLimitState: BudgetState;
   /** All its routines: checks, runs started and runs that ended quiet (WorkflowJob.tally). */
   tally?: { checks: number; runs: number; quiet: number };
   shipped: number;
@@ -282,6 +375,7 @@ export function assistantStats(
   aiCost: number,
   now = Date.now(),
   tz?: string | null,
+  aiUsage: { subPct: number; paidUsd: number } = { subPct: 0, paidUsd: 0 },
 ): BotStats {
   const since = weekStart(now, tz);
   const week = chat.filter((e) => e.at >= since);
@@ -293,19 +387,42 @@ export function assistantStats(
   const lastAt = chat.length ? Math.max(...chat.map((e) => e.at)) : null;
   const where = wa.via?.length ? wa.via.join(', ') : 'WhatsApp';
   const job = `Your personal assistant in ${where}: travel and bookings, reminders, mails and the daily summary. You talk to it there; it runs there.`;
+  const baseBot: Bot = {
+    ...(t.bot?.goal ? { goal: t.bot.goal, moreGoals: t.bot.moreGoals } : {}),
+    name: t.bot?.name || 'Personal Assistant',
+    face: t.bot?.face || DEFAULT_BOT_FACE,
+    job: t.bot?.job || job,
+    budget: t.bot?.budget ?? 0,
+    level: t.bot?.level ?? 1,
+    dir: t.bot?.dir ?? '',
+    since: t.bot?.since ?? t.createdAt,
+    spends: t.bot?.spends ?? [],
+    ...(t.bot?.company ? { company: t.bot.company } : {}),
+    ...(t.bot?.unit ? { unit: t.bot.unit } : {}),
+    ...(t.bot?.team?.length ? { team: t.bot.team } : {}),
+    ...(t.bot?.manager ? { manager: t.bot.manager } : {}),
+    ...(t.bot?.notify === 'team' ? { notify: 'team' as const } : {}),
+    ...(t.bot?.aiLimit ? { aiLimit: t.bot.aiLimit } : {}),
+    metric: { text: `${fromYou + fromAssistant} messages this week · ${routines.length} routine${routines.length === 1 ? '' : 's'}`, at: now },
+  };
+  const spent = spentThisMonth(baseBot, now, tz);
+  const limitState = aiLimitState(baseBot.aiLimit, aiUsage);
   return {
     id: t.id,
     title: t.title,
-    bot: { name: 'Personal Assistant', face: 'g:smile:green', job, budget: 0, level: 1, dir: '', since: t.createdAt, metric: { text: `${fromYou + fromAssistant} messages this week · ${routines.length} routine${routines.length === 1 ? '' : 's'}`, at: now } },
-    spent: 0,
-    budget: 0,
-    budgetState: 'ok',
+    bot: baseBot,
+    spent,
+    budget: baseBot.budget,
+    budgetState: budgetState(baseBot.budget, spent),
     aiCost,
+    aiSubPct: aiUsage.subPct,
+    aiPaid: aiUsage.paidUsd,
+    aiLimitState: limitState,
     shipped: 0,
     lastWake: lastAt,
     nextWake: next.length ? Math.min(...next) : null,
     needsYou: false,
-    stuck: wa.linked ? null : { why: 'No messenger is linked', since: t.updatedAt },
+    stuck: !wa.linked ? { why: 'No messenger is linked', since: t.updatedAt } : limitState === 'over' ? { why: 'AI usage limit reached', since: t.updatedAt } : null,
     working: t.status === 'working',
     status: t.status,
     channel: 'whatsapp',
@@ -313,18 +430,20 @@ export function assistantStats(
   };
 }
 
-export function statsOf(t: Task, events: ChatEvent[], aiCost: number, now = Date.now(), tz?: string | null): BotStats {
+export function statsOf(t: Task, events: ChatEvent[], aiCost: number, now = Date.now(), tz?: string | null, aiUsage: { subPct: number; paidUsd: number } = { subPct: 0, paidUsd: 0 }): BotStats {
   const bot = t.bot!;
   const jobs = t.workflow?.jobs ?? [];
   const runs = jobs.map((j) => j.lastRunAt ?? 0).filter(Boolean);
   const next = jobs.filter((j) => !j.paused).map((j) => j.nextRunAt);
   const spent = spentThisMonth(bot, now, tz);
   const state = budgetState(bot.budget, spent);
+  const limitState = aiLimitState(bot.aiLimit, aiUsage);
   // Paused after failed runs (countFailure in runner.ts) is stuck; a routine the person paused by hand is not.
   const paused = jobs.find((j) => j.paused && (j.failures ?? 0) >= 3);
   const stuck =
     t.pending === 'error' ? { why: 'error', since: t.updatedAt }
     : t.pending === 'limit' ? { why: 'usage limit', since: t.updatedAt }
+    : limitState === 'over' ? { why: 'AI usage limit reached', since: t.updatedAt }
     : paused ? { why: 'paused after failed runs', since: paused.paused! }
     : null;
   return {
@@ -335,6 +454,9 @@ export function statsOf(t: Task, events: ChatEvent[], aiCost: number, now = Date
     budget: bot.budget,
     budgetState: state,
     aiCost,
+    aiSubPct: aiUsage.subPct,
+    aiPaid: aiUsage.paidUsd,
+    aiLimitState: limitState,
     shipped: shippedOf(events, now - 7 * 86_400_000).length,
     tally: jobs.reduce((a, j) => ({ checks: a.checks + (j.tally?.checks ?? 0), runs: a.runs + (j.tally?.runs ?? 0), quiet: a.quiet + (j.tally?.quiet ?? 0) }), { checks: 0, runs: 0, quiet: 0 }),
     lastWake: runs.length ? Math.max(...runs) : null,

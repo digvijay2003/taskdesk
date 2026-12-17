@@ -74,16 +74,9 @@ struct BellChips: View {
                 ForEach(items) { item in
                     let when = RemindTime.tag(item.at, atMs: item.atMs)
                     Button { tap?(item.id) } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "bell").font(.system(size: 10, weight: .semibold))
-                            Text(when.isEmpty ? item.label : when).fixedSize(horizontal: false, vertical: true)
-                        }
-                        .font(.caption.weight(.medium))
-                        .padding(.horizontal, 10).padding(.vertical, 4).frame(minHeight: 28)
-                        .background(Palette.surfaceHover, in: Capsule())
-                        .overlay(Capsule().strokeBorder(Palette.line, lineWidth: 1))
-                        .foregroundStyle(Palette.ink)
-                        .frame(minWidth: 44, minHeight: 44)
+                        ChipText(text: when.isEmpty ? item.label : when, lead: .icon("bell"))
+                            .chipLook(size: .sm)
+                            .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(PressableStyle())
@@ -114,6 +107,7 @@ struct DockAskCard: View {
     var remindOption: ((Int) -> Void)? = nil
     /// Runs a command of the card (`card-command`); returns what happened, or throws.
     var run: ((Int) async throws -> String)? = nil
+    var runSecret: ((Int) -> Void)? = nil
     /// Sends the card's form (ask_user `fields`), or all answers of a card with several questions (`more`, MultiAsk.text), as one answer.
     var answer: ((String) -> Void)? = nil
     @State private var picked: [Int] = Picks.demo
@@ -196,11 +190,7 @@ struct DockAskCard: View {
                             picked = []
                             pickMany(p)
                         } label: {
-                            Label(note ? tr("Send {n} + note", ["n": picked.count]) : tr("Send {n}", ["n": picked.count]), systemImage: "paperplane.fill")
-                                .font(.subheadline.weight(.semibold))
-                                .padding(.horizontal, 14).frame(height: 34)
-                                .background(Palette.ink, in: Capsule())
-                                .foregroundStyle(Palette.onInk)
+                            CapsuleLabel(note ? tr("Send {n} + note", ["n": picked.count]) : tr("Send {n}", ["n": picked.count]), primary: true, icon: "paperplane.fill")
                         }
                         .buttonStyle(PressableStyle())
                     }
@@ -231,7 +221,9 @@ struct DockAskCard: View {
             Button { UIPasteboard.general.string = c.command } label: {
                 Image(systemName: "doc.on.doc").frame(width: 44, height: 44).contentShape(Rectangle())
             }.accessibilityLabel(tr("Copy the command"))
-            if c.secret == true {
+            if c.secret == true, c.where != "mac", let runSecret {
+                Button(tr("Run")) { runSecret(i) }.buttonStyle(.bordered)
+            } else if c.secret == true {
                 Text(tr("Run it on the web")).font(.caption).foregroundStyle(Palette.inkFaint).multilineTextAlignment(.trailing).frame(width: 70)
             } else if let run {
                 Button {
@@ -240,10 +232,7 @@ struct DockAskCard: View {
                         do { ran[i] = try await run(i) } catch { ran[i] = error.localizedDescription }
                     }
                 } label: {
-                    Text(c.where == "mac" ? tr("Run on computer") : tr("Run")).font(.caption.weight(.semibold))
-                        .padding(.horizontal, 12).frame(height: 30)
-                        .background(Palette.ink, in: Capsule())
-                        .foregroundStyle(Palette.onInk)
+                    CapsuleLabel(c.where == "mac" ? tr("Run on computer") : tr("Run"), primary: true, small: true)
                         .fixedSize()
                 }
                 .buttonStyle(PressableStyle())
@@ -344,11 +333,7 @@ struct DockDoneCard: View {
                             picked = []
                             nextMany(p)
                         } label: {
-                            Label(note ? tr("Send {n} together + note", ["n": picked.count]) : tr("Send {n} together", ["n": picked.count]), systemImage: "paperplane.fill")
-                                .font(.subheadline.weight(.semibold))
-                                .padding(.horizontal, 14).frame(height: 34)
-                                .background(Palette.ink, in: Capsule())
-                                .foregroundStyle(Palette.onInk)
+                            CapsuleLabel(note ? tr("Send {n} together + note", ["n": picked.count]) : tr("Send {n} together", ["n": picked.count]), primary: true, icon: "paperplane.fill")
                         }
                         .buttonStyle(PressableStyle())
                     }
@@ -365,11 +350,7 @@ struct DockDoneCard: View {
                     FlowLayout(spacing: 10) {
                         if remindMain, let first = reminds.first {
                             Button { remind?(first.id) } label: {
-                                Label(RemindTime.when(first.at, atMs: first.atMs).map { tr("Remind me {when}", ["when": RemindTime.text($0)]) } ?? first.label, systemImage: "bell")
-                                    .font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                                    .padding(.horizontal, 16).padding(.vertical, 6).frame(minHeight: 38)
-                                    .background(Palette.ink, in: Capsule())
-                                    .foregroundStyle(Palette.onInk)
+                                CapsuleLabel(RemindTime.when(first.at, atMs: first.atMs).map { tr("Remind me {when}", ["when": RemindTime.text($0)]) } ?? first.label, primary: true, icon: "bell", wraps: true)
                             }
                             .buttonStyle(PressableStyle())
                             .disabled(remind == nil)
@@ -377,11 +358,7 @@ struct DockDoneCard: View {
                         }
                         if canArchive {
                             Button(action: archive) {
-                                Label(ArchiveWord.shown(archiveLabel), systemImage: "archivebox").font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                                    .padding(.horizontal, 16).padding(.vertical, 6).frame(minHeight: 38)
-                                    .background(archiveMain ? Palette.ink : Palette.surfaceHover, in: Capsule())
-                                    .overlay(Capsule().strokeBorder(archiveMain ? .clear : Palette.line, lineWidth: 1))
-                                    .foregroundStyle(archiveMain ? Palette.onInk : Palette.ink)
+                                CapsuleLabel(ArchiveWord.shown(archiveLabel), primary: archiveMain, icon: "archivebox", wraps: true)
                             }
                             .buttonStyle(PressableStyle())
                         }
@@ -480,11 +457,7 @@ struct SuggestBar: View {
             FlowLayout(spacing: 6) {
                 ForEach(Array((event.options ?? []).enumerated()), id: \.offset) { i, o in
                     Button { pick(i) } label: {
-                        Text(o.label).font(.caption.weight(.semibold)).lineLimit(1)
-                            .padding(.horizontal, 12).frame(height: 30)
-                            .background(i == 0 ? Palette.ink : Palette.surfaceHover, in: Capsule())
-                            .overlay(Capsule().strokeBorder(i == 0 ? .clear : Palette.line, lineWidth: 1))
-                            .foregroundStyle(i == 0 ? Palette.onInk : Palette.ink)
+                        CapsuleLabel(o.label, primary: i == 0, small: true)
                     }
                     .buttonStyle(PressableStyle())
                 }
@@ -886,11 +859,7 @@ struct CardForm: View {
             HStack {
                 Spacer()
                 Button { send(CardParts.fieldsReply(fields.map(\.label), values)) } label: {
-                    Label(tr("Send"), systemImage: "paperplane.fill")
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 14).frame(height: 34)
-                        .background(ready ? Palette.ink : Palette.surfaceStrong, in: Capsule())
-                        .foregroundStyle(ready ? Palette.onInk : Palette.inkFaint)
+                    CapsuleLabel(tr("Send"), primary: true, icon: "paperplane.fill")
                 }
                 .buttonStyle(PressableStyle())
                 .disabled(!ready)

@@ -14,16 +14,14 @@ import {
   KEYMAP,
   KEY_GROUPS,
   changeable,
-  clashes,
   customKeys,
   keysOf,
-  normKeys,
   onKeysChange,
+  reassignKeys,
   recordingKeys,
   seqText,
   setCustomKeys,
   stepOf,
-  withKeys,
   type CustomKeys,
   type KeyAction,
   type Step,
@@ -73,14 +71,10 @@ export function KeybindingsPage({ shown, flash, hints }: { shown: (a: KeyAction)
   const rows = useMemo(() => KEYMAP.filter((a) => shown(a) && hit(a)), [map, q, shown]); // eslint-disable-line react-hooks/exhaustive-deps
   const changed = Object.keys(map).length;
 
-  const apply = async (a: KeyAction, keys: string | null, taken: KeyAction[] = []) => {
+  const apply = async (a: KeyAction, keys: string | null, confirmed?: KeyAction[]) => {
     const was = customKeys();
-    let next = withKeys(a, keys, was);
-    // The actions that used the key give it up: another key of theirs stays, else they have none.
-    for (const b of taken) {
-      const rest = keysOf(b, next).filter((k) => normKeys(k) !== normKeys(keys ?? ""));
-      next = withKeys(b, rest[0] ?? "", next);
-    }
+    const { ask, next } = reassignKeys(a, keys, was, confirmed);
+    if (ask) return setAsk(ask);
     try {
       await saveMap(next, was);
       const now = keysOf(a, next);
@@ -100,9 +94,7 @@ export function KeybindingsPage({ shown, flash, hints }: { shown: (a: KeyAction)
   };
   const done = (a: KeyAction, keys: string) => {
     stop();
-    const taken = clashes(a, keys, customKeys());
-    if (taken.length) setAsk({ action: a, keys, taken });
-    else void apply(a, keys);
+    void apply(a, keys);
   };
 
   // While one row records, every key goes here (keymap.ts lets no shortcut run meanwhile).

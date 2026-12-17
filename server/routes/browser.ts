@@ -40,17 +40,17 @@ export function register(router: Router) {
           return json(res, 400, { error: (e as Error).message });
         }
       }
-      // The home IP (homeip.ts): a residential proxy as the careful exit, the recommended sites of hardsites.ts on it.
+      // The residential IP (homeip.ts): a residential proxy as the careful exit, the recommended sites of hardsites.ts on it.
       // An admin changes it; its login only by the person's own hand (an agent may switch sites and "Every site").
       if (parts[2] === 'home-ip' && parts.length === 3) {
         const person = ctx.actor.kind !== 'agent' && !ctx.via;
         if (method === 'GET') return json(res, 200, homeIpStatus(isAdmin(ctx) && person));
         if (method !== 'POST') return json(res, 405, { error: 'GET or POST' });
-        if (!isAdmin(ctx)) return json(res, 403, { error: 'Only an admin of this server sets up the home IP.' });
+        if (!isAdmin(ctx)) return json(res, 403, { error: 'Only an admin of this server sets up the residential IP.' });
         const body = await readBody(req);
         try {
           if (typeof body.upstream === 'string' || body.remove === true) {
-            if (!person) return json(res, 403, { error: `Only ${userName()} sets the home IP's login, by their own hand in Settings › Agent browser › Home IP.` });
+            if (!person) return json(res, 403, { error: `Only ${userName()} sets the residential IP's login, by their own hand in Settings › Agent browser › Residential IP.` });
             if (body.remove === true) {
               removeUpstream();
               await applyBrowserNetwork();
@@ -61,18 +61,18 @@ export function register(router: Router) {
             const ip = await testUpstream(upstream);
             const added = saveUpstream(upstream, ctx.person);
             await applyBrowserNetwork();
-            // Cards that waited for a home IP: their agents go on now.
+            // Cards that waited for a residential IP: their agents go on now.
             const { send } = await import('../runner.ts');
             for (const w of markHomeIpReady()) {
               if (w.kind === 'site-blocked') {
-                // A site that is not on the list yet: the person chose Set up a home IP for it, so it goes on it now.
+                // A site that is not on the list yet: the person chose Set up a residential IP for it, so it goes on it now.
                 const { keepOnHomeIp, siteOfHost } = await import('../siteblock.ts');
                 keepOnHomeIp(siteOfHost(w.host));
                 await applyBrowserNetwork();
               }
               void send(w.task, w.kind === 'risky-login'
-                ? `[Taskdesk: a home IP is set up now, so ${w.host} goes through a home internet address and agents act at a person's pace there. Call login_fill again now.]`
-                : `[Taskdesk: a home IP is set up now: ${w.host} and similar sites go through a home internet address. Reload the tab if a page there did not work.]`, 'continue', 'system');
+                ? `[Taskdesk: a residential IP is set up now, so ${w.host} goes through a residential internet address and agents act at a person's pace there. Call login_fill again now.]`
+                : `[Taskdesk: a residential IP is set up now: ${w.host} and similar sites go through a residential internet address. Reload the tab if a page there did not work.]`, 'continue', 'system');
             }
             return json(res, 200, { ...homeIpStatus(true), ip, added: added.length });
           }

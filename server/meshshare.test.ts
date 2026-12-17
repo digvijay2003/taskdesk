@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { after, beforeEach, test } from 'node:test';
@@ -30,6 +31,7 @@ const {
   shareIdOf,
   shareOriginUrl,
   sharePath,
+  shareUpstreamError,
   validSharePort,
 } = await import('./meshshare.ts');
 const { originAllowed } = await import('./routes/router.ts');
@@ -313,5 +315,72 @@ test('proxyShare: an upstream that breaks after the header breaks the response, 
   } finally {
     front.close();
     upstream.close();
+  }
+});
+
+test('shareUpstreamError distinguishes closed ports, timeouts, and invalid HTTP responses', () => {
+  const refused = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:5412'), { code: 'ECONNREFUSED' });
+  assert.deepEqual(shareUpstreamError(5412, refused), {
+    status: 502,
+    kind: 'not_listening',
+    message: 'Nothing is listening on port 5412.',
+  });
+
+  const timedOut = new Error('Upstream timed out');
+  assert.deepEqual(shareUpstreamError(5412, timedOut), {
+    status: 504,
+    kind: 'timeout',
+    message: 'Port 5412 did not answer in time.',
+  });
+
+  const badHttp = Object.assign(new Error("Parse Error: Content-Length can't be present with Transfer-Encoding"), {
+    code: 'HPE_INVALID_CONTENT_LENGTH',
+  });
+  const got = shareUpstreamError(5412, badHttp);
+  assert.equal(got.status, 502);
+  assert.equal(got.kind, 'upstream');
+  assert.match(got.message, /HPE_INVALID_CONTENT_LENGTH/);
+  assert.match(got.message, /Transfer-Encoding/);
+});
+
+test('proxyShare reports malformed HTTP responses as upstream errors instead of nothing listening', async () => {
+  const badUpstream = net.createServer((socket) => {
+    socket.once('data', () => {
+      socket.end('HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Length: 5\r\n\r\n5\r\nhello\r\n0\r\n\r\n');
+    });
+  });
+  await new Promise<void>((r) => badUpstream.listen(0, '127.0.0.1', r));
+  const badPort = (badUpstream.address() as { port: number }).port;
+  const share = createShare({ port: badPort, label: 'Malformed', owner: 'alice' });
+  const front = http.createServer((req, res) => proxyShare(req, res, share, '/', '', { prefix: false }));
+  await new Promise<void>((r) => front.listen(0, '127.0.0.1', r));
+  try {
+    const res = await fetch(`http://127.0.0.1:${(front.address() as { port: number }).port}/`);
+    assert.equal(res.status, 502);
+    assert.equal(res.headers.get('x-taskdesk-share-error'), 'upstream');
+    const body = await res.text();
+    assert.match(body, /HPE_INVALID_CONTENT_LENGTH/);
+    assert.doesNotMatch(body, /Nothing is listening/);
+  } finally {
+    front.close();
+    badUpstream.close();
+  }
+});
+
+test('proxyShare reports closed ports with x-taskdesk-share-error: not_listening', async () => {
+  const tmp = net.createServer();
+  await new Promise<void>((r) => tmp.listen(0, '127.0.0.1', r));
+  const deadPort = (tmp.address() as { port: number }).port;
+  await new Promise<void>((r) => tmp.close(() => r()));
+  const share = createShare({ port: deadPort, label: 'Stopped', owner: 'alice' });
+  const front = http.createServer((req, res) => proxyShare(req, res, share, '/', '', { prefix: false }));
+  await new Promise<void>((r) => front.listen(0, '127.0.0.1', r));
+  try {
+    const res = await fetch(`http://127.0.0.1:${(front.address() as { port: number }).port}/`);
+    assert.equal(res.status, 502);
+    assert.equal(res.headers.get('x-taskdesk-share-error'), 'not_listening');
+    assert.equal(await res.text(), `Nothing is listening on port ${deadPort}.`);
+  } finally {
+    front.close();
   }
 });

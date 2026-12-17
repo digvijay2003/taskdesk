@@ -64,6 +64,8 @@ fun DevicesScreen(
     var mesh by remember { mutableStateOf<MeshPage?>(null) }
     var places by remember { mutableStateOf<List<Place>?>(null) }
     var removing by remember { mutableStateOf<MeshDevice?>(null) }
+    var renaming by remember { mutableStateOf<MeshDevice?>(null) }
+    var renameText by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var addingPlace by remember { mutableStateOf(false) }
@@ -106,10 +108,25 @@ fun DevicesScreen(
     val picked = devices.firstOrNull { it.id == selected }
     val canForget: (String) -> Boolean = { it != servers?.current }
     fun select(id: String) { selected = if (selected == id) null else id }
+    fun actionsForUi(device: EnvMap.EnvDevice): List<String> {
+        val list = EnvMap.actionsFor(device, admin, canForget).toMutableList()
+        if (device.device != null) {
+            val rmIdx = list.indexOf("remove")
+            if (rmIdx >= 0) list.add(rmIdx, "rename") else list.add("rename")
+        }
+        return list
+    }
     fun act(device: EnvMap.EnvDevice, action: String) {
         when (action) {
             "use" -> device.place?.let { id -> placeAction { api.defaultPlace(id) } }
             "switch" -> device.server?.let { id -> fullMap = false; servers?.onSwitch?.invoke(id) }
+            "rename" -> {
+                fullMap = false
+                mesh?.devices?.firstOrNull { it.id == device.device }?.let { d ->
+                    renameText = device.name
+                    renaming = d
+                }
+            }
             "remove" -> {
                 fullMap = false
                 when (EnvMap.removeTarget(device, admin, canForget)) {
@@ -148,7 +165,7 @@ fun DevicesScreen(
         } else {
             item { EnvMapView(devices, selected, ::select, Modifier.padding(horizontal = 16.dp), onExpand = { fullMap = true }) }
             picked?.let { device ->
-                item { EnvDeviceRows(device, EnvMap.actionsFor(device, admin, canForget), { act(device, it) }, detail = true) }
+                item { EnvDeviceRows(device, actionsForUi(device), { act(device, it) }, detail = true) }
             }
             EnvMap.GROUPS.forEach { kind ->
                 val group = devices.filter { it.kind == kind }
@@ -156,7 +173,7 @@ fun DevicesScreen(
                     item { Head(tr(groupName(kind))) }
                     group.forEach { device ->
                         item(key = device.id) {
-                            EnvDeviceRows(device, EnvMap.actionsFor(device, admin, canForget), { act(device, it) },
+                            EnvDeviceRows(device, actionsForUi(device), { act(device, it) },
                                 onSelect = { select(device.id) })
                         }
                     }
@@ -183,7 +200,7 @@ fun DevicesScreen(
             TextButton(onClick = { fullMap = false }) { Text(tr("Close")) }
             EnvMapView(devices, selected, ::select, Modifier.weight(1f), full = true)
             picked?.let { device ->
-                EnvDeviceRows(device, EnvMap.actionsFor(device, admin, canForget), { act(device, it) }, detail = true)
+                EnvDeviceRows(device, actionsForUi(device), { act(device, it) }, detail = true)
             }
         }
     }
@@ -236,6 +253,26 @@ fun DevicesScreen(
             dismissButton = { TextButton(onClick = { removing = null }) { Text(tr("Cancel")) } },
         )
     }
+    renaming?.let { d ->
+        AlertDialog(
+            onDismissRequest = { if (!busy) renaming = null },
+            title = { Text(tr("Rename {name}", "name" to d.name)) },
+            text = { OutlinedTextField(renameText, { renameText = it }, label = { Text(tr("Name")) }, singleLine = true) },
+            confirmButton = {
+                TextButton(enabled = !busy && renameText.isNotBlank() && renameText.trim() != d.name, onClick = {
+                    val next = renameText.trim()
+                    scope.launch {
+                        busy = true
+                        runCatching { api.meshRename(d.id, next) }
+                            .onSuccess { renaming = null; loadMesh(); loadPlaces() }
+                            .onFailure { error = it.message }
+                        busy = false
+                    }
+                }) { Text(tr("Rename")) }
+            },
+            dismissButton = { TextButton(onClick = { renaming = null }, enabled = !busy) { Text(tr("Cancel")) } },
+        )
+    }
 }
 
 private fun groupName(kind: String): String = when (kind) {
@@ -255,6 +292,7 @@ private fun EnvDeviceRows(
     fun label(action: String): String = when (action) {
         "use" -> if (device.isDefault) tr("Used for new chats") else tr("Use for new chats")
         "switch" -> tr("Switch to {name}", "name" to device.name)
+        "rename" -> tr("Rename")
         else -> tr("Remove")
     }
     Panel {

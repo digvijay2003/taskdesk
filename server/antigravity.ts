@@ -28,6 +28,17 @@ export function agySupportsSteer(initRes: unknown): boolean {
   return major > 1 || (major === 1 && minor >= 5);
 }
 
+/** Whether a steering `session/prompt` rejection means the agent declined concurrent steering (safe to fall back to
+ *  next-turn queueing) rather than a real turn failure (auth expiry, quota limit, or process exit). */
+export function isAcpSteerDeclined(err: unknown): boolean {
+  const e = err as { code?: unknown; message?: unknown } | null;
+  const msg = typeof e?.message === 'string' ? e.message : String(err ?? '');
+  if (NOT_SIGNED_IN.test(msg) || GOOGLE_VERIFICATION.test(msg)) return false;
+  if (/quota|limit (reached|exceeded)|RESOURCE_EXHAUSTED|rate.?limit|ended \(|ENOENT|exit \d+/i.test(msg)) return false;
+  if (e?.code === -32601) return true;
+  return /busy|in progress|already running|active prompt|concurrent|not supported|cannot steer|method not found|unknown method|invalid request/i.test(msg);
+}
+
 /** Where install-agy.sh puts the pinned CLI: root-owned, so agy's own updater cannot replace it. */
 export const AGY_SYSTEM = '/usr/local/bin/agy';
 
@@ -80,7 +91,8 @@ export const googleModels = <T extends { id: string }>(list: T[]): T[] => list.f
 export const googleUsage = (list: UsageWindow[]): UsageWindow[] => list.filter((u) => /gemini/i.test(u.group));
 
 /** agy says it has no sign-in. */
-export const GOOGLE_VERIFICATION = /\bVALIDATION_REQUIRED\b|verify your (?:google )?account|reauth required by Google Workspace/i;
+import { GOOGLE_VERIFICATION } from '../web/tourSignIn.ts';
+export { GOOGLE_VERIFICATION };
 export const NOT_SIGNED_IN = /sign in|authentication required|not (logged|signed) in|log in to/i;
 
 /**
@@ -282,6 +294,27 @@ export function rejectPermission(params: Record<string, unknown>) {
   return pick?.optionId ? { outcome: { outcome: 'selected', optionId: pick.optionId } } : { outcome: { outcome: 'cancelled' } };
 }
 
+const READ_ONLY_TOOLS = new Set(['read_file', 'Read', 'grep_search', 'grep', 'Grep', 'find_by_name', 'glob', 'Glob', 'list_dir', 'LS']);
+const READ_ONLY_KINDS = new Set(['read', 'search']);
+
+/** True when an ACP permission request is strictly a local read-only file/search tool (pure, tested). */
+export function isReadOnlyPermission(params: Record<string, unknown>): boolean {
+  const tc = (params.toolCall ?? {}) as Record<string, unknown>;
+  const name = str(tc.name) || str(((tc._meta as Record<string, unknown> | undefined)?.['x.ai/tool'] as { name?: unknown } | undefined)?.name);
+  const kind = str(tc.kind);
+  if (/^mcp_/.test(name)) return false;
+  if (kind === 'execute' || kind === 'edit' || kind === 'delete' || kind === 'move' || kind === 'fetch') return false;
+  if (name === 'run_command' || name === 'write_file' || name === 'edit_file') return false;
+  return READ_ONLY_TOOLS.has(name) || READ_ONLY_KINDS.has(kind);
+}
+
+/** A read-only one-shot session's answer to a permission request: when `readFiles` is true, allow local file reads and
+ *  searches once (matching Claude's `tools: ['Read', 'Grep', 'Glob']` in oneShot); reject everything else (pure, tested). */
+export function readOnlyPermission(params: Record<string, unknown>, readFiles: boolean): { allowed: boolean; response: ReturnType<typeof allowOncePermission> } {
+  if (readFiles && isReadOnlyPermission(params)) return { allowed: true, response: allowOncePermission(params) };
+  return { allowed: false, response: rejectPermission(params) };
+}
+
 // ---- Updates → chat events ----
 
 /** What the runner does with an update (pure, tested): events to add or patch, the text so far, the context size. */
@@ -409,9 +442,16 @@ export class Updates {
   /** Thinking chunks since the last other update, and when the first came. */
   private thought = '';
   private thoughtFrom = 0;
+  /** Optional callback fired when all in-flight tool calls finish (step boundary for mid-turn steering). */
+  onStepBoundary?: () => void;
   constructor(sink: Sink, servers: string[] = []) {
     this.sink = sink;
     this.servers = servers;
+  }
+
+  /** Whether any tool call is currently in progress. */
+  get busy(): boolean {
+    return this.calls.size > 0;
   }
 
   /** Text that came since the last tool call and is not in the chat yet (a detach keeps it). */
@@ -481,13 +521,19 @@ export class Updates {
             merged[k] = k === '_meta' && typeof v === 'object' && typeof merged[k] === 'object' ? { ...(merged[k] as object), ...(v as object) } : v;
           }
           u = merged;
-          if (str(u.status) === 'completed' || str(u.status) === 'failed') this.calls.delete(id);
-          else this.calls.set(id, u);
+          const wasOpen = this.calls.has(id);
+          if (str(u.status) === 'completed' || str(u.status) === 'failed') {
+            this.calls.delete(id);
+            if (wasOpen && this.calls.size === 0) this.onStepBoundary?.();
+          } else this.calls.set(id, u);
         }
         const name = str(u.name);
         const ev = toolEvent(u, this.servers);
+        // The text before any tool call goes into the chat first, also before a taskdesk tool, which has no row of its
+        // own (toolEvent null): ask_user and report_done read the chat to see whether the agent answered (asks.ts
+        // cardBeforeAnswer, cardWithoutText), and their card belongs after that text.
+        this.flush();
         if (ev) {
-          this.flush();
           const status = str(u.status);
           this.sink.tool(str(u.toolCallId), ev, status === 'completed' || status === 'failed');
         }

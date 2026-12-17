@@ -79,3 +79,25 @@ export function noNewPrivs(status?: string): boolean {
  * /etc/taskdesk/people.sudo, and people with sudo (add-person.sh --sudo) can run `sudo -n …` in their units.
  */
 export const sudoBlocked = () => server && noNewPrivs();
+
+/**
+ * Managed Taskdesk Cloud account URL (e.g. https://app.taskdesk.dev) when this server is hosted by Taskdesk Cloud.
+ * Reads TASKDESK_CLOUD_URL, or falls back to the hosted AI gateway URL (TASKDESK_OPENAI_BASE_URL ending in /ai/v1 with
+ * a tdai_ token) for managed servers provisioned before TASKDESK_CLOUD_URL was written to /etc/taskdesk/env.
+ */
+export function cloudAccountUrl(env: NodeJS.ProcessEnv = process.env): string | null {
+  if (env.TASKDESK_MODE !== 'server') return null;
+  const raw = env.TASKDESK_CLOUD_URL?.trim();
+  const inferred =
+    !raw && /^tdai_/.test(env.TASKDESK_SECRET_OPENAI_KEY ?? '') && env.TASKDESK_OPENAI_BASE_URL?.trim().endsWith('/ai/v1')
+      ? env.TASKDESK_OPENAI_BASE_URL.trim().slice(0, -'/ai/v1'.length)
+      : null;
+  const candidate = raw || inferred;
+  if (!candidate) return null;
+  try {
+    const u = new URL(candidate);
+    return u.protocol === 'https:' ? u.origin : null;
+  } catch {
+    return null;
+  }
+}

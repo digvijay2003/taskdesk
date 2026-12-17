@@ -1,5 +1,24 @@
 import SwiftUI
 
+/// Light, dark or the system's look (Settings › App › Appearance; this device).
+enum AppTheme: String, CaseIterable, Identifiable {
+    case system
+    case light
+    case dark
+
+    static let key = "taskdesk.appTheme"
+
+    var id: String { rawValue }
+
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+}
+
 /// The look of the Mac app (web/styles.css): warm neutrals, black primary, green only for live, red only for errors.
 enum Palette {
     static let bg = Color(hex: 0xFAFAFA, dark: 0x0C0C0E)
@@ -226,14 +245,7 @@ struct LinkChips: View {
                 ForEach(links, id: \.self) { l in
                     if let u = URL(string: l.url) {
                         Link(destination: u) {
-                            HStack(spacing: 5) {
-                                Image(systemName: "link").font(.caption2).foregroundStyle(Palette.inkMuted)
-                                Text(l.label).font(.footnote).lineLimit(1)
-                            }
-                            .padding(.horizontal, 10).frame(height: 28)
-                            .background(Palette.surfaceHover, in: Capsule())
-                            .overlay(Capsule().strokeBorder(Palette.line, lineWidth: 1))
-                            .foregroundStyle(Palette.ink)
+                            ChipText(text: l.label, lead: .icon("link")).chipLook(size: .sm)
                         }
                         .contextMenu { LinkMenu(url: u) } // the other way than Settings › App › Links › Open links in, or Copy
                     }

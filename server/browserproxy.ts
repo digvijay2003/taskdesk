@@ -29,7 +29,7 @@ export type ProxyConfig = {
   routesFile?: string | null;
 };
 
-// An upstream may carry a login (`user:pass@`, URL-encoded): the home IP set up in the app (homeip.ts) is a residential
+// An upstream may carry a login (`user:pass@`, URL-encoded): the residential IP set up in the app (homeip.ts) is a residential
 // or ISP proxy with one. It only ever lives here and in the service's own file; logs and status show it without.
 const PROXY = /^(socks5|socks5h|http|https):\/\/([A-Za-z0-9._~%-]+:[A-Za-z0-9._~%-]+@)?[A-Za-z0-9.-]+:\d{1,5}$/;
 const CONNECT_TIMEOUT_MS = 20_000;

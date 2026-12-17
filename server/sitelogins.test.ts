@@ -943,7 +943,7 @@ test('a site that locks server sign-ins (Meta): a warning card first, the fill o
   assert.equal(riskyOf('paypal.com'), 'PayPal');
   assert.equal(riskyOf('whatsapp.com'), null);
 
-  // A server with a home IP (here its own settings name the careful exit, like Taskdesk Cloud) never warns again.
+  // A server with a residential IP (here its own settings name the careful exit, like Taskdesk Cloud) never warns again.
   process.env.TASKDESK_BROWSER_EXITS = 'careful=http://127.0.0.1:9';
   try {
     const later = store.createTask({ prompt: 'x', cwd: os.tmpdir(), model: 'sonnet' });

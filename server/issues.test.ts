@@ -454,3 +454,32 @@ test('changing only the assignee re-arms a reminder still ahead in their zone', 
   const { send } = dueFires(due, [], moved.fired ?? [], Date.parse('2026-12-12T18:00Z'), issues.issueZone(moved));
   assert.deepEqual(send.map((f) => f.before), [0]);
 });
+
+test('agentTodos: server guard and prompt rules for auto, ask (default) and off', async () => {
+  const { agentAppend, todoRule } = await import('./prompts.ts');
+  const offFor = (p: string) => p === 'ann';
+  // New issue without assignee defaults to the person -> refused when off.
+  assert.ok(issues.agentTodoRefusal('ann', undefined, { title: 'Pay bill' }, offFor));
+  assert.ok(issues.agentTodoRefusal('ann', undefined, { title: 'Pay bill', assignee: 'me' }, offFor));
+  // Backlog (assignee: null) or agent's own issue: allowed even when off.
+  assert.equal(issues.agentTodoRefusal('ann', undefined, { title: 'Refactor', assignee: null }, offFor), null);
+  assert.equal(issues.agentTodoRefusal('ann', undefined, { title: 'Chat work', assignee: 'agent' }, offFor), null);
+  // Editing or deleting Ann's own to-do: refused; editing an agent issue: allowed.
+  assert.ok(issues.agentTodoRefusal('ann', { assignee: 'ann' }, { status: 'done' }, offFor));
+  assert.ok(issues.agentTodoRefusal('ann', { assignee: 'ann' }, undefined, offFor));
+  assert.equal(issues.agentTodoRefusal('ann', { assignee: 'agent' }, { status: 'review' }, offFor), null);
+  // Reassigning a backlog issue to Ann: refused; to Bob (not off): allowed.
+  assert.ok(issues.agentTodoRefusal('bob', { assignee: null }, { assignee: 'ann' }, offFor));
+  assert.equal(issues.agentTodoRefusal('bob', { assignee: null }, { assignee: 'bob' }, offFor), null);
+
+  // Prompt rules for all three modes.
+  assert.equal(todoRule('Ann', 'auto'), '');
+  assert.match(todoRule('Ann', 'ask'), /only when Ann tells you to/);
+  assert.match(todoRule('Ann', 'off'), /turned off agent edits of their to-dos/);
+  const offPrompt = agentAppend('Ann', { agentTodos: 'off' });
+  assert.doesNotMatch(offPrompt, /tick it yourself/);
+  assert.match(offPrompt, /only for the backlog/);
+  const askPrompt = agentAppend('Ann', { agentTodos: 'ask' });
+  assert.match(askPrompt, /tick it yourself/);
+  assert.match(askPrompt, /only when Ann tells you to/);
+});

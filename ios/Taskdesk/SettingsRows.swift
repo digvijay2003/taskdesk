@@ -135,6 +135,10 @@ struct FolderSearchView: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss
     let current: String?
+    var title: String? = nil
+    var noneLabel: String? = nil
+    var noneValue: String? = nil
+    var initialFolders: [Folder]? = nil
     let pick: (String?) -> Void
     @State private var folders: [Folder] = []
     @State private var loaded = false
@@ -142,9 +146,11 @@ struct FolderSearchView: View {
 
     var body: some View {
         let rows = FolderSearch.rows(folders, q)
+        let topLabel = noneLabel ?? tr("No default folder")
+        let showTop = SearchMatch.terms(q).isEmpty || (noneValue != nil && SearchMatch.matches(["automatic", topLabel], q))
         List {
-            if q.isEmpty {
-                row(tr("No default folder"), nil, on: current == nil)
+            if showTop {
+                row(topLabel, noneValue, on: current == noneValue)
             }
             if let t = rows.first(where: \.typed) {
                 row(tr("Use {path}", ["path": t.path]), t.path, on: false)
@@ -158,14 +164,23 @@ struct FolderSearchView: View {
                 Section(tr("Repositories")) { ForEach(repos, id: \.path) { f in row(DefaultFolderRow.name(f.path), f.path, on: f.path == current, sub: f.path) } }
             }
             if !loaded { Section { SkeletonRows(count: 4, trailing: .toggle) } }
-            else if rows.isEmpty && !SearchMatch.terms(q).isEmpty {
+            else if rows.isEmpty && !showTop && !SearchMatch.terms(q).isEmpty {
                 SearchEmptyView(query: q, things: tr("folders")) { q = "" }
             }
         }
         .pinnedSearch($q, prompt: tr("Search folders, or type a path"))
-        .navigationTitle(tr(SettingsTree.Behavior.defaultFolder))
+        .navigationTitle(title ?? tr(SettingsTree.Behavior.defaultFolder))
         .navigationBarTitleDisplayMode(.inline)
-        .task { folders = (try? await store.api?.folders()) ?? []; loaded = true }
+        .task {
+            if let initial = initialFolders, !initial.isEmpty {
+                folders = initial
+                loaded = true
+            }
+            if let fresh = try? await store.api?.folders() {
+                folders = fresh
+            }
+            loaded = true
+        }
     }
 
     private func row(_ title: String, _ path: String?, on: Bool, sub: String? = nil) -> some View {

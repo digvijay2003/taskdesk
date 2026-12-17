@@ -145,6 +145,9 @@ test('a named day, part of day and clock have the same meaning in either order',
     [d(2026, 11, 27, 15), ['fri 3pm', 'at 3pm on friday', '15 uhr am freitag']],
     [d(2026, 11, 27, 9), ['9am fri', 'fri 9am']],
     [d(2026, 11, 20, 15), ['afternoon 3pm', 'this afternoon at 3']],
+    [d(2026, 11, 20, 13), ['lunch at 1', 'at lunch 1', 'mittag um 1']],
+    [d(2026, 11, 21, 13, 30), ['tomorrow lunch at 1:30', 'tomorrow noon 1:30']],
+    [d(2026, 11, 20, 11, 30), ['lunch at 11:30']],
     [d(2026, 12, 24, 15), ['dec 24 3pm', '3pm dec 24', '15:00 24.12.']],
   ];
   for (const [expected, phrases] of cases) for (const phrase of phrases) {
@@ -254,6 +257,15 @@ test('a yearless February 29 reminder uses the next leap day', () => {
 test('"next weekend" on a Saturday or Sunday skips the weekend under way', () => {
   assert.equal(parseWhen('next weekend', new Date(2026, 10, 21, 8).getTime()), d(2026, 11, 28));
   assert.equal(parseWhen('next weekend', new Date(2026, 10, 22, 8).getTime()), d(2026, 11, 28));
+  // German: "next" and "this" change with the noun (nächstes Wochenende, dieses Wochenende, nächster Freitag).
+  assert.equal(parseWhen('nächstes wochenende', new Date(2026, 10, 21, 8).getTime()), d(2026, 11, 28));
+  assert.equal(parseWhen('dieses wochenende', new Date(2026, 10, 21, 8).getTime()), parseWhen('this weekend', new Date(2026, 10, 21, 8).getTime()));
+  assert.equal(parseWhen('nächster freitag', NOW), parseWhen('next friday', NOW));
+  assert.equal(parseWhen('nächster monat', NOW), parseWhen('next month', NOW));
+  assert.equal(parseWhen('diesen freitag', NOW), parseWhen('this friday', NOW));
+  assert.equal(parseWhen('diese woche', NOW), parseWhen('this week', NOW));
+  assert.notEqual(parseWhen('nächstes wochenende', NOW), null);
+  assert.notEqual(suggestWhen('nächstes wochenende', NOW).length, 0);
 });
 
 test('times and dates', () => {

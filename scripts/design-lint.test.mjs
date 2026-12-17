@@ -203,6 +203,8 @@ test('TSX: a <button> with a class of its own is button-raw (also over several l
   ].join('\n')
   assert.deepEqual(rules('web/x.tsx', tsx), ['button-raw', 'button-raw', 'btn-class', 'part-class', 'part-class', 'part-class', 'part-class'])
   assert.deepEqual(rules('web/ui/parts.tsx', tsx), [])
+  assert.deepEqual(rules('web/x.tsx', '<span className="count strong">{n}</span>'), ['part-class'])
+  assert.deepEqual(rules('web/x.tsx', '<Count n={n} tone="strong" />'), [])
 })
 
 test('CSS: all: unset, and every rule of web/styles.css counts as a styles-rule', () => {

@@ -361,3 +361,17 @@ test('POST /api/mesh/join (phone): the typed code only once the sign-in address 
     P.resetPairCodes();
   }
 });
+
+test('renameDevice: person can rename their own mesh device; removing clears the saved name', async () => {
+  fakeHeadscale();
+  const bob = { person: 'bob', actor: { kind: 'person' as const, person: 'bob' } };
+  const { customDeviceName, renameDevice, removeDevice } = await import('./mesh.ts');
+  assert.equal(customDeviceName(alice, '2'), null);
+  assert.deepEqual(await renameDevice(alice, '2', '   '), { ok: false, status: 400, error: 'The name is empty.' });
+  assert.equal((await renameDevice(bob, '2', 'Not Bob')).ok, false, 'cannot rename another person’s device');
+  assert.deepEqual(await renameDevice(alice, '2', '  Work MacBook  '), { ok: true, name: 'Work MacBook' });
+  assert.equal(customDeviceName(alice, '2'), 'Work MacBook');
+  assert.equal(customDeviceName(bob, '2'), null);
+  assert.equal(await removeDevice(alice, '2'), true);
+  assert.equal(customDeviceName(alice, '2'), null, 'removing the device forgets its custom name');
+});

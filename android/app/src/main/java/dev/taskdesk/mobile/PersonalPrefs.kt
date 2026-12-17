@@ -27,8 +27,12 @@ data class PersonalPrefs(
     val todoStyle: String? = null,
     /** Settings › To-dos › Show done ones (web/issues.ts doneWindowOf): "1d", "7d", "14d" (the default) or "all". */
     val doneWindow: String? = null,
+    /** Settings › To-dos › AI agents (web/issues.ts agentTodosOf): "auto", "ask" (the default) or "off". */
+    val agentTodos: String? = null,
     val fullContext: Boolean = false,
     val inboxUsed: Boolean = false,
+    /** Settings › AI providers › Automatic choice prefers: "economy", "balanced" (default) or "quality". */
+    val routeMode: String? = null,
 ) {
     /** The To-dos tab shows the simple checklist (also before the settings are read, and on an older server). */
     val inboxOn: Boolean get() = features?.get("inbox") ?: inboxUsed
@@ -66,6 +70,8 @@ data class PersonalPrefs(
                 inboxUsed = b("inboxUsed") ?: false,
                 todoStyle = (o["todoStyle"] as? JsonPrimitive)?.contentOrNull,
                 doneWindow = (o["doneWindow"] as? JsonPrimitive)?.contentOrNull,
+                agentTodos = (o["agentTodos"] as? JsonPrimitive)?.contentOrNull,
+                routeMode = (o["routeMode"] as? JsonPrimitive)?.contentOrNull,
             )
         }
 

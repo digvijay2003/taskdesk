@@ -212,7 +212,8 @@ fun SettingsScreen(
             "webhooks" -> actions.call?.let { WebhooksPage(it, offline, close) } ?: close()
             "connector-github" -> actions.call?.let { GithubPage(it, offline, actions.openUrl, close) } ?: close()
             "browser" -> actions.call?.let { AgentBrowserPage(it, admin, offline, actions.openBrowser?.let { o -> { close(); o() } }, openUrl = actions.openUrl, server = isServer, computer = actions.computer != null, onBack = close) } ?: close()
-            "home-ip" -> actions.call?.let { HomeIpPage(it, admin, offline, actions.openUrl, onBack = close) } ?: close()
+            // Residential IP; "home-ip" and "browser-sites" are its old ids (until 2026-12 two pages), still sent by older cards and agents.
+            "residential-ip", "home-ip", "browser-sites" -> actions.call?.let { ResidentialIpPage(it, admin, offline, actions.openUrl, onBack = close) } ?: close()
             "people" -> actions.call?.let { PeoplePage(it, offline, close) } ?: close()
             else -> close()
         }

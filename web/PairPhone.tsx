@@ -1,7 +1,7 @@
 // ⇧I: pair the Taskdesk phone app (iPhone and Android) with this Taskdesk, without a Mac or SSH. A QR code of my own
 // pairing link (taskdesk://pair from GET /api/mobile/pair: this machine's Tailscale address and my token) to scan on the
 // app's pairing screen (on the iPhone the Camera app opens it too), and "Open in the app" for when this page is open in
-// the phone's own browser. The token text never shows. Beside it the app's download (TestFlight) as a QR code too
+// the phone's own browser. The token text never shows. Beside it the app's download (the App Store) as a QR code too
 // (GetPhoneApp.tsx), so nothing has to be copied to the phone.
 // On a computer that is connected to a server, the phone belongs to the server: this page says so and shows no code of
 // this computer.

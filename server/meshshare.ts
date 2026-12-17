@@ -351,6 +351,21 @@ export function forwardHeaders(
   return out;
 }
 
+/** Classifies an upstream error in `proxyShare` so a running server that breaks or sends invalid HTTP is never
+ *  misreported as "Nothing is listening on port <port>". */
+export function shareUpstreamError(port: number, err: unknown): { status: number; kind: 'not_listening' | 'timeout' | 'upstream'; message: string } {
+  const code = typeof (err as NodeJS.ErrnoException | null)?.code === 'string' ? (err as NodeJS.ErrnoException).code! : '';
+  const detail = (err instanceof Error ? err.message : typeof err === 'string' ? err : '').trim();
+  if (code === 'ECONNREFUSED' || code === 'EHOSTUNREACH' || code === 'ENETUNREACH' || code === 'EADDRNOTAVAIL') {
+    return { status: 502, kind: 'not_listening', message: `Nothing is listening on port ${port}.` };
+  }
+  if (code === 'ETIMEDOUT' || detail === 'Upstream timed out') {
+    return { status: 504, kind: 'timeout', message: `Port ${port} did not answer in time.` };
+  }
+  const why = code && !detail.includes(code) ? `${code}${detail ? `: ${detail}` : ''}` : detail || code || 'upstream error';
+  return { status: 502, kind: 'upstream', message: `The server on port ${port} returned an invalid or broken response (${why}).` };
+}
+
 /**
  * Proxies an authenticated HTTP request to `127.0.0.1:<share.port>`.
  * - `prefix: false` (default on `<id>.share.*` origins): forwards paths directly at `/`.
@@ -373,7 +388,7 @@ export function proxyShare(
       return;
     }
     if (owned === 'not_listening') {
-      res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' }).end(`Nothing is listening on port ${share.port}.`);
+      res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-taskdesk-share-error': 'not_listening' }).end(`Nothing is listening on port ${share.port}.`);
       return;
     }
   }
@@ -420,11 +435,16 @@ export function proxyShare(
     if (!res.writableEnded) up.destroy();
   });
   up.on('timeout', () => up.destroy(new Error('Upstream timed out')));
-  up.on('error', () => {
+  up.on('error', (err) => {
     if (res.destroyed) return;
     if (!res.headersSent) {
-      res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' });
-      res.end(`Nothing is listening on port ${share.port}.`);
+      const info = shareUpstreamError(share.port, err);
+      res.writeHead(info.status, {
+        'content-type': 'text/plain; charset=utf-8',
+        'cache-control': 'no-store',
+        'x-taskdesk-share-error': info.kind,
+      });
+      res.end(info.message);
     } else {
       res.destroy();
     }

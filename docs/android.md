@@ -95,7 +95,7 @@ the server" moves it to the server under the same name, at "Asks you".
   (`demoAssets` in `app/build.gradle.kts`); Android's own samples (the server browser's cards, a chat waiting for room,
   the Bots) come on top in `Demo.kt`.
 - Push without the project's key on the server: a self-hosted server has no service account of the Play app's Firebase project,
-  so the Play build's notifications go through the push relay (`push-relay/README.md`), like the TestFlight app's. The
+  so the Play build's notifications go through the push relay (`push-relay/README.md`), like the App Store app's. The
   app sends its Firebase project (`project`, from `FCM_PROJECT_ID`) and a random AES-256 key of its own (`key`,
   `push/PushSeal.kt`, kept like the pairing token) with its token; the server seals the FCM data map with it and the
   relay sends a data message with only `e`. Google sees no text. A fork with its own Firebase project and key never

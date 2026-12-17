@@ -25,13 +25,26 @@ final class Store: ObservableObject {
     private var badgeDue = true
     /// The archive comes in pages as the person scrolls (GET /api/tasks/archive); the list leaves it out.
     @Published private(set) var archiveMore = true
-    /// How many tasks the whole archive holds, from its first page (nil: not loaded, or an older server).
-    @Published private(set) var archiveTotal: Int?
     private var archiveCursor: String?
     private var archiveStarted = false
     private var archiveLoading = false
+    /// Server-side search of archived chats (GET /api/tasks/archive?q=).
+    @Published private(set) var archiveSearchResults: [TaskItem] = []
+    @Published private(set) var archiveSearchMore = false
+    @Published private(set) var archiveSearchLoading = false
+    private var archiveSearchQuery = ""
+    private var archiveSearchCursor: String?
+    private var archiveSearchGen = 0
     private struct Local { var patch: TaskPatch; var at: Date; var seq: Int }
     private var local: [String: Local] = [:]
+    /// Tasks this phone just started whose POST /api/tasks is still in flight: kept across list polls so a refresh
+    /// never wipes them before the server has them (Android Store.kt `starting`, web `useOptimisticTasks`).
+    private var starting: [String: TaskItem] = [:]
+    /// When this phone started each new task, so a 404 right after creation still counts as "not there yet" (#1106).
+    private var startedAt: [String: Date] = [:]
+    nonisolated static let startingGrace: TimeInterval = 120
+    /// Set when a starting task failed to create and was dropped, so an open chat closes instead of showing "No such chat".
+    @Published private(set) var droppedTaskId: String?
     private var seq = 0
     private static let keep: TimeInterval = 15
     @Published var error: String?
@@ -326,7 +339,7 @@ final class Store: ObservableObject {
 
     /// Forgets what the app knew of the server it was on.
     private func wipe() {
-        server = []; local = [:]; tasks = []; resetList(); listAt = nil; fullAt = nil; ListCache.clear(); ChatCache.clear()
+        server = []; local = [:]; starting = [:]; startedAt = [:]; droppedTaskId = nil; tasks = []; resetList(); listAt = nil; fullAt = nil; ListCache.clear(); ChatCache.clear()
         me = nil; people = [:]; personal = nil
         if !bots.isEmpty { bots = [] }
         if !ownTodos.isEmpty { ownTodos = [] }
@@ -731,6 +744,60 @@ final class Store: ObservableObject {
     /// The person pulled the list: the projects come along now, not after their 20 s.
     func projectsDue() { projectsAt = nil }
 
+    /// Create a new project (POST /api/projects/change). Returns the new project's id.
+    func createProject(name: String, cwd: String = "", instructions: String = "", icon: String? = nil, color: String? = nil) async throws -> String? {
+        guard let api else { throw APIError.http(0, tr("Offline · view only")) }
+        var body: [String: Any] = ["action": "create", "name": name, "cwd": cwd, "instructions": instructions]
+        if let icon { body["icon"] = icon }
+        if let color { body["color"] = color }
+        let res = try await api.changeProject(body)
+        projectsAt = Date()
+        withAnimation(.snappy) { projects = res.sidebar }
+        return res.id
+    }
+
+    /// Update an existing project's folder, instructions, icon or color (POST /api/projects/change).
+    func editProject(id: String, cwd: String, instructions: String, icon: String?, color: String?) async throws {
+        guard let api else { throw APIError.http(0, tr("Offline · view only")) }
+        var body: [String: Any] = ["action": "edit", "id": id, "cwd": cwd, "instructions": instructions]
+        if let icon { body["icon"] = icon }
+        if let color { body["color"] = color }
+        let res = try await api.changeProject(body)
+        projectsAt = Date()
+        withAnimation(.snappy) { projects = res.sidebar }
+    }
+
+    /// Remove a project; its chats remain in the main list (POST /api/projects/change).
+    func removeProject(id: String) async throws {
+        guard let api else { throw APIError.http(0, tr("Offline · view only")) }
+        let res = try await api.changeProject(["action": "remove", "id": id])
+        projectsAt = Date()
+        withAnimation(.snappy) { projects = res.sidebar }
+    }
+
+    /// Move a chat into a project (or out of projects when `projectId` is nil).
+    func moveTask(_ taskId: String, toProject projectId: String?) async {
+        guard let api, var info = projects else { return }
+        let was = info
+        if let projectId { info.taskProjects[taskId] = projectId }
+        else { info.taskProjects.removeValue(forKey: taskId) }
+        withAnimation(.snappy) { projects = info }
+        do {
+            let body: [String: Any] = ["action": "move", "task": taskId, "id": projectId ?? NSNull()]
+            let res = try await api.changeProject(body)
+            projectsAt = Date()
+            withAnimation(.snappy) { projects = res.sidebar }
+            if let projectId, let name = res.sidebar.project(projectId)?.name {
+                show(tr("Moved to {project}", ["project": name]))
+            } else {
+                show(tr("Removed from project"))
+            }
+        } catch {
+            withAnimation(.snappy) { projects = was }
+            show(error.localizedDescription)
+        }
+    }
+
     /// The Bots (only while Bots are on for the person, `caps.bots`; nil otherwise).
     nonisolated private static func botsPoll(_ api: API, etag: String?, on: Bool) async -> Result<(value: [BotStats]?, etag: String?), Error>? {
         guard on else { return nil }
@@ -782,8 +849,44 @@ final class Store: ObservableObject {
         server = Store.mergeSome(server, page.tasks)
         archiveCursor = page.next
         archiveMore = page.next != nil
-        if let total = page.total { archiveTotal = total }
         withAnimation(.snappy) { publish() }
+    }
+
+    /// Search archived chats on the server (GET /api/tasks/archive?q=).
+    func searchArchive(_ query: String, first: Bool = true) async {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if q.isEmpty {
+            archiveSearchGen += 1
+            archiveSearchQuery = ""
+            archiveSearchCursor = nil
+            archiveSearchResults = []
+            archiveSearchMore = false
+            archiveSearchLoading = false
+            return
+        }
+        guard let api else { return }
+        if !first && (archiveSearchLoading || !archiveSearchMore || archiveSearchQuery != q) { return }
+        if first {
+            archiveSearchGen += 1
+            archiveSearchQuery = q
+            archiveSearchCursor = nil
+            archiveSearchResults = []
+            archiveSearchMore = false
+        }
+        let gen = archiveSearchGen
+        archiveSearchLoading = true
+        defer { if archiveSearchGen == gen { archiveSearchLoading = false } }
+        guard let page = try? await api.archive(before: first ? nil : archiveSearchCursor, query: q) else { return }
+        guard archiveSearchGen == gen else { return }
+        if first {
+            archiveSearchResults = page.tasks
+        } else {
+            archiveSearchResults = Store.mergeSome(archiveSearchResults, page.tasks)
+        }
+        archiveSearchCursor = page.next
+        archiveSearchMore = page.next != nil
+        // Also merge into server cache so tapping a search result opens immediately.
+        server = Store.mergeSome(server, page.tasks)
     }
 
     /// Loads a single task (e.g. an archived agent chat opened from a to-do) so its title and controls appear.
@@ -803,7 +906,12 @@ final class Store: ObservableObject {
         archiveCursor = nil
         archiveStarted = false
         archiveMore = true
-        archiveTotal = nil
+        archiveSearchGen += 1
+        archiveSearchQuery = ""
+        archiveSearchCursor = nil
+        archiveSearchResults = []
+        archiveSearchMore = false
+        archiveSearchLoading = false
     }
 
     /// The lists the views read, worked out once per change instead of on every read (a list redraw read them about
@@ -974,13 +1082,40 @@ final class Store: ObservableObject {
         }
     }
 
+    /// Prepends tasks this phone is still starting that the server list does not have yet (Android `withStarting`).
+    nonisolated static func withStarting(_ list: [TaskItem], starting: [String: TaskItem]) -> [TaskItem] {
+        guard !starting.isEmpty else { return list }
+        let ids = Set(list.map(\.id))
+        let pending = starting.values.filter { !ids.contains($0.id) }.sorted { $0.updatedAt > $1.updatedAt }
+        return pending.isEmpty ? list : pending + list
+    }
+
+    /// A 404 ("No such chat") for a task this phone just started is "not there yet", not an error (Android `NewTaskRules.notYet`).
+    nonisolated static func startingNotYet(code: Int, id: String, startedAt: [String: Date], now: Date = Date()) -> Bool {
+        guard code == 404, let at = startedAt[id] else { return false }
+        let elapsed = now.timeIntervalSince(at)
+        return elapsed >= 0 && elapsed < startingGrace
+    }
+
+    /// Whether this phone's create call for `id` is still in flight.
+    func isStarting(_ id: String) -> Bool { starting[id] != nil }
+
+    /// Whether `id` was just started on this phone (still in flight or within the grace window).
+    func isRecentlyStarted(_ id: String, now: Date = Date()) -> Bool {
+        starting[id] != nil || Self.startingNotYet(code: 404, id: id, startedAt: startedAt, now: now)
+    }
+
     /// The list on screen: the Mac's tasks with the local changes the Mac does not show yet.
     private func publish() {
         let signpost = Perf.begin("list publish")
         defer { Perf.end("list publish", signpost) }
         let now = Date()
         local = local.filter { id, l in now.timeIntervalSince(l.at) < Self.keep && !l.patch.shown(in: server.first { $0.id == id }) }
-        let next: [TaskItem] = server.compactMap { t in
+        let serverIds = Set(server.map(\.id))
+        var clearedStarting = false
+        for id in serverIds where starting.removeValue(forKey: id) != nil { clearedStarting = true }
+        let combined = Self.withStarting(server, starting: starting)
+        let next: [TaskItem] = combined.compactMap { t in
             guard let l = local[t.id] else { return t }
             if l.patch.deleted { return nil }
             var c = t
@@ -993,6 +1128,30 @@ final class Store: ObservableObject {
         }
         // Only a real change publishes (and clears the derived lists): the same list again redraws nothing.
         if next != tasks { tasks = next }
+        else if clearedStarting { objectWillChange.send() }
+    }
+
+    /// A task this phone is starting right now: kept across list polls until `finishStarting` or the server lists it.
+    func start(_ t: TaskItem) {
+        startedAt[t.id] = Date()
+        if !server.contains(where: { $0.id == t.id }) {
+            starting[t.id] = t
+        }
+        withAnimation(.snappy) { publish() }
+    }
+
+    /// The create call for a task this phone started succeeded: move it out of `starting` so the open chat loads it now.
+    func finishStarting(_ id: String, task: TaskItem? = nil) {
+        let placeholder = starting.removeValue(forKey: id)
+        if let task {
+            if let i = server.firstIndex(where: { $0.id == task.id }) { server[i] = task }
+            else { server.insert(task, at: 0) }
+        } else if let placeholder, !server.contains(where: { $0.id == id }) {
+            server.insert(placeholder, at: 0)
+        }
+        let before = tasks
+        publish()
+        if tasks == before { objectWillChange.send() }
     }
 
     /// A task the Mac just created: in the list at once, before the next poll.
@@ -1004,7 +1163,10 @@ final class Store: ObservableObject {
 
     /// A task shown before Taskdesk had it, whose create failed: out of the list again.
     func drop(_ id: String) {
+        starting.removeValue(forKey: id)
+        startedAt.removeValue(forKey: id)
         server.removeAll { $0.id == id }
+        droppedTaskId = id
         withAnimation(.snappy) { publish() }
     }
 

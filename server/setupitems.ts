@@ -4,6 +4,7 @@
 // are pure (tested in setupitems.test.ts); the web draws them (web/SetupChecklist.tsx), and the setup agent gets the
 // open ones in its prompt (setupPrompt.ts) and ticks them with `POST /api/setup-items/<id>`.
 import { CATALOG } from '../web/connectorCatalog.ts';
+import { APP_STORE, TESTFLIGHT_PUBLIC } from '../web/phoneapp.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from './store.ts';
@@ -339,19 +340,12 @@ export const SETUP_ITEMS: SetupItem[] = [
     title: 'Phone app',
     optional: true,
     about: 'Answer cards from your phone, approve sign-ins, payments and jobs on your computer, and get a push when a chat needs you.',
-    manual: {
-      open: 'phone',
-      label: 'Show QR code',
-      steps: [
-        'iPhone: the public beta on TestFlight (testflight.apple.com/join/5MjGPRa6), or build it on a Mac with Xcode (SETUP.md, "iPhone and iPad app"): iPhone on the cable, then pnpm mobile:install in ~/Source/taskdesk.',
-        'Android: Google Play is coming soon; until then the Taskdesk team adds testers to its internal test on Google Play (ask in an issue on github.com/taskdeskdev/taskdesk), or build it yourself (docs/android.md).',
-        'On a server with the Taskdesk network: Settings › Environments › Taskdesk network › P shows a phone invite link; one scan connects and pairs. Otherwise Tailscale on the phone, in the same tailnet.',
-        'Settings › Environments › Taskdesk network › Add a phone (⇧I) shows the pairing QR code: scan it on the app\'s pairing screen, then confirm in the app. On the iPhone the Camera app opens it too; on Android scan it in the app, not with the camera app.',
-      ],
-    },
+    // No steps: the button opens Settings › Environments › Add phone (web: `add-phone` in App.tsx), which walks through
+    // it there (1. get the app from the App Store, 2. scan the code in it).
+    manual: { open: 'add-phone', label: 'Set up the phone app', steps: [] },
     agent: {
-      how: 'Android: Google Play is not live yet; the Taskdesk team adds testers to its internal test on Google Play (the person asks in an issue on github.com/taskdeskdev/taskdesk), or it is built from android/ (docs/android.md). iPhone: the public TestFlight beta (testflight.apple.com/join/5MjGPRa6), else: Check that the Mac has Xcode with the iOS platform and xcodegen (`brew install xcodegen`); install what is missing (through `run_on_mac` on a server). The person plugs the phone in, unlocked, with Developer Mode on; then run `pnpm mobile:install` in their Taskdesk checkout on the Mac (`TASKDESK_TEAM=<their Apple team id>` and `TASKDESK_BUNDLE_ID=<a bundle id of theirs>` when the default one is taken; on a server add `TASKDESK_PAIR=skip`). Then the person opens the pairing QR code with ⇧I, or on a server with the Taskdesk network the phone invite link (Settings › Environments › Taskdesk network, P), which joins and pairs in one scan (both carry the phone key, so agents never fetch them). Push needs their own APNs key (`scripts/push-key.sh`, they type it).',
-      you: 'Android: join the internal test on Google Play (ask the Taskdesk team). iPhone: TestFlight, or sign in to Xcode with your Apple ID, plug in the iPhone and allow Developer Mode. Then scan the QR code on the app\'s pairing screen',
+      how: `Two cards (\`ask_user\`), in this order. Card 1 "Set up the Taskdesk phone app?": iPhone (Recommended) / Android / Later / No, I don't need it. On iPhone or Android: open Settings › Environments › Add phone beside the chat for the person (\`ui\` open_local_browser with url "#/settings/add-phone"; they can also use ⌘K → Environments: Add phone). That page walks through it: step 1 the app (an App Store QR code for the iPhone, ${APP_STORE}, "Taskdesk: AI Agents"; the beta is on TestFlight, ${TESTFLIGHT_PUBLIC}), step 2 the code to scan in the app, which joins and pairs in one scan (it carries the phone key, so agents never fetch it and only the person can open it). Card 2 says in one line that Add phone is open beside the chat, install the app and scan the code there; do not repeat the page's steps, links or codes on the card. Its options: Done, phone paired / Back (put card 1 up again, unanswered, and follow the new pick) / Later / No, I don't need it. Android: Google Play is not live yet; say so on card 2 in one sentence: the Taskdesk team adds testers to its internal test on Google Play (the person asks in an issue on github.com/taskdeskdev/taskdesk), or it is built from android/ (docs/android.md). Never send them to Xcode or \`pnpm mobile:install\`: that is only for developers who build the app themselves (SETUP.md, "iPhone and iPad app").`,
+      you: 'Install the app (App Store on the iPhone; Android: the Google Play test), then scan the code on Settings › Environments › Add phone',
       check: 'The phone shows up (`GET /api/setup-items`: iphone done) and a test push arrives',
     },
   },
@@ -481,16 +475,6 @@ export function phoneState(p: { listener: boolean; mesh: boolean; phones: string
   return p.seen ? { ok: true, detail: 'Phone paired' } : { ok: false };
 }
 
-/** The phone item on a server that phones reach only through the Taskdesk network (no Tailscale address, so no phone
- *  listener and no QR code, which needs one): its manual path opens Settings › Environments, where the Taskdesk network's
- *  phone invite link joins and pairs in one scan. Otherwise the items stay as they are. */
-export function phoneItemFor(items: SetupItem[], p: { listener: boolean; mesh: boolean }): SetupItem[] {
-  if (p.listener || !p.mesh) return items;
-  return items.map((i) =>
-    i.id !== 'iphone' ? i : { ...i, manual: { open: 'places', label: 'Show phone invite link', steps: i.manual.steps.filter((s) => !s.startsWith('Settings › Environments › Taskdesk network › Add a phone')) } },
-  );
-}
-
 /**
  * Computer use on a server: about the person's computer, not the server. Waits for the yes (Settings › Your computer › Computer use ›
  * Computer use, or the welcome tour), then for a computer; done once that computer says it has Cua Driver (cap `cua`,
@@ -582,7 +566,10 @@ export function loadStored(person: string | null): Stored {
 export function saveStored(person: string | null, s: Stored) {
   const f = fileOf(person);
   fs.mkdirSync(path.dirname(f), { recursive: true });
-  fs.writeFileSync(f, JSON.stringify(s, null, 2));
+  // A file of its own, then renamed over: a crash mid-write must not leave a cut-off file (loadStored reads it as empty).
+  const tmp = `${f}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(s, null, 2));
+  fs.renameSync(tmp, f);
 }
 
 /** A Google or Microsoft mail/calendar connector by its kit name (google, google-work, ms365, outlook-private, …). */

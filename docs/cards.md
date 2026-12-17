@@ -108,12 +108,16 @@ up as one **decision stack** instead (the `decisions` tool, `server/tools.ts`; r
 - **To the agent:** picks go out 5 s after the newest one (`GRACE_MS`), at most 15 s after the oldest waiting one
   (`BUNDLE_MAX_MS`), several in one message (`decisionsText`), as Taskdesk's own message: live into a running turn
   (Claude Code), else it starts the next turn (Codex and Antigravity get it at the turn's end). The chat shows its first
-  line, "Decisions: pr-2059 Merge · …". `Task.stackDue` keeps the time across a restart (`resumeStackFlushes`).
+  line, "Decisions: pr-2059 Merge · …". Each card's block names the picked option and, word for word, its description
+  and reply when they say more than the label (bots put the approved text there, e.g. a Slack draft; the pick keeps
+  the description, `StackDecision.description`). `Task.stackDue` keeps the time across a restart (`resumeStackFlushes`).
 - **Undo** (`stack-undo {stack, card}`): before it went out, the pick is gone without a word; after, a decided card
   waits again and the agent hears it was taken back; once running or done, the agent is asked whether it can still be
   undone and answers with the card's status.
 - **The agent** keeps the stack right with the same tool: `update` (a new question, options or items void a decision
-  not started yet; the card shows "Changed"), `withdraw`, `order`, `status`; without arguments it reads the stack back.
+  not started yet; the card shows "Changed"), `withdraw`, `order`, `status`; without arguments it reads the stack back
+  (`stackSummary`: a decided, running or failed card with its chosen option's description and reply in full, so a new
+  session or another model still knows the approved text; done and withdrawn cards one line each).
   `report_done` is refused while cards wait, run or a pick is not sent yet.
 - **Push:** the chat comes into Needs you once ("2 decisions wait: PR round 2"), not once per card.
 - Archive of a scheduled chat closes its waiting stack, like its open cards.
@@ -204,8 +208,9 @@ come back and click "Signed in" or "Done" (`server/cardwatch.ts`). The card's ow
   - `taskdesk secret set [--service S] NAME` as every command on the card: the key is stored or replaced after the
     card came up (seen in the key store's list; the value is never read);
   - a connector sign-in or key (shared servers; a link to Settings › Connectors, `taskdesk login <name>`, or a card
-    with a sign-in phrase that names a connector): the connector was seen signed out, expired or missing (or failing
-    two reads in a row) while the card was open and works now, or its key was stored since;
+    with a sign-in phrase that names a connector): the connector was seen signed out, expired, missing or with a key
+    missing (or failing two reads in a row) while the card was open and works now with all its keys stored, or its key
+    was stored since and none is missing;
   - an AI provider sign-in (its own sign-in command on the card, or a link to Settings › AI providers and its name):
     the provider was seen not signed in while the card was open and is now, read from Taskdesk's account and key
     lists only (no key value, no network). Sign-ins Taskdesk cannot see that way (Codex with ChatGPT, Antigravity

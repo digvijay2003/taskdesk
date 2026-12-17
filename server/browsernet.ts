@@ -24,7 +24,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { siteHost } from './browserproxy.ts';
 
-// A proxy may carry a login (`user:pass@`): the home IP set up in the app (homeip.ts). Only the local proxy
+// A proxy may carry a login (`user:pass@`): the residential IP set up in the app (homeip.ts). Only the local proxy
 // (browserproxy.ts) can use one; a PAC script cannot, so those routes stay out of it.
 const PROXY = /^(socks5|socks5h|http|https):\/\/([A-Za-z0-9._~%-]+:[A-Za-z0-9._~%-]+@)?[A-Za-z0-9.-]+:\d{1,5}$/;
 const noLogin = (p: string | null): p is string => !!p && !p.includes('@');
@@ -145,7 +145,7 @@ export function browserExits(env: NodeJS.ProcessEnv = process.env): Record<strin
     const proxy = part.slice(i + 1).trim();
     if (/^[a-z][a-z0-9-]{0,30}$/.test(name) && PROXY.test(proxy)) out[name] = proxy;
   }
-  // The home IP set up in the app is the careful exit, unless the server's own settings name one (Taskdesk Cloud does).
+  // The residential IP set up in the app is the careful exit, unless the server's own settings name one (Taskdesk Cloud does).
   if (!out.careful) {
     const up = loadHomeIp(env).upstream;
     if (up && PROXY.test(up)) out.careful = up;
@@ -154,12 +154,12 @@ export function browserExits(env: NodeJS.ProcessEnv = process.env): Record<strin
 }
 
 /**
- * The home IP's settings, `<data>/browser/home-ip.json` (service only, 600): its proxy with the login when it was set
+ * The residential IP's settings, `<data>/browser/home-ip.json` (service only, 600): its proxy with the login when it was set
  * up in the app (homeip.ts), whether every site goes through it (`always`), the recommended sites an admin turned off
  * (`off`) and which version of the recommended list was put on it (`seeded`). Read only for the service's own
  * environment or one that names its data folder (tests), never a home folder's by accident.
  */
-export type HomeIpFile = { upstream?: string; always?: boolean; off?: string[]; seeded?: number; setAt?: string; setBy?: string; /** sites tried through the home IP from a blocked-site card, until when (siteblock.ts) */ trials?: Record<string, number> };
+export type HomeIpFile = { upstream?: string; always?: boolean; off?: string[]; seeded?: number; setAt?: string; setBy?: string; /** sites tried through the residential IP from a blocked-site card, until when (siteblock.ts) */ trials?: Record<string, number>; /** the exit a trial's site had before it (a named exit such as a VPN), which it goes back to when the trial ends */ trialFrom?: Record<string, string> };
 
 export function homeIpFile(env: NodeJS.ProcessEnv = process.env): string {
   return path.join(env.TASKDESK_DATA ?? path.join(os.homedir(), '.taskdesk'), 'browser', 'home-ip.json');
@@ -182,6 +182,7 @@ export function loadHomeIp(env: NodeJS.ProcessEnv = process.env): HomeIpFile {
       setAt: typeof raw.setAt === 'string' ? raw.setAt : undefined,
       setBy: typeof raw.setBy === 'string' ? raw.setBy : undefined,
       trials: raw.trials && typeof raw.trials === 'object' ? Object.fromEntries(Object.entries(raw.trials as Record<string, unknown>).filter(([k, v]) => normalSite(k) === k && typeof v === 'number')) as Record<string, number> : {},
+      trialFrom: raw.trialFrom && typeof raw.trialFrom === 'object' ? Object.fromEntries(Object.entries(raw.trialFrom as Record<string, unknown>).filter(([k, v]) => normalSite(k) === k && typeof v === 'string' && /^[a-z][a-z0-9-]{0,30}$/.test(v))) as Record<string, string> : {},
     };
     homeIpCache = { file, mtime, value };
     return value;
@@ -315,7 +316,7 @@ export function routedPac(fallback: string | null, routes: ProxyRoute[]): string
 
 /** The proxy, when one is set and valid. */
 function proxyOf(env: NodeJS.ProcessEnv): string | null {
-  // "Every site through the home IP": the careful exit is the default for every site.
+  // "Every site through the residential IP": the careful exit is the default for every site.
   if (loadHomeIp(env).always) {
     const careful = browserExits(env).careful;
     if (careful) return careful;

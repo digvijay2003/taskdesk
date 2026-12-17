@@ -168,6 +168,23 @@ test('number formats: text around the number stays (1.2K, 3 items, USD 1,234), s
   assert.equal(formatNumber(0.25, '0.0%'), '25.0%');
 });
 
+test('number formats: a section without digits shows its own text (Accounting zero is "$ -", not "0 $")', () => {
+  const usd = '_("$"* #,##0.00_);_("$"* \\(#,##0.00\\);_("$"* "-"??_);_(@_)';
+  assert.equal(formatNumber(1234.5, usd), '$1,234.50');
+  assert.equal(formatNumber(-1234.5, usd), '($1,234.50)');
+  assert.equal(formatNumber(0, usd), '$ -');
+  assert.equal(formatNumber(0, '_-"£"* #,##0.00_-;\\-"£"* #,##0.00_-;_-"£"* "-"??_-;_-@_-'), '£ -');
+  assert.equal(formatNumber(0, '_-* #,##0.00_-;\\-* #,##0.00_-;_-* "-"??_-;_-@_-'), '-');
+  assert.equal(formatNumber(0, '#,##0;(#,##0);"-"'), '-');
+  assert.equal(formatNumber(0, '0;-0;"none"'), 'none');
+  assert.equal(formatNumber(-3, '0;"below zero"'), 'below zero');
+  assert.equal(formatNumber(0, '#,##0.00 [$€-407];-#,##0.00 [$€-407];"-" [$€-407]'), '- €');
+  assert.equal(formatNumber(42, ';;;'), '');
+  assert.equal(formatNumber(0, '0;-0;"-'), '0');
+  assert.equal(formatNumber(0, '#,##0;(#,##0)'), '0');
+  assert.equal(formatNumber(0, '0.00'), '0.00');
+});
+
 test('columns, CSV and links', () => {
   assert.equal(colName(0), 'A');
   assert.equal(colName(27), 'AB');
@@ -186,6 +203,13 @@ function populatedPreviewRows(page: string): string[][] {
     Array.from(row!.matchAll(/<td\b[^>]*>([^<]+)<\/td>/g), ([, cell]) => cell!),
   ).filter((row) => row.length > 0);
 }
+
+test('the note over a cut table counts the columns of the file, not the empty ones of the grid', () => {
+  const tall = Array.from({ length: 3500 }, (_, i) => `${i},b,c`).join('\n');
+  assert.match(delimitedPage('t.csv', tall, ',', ''), /Showing the first 3000 rows and 3 columns of 3500 × 3\./);
+  const wide = Array.from({ length: 250 }, (_, i) => `c${i}`).join(',');
+  assert.match(delimitedPage('w.csv', wide, ',', ''), / and 200 columns of 1 × 250\./);
+});
 
 test('CSV and TSV previews read the UTF-16 byte order mark before splitting rows and columns', async () => {
   const csv = Buffer.from('\uFEFFCity;Note\r\nLondon;"£1,200, paid, shipped"\r\n', 'utf16le');

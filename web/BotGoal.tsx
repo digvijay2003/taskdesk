@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEventHandler } from "react";
 import { api, type Bot, type Task } from "./api.ts";
 import { charts, metrics, type Chart } from "../server/goaltypes.ts";
 import { I } from "./icons.tsx";
@@ -11,6 +11,7 @@ import { Textarea } from "./components/ui/textarea.tsx";
 import { isMine } from "./team.ts";
 import { uiLocale, useT } from "./i18n.ts";
 import { JobButtons } from "./jobs.tsx";
+import { BentoBigChart, BentoSparkline, formatGoalTarget, formatGoalValue, goalLatest, goalOnTarget } from "./BentoCharts.tsx";
 
 type Goal = NonNullable<Bot["goal"]>;
 const chartInk = {
@@ -85,12 +86,12 @@ function Trend({ goal, compact = false }: { goal: Goal; compact?: boolean }) {
     if (data[i + 1]?.value == null) area += "L" + x(r.at) + " " + bottom + "Z";
   });
   const latest = data.at(-1)!.value;
-  const baseline = data[0].value!;
-  const distance = goal.target - baseline;
+  const baseline = data.find((r) => r.value != null)?.value ?? null;
+  const distance = baseline == null ? 0 : goal.target - baseline;
   const done = latest != null && (goal.direction === "down" ? latest <= goal.target : latest >= goal.target);
   const fraction = done
     ? 1
-    : latest == null || !distance || distance > 0 !== (goal.direction === "up")
+    : latest == null || baseline == null || !distance || distance > 0 !== (goal.direction === "up")
       ? 0
       : Math.max(0, Math.min(1, (latest - baseline) / distance));
   const barWidth = Math.max(1, Math.min(28, ((right - axisWidth - 8) / data.length) * 0.65));
@@ -207,12 +208,13 @@ function Trend({ goal, compact = false }: { goal: Goal; compact?: boolean }) {
   );
 }
 
-const hasGoalTrend = (goal: Goal) => goal.readings.filter((reading) => reading.value != null).length > 1;
+const hasGoalReadings = (goal: Goal) => goal.readings.length > 0;
+const hasGoalValue = (goal: Goal) => goal.readings.some((reading) => reading.value != null);
 
 const BOT_GRAPH_EVENT = "taskdesk:bot-graph";
 
 export function useChatGraph(task: Task) {
-  const available = task.channel ? [] : metrics(task.bot).filter(hasGoalTrend);
+  const available = task.channel ? [] : metrics(task.bot).filter(hasGoalReadings);
   const preference = `bot-graph:${task.id}`;
   const readChoice = () => {
     try {
@@ -277,22 +279,101 @@ export function useChatGraph(task: Task) {
   return { available, goal, hidden, choose, toggle, setVisible, showGoal };
 }
 
-export function ChatGraph({ graph }: { graph: ReturnType<typeof useChatGraph> }) {
+export function isGoalTrackingActive(task: Task, goal: Goal): boolean {
+  if (!goal.tracking) return false;
+  const job = task.workflow?.jobs.find((j) => j.id === goal.id);
+  return job ? !job.paused : !goal.paused;
+}
+
+export function GoalTile({ task, goal, onOpen, expanded, controls }: {
+  task: Task;
+  goal: Goal;
+  onOpen: MouseEventHandler<HTMLButtonElement>;
+  expanded?: boolean;
+  controls?: string;
+}) {
+  const tr = useT();
+  const latest = goalLatest(goal);
+  const status = goalOnTarget(goal) ? "ok" : "off";
+  const active = isGoalTrackingActive(task, goal);
+  const showUnit = goal.unit && goal.unit !== "%" && goal.unit !== "$";
+  return (
+    <Button
+      variant="ghost"
+      className={`bento-tile bento-nav bento-goal ${status}${active ? "" : " is-paused"}`}
+      data-bento-key={`goal:${goal.id}`}
+      aria-label={`${goal.metric}: ${latest == null ? tr("No reading") : formatGoalValue(latest, goal.unit)}, ${tr("target")} ${formatGoalTarget(goal)}`}
+      aria-expanded={expanded}
+      aria-controls={controls}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          e.currentTarget.click();
+        }
+      }}
+      onClick={onOpen}
+    >
+      <span className="bento-go" aria-hidden="true">
+        <span className="bento-go-c">{expanded ? <I.chevronDown /> : <I.chevron />}</span>
+        <span className="bento-go-a">{expanded ? <I.chevronDown /> : <I.arrowUpRight />}</span>
+      </span>
+      <span className="bento-g-name">{goal.metric}</span>
+      <span className="bento-g-row">
+        <span className="bento-big bento-g-val">
+          {latest == null ? "—" : formatGoalValue(latest, goal.unit, true)}
+          {latest != null && showUnit && <small>{goal.unit}</small>}
+        </span>
+        <span className="bento-g-badges">
+          {!active && (
+            <span className="bento-badge sm bento-paused-pill" title={tr("Tracking paused")}>
+              <I.pause />
+            </span>
+          )}
+          <span className={`bento-badge sm ${status}`}>
+            {status === "ok" ? <I.check /> : <I.target />}
+            {formatGoalTarget(goal, true)}
+          </span>
+        </span>
+      </span>
+      <BentoSparkline goal={goal} />
+    </Button>
+  );
+}
+
+export function GoalDetailChart({ goal }: { goal: Goal }) {
+  const kind = goal.chartOverride ?? goal.chart ?? "area";
+  return kind === "line" || kind === "area" || !hasGoalReadings(goal)
+    ? <BentoBigChart goal={goal} />
+    : <div className="goal-head"><Trend goal={goal} /></div>;
+}
+
+export function ChatGraph({ task, graph }: { task: Task; graph: ReturnType<typeof useChatGraph> }) {
   const tr = useT();
   const { available, goal, hidden, choose, toggle } = graph;
+  const chartId = useId();
+  const [expandedGoal, setExpandedGoal] = useState<string>();
   if (!goal || hidden) return null;
+  const expanded = expandedGoal === goal.id;
   return (
-    <Card className="bot-chat-graph">
-      <CardHeader className="bot-detail-heading">
-        {available.length > 1 ? (
-          <Select ariaLabel={tr("Metric")} value={goal.id} onChange={choose}
+    <div className="bot-chat-graph">
+      <div className="bot-chat-graph-inner">
+        {available.length > 1 && (
+          <Select className="bot-chat-graph-select" ariaLabel={tr("Metric")} value={goal.id} onChange={choose}
             options={available.map((item) => ({ value: item.id, label: item.metric }))} />
-        ) : <CardTitle>{goal.metric}</CardTitle>}
-        <IconButton size="sm" label={tr("Hide graph")} tip={tr("Hide graph · Restore from More actions")}
-          onClick={toggle}><I.close /></IconButton>
-      </CardHeader>
-      <div className="goal-head"><Trend goal={goal} compact /></div>
-    </Card>
+        )}
+        <div className="bot-chat-graph-tile">
+          <GoalTile task={task} goal={goal} expanded={expanded} controls={expanded ? chartId : undefined}
+            onOpen={() => setExpandedGoal(expanded ? undefined : goal.id)} />
+          <IconButton className="bot-chat-graph-hide" size="sm" label={tr("Hide graph")} tip={tr("Hide graph · Restore from More actions")}
+            onClick={toggle}><I.close /></IconButton>
+        </div>
+        {expanded && (
+          <Card id={chartId} className="bot-chat-graph-detail">
+            <GoalDetailChart key={goal.id} goal={goal} />
+          </Card>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -352,7 +433,7 @@ export function BotGoals({ task, ask }: { task: Task; ask: AskGoal }) {
               </Button>
             </CollapsibleTrigger>
             <CollapsibleContent className="bot-goal-preview-content">
-              {hasGoalTrend(goal) ? <div className="goal-head"><Trend goal={goal} compact /></div> : <Badge size="sm">{target}</Badge>}
+              {hasGoalValue(goal) ? <div className="goal-head"><Trend goal={goal} compact /></div> : <Badge size="sm">{target}</Badge>}
               <Button size="sm" variant="ghost" aria-haspopup="dialog" onClick={(event) => {
                 opener.current = event.currentTarget;
                 select(goal.id);
@@ -463,7 +544,7 @@ function MetricCard({ task, goal, ask, onClose }: { task: Task; goal: Goal; ask:
   };
   const pendingBaseline = goal.readings[0].value == null;
   const met = last.value != null && (goal.direction === "down" ? last.value <= goal.target : last.value >= goal.target);
-  const hasTrend = hasGoalTrend(goal);
+  const hasTrend = hasGoalValue(goal);
   const job = task.workflow?.jobs.find((j) => j.id === goal.id);
   const status = pendingBaseline
     ? tr("Awaiting baseline")

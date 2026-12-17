@@ -61,8 +61,13 @@ export type UsageRow = {
 };
 
 /** ACP reports total tokens for a prompt turn, which can contain several model calls. */
-type AntigravityTurn = { t: number; p?: string; task?: string; antigravityTokens: number };
-type LedgerRow = UsageRow | AntigravityTurn;
+export type AntigravityTurn = { t: number; p?: string; task?: string; antigravityTokens: number };
+export type LedgerRow = UsageRow | AntigravityTurn;
+
+/** Total tokens of one ledger row across all AI providers and engines. */
+export function tokensOfRow(r: LedgerRow): number {
+  return 'antigravityTokens' in r ? r.antigravityTokens : r.i + r.o + r.cr + r.cw;
+}
 
 export const usageDir = () => path.join(DATA_DIR, 'usage');
 const dayOf = (t: number) => new Date(t).toISOString().slice(0, 10);

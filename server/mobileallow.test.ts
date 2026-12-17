@@ -107,15 +107,24 @@ test('the phone reports its time zone through the dedicated write route', () => 
   assert.equal(ok('POST', '/api/settings/time-zone/other'), false);
 });
 
-test('the phone reads the Bots list, nothing more of the Bots API', () => {
+test('the phone reads the Bots list and templates, and prepares a hiring brief', () => {
   assert.equal(ok('GET', '/api/bots'), true);
   assert.equal(ok('POST', '/api/bots'), false);
   assert.equal(ok('GET', '/api/bots/x'), false);
+  assert.equal(ok('GET', '/api/bots/templates'), true);
+  assert.equal(ok('POST', '/api/bots/templates'), false);
+  assert.equal(ok('POST', '/api/bots/brief'), true);
+  assert.equal(ok('GET', '/api/bots/brief'), false);
+  assert.equal(ok('POST', '/api/bots/brief/x'), false);
 });
 
 test('the phone manages a Bot: settings, End Bot, rename, its routines', () => {
-  for (const a of ['bot', 'rename', 'pause-job', 'resume-job', 'run-job']) assert.equal(ok('POST', `/api/tasks/t1/${a}`), true, a);
-  for (const a of ['unschedule', 'command', 'terminal']) assert.equal(ok('POST', `/api/tasks/t1/${a}`), false, a);
+  for (const a of ['bot', 'rename', 'pause-job', 'resume-job', 'run-job', 'schedule-title', 'unschedule', 'work']) {
+    assert.equal(ok('POST', `/api/tasks/t1/${a}`), true, a);
+    assert.equal(ok('GET', `/api/tasks/t1/${a}`), false, a);
+    assert.equal(ok('POST', `/api/tasks/t1/${a}/x`), false, a);
+  }
+  for (const a of ['name-job', 'command', 'terminal']) assert.equal(ok('POST', `/api/tasks/t1/${a}`), false, a);
 });
 
 test('the phone starts a task that waits for room and says the computer closes', () => {
@@ -581,4 +590,42 @@ test('Inbox on a phone uses only the person’s actions and the keyed outbox', (
       assert.equal(ok(method, '/api/inbox' + suffix), cases[method]?.includes(suffix) ?? false, method + ' ' + suffix);
     }
   }
+});
+
+test('chat parity: Linear issues are read-only and task chat actions pass the phone allowlist', () => {
+  assert.equal(ok('GET', '/api/tasks/abc/linear'), true);
+  assert.equal(ok('POST', '/api/tasks/abc/linear'), false);
+  assert.equal(ok('GET', '/api/tasks/abc/linear/extra'), false);
+  assert.equal(ok('POST', '/api/tasks/abc/route-mode'), true);
+  assert.equal(ok('POST', '/api/tasks/abc/pin'), true);
+  assert.equal(ok('POST', '/api/tasks/abc/model'), true);
+  assert.equal(ok('POST', '/api/tasks/abc/reply'), true);
+  assert.equal(ok('GET', '/api/providers'), true);
+});
+
+test('Message actions parity: the phone may react to a message, take back a queued one, and read a tool step input as JSON', () => {
+  assert.equal(ok('POST', '/api/tasks/t1/react'), true);
+  assert.equal(ok('GET', '/api/tasks/t1/react'), false);
+  assert.equal(ok('POST', '/api/tasks/t1/cancel-queued'), true);
+  assert.equal(ok('GET', '/api/tasks/t1/events/e1/input'), true);
+  assert.equal(ok('POST', '/api/tasks/t1/events/e1/input'), false);
+  assert.equal(ok('GET', '/api/tasks/t1/events/e1/other'), false);
+  assert.equal(ok('GET', '/api/tasks/t1/events/e1'), false);
+});
+
+test('chat details are read-only, schedule editing excludes gates, and only a task phone terminal opens', () => {
+  for (const method of ['GET', 'POST']) {
+    const reads = ['info', 'files', 'changes', 'linear', 'published', 'panel'];
+    const writes = ['schedule-time', 'unschedule', 'brief', 'phone-terminal', 'phone-terminal-read', 'phone-terminal-input'];
+    for (const action of [...reads, ...writes, 'command', 'terminal', 'name-job', 'file', 'open-claude', 'publish']) {
+      const url = '/api/tasks/t1/' + action;
+      assert.equal(ok(method, url), (method === 'GET' ? reads : writes).includes(action), method + ' ' + url);
+      assert.equal(ok(method, url + '/extra'), false);
+      assert.equal(ok('DELETE', url), false);
+    }
+    assert.equal(ok(method, '/api/terminal'), false);
+  }
+  assert.equal(ok('GET', '/api/folders/sub'), true);
+  assert.equal(ok('POST', '/api/folders/sub'), false);
+  assert.equal(ok('GET', '/api/folders/sub/extra'), false);
 });

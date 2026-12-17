@@ -405,6 +405,28 @@ function personName(id: string): string {
   return listPeople().find((p) => p.id === id)?.name ?? id;
 }
 
+/** The person behind an issue's assignee: a person's id, 'me' (a single-person install), or null for 'agent' and nobody. */
+export function todoOwnerOf(assignee: string | null | undefined, me: string): string | null {
+  if (!assignee || assignee === 'agent') return null;
+  return assignee === 'self' ? me : assignee;
+}
+
+/** Why an agent's write to the to-dos is refused (settings.ts `agentTodos` = off for the person whose to-do it is or would
+ *  be), or null. `before`: the issue it changes or removes (none for a new one); `body`: the fields it sends. A new one
+ *  without an assignee goes to the person (addIssue), so it counts as theirs. `offFor` reads a person's setting. */
+export function agentTodoRefusal(me: string, before: Pick<Issue, 'assignee'> | undefined, body: Record<string, unknown> | undefined, offFor: (person: string) => boolean): string | null {
+  const owners = new Set<string>();
+  const was = before ? todoOwnerOf(before.assignee, me) : null;
+  if (was) owners.add(was);
+  const to = body && 'assignee' in body ? body.assignee : before ? undefined : me;
+  if (typeof to === 'string') {
+    const o = todoOwnerOf(to === 'me' ? me : to, me);
+    if (o) owners.add(o);
+  }
+  for (const o of owners) if (offFor(o)) return 'This person turned off agent edits of their to-dos (Settings › To-dos › AI agents). Tell them in your message instead.';
+  return null;
+}
+
 /** Who acts, for the activity: the person, or 'agent' when an agent's call. */
 export type Actor = { person: string | null; agent?: boolean };
 const byOf = (a: Actor) => (a.agent ? 'agent' : meOf(a.person));
