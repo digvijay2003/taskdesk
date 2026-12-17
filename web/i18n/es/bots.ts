@@ -1,5 +1,6 @@
 // Spanish translations for the bots area.
 export const ES_BOTS: Record<string, string> = {
+  "1 run left": "Queda 1 ejecución",
   "Add assignment": "Añadir asignación",
   "Add goal": "Añadir objetivo",
   "Add monthly budget": "Añadir presupuesto mensual",
@@ -103,6 +104,8 @@ export const ES_BOTS: Record<string, string> = {
   "Optimization paused": "Optimización en pausa",
   "Over budget": "Por encima del presupuesto",
   "Ownership": "Propiedad",
+  "PR": "PR",
+  "PRs": "PRs",
   "Pause all": "Pausar todo",
   "Pause checks": "Pausar comprobaciones",
   "Pause optimization": "Pausar optimización",
@@ -175,6 +178,8 @@ export const ES_BOTS: Record<string, string> = {
   "by {month} {day}": "para el {day} de {month}",
   "e.g. Deploys under 8 minutes": "p. ej., Despliegues en menos de 8 minutos",
   "e.g. Patch": "p. ej., Patch",
+  "job": "tarea",
+  "jobs": "tareas",
   "of ${cap} · {pct}%": "de ${cap} · {pct}%",
   "of ${n}": "de ${n}",
   "target": "valor objetivo",
@@ -189,6 +194,7 @@ export const ES_BOTS: Record<string, string> = {
   "{n} people": "{n} personas",
   "{n} pull requests merged in the last 7 days.": "{n} pull requests fusionados en los últimos 7 días.",
   "{n} readings": "{n} mediciones",
+  "{n} runs left": "Quedan {n} ejecuciones",
   "{n}% progress": "{n}% de progreso",
   "≤ at most": "≤ como máximo",
   "≥ at least": "≥ como mínimo",
