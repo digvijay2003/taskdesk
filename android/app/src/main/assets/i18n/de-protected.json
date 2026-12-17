@@ -924,5 +924,12 @@
   "Linked with your phone": "Mit deinem Handy verbunden",
   "On its own: link it on the phone (Settings › Your computer)": "Allein: am Handy verbinden (Einstellungen › Dein Computer)",
   "Offline now": "Gerade offline",
-  "Remove {host}": "{host} entfernen"
+  "Remove {host}": "{host} entfernen",
+  "Leave this page?": "Diese Seite verlassen?",
+  "Changes you made may not be saved.": "Deine Änderungen werden möglicherweise nicht gespeichert.",
+  "Leave": "Verlassen",
+  "Stay": "Bleiben",
+  "{site} says": "{site} meldet",
+  "This page says": "Diese Seite meldet",
+  "OK": "OK"
 }

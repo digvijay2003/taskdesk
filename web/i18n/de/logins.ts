@@ -798,4 +798,12 @@ export const DE_LOGINS: Record<string, string> = {
   'An ended access never comes back by Undo: the agent asks again and you approve it anew.': 'Ein beendeter Zugriff kommt mit Rückgängig nie zurück: der Agent fragt neu, und du gibst ihn neu frei.',
   'End the access under the pointer (else the first)': 'Den Zugriff unter dem Mauszeiger beenden (sonst den ersten)',
   'Retried a failed approval': 'Fehlgeschlagene Freigabe erneut versucht',
+  // A page's question in the server browser's live view (web/PageDialog.tsx)
+  'Leave this page?': 'Diese Seite verlassen?',
+  'Changes you made may not be saved.': 'Deine Änderungen werden möglicherweise nicht gespeichert.',
+  'Leave': 'Verlassen',
+  'Stay': 'Bleiben',
+  '{site} says': '{site} meldet',
+  'This page says': 'Diese Seite meldet',
+  'Your answer': 'Deine Antwort',
 };

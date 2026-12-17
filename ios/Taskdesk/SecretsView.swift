@@ -465,7 +465,7 @@ private struct SecretDetailView: View {
         let cur = r ?? row
         await run("check") { api in
             let c = try await api.secretCheck(cur.name, service: cur.svc)
-            store.show(c.ok == true ? tr("{name} works.", ["name": cur.name]) : c.ok == false ? tr("{name} failed: {why}", ["name": cur.name, "why": c.detail ?? ""]) : tr("No check is known for {name}.", ["name": cur.name]), undo: nil, reopen: nil)
+            store.show(c.ok == true ? tr("{name} works.", ["name": cur.name]) : c.ok == false ? tr("{name} failed: {why}", ["name": cur.name, "why": c.detail ?? ""]) : ((c.detail?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 } ?? tr("No check is known for {name}.", ["name": cur.name])), undo: nil, reopen: nil)
             await refresh()
         }
     }

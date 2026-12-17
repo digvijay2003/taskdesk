@@ -738,4 +738,12 @@ export const ES_LOGINS: Record<string, string> = {
   "Retried a failed approval": "Aprobación fallida reintentada",
   "Its sign-in is sealed to your devices: the server cannot read it alone": "Su inicio de sesión está sellado para tus dispositivos: el servidor no puede leerlo solo",
   "Level: {level}": "Nivel: {level}",
+  // A page's question in the server browser's live view (web/PageDialog.tsx)
+  "Leave this page?": "¿Salir de esta página?",
+  "Changes you made may not be saved.": "Es posible que no se guarden los cambios que hiciste.",
+  "Leave": "Salir",
+  "Stay": "Quedarse",
+  "{site} says": "{site} dice",
+  "This page says": "Esta página dice",
+  "Your answer": "Tu respuesta",
 };

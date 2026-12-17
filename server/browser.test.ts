@@ -664,6 +664,170 @@ test('live view: a file input asks the viewer; the file it sends goes into the p
   assert.ok(await until(() => view.viewerCount === 0));
 });
 
+// A form with a half-written text: once typed into, the page asks before it is left ("Leave site?"). A button asks
+// for a name (prompt) and shows the answer as the title.
+const UNSAVED = `<!doctype html><title>Form</title><body style="margin:0"><textarea id="t" style="position:absolute;left:10px;top:10px;width:300px;height:60px" oninput="onbeforeunload = (e) => e.preventDefault()"></textarea><button id="b" style="position:absolute;left:10px;top:120px;width:120px;height:40px" onclick="document.title = 'name:' + prompt('Your name?', 'Bob')">Ask</button></body>`;
+
+async function unsavedSite(t: { after: (fn: () => void) => void }) {
+  const srv = http.createServer((req, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(req.url === '/next' ? '<title>Next</title>next page' : UNSAVED));
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  t.after(() => {
+    srv.closeAllConnections();
+    srv.close();
+  });
+  return `http://127.0.0.1:${(srv.address() as { port: number }).port}/`;
+}
+
+/** Types into the form's text area through the live view (a real click and keys: the page may ask before it is left). */
+async function typeInForm(v: Awaited<ReturnType<typeof viewer>>, url: string) {
+  assert.ok(await until(() => v.got.some((x) => x.t === 'state' && x.url === url)));
+  assert.ok(await until(() => v.got.some((x) => x.t === 'frame')));
+  v.send({ t: 'mouse', type: 'mousePressed', x: 60, y: 30 });
+  v.send({ t: 'mouse', type: 'mouseReleased', x: 60, y: 30 });
+  v.send({ t: 'text', text: 'half-written' });
+}
+
+/** A second CDP client on the tab with this address, to read the page as it is. */
+async function probeTab(m: CdpMux, url: string) {
+  const probe = await m.caller();
+  const { targetInfos } = await probe.cdp.call<{ targetInfos: { targetId: string; url: string }[] }>('Target.getTargets');
+  const { sessionId } = await probe.cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId: targetInfos.find((x) => x.url === url)!.targetId, flatten: true });
+  const read = async (expression: string) => (await probe.cdp.call<{ result: { value: any } }>('Runtime.evaluate', { expression, returnByValue: true }, sessionId, 3_000)).result.value;
+  return { read, close: () => probe.client.close() };
+}
+
+const lastState = (v: Awaited<ReturnType<typeof viewer>>) => v.got.filter((x) => x.t === 'state').at(-1);
+
+test('live view: "Leave site?" asks the viewer; Leave opens the new address', { skip }, async (t) => {
+  await start();
+  const url = await unsavedSite(t);
+  const view = new LiveView('default', () => browser!.mux);
+  const v = await viewer(view, url);
+  await typeInForm(v, url);
+  v.send({ t: 'nav', url: `${url}next` });
+  assert.ok(await until(() => lastState(v)?.dialog?.type === 'beforeunload'), 'the viewer is asked');
+  const d = lastState(v).dialog;
+  assert.equal(d.message, '', 'Chrome\'s own text, never a page\'s');
+  assert.equal(d.origin, new URL(url).host);
+  assert.equal(d.session, undefined, 'no CDP session goes to the viewer');
+  v.send({ t: 'dialog', id: d.id, accept: true });
+  assert.ok(await until(() => lastState(v)?.url === `${url}next`), 'the new address opens');
+  assert.equal(lastState(v).dialog, null);
+  assert.ok(!v.got.some((x) => x.t === 'error'), 'no "timed out" error');
+  v.close();
+  assert.ok(await until(() => view.viewerCount === 0));
+});
+
+test('live view: Stay keeps the page and its text; the tab is not frozen', { skip }, async (t) => {
+  const m = await start();
+  const url = await unsavedSite(t);
+  const view = new LiveView('default', () => browser!.mux);
+  const v = await viewer(view, url);
+  await typeInForm(v, url);
+  v.send({ t: 'reload' });
+  assert.ok(await until(() => lastState(v)?.dialog?.type === 'beforeunload'), 'Reload asks');
+  // The question holds no queue: an answer from the app comes through while the reload waits.
+  // Messages arrive in order: if the stale id were accepted, Chrome would reload and wipe the text before Stay runs.
+  v.send({ t: 'dialog', id: 'an-older-question', accept: true });
+  v.send({ t: 'dialog', id: lastState(v).dialog.id, accept: false });
+  assert.ok(await until(() => lastState(v)?.dialog === null));
+  const tab = await probeTab(m, url);
+  assert.equal(await tab.read('t.value'), 'half-written', 'the text stays');
+  tab.close();
+  v.close();
+  assert.ok(await until(() => view.viewerCount === 0));
+});
+
+test('live view: the last viewer leaving while the page asks answers Stay', { skip }, async (t) => {
+  const m = await start();
+  const url = await unsavedSite(t);
+  const view = new LiveView('default', () => browser!.mux);
+  const v = await viewer(view, url);
+  await typeInForm(v, url);
+  v.send({ t: 'nav', url: `${url}next` });
+  assert.ok(await until(() => lastState(v)?.dialog?.type === 'beforeunload'));
+  v.close();
+  assert.ok(await until(() => view.viewerCount === 0));
+  const tab = await probeTab(m, url);
+  // A page still held by its question answers nothing (Runtime.evaluate times out).
+  assert.equal(await tab.read('t.value'), 'half-written', 'the page answers again, its text kept');
+  tab.close();
+});
+
+test('live view: opening the phone layout on a page with unsaved text keeps it, nobody is asked', { skip }, async (t) => {
+  const m = await start();
+  const url = await unsavedSite(t);
+  const view = new LiveView('default', () => browser!.mux);
+  const v = await viewer(view, url);
+  await typeInForm(v, url);
+  const probe = await m.caller();
+  const { targetInfos } = await probe.cdp.call<{ targetInfos: { targetId: string; url: string }[] }>('Target.getTargets');
+  const { sessionId } = await probe.cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId: targetInfos.find((x) => x.url === url)!.targetId, flatten: true });
+  await probe.cdp.call('Page.enable', {}, sessionId);
+  const closed: boolean[] = [];
+  probe.cdp.on('event', (method: string, params: any, sid?: string) => {
+    if (method === 'Page.javascriptDialogClosed' && sid === sessionId) closed.push(params.result === true);
+  });
+  const read = async (expression: string) => (await probe.cdp.call<{ result: { value: any } }>('Runtime.evaluate', { expression, returnByValue: true }, sessionId, 3_000)).result.value;
+  assert.ok(await until(async () => (await read('t.value')) === 'half-written'));
+  const wide = await read('innerWidth');
+  v.send({ t: 'viewport', on: true, w: 390, h: 800, dpr: 2, mobile: true });
+  assert.ok(await until(() => closed.length > 0), 'the phone-layout reload fired beforeunload and closed it');
+  assert.deepEqual(closed, [false], 'the reload got Stay');
+  assert.ok(await until(async () => (await read('innerWidth').catch(() => wide)) < wide), 'the phone layout is on, the page answers');
+  assert.equal(await read('t.value'), 'half-written', 'the text stays');
+  assert.ok(!v.got.some((x) => x.t === 'state' && x.dialog), 'nobody was asked');
+  probe.client.close();
+  v.close();
+  assert.ok(await until(() => view.viewerCount === 0));
+});
+
+test('live view: an agent at work in the tab answers the page\'s question; the viewer is not asked', { skip }, async (t) => {
+  const m = await start();
+  const url = await unsavedSite(t);
+  const view = new LiveView('default', () => browser!.mux);
+  const v = await viewer(view, url);
+  await typeInForm(v, url);
+  const tab = await probeTab(m, url);
+  assert.ok(await until(async () => (await tab.read('t.value')) === 'half-written'));
+  tab.close();
+  const a = await m.caller('agent');
+  const asked: string[] = [];
+  a.cdp.on('event', (method: string, params: any) => method === 'Page.javascriptDialogOpening' && asked.push(params.type));
+  const { targetInfos } = await a.cdp.call<{ targetInfos: { targetId: string; url: string }[] }>('Target.getTargets');
+  const { sessionId } = await a.cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId: targetInfos.find((x) => x.url === url)!.targetId, flatten: true });
+  await a.cdp.call('Page.enable', {}, sessionId);
+  void a.cdp.call('Page.navigate', { url: `${url}next` }, sessionId).catch(() => {});
+  assert.ok(await until(() => asked.includes('beforeunload')), 'the agent hears the question');
+  assert.ok(await until(() => lastState(v)?.agent === true), 'the viewer sees the agent is at work');
+  assert.ok(!v.got.some((x) => x.t === 'state' && x.dialog), 'the viewer is not asked while the agent works');
+  v.send({ t: 'dialog', accept: false });
+  await a.cdp.call('Page.handleJavaScriptDialog', { accept: true }, sessionId);
+  assert.ok(await until(() => lastState(v)?.url === `${url}next`), 'the agent\'s answer counts, the viewer\'s is ignored');
+  a.client.close();
+  v.close();
+  assert.ok(await until(() => view.viewerCount === 0));
+});
+
+test('live view: a prompt asks the viewer; its answer goes into the page', { skip }, async (t) => {
+  const m = await start();
+  const url = await unsavedSite(t);
+  const view = new LiveView('default', () => browser!.mux);
+  const v = await viewer(view, url);
+  assert.ok(await until(() => v.got.some((x) => x.t === 'frame')));
+  v.send({ t: 'mouse', type: 'mousePressed', x: 60, y: 140 });
+  v.send({ t: 'mouse', type: 'mouseReleased', x: 60, y: 140 });
+  assert.ok(await until(() => lastState(v)?.dialog?.type === 'prompt'), 'the viewer is asked');
+  assert.equal(lastState(v).dialog.message, 'Your name?');
+  assert.equal(lastState(v).dialog.defaultPrompt, 'Bob');
+  v.send({ t: 'dialog', id: lastState(v).dialog.id, accept: true, text: 'Ada' });
+  const tab = await probeTab(m, url);
+  assert.ok(await until(async () => (await tab.read('document.title')) === 'name:Ada'));
+  tab.close();
+  v.close();
+  assert.ok(await until(() => view.viewerCount === 0));
+});
+
 /** Width of a JPEG from its SOF marker. */
 function jpegWidth(b64: string) {
   const b = Buffer.from(b64, 'base64');

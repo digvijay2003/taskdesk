@@ -65,7 +65,7 @@ import { composeHandover, formatTranscript, handoverInstructions, handoverSummar
 import { PER_SESSION, personAllServers, personNamedServers, personSessionMcp, pickServers, sessionServers, type McpPick } from './mcp.ts';
 import { proxyServer } from './mcpproxy.ts';
 import { repeatsAfterCard } from './cardecho.ts';
-import { computerCua, computerPlatform, execOnMac, liveComputerPlatform, macAwayFor, macGraceMs, macCanSpawn, macConnected, macStatus, macStatusOf, onMacReady, spawnOnMac } from './macchannel.ts';
+import { computerCua, computerPlatform, execOnMac, liveComputerPlatform, macAwayFor, macGraceMs, macCanSpawn, macConnected, macStatus, macStatusOf, onMacReady, spawnOnMac, waitsForComputer } from './macchannel.ts';
 import { CUA_CONNECTORS, CUA_OFF_TOOLS, CUA_SERVER_NAMES, localCuaReady } from './computercua.ts';
 import { cuaPermissions } from './macperms.ts';
 import { computerUseOn } from '../web/features.ts';
@@ -1300,6 +1300,9 @@ type Run = {
   /** The turn's own message for the agent (with the messages no session read before it), without the cards still
    *  open: kept for the next turn, by its `keep`, when no engine read it (settleTurn). */
   first?: Pushed;
+  /** The messages in `first` that waited before this turn, or were sent now while it started: a Stop before the engine
+   *  read them keeps them (takeLeft). Not the turn's own. */
+  waited?: Pushed[];
   /** Claude Code: the uuid of the turn's first message in the inbox (its acknowledgement sets `outcome.read`). */
   firstUuid?: string | null;
   /** When readSession last got a message (the detach waits until the SDK has handed on what it read). */
@@ -1348,6 +1351,15 @@ const scheduledRuns = new Set<string>();
 const runJobs = new Map<string, string>();
 /** The model of a task's next scheduled run (WorkflowJob.model), for a run in the task's own session. */
 const runModels = new Map<string, string>();
+/** A question turn a restart cut off (Task.questionTurn), for the turn that resumes it (resumeAfterRestart). */
+const resumedQuestions = new Map<string, NonNullable<Task['questionTurn']>>();
+
+/** What makes a turn a question turn (settleTurn): the person asked something, or wrote in mode `wait`. Null for any
+ *  other turn. `mode`: the mode a restart resumes it in. */
+function questionTurnOf(run: Run, mode: Mode): Task['questionTurn'] {
+  if (run.before && run.asked) return { mode, before: run.before, askedIds: run.askedIds ?? [] };
+  return mode === 'wait' ? { mode } : null;
+}
 /** Tasks whose gate runs right now (a slow gate never starts twice). */
 const gating = new Set<string>();
 
@@ -2026,6 +2038,9 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   if (failOverAllowed(task0) && !macConnected(task0.owner ?? null) && macFailoverIn(macAwayFor(task0.owner ?? null)) === 0) task0 = moveToServer(task0.id) ?? task0;
   if (!admission && serverMemoryWait(task0)) return holdStart(task0, start(), MEMORY_WAIT);
   let task = task0;
+  // The restart's turn of a question turn it cut off: it answers the same question (settleTurn's question path).
+  const resumed = by === 'system' ? resumedQuestions.get(task0.id) : undefined;
+  resumedQuestions.delete(task0.id);
   const run: Run = {
     abort: new AbortController(),
     inbox: new Inbox(task0.id),
@@ -2037,7 +2052,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     idle: false,
     compactOnly: !!compactRequest(text),
     commandOnly: !task0.incognito && by === 'person' && !explain && isAgentCommand(text, task0.commands),
-    ...(by === 'person' && !redelivered ? { before, asked: explain || asksQuestion(text), askedIds: evIds } : {}),
+    ...(by === 'person' && !redelivered ? { before, asked: explain || asksQuestion(text), askedIds: evIds } : resumed?.before ? { before: resumed.before, asked: true, askedIds: resumed.askedIds ?? [] } : {}),
     ...(by === 'system' && scheduledRuns.has(task0.id) ? { prior: { status: task0.status, pending: task0.pending } } : {}),
   };
   running.set(task.id, run);
@@ -2045,7 +2060,11 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   // An explain click keeps the task where it is (its open question or done card stays live while the agent answers).
   // A turn lifts the skip of the provider it starts on, whoever starts it; the one place that tidies the map.
   const skipped = Object.entries(task0.providerRetryAt ?? {}).filter(([id]) => id !== (task0.provider || 'claude') && skips(task0, id));
+  // A question turn is kept on the task as well (the run is only in memory): a restart resumes it as one. An Explain
+  // click resumes in the chat's own mode, which it does not change.
+  const question = questionTurnOf(run, explain ? (task0.lastMode ?? 'continue') : mode);
   updateTask(task.id, {
+    ...(question || getTask(task.id)?.questionTurn ? { questionTurn: question } : {}),
     busy: true,
     turnStartedAt: Date.now(),
     providerRetryAt: skipped.length ? Object.fromEntries(skipped) : null,
@@ -2145,9 +2164,10 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     // Messages no engine read (no usable account, or a session that failed before it read them; settleTurn): the agent
     // reads them first, e.g. a message queued before a crash, before "Continue where you stopped". One cancelled or
     // rewound meanwhile (its events hidden) is left out. A slash command or Explain reads none: they wait, still
-    // "Queued", for the next turn that does (#3365).
-    if (!command && !explain && getTask(task.id)?.unread?.length) {
+    // "Queued", for the next turn that does (#3365). So does a turn stopped before this point.
+    if (!command && !explain && !run.abort.signal.aborted && getTask(task.id)?.unread?.length) {
       taken = heldMessages(task.id);
+      run.waited = taken;
       updateTask(task.id, { unread: [] });
     }
     if (taken.length) {
@@ -2356,8 +2376,8 @@ function createSteerController(
   };
 
   const ackEntry = (entry: { uuid: string; p: Pushed }) => {
-    run.inbox.unread.delete(entry.uuid);
-    markTaken(taskId, entry.p);
+    // Not one a Stop or Send now took back meanwhile: that one still waits, "Queued".
+    if (run.inbox.unread.delete(entry.uuid)) markTaken(taskId, entry.p);
   };
 
   const ackAll = () => {
@@ -2401,7 +2421,7 @@ function createSteerController(
             const { uuid, p } = batch[i];
             if (stopped || !turnReady || run.abort.signal.aborted || run.sendNow || run.parked || run.detaching) {
               for (const rest of batch.slice(i)) {
-                run.inbox.unread.delete(rest.uuid);
+                if (!run.inbox.unread.delete(rest.uuid)) continue; // a Stop or Send now took it back
                 for (const id of rest.p.evIds) patchEvent(taskId, id, { queued: true, sendingNow: false });
                 run.inbox.late.push(rest.p);
               }
@@ -2418,7 +2438,7 @@ function createSteerController(
             }
             // Declined (turn ended race) or unsupported (permanent for this turn): restore queued mark and move to `late`.
             for (const rest of batch.slice(i)) {
-              run.inbox.unread.delete(rest.uuid);
+              if (!run.inbox.unread.delete(rest.uuid)) continue; // a Stop or Send now took it back
               for (const id of rest.p.evIds) patchEvent(taskId, id, { queued: true, sendingNow: false });
               run.inbox.late.push(rest.p);
             }
@@ -2597,6 +2617,19 @@ function keepUnread(taskId: string, msgs: Pushed[]) {
   if (add.length) updateTask(taskId, { unread: [...(getTask(taskId)?.unread ?? []), ...add] });
 }
 
+/** Takes every message a stopped turn's engine did not read, to wait for the next turn. The turn's own first message is
+ *  the turn's, not a queued one: it is not sent again, only the messages it carried (`Run.waited`). */
+function takeLeft(run: Run): Pushed[] {
+  // Claude Code's first message is in the inbox until it is read, or until a drain moves it whole to the task's queue.
+  const unreadFirst = run.firstUuid ? run.inbox.unread.has(run.firstUuid) : !run.outcome.read;
+  const left = [...(unreadFirst ? (run.waited ?? []) : []), ...run.inbox.left(run.firstUuid ?? undefined)];
+  run.waited = undefined; // a second Stop must not take them again
+  run.inbox.unread.clear();
+  run.inbox.late.length = 0;
+  run.inbox.held.length = 0;
+  return left;
+}
+
 /** The task's held messages (Task.unread) still in the chat: Cancel and a rewind hide their events. */
 function heldMessages(taskId: string): Pushed[] {
   const shown = shownIds(taskId);
@@ -2629,7 +2662,7 @@ export function buildHandover(taskId: string, lead: string, userMessage: string,
     : '';
   const hasStack = events.some((e) => !e.hidden && !skip?.has(e.id) && e.kind === 'stack');
   const instructions = task ? handoverInstructions(task, hasStack) : '';
-  const conversation = transcript(taskId, maxChars, since, skip);
+  const conversation = transcript(taskId, maxChars, since, skip, task?.freshRun?.jobId ?? runJobs.get(taskId));
   return composeHandover(lead, summary, instructions, conversation, userMessage);
 }
 
@@ -3442,6 +3475,7 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
   // (appServerDown), for a while: those run `codex exec` through the SDK with next-turn queueing.
   const where = `${launch.bin ?? 'sdk'}|${placeOf(task).id}|${task.owner ?? ''}|${selected.account ?? ''}`;
   let viaAppServer = codexTransport() === 'appserver' && !metered && !incog && !launch.env.OPENAI_API_KEY && !!launch.bin && !appServerDown(where);
+  if (run.abort.signal.aborted) throw new Error('stopped');
   openForTurn(viaAppServer);
   if (shared && !task.sessionId && !incog) message = `<developer_instructions>\n${instructions}\n</developer_instructions>\n\n${message}`;
   const toolEvents = new Map<string, string>();
@@ -5592,7 +5626,7 @@ async function settleTurn(taskId: string, run: Run) {
   const goOn = () => {
     if (scheduled && jobId && !run.fresh) updateTask(taskId, { runOn: { jobId, ...(run.prior ? { prior: run.prior } : {}) } });
   };
-  updateTask(taskId, { busy: false, queue: [], liveMessages: can(engineOf(getProvider(task.provider)), 'liveMessages') });
+  updateTask(taskId, { busy: false, queue: [], liveMessages: can(engineOf(getProvider(task.provider)), 'liveMessages'), ...(task.questionTurn ? { questionTurn: null } : {}) });
   broadcast({ type: 'delta-clear', taskId });
   // A turn on the account worked: a problem noted on it before is over (multiplayer).
   if (!outcome.error && !outcome.limit && !outcome.aborted && isServer() && getProvider(task.provider).kind === 'claude') accountWorked(run.account ?? null);
@@ -6283,8 +6317,9 @@ export const HANDOVER_CHARS = 40_000;
 
 /** The conversation as text for an agent or the orchestrator. Too long, it keeps the newest part and the task's first
  *  message of the person (its goal), or the compaction summary in its place after a compaction, so a new session never
- *  loses what the task is for. `skip`: events left out (the ones the turn itself delivers). */
-export function transcript(taskId: string, maxChars = 14000, since = 0, skip?: Set<string>): string {
+ *  loses what the task is for. `skip`: events left out (the ones the turn itself delivers). `job`: the job whose
+ *  scheduled run goes on: its prompt stays whole and is kept like the goal, only earlier runs are shown in short. */
+export function transcript(taskId: string, maxChars = 14000, since = 0, skip?: Set<string>, job?: string): string {
   const task = getTask(taskId);
   return formatTranscript({
     task,
@@ -6297,6 +6332,7 @@ export function transcript(taskId: string, maxChars = 14000, since = 0, skip?: S
     maxChars,
     since,
     skip,
+    job,
   });
 }
 
@@ -6615,11 +6651,7 @@ export function stop(taskId: string, by?: ActBy) {
   }
   // A second Stop: the turn is shutting down already; messages sent after the first Stop still start the next turn.
   if (isStopped(run)) return;
-  // The turn's own first message is the turn's, not a queued one: it is not sent again.
-  keepUnread(taskId, [...after, ...run.inbox.left(run.firstUuid ?? undefined)]);
-  run.inbox.unread.clear();
-  run.inbox.late.length = 0;
-  run.inbox.held.length = 0;
+  keepUnread(taskId, [...after, ...takeLeft(run)]);
   // A stopped turn takes no new messages: from now on they go to `late` and start the next turn (settleTurn).
   run.inbox.close();
   run.sendNow = false;
@@ -7133,6 +7165,7 @@ function openingReplies(taskId: string, run: Run, message: string, evIds: string
   }
   if (!now.length) return { message, evIds };
   for (const p of now) markTaken(taskId, p);
+  run.waited = [...(run.waited ?? []), ...now];
   const suffix = '\n\n' + now.map((p) => p.text).join('\n\n');
   evIds = [...evIds, ...now.flatMap((p) => p.evIds)];
   const first = run.first;
@@ -7383,14 +7416,11 @@ function stopInDrain(taskId: string, after: Pushed[] = []) {
   const snap = (t.relay ?? null) as RelaySnap | null;
   const unit = run?.unit ?? snap?.unit;
   // A Codex run is gone once let go: what it had not read is in the snapshot then.
-  const given = run ? run.inbox.left(run.firstUuid ?? undefined) : (snap?.run.unread ?? []).map(([, p]) => p);
+  const given = run ? takeLeft(run) : (snap?.run.unread ?? []).map(([, p]) => p);
   const unread = [...after, ...given, ...t.queue.map((q) => ({ text: q.text, evIds: q.evIds ?? [] }))];
   if (run) {
     run.parked = true;
     run.sendNow = false;
-    run.inbox.unread.clear(); // taken above: a second Stop must not take them again
-    run.inbox.late.length = 0;
-    run.inbox.held.length = 0;
     run.inbox.close();
     run.abort.abort();
   }
@@ -7614,6 +7644,19 @@ export function cutBetweenTurns(t: Pick<Task, 'status' | 'busy' | 'sessionId' | 
   return t.status === 'working' && !t.busy && !!t.sessionId && !t.placeWait && !t.macWait;
 }
 
+/** A question card still marked `deciding` at start: ask_user put it up while the orchestrator decided whether it answers
+ *  it, and that decision ended with the old service (nothing else clears the flag). The card goes to the person, as after
+ *  an escalation: it shows in every app and, like any new card, replaces the earlier open ones. The resumed agent is told
+ *  it is still open (`stillOpen`), so it waits for the answer. */
+function openUndecided(taskId: string) {
+  for (const ev of getEvents(taskId)) {
+    if (ev.kind !== 'ask' || !ev.deciding) continue;
+    patchEvent(taskId, ev.id, { deciding: false });
+    if (ev.answered || ev.closed || ev.hidden) continue;
+    for (const a of openAsks(taskId)) if (a.id !== ev.id && !waitsForComputer(a)) closeAsk(taskId, a.id, 'Replaced by a newer card.');
+  }
+}
+
 /** After a service restart: tasks that were mid-turn go on. */
 export function recover() {
   // A card changed while the service was down: the lists need Task.asking right.
@@ -7635,6 +7678,9 @@ export function recover() {
       // A move to the server that was due: after the grace (counted from this start), unless the Mac is back.
       if (failOverAllowed(t)) armFailover(t.id, macFailoverIn(macAwayFor(t.owner ?? null)));
     }
+  // A card the orchestrator was still deciding on: only a task that was in a turn can have one (or one that already
+  // waits on it, from a restart before this check); the other chats are not read for it.
+  for (const t of listTasks()) if (t.status !== 'archived' && (t.busy || t.status === 'working' || t.pending === 'ask')) openUndecided(t.id);
   for (const t of listTasks()) {
     if (voiced.has(t.id) && !t.busy) continue;
     if (neverStarted(t) && t.ownerFrom) {
@@ -7765,12 +7811,17 @@ function resumeAfterRestart(t: Task, waiting: Task['queue'], asked: boolean) {
   // A busy task was in a turn, also when it already asked the person and kept working: it goes on where it stopped.
   if (t.status === 'archived') return;
   const note = `The Taskdesk service restarted while you were working. Check where you stopped and continue.${stillOpen(t.id)}`;
+  // The turn answered the person's question (Task.questionTurn): it goes on as that question turn, in its mode, and
+  // ends as it would have without the restart, back where the task was and with no orchestrator (settleTurn).
+  const question = t.questionTurn ?? null;
+  const mode = question?.mode ?? 'continue';
   void stale.then(() => {
+    if (question && !unsent) resumedQuestions.set(t.id, question);
     // The agent never got the message that started the turn: it gets that message now, not the note.
     if (unsent) void deliver(t, unsent, unsent.text, unsent.text + whileWorked(t, queued), unsent.mode ?? 'continue', 'person', undefined, unsent.person ?? null, {});
     // Incognito: only the person's own words (or one neutral line) reach the agent.
-    else if (t.incognito) void send(t.id, queued.length ? queued.join('\n\n') : INCOGNITO_CONTINUE, 'continue', 'system', undefined, { verbatim: true, resume: true });
-    else void send(t.id, note + whileWorked(t, queued), 'continue', 'system', undefined, { resume: true });
+    else if (t.incognito) void send(t.id, queued.length ? queued.join('\n\n') : INCOGNITO_CONTINUE, mode, 'system', undefined, { verbatim: true, resume: true });
+    else void send(t.id, note + whileWorked(t, queued), mode, 'system', undefined, { resume: true });
     // Its open question still waits for the person: keep the task under Needs input while it works.
     if (asked) updateTask(t.id, { status: 'input', pending: 'ask' });
   });

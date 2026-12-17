@@ -116,13 +116,15 @@ const STOP = new Set(('about after again also from have into just make more only
   + 'aber auch beim dass eine einen einer nach noch oder ohne uber und unter wenn wird mach machen bitte mal').split(' '));
 /** The words of a title that say what it is about: 4+ letters, no filler, a plural's "s" off. */
 export function titleWords(title: string): Set<string> {
-  const words = title.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]{4,}/g) ?? [];
+  const text = title.toLowerCase().replace(/ß/g, 'ss').normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+  const words = (text.match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length >= 4 || /[^\x00-\x7F]/.test(w));
   return new Set(words.filter((w) => !STOP.has(w)).map((w) => (w.length > 4 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w)));
 }
 /** The words two titles share when they look like the same work (at least two, more than half of the shorter title), else null. */
 export function similarTitles(a: string, b: string): string[] | null {
-  // Numbered items of one batch ("PR 1541" and "PR 1857", "round 9" and "round 10", "run L" and "run M") are not the same work.
-  const ids = (t: string) => new Set(t.match(/\b(\d+|[A-Z]\d*)\b/g) ?? []);
+  // Numbered items of one batch ("PR 1541" and "PR 1857", "v2" and "v3", "round 9" and "round 10", "run L" and "run M") are not
+  // the same work. Only a bare "v" counts as a version prefix: tech words like oauth2, http2 or sha256 are no batch ids.
+  const ids = (t: string) => new Set((t.match(/\b(?:\d+|[vV]\d+|[A-Z]\d*)\b/g) ?? []).map((x) => x.toLowerCase()));
   const ia = ids(a);
   const ib = ids(b);
   if (ia.size && ib.size && ![...ia].some((i) => ib.has(i))) return null;

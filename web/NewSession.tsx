@@ -25,7 +25,7 @@ import { getCaps } from './caps.ts';
 import { REPEAT_OFF, repeatWords, toCron, type Repeat } from './repeat.ts';
 import { PickPopover, RepeatPicker } from './Repeat.tsx';
 import { useT } from './i18n.ts';
-import { Notice, Empty, Chip, Button, IconButton, Kbd, SkeletonRows } from "./ui.tsx";
+import { Notice, Empty, Chip, Button, IconButton, Kbd, Segmented, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { ChatComposer } from "./ChatComposer.tsx";
 import { chipClass } from "./ui/classes.ts";
@@ -538,46 +538,37 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
         <div className="ns-stack">
           {canBot && (
             <div className="ns-mode-bar">
-              <div
-                className="ns-mode-switch"
-                role="tablist"
-                aria-label={tr('Create type')}
-                data-mode={mode}
-                onKeyDown={(e) => {
-                  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-                    e.preventDefault();
-                    switchMode(mode === 'task' ? 'bot' : 'task');
-                  }
-                }}
-              >
-                <span className="ns-mode-thumb" aria-hidden="true" />
-                {/* design-lint: allow animated pill tab button inside NewSession mode switch (css/new-session.css) */}
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={mode === 'task'}
-                  className={`ns-mode-tab${mode === 'task' ? ' on' : ''}`}
-                  onClick={() => switchMode('task')}
-                >
-                  <I.message />
-                  <span>{tr('New task')}</span>
-                </button>
-                {/* design-lint: allow animated pill tab button inside NewSession mode switch (css/new-session.css) */}
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={mode === 'bot'}
-                  className={`ns-mode-tab${mode === 'bot' ? ' on' : ''}`}
-                  onClick={() => switchMode('bot')}
-                  onPointerEnter={followBotPointer}
-                  onPointerMove={followBotPointer}
-                  onPointerLeave={stopBotPointer}
-                  onPointerCancel={stopBotPointer}
-                >
-                  <BotFace face="g:smile" size={19} mascot rowHover />
-                  <span>{tr('New bot')}</span>
-                </button>
-              </div>
+              <Segmented
+                tabs
+                className="ns-mode-seg"
+                label={tr('Create type')}
+                value={mode}
+                onChange={switchMode}
+                options={[
+                  {
+                    value: 'task' as const,
+                    label: (
+                      <>
+                        <I.message />
+                        {tr('New task')}
+                      </>
+                    ),
+                  },
+                  {
+                    value: 'bot' as const,
+                    onPointerEnter: followBotPointer,
+                    onPointerMove: followBotPointer,
+                    onPointerLeave: stopBotPointer,
+                    onPointerCancel: stopBotPointer,
+                    label: (
+                      <>
+                        <BotFace face="g:smile" size={16} mascot rowHover />
+                        {tr('New bot')}
+                      </>
+                    ),
+                  },
+                ]}
+              />
             </div>
           )}
           {mode === 'bot' && botBuilder ? (

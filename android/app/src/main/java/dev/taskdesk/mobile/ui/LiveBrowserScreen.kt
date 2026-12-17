@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.isImeVisible
@@ -32,6 +33,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -53,6 +55,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -430,6 +433,34 @@ fun LiveBrowserScreen(api: Api, demo: Boolean, url: String?, taskId: String? = n
     }
 
     context?.let { c -> ContextMenu(c, browser, onCopy = { clipboard.setText(AnnotatedString(it)) }, onPaste = { clipboard.getText()?.text?.let(browser::type) }) }
+
+    // The page asks ("Leave site?" on unsaved changes, its own alert, confirm or prompt) and waits for the answer. Stay
+    // and Cancel are the dismiss button, also the Back gesture; Leave is red: it drops what was typed on the page.
+    state?.dialog?.let { d ->
+        var answer by remember(d.id) { mutableStateOf(d.defaultPrompt) }
+        var answered by remember(d.id) { mutableStateOf(false) }
+        val reply = { accept: Boolean -> if (!answered) { answered = true; browser.answerDialog(d, accept, answer) } }
+        if (!answered) AlertDialog(
+            onDismissRequest = { reply(false) },
+            title = { Text(d.title) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (d.text.isNotBlank()) Text(d.text, Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()))
+                    if (d.type == "prompt") OutlinedTextField(answer, { answer = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(tr("Your answer")) },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { reply(true) }))
+                }
+            },
+            confirmButton = {
+                if (d.type == "beforeunload") TextButton(onClick = { reply(true) }) { Text(tr("Leave"), color = p.danger) }
+                else TextButton(onClick = { reply(true) }) { Text(tr("OK")) }
+            },
+            dismissButton = when (d.type) {
+                "alert" -> null
+                "beforeunload" -> ({ TextButton(onClick = { reply(false) }) { Text(tr("Stay")) } })
+                else -> ({ TextButton(onClick = { reply(false) }) { Text(tr("Cancel")) } })
+            },
+        )
+    }
 
     if (askFiles && chooser != null) {
         AlertDialog(

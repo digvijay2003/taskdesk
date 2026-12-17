@@ -353,7 +353,7 @@ test('update-mac.sh: a change to a module the service loads from web/ counts as 
   const app = path.join(home, '.taskdesk/app')
   const env = { TASKDESK_UPDATE_CHANNEL: 'edge' }
   assert.equal(updateMac(origin, home, env).code, 0)
-  // This copy serves, and an agent session runs under the service: an update that restarts it waits.
+  // This copy serves, and a chat's agent works: an update that restarts it waits.
   const plist = path.join(home, 'Library/LaunchAgents/dev.taskdesk.service.plist')
   fs.mkdirSync(path.dirname(plist), { recursive: true })
   fs.writeFileSync(plist, `<string>${app}/server/index.ts</string>\n`)
@@ -361,7 +361,7 @@ test('update-mac.sh: a change to a module the service loads from web/ counts as 
   const local = path.join(home, '.local/bin')
   fs.mkdirSync(local, { recursive: true })
   fs.writeFileSync(path.join(local, 'launchctl'), '#!/bin/sh\n[ "$1" = list ] && printf "42\\t0\\tdev.taskdesk.service\\n"\nexit 0\n', { mode: 0o755 })
-  fs.writeFileSync(path.join(local, 'pgrep'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+  fs.writeFileSync(path.join(home, '.taskdesk/tasks.json'), JSON.stringify([{ id: 'a', status: 'working' }]))
 
   write('web/when.ts', 'export const parseWhen = 2;\n')
   commit()

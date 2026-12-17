@@ -26,8 +26,8 @@ import {
 import { Chat, EXPLAIN, PICK_SEND, PICK_TOGGLE, type CardRef } from "./Chat.tsx";
 import { keepMessage } from "./imagerefs.ts";
 import { DROP_QUOTE, QUOTE_MSG, QUOTE_SELECTION } from "./quote.ts";
-import { chatOf as storedChat, hasChat, liveEvent, loadedChats, olderOf, partStart, setChat as storeChat, setOlder, updateChat } from "./eventstore.ts";
-import { applyDelta, chatLoadError, chatsToTrim, newerVersion, openChatToLoad, prependPage, reloadOnReconnect, trimChat } from "./chatload.ts";
+import { chatOf as storedChat, endSync, finishSync, hasChat, liveEvent, loadedChats, olderOf, setChat as storeChat, setOlder, startSync, updateChat } from "./eventstore.ts";
+import { chatLoadError, chatsToTrim, newerVersion, openChatToLoad, prependPage, reloadOnReconnect, trimChat } from "./chatload.ts";
 import { CHAT_CAP, CHAT_PAGE, CHAT_TAIL } from "./chattail.ts";
 import { reportError } from "./errors.ts";
 import { OPEN_FIND } from "./find.ts";
@@ -609,14 +609,17 @@ export function App() {
     const reload = () => loadEvents(id, id === selectedRef.current, true, partialRef.current.has(id));
     const version = versionsRef.current.get(id);
     if (!version) return reload();
-    api.eventsSince(id, version)
+    // Live events go on meanwhile: eventstore.ts puts the answer in before the ones newer than it.
+    const sync = startSync(id, version);
+    const instead = () => void (endSync(id, sync) && reload());
+    api.eventsSince(id, sync.since)
       .then((d) => {
-        if (!("events" in d)) return reload();
-        updateChat(id, (list) => (list ? applyDelta(list, d, partStart(id)) : list));
+        if (!("events" in d)) return instead();
+        if (!finishSync(id, sync, d)) return;
         if (newerVersion(d.version, versionsRef.current.get(id))) versionsRef.current.set(id, d.version!);
         chatLoadedRef.current(id);
       })
-      .catch(reload);
+      .catch(instead);
   }, [loadEvents]);
   syncChatRef.current = syncChat;
   // The next older page of a chat loaded in part (scrolling up, "Show earlier"); `all`: every page (a jump to a quote
@@ -2883,7 +2886,7 @@ export function App() {
           }
           // Into the loaded chat (rewound or cancelled: out of it, and out of the number keys). Only what shows that chat
           // draws again (web/eventstore.ts).
-          liveEvent(msg.taskId, msg.event);
+          liveEvent(msg.taskId, msg.event, typeof msg.rev === "string" ? msg.rev : undefined);
           // The chat's version moves with its live events (server/store.ts eventsVersion), for the next reconnect's delta.
           if (typeof msg.rev === "string" && hasChat(msg.taskId) && newerVersion(msg.rev, versionsRef.current.get(msg.taskId))) versionsRef.current.set(msg.taskId, msg.rev);
         } else if (msg.type === "secrets") {
@@ -8765,7 +8768,7 @@ export function App() {
                       onPointerCancel: stopBotPointer,
                       label: (
                         <>
-                          <BotFace face="g:smile" size={28} mascot rowHover />
+                          <BotFace face="g:smile" size={16} mascot rowHover />
                           {tr("Bots")}
                         </>
                       ),

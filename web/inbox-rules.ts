@@ -62,6 +62,8 @@ export type InboxThread = {
   searchParticipants?: { from: string; to: string; sent: boolean; received: boolean; hasAttachment?: boolean };
   state: ThreadState;
   draft?: InboxDraft;
+  /** A held non-code send kept apart from a newer ready draft until the agent reports it sent or failed. */
+  pendingSend?: { text: string; at: number };
   unread?: boolean;
   snoozeUntil?: number;
   /** When Taskdesk last changed it in the real mailbox (server/inbox.ts markMirrored). */

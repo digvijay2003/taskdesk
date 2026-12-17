@@ -1151,7 +1151,7 @@ private fun SecretDetail(call: SettingsCall, r: SecretRow, devices: Boolean, off
                 if (r.checkable) OutlinedButton(onClick = {
                     act("check") {
                         val x = call.send<SecretChecked>("/api/secrets/check", mapOf("name" to r.name, "service" to svc))
-                        onNote(Note(x.ok != false, when (x.ok) { true -> tr("{name} works.", "name" to r.name); false -> tr("{name} failed: {why}", "name" to r.name, "why" to (x.detail ?: "")); null -> tr("No check is known for {name}.", "name" to r.name) }))
+                        onNote(Note(x.ok != false, when (x.ok) { true -> tr("{name} works.", "name" to r.name); false -> tr("{name} failed: {why}", "name" to r.name, "why" to (x.detail ?: "")); null -> x.detail?.trim()?.takeIf { it.isNotEmpty() } ?: tr("No check is known for {name}.", "name" to r.name) }))
                         reload()
                     }
                 }, enabled = busy == null && !offline) { Text(tr("Check")) }

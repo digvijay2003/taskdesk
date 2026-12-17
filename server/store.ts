@@ -227,6 +227,11 @@ export type Task = {
    *  another account or provider, the end of a limit. Its job and where the task was before the run, until the turn
    *  that goes on starts (runner.ts; a fresh run keeps its job in freshRun). Kept across a restart. */
   runOn?: { jobId: string; prior?: { status: Status; pending: Pending } } | null;
+  /** The turn that runs answers the person's question (runner.ts settleTurn: an Explain click, a message that asks
+   *  something, one in mode `wait`): the mode a restart resumes it in, the state from before and the question's chat
+   *  events. Written when a turn starts, cleared when it settles, so a turn a restart cut off still ends as a question
+   *  turn (resumeAfterRestart): back where the task was, with no orchestrator. */
+  questionTurn?: { mode: 'wait' | 'continue'; before?: { status: Status; pending: Pending }; askedIds?: string[] } | null;
   /** A card waits for the person (a question, a Mac command): the task shows in Needs input, also while its agent still
    *  works. A suggestion of Taskdesk (merge, split, bug report, …) counts only while the agent does not work, so a working
    *  task stays in Working (waitsOnCard). Kept by addEvent/patchEvent (syncAsking) and updateTask. */

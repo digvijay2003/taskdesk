@@ -18,7 +18,7 @@ import { keyAway } from "./surface.tsx";
 import { inOverlay, isTyping } from "./typing.ts";
 import { ago } from "./md.tsx";
 import { NEW_SECRET, OPEN_SECRET, takePendingSecret } from "./secretlink.tsx";
-import { matches, partOf, sortSecrets, usedLabel } from "./secretlist.ts";
+import { checkNote, matches, partOf, sortSecrets, usedLabel } from "./secretlist.ts";
 import { useT } from "./i18n.ts";
 import { useConfirm } from "./ConfirmDialog.tsx";
 import { I } from "./icons.tsx";
@@ -313,7 +313,7 @@ function SecretDetail({ row: r, page, wide, flash, reload, onClose, onSection }:
       .finally(() => setBusy(null));
   };
   const reveal = () => (shown !== null ? setShown(null) : void run("reveal", () => api.secretReveal(r.name, svc).then((x) => setShown(x.value))));
-  const check = () => void run("check", () => api.secretCheck(r.name, svc).then((c) => (flash(c.ok === true ? tr("{name} works.", { name: r.name }) : c.ok === false ? tr("{name} failed: {why}", { name: r.name, why: c.detail ?? "" }) : tr("No check is known for {name}.", { name: r.name })), reload())));
+  const check = () => void run("check", () => api.secretCheck(r.name, svc).then((c) => (flash(checkNote(c, r.name, tr)), reload())));
   const save = () => {
     if (!value) return;
     void run("save", () =>

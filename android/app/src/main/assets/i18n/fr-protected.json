@@ -932,5 +932,12 @@
   "Linked with your phone": "Associé à votre téléphone",
   "On its own: link it on the phone (Settings › Your computer)": "Autonome : associez-le sur le téléphone (Paramètres › Votre ordinateur)",
   "Offline now": "Hors ligne maintenant",
-  "Remove {host}": "Retirer {host}"
+  "Remove {host}": "Retirer {host}",
+  "Leave this page?": "Quitter cette page ?",
+  "Changes you made may not be saved.": "Les modifications que vous avez apportées ne seront peut-être pas enregistrées.",
+  "Leave": "Quitter",
+  "Stay": "Rester",
+  "{site} says": "{site} indique",
+  "This page says": "Cette page indique",
+  "OK": "OK"
 }

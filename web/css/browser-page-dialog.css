@@ -1,0 +1,2 @@
+/* A page's question in the server browser's live view (web/PageDialog.tsx): its own text as written, long text scrolls. */
+.bp-dialog-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; }

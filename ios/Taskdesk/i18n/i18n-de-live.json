@@ -508,5 +508,11 @@
   "Screenshot of an area": "Bildschirmfoto eines Bereichs",
   "Search Google or type an address": "Mit Google suchen oder Adresse eingeben",
   "Send to agent": "An Agenten senden",
-  "Steps": "Schritte"
+  "Steps": "Schritte",
+  "Leave this page?": "Diese Seite verlassen?",
+  "Changes you made may not be saved.": "Deine Änderungen werden möglicherweise nicht gespeichert.",
+  "Leave": "Verlassen",
+  "Stay": "Bleiben",
+  "{site} says": "{site} meldet",
+  "This page says": "Diese Seite meldet"
 }

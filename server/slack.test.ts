@@ -131,6 +131,16 @@ test('a section cut at 3000 keeps a whole emoji, never half of one', async () =>
   assert.ok(shown.endsWith('a'), 'the cut moved back rather than splitting the emoji');
 });
 
+test('long Slack text with buttons splits into whole sections, never inside an escape or a link', async () => {
+  calls.length = 0;
+  const part = `${'x'.repeat(2998)}&amp;${'y'.repeat(2990)}<https://example.com|site> tail`;
+  await sl.slackChannel.send(null, { parts: [part], media: [], choices: [{ label: 'Tea' }] } as never);
+  const blocks = JSON.parse(posted().at(-1)!.body.blocks) as { type: string; text?: { text: string } }[];
+  const sections = blocks.filter((b) => b.type === 'section').map((b) => b.text!.text);
+  assert.deepEqual(sections, ['x'.repeat(2998), `&amp;${'y'.repeat(2990)}`, '<https://example.com|site> tail']);
+  assert.equal(blocks.at(-1)!.type, 'actions');
+});
+
 test('a slash command from another direct message answers in the direct message with the app', async () => {
   calls.length = 0;
   sock!.send(JSON.stringify({ type: 'slash_commands', envelope_id: 'sc1', payload: { user_id: 'UADA00001', channel_id: 'D0000009', text: 'help' } }));

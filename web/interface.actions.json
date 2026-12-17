@@ -310,6 +310,7 @@
     {"id": "browser.type", "what": "Type and paste into the page", "find": {"web": "t: 'text'", "ios": "Paste", "android": "Paste"}, "on": ["web", "ios", "android"], "area": "browser"},
     {"id": "browser.fit", "what": "Fit or desktop site", "find": "viewport", "on": ["web", "ios", "android"], "area": "browser"},
     {"id": "browser.files", "what": "Upload a file the page asks for", "find": "The page asks for", "on": ["web", "ios", "android"], "area": "browser"},
+    {"id": "browser.dialog", "what": "Answer a page dialog (Leave site?, alert, confirm, prompt)", "find": "Leave this page\\?", "on": ["web", "ios", "android"], "area": "browser"},
     {"id": "browser.downloads", "what": "Downloads: save, send to the agent", "find": {"*": "getdownload"}, "on": ["web", "ios", "android"], "area": "browser"},
     {"id": "browser.takeover", "what": "Take over, hand back", "find": {"web": "Take over", "ios": "Pause agents", "android": "Pause agents"}, "on": ["web", "ios", "android"], "area": "browser"},
     {"id": "browser.handback-note", "what": "Hand back with a note", "find": {"*": "Hand back"}, "on": ["web", "ios", "android"], "area": "browser"},

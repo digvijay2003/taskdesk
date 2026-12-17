@@ -251,7 +251,7 @@
   .goal-card .icon-btn { width:34px; height:34px; }
 }
 .face-glyphs button > svg.rim { width: 56px; height: 56px; }
-.seg button > svg.rim { width: 28px; height: 28px; flex: none; }
+.seg button > svg.rim { width: 16px; height: 16px; flex: none; }
 .phone .srow-face, .phone .bot-line-open .bot-face, .phone .title-face,
 .phone .srow-face > svg.rim, .phone .bot-line-open .bot-face > svg.rim, .phone .title-face > svg.rim {
   width: var(--phone-chat-icon); height: var(--phone-chat-icon); flex: none;

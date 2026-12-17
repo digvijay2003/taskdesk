@@ -508,5 +508,11 @@
   "Send to agent": "Enviar al agente",
   "Steps": "Pasos",
   "Reading the subscription plans…": "Leyendo los planes de suscripción…",
-  "Pay per use {perUse}": "Pago por uso {perUse}"
+  "Pay per use {perUse}": "Pago por uso {perUse}",
+  "Leave this page?": "¿Salir de esta página?",
+  "Changes you made may not be saved.": "Es posible que no se guarden los cambios que hiciste.",
+  "Leave": "Salir",
+  "Stay": "Quedarse",
+  "{site} says": "{site} dice",
+  "This page says": "Esta página dice"
 }

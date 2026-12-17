@@ -29,7 +29,8 @@ fs.writeFileSync(path.join(dir, 'sudo'), `#!/bin/bash\n[ "$1" = -n ] || exit 1\n
 // Fake Claude Code (session <unit>.<k>): reads a turn's first message at once (logged "read:<text>") and starts a Bash
 // call that runs until <unit>.<k>.release exists; messages that come meanwhile wait (logged "queued:<text>"). The
 // first session of a task does not end when its input closes, only on SIGTERM (exit 1 with <unit>.fail-on-stop).
-// <unit>.<k>.fail makes session k exit 1 during its step, with the file's text on stderr.
+// <unit>.<k>.fail makes session k exit 1 during its step, with the file's text on stderr. <unit>.<k>.hold: session k
+// (Codex: <unit>.codex.<k>) gets its first message and never reads it.
 const fakeClaude = path.join(dir, 'fake-claude.mjs');
 fs.writeFileSync(
   fakeClaude,
@@ -78,6 +79,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
   } else if (m.type === 'user') {
     if (busy) { pending.push(m); ev('queued:' + m.message.content); }
+    else if (fs.existsSync(L + '/' + unit + '.hold')) ev('held:' + m.message.content);
     else startTurn(m);
   }
 });
@@ -102,8 +104,10 @@ process.stdin.on('end', () => {
   // Written whole in one rename: the test polls for the file and must never read it half written (empty).
   fs.writeFileSync(L + '/' + unit + '.prompt.tmp', prompt);
   fs.renameSync(L + '/' + unit + '.prompt.tmp', L + '/' + unit + '.prompt');
+  if (fs.existsSync(L + '/' + unit + '.hold')) return void setInterval(() => {}, 1000);
   out({ type: 'thread.started', thread_id: 'th-' + unit.split('.')[0] });
   out({ type: 'turn.started' });
+  out({ type: 'item.started', item: { type: 'command_execution', id: 'c1', command: 'sleep', aggregated_output: '', status: 'in_progress' } });
   if (first) {
     process.on('SIGTERM', () => setTimeout(() => process.exit(fs.existsSync(task + '.fail-on-stop') ? 1 : 0), 2000));
     setInterval(() => {
@@ -304,6 +308,33 @@ describe('a message after Stop', { concurrency: true }, () => {
       );
       await until('the read message is no longer queued', () => userEv(id, 'queued before')?.queued === false);
       await finish(engine, id, unit);
+    });
+
+    test(`${engine}: a second Stop before the agent read anything keeps what waited (#3916)`, async () => {
+      // Given: "keep the old logo" waits after a Stop; the next session gets its message and reads nothing.
+      const { id, unit } = await working(engine);
+      const waiting = () => (store.getTask(id)?.unread ?? []).map((u) => u.text);
+      const second = path.join(log, engine === 'codex' ? `${unit}.codex.1` : `${unit}.1`);
+      fs.writeFileSync(`${second}.hold`, '');
+      await send(id, 'keep the old logo', 'continue', 'person', undefined, SAM);
+      stop(id);
+      await until('the first turn ended', () => !isRunning(id));
+      void send(id, 'what is the weather', 'continue', 'person', undefined, SAM);
+      await until('the next session has its message', () => (engine === 'codex' ? fs.existsSync(`${second}.prompt`) : fs.existsSync(`${second}.events`) && fs.readFileSync(`${second}.events`, 'utf8').includes('held:')));
+      await send(id, 'and in Rome', 'continue', 'person', undefined, SAM);
+      // When
+      stop(id);
+      await until('the second turn ended', () => !isRunning(id));
+      // Then: both wait, in order; the turn's own message does not. The next turn reads each once.
+      assert.deepEqual({ waiting: waiting(), queued: userEv(id, 'keep the old logo')?.queued }, { waiting: ['keep the old logo', 'and in Rome'], queued: true });
+      void send(id, 'Continue.', 'continue', 'person', undefined, SAM);
+      await until('the agent read the next message', () => reads(engine, unit, 2).length > 0);
+      assert.match(reads(engine, unit, 2).join(' '), /^keep the old logo\s+and in Rome\s+Continue\.$/);
+      // Once read, a Stop does not queue them again.
+      await until('its first step is in the chat', () => store.getEvents(id).filter((e) => e.kind === 'tool').length === 2);
+      stop(id);
+      await until('the third turn ended', () => !isRunning(id));
+      assert.deepEqual(waiting(), []);
     });
 
     // #3365. The command starts a new session here, so this also checks that the conversation so far leaves the message out.

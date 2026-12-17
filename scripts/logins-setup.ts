@@ -263,15 +263,16 @@ for (const w of wants.filter((x) => x.tier === 'item')) {
     if (!t) fail(`  this Mac has no token for ${w.vault}: run the setup without --phone for it.`);
     token = t;
   } else {
-    // A vault of the same name in another tier goes first (its token on the server, or its sealed token).
+    // A vault of the same name in another tier is replaced (its token on the server, or its sealed token).
     const had = (status.vaults as { slug: string; name: string; tier: string }[] | undefined)?.find((v) => v.slug === slugOf(w.vault) && v.tier !== 'item');
     // Another vault whose name only gives the same id (every name in Cyrillic, Japanese, … gives "vault"): never removed.
     if (had && !sameVaultName(had.name, w.vault)) fail(`  "${had.name}" is set up already with the same id as "${w.vault}" (${had.slug}). Rename one of them in 1Password, or remove "${had.name}" first, then run this again.`);
-    if (had) (await api('POST', '/api/site-logins/remove', { slug: had.slug, keepOnComputer: true }), console.log(`  removed the ${had.tier} vault of the same name on the server`));
     const name = `${prefix} ${person || os.userInfo().username} ${w.vault}`.slice(0, 60);
     token = (await op(['service-account', 'create', name, '--vault', `${w.vault}:read_items,write_items`, '--raw', '--account', w.account, ...(expires ? ['--expires-in', expires] : [])])).trim();
     if (!token.startsWith('ops_')) fail('  op did not return a service-account token: nothing was kept.');
     await putToken({ name: w.vault, account: w.account, token, role: 'item' });
+    // Only now, with the new token kept: a step above that fails leaves the vault of the same name as it was.
+    if (had) (await api('POST', '/api/site-logins/remove', { slug: had.slug, keepOnComputer: true }), console.log(`  removed the ${had.tier} vault of the same name on the server`));
     console.log(`  service account "${name}" made (read + write, this vault only${expires ? `, expires in ${expires}` : ''}); its token is in this Mac's Keychain. The Mac lists the vault for agents within 3 minutes.`);
   }
   // The same token for the iPhone, sealed to its Secure Enclave key: the phone reads and writes on its own then.

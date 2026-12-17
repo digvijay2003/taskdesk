@@ -464,6 +464,8 @@ export function requestSend(person: string | null, id: string, text?: unknown): 
   // Checked before the text is taken: a second Send (double click, another device) never sends twice.
   settleStaleSend(t);
   if (t.draft && sendingNow(t.draft)) throw new Error('It is being sent already');
+  if (t.pendingSend && Date.now() - t.pendingSend.at < SENDING_MAX_MS) throw new Error('It is being sent already');
+  t.pendingSend = undefined;
   const wasDone = t.state === 'done';
   if (typeof text === 'string' && text.trim()) setDraftOn(t, text, 'person');
   if (wasDone) t.state = 'done';
@@ -476,11 +478,42 @@ export function requestSend(person: string | null, id: string, text?: unknown): 
   return { thread: t, source };
 }
 
+/** After a held non-code send: put the newer ready draft back and keep the held text for the agent's /sent report. */
+export function restoreHeldDraft(person: string | null, id: string, draft: NonNullable<InboxThread['draft']>, pendingText?: string) {
+  const data = readInbox(person);
+  const t = data.threads.find((x) => x.id === id);
+  if (!t) return;
+  t.draft = { ...draft, state: 'ready', at: Date.now() };
+  delete t.draft.sendingAt;
+  delete t.draft.error;
+  if (pendingText !== undefined) t.pendingSend = { text: pendingText.slice(0, 20000), at: Date.now() };
+  t.updatedAt = Date.now();
+  save(person, data);
+}
+
 /** The agent's report after a send: sent (the thread is done, the text becomes the newest message) or failed. */
 export function markSent(person: string | null, id: string, body: Record<string, unknown>, sentText?: string): InboxThread {
   const data = readInbox(person);
   const t = data.threads.find((x) => x.id === id);
   if (!t) throw new Error('No such thread');
+  const pending = t.pendingSend;
+  if (pending) {
+    t.pendingSend = undefined;
+    const error = str(body.error, 500);
+    if (error) {
+      // The failed report is for the held text; a newer ready draft stays as it is.
+      if (!t.draft) t.draft = { text: pending.text, at: Date.now(), by: 'person', state: 'failed', error };
+    } else {
+      const at = Date.now();
+      const text = sentText || pending.text;
+      t.messages = [...t.messages, { id: str(body.messageId, 200) ?? `sent-${at}`, from: 'Me', fromMe: true, at, text, url: str(body.url, 1000) }].slice(-MAX_MESSAGES);
+      t.lastAt = at;
+      if (!t.draft) t.state = 'done';
+    }
+    t.updatedAt = Date.now();
+    save(person, data);
+    return t;
+  }
   if (!t.draft) {
     // A message the thread's agent sent itself (the person told it to, or the channel's level lets it): it shows at once;
     // the sync later reads the channel's own copy and keeps one of them (isSentCopy, or the same id).

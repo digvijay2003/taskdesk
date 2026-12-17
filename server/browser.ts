@@ -724,6 +724,21 @@ type Viewer = {
   acks?: boolean;
   inflight?: number;
 };
+/** A question of a page (Page.javascriptDialogOpening) that holds it until someone answers. */
+type PageDialog = { id: string; session: string; type: 'alert' | 'confirm' | 'prompt' | 'beforeunload'; message: string; url: string; defaultPrompt: string };
+/** How long after Taskdesk's own reload (the phone layout) the page's "Leave site?" gets Stay without asking. */
+const QUIET_LEAVE_MS = 3_000;
+/** A page's question text and a prompt's answer: at most this long. */
+const DIALOG_TEXT_MAX = 2_000;
+/** What the viewers get of a page's question (never the session). `origin` is the page's own, the question's sender. */
+export function dialogView(d: PageDialog) {
+  let origin = '';
+  try {
+    const u = new URL(d.url);
+    origin = /^https?:$/.test(u.protocol) ? u.host : '';
+  } catch {}
+  return { id: d.id, type: d.type, message: d.type === 'beforeunload' ? '' : d.message, origin, defaultPrompt: d.type === 'prompt' ? d.defaultPrompt : '' };
+}
 /** Frames on their way to a viewer that confirms them: the link's buffers (the Taskdesk network, TCP) never fill with old pictures. */
 const FRAMES_IN_FLIGHT = 2;
 /** A viewer gets the next frame only when less than this is still on its way (one frame in flight, little lag). */
@@ -1006,6 +1021,18 @@ export class LiveView {
   /** A scroll step still waiting in the queue: newer steps add to it instead of queueing behind it. */
   private wheelWait: { v: Viewer; m: { dx: number; dy: number } } | null = null;
   private agentWas = false;
+  /**
+   * A question of the viewed tab's page that holds it until answered (Chrome's "Leave site?" on unsaved changes, an
+   * alert, confirm or prompt). Shown to the viewers while no agent works in the tab; an agent at work answers its own.
+   */
+  private dialog: PageDialog | null = null;
+  /** Steps waiting for the page's answer (a navigation held by "Leave site?"): they end when a question opens. */
+  private dialogWaiters = new Set<() => void>();
+  /**
+   * Taskdesk itself reloads this session (the phone layout): its "Leave site?" until then is answered Stay, the text
+   * stays. A time, since Page.reload answers before the page asks.
+   */
+  private quietLeave: { session: string; until: number } | null = null;
   private timer: NodeJS.Timeout | null = null;
   private busy: Promise<unknown> = Promise.resolve();
   private connecting: Promise<void> | null = null;
@@ -1072,6 +1099,9 @@ export class LiveView {
     this.client = null;
     this.session = null;
     this.target = null;
+    this.dialog = null;
+    this.quietLeave = null;
+    this.wakeDialogWaiters();
     this.casting = false;
     this.connecting = null;
     this.tabs.clear();
@@ -1091,6 +1121,9 @@ export class LiveView {
           this.client = null;
           this.cdp = null;
           this.session = null;
+          this.dialog = null;
+          this.quietLeave = null;
+          this.wakeDialogWaiters();
           this.casting = false;
         }
       });
@@ -1145,6 +1178,15 @@ export class LiveView {
       if (this.fitOf()) void this.queue(() => this.applyFit()).catch(() => {});
       return;
     }
+    if (method === 'Page.javascriptDialogOpening' && sessionId && sessionId === this.session) {
+      this.openDialog(sessionId, params);
+      return;
+    }
+    if (method === 'Page.javascriptDialogClosed' && sessionId && this.dialog?.session === sessionId) {
+      this.dialog = null;
+      this.pushState();
+      return;
+    }
     if (method === 'Page.fileChooserOpened' && sessionId === this.session && typeof params?.backendNodeId === 'number') {
       void this.openChooser(sessionId, params.backendNodeId, params.mode === 'selectMultiple');
       return;
@@ -1163,6 +1205,7 @@ export class LiveView {
       forgetTab(this.profile, params.targetId);
       if (params.targetId === this.target) {
         const gone = params.targetId as string;
+        this.dialog = null;
         this.target = null;
         this.session = null;
         this.casting = false;
@@ -1174,6 +1217,7 @@ export class LiveView {
       return;
     }
     if (method === 'Target.detachedFromTarget' && params.sessionId === this.session) {
+      if (this.dialog?.session === params.sessionId) this.dialog = null;
       this.session = null;
       this.casting = false;
     }
@@ -1239,6 +1283,8 @@ export class LiveView {
     if (this.target === targetId && this.session) return this.startCast();
     if (this.session) {
       const old = this.session;
+      // A question still open on the tab being left: Stay (nothing is lost; the tab is never left frozen unseen).
+      this.dismissDialog('switch');
       this.session = null;
       this.casting = false;
       await this.cdp.call('Page.stopScreencast', {}, old).catch(() => {});
@@ -1650,6 +1696,8 @@ export class LiveView {
       manualPause: this.manualPause,
       viewers: this.viewers.size,
       fileChooser: this.chooser ? { multiple: this.chooser.multiple, accept: this.chooser.accept } : null,
+      // Only while no agent works in the tab: an agent at work answers the page itself.
+      dialog: this.dialog && !this.agentAnswers() ? dialogView(this.dialog) : null,
     };
   }
 
@@ -1805,6 +1853,11 @@ export class LiveView {
         hide(DATA_DIR, this.profile, m.url);
         return;
       }
+      // The answer to the page's question: at once, never behind the navigation it holds in the queue.
+      if (m?.t === 'dialog') {
+        this.answerDialog(m.accept === true, typeof m.text === 'string' ? m.text : undefined, m.id);
+        return;
+      }
       if (m?.t === 'size' && m.ack === true) v.acks = true;
       // Pointer moves come many per second (a phone reports up to 120): while one is handled, only the newest waits
       // and goes next, so no backlog builds up behind a slow page and the finger's last position is never lost (it
@@ -1861,7 +1914,12 @@ export class LiveView {
       this.wheelWait = null; // a later scroll step must not jump ahead of this message
       run(m, false);
     });
-    ws.on('close', () => void this.queue(() => this.remove(v)));
+    ws.on('close', () => {
+      // The last one watching left while the page asks: Stay (the text stays, the tab never waits for nobody). At
+      // once, not behind the navigation the question holds in the queue.
+      if (!this.watching(v)) this.dismissDialog('gone');
+      void this.queue(() => this.remove(v));
+    });
     // A dropped connection (phone switching networks) emits 'error' before 'close'; never let it throw.
     ws.on('error', () => ws.terminate());
     void this.queue(async () => {
@@ -1913,6 +1971,104 @@ export class LiveView {
       await this.applyFit();
     }
     this.pushState();
+  }
+
+  /** Someone still looks at the view (a connected viewer that is not parked), besides the one leaving. */
+  private watching(leaving?: Viewer) {
+    return [...this.viewers].some((x) => x !== leaving && !x.parked && x.ws.readyState === WebSocket.OPEN);
+  }
+
+  /** The viewed page asks a question that holds it (Page.javascriptDialogOpening). */
+  private openDialog(session: string, params: any) {
+    const type: PageDialog['type'] = ['alert', 'confirm', 'prompt', 'beforeunload'].includes(params?.type) ? params.type : 'alert';
+    // Taskdesk's own reload (the phone layout) on a page with unsaved text: Stay, the text stays, nobody is asked.
+    const quiet = this.quietLeave;
+    if (quiet && (quiet.session !== session || Date.now() > quiet.until)) this.quietLeave = null;
+    if (type === 'beforeunload' && quiet?.session === session && Date.now() <= quiet.until) {
+      this.quietLeave = null;
+      void this.cdp?.call('Page.handleJavaScriptDialog', { accept: false }, session, INPUT_MS).catch(() => {});
+      this.wakeDialogWaiters();
+      return;
+    }
+    // Nobody watches and no agent owns the tab: answer Stay/Cancel at once so Chrome is never left frozen unseen.
+    if (!this.watching() && !this.agentAnswers()) {
+      void this.cdp?.call('Page.handleJavaScriptDialog', { accept: false }, session, INPUT_MS).catch(() => {});
+      this.wakeDialogWaiters();
+      return;
+    }
+    this.dialog = {
+      id: crypto.randomUUID(),
+      session,
+      type,
+      message: String(params?.message ?? '').slice(0, DIALOG_TEXT_MAX),
+      url: String(params?.url ?? ''),
+      defaultPrompt: String(params?.defaultPrompt ?? '').slice(0, DIALOG_TEXT_MAX),
+    };
+    this.wakeDialogWaiters();
+    this.pushState();
+  }
+
+  /** An agent works in the viewed tab and is not paused: the page's questions are its to answer. */
+  private agentAnswers() {
+    const mux = this.getMux();
+    return !!mux && !mux.paused && mux.agentActive(this.target ?? undefined);
+  }
+
+  private wakeDialogWaiters() {
+    for (const w of [...this.dialogWaiters]) w();
+  }
+
+  /**
+   * A viewer's answer: Leave/OK (accept) or Stay/Cancel, with a prompt's text. Only the question still open (its id,
+   * when the viewer sent one) and only while no agent works in the tab (the agent answers its own).
+   */
+  private answerDialog(accept: boolean, text?: string, id?: unknown) {
+    const d = this.dialog;
+    if (!d || !this.cdp || (typeof id === 'string' && id !== d.id)) return;
+    if (this.agentAnswers()) return;
+    this.dialog = null;
+    this.pushState();
+    const promptText = accept && d.type === 'prompt' ? { promptText: (text ?? d.defaultPrompt).slice(0, DIALOG_TEXT_MAX) } : {};
+    void this.cdp.call('Page.handleJavaScriptDialog', { accept, ...promptText }, d.session, INPUT_MS).catch(() => {});
+  }
+
+  /**
+   * The open question gets Stay/Cancel because nobody can answer it any more: the last viewer left ('gone') or the
+   * view moves to another tab ('switch'). Never while an agent works in the tab: the question is the agent's then.
+   */
+  private dismissDialog(why: 'gone' | 'switch') {
+    const d = this.dialog;
+    if (!d || !this.cdp) return;
+    if (this.agentAnswers()) return;
+    this.dialog = null;
+    void this.cdp.call('Page.handleJavaScriptDialog', { accept: false }, d.session, INPUT_MS).catch(() => {});
+    if (why === 'switch') this.pushState();
+  }
+
+  /**
+   * A navigation step (address, Back, Forward, Reload): a page with unsaved changes holds it until its "Leave site?"
+   * is answered, which can take the person a while. The step ends as soon as the question opens, so the queue goes
+   * on and no "timed out" error shows; the navigation itself goes on once the person answers.
+   */
+  private untilDialog<T>(p: Promise<T>): Promise<T | void> {
+    return new Promise<T | void>((resolve, reject) => {
+      const done = () => {
+        this.dialogWaiters.delete(done);
+        resolve();
+      };
+      this.dialogWaiters.add(done);
+      p.then(
+        (x) => {
+          this.dialogWaiters.delete(done);
+          resolve(x);
+        },
+        (e) => {
+          this.dialogWaiters.delete(done);
+          if (this.dialog) resolve();
+          else reject(e);
+        },
+      );
+    });
   }
 
   /** The page asked for files: remember the input and tell the viewers (with its accept list). */
@@ -2155,19 +2311,19 @@ export class LiveView {
         if (!url) return;
         if (!s) return;
         if (this.target) claimTab(this.profile, this.target, typeof m.task === 'string' ? m.task : null);
-        return this.cdp.call('Page.navigate', { url }, s);
+        return this.untilDialog(this.cdp.call('Page.navigate', { url }, s));
       }
       case 'back':
       case 'forward': {
         if (!s) return;
         const h = await this.cdp.call<{ currentIndex: number; entries: { id: number }[] }>('Page.getNavigationHistory', {}, s);
         const e = h.entries[h.currentIndex + (m.t === 'back' ? -1 : 1)];
-        if (e) return this.cdp.call('Page.navigateToHistoryEntry', { entryId: e.id }, s);
+        if (e) return this.untilDialog(this.cdp.call('Page.navigateToHistoryEntry', { entryId: e.id }, s));
         return;
       }
       case 'reload':
         if (!s) return;
-        return this.cdp.call('Page.reload', {}, s);
+        return this.untilDialog(this.cdp.call('Page.reload', {}, s));
       case 'shot': {
         // The screenshot button: the area the person marked (page coordinates of the view, like a click's), else
         // what is in view, as a PNG (the stream's frames are JPEGs, smaller and blurred).
@@ -2244,7 +2400,10 @@ export class LiveView {
         // this tab (a reload could lose what an agent is filling in).
         const url = this.target ? this.tabs.get(this.target)?.url ?? '' : '';
         if (switched && s && /^https?:/.test(url) && (m.reload === true || !this.getMux()?.agentActive(this.target ?? undefined))) {
-          await this.cdp.call('Page.reload', {}, s).catch(() => {});
+          // Opening the phone layout reloads by itself: a page with unsaved text keeps it (Stay, no question). A switch
+          // the person asked for (reload) asks them.
+          if (m.reload !== true) this.quietLeave = { session: s, until: Date.now() + QUIET_LEAVE_MS };
+          await this.untilDialog(this.cdp.call('Page.reload', {}, s)).catch(() => {});
         }
         // The keyboard came up or went (the phone's area changed): the field being typed into stays in sight.
         if (s && v.fit) await this.cdp.call('Runtime.evaluate', { expression: `(() => { const r = ${FOCUS_JS}; if (r.editable) { let e = document.activeElement; while (e && e.shadowRoot && e.shadowRoot.activeElement) e = e.shadowRoot.activeElement; e && e.scrollIntoView && e.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } })()` }, s, 1_000).catch(() => {});
@@ -2298,6 +2457,7 @@ export class LiveView {
         v.parked = !!m.on;
         if (v.parked) {
           v.fit = null;
+          if (!this.watching()) this.dismissDialog('gone');
           // Like leaving: a pause by the person ends when nobody watches.
           if (![...this.viewers].some((x) => !x.parked)) {
             this.manualPause = false;

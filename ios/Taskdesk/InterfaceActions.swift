@@ -282,6 +282,7 @@ enum InterfaceActions {
         "browser.type",
         "browser.fit",
         "browser.files",
+        "browser.dialog",
         "browser.downloads",
         "browser.takeover",
         "browser.handback-note",

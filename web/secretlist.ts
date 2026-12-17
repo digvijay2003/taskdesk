@@ -17,6 +17,13 @@ export function sortSecrets<T extends Pick<SecretRow, "missing" | "check" | "ser
 export function matches(r: Pick<SecretRow, "name" | "title" | "service" | "usedBy">, q: string): boolean {
   return searchMatches([r.name, r.title, r.service, ...r.usedBy.map((u) => u.label)], q);
 }
+/** The toast after Check: works, failed with the reason, or unknown with the server's detail (rate limit, outage / no check). */
+export function checkNote(c: { ok: boolean | null; detail?: string }, name: string, tr: (key: string, vars?: Record<string, string | number>) => string): string {
+  if (c.ok === true) return tr("{name} works.", { name });
+  if (c.ok === false) return tr("{name} failed: {why}", { name, why: c.detail ?? "" });
+  return c.detail?.trim() || tr("No check is known for {name}.", { name });
+}
+
 /** What a "Used by" entry says, in the person's language; connectors by their catalog title (HubSpot, not hubspot). */
 export function usedLabel(u: Pick<SecretUse, "kind" | "label" | "id">, tr: (k: string, v?: Record<string, string | number>) => string): string {
   const m = /^(.*) (connector|model provider|agent)$/.exec(u.label);

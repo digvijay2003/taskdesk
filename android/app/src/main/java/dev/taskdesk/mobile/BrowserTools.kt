@@ -14,11 +14,20 @@ fun previewAddress(input: String): String? {
     if (s.startsWith('/') || s.startsWith("~/")) return null
     val address = when {
         Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(s) -> s
-        Regex("""^[\w-]+(\.[\w-]+)+(:\d+)?([/?#]\S*)?$""").matches(s) -> "https://$s"
+        Regex("""^[\w-]+(\.[\w-]+)+(:\d+)?([/?#]\S*)?$""").matches(s) && !numberLike(s) -> "https://$s"
         Regex("""^[a-zA-Z][\w+.-]*:""").containsMatchIn(s) -> return null
         else -> return "https://www.google.com/search?q=" + URLEncoder.encode(s, "UTF-8")
     }
     return runCatching { URI(address) }.getOrNull()?.takeIf { it.host != null && it.userInfo == null }?.toString()
+}
+
+/** A number or a version ("3.14", "1.2.3", "v1.2.3"): dotted, its last label digits only, and no four-part IPv4
+ *  address. A site's last label has a letter, so this is words to search for (`numberLike` in web/omnibox.ts). */
+internal fun numberLike(s: String): Boolean {
+    val host = s.trim().split(Regex("[:/?#]"))[0]
+    return Regex("""^[\w-]+(\.[\w-]+)+$""").matches(host) &&
+        Regex("""\.[0-9]+$""").containsMatchIn(host) &&
+        !Regex("""^[0-9]{1,3}(\.[0-9]{1,3}){3}$""").matches(host)
 }
 
 @Serializable data class BrowserItem(
