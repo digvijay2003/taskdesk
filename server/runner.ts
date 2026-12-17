@@ -44,7 +44,7 @@ import { clampEffort, combinePicks, earlyCheckDue, earlyPrompt, earlySystem, fai
 import type { RouteMode, RoutePick } from './modelroute.ts';
 import { logRoute } from './routelog.ts';
 import { streamedLine, type Streamed } from './streamed.ts';
-import { afterRun, doneBackToWorkflows, gateDecision, gateFailure, isFailedEnd, isQuietEnd, jobConnectors, quietLineToHide, limitServers, quietNote, runGate, statePath, legacyStatePath, workflowEnd } from './schedgate.ts';
+import { afterRun, doneBackToWorkflows, gateDecision, gateFailure, gateResult, isFailedEnd, isQuietEnd, jobConnectors, quietLineToHide, limitServers, quietNote, runGate, statePath, legacyStatePath, workflowEnd } from './schedgate.ts';
 import { jobLast } from './worklist.ts';
 import { downloadProfile, uploadCopyName, uploadPaths } from './uploadpaths.ts';
 import { isAgentCommand, shownCommands, type SessionCommand } from '../web/slash.ts';
@@ -103,7 +103,7 @@ import { loopGuard } from './loophooks.ts';
 import { codexHooks } from './codexhooks.ts';
 import { kitDir } from './kitcmd.ts';
 import { cachedClaudeSubPct, limitIsAccountWide, limitStops, noteRateLimit } from './accounts.ts';
-import { MAC, MIRROR, type Place, type PlaceSecrets, agentSocket, sq, fetchFiles, getPlace, isMacPlace, isRemote, prepareFolder, remoteCwd, remoteHome, remoteAgent, remoteSpawner, sshRun, syncMemory, syncMirror } from './places.ts';
+import { MAC, MIRROR, type Place, type PlaceSecrets, agentSocket, sq, fetchFiles, getPlace, isMacPlace, isRemote, prepareFolder, remoteCwd, remoteHome, remoteAgent, remoteSpawner, sshGate, sshRun, syncMemory, syncMirror } from './places.ts';
 import { serverLabel } from './servername.ts';
 import { MAC_PLACE, macAgentProblem, macCwd, macPlace, macSpawner, prepareMacFolder, sendUploadsToMac } from './macplace.ts';
 import { highMemoryPressure, MEMORY_WAIT, busyReason, decide, macRoom, placementDeps, serverNeed, startLoadSampler, waitText, type Decision as PlaceDecision } from './placement.ts';
@@ -8160,6 +8160,8 @@ const freeForRun = (t: Task) => !running.has(t.id) && !t.busy && !t.remindAt && 
 
 export async function gated(t: Task, job: WorkflowJob, check = runGate, launch = startRun) {
   const owner = isMultiplayer() && t.owner ? (getPerson(t.owner) ?? null) : null;
+  // A chat on another place has its gate run there, in its folder there: the agent wrote and tried it there (#4657).
+  check = gateAway(t) ?? check;
   if (isMultiplayer() && !owner) return;
   const result = await check(job.gate!, t.cwd, owner, t.id, undefined, job.id);
   const now = getTask(t.id);
@@ -8168,6 +8170,12 @@ export async function gated(t: Task, job: WorkflowJob, check = runGate, launch =
   if (!now || !current || current.paused || current.cron !== job.cron || current.tz !== job.tz ||
     current.gate !== job.gate || current.prompt !== job.prompt || current.fresh !== job.fresh ||
     current.model !== job.model || !isDeepStrictEqual(current.connectors, job.connectors)) return;
+  // Its place could not be reached (the computer is offline, SSH failed): no run this time and no check counted. A run
+  // could not start there either, and a gate that could not look must not start a paid run.
+  if (result.unreachable) {
+    console.log(`[gate] ${t.id} ${job.id}: ${result.unreachable}; no run this time`);
+    return;
+  }
   const d = gateDecision(result);
   // Care (care.ts): a gate that errors or times out is a failure (the run still starts with a note).
   const gf = gateFailure(result);
@@ -8186,6 +8194,53 @@ export async function gated(t: Task, job: WorkflowJob, check = runGate, launch =
   if (!freeForRun(now)) return;
   patchJob({ lastCheckAt: at, lastRunAt: at, skips: 0 });
   launch(t.id, current, d.note);
+}
+
+/** The gate of a chat that works on another place, run there instead of here (`gated`): over SSH in its folder there
+ *  (places.ts sshGate), or on the person's computer through the channel (as its sessions run). null: it works here,
+ *  or its place was removed (the run then stops with that message, placeOf). */
+function gateAway(t: Task): typeof runGate | null {
+  if (!t.place || t.place === MAC.id) return null;
+  const person = t.owner ?? null;
+  const place = getPlace(t.place, person);
+  if (place.id !== t.place) return null;
+  const unreachable = (why: string) => ({ code: null, out: '', err: '', timedOut: false, unreachable: `${place.name}: ${why}` });
+  if (isRemote(place)) {
+    return async (cmd, cwd, _owner, taskId, timeout, jobId = '') => {
+      // A shared server never goes out over SSH (it would as the service, with its keys): runTurn refuses it too.
+      if (isMultiplayer()) return unreachable('other places are not available on a shared Taskdesk yet');
+      let dir: string;
+      try {
+        dir = await remoteCwd(place, cwd);
+      } catch (e) {
+        return unreachable((e as Error).message);
+      }
+      const child = sshGate(place, dir, cmd, { TASKDESK_TASK: taskId, TASKDESK_JOB: jobId });
+      const r = await gateResult(child, timeout, () => child.kill('SIGKILL'));
+      // 255 is ssh's own failure (no connection, a refused key): the gate did not run.
+      return r.code === 255 && !r.timedOut ? unreachable(`SSH failed (${r.err.trim().slice(-200) || 'exit 255'})`) : r;
+    };
+  }
+  if (isMacPlace(place)) {
+    return async (cmd, cwd, _owner, taskId, timeout, jobId = '') => {
+      let dir: string;
+      try {
+        dir = macCwd(person, cwd);
+      } catch {
+        return unreachable('the computer is offline');
+      }
+      // The channel passes no TASKDESK_* env (macagent.ts): the script sets them. bash, as here.
+      const vars = `TASKDESK_TASK=${sq(taskId)} TASKDESK_JOB=${sq(jobId)}`;
+      const proc = spawnOnMac(person, { argv: [], script: `cd ${sq(dir)} 2>/dev/null || cd; ${vars} exec /bin/bash -c ${sq(cmd)}`, cwd: '~', taskId, label: `Gate of a scheduled run: ${cmd}`.slice(0, 300) });
+      // It could not start or the computer went away (offline, the Computer guard not approved): it ends with exit 1
+      // and an error, which is no answer of the gate.
+      let lost = '';
+      proc.on('error', (e: Error) => (lost = e.message));
+      const r = await gateResult(proc, timeout, () => proc.kill('SIGKILL'));
+      return lost && !r.timedOut ? unreachable(lost) : r;
+    };
+  }
+  return null;
 }
 
 /** Care (care.ts): records a failure in the task owner's log and queues the immediate repair when it is due. */

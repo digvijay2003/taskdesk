@@ -291,6 +291,24 @@ export function remoteSpawner(p: Place, cwd: string, secrets: PlaceSecrets, onSt
   };
 }
 
+/**
+ * Starts a scheduled run's gate on the place (schedgate.ts gateResult reads it), in `cwd` there (its home when that
+ * folder is not there, as here) with bash, as the session runs: in a process group of its own that a watcher ends once
+ * the SSH session is gone (a gate that times out ends the local ssh), never left running there.
+ */
+export function sshGate(p: Place, cwd: string, cmd: string, env: Record<string, string>) {
+  const vars = Object.entries(env).map(([k, v]) => `${k}=${sq(v)}`).join(' ');
+  const script =
+    `cd ${sq(cwd)} 2>/dev/null || cd; ` +
+    inNewSession(`env ${vars} /bin/bash -c ${sq(cmd)}`) +
+    `( while kill -0 $PPID 2>/dev/null; do sleep 2; done; kill -KILL -- -$c 2>/dev/null ) </dev/null >/dev/null 2>&1 & ` +
+    `wait $c`;
+  const child = spawn('ssh', [...SSH_OPTS, p.ssh!, script], { stdio: ['pipe', 'pipe', 'pipe'] });
+  child.stdin.on('error', () => {});
+  child.stdin.end();
+  return child;
+}
+
 /** Names of environment variables that may go to an agent on a place (its own API key, its fixed settings). */
 const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
 

@@ -1,13 +1,16 @@
 // Cheap scheduled runs (WorkflowJob.gate / fresh / model). A gate is a shell command that runs as the task's user
 // before a scheduled run: a quiet run then costs a process start instead of an agent turn with the task's whole chat.
+// It runs where the chat works: here, or on its place (runner.ts gateAway).
 //
 //   exit 0                          → the run starts; the gate's output goes along with the prompt
 //   exit 1, or a line TASKDESK_SKIP → no run, nothing in the chat (like `test`, `grep -q`, `jq -e`)
 //   any other exit, a timeout       → the run starts with a note that the gate failed (a broken gate never hides a run)
 //   a TASKDESK_SKIP line, then a timeout → no run: the gate had already answered (gateFailure logs no failure either)
 import { spawn } from 'node:child_process';
+import type { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
+import type { Readable } from 'node:stream';
 import { runAs, type RunAsPerson } from './runas.ts';
 
 export const SKIP_CODE = 1;
@@ -16,7 +19,8 @@ const GATE_TIMEOUT = 60_000;
 const MAX_OUT = 4000;
 const SKIP_LINE = new RegExp(`^${SKIP_MARKER}\\b`, 'm');
 
-export type GateResult = { code: number | null; out: string; err: string; timedOut: boolean };
+/** `unreachable`: the gate could not run on the chat's place (offline, SSH failed): why, for the log (`gated`). */
+export type GateResult = { code: number | null; out: string; err: string; timedOut: boolean; unreachable?: string };
 export type GateDecision = { run: false } | { run: true; note: string };
 
 /** What a gate's result means for the run (pure). */
@@ -54,6 +58,25 @@ export function runGate(cmd: string, cwd: string, owner: RunAsPerson | null, tas
       return;
     }
     if (owner) child.stdin?.end();
+    const proc = child;
+    void gateResult(proc, timeout, () => {
+      // Without the wrapper the command runs in a process group of its own: end all of it (a stalled `curl | jq`
+      // would keep the pipes open otherwise). The wrapper's own kill ends its whole unit.
+      if (!owner && proc.pid) {
+        try {
+          process.kill(-proc.pid, 'SIGKILL');
+        } catch {
+          proc.kill('SIGKILL');
+        }
+      } else proc.kill('SIGKILL');
+    }).then(resolve);
+  });
+}
+
+/** A started gate's output and exit, wherever it runs (here, on an SSH place: places.ts sshGate, or on the person's
+ *  computer through the channel): `stop` ends it when `timeout` is over. */
+export function gateResult(child: EventEmitter & { stdout: Readable | null; stderr: Readable | null }, timeout = GATE_TIMEOUT, stop: () => void): Promise<GateResult> {
+  return new Promise((resolve) => {
     let out = '';
     let err = '';
     let timedOut = false;
@@ -75,15 +98,7 @@ export function runGate(cmd: string, cwd: string, owner: RunAsPerson | null, tas
     };
     const timer = setTimeout(() => {
       timedOut = true;
-      // Without the wrapper the command runs in a process group of its own: end all of it (a stalled `curl | jq`
-      // would keep the pipes open otherwise). The wrapper's own kill ends its whole unit.
-      if (!owner && child.pid) {
-        try {
-          process.kill(-child.pid, 'SIGKILL');
-        } catch {
-          child.kill('SIGKILL');
-        }
-      } else child.kill('SIGKILL');
+      stop();
       // A child that holds the pipes anyway does not keep the caller waiting.
       late = setTimeout(() => finish(null), 2_000);
     }, timeout);
