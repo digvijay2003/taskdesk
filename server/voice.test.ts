@@ -77,7 +77,7 @@ test('a failed transcription is tried again, then the agent gets the audio path'
   const v = voice.saveVoice(wav(1), null);
   assert.equal((await voice.voiceResult(v.id)).text, 'ok');
   assert.match(voice.voiceForAgent('', { state: 'failed', text: '', error: 'down' }, v.id), /transcription failed \(down\).*\.wav/);
-  assert.match(voice.voiceForAgent('Hi', { state: 'done', text: 'there' }, v.id), /^Hi\n\nthere\n\n\[Taskdesk: this came as a voice message/);
+  assert.match(voice.voiceForAgent('Hi', { state: 'done', text: 'there' }, v.id), /^Hi\n\nthere\n\n\[Dreamshift: this came as a voice message/);
   assert.equal(voice.voiceForAgent('', { state: 'empty', text: '' }, v.id), '');
 });
 
@@ -198,11 +198,11 @@ test('a new task with a voice message: a text sent while it is held shows below 
   const chosen = new Promise<void>((r) => (choose = r));
   void send(task.id, '', 'continue', 'person', undefined, { voice: v, hold: chosen });
   await until('user event saved', () => store.getEvents(task.id).some((e) => e.kind === 'user'), 2000);
-  void send(task.id, 'Für Taskdesk', 'continue', 'person');
+  void send(task.id, 'Für Dreamshift', 'continue', 'person');
   await until('two user events saved', () => store.getEvents(task.id).filter((e) => e.kind === 'user').length === 2, 2000);
   const users = () => store.getEvents(task.id).filter((e) => e.kind === 'user');
   assert.equal(users()[0].kind === 'user' && !!users()[0].voice, true);
-  assert.equal(users()[1].kind === 'user' && users()[1].text, 'Für Taskdesk');
+  assert.equal(users()[1].kind === 'user' && users()[1].text, 'Für Dreamshift');
   release();
   choose();
   await until('voice state updated', () => {
@@ -210,7 +210,7 @@ test('a new task with a voice message: a text sent while it is held shows below 
     return e.kind === 'user' && e.voice?.state === 'done';
   });
   assert.equal(users()[0].kind === 'user' && users()[0].text, 'Bitte den Header grün machen.');
-  assert.equal(users()[1].kind === 'user' && users()[1].text, 'Für Taskdesk');
+  assert.equal(users()[1].kind === 'user' && users()[1].text, 'Für Dreamshift');
 });
 
 test('a failed transcription names a recording the agent gets a copy of: only one sent to its own task', () => {
@@ -267,9 +267,9 @@ test('the recording itself decides whether it can be transcribed again', async (
 test('what the agent reads after "Transcribe again"', () => {
   const done = { state: 'done' as const, text: 'Bitte deployen.' };
   // It read the failure note before: the transcript comes as a follow-up.
-  assert.match(voice.retriedForAgent('', done, 'x', true), /^\[Taskdesk: the voice message whose transcription failed was transcribed again\. It says:\]\n\nBitte deployen\./);
+  assert.match(voice.retriedForAgent('', done, 'x', true), /^\[Dreamshift: the voice message whose transcription failed was transcribed again\. It says:\]\n\nBitte deployen\./);
   // It read nothing of it (silence, no typed text): the message as if it had worked the first time.
-  assert.match(voice.retriedForAgent('', done, 'x', false), /^Bitte deployen\.\n\n\[Taskdesk: this came as a voice message/);
+  assert.match(voice.retriedForAgent('', done, 'x', false), /^Bitte deployen\.\n\n\[Dreamshift: this came as a voice message/);
   assert.equal(voice.retriedForAgent('Hi', { state: 'failed', text: '', error: 'down' }, 'x', true), '');
 });
 
@@ -328,7 +328,7 @@ test('a cancelled transcription is not tried again, and the agent gets the audio
   assert.deepEqual(await r, { state: 'failed', text: '', error: voice.CANCELLED });
   await new Promise((ok) => setTimeout(ok, 50));
   assert.equal(calls, 1);
-  assert.match(voice.voiceForAgent('Kurz dazu', await r, v.id), /^Kurz dazu\n\n\[Taskdesk: a voice message came with this, but its transcription was cancelled\. The audio is .*\.wav/);
+  assert.match(voice.voiceForAgent('Kurz dazu', await r, v.id), /^Kurz dazu\n\n\[Dreamshift: a voice message came with this, but its transcription was cancelled\. The audio is .*\.wav/);
 });
 
 test('dictated text: the reply box waits for it, and a send before it is ready shows as a plain message', async () => {
@@ -343,7 +343,7 @@ test('dictated text: the reply box waits for it, and a send before it is ready s
   assert.deepEqual(voice.voiceMeta({ ...v, asText: true }), { id: v.id, seconds: 1, state: 'pending', asText: true });
   assert.equal(voice.voiceMeta({ ...v, asText: true }, { state: 'done', text: 'x' }).asText, true);
   assert.equal(voice.voiceMeta(v).asText, undefined);
-  assert.match(voice.voiceForAgent('', { state: 'done', text: 'Bitte prüfen.' }, v.id, true), /^Bitte prüfen\.\n\n\[Taskdesk: dictated/);
+  assert.match(voice.voiceForAgent('', { state: 'done', text: 'Bitte prüfen.' }, v.id, true), /^Bitte prüfen\.\n\n\[Dreamshift: dictated/);
 });
 
 test('a dictated send keeps asText on the chat row through the transcript', async () => {

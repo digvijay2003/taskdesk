@@ -1,5 +1,6 @@
 // Pure parts of the Local browser rows (web/artifacts.ts, the Artifacts tab), tested in server/localbrowser-list.test.ts.
 import { clip } from './imagerefs.ts';
+import { canonicalLink } from './deeplink.ts';
 import { previewUrlHere } from './netlinks.ts';
 
 const SHARE_HOST = /^[a-f0-9]{12,32}\.share\.localhost$/i;
@@ -9,7 +10,7 @@ const SHARE_HOST = /^[a-f0-9]{12,32}\.share\.localhost$/i;
 export function localBrowserName(p: { url: string; label: string }): string {
   if (p.label.trim()) return p.label.trim();
   // A share link the agent opened without a label: say what it is, not "netshare/<id>/".
-  const share = /^taskdesk:\/\/(?:net)?share\/[a-f0-9]{12,32}(\/[^?#]*)?([?#].*)?$/i.exec(p.url);
+  const share = /^taskdesk:\/\/(?:net)?share\/[a-f0-9]{12,32}(\/[^?#]*)?([?#].*)?$/i.exec(canonicalLink(p.url));
   if (share) {
     const rest = `${share[1] && share[1] !== '/' ? share[1] : ''}${share[2] ?? ''}`;
     return rest ? `Shared page ${rest}` : 'Shared page';
@@ -113,7 +114,7 @@ const isTaskFilePath = (url: string) => url.startsWith('/local-browser/') || url
 /** What kind of page a row is: a task's own file (server/localbrowser.ts), a share link of the server, or a web page. */
 export function localBrowserKind(url: string): 'file' | 'share' | 'web' {
   if (isTaskFilePath(url) || url.startsWith('/') || url.startsWith('file://')) return 'file';
-  return url.startsWith('taskdesk://netshare/') ? 'share' : 'web';
+  return canonicalLink(url).startsWith('taskdesk://netshare/') ? 'share' : 'web';
 }
 
 /** A small picture for a row, only where there is one: a task's image file shows itself, a widget page (the agent's

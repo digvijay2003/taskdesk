@@ -5,8 +5,8 @@ import { SETUP_ITEMS, applyAction, isDesktopAgent, isMailConnector, itemsFor, lo
 
 const empty: Stored = { skipped: {}, done: {} };
 
-test('the phone item: only with the Taskdesk network (the phone app needs a Taskdesk server)', () => {
-  assert.deepEqual(phoneState({ mesh: false, phones: [], seen: false }), { ok: false, na: 'The phone app needs a Taskdesk server' });
+test('the phone item: only with the Dreamshift network (the phone app needs a Dreamshift server)', () => {
+  assert.deepEqual(phoneState({ mesh: false, phones: [], seen: false }), { ok: false, na: 'The phone app needs a Dreamshift server' });
   assert.deepEqual(phoneState({ mesh: true, phones: [], seen: false }), { ok: false });
   assert.deepEqual(phoneState({ mesh: true, phones: ['Pixel'], seen: false }), { ok: true, detail: 'Pixel' });
   assert.deepEqual(phoneState({ mesh: true, phones: [], seen: true }), { ok: true, detail: 'Phone paired' });
@@ -27,8 +27,8 @@ test('the phone item has no steps: its button opens Settings â€º Environments â€
 
 test('the passwords item names the password manager really connected', () => {
   assert.deepEqual(loginsState([]), { ok: false });
-  assert.equal(loginsState([{ manager: 'taskdesk' }]).detail, 'Taskdesk vault set up');
-  assert.equal(loginsState([{ manager: 'taskdesk' }, { manager: 'taskdesk' }]).detail, 'Taskdesk vaults set up');
+  assert.equal(loginsState([{ manager: 'taskdesk' }]).detail, 'Dreamshift vault set up');
+  assert.equal(loginsState([{ manager: 'taskdesk' }, { manager: 'taskdesk' }]).detail, 'Dreamshift vaults set up');
   assert.equal(loginsState([{}]).detail, '1Password connected');
   assert.equal(loginsState([{ manager: 'bitwarden' }]).detail, 'Bitwarden connected');
   assert.equal(loginsState([{ manager: 'keepassxc' }]).detail, 'KeePassXC connected');
@@ -302,6 +302,6 @@ test('phone: only what a computer must do is marked companion; the rest works fr
 
 test('the setup agent writes in the app language until the person writes', async () => {
   const { setupAgentPrompt } = await import('./setupPrompt.ts');
-  assert.match(setupAgentPrompt({ platform: 'server', items: SETUP_ITEMS, name: 'Jan Example', language: 'de' }), /write in German, the language of Jan's Taskdesk app/);
-  assert.match(setupAgentPrompt({ platform: 'server', items: SETUP_ITEMS, name: 'Jan Example' }), /write in English, the language of Jan's Taskdesk app/);
+  assert.match(setupAgentPrompt({ platform: 'server', items: SETUP_ITEMS, name: 'Jan Example', language: 'de' }), /write in German, the language of Jan's Dreamshift app/);
+  assert.match(setupAgentPrompt({ platform: 'server', items: SETUP_ITEMS, name: 'Jan Example' }), /write in English, the language of Jan's Dreamshift app/);
 });

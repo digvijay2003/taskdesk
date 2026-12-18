@@ -21,7 +21,7 @@ import { RENT, KEY_SETUP, company, recommendedHost, inEurope, type Answers, type
 import { setupApp, type CreateView, type SetupModel, type SetupProvider } from './setupapp.ts';
 import { DEMO_OPEN_URL, demoHere, tryKey } from './demolink.ts';
 
-/** S2: the hosting companies Taskdesk rents a server at (electron/cloudcreate.cjs), with one line each. */
+/** S2: the hosting companies Dreamshift rents a server at (electron/cloudcreate.cjs), with one line each. */
 const HOSTS: { id: string; name: string; note: string }[] = [
   // i18n-ignore (names; the notes are translated where they show)
   { id: 'hetzner', name: 'Hetzner', note: 'Lowest price in Europe. Data centers in Germany and Finland, the US and Singapore.' },
@@ -93,7 +93,7 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
   const [cv, setCv] = useState<CreateView | null>(null);
   // S1's marked answer (kept in the flow's answers once the person goes on).
   const [where, setWhere] = useState<'rent' | 'existing'>(a.where === 'existing' ? 'existing' : 'rent');
-  // S2b's marked answer ("I already have a server": install Taskdesk vs already installed).
+  // S2b's marked answer ("I already have a server": install Dreamshift vs already installed).
   const [ownChoice, setOwnChoice] = useState<NonNullable<Answers['ownServer']>>(a.ownServer ?? 'install');
   const [host, setHost] = useState<string>(a.host ?? preset?.provider ?? (canRent ? REC_HOST : 'other'));
   const [other, setOther] = useState<string>(a.other ?? 'lightsail');
@@ -108,7 +108,7 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
   const [showLog, setShowLog] = useState(false);
   const [showText, setShowText] = useState(false);
   const [startErr, setStartErr] = useState('');
-  // Taskdesk Cloud, the hosted version: the desktop app offers it only on the edge channel (electron/cloudsignin.cjs).
+  // Dreamshift Cloud, the hosted version: the desktop app offers it only on the edge channel (electron/cloudsignin.cjs).
   const [cloudOn, setCloudOn] = useState(false);
   useEffect(() => {
     let live = true;
@@ -188,7 +188,7 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
   const who = company(flow);
   const prov = providers.find((p) => p.id === who);
   const companyName = HOSTS.find((h) => h.id === who)?.name ?? (who === 'other' ? tr('your hosting company') : prov?.name) ?? create?.providerName ?? '';
-  // S6: every company with steps (the ones Taskdesk rents at are on S2 already, where it can).
+  // S6: every company with steps (the ones Dreamshift rents at are on S2 already, where it can).
   const others = useMemo(() => providers.filter((p) => !(canRent && (RENT as readonly string[]).includes(p.id))), [providers, canRent]);
 
   // ---- actions
@@ -369,7 +369,7 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
     screen = {
       mascot: tr('Hi! First, a home for your agents.'),
       title: tr('Your agents need a computer that never sleeps'),
-      lede: tr('Taskdesk runs on a small server that stays on while your computer sleeps, so your agents keep working and you can reach them from your phone.'),
+      lede: tr('Dreamshift runs on a small server that stays on while your computer sleeps, so your agents keep working and you can reach them from your phone.'),
       foot: {
         back: leave,
         primary: {
@@ -409,8 +409,8 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
           </div>
           <DataFlow />
           {cloudOn && (
-            <Button variant="ghost" size="sm" className="tw-local" onClick={openCloud} tip={tr('Taskdesk runs the server for you: sign in to Taskdesk Cloud (C)')}>
-              {tr('Taskdesk Cloud (hosted)')}
+            <Button variant="ghost" size="sm" className="tw-local" onClick={openCloud} tip={tr('Dreamshift runs the server for you: sign in to Dreamshift Cloud (C)')}>
+              {tr('Dreamshift Cloud (hosted)')}
             </Button>
           )}
           {ctx.canLocal && (
@@ -419,7 +419,7 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
             </Button>
           )}
           {demoOn && (
-            <Button variant="ghost" size="sm" className="tw-local" onClick={openDemo} tip={tr('Try Taskdesk with sample chats first. Nothing leaves this computer (D)')}>
+            <Button variant="ghost" size="sm" className="tw-local" onClick={openDemo} tip={tr('Try Dreamshift with sample chats first. Nothing leaves this computer (D)')}>
               {tr('Try the demo')}
             </Button>
           )}
@@ -456,22 +456,22 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
     const ownChoices: { id: 'install' | 'invite'; title: string; about: string; icon: React.ReactNode; badge?: string }[] = [
       {
         id: 'install',
-        title: tr('Taskdesk is not on the server yet'),
-        about: tr('Install Taskdesk on an Ubuntu server you already rent. You run one command and Taskdesk does the rest.'),
+        title: tr('Dreamshift is not on the server yet'),
+        about: tr('Install Dreamshift on an Ubuntu server you already rent. You run one command and Dreamshift does the rest.'),
         icon: <I.terminal />,
         badge: tr('Default'),
       },
       {
         id: 'invite',
-        title: tr('Taskdesk is already installed on my server'),
+        title: tr('Dreamshift is already installed on my server'),
         about: tr('You set it up before and have an invite link from it.'),
         icon: <I.globe />,
       },
     ];
     screen = {
       mascot: tr('Quick check — then we will connect it.'),
-      title: tr('Is Taskdesk already on your server?'),
-      lede: tr('Choose whether you need to install Taskdesk on this server or connect to an existing installation.'),
+      title: tr('Is Dreamshift already on your server?'),
+      lede: tr('Choose whether you need to install Dreamshift on this server or connect to an existing installation.'),
       foot: {
         back: backFoot,
         primary: {
@@ -480,7 +480,7 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
         },
       },
       body: (
-        <div className="tour-uses stack" role="radiogroup" aria-label={tr('Taskdesk on your server')}>
+        <div className="tour-uses stack" role="radiogroup" aria-label={tr('Dreamshift on your server')}>
           {ownChoices.map((o, i) => (
             <TourChoice
               key={o.id}
@@ -504,7 +504,7 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
     screen = {
       mascot: tr('Any of these works. The first one fits you best.'),
       title: tr('Which hosting company should run your server?'),
-      lede: tr('You rent the server there and pay them directly. Taskdesk does the setup.'),
+      lede: tr('You rent the server there and pay them directly. Dreamshift does the setup.'),
       foot: {
         back: backFoot,
         primary: {
@@ -536,7 +536,7 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
     screen = {
       mascot: tr('This is the only fiddly part, promise.'),
       title: tr('Connect your {company} account', { company: companyName }),
-      lede: tr('Taskdesk rents the server in your {company} account. For that it needs an API key: a password that only lets Taskdesk manage servers there.', { company: companyName }),
+      lede: tr('Dreamshift rents the server in your {company} account. For that it needs an API key: a password that only lets Dreamshift manage servers there.', { company: companyName }),
       foot: { back: backFoot, primary: { label: busy ? tr('Checking the key…') : tr('Continue'), onClick: sendKey, disabled: !key.trim() || busy, busy } },
       body: (
         <>
@@ -589,7 +589,7 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
     screen = {
       mascot: setupKind ? tr('Pick the VPS, I do the rest.') : tr('The recommended size is plenty to start.'),
       title: tr('Choose your server'),
-      lede: setupKind ? tr('Taskdesk sets up one VPS you bought at {company}. Only a VPS that is not set up yet shows here.', { company: companyName }) : tr('The recommended size fits one person with several agents at once.'),
+      lede: setupKind ? tr('Dreamshift sets up one VPS you bought at {company}. Only a VPS that is not set up yet shows here.', { company: companyName }) : tr('The recommended size fits one person with several agents at once.'),
       foot: { back: backFoot, primary: { label, onClick: rent, disabled: !ready || !!create?.busy || renting, busy: renting } },
       body: !create || create.step !== 'plan' ? (
         <Skeleton shape="block" />
@@ -645,7 +645,7 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
           {create.pending && (
             <div className="tw-box bad">
               <b>{tr('A server creation at {company} did not finish', { company: create.pending.providerName })}</b>
-              <span>{tr('It may have made a server. Taskdesk looks for that server before it makes a new one.')}</span>
+              <span>{tr('It may have made a server. Dreamshift looks for that server before it makes a new one.')}</span>
               <div className="tw-row">
                 <Button size="sm" onClick={() => openUrl('console')}>
                   {tr('Open {company}', { company: create.pending.providerName })}
@@ -679,7 +679,7 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
     screen = {
       mascot: tr('Plenty of choice out there.'),
       title: tr('Which hosting company?'),
-      lede: tr('You create the server there yourself, with a short setup text from Taskdesk. Or a coding agent does it for you.'),
+      lede: tr('You create the server there yourself, with a short setup text from Dreamshift. Or a coding agent does it for you.'),
       wide: true,
       foot: { back: backFoot, primary: { label: tr('Continue'), onClick: () => go({ other: pick }), disabled: !others.length && pick !== 'agent' } },
       body: (
@@ -744,7 +744,7 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
     screen = {
       mascot: tr('Take your time, I’ll wait here.'),
       title: tr('Create your server at {company}', { company: companyName }),
-      lede: kind === 'line' ? tr('You create the server in your {company} account, then paste a short setup text into its console. It installs Taskdesk on its own.', { company: companyName }) : tr('You create the server in your {company} account. A short setup text makes it install Taskdesk on its own.', { company: companyName }),
+      lede: kind === 'line' ? tr('You create the server in your {company} account, then paste a short setup text into its console. It installs Dreamshift on its own.', { company: companyName }) : tr('You create the server in your {company} account. A short setup text makes it install Dreamshift on its own.', { company: companyName }),
       foot: { back: backFoot, primary: { label: tr('I created the server'), onClick: () => go({ useKey: false }), disabled: !p } },
       body: !p ? (
         startErr ? <p className="tm-note err">{startErr}</p> : <Skeleton shape="block" />
@@ -771,7 +771,7 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
                   go({ useKey: true });
                 }}
               >
-                {tr('Let Taskdesk set it up with an API key')}
+                {tr('Let Dreamshift set it up with an API key')}
               </Button>
             </p>
           )}
@@ -789,7 +789,7 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
     screen = {
       mascot: tr('One line, and the server does the rest.'),
       title: tr('Run one command on your server'),
-      lede: tr('Sign in to your server (SSH, or the browser console of your hosting company) and run this as root. It installs Taskdesk; you watch the progress here.'),
+      lede: tr('Sign in to your server (SSH, or the browser console of your hosting company) and run this as root. It installs Dreamshift; you watch the progress here.'),
       foot: { back: backFoot, primary: { label: tr('I ran the command'), onClick: () => go(), disabled: !line } },
       body: (
         <>
@@ -799,7 +799,7 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
                 <span className="wz-paste-title">
                   <b>{tr('The command')}</b>
                   <InfoTip label={tr('Server requirements')}>
-                    {tr('Your server needs Ubuntu 24.04, 4 CPUs and 8 GB memory, and should be used only for Taskdesk. The command works once, for this setup.')}
+                    {tr('Your server needs Ubuntu 24.04, 4 CPUs and 8 GB memory, and should be used only for Dreamshift. The command works once, for this setup.')}
                   </InfoTip>
                 </span>
                 <Button size="sm" onClick={copyLine} tip={tr('Copy the command (C)')}>
@@ -821,7 +821,7 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
     screen = {
       mascot: tr('Your coding agent can handle this.'),
       title: tr('Let your coding agent set it up'),
-      lede: tr('Paste this into Claude Code, Codex or another coding agent. It creates a server or uses one you have, and installs Taskdesk on it.'),
+      lede: tr('Paste this into Claude Code, Codex or another coding agent. It creates a server or uses one you have, and installs Dreamshift on it.'),
       foot: { back: backFoot, primary: { label: tr('I started my agent'), onClick: () => go(), disabled: !prompt } },
       body: prompt ? (
         <div className="tw-paste">
@@ -1034,7 +1034,7 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
             />
           </div>
           {joinErr && <p className="tm-note err">{joinErr}</p>}
-          <p className="tour-note">{tn('Where to find it: on a computer that already uses this server, open Settings › Environments › Taskdesk network › Add a computer. Or ask the person who set it up. On the server itself, {cmd} makes a new one.', { cmd: <code>sudo taskdesk-join</code> })}</p>
+          <p className="tour-note">{tn('Where to find it: on a computer that already uses this server, open Settings › Environments › Dreamshift network › Add a computer. Or ask the person who set it up. On the server itself, {cmd} makes a new one.', { cmd: <code>sudo taskdesk-join</code> })}</p>
         </form>
       ),
     };

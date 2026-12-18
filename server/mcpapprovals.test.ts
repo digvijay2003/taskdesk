@@ -1,4 +1,4 @@
-// A project's .mcp.json servers that the person approved in Claude Code reach a Taskdesk session in that folder.
+// A project's .mcp.json servers that the person approved in Claude Code reach a Dreamshift session in that folder.
 // Claude Code's trust rule: ~/.claude/settings.json counts, .claude/settings.local.json only when git does not track it,
 // and the checked-in .claude/settings.json only in a folder the person trusted (hasTrustDialogAccepted); a
 // disabledMcpjsonServers entry counts from every file.

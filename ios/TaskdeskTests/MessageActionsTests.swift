@@ -77,6 +77,13 @@ final class MessageActionsTests: XCTestCase {
         XCTAssertEqual(links[2].label, "Docs")
     }
 
+    /// A link in bold ends where the chat ends it, without its "**" (web/panellinks.test.ts, #4721).
+    func testChatLinksEndWhereTheChatEndsThem() {
+        let evs = [ChatEvent(id: "a1", at: 1, kind: "assistant", text: "Live at **http://localhost:5173**!")]
+        XCTAssertEqual(ChatLinks.extract(evs).map(\.url), ["http://localhost:5173"])
+    }
+
+
     func testQueuedEditRestoreExtractsQuoteAndBody() {
         let evs = [
             ChatEvent(id: "a1", at: 1, kind: "assistant", text: "Hello world"),

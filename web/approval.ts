@@ -1,6 +1,6 @@
 // Approval cards (server/approval.ts): a passkey OK on a page of another site. The passkey belongs to that page's
 // origin, so the page opens in a window of its own on this device: in the desktop app a small Chrome app window when
-// Chrome is there, else the default browser (electron/approval.cjs), in a browser a popup. When the card is answered (Taskdesk saw the approval, or the person
+// Chrome is there, else the default browser (electron/approval.cjs), in a browser a popup. When the card is answered (Dreamshift saw the approval, or the person
 // tapped Approved), the window closes again.
 import { useEffect, useState } from "react";
 import type { ChatEvent } from "./api.ts";
@@ -14,7 +14,7 @@ const popups = new Map<string, Window | null>();
 
 export const approvalOf = (ev: ChatEvent): Approval | undefined => (ev.kind === "ask" ? (ev as { approval?: Approval }).approval : undefined);
 
-/** Whether the site's request ended: Taskdesk saw it (`expired`), or its time passed before the server's next round. */
+/** Whether the site's request ended: Dreamshift saw it (`expired`), or its time passed before the server's next round. */
 export const approvalGone = (a: Approval, now: number) => !a.done && (!!a.expired || (!!a.expires && a.expires <= now));
 
 /** A time of day on this device, e.g. "09:00". */
@@ -47,7 +47,7 @@ export function openApproval(url: string) {
     void app.openApproval(url);
     return;
   }
-  // A popup keeps Taskdesk open behind it; a blocked popup falls back to a tab.
+  // A popup keeps Dreamshift open behind it; a blocked popup falls back to a tab.
   const w = window.open(url, "taskdesk-approval", popupFeatures(window.screen as Screen & { availLeft?: number; availTop?: number })) ?? window.open(url, "_blank");
   popups.set(url, w);
 }

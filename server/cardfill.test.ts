@@ -232,8 +232,8 @@ test('submit only when asked and approved; a deny is final; the approval page na
   const g = sl.loginGrantsOf('alice')[0];
   assert.equal(g.submit, true);
   const t = macEnd.askText({ id: g.id, rev: 1, person: 'alice', taskTitle: g.taskTitle, reason: g.reason, sites: g.sites, items: [{ title: g.items[0].title, host: 'portal.example.com', vault: VAULT }], minutes: g.minutes, sealed: {}, vaultNames: { [SLUG]: VAULT }, kind: 'card', amount: '$20', submit: true });
-  assert.equal(t.title, 'Taskdesk: pay $20 on example.com?');
-  assert.match(t.info, /One payment, Taskdesk presses pay/);
+  assert.equal(t.title, 'Dreamshift: pay $20 on example.com?');
+  assert.match(t.info, /One payment, Dreamshift presses pay/);
   await phoneApprove(g.id);
   const r = await p;
   assert.match(r.text, /pay button was pressed/);
@@ -286,7 +286,7 @@ test('card_fill says plainly what the item lacks (no expiry date) and never pres
   assert.match(flow.cardList(ctx).text, /no expiry date in the password manager \(fields that could hold it: Ablaufdatum \(MonthYear\): 999999\)/);
   sl.setIndex('alice', { name: VAULT, cards: [{ id: CARD, title: 'Company card', last4: '4242', expHint: 'Gültigkeitsdatum (Unsupported): empty' }] });
   assert.match(flow.cardList(ctx).text, /fields that could hold it: Gültigkeitsdatum \(Unsupported\): empty\)/);
-  assert.doesNotMatch(flow.cardList(ctx).text, /types the expiry|Gültig bis/, 'no advice to retype the expiry: Taskdesk reads it itself');
+  assert.doesNotMatch(flow.cardList(ctx).text, /types the expiry|Gültig bis/, 'no advice to retype the expiry: Dreamshift reads it itself');
   sl.setIndex('alice', { name: VAULT, cards: [{ id: CARD, title: 'Company card', last4: '4242', expHint: 'Notes (Text): 4242' }] });
   assert.equal(sl.vaultsOf('alice')[0].cards?.[0].expHint, undefined);
   sl.putVault('alice', { ...sl.vaultsOf('alice')[0], cards: [{ id: CARD, title: 'Company card', last4: '4242' }] });
@@ -399,7 +399,7 @@ test('a payment form with its fields in a cross-origin iframe: filled, masked, s
       assert.equal(r.submitted, false);
       assert.equal(r.error, undefined, JSON.stringify(r.missing));
       assert.ok(!JSON.stringify(r).includes(NUMBER) && !JSON.stringify(r).includes(`"${CVC}"`));
-      // What the page has now (read by Taskdesk itself, inside the iframe's own target).
+      // What the page has now (read by Dreamshift itself, inside the iframe's own target).
       const { targetInfos } = await cdp.call<{ targetInfos: { targetId: string; type: string; url: string }[] }>('Target.getTargets');
       const iframe = (targetInfos as { targetId: string; type: string; url: string; parentId?: string }[]).find((t) => t.type === 'iframe' && t.parentId === tab)!;
       assert.ok(iframe, 'the card fields are in an out-of-process iframe');

@@ -378,7 +378,7 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
           ))}
           {groups.type.filter((r) => r.name.startsWith("font-")).map((r) => (
             <div key={r.name} className="dg-row">
-              <span className="dg-sample" style={{ fontFamily: `var(--${r.name})` }}>{/* i18n-ignore */}Taskdesk 0123456789</span>
+              <span className="dg-sample" style={{ fontFamily: `var(--${r.name})` }}>{/* i18n-ignore */}Dreamshift 0123456789</span>
               <Name r={r} />
             </div>
           ))}
@@ -654,7 +654,7 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
             </Notice>
           ))}
           <Notice tone="warn" action={<Button size="sm">{tr("Update")}</Button>} onClose={() => {}}>
-            {tr("Taskdesk is 23 changes behind. Update now, chats resume by themselves.")}
+            {tr("Dreamshift is 23 changes behind. Update now, chats resume by themselves.")}
           </Notice>
           {NOTICE_TONES.map((t) => (
             <Notice key={t} tone={t} inline>

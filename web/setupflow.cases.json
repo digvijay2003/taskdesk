@@ -60,14 +60,14 @@
       "id": "own-server",
       "code": "S2b",
       "phase": "server",
-      "title": "Is Taskdesk already on your server?",
+      "title": "Is Dreamshift already on your server?",
       "primary": "Continue",
       "optional": false,
       "phone": true,
       "words": [
-        "Taskdesk is not on the server yet",
+        "Dreamshift is not on the server yet",
         "Default",
-        "Taskdesk is already installed on my server"
+        "Dreamshift is already installed on my server"
       ]
     },
     {
@@ -201,7 +201,7 @@
       "phone": true,
       "words": [
         "First name",
-        "What will you use Taskdesk for? Pick one or both.",
+        "What will you use Dreamshift for? Pick one or both.",
         "Everyday work",
         "Also for code"
       ]
@@ -268,7 +268,7 @@
       "id": "intro",
       "code": "P7",
       "phase": "start",
-      "title": "Now let’s make Taskdesk yours",
+      "title": "Now let’s make Dreamshift yours",
       "primary": "Start setup with my agent",
       "optional": false,
       "phone": true,

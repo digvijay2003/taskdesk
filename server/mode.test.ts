@@ -53,7 +53,7 @@ test('the Mac is the default and ignores the server variables', () => {
   assert.deepEqual(r.hosts, []);
   assert.deepEqual(r.caps, { keychain: true, electron: true, awake: true, dictation: true, chromeLocal: true });
   assert.deepEqual(r.login, {});
-  // Windows keeps the machine's own folders, with Taskdesk's own tools in front of them (cleanEnv).
+  // Windows keeps the machine's own folders, with Dreamshift's own tools in front of them (cleanEnv).
   if (process.platform === 'win32') {
     assert.ok((r.path as string[])[0].replaceAll('\\', '/').endsWith('.taskdesk/bin'), `tools first: ${(r.path as string[])[0]}`);
     assert.ok((r.path as string[]).length > 1, `then the machine's own folders: ${JSON.stringify(r.path as string[])}`);
@@ -76,7 +76,7 @@ test('server mode: one token from the environment, no Keychain, no secrets in th
   assert.deepEqual(r.caps, { keychain: false, electron: false, awake: false, dictation: true, chromeLocal: false });
   assert.deepEqual(r.leaked, []);
   // The Node that runs the service comes right after ~/.local/bin unless it is a system one (#3429).
-  if (process.platform === 'win32') assert.ok(r.path.length > 1, "the machine's own folders follow Taskdesk's tools");
+  if (process.platform === 'win32') assert.ok(r.path.length > 1, "the machine's own folders follow Dreamshift's tools");
   else assert.equal(r.path[1], serviceNodeDir()[0] ?? '/usr/local/bin');
   assert.deepEqual(r.login, { CLAUDE_CODE_OAUTH_TOKEN: 'sk-test-token' });
   assert.equal(r.accounts.length, 1);
@@ -91,7 +91,7 @@ test('server mode: one token from the environment, no Keychain, no secrets in th
   assert.match(r.keyCmd, /secret set OPENROUTER_API_KEY/);
 });
 
-test("server mode: Taskdesk's `#!/usr/bin/env node` launchers run on the service's own Node (#3429)", { skip: process.platform === 'win32' ? 'a POSIX `env node` launcher' : serviceNodeDir().length === 0 && 'the service runs a system Node: the PATH is unchanged' }, () => {
+test("server mode: Dreamshift's `#!/usr/bin/env node` launchers run on the service's own Node (#3429)", { skip: process.platform === 'win32' ? 'a POSIX `env node` launcher' : serviceNodeDir().length === 0 && 'the service runs a system Node: the PATH is unchanged' }, () => {
   // codexas.ts and codexlocal.ts start through `env node`. With /usr/bin ahead of the service's Node, a /usr/bin/node
   // that is older or has no TypeScript support ran them, and every Codex turn failed with ERR_UNKNOWN_FILE_EXTENSION.
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'td-mode-home-'));
@@ -382,7 +382,7 @@ out.walt1 = await a.loginFor('walt');
 out.waltPinPersonal = (await a.loginFor('walt', { accountPin: 'personal' }))?.accountId;
 out.nobody = await a.loginFor('ghost');
 out.global = a.claudeLogin();
-// Taskdesk's own small calls without a task: the company's account, never a person's own one.
+// Dreamshift's own small calls without a task: the company's account, never a person's own one.
 out.shared1 = a.sharedLogin()?.accountId;
 out.files = fs.readdirSync(path.join(S, 'claude')).sort();
 out.modes = out.files.map((f) => (fs.statSync(path.join(S, 'claude', f)).mode & 0o777).toString(8));

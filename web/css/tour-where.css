@@ -2,7 +2,7 @@
    the install live; the three short cards after a server's setup (web/Onboarding.tsx). */
 .tour-card.tw-wide { width: min(820px, 100%); }
 
-/* Self-hosted and Taskdesk Cloud side by side; one under the other on a narrow window. */
+/* Self-hosted and Dreamshift Cloud side by side; one under the other on a narrow window. */
 .tw-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 6px 0 4px; }
 @media (max-width: 640px) { .tw-cards { grid-template-columns: 1fr; } }
 .tw-cards .tour-use { padding: 20px 20px 22px; gap: 8px; }
@@ -31,7 +31,7 @@
 .tw-flash { color: var(--add); }
 .tw-agent { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px 14px; border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-card); font-size: var(--fs-sm); color: var(--ink-muted); }
 .tw-agent b { color: var(--ink); }
-/* The provider list's two groups: the ones Taskdesk creates with an API key ("Automatic"), then the ones with steps. */
+/* The provider list's two groups: the ones Dreamshift creates with an API key ("Automatic"), then the ones with steps. */
 .tw-prov-group { margin: 6px 0 0; font-size: var(--fs-2xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-faint); }
 .tw-prov-group:first-child { margin-top: 0; }
 /* One quiet line under the providers: the prompt for a coding agent (a server the person has, or any provider). */

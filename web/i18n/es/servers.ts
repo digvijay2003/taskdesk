@@ -18,16 +18,16 @@ export const ES_SERVERS: Record<string, string> = {
   "Manage servers…": "Gestionar servidores…",
   "Server address": "Dirección del servidor",
   "Current": "Actual",
-  "Another Taskdesk server; it joins your list": "Otro servidor de Taskdesk; se añade a tu lista",
+  "Another Dreamshift server; it joins your list": "Otro servidor de Dreamshift; se añade a tu lista",
   "Connect to another server with its join code or address": "Conectar con otro servidor mediante su código de unión o su dirección",
-  "Open another Taskdesk server in this browser": "Abrir otro servidor de Taskdesk en este navegador",
+  "Open another Dreamshift server in this browser": "Abrir otro servidor de Dreamshift en este navegador",
   "Forget this server on this device; nothing on it is deleted": "Olvidar este servidor en este dispositivo; no se elimina nada de él",
   "The server this app shows. Add server… opens the start page with the address field; Cancel there keeps this one.":
     "El servidor que muestra esta app. «Añadir servidor…» abre la página de inicio con el campo de dirección; «Cancelar» allí conserva este.",
   "Every server this device was connected to. Switch with ⌥⌘1 to ⌥⌘9 or G S; the list stays on this device.":
     "Todos los servidores a los que se ha conectado este dispositivo. Cambia con ⌥⌘1 a ⌥⌘9 o G S; la lista se queda en este dispositivo.",
-  "The address of another Taskdesk server, as you open it in this browser. This browser keeps it in its list of servers.":
-    "La dirección de otro servidor de Taskdesk, tal como lo abres en este navegador. Este navegador lo guarda en su lista de servidores.",
+  "The address of another Dreamshift server, as you open it in this browser. This browser keeps it in its list of servers.":
+    "La dirección de otro servidor de Dreamshift, tal como lo abres en este navegador. Este navegador lo guarda en su lista de servidores.",
   "Type the server's address.": "Escribe la dirección del servidor.",
   "This is not a web address.": "Esto no es una dirección web.",
   "The address must start with https:// or http://.": "La dirección debe empezar por https:// o http://.",

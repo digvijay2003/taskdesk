@@ -1,16 +1,16 @@
-// GitHub sign-in through Taskdesk's own GitHub App ("Taskdesk Agents", github.com/apps/taskdesk-agents) instead of the
+// GitHub sign-in through Dreamshift's own GitHub App ("Dreamshift Agents", github.com/apps/taskdesk-agents) instead of the
 // GitHub CLI's OAuth app. The CLI's login always asks for `repo` (every repository the person can reach), `read:org`
 // and `gist`; a GitHub App's user token only reaches the repositories the person picks when they install the app, and
 // only with the app's permissions (contents, pull requests, issues, workflows, actions, statuses: write; checks: read; repository creation; starring; no administration).
 //
 //   taskdesk github login     device code sign-in (prints the code and github.com/login/device), then the repo choice
-//   taskdesk github refresh   renews the token when it ends within the hour (Taskdesk runs it every 30 minutes); on a
+//   taskdesk github refresh   renews the token when it ends within the hour (Dreamshift runs it every 30 minutes); on a
 //                             server (--only-app) it also signs out any other GitHub login of gh: there the app is the
 //                             only way (a security rule, so agents never hold unlimited GitHub access). A person's own
 //                             computer keeps the login they chose.
 //   taskdesk github status    who is signed in, until when, and which repositories the token reaches
 //   taskdesk github app       which GitHub App the sign-in uses; `app set --slug <s> --client-id <id>` uses the
-//                             person's own app instead (self-hosting), `app reset` goes back to Taskdesk Agents
+//                             person's own app instead (self-hosting), `app reset` goes back to Dreamshift Agents
 //   taskdesk github logout    signs out: gh forgets every github.com account and the app's token file goes (Settings ›
 //                             Connectors › GitHub › Sign out, the person's own click). git's credential helper stays
 //                             (it only asks gh, which then has nothing: git cannot fall back to other saved
@@ -19,13 +19,13 @@
 //
 // The token goes to the GitHub CLI (`gh auth login --with-token`) and git uses it through `gh auth setup-git`, so every
 // tool that used the CLI's login before keeps working. User tokens last 8 hours; the refresh token (6 months) renews
-// them. A device flow token renews without the client secret, so nothing secret ships with Taskdesk.
+// them. A device flow token renews without the client secret, so nothing secret ships with Dreamshift.
 //
-// Own GitHub App: a person (or a self-hosted server's people) can use a GitHub App of their own instead of Taskdesk
+// Own GitHub App: a person (or a self-hosted server's people) can use a GitHub App of their own instead of Dreamshift
 // Agents: its slug and client ID (device flow enabled, no secret) in github-app-config.json next to the token. A token
 // belongs to the app that issued it: changing the app drops the saved token (and gh's copy of it), and `refresh`
 // never sends a refresh token to another client ID than the one recorded with it (`client_id` in the record; records
-// from before it were made by Taskdesk Agents). docs/github-app.md.
+// from before it were made by Dreamshift Agents). docs/github-app.md.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -43,7 +43,7 @@ export const TOKEN_FILE = path.join(CONFIG_DIR, 'github-app.json')
 export const APP_CONFIG = 'github-app-config.json'
 const appConfigOf = (file = TOKEN_FILE) => path.join(path.dirname(file), APP_CONFIG)
 
-/** The GitHub App the sign-in uses: the person's own when one is set (and valid), else Taskdesk Agents. */
+/** The GitHub App the sign-in uses: the person's own when one is set (and valid), else Dreamshift Agents. */
 export function appFor(file = TOKEN_FILE) {
   try {
     const c = JSON.parse(fs.readFileSync(appConfigOf(file), 'utf8'))
@@ -53,11 +53,11 @@ export function appFor(file = TOKEN_FILE) {
   return { ...DEFAULT_APP, own: false }
 }
 
-/** The client ID a saved token belongs to (records from before `client_id` came from Taskdesk Agents). */
+/** The client ID a saved token belongs to (records from before `client_id` came from Dreamshift Agents). */
 export const tokenClientId = t => (typeof t?.client_id === 'string' && t.client_id ? t.client_id : DEFAULT_APP.clientId)
 
 /**
- * Sets the person's own GitHub App (`app` = { slug, clientId }) or goes back to Taskdesk Agents (`app` = null).
+ * Sets the person's own GitHub App (`app` = { slug, clientId }) or goes back to Dreamshift Agents (`app` = null).
  * Another client ID than the one of the saved token signs out: the token file goes, and gh forgets the token when it
  * is the one gh holds (another app's token must not keep working in git and gh). Returns the app now in use, whether
  * it changed and `signedOut`.
@@ -138,7 +138,7 @@ function saveToken(t, file = TOKEN_FILE) {
 /**
  * The key name connectors use for the app's token: `Authorization: Bearer ${GITHUB_APP_TOKEN}`. It is not in the key
  * store; the kit and the gateway read it from the person's github-app.json each call (`appTokenAt`), so the connector
- * always gets the token Taskdesk renewed last and reaches the same repositories as gh and git.
+ * always gets the token Dreamshift renewed last and reaches the same repositories as gh and git.
  */
 export const APP_TOKEN_KEY = 'GITHUB_APP_TOKEN'
 
@@ -274,7 +274,7 @@ export function logout({ file = TOKEN_FILE, cli = ghCli } = {}) {
   return { signedOut: !!t || accounts.length > 0 || hadToken, login: t?.login ?? accounts[0] ?? null, left }
 }
 
-/** One way only (a security rule): the GitHub CLI may hold only the token of Taskdesk's GitHub App. Any other login
+/** One way only (a security rule): the GitHub CLI may hold only the token of Dreamshift's GitHub App. Any other login
  *  on github.com (the GitHub CLI's own `gh auth login` with `repo` over every repository, a personal access token) is
  *  signed out; with the app's token saved, that token goes back to gh instead. Returns what it did. */
 export function onlyAppLogin({ file = TOKEN_FILE, cli = ghCli, gh = giveToGh } = {}) {
@@ -298,9 +298,9 @@ export async function login({ log = console.log, fetchImpl = fetch, file = TOKEN
   const app = appFor(file)
   const start = await post('https://github.com/login/device/code', { client_id: app.clientId }, fetchImpl)
   if (start.error) throw new Error(`GitHub refused the sign-in: ${start.error_description || start.error}`)
-  log('Sign in to GitHub for Taskdesk.')
+  log('Sign in to GitHub for Dreamshift.')
   log(`Your one-time code: ${start.user_code}`)
-  log(`Type it at ${start.verification_uri} (on any device), then authorize ${app.own ? `your GitHub App "${app.slug}"` : '"Taskdesk Agents"'}.`)
+  log(`Type it at ${start.verification_uri} (on any device), then authorize ${app.own ? `your GitHub App "${app.slug}"` : '"Dreamshift Agents"'}.`)
   let interval = (start.interval || 5) * 1000
   const until = Date.now() + (start.expires_in || 900) * 1000
   let answer = null
@@ -339,11 +339,11 @@ async function repoChoice(token, { log, fetchImpl, wait, pause = sleep, app = DE
   const url = installUrl(app)
   let r = await reachableRepos(token, fetchImpl)
   if (r.installations.length) {
-    log(`Taskdesk can use ${r.repos.length} repositor${r.repos.length === 1 ? 'y' : 'ies'}. Add or remove some at https://github.com/settings/installations`)
+    log(`Dreamshift can use ${r.repos.length} repositor${r.repos.length === 1 ? 'y' : 'ies'}. Add or remove some at https://github.com/settings/installations`)
     return
   }
-  // Taskdesk Agents is installed on Taskdesk's own repository; an own app is not, so bug reports go privately.
-  if (!app.own) log('Bug reports work now: Taskdesk opens issues on its own repository as you.')
+  // Dreamshift Agents is installed on Dreamshift's own repository; an own app is not, so bug reports go privately.
+  if (!app.own) log('Bug reports work now: Dreamshift opens issues on its own repository as you.')
   log('')
   log('Agents should code for you too? Pick the repositories they may work in (optional, all or only some):')
   log(url)
@@ -353,7 +353,7 @@ async function repoChoice(token, { log, fetchImpl, wait, pause = sleep, app = DE
     await pause(5000)
     r = await reachableRepos(token, fetchImpl).catch(() => r)
     if (r.installations.length) {
-      log(`Done: Taskdesk can use ${r.repos.length} repositor${r.repos.length === 1 ? 'y' : 'ies'}.`)
+      log(`Done: Dreamshift can use ${r.repos.length} repositor${r.repos.length === 1 ? 'y' : 'ies'}.`)
       return
     }
   }
@@ -417,7 +417,7 @@ export async function githubCommand(sub, flags = {}) {
     // On a server (the service passes --only-app every 30 minutes) any GitHub login that did not come through the app
     // is signed out. The person's own computer keeps whatever login they chose there (gh auth login, VS Code, ...).
     const dropped = flags.onlyApp ? onlyAppLogin() : 'ok'
-    if (dropped === 'removed') console.log('Signed out a GitHub login that did not come through Taskdesk\'s GitHub App (only that way is allowed).')
+    if (dropped === 'removed') console.log('Signed out a GitHub login that did not come through Dreamshift\'s GitHub App (only that way is allowed).')
     const r = await refresh({ force: !!flags.force })
     const ended = r === 'expired' || r === 'other-app'
     if (!flags.quiet || ended) console.log(r === 'expired' ? 'The GitHub sign-in ended: sign in again (taskdesk github login).' : r === 'other-app' ? 'The GitHub sign-in ended: it was made with another GitHub App than the one set now. Sign in again (taskdesk github login).' : r)
@@ -428,7 +428,7 @@ export async function githubCommand(sub, flags = {}) {
   if (sub === 'status' || !sub) {
     const t = loadToken()
     const app = appFor()
-    console.log(app.own ? `GitHub App: ${app.slug} (your own, client ID ${app.clientId})` : 'GitHub App: Taskdesk Agents (taskdesk-agents)')
+    console.log(app.own ? `GitHub App: ${app.slug} (your own, client ID ${app.clientId})` : 'GitHub App: Dreamshift Agents (taskdesk-agents)')
     if (!t) return console.log('Not signed in through the GitHub App (taskdesk github login).')
     const ends = t.expires_at ? new Date(t.expires_at).toLocaleString() : 'never'
     console.log(`${t.login ?? '?'} · token until ${ends}`)
@@ -464,12 +464,12 @@ function appCommand(flags) {
   try {
     if (flags.action === 'set' || flags.action === 'reset') {
       const r = setApp(flags.action === 'set' ? { slug: flags.slug, clientId: flags.clientId } : null)
-      const words = r.app.own ? `Uses your GitHub App ${r.app.slug} now.` : 'Uses Taskdesk Agents now.'
+      const words = r.app.own ? `Uses your GitHub App ${r.app.slug} now.` : 'Uses Dreamshift Agents now.'
       return out(view(r.app, { changed: r.changed, signedOut: r.signedOut }), r.signedOut ? `${words} The old sign-in belonged to the other app and is gone: sign in again (taskdesk github login).` : words)
     }
     if (flags.action) throw new Error('taskdesk github app [set --slug <slug> --client-id <id> | reset] [--json]')
     const app = appFor()
-    return out(view(app), `${app.own ? `Your own GitHub App: ${app.slug} (client ID ${app.clientId})` : 'Taskdesk Agents (the default)'}\nRepositories: ${installUrl(app)}`)
+    return out(view(app), `${app.own ? `Your own GitHub App: ${app.slug} (client ID ${app.clientId})` : 'Dreamshift Agents (the default)'}\nRepositories: ${installUrl(app)}`)
   } catch (e) {
     if (!flags.json) throw e
     console.log(JSON.stringify({ ok: false, error: e.message }))

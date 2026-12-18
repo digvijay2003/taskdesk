@@ -31,11 +31,11 @@ object Push {
     private val _configured = MutableStateFlow<Boolean?>(null)
     private var loaded = false
 
-    /** This phone's own switch: off, Taskdesk sends it nothing (server/push.ts `muted`). */
+    /** This phone's own switch: off, Dreamshift sends it nothing (server/push.ts `muted`). */
     val enabled: StateFlow<Boolean> get() = _enabled
     /** The kinds this phone does not want (server/push.ts `off`). Empty: every kind comes. */
     val off: StateFlow<Set<String>> get() = _off
-    /** Whether Taskdesk can reach this phone (the last registration's `configured`; null: not known yet). */
+    /** Whether Dreamshift can reach this phone (the last registration's `configured`; null: not known yet). */
     val configured: StateFlow<Boolean?> get() = _configured
 
     /** Reads the saved switches once (the first call that has a Context). */
@@ -59,7 +59,7 @@ object Push {
     /**
      * Sends the token to every saved server (docs/multi-server-push.md: notifications come from all of them), each with
      * its own `sid`: on every start and return to the front, after pairing, a switch and a changed setting (tokens
-     * can change). A server that is not the current one is skipped (its node on the Taskdesk network would stop the
+     * can change). A server that is not the current one is skipped (its node on the Dreamshift network would stop the
      * current one's); it was registered while it was current and stays registered.
      */
     fun register(ctx: Context, token: String? = null) {

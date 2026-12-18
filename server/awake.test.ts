@@ -1,9 +1,11 @@
 // Keep awake on Linux (server/awake.ts with the holder of server/awakehold.ts), end to end: the real module runs in a
 // child process that believes it is on Linux, with a stand-in `systemd-inhibit` on the PATH that refuses like polkit
 // until the person has installed the rule (a file), then runs the holder. Nothing touches this computer's sleep.
+// Server mode has no keep awake (mode.ts, SETUP.md); startAwake() must not take over SIGTERM/SIGINT from the
+// server's graceful drain handler in index.ts (onStop).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -44,7 +46,8 @@ process.exit(0);
 `,
     );
     const r = spawnSync(process.execPath, [child], {
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOME: dir, TASKDESK_DATA: path.join(dir, 'data'), TASKDESK_PORT: '5299' },
+      // Not server mode: this checks the Linux desktop holder; server mode has no keep awake (mode.ts).
+      env: { ...process.env, TASKDESK_MODE: '', PATH: `${bin}:${process.env.PATH}`, HOME: dir, TASKDESK_DATA: path.join(dir, 'data'), TASKDESK_PORT: '5299' },
       encoding: 'utf8',
       timeout: 30_000,
     });
@@ -52,6 +55,28 @@ process.exit(0);
     assert.match(r.stdout, /held again/);
     // The re-check started the refused holder several times; the log names it once.
     assert.equal(r.stderr.match(/the holder ended: Failed to inhibit: Access denied/g)?.length, 1, r.stderr);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('server mode: startAwake leaves SIGTERM to the server so its drain can finish', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-awake-'));
+  try {
+    const script = `
+      import { startAwake } from './server/awake.ts';
+      process.on('SIGTERM', () => setTimeout(() => { console.log('drained'); process.exit(0); }, 30));
+      startAwake();
+      process.emit('SIGTERM', 'SIGTERM');
+      setTimeout(() => { console.log('awake-exited-before-drain'); process.exit(1); }, 500);
+    `;
+    const out = execFileSync(process.execPath, ['--import', './server/testenv.ts', '--input-type=module', '-e', script], {
+      cwd: path.resolve(import.meta.dirname, '..'),
+      env: { ...process.env, TASKDESK_MODE: 'server', TASKDESK_DATA: path.join(dir, 'data'), HOME: dir },
+      encoding: 'utf8',
+      timeout: 15_000,
+    });
+    assert.match(out, /drained/, 'the server drain handler ran instead of an immediate keep-awake exit');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

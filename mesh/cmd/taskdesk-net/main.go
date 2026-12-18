@@ -1,4 +1,4 @@
-// taskdesk-net: the Taskdesk network for the desktop app (Mac, Windows, Linux). The app starts it as a child process:
+// taskdesk-net: the Dreamshift network for the desktop app (Mac, Windows, Linux). The app starts it as a child process:
 //
 //	taskdesk-net --control https://mesh.example.com --state <dir> --target taskdesk.mesh.internal:80 \
 //	  --hostname <device> [--ssh-listen 127.0.0.1:0] [--ssh-target taskdesk.mesh.internal:22] [--authkey-stdin]
@@ -64,7 +64,7 @@ func main() {
 	}
 	control := flag.String("control", "", "the server's mesh control URL (https)")
 	state := flag.String("state", "", "folder for this node's keys")
-	target := flag.String("target", "", "the Taskdesk server on the mesh, host:port")
+	target := flag.String("target", "", "the Dreamshift server on the mesh, host:port")
 	hostname := flag.String("hostname", "", "this device's name on the mesh")
 	listen := flag.String("listen", "127.0.0.1:0", "local proxy address (loopback)")
 	sshListen := flag.String("ssh-listen", "", "optional local TCP forward for SSH (loopback, e.g. 127.0.0.1:0)")

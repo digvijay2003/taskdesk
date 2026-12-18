@@ -1,10 +1,10 @@
 import SwiftUI
 
-/// Settings › Maintenance (docs/care.md), the web's Care section on the phone: how Taskdesk keeps itself up to date and
+/// Settings › Maintenance (docs/care.md), the web's Care section on the phone: how Dreamshift keeps itself up to date and
 /// healthy. Its groups are the spec's (SettingsTree.Care, web/settings.cases.json): the updates and Update settings
 /// (ServerUpdatesSections, ServerView.swift), Automatic repairs (the nightly care run), Bug reports, the failures of the
 /// last 7 days (on their own page, `CareFailuresList`; a tap opens the task), then Advanced (repairs at once, reports of
-/// problems in Taskdesk itself, the offer after an error). Android's CarePage (ui/CarePage.kt) is the same page;
+/// problems in Dreamshift itself, the offer after an error). Android's CarePage (ui/CarePage.kt) is the same page;
 /// the words come from CareRules (web/care.ts). In the demo: only the bug reports.
 struct CareView: View {
     @EnvironmentObject var store: Store
@@ -62,7 +62,7 @@ struct CareView: View {
             .tint(Palette.live)
             .disabled(busy || store.offline)
             Picker(tr(C.reportProblems), selection: Binding(get: { c.settings.reports }, set: { r in
-                change(["reports": r], r == "off" ? tr("No reports leave by themselves.") : r == "issue" ? tr("Problems in Taskdesk go upstream as issues.") : tr("Problems in Taskdesk go upstream as issues with a fix."))
+                change(["reports": r], r == "off" ? tr("No reports leave by themselves.") : r == "issue" ? tr("Problems in Dreamshift go upstream as issues.") : tr("Problems in Dreamshift go upstream as issues with a fix."))
             })) {
                 ForEach(CareRules.reports, id: \.id) { r in Text(r.label).tag(r.id) }
             }
@@ -80,14 +80,14 @@ struct CareView: View {
         return [intro, upstream(c), tip].joined(separator: " ")
     }
 
-    /// Where problems in Taskdesk itself go, one sentence.
+    /// Where problems in Dreamshift itself go, one sentence.
     private func upstream(_ c: CareStatus) -> String {
         let v: [String: Any] = ["repo": c.repo, "github": c.github ?? ""]
         switch (c.github != nil, c.sending) {
-        case (true, true): return tr("Problems whose cause is in Taskdesk itself go to {repo} on GitHub as {github}, else privately to the Taskdesk team, masked.", v)
-        case (true, false): return tr("Problems whose cause is in Taskdesk itself go to {repo} on GitHub as {github}, masked.", v)
-        case (false, true): return tr("Problems whose cause is in Taskdesk itself go to {repo} on GitHub, else privately to the Taskdesk team, masked.", v)
-        case (false, false): return tr("Problems whose cause is in Taskdesk itself go to {repo} on GitHub, masked.", v)
+        case (true, true): return tr("Problems whose cause is in Dreamshift itself go to {repo} on GitHub as {github}, else privately to the Dreamshift team, masked.", v)
+        case (true, false): return tr("Problems whose cause is in Dreamshift itself go to {repo} on GitHub as {github}, masked.", v)
+        case (false, true): return tr("Problems whose cause is in Dreamshift itself go to {repo} on GitHub, else privately to the Dreamshift team, masked.", v)
+        case (false, false): return tr("Problems whose cause is in Dreamshift itself go to {repo} on GitHub, masked.", v)
         }
     }
 
@@ -187,7 +187,7 @@ struct CareFailuresList: View {
             } header: {
                 if care.summary.total > 0 { Text(tr("{open} open, {fixed} fixed", ["open": care.summary.open, "fixed": care.summary.fixed])) }
             } footer: {
-                Text(tr("Failed scheduled runs, gates that failed or were too slow, schedules Taskdesk paused, stuck Bots and errors. Tap one to open its chat."))
+                Text(tr("Failed scheduled runs, gates that failed or were too slow, schedules Dreamshift paused, stuck Bots and errors. Tap one to open its chat."))
             }
         }
         .navigationTitle(tr(SettingsTree.Care.failures))

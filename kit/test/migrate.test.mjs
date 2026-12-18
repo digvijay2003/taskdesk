@@ -10,7 +10,9 @@ import { fileURLToPath } from 'node:url'
 import { COMPAT_UNTIL, renameStore, rewriteText, shimText } from '../lib/migrate.mjs'
 
 const KIT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const BIN = path.join(KIT, 'bin', 'taskdesk')
+const BIN = path.join(KIT, 'bin', 'dreamshift')
+/** The command's old name (kit/lib/cliname.mjs): the links named taskdesk lead to it. */
+const TD_BIN = path.join(KIT, 'bin', 'taskdesk')
 const OLD = 'claude-kit'
 const OLD_ENV = 'CLAUDE_KIT_'
 const FAKE = fs.mkdtempSync(path.join(os.tmpdir(), 'td-migrate-bin-'))
@@ -74,7 +76,9 @@ test('_migrate moves an old home and is a no-op the second time', () => {
   assert.equal(fs.readFileSync(path.join(home, '.claude', 'CLAUDE.md'), 'utf8'), `# Mine\n@${KIT}/assets/server-claude.md\nConnectors: \`taskdesk add x\`\n`)
   assert.equal(fs.readlinkSync(path.join(home, '.claude', 'skills', 'subagents')), path.join(KIT, 'coordinator', 'skills', 'subagents'))
   assert.equal(fs.existsSync(path.join(home, 'Source', OLD)), false)
-  assert.equal(fs.readlinkSync(path.join(home, '.local', 'bin', 'taskdesk')), BIN)
+  assert.equal(fs.readlinkSync(path.join(home, '.local', 'bin', 'taskdesk')), TD_BIN)
+  // The command's new name next to it, to the same kit (cliname.mjs).
+  assert.equal(fs.readlinkSync(path.join(home, '.local', 'bin', 'dreamshift')), BIN)
   // The old names stay as links for people's own scripts: the folder as a link, the command as a shim.
   assert.equal(fs.readlinkSync(old), cdir, 'old folder is a link to the new one')
   assert.equal(fs.readFileSync(path.join(old, 'gateway.env'), 'utf8'), 'TASKDESK_KIT_GATEWAY_PORT=7392\n', 'old paths still read')
@@ -116,7 +120,7 @@ test('an install that moved before the links existed gets them; none overwrites 
   const cdir = path.join(home, '.config', 'taskdesk')
   fs.mkdirSync(cdir, { recursive: true })
   fs.mkdirSync(path.join(home, '.local', 'bin'), { recursive: true })
-  fs.symlinkSync(BIN, path.join(home, '.local', 'bin', 'taskdesk'))
+  fs.symlinkSync(TD_BIN, path.join(home, '.local', 'bin', 'taskdesk'))
   const env = { ...ENV, HOME: home }
   delete env.TASKDESK_KIT_HOME
   const r = spawnSync(process.execPath, [BIN, '_migrate'], { env, encoding: 'utf8' })

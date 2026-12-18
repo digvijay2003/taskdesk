@@ -89,7 +89,7 @@ class CardActions(
     val stackFlush: (stack: ChatEvent, done: (Boolean, String?) -> Unit) -> Unit = { _, _ -> },
     /** Close a decision stack without deciding the rest (optimistic, rolls back on refusal). */
     val stackClose: (stack: ChatEvent) -> Unit = {},
-    /** A card's tickbox (Report to Taskdesk on a blocked-site card): the person's tap. */
+    /** A card's tickbox (Report to Dreamshift on a blocked-site card): the person's tap. */
     val tick: (ChatEvent, Boolean) -> Unit = { _, _ -> },
     val openApproval: (ChatEvent) -> Unit = { card -> card.approval?.let { openUrl(it.url) } },
 )
@@ -131,7 +131,7 @@ fun RaisedCard(title: String, strong: Boolean, modifier: Modifier = Modifier, ic
     }
 }
 
-/** The open question card (or a "Taskdesk suggests" proposal): one tap on an option sends it; a `multi` card ticks
+/** The open question card (or a "Dreamshift suggests" proposal): one tap on an option sends it; a `multi` card ticks
  *  boxes and sends them together; "?" opens a field for a question on an option, answered inside the card under it
  *  (CardQA.kt); reminders are bell chips. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -145,7 +145,7 @@ fun OpenAskCard(card: ChatEvent, a: CardActions, runSecret: ((Int) -> Unit)? = n
     var asking by rememberSaveable(card.id) { mutableStateOf<Int?>(null) }
     val opts = card.options.orEmpty()
     val paged = MultiAsk.paged(card)
-    RaisedCard(if (card.proposal?.kind == "risky-login" || card.proposal?.kind == "hard-site" || card.proposal?.kind == "site-blocked") tr("Taskdesk warns") else if (proposal) tr("Taskdesk suggests") else tr("Needs you"), strong = true, icon = proposalIcon(card.proposal?.kind),
+    RaisedCard(if (card.proposal?.kind == "risky-login" || card.proposal?.kind == "hard-site" || card.proposal?.kind == "site-blocked") tr("Dreamshift warns") else if (proposal) tr("Dreamshift suggests") else tr("Needs you"), strong = true, icon = proposalIcon(card.proposal?.kind),
         trailing = if (card.canDismissOffer) {
             { IconButton(onClick = { a.pick(card, listOf(1)) }) { Icon(Icons.Filled.Close, tr("Not now")) } }
         } else null,
@@ -245,7 +245,7 @@ fun OpenAskCard(card: ChatEvent, a: CardActions, runSecret: ((Int) -> Unit)? = n
             var on by rememberSaveable(card.id + ":tick") { mutableStateOf(t.on) }
             Row(Modifier.fillMaxWidth().clickable { on = !on; a.tick(card, on) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Checkbox(checked = on, onCheckedChange = { on = it; a.tick(card, it) })
-                Text(if (t.label == "Report to Taskdesk") tr("Report to Taskdesk") else t.label, style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+                Text(if (t.label == "Report to Dreamshift") tr("Report to Dreamshift") else t.label, style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
             }
             t.hint?.let { Text(tr(it), style = MaterialTheme.typography.labelSmall, color = p.inkFaint) }
         }
@@ -332,7 +332,7 @@ private fun PagedQuestions(card: ChatEvent, send: (String) -> Unit) {
     }
 }
 
-/** The icon in a "Taskdesk suggests" card's head: a Bot takeover shows the Bot; the other kinds none yet. */
+/** The icon in a "Dreamshift suggests" card's head: a Bot takeover shows the Bot; the other kinds none yet. */
 private fun proposalIcon(kind: String?): androidx.compose.ui.graphics.vector.ImageVector? = when (kind) {
     "takeover" -> Glyphs.SmartToy
     "risky-login", "hard-site", "site-blocked" -> Glyphs.ErrorCircle
@@ -453,7 +453,7 @@ fun PastAskCard(e: ChatEvent, answer: Cards.Answer?, openUrl: (String) -> Unit =
     val opts = e.options.orEmpty()
     val how = when {
         e.closed != null -> tr("Closed: {reason}", "reason" to e.closed)
-        e.byOrchestrator == true -> tr("Answered by Taskdesk")
+        e.byOrchestrator == true -> tr("Answered by Dreamshift")
         answer == null && e.answered != true -> tr("Not answered")
         answer == null -> tr("Answered")
         answer.picked.isNotEmpty() -> answer.picked.joinToString(", ") { opts[it].label }

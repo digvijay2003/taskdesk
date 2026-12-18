@@ -79,8 +79,8 @@ object UsageRules {
             val at = p.fetched ?: continue
             notes += tr("Prices from {date}, the pricing page could not be read ({source}). {vendor} subscriptions count at the last known prices.", "date" to dateText(at), "source" to p.source, "vendor" to (VENDOR_NAME[v] ?: v))
         }
-        if ("claude" !in loading && planUnknown(s, "claude")) notes += if (s.feesEditable) tr("Anthropic doesn't tell Taskdesk the plan of some Claude accounts. Pick it for each, so the page knows what you pay.")
-        else tr("Anthropic doesn't tell Taskdesk the plan of some Claude accounts. An admin can pick it here.")
+        if ("claude" !in loading && planUnknown(s, "claude")) notes += if (s.feesEditable) tr("Anthropic doesn't tell Dreamshift the plan of some Claude accounts. Pick it for each, so the page knows what you pay.")
+        else tr("Anthropic doesn't tell Dreamshift the plan of some Claude accounts. An admin can pick it here.")
         return notes
     }
 

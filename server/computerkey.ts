@@ -36,8 +36,8 @@ export const _setCall = (fn: Call, cap: typeof macHasCap, platform?: typeof plat
  *  one that computer had (its copies go). */
 export async function setUpComputer(person: string, replace = false, macId?: string | null) {
   const node = nodeOf(person, macId);
-  if (macId && !node) throw new Error('That computer is not paired with Taskdesk.');
-  if (!hasCap(macPerson(person), 'logins-key', node)) throw new Error('That computer is not connected, or Taskdesk there is too old for this: update it (the desktop app on Windows and Linux), then try again.');
+  if (macId && !node) throw new Error('That computer is not paired with Dreamshift.');
+  if (!hasCap(macPerson(person), 'logins-key', node)) throw new Error('That computer is not connected, or Dreamshift there is too old for this: update it (the desktop app on Windows and Linux), then try again.');
   // `rebind`: with "Set up again" a signed helper swaps a key of before for one bound to it (an older computer ignores it).
   const r = await call(macPerson(person), { t: 'logins-key', rebind: replace }, 30_000, 'logins-key', node);
   if (!r.ok || !r.publicKey) throw new Error(r.error || 'The computer made no key.');

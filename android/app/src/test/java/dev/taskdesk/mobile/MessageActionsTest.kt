@@ -94,6 +94,14 @@ class MessageActionsTest {
         assertEquals("Docs", links[2].label)
     }
 
+    /** A link in bold ends where the chat ends it, without its "**" (web/panellinks.test.ts, #4721). */
+    @Test
+    fun chatLinksEndWhereTheChatEndsThem() {
+        val evs = listOf(ChatEvent(id = "a1", at = 1.0, kind = "assistant", text = "Live at **http://localhost:5173**!"))
+        assertEquals(listOf("http://localhost:5173"), ChatLinks.extract(evs).map { it.url })
+    }
+
+
     @Test
     fun queuedEditRestoreExtractsQuoteAndBody() {
         val evs = listOf(
@@ -104,6 +112,19 @@ class MessageActionsTest {
         assertEquals("Follow up text", r.text)
         assertEquals("a1", r.sourceId)
         assertEquals("the agent's message", r.quote?.who)
+    }
+
+    /** Fork, Rewind and Edit: the files come back beside the text, numbered after the picture already in the box. */
+    @Test
+    fun aMessageComesBackWithItsFiles() {
+        val list = "Attached files (open them with the Read tool):"
+        val back = QueuedEdit.restore("Build the page like [image #1]\n\n$list\n- /u/plan.png (image #1)\n- /u/notes.pdf", emptyList(), "")
+        val (text, files) = Attachments.restore(back.text + back.files, taken = 1)
+        assertEquals("Build the page like [image #2]", text)
+        assertEquals(
+            "$text\n\n$list\n- /u/mine.png (image #1)\n- /u/plan.png (image #2)\n- /u/notes.pdf",
+            Attachments.compose(text, listOf("/u/mine.png") + files),
+        )
     }
 
     @Test

@@ -1,5 +1,5 @@
 // The fn helper (native/fnkey.swift) must not check Accessibility when it starts: on current macOS AXIsProcessTrusted()
-// alone adds Taskdesk to Privacy & Security › Accessibility (off) with no prompt, before the person chose dictation or
+// alone adds Dreamshift to Privacy & Security › Accessibility (off) with no prompt, before the person chose dictation or
 // computer use (#1426). The check belongs only in the functions that run when the person dictates.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');

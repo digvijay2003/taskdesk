@@ -1,7 +1,9 @@
-// Where a link opens when the server is on the Taskdesk network (docs/mesh.md, "Pages and links"): one rule for the
+// Where a link opens when the server is on the Dreamshift network (docs/mesh.md, "Pages and links"): one rule for the
 // web, the iPhone and the Android app (`web/netlinks.cases.json`; iOS `NetLinks.swift`, Android `NetLinks.kt` run every
-// case). A device on the Taskdesk network reaches only the server, through its app's proxy: a share link
+// case). A device on the Dreamshift network reaches only the server, through its app's proxy: a share link
 // (server/meshshare.ts) or a page of the server itself must open in the app, never in a browser that cannot reach it.
+
+import { LINK_SCHEME, canonicalLink } from './deeplink.ts';
 
 /** A network-only share link's id: 12 to 32 lowercase hex digits (meshshare.ts `SHARE_ID_RE`). */
 const SHARE_ID = /^[a-f0-9]{12,32}$/;
@@ -10,9 +12,9 @@ const SHARE_ID = /^[a-f0-9]{12,32}$/;
  *  - `share`: a share link (`taskdesk://netshare/<id>`, the older `taskdesk://share/<id>`, `/s/<id>/…` on the server,
  *    `http://<id>.share.<host>/…`); `path` is the page in it (starts with `/`).
  *  - `preview`: a task's files on the server (`/preview/<token>/…`); `path` as on the server.
- *  - `port`: Taskdesk network only, a page of the server on another port (an old `https://<server>.ts.net:5173/`):
+ *  - `port`: Dreamshift network only, a page of the server on another port (an old `https://<server>.ts.net:5173/`):
  *    the app shares that port first (`POST /api/mesh/shares`), then opens the share.
- *  - `server`: Taskdesk network only, any other page of the server: only the desktop app or a browser on the server's
+ *  - `server`: Dreamshift network only, any other page of the server: only the desktop app or a browser on the server's
  *    network opens it.
  *  - `web`: any other link; it opens as before. */
 export type NetLink =
@@ -22,7 +24,7 @@ export type NetLink =
   | { kind: 'server'; path: string }
   | { kind: 'web' };
 
-/** `mesh`: the device is paired over the Taskdesk network (then every `*.ts.net` page counts as the server's: it can
+/** `mesh`: the device is paired over the Dreamshift network (then every `*.ts.net` page counts as the server's: it can
  *  reach no other). `hosts`: the server's own host names as the device knows them (no port). */
 export type NetCtx = { mesh: boolean; hosts: string[] };
 
@@ -39,7 +41,8 @@ function sharePathOf(path: string, search: string, hash: string): NetLink | null
 }
 
 export function routeLink(raw: string, ctx: NetCtx): NetLink {
-  const s = String(raw ?? '').trim();
+  // dreamshift:// is the same link as its taskdesk:// form (deeplink.ts).
+  const s = canonicalLink(String(raw ?? '').trim());
   if (!s) return WEB;
   // The app's deep link. `taskdesk://share?id=…` (no id in the path) is the iPhone share extension's: not ours.
   const deep = /^taskdesk:\/\/(netshare|share)\/([^/?#]+)(\/[^?#]*)?(\?[^#]*)?(#.*)?$/i.exec(s);
@@ -81,13 +84,13 @@ export function routeLink(raw: string, ctx: NetCtx): NetLink {
 
 /** The only app link the chat's Markdown keeps (md.tsx; DOMPurify drops other `taskdesk:` addresses): a share link,
  *  with an optional page path. */
-export const SHARE_HREF = /^taskdesk:\/\/netshare\/[a-f0-9]{12,32}(\/[^\s"'<>]*)?$/;
+export const SHARE_HREF = /^(?:taskdesk|dreamshift):\/\/netshare\/[a-f0-9]{12,32}(\/[^\s"'<>]*)?$/; // either name (deeplink.ts)
 
 /** The canonical share link (server/meshshare.ts `shareDeepLink`): opens in every app. */
-export const shareLink = (id: string) => `taskdesk://netshare/${id}`;
+export const shareLink = (id: string) => `${LINK_SCHEME}://netshare/${id}`;
 
 /**
- * Where this web page (the desktop app or a browser) opens a share: the desktop app on the Taskdesk network talks to
+ * Where this web page (the desktop app or a browser) opens a share: the desktop app on the Dreamshift network talks to
  * its proxy on 127.0.0.1, which gives each share its own origin (`<id>.share.localhost:<port>`); everywhere else the
  * server's `/s/<id>/` on this page's own origin, which sends it on to the share's own origin or
  * serves it in a sandbox (index.ts).
@@ -95,7 +98,7 @@ export const shareLink = (id: string) => `taskdesk://netshare/${id}`;
 export function shareUrlHere(id: string, path: string, origin: string): string {
   const u = new URL(origin);
   const p = path.startsWith('/') ? path : `/${path}`;
-  if (u.protocol === 'http:' && ['127.0.0.1', 'localhost', 'taskdesk.localhost'].includes(u.hostname)) return `http://${id}.share.localhost${u.port ? `:${u.port}` : ''}${p}`;
+  if (u.protocol === 'http:' && ['127.0.0.1', 'localhost', 'taskdesk.localhost', 'dreamshift.localhost'].includes(u.hostname)) return `http://${id}.share.localhost${u.port ? `:${u.port}` : ''}${p}`;
   return `${u.origin}/s/${id}${p}`;
 }
 

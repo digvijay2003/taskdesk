@@ -1,7 +1,8 @@
 // cleanEnv: what agent sessions, terminals and their commands inherit from the service.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanEnv, serviceNodeDir } from './env.ts';
+import { bothNames, cleanEnv, serviceNodeDir } from './env.ts';
+import { mirrorEnv } from '../kit/lib/envalias.cjs';
 import { isServer } from './mode.ts';
 
 test('sessions and terminals never get the service sockets', () => {
@@ -26,6 +27,38 @@ test('sessions and terminals never get the service sockets', () => {
   }
 });
 
+test('sessions and terminals get every TASKDESK_ variable under its new name DREAMSHIFT_ too, the sockets and secrets under neither', () => {
+  const saved = { ...process.env };
+  try {
+    process.env.TASKDESK_SOCKET = '/tmp/td-env-test/http.sock';
+    process.env.DREAMSHIFT_ADMIN_SOCKET = '/tmp/td-env-test/admin.sock';
+    process.env.DREAMSHIFT_SECRET_X = 'secret';
+    process.env.TASKDESK_ENVTEST_DATA = '/srv/data';
+    mirrorEnv(); // as server/envalias.ts does at the start
+    const env = cleanEnv({ TASKDESK_ENVTEST_TASK: 't1' });
+    for (const k of ['SOCKET', 'ADMIN_SOCKET', 'SECRET_X']) {
+      assert.equal(env[`TASKDESK_${k}`], undefined, k);
+      assert.equal(env[`DREAMSHIFT_${k}`], undefined, k);
+    }
+    assert.equal(env.DREAMSHIFT_ENVTEST_DATA, '/srv/data');
+    assert.equal(env.TASKDESK_ENVTEST_DATA, '/srv/data');
+    assert.equal(env.DREAMSHIFT_ENVTEST_TASK, 't1');
+    assert.doesNotMatch(env._DREAMSHIFT_ENV_MIRROR ?? '', /(?:^|,)(?:ADMIN_)?SOCKET:|(?:^|,)SECRET_/);
+  } finally {
+    for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+    Object.assign(process.env, saved);
+  }
+});
+
+test('bothNames: a variable the caller sets wins under both names, also over an inherited new name', () => {
+  const env = bothNames({ TASKDESK_TASK: 'old', DREAMSHIFT_TASK: 'old', DREAMSHIFT_X: 'x' }, { TASKDESK_TASK: 'new' });
+  assert.equal(env.TASKDESK_TASK, 'new');
+  assert.equal(env.DREAMSHIFT_TASK, 'new');
+  assert.equal(env.TASKDESK_X, 'x');
+  const back = bothNames({ TASKDESK_PORT: '1' }, { DREAMSHIFT_PORT: '2' });
+  assert.deepEqual([back.TASKDESK_PORT, back.DREAMSHIFT_PORT], ['2', '2']);
+});
+
 test("a Mac without Apple's Command Line Tools: the git wrappers' folder stays before /usr/bin for sessions and terminals", { skip: process.platform === 'win32' ? "the Mac's own PATH" : isServer() && 'a Mac only path (a server puts /usr/bin first)' }, () => {
   const saved = process.env.PATH;
   try {
@@ -42,7 +75,7 @@ test("a Mac without Apple's Command Line Tools: the git wrappers' folder stays b
   }
 });
 
-test("Windows: the machine's own PATH, one entry under the name the code reads, Taskdesk's tools first", { skip: process.platform !== 'win32' ? 'Windows hands out `Path`' : false }, () => {
+test("Windows: the machine's own PATH, one entry under the name the code reads, Dreamshift's tools first", { skip: process.platform !== 'win32' ? 'Windows hands out `Path`' : false }, () => {
   const savedPath = process.env.PATH;
   const savedTools = process.env.TASKDESK_TOOLS;
   try {

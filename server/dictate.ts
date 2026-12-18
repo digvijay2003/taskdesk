@@ -39,7 +39,7 @@ export function whisperThreads(cores = os.availableParallelism()): number {
 // Words Whisper gets wrong without a hint. The prompt also sets the style: punctuation, German and English mixed.
 // Add your own names and terms as "words": ["…"] in ~/.taskdesk/dictation.json (read at each service start).
 const BASE_VOCAB =
-  'Taskdesk, Linear, Claude, Claude Code, Opus, Sonnet, Haiku, OpenAI, Whisper, PR, Pull Request, Merge, Staging, Deploy, Sentry, Slack, Electron, TypeScript, API, MCP, CLI, Repo, Branch, Commit, Preview, Bug, Default';
+  'Dreamshift, Linear, Claude, Claude Code, Opus, Sonnet, Haiku, OpenAI, Whisper, PR, Pull Request, Merge, Staging, Deploy, Sentry, Slack, Electron, TypeScript, API, MCP, CLI, Repo, Branch, Commit, Preview, Bug, Default';
 function ownWords(): string[] {
   try {
     const w = (JSON.parse(fs.readFileSync(path.join(os.homedir(), '.taskdesk', 'dictation.json'), 'utf8')) as { words?: unknown }).words;

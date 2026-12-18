@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sets up Taskdesk's command line and connector gateway for one person (Linux user td-<person>) on a server.
+# Sets up Dreamshift's command line and connector gateway for one person (Linux user td-<person>) on a server.
 # Run as root; safe to run again (install-server.sh runs it for every user in /etc/taskdesk/kit.people):
 #
 #   sudo ./scripts/person-gateway.sh td-<person>
@@ -8,10 +8,13 @@
 # agents use that user's gateway, and install-server.sh runs this for it once it has a gateway.json.
 #
 # 1. Settings from older layouts move to ~/.config/taskdesk (`taskdesk _migrate` as that user).
-# 2. ~/.local/bin/taskdesk points to /opt/taskdesk/kit/bin/taskdesk.
+# 2. ~/.local/bin/dreamshift points to /opt/taskdesk/kit/bin/dreamshift, and the old name ~/.local/bin/taskdesk to
+#    /opt/taskdesk/kit/bin/taskdesk until 2027-06-30 (CLI_COMPAT_UNTIL, kit/lib/cliname.mjs; then the kit removes it).
 # 3. Gateway: taskdesk-gateway@<user> on (once the person has a gateway.json, from export-to), then its /health is
 #    checked.
 set -euo pipefail
+# TASKDESK_* also as DREAMSHIFT_* (the product is being renamed; scripts/envalias.sh says which value wins).
+if [ -f "$(dirname "$0")/envalias.sh" ]; then . "$(dirname "$0")/envalias.sh"; dreamshift_env_mirror; fi
 
 KIT=/opt/taskdesk/kit
 SERVICE_USER=taskdesk # USER_NAME in install-server.sh
@@ -29,15 +32,24 @@ if [ "$U" = "$SERVICE_USER" ] && { [ -f /etc/systemd/system/taskdesk.service.d/m
   systemctl disable --now "taskdesk-gateway@$U" >/dev/null 2>&1 || true
   fail "$U gets no gateway on a server with several people"
 fi
-[ -x "$KIT/bin/taskdesk" ] || fail "no Taskdesk in $KIT: run scripts/install-server.sh first"
+[ -x "$KIT/bin/dreamshift" ] || fail "no Dreamshift in $KIT: run scripts/install-server.sh first"
 as_u() { sudo -u "$U" -H "$@"; }
 
-echo "Taskdesk for $U"
-out="$(as_u /usr/bin/node "$KIT/bin/taskdesk" _migrate 2>&1)" || fail "moving the old settings failed: $out"
+echo "Dreamshift for $U"
+out="$(as_u /usr/bin/node "$KIT/bin/dreamshift" _migrate 2>&1)" || fail "moving the old settings failed: $out"
 [ -z "$out" ] || ok "$out"
 as_u mkdir -p "$H/.local/bin"
-as_u ln -sfn "$KIT/bin/taskdesk" "$H/.local/bin/taskdesk"
-ok "$H/.local/bin/taskdesk → $KIT/bin/taskdesk"
+# A file of the person's at either path stays.
+for n in dreamshift taskdesk; do
+  [ "$n" = taskdesk ] && [ "${TASKDESK_COMPAT_TODAY:-$(date -u +%Y%m%d)}" -gt 20270630 ] && continue
+  l="$H/.local/bin/$n"
+  if { [ ! -e "$l" ] && [ ! -L "$l" ]; } || case "$(readlink "$l" 2>/dev/null)" in */kit/bin/taskdesk | */kit/bin/dreamshift) true ;; *) false ;; esac; then
+    as_u ln -sfn "$KIT/bin/$n" "$l"
+    ok "$l → $KIT/bin/$n"
+  else
+    warn "$l is not Taskdesk's: left as it is"
+  fi
+done
 
 # Port: gateway.env wins over gateway.json (as in the kit).
 port="$( { sed -n 's/^TASKDESK_KIT_GATEWAY_PORT=\([0-9]*\).*/\1/p' "$H/.config/taskdesk/gateway.env" 2>/dev/null || true; } | tail -1)"

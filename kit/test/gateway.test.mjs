@@ -11,7 +11,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-const BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'taskdesk')
+const BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'dreamshift')
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ckgw-')))
 process.env.HOME = root
 process.env.TASKDESK_KIT_HOME = path.join(root, '.config', 'taskdesk')
@@ -63,7 +63,7 @@ readline.createInterface({ input: process.stdin }).on('line', l => {
 `,
 )
 
-test('without hosts the gateway listens on loopback only (a computer comes in over the Taskdesk network)', async () => {
+test('without hosts the gateway listens on loopback only (a computer comes in over the Dreamshift network)', async () => {
   const g = gw.serve({ port: 0, single: { name: 'alice', dir: own({}) }, log: () => {} })
   try {
     await listening(g.servers[0])
@@ -853,13 +853,13 @@ test('a connector at "Never for agents": not listed, every call refused; setLeve
   assert.equal(setLevel('slack', 'free', io), 'free')
   assert.equal(all.slack.level, undefined)
   assert.deepEqual(calls, ['unreg slack', 'reg slack'])
-  // "Asks you": out of Claude Code too (Taskdesk hands it to a task after an approval); back to free registers it.
+  // "Asks you": out of Claude Code too (Dreamshift hands it to a task after an approval); back to free registers it.
   assert.equal(setLevel('slack', 'approval', io), 'approval')
   assert.equal(all.slack.level, 'approval')
   setLevel('slack', 'free', io)
   assert.deepEqual(calls, ['unreg slack', 'reg slack', 'unreg slack', 'reg slack'])
   assert.throws(() => setLevel('slack', 'sometimes', io), /level: free, approval, never/)
-  // A protected connector's level is Taskdesk's (server/vault.ts).
+  // A protected connector's level is Dreamshift's (server/vault.ts).
   assert.throws(() => setLevel('google-private', 'never', io), /phone/)
   assert.throws(() => setLevel('nope', 'never', io), /No connector/)
 })
@@ -868,7 +868,7 @@ test('a connector at "Asks you": not listed; without an approval only its tool l
   const { g, u: base } = await start({ asks: { type: 'stdio', command: process.execPath, args: [fakeServer], level: 'approval' }, on: { type: 'stdio', command: process.execPath, args: [fakeServer] } })
   try {
     const list = await (await fetch(`${base}/connectors`, { headers: { authorization: `Bearer ${TOKEN}` } })).json()
-    assert.deepEqual(list.connectors, ['on'], 'Taskdesk hands it to a task, never the session list')
+    assert.deepEqual(list.connectors, ['on'], 'Dreamshift hands it to a task, never the session list')
     const init = await (await post(`${base}/mcp/asks`, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {} } })).json()
     assert.ok(init.result, 'initialize answers without an approval')
     const tools = await (await post(`${base}/mcp/asks`, { jsonrpc: '2.0', id: 2, method: 'tools/list' })).json()
@@ -884,7 +884,7 @@ test('a connector at "Asks you": not listed; without an approval only its tool l
     const raw = await (await fetch(`${base}/mcp/asks`, { method: 'POST', headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' }, body: 'not json' })).json()
     assert.match(raw.error.message, /asks you first/)
     assert.deepEqual(gw.asksRefusal('x', Buffer.from('{"jsonrpc":"2.0","method":"notifications/initialized"}')), null)
-    // With an approval's headers (Taskdesk sends them after the person approved): the call runs with the kit's own key.
+    // With an approval's headers (Dreamshift sends them after the person approved): the call runs with the kit's own key.
     const ok = await (await post(`${base}/mcp/asks`, call, TOKEN, { 'x-taskdesk-grant': 'grant_0123456789ab', 'x-taskdesk-grant-token': 'k'.repeat(40), 'x-taskdesk-grant-mode': 'write' })).json()
     assert.equal(ok.error, undefined)
     assert.ok(ok.result)

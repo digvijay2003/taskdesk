@@ -35,9 +35,14 @@ function needsPerson(t, person) {
 /** A teammate's task offered to the person, not taken yet (web/view.ts offeredTo): it waits for their Take it over. */
 const offeredTo = (t, person) => person !== null && person !== undefined && t.owner !== person && !!t.ownerOffer && t.ownerOffer.to === person && !t.ownerOffer.taken;
 
+/** A task the lists hide (server/store.ts isHiddenTask): the assistant's chat, the Inbox's sessions. The server counts one
+ *  only as a fixed Bot with a row (server/fixedbots.ts: it works or needs the person). Which Inbox session is the
+ *  manager is in the server's inbox.json, not in this list, so here a hidden task counts while it needs the person. */
+const hiddenTask = (t) => t.channel === 'whatsapp' || (t.channel === 'inbox' && !t.listed);
+
 /** The tasks of a server's list that need the person now (the server's own badge count, also the offers to them). */
 function needing(tasks, person, now = Date.now()) {
-  return (Array.isArray(tasks) ? tasks : []).filter((t) => t && typeof t.id === 'string' && (offeredTo(t, person) || (viewOf(t, now) === 'input' && !quietAway(t) && needsPerson(t, person))));
+  return (Array.isArray(tasks) ? tasks : []).filter((t) => t && typeof t.id === 'string' && (!hiddenTask(t) || needsYou(t)) && (offeredTo(t, person) || (viewOf(t, now) === 'input' && !quietAway(t) && needsPerson(t, person))));
 }
 
 /**
@@ -147,7 +152,7 @@ function createWatcher({ base, headers = {}, fetchImpl, onRead, log = () => {}, 
 
 /**
  * Which saved servers get a watcher: every one but the current. `local` (this computer's own service) only where it
- * runs while a server is shown (the Mac). A server on the Taskdesk network needs its own node running (main.cjs starts it in the background).
+ * runs while a server is shown (the Mac). A server on the Dreamshift network needs its own node running (main.cjs starts it in the background).
  */
 function watchPlan(entries, currentId, { localRuns = false } = {}) {
   return entries.filter((e) => e.id !== currentId && (e.id !== 'local' || localRuns));

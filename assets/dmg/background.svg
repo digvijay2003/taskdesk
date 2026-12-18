@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="660" height="400" viewBox="0 0 660 400">
-  <!-- The disk image's window (scripts/mac-sign.mjs, DMG_LAYOUT): Finder draws the Taskdesk app at (165, 220) and the
+  <!-- The disk image's window (scripts/mac-sign.mjs, DMG_LAYOUT): Finder draws the Dreamshift app at (165, 220) and the
        Applications link at (495, 220), 112 pt icons, on top of this. Rendered to background.png and background@2x.png
        with `node scripts/dmg-background.mjs` (headless Chrome); mac-sign.mjs joins both into one HiDPI TIFF. -->
   <defs>
@@ -12,13 +12,13 @@
     </marker>
   </defs>
   <rect width="660" height="400" fill="url(#bg)"/>
-  <!-- Taskdesk's dot with its rings, faint, in the top-left corner. -->
+  <!-- Dreamshift's dot with its rings, faint, in the top-left corner. -->
   <g transform="translate(46 44)" fill="none" stroke="#09090b">
     <circle r="22" stroke-width="1.5" opacity=".12"/>
     <circle r="14" stroke-width="1.5" opacity=".24"/>
     <circle r="6" fill="#09090b" stroke="none"/>
   </g>
-  <text x="330" y="72" text-anchor="middle" font-family="Inter, -apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="22" font-weight="600" letter-spacing="-0.2" fill="#09090b">Drag Taskdesk into Applications</text>
+  <text x="330" y="72" text-anchor="middle" font-family="Inter, -apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="22" font-weight="600" letter-spacing="-0.2" fill="#09090b">Drag Dreamshift into Applications</text>
   <text x="330" y="100" text-anchor="middle" font-family="Inter, -apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" fill="#52525b">Then open it from Applications or Launchpad</text>
   <!-- The arrow from the app to the folder: dashed, curved, in ink (the monochrome tokens). -->
   <path d="M 242 226 C 290 178, 370 178, 414 222" fill="none" stroke="#09090b" stroke-width="2.6" stroke-dasharray="7 7" stroke-linecap="round" marker-end="url(#head)"/>

@@ -13,7 +13,7 @@ import {
   type ItemUpdate,
 } from '../adapter.ts';
 
-/** Native event union emitted by Taskdesk's built-in agent loop (agentloop.ts). */
+/** Native event union emitted by Dreamshift's built-in agent loop (agentloop.ts). */
 export type LoopNativeEvent =
   | { type: 'thought.start'; id?: string }
   | { type: 'thought.delta'; id?: string; delta: string }

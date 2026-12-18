@@ -1,4 +1,4 @@
-// "Bring in chats": the person's Claude Code, Codex and Antigravity sessions from outside Taskdesk, taken over as
+// "Bring in chats": the person's Claude Code, Codex and Antigravity sessions from outside Dreamshift, taken over as
 // tasks (server/sessionimport.ts). In the welcome tour (after the agent connection) and in Settings › Updates and system
 // (⌘K "Bring in chats").
 //

@@ -4,7 +4,7 @@ import Security
 import UserNotifications
 
 /// "Sound when a chat needs you" on this phone (Settings › Notifications, like the web's switch and Sound picker,
-/// web/sound.ts): a task's push plays one of Taskdesk's own sounds (the web's built-ins as WAV files in the app,
+/// web/sound.ts): a task's push plays one of Dreamshift's own sounds (the web's built-ins as WAV files in the app,
 /// ios/Taskdesk/Sounds, made by scripts/phone-sounds.ts), a shared sound cached in Library/Sounds, the system's sound,
 /// or none. The server always sends `sound: default`; the notification service extension (TaskdeskNotify) sets the
 /// sound from this choice on every task's push, sealed through the relay or direct (server push.ts `taskAps` sets

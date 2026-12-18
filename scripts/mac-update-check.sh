@@ -3,7 +3,7 @@
 # its dmg into /Applications, sets the update channel, lets the app find and download its update (Squirrel.Mac), quits
 # it and checks what a person's Mac needs:
 #   1. ShipIt installs it: "Installation completed successfully", never "App Still Running" (#926), and nothing starts
-#      the app again while ShipIt swaps the bundle (a start then shows macOS's "Taskdesk is damaged" dialog);
+#      the app again while ShipIt swaps the bundle (a start then shows macOS's "Dreamshift is damaged" dialog);
 #   2. the installed app is the new version, and every piece of code in it is valid: `codesign --verify --deep
 #      --strict`, `spctl -a -t exec` (notarized Developer ID), each Mach-O file signed with the hardened runtime by a
 #      Developer ID Application certificate, no quarantine flag left inside;
@@ -21,7 +21,7 @@
 # v… releases carried the desktop files reads the old way (desktop-v releases, the pointers desktop-beta /
 # desktop-stable, which name the bridge until 2027-03-31), so it is expected to end there.
 # --update-now: the app installs through its own menu item Update Now (⇧U: quitAndInstall; ShipIt starts
-# the new app afterwards), not by a plain quit. --mesh: the app is set to a Taskdesk network server (a fake one: its
+# the new app afterwards), not by a plain quit. --mesh: the app is set to a Dreamshift network server (a fake one: its
 # helper never connects), and the moment the quit stops the helper, another program takes the helper's port. Before the
 # fix (#926, #929) any network check during the quit then moved the app to another port and started it again; a "from"
 # build without the fix (no `portPlan` in its mesh.cjs) is reported as known failing, not as a failure.
@@ -121,7 +121,7 @@ echo "$CHANNEL" > "$HOME/.taskdesk/update-channel"
 MESH_PORT=47123
 SUPPORT="$HOME/Library/Application Support/Taskdesk"
 if [ $MESH = 1 ]; then
-  # A server on the Taskdesk network (electron/server.cjs writeMesh): 192.0.2.1 is a documentation address, so the
+  # A server on the Dreamshift network (electron/server.cjs writeMesh): 192.0.2.1 is a documentation address, so the
   # helper never connects and the app keeps checking the network, as an offline Mac does.
   mkdir -p "$SUPPORT"
   printf '{"url":"http://127.0.0.1:%s","mesh":{"control":"https://192.0.2.1","target":"taskdesk.mesh.internal:80","port":%s}}\n' "$MESH_PORT" "$MESH_PORT" > "$SUPPORT/server.json"
@@ -183,10 +183,10 @@ while time.time() < end:
   HOLDER=$!
 fi
 if [ $UPDATE_NOW = 1 ]; then
-  # Update Now from the app's own menu (Taskdesk › Update Now, ⇧U: with a downloaded update quitAndInstall), as the person does.
+  # Update Now from the app's own menu (Dreamshift › Update Now, ⇧U: with a downloaded update quitAndInstall), as the person does.
   clicked=$(osascript <<'APPLESCRIPT' 2>&1 || true
 tell application "System Events"
-  tell process "Taskdesk"
+  tell (first application process whose bundle identifier is "dev.taskdesk.app")
     repeat with mb in menu bar items of menu bar 1
       try
         repeat with mi in menu items of menu 1 of mb

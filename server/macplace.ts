@@ -5,7 +5,7 @@
 // On the Mac the session is the person's own Claude Code: their ~/.claude (instructions, settings, skills, hooks,
 // memory, MCP servers such as the Cua Driver), their Chrome with Claude in Chrome, their files, Keychain and logins.
 // From the server it gets the task's Claude account (a token in the spawn message, never on disk there), the
-// Taskdesk tools, and its folder: the same path below the home folder as on the server.
+// Dreamshift tools, and its folder: the same path below the home folder as on the server.
 //
 // Only the task's owner can put it there: an agent's use_place shows them a card first (routes/tasks.ts).
 import { execFile } from 'node:child_process';
@@ -44,9 +44,9 @@ export function macAgentProblem(p: Provider, person: string | null): string | nu
   return notReadyOn(engineOf(p), p.agent, p.name, st.paired ? st.label : 'your computer', st.info);
 }
 
-/** The place a device of the Taskdesk network is, when it is the person's own computer that runs tasks (the same machine
+/** The place a device of the Dreamshift network is, when it is the person's own computer that runs tasks (the same machine
  *  under its network name), else null. Clients show such a computer once, as that place (docs/mesh.md "Devices").
- *  The same node first: a computer that pairs over the Taskdesk network is paired under its node id, the id the
+ *  The same node first: a computer that pairs over the Dreamshift network is paired under its node id, the id the
  *  network lists it by; its paired name (the computer's own host name) and its network name may differ. */
 export function placeOfDevice(person: string | null, deviceName: string, deviceId?: string): string | null {
   const place = macPlace(person);
@@ -60,7 +60,7 @@ export function placeOfDevice(person: string | null, deviceName: string, deviceI
 export function macPlaceStatus(p: Place, person: string | null): PlaceStatus {
   const st = macStatusOf(person);
   const now = Date.now();
-  if (!st.online) return { ok: false, error: `${p.name} is offline. Open Taskdesk on it (it connects by itself while the computer is awake).`, checkedAt: now };
+  if (!st.online) return { ok: false, error: `${p.name} is offline. Open Dreamshift on it (it connects by itself while the computer is awake).`, checkedAt: now };
   const i = st.info;
   return { ok: true, memTotalMb: i?.memTotalMb, memAvailableMb: i?.memAvailableMb, cpus: i?.cpus, load: i?.load, cpuPct: i?.cpuPct, diskFree: i?.diskFree, diskTotal: i?.diskTotal, git: true, checkedAt: i?.statsAt ?? 0 };
 }

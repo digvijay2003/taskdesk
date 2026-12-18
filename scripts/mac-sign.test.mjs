@@ -158,7 +158,7 @@ test('dmg layout: the app left, the Applications link right, the window as big a
   assert.deepEqual(png('background.png'), { w: DMG_LAYOUT.window.width, h: DMG_LAYOUT.window.height });
   assert.deepEqual(png('background@2x.png'), { w: DMG_LAYOUT.window.width * 2, h: DMG_LAYOUT.window.height * 2 });
   const svg = fs.readFileSync(new URL('../assets/dmg/background.svg', import.meta.url), 'utf8');
-  assert.match(svg, /Drag Taskdesk into Applications/);
+  assert.match(svg, /Drag Dreamshift into Applications/);
   assert.match(svg, /width="660" height="400"/);
 });
 

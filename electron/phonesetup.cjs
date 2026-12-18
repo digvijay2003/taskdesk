@@ -94,7 +94,7 @@ function phoneSetup(host) {
     }).start();
   }
 
-  /** The setup wizard's texts for a server Taskdesk does not rent (web/setupflow.ts S6–S9, the desktop app's
+  /** The setup wizard's texts for a server Dreamshift does not rent (web/setupflow.ts S6–S9, the desktop app's
    *  tourSetupModel in electron/main.cjs): each hosting company's steps and setup text, the one command (S8) and the
    *  coding agent's prompt (S9), all for the setup token being watched. English: the app translates the steps. */
   function texts(token) {
@@ -115,7 +115,7 @@ function phoneSetup(host) {
     },
     makeToken: () => claim.makeToken(),
     userData: (c, kind) => claim.userData(c, kind, host.channel || ''),
-    publicKeys: () => [], // no SSH key on a phone: the server is reached over the Taskdesk network only
+    publicKeys: () => [], // no SSH key on a phone: the server is reached over the Dreamshift network only
     tz: host.tz || 'UTC',
     // The words of a phone (Vultr's Any IPv4, "from this phone"): cloudcreate.cjs factsOf.
     device: 'phone',

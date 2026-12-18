@@ -4,7 +4,7 @@ import SwiftUI
 /// Voice replies: with an empty reply box the send button is a mic.
 /// - Tap the mic: it records (bin, time and waveform in place of the box).
 /// - Where the box can send a voice message (reply box, New task): the mic becomes Send (↑). Send sends the recording at
-///   once, as in WhatsApp; Taskdesk transcribes it afterwards and the chat shows the text (VoiceOutbox). The small
+///   once, as in WhatsApp; Dreamshift transcribes it afterwards and the chat shows the text (VoiceOutbox). The small
 ///   I-beam in the bar ("Edit as text") turns the speech into text in the box instead, to read and edit first.
 /// - Elsewhere (Questions) the mic becomes ■: the speech becomes text (Dictation) in the box, sent with the send button.
 /// - The bin drops the recording.
@@ -353,7 +353,7 @@ extension View {
 // MARK: - The voice bubble in the chat
 
 /// A voice message in the chat (a person's message with `voice`): a header that says it came from audio (waveform,
-/// "Voice message", its length), then the text. While Taskdesk transcribes it, a shimmering "Transcribing…" line; the
+/// "Voice message", its length), then the text. While Dreamshift transcribes it, a shimmering "Transcribing…" line; the
 /// chat reloads on every change, so the bubble turns into the text by itself.
 struct VoiceBubble: View {
     let voice: ChatEvent.VoiceInfo
@@ -371,7 +371,7 @@ struct VoiceBubble: View {
     // either (its api only, on a tap).
     @ObservedObject private var player = VoicePlayer.shared
 
-    /// Sent and on Taskdesk: it can be played (a message still on its way has no id yet).
+    /// Sent and on Dreamshift: it can be played (a message still on its way has no id yet).
     private var playable: Bool { !voice.id.isEmpty }
     private var mine: Bool { player.current == voice.id }
 
@@ -519,7 +519,7 @@ struct VoiceBubble: View {
     #endif
 }
 
-/// Plays one voice message at a time (like WhatsApp): loads the recording from Taskdesk once, then plays it from
+/// Plays one voice message at a time (like WhatsApp): loads the recording from Dreamshift once, then plays it from
 /// memory. Another bubble's play stops the one before.
 @MainActor
 final class VoicePlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
@@ -657,7 +657,7 @@ private struct VoiceProgressBar: View {
     }
 }
 
-/// "Transcribing…" with a light that sweeps across it, while Taskdesk makes the text.
+/// "Transcribing…" with a light that sweeps across it, while Dreamshift makes the text.
 private struct VoiceTranscribing: View {
     var body: some View {
         ShimmerText(tr("Transcribing…"), font: .callout)

@@ -9,7 +9,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-const BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'taskdesk')
+const BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'dreamshift')
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cksec-')))
 const KIT = path.join(root, '.config', 'taskdesk')
 process.env.HOME = root
@@ -45,7 +45,7 @@ test("the kit's own services and bad names are refused", () => {
   assert.notEqual(kit(['secret', 'set', 'x', '--service', 'example']).status, 0, 'another service needs --stdin')
 })
 
-test("the link to Taskdesk and the gateway's key are not handed out by secret get", () => {
+test("the link to Dreamshift and the gateway's key are not handed out by secret get", () => {
   sec.setSecrets({ TASKDESK_KIT_VAULT: 'LINK-VALUE-not-json', TASKDESK_KIT_GATEWAY_TOKEN: 'GATEWAY-KEY-VALUE' })
   for (const name of ['TASKDESK_KIT_VAULT', 'TASKDESK_KIT_GATEWAY_TOKEN']) {
     const r = kit(['secret', 'get', name])
@@ -112,6 +112,12 @@ test('checks: the built-in ones by prefix, and hasCheck says whether a Check can
   assert.equal(chk.hasCheck('example-h', 'token'), true)
   assert.equal(chk.hasCheck('example-h', 'other'), false)
   assert.equal(chk.hasCheck('example-h', 'missing'), false)
+})
+
+test('checks: an sk- key of another provider is never sent to OpenAI, an OpenAI key still is (#4728)', () => {
+  const what = v => chk.checkFor('x', 'y', v, {})?.what ?? null
+  assert.equal(what(`sk-${'0123456789abcdef'.repeat(2)}`), null, 'DeepSeek: sk- and 32 hex digits')
+  assert.equal(what('sk-proj-0123456789abcdefghijKLMN'), 'OpenAI')
 })
 
 test('verdict: what an answer says about a key, the same for the kit and the server', () => {

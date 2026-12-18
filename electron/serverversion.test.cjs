@@ -9,7 +9,7 @@ const remote = 'https://taskdesk.example.com';
 
 test('a server without /api/version is older than the app', () => {
   const n = oldServiceNotice(remote, 404, { error: 'Not found' });
-  assert.match(n.message, /older Taskdesk/);
+  assert.match(n.message, /older Dreamshift/);
   assert.equal(n.command, UPDATE_COMMAND);
   assert.ok(n.detail.includes(UPDATE_COMMAND));
 });

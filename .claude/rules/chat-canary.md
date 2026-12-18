@@ -10,6 +10,9 @@ paths:
   - "scripts/chat-e2e-fakes.mjs"
   - "server/engines/rawrecord.ts"
   - "shared/contracts/validate.ts"
+  - "ios/TaskdeskTests/ChatScenarioTests.swift"
+  - "ios/TaskdeskUITests/ChatScenarioUITests.swift"
+  - "android/app/src/test/java/dev/taskdesk/mobile/ui/ChatScenarioUiTest.kt"
 ---
 
 The chat test matrix (docs/chat-canary.md is the spec): the chat scenarios of `scripts/chat-canary.scenarios.json` (text, images and files in, question cards with one pick + note, several picks, a written answer, a question on an option, a done card's next step, media out, a model switch) run in two ways:

@@ -1,27 +1,27 @@
 #!/usr/bin/env bash
-# Taskdesk on your own server in one step. On a fresh Ubuntu 24.04 machine (amd64 or arm64), as root:
+# Dreamshift on your own server in one step. On a fresh Ubuntu 24.04 machine (amd64 or arm64), as root:
 #
 #   curl -fsSL https://taskdesk.dev/install.sh | sudo bash
 #
 # or as the machine's cloud-init user data (deploy/cloud-init.yaml), so nobody has to be at the terminal. No account
-# anywhere is needed: the server runs its own private network, the Taskdesk network (docs/mesh.md), and you open it
+# anywhere is needed: the server runs its own private network, the Dreamshift network (docs/mesh.md), and you open it
 # with the desktop app and a one-time invite link (a computer's; a phone gets its own code there: Settings ›
-# Environments › Taskdesk network › Add a phone).
+# Environments › Dreamshift network › Add a phone).
 #
 # What it does (safe to run again; a second run updates):
 #  1. git, curl and jq; clones taskdeskdev/taskdesk (a partial clone) to /opt/taskdesk-deploy (TASKDESK_DEPLOY_DIR), on the newest
 #     release vX.Y.Z (channel stable), the newest beta (TASKDESK_UPDATE_CHANNEL=beta) or the newest trunk commit (=edge).
-#  2. The network: the Taskdesk network, the only one (Tailscale is no longer supported; a tailscaled this machine runs
+#  2. The network: the Dreamshift network, the only one (Tailscale is no longer supported; a tailscaled this machine runs
 #     for anything else is left as it is).
 #  3. scripts/install-server.sh with TASKDESK_MULTIPLAYER=1 (each person's agents as their own Linux user; you are the
 #     first) and WITH_HARDEN=1 (automatic updates; a firewall with nothing open but SSH and the network's ports; SSH
 #     with keys only where that cannot lock you out).
-#  4. The Taskdesk network: scripts/server/mesh-first.sh (Headscale on 443/tcp and 3478/udp of <ip>.sslip.io, you as
+#  4. The Dreamshift network: scripts/server/mesh-first.sh (Headscale on 443/tcp and 3478/udp of <ip>.sslip.io, you as
 #     the first person, an invite link + QR code at the end and at every SSH login until your first device joined; a new
 #     code any time: sudo taskdesk-join).
 #
 # Settings (environment): TASKDESK_MESH_HOST (your own name for the network, an A record to this server; default
-# <ip with dashes>.sslip.io), TASKDESK_OWNER_ID / TASKDESK_OWNER_NAME (the first person on the Taskdesk network, default
+# <ip with dashes>.sslip.io), TASKDESK_OWNER_ID / TASKDESK_OWNER_NAME (the first person on the Dreamshift network, default
 # admin / Admin), TASKDESK_UPDATE_CHANNEL (stable | beta | edge), TASKDESK_REPO (another clone URL), TASKDESK_REF
 # (a branch, tag or commit to install instead), WITH_HARDEN=0, TASKDESK_IMAGE_BUILD=1 (build a machine image: install
 # everything, set up no network; the first SSH login finishes it), TASKDESK_CLAIM=tdc1_… (a setup without SSH, docs/
@@ -29,6 +29,50 @@
 # page the token was made with, the desktop app or https://taskdesk.dev/setup; kept root-only in /etc/taskdesk/claim,
 # never logged; TASKDESK_SETUP_RELAY=off turns the reports off). Everything is logged to /var/log/taskdesk-bootstrap.log.
 set -euo pipefail
+
+# Every setting above may also be given under the new name DREAMSHIFT_* (the product is being renamed): a copy of
+# scripts/envalias.sh (this file is downloaded on its own; kit/test/envalias.test.mjs checks the copy).
+dreamshift_env_mirror() {
+  local _h _n _s _o _n2 _t _v _oc _nc _seen _mark="" _list=""
+  if command -v sha256sum >/dev/null 2>&1; then _h="sha256sum"; else _h="shasum -a 256"; fi
+  _seen=",${_DREAMSHIFT_ENV_MIRROR:-},"
+  for _n in $(compgen -e); do
+    case "$_n" in
+      TASKDESK_?*) _s="${_n#TASKDESK_}" ;;
+      DREAMSHIFT_?*) _s="${_n#DREAMSHIFT_}" ;;
+      *) continue ;;
+    esac
+    case " $_list " in *" $_s "*) ;; *) _list="$_list $_s" ;; esac
+  done
+  for _s in $(printf '%s\n' $_list | LC_ALL=C sort); do
+    _t=""
+    case "$_seen" in *",$_s:"*) _t="${_seen#*,"$_s":}"; _t="${_t%%,*}" ;; esac
+    _o="TASKDESK_$_s"; _n2="DREAMSHIFT_$_s"
+    if [ -n "${!_o+x}" ] && [ -n "${!_n2+x}" ]; then
+      _v="${!_n2}"
+      if [ "${!_o}" != "${!_n2}" ]; then
+        _oc=1; _nc=1
+        if [ -n "$_t" ]; then
+          [ "$(printf '%s' "${!_o}" | $_h | cut -c1-8)" = "$_t" ] && _oc=0
+          [ "$(printf '%s' "${!_n2}" | $_h | cut -c1-8)" = "$_t" ] && _nc=0
+        fi
+        [ "$_oc" = 1 ] && [ "$_nc" = 0 ] && _v="${!_o}"
+      fi
+    elif [ -n "${!_n2+x}" ]; then
+      if [ -n "$_t" ] && [ "$(printf '%s' "${!_n2}" | $_h | cut -c1-8)" = "$_t" ]; then unset "$_n2"; continue; fi
+      _v="${!_n2}"
+    elif [ -n "${!_o+x}" ]; then
+      if [ -n "$_t" ] && [ "$(printf '%s' "${!_o}" | $_h | cut -c1-8)" = "$_t" ]; then unset "$_o"; continue; fi
+      _v="${!_o}"
+    else
+      continue
+    fi
+    export "$_o=$_v" "$_n2=$_v"
+    _mark="$_mark,$_s:$(printf '%s' "$_v" | $_h | cut -c1-8)"
+  done
+  if [ -n "$_mark" ]; then export _DREAMSHIFT_ENV_MIRROR="${_mark#,}"; else unset _DREAMSHIFT_ENV_MIRROR; fi
+}
+dreamshift_env_mirror
 
 REPO="${TASKDESK_REPO:-https://github.com/taskdeskdev/taskdesk.git}"
 DIR="${TASKDESK_DEPLOY_DIR:-/opt/taskdesk-deploy}"
@@ -45,7 +89,7 @@ command -v apt-get >/dev/null || die "This needs Ubuntu (24.04 recommended): apt
 # Everything also goes into the log (cloud-init runs without a terminal; `tail -f` it over SSH).
 touch "$LOG" && chmod 600 "$LOG"
 exec > >(tee -a "$LOG") 2>&1
-echo "=== Taskdesk bootstrap $(date -u +%FT%TZ)"
+echo "=== Dreamshift bootstrap $(date -u +%FT%TZ)"
 
 # A setup without SSH (docs/deploy.md, "Without SSH"): the setup token from the user data. Kept root-only, never
 # printed, and out of the environment of everything below (the reporter reads the file). A token whose setup already
@@ -98,7 +142,7 @@ on_exit() {
 }
 trap on_exit EXIT
 
-say "1/4 Taskdesk's code"
+say "1/4 Dreamshift's code"
 # apt may be busy right after boot (unattended-upgrades): wait for its lock instead of failing.
 apt_get() { apt-get -o DPkg::Lock::Timeout=900 "$@"; }
 node22() { command -v node >/dev/null && node -e 'process.exit(+process.versions.node.split(".")[0] >= 22 ? 0 : 1)' 2>/dev/null; }
@@ -144,7 +188,7 @@ g() { git -c safe.directory="$DIR" -C "$DIR" "$@"; }
 # Children get the lock's fd closed (8>&-), so nothing they leave running keeps it.
 exec 8>/run/lock/taskdesk-deploy.lock
 if ! flock -n 8; then
-  echo "  another Taskdesk install or update runs: waiting for it"
+  echo "  another Dreamshift install or update runs: waiting for it"
   flock 8
 fi
 if [ -d "$DIR/.git" ]; then
@@ -172,13 +216,13 @@ declare -F td_install_target >/dev/null || die "scripts/update-channel.sh of $RE
 EXISTING=0
 [ -f /etc/taskdesk/deployed-commit ] && EXISTING=1
 
-# The network is always the Taskdesk network (TAS-298). TASKDESK_NETWORK=mesh (deploy/cloud-init.yaml) is still
+# The network is always the Dreamshift network (TAS-298). TASKDESK_NETWORK=mesh (deploy/cloud-init.yaml) is still
 # accepted; tailscale and TS_AUTHKEY are ignored with a note. /etc/taskdesk/network says mesh for older readers.
 case "${TASKDESK_NETWORK:-mesh}" in
   mesh) ;;
-  *) echo "  TASKDESK_NETWORK=$TASKDESK_NETWORK: Tailscale is no longer supported, setting up the Taskdesk network" ;;
+  *) echo "  TASKDESK_NETWORK=$TASKDESK_NETWORK: Tailscale is no longer supported, setting up the Dreamshift network" ;;
 esac
-[ -z "${TS_AUTHKEY:-}" ] || echo "  TS_AUTHKEY: Tailscale is no longer supported, ignored (the Taskdesk network needs no account)"
+[ -z "${TS_AUTHKEY:-}" ] || echo "  TS_AUTHKEY: Tailscale is no longer supported, ignored (the Dreamshift network needs no account)"
 unset TS_AUTHKEY
 install -d -m 0700 /etc/taskdesk
 printf 'mesh\n' >/etc/taskdesk/network
@@ -200,7 +244,7 @@ else
     || die "Channel $CHANNEL: its newest release could not be picked (see above). Not installing unreleased code; $DIR is unchanged."
   TARGET="${OUT%% *}" WHAT="${OUT#* }"
   [ "$WHAT" = "trunk (no release yet)" ] && WHAT="$TRUNK (no release yet)"
-  # A release older than this one-step setup (or than its Taskdesk network path) lacks that script: take the trunk.
+  # A release older than this one-step setup (or than its Dreamshift network path) lacks that script: take the trunk.
   if ! g cat-file -e "$TARGET:$FINISH" 2>/dev/null; then
     TARGET="$(g rev-parse "origin/$TRUNK")" WHAT="$TRUNK (the newest release predates $FINISH)"
   fi
@@ -236,7 +280,7 @@ if [ -s "$CLAIM" ]; then
   fi
 fi
 
-say "2/4 The Taskdesk network (no account needed)"
+say "2/4 The Dreamshift network (no account needed)"
 echo "  set up after the install: Headscale on 443/tcp and 3478/udp of this server; your devices connect with an invite link"
 
 say "3/4 Install (10 to 15 minutes on a new machine)"
@@ -244,7 +288,7 @@ HARDEN="${WITH_HARDEN:-1}"
 # harden.sh keeps root's key login (and leaves SSH alone without a key), so it is safe before the network is up.
 [ "${TASKDESK_IMAGE_BUILD:-0}" = 1 ] && HARDEN=0
 SR_STEP=install
-report step install running "Node, Claude Code, Chrome, Docker and the Taskdesk service (10 to 15 minutes)"
+report step install running "Node, Claude Code, Chrome, Docker and the Dreamshift service (10 to 15 minutes)"
 rc=0
 WITH_HARDEN="$HARDEN" TASKDESK_MULTIPLAYER=1 "$DIR/scripts/install-server.sh" 8>&- \
   | sed -u '/^Left for you/,$d' || rc=${PIPESTATUS[0]}
@@ -271,9 +315,9 @@ fi
 
 # Hardened above already when it was safe then; else the script below does it.
 LATER_HARDEN="$([ "$HARDEN" = 1 ] && echo 0 || echo "${WITH_HARDEN:-1}")"
-say "4/4 The Taskdesk network"
+say "4/4 The Dreamshift network"
 # mesh-first.sh reports its own steps (network, person, harden, join) to the setup page.
 TASKDESK_SETUP_HARDENED="$HARDEN" WITH_HARDEN="$LATER_HARDEN" "$DIR/scripts/server/mesh-first.sh" 8>&-
 
 echo
-echo "Taskdesk is open source. If it saves you time, a star helps others find it: https://github.com/taskdeskdev/taskdesk"
+echo "Dreamshift is open source. If it saves you time, a star helps others find it: https://github.com/taskdeskdev/taskdesk"

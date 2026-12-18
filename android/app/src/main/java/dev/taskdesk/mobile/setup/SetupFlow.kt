@@ -64,9 +64,9 @@ object SetupFlow {
         val next: List<Edge>,
     )
 
-    /** The hosting companies Taskdesk rents a server at with the person's API key, S2's list. */
+    /** The hosting companies Dreamshift rents a server at with the person's API key, S2's list. */
     val RENT = listOf("hetzner", "digitalocean", "vultr", "linode")
-    /** Hostinger: Taskdesk sets up a VPS bought there with its API key (a link on its S7). */
+    /** Hostinger: Dreamshift sets up a VPS bought there with its API key (a link on its S7). */
     val KEY_SETUP = listOf("hostinger")
 
     /** A time zone in Europe (any Europe zone, and the Atlantic islands that belong to European countries). */
@@ -84,7 +84,7 @@ object SetupFlow {
             Edge("own-server", { _, a -> a.where == "existing" }),
             Edge("practice", { c, a -> a.where == "local" && c.canLocal }),
         )),
-        Screen("own-server", "S2b", "server", "Is Taskdesk already on your server?", "Continue", shown = noServer, next = listOf(
+        Screen("own-server", "S2b", "server", "Is Dreamshift already on your server?", "Continue", shown = noServer, next = listOf(
             Edge("command", { _, a -> (a.ownServer ?: "install") == "install" }),
             Edge("invite", { _, a -> a.ownServer == "invite" }),
         )),
@@ -123,7 +123,7 @@ object SetupFlow {
         Screen("computer", "P5", "extras", "Let agents use apps on this computer?", "Continue", shown = { c, _ -> c.computer }, next = listOf(Edge("access"))),
         Screen("access", "P6", "extras", "Allow two macOS permissions", "Continue", optional = true,
             shown = { c, a -> c.mac && c.computer && !c.onServer && a.computerUse != false }, next = listOf(Edge("intro"))),
-        Screen("intro", "P7", "start", "Now let’s make Taskdesk yours", "Start setup with my agent", next = listOf(Edge(END))),
+        Screen("intro", "P7", "start", "Now let’s make Dreamshift yours", "Start setup with my agent", next = listOf(Edge(END))),
     )
 
     data class Phase(val id: String, val label: String)

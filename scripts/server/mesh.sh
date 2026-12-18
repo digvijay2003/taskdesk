@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The Taskdesk network: this server's own network for its people's computers and phones, without a Tailscale account
-# (docs/mesh.md). Run as root on a Taskdesk server (after install-server.sh):
+# The Dreamshift network: this server's own network for its people's computers and phones, without a Tailscale account
+# (docs/mesh.md). Run as root on a Dreamshift server (after install-server.sh):
 #
 #   sudo ./scripts/server/mesh.sh                          # set up (or repair) the network
 #   sudo TASKDESK_MESH_HOST=mesh.example.com ./scripts/server/mesh.sh   # with your own name for it
@@ -24,7 +24,7 @@
 #     forwarding the device's person as Tailscale-User-Login), 5272 (the phone listener) and 22 (TCP to sshd on
 #     127.0.0.1, so SSH keys still decide access).
 #  5. The server's own sign-in address (server/signinreturn.ts): https://<TASKDESK_MESH_HOST>:<TASKDESK_SIGNIN_PORT,
-#     8444> on the public address, where connector sign-ins come back from every device (a phone needs no Taskdesk
+#     8444> on the public address, where connector sign-ins come back from every device (a phone needs no Dreamshift
 #     network for it). Headscale's certificate for that name is copied for the service on every renewal
 #     (deploy/taskdesk-signin-cert.{service,path,timer}). Kept in mesh.conf; TASKDESK_SIGNIN_PORT=off leaves it out.
 #  6. /usr/local/sbin/taskdesk-join (scripts/server/taskdesk-join: an invite link later); /etc/taskdesk/env:
@@ -112,7 +112,7 @@ note_join_key() {
   mv -f "$tmp" "$file"
 }
 
-# --join: a one-time code for a person's first device (the app's Settings › Environments › Taskdesk network makes the next ones).
+# --join: a one-time code for a person's first device (the app's Settings › Environments › Dreamshift network makes the next ones).
 if [ -n "$JOIN" ]; then
   printf '%s' "$JOIN" | grep -Eq '^[a-z0-9][a-z0-9-]{0,62}$' || die "not a person id: $JOIN"
   user="$JOIN@taskdesk.invalid"
@@ -128,7 +128,7 @@ if [ -n "$JOIN" ]; then
   name="$(sed -n 's/^TASKDESK_MESH_NAME=//p' "$ENV_FILE" | tail -1)"
   code="taskdesk://join?control=$(jq -rn --arg v "$CONTROL" '$v|@uri')&target=$(jq -rn --arg v "${name:-$MESH_NAME}:80" '$v|@uri')&key=$key"
   if [ "$RAW" = 1 ]; then printf '%s\n' "$code"; exit 0; fi
-  printf '\nInvite link for %s, for a computer (one device, valid 30 minutes). Paste it into the desktop app (Windows, Linux: its\nfirst page; Mac: File › Server › Add Server…, or open the link). For your phone: after that, on the computer, open\nSettings › Environments › Taskdesk network › Add a phone and scan that code with the phone app.\n\n  %s\n\n' "$JOIN" "$code"
+  printf '\nInvite link for %s, for a computer (one device, valid 30 minutes). Paste it into the desktop app (Windows, Linux: its\nfirst page; Mac: File › Server › Add Server…, or open the link). For your phone: after that, on the computer, open\nSettings › Environments › Dreamshift network › Add a phone and scan that code with the phone app.\n\n  %s\n\n' "$JOIN" "$code"
   if have qrencode; then qrencode -t ANSIUTF8 "$code"; fi
   exit 0
 fi
@@ -138,11 +138,11 @@ if have ufw && ufw status 2>/dev/null | grep -q "Status: active"; then
   # Only ufw on this server: a firewall in front of it (the provider's cloud firewall, a security group) is not visible
   # from here, so the lines say "ufw allows", never "open"; Let's Encrypt's answer in step 3 shows whether 443/tcp gets
   # through from outside (#1198).
-  run ufw allow 443/tcp comment 'Taskdesk network (Headscale)' >/dev/null && ok "ufw allows 443/tcp"
-  run ufw allow 3478/udp comment 'Taskdesk network (STUN)' >/dev/null && ok "ufw allows 3478/udp"
-  run ufw allow 41642/udp comment 'Taskdesk network (direct connections)' >/dev/null && ok "ufw allows 41642/udp"
+  run ufw allow 443/tcp comment 'Dreamshift network (Headscale)' >/dev/null && ok "ufw allows 443/tcp"
+  run ufw allow 3478/udp comment 'Dreamshift network (STUN)' >/dev/null && ok "ufw allows 3478/udp"
+  run ufw allow 41642/udp comment 'Dreamshift network (direct connections)' >/dev/null && ok "ufw allows 41642/udp"
   if [ "$SIGNIN_PORT" != off ]; then
-    run ufw allow "$SIGNIN_PORT/tcp" comment 'Taskdesk sign-ins (connector sign-ins come back here)' >/dev/null && ok "ufw allows $SIGNIN_PORT/tcp"
+    run ufw allow "$SIGNIN_PORT/tcp" comment 'Dreamshift sign-ins (connector sign-ins come back here)' >/dev/null && ok "ufw allows $SIGNIN_PORT/tcp"
   fi
   info "a firewall in front of the server (the provider's cloud firewall or security group) must let them in too; ufw cannot see it"
 else
@@ -174,7 +174,7 @@ derp:
     enabled: true
     region_id: 999
     region_code: taskdesk
-    region_name: Taskdesk
+    region_name: Dreamshift
     verify_clients: true
     stun_listen_addr: 0.0.0.0:3478
     private_key_path: $HS_LIB/derp_server_private.key
@@ -218,8 +218,8 @@ CONF_CHANGED=$CHANGED
 
 step "3. Access rule: each device reaches only this server"
 write_file "$HS_ETC/policy.hujson" 0640 root:headscale <<'EOF'
-// Written by Taskdesk's scripts/server/mesh.sh. People's devices reach the Taskdesk server only (tag:taskdesk), never
-// one another. Tags come only from keys Taskdesk makes.
+// Written by Taskdesk's scripts/server/mesh.sh. People's devices reach the Dreamshift server only (tag:taskdesk), never
+// one another. Tags come only from keys Dreamshift makes.
 {
   "tagOwners": { "tag:taskdesk": [] },
   "acls": [
@@ -353,7 +353,7 @@ else
   info "a firewall in front of the server (the provider's cloud firewall or security group) must let in $SIGNIN_PORT/tcp too"
 fi
 
-step "6. Taskdesk settings"
+step "6. Dreamshift settings"
 install_copy "$HERE/taskdesk-tailscale" /usr/local/bin/taskdesk-tailscale 0755
 install_copy "$HERE/taskdesk-join" /usr/local/sbin/taskdesk-join 0755
 dry || install -d -m 0700 "$ETC"
@@ -381,6 +381,6 @@ else
   ok "unchanged"
 fi
 
-printf '\nThe Taskdesk network is up: %s\n' "$CONTROL"
+printf '\nThe Dreamshift network is up: %s\n' "$CONTROL"
 [ "$SIGNIN_PORT" = off ] || printf 'Sign-ins come back to https://%s:%s (open %s/tcp in a cloud firewall in front of the server too).\n' "$MESH_HOST" "$SIGNIN_PORT" "$SIGNIN_PORT"
-printf 'First device of a person: sudo taskdesk-join <person id>; then Settings › Environments › Taskdesk network in the app.\n'
+printf 'First device of a person: sudo taskdesk-join <person id>; then Settings › Environments › Dreamshift network in the app.\n'

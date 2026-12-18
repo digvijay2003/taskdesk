@@ -4,7 +4,7 @@ import LocalAuthentication
 import Security
 
 /// Mac guard (server/macguard.ts, server/macguardmac.ts): a P-256 key in this iPhone's Secure Enclave. The paired Mac
-/// trusts its public key and runs nothing for the Taskdesk server without a grant signed by it. Signing needs Face ID
+/// trusts its public key and runs nothing for the Dreamshift server without a grant signed by it. Signing needs Face ID
 /// (or the passcode); the private key never leaves the Secure Enclave.
 enum MacGuardKey {
     private static let service = KeychainNames.macGuard

@@ -115,7 +115,7 @@ test('start: an exit before the first line rejects with the helper\'s reason', a
     setImmediate(() => c.emit('exit', 1));
   });
   await assert.rejects(m.start({ bin: '/x', control: 'https://c', target: 't:80', state, port: 1, key: 'k', spawnImpl: f.spawnImpl }), /expired/);
-  await assert.rejects(m.start({ bin: null, control: 'https://c', target: 't:80', state, port: 1 }), /no Taskdesk network helper/);
+  await assert.rejects(m.start({ bin: null, control: 'https://c', target: 't:80', state, port: 1 }), /no Dreamshift network helper/);
   const slow = fakeSpawn(() => {});
   await assert.rejects(m.start({ bin: '/x', control: 'https://c', target: 't:80', state, port: 1, timeoutMs: 20, spawnImpl: slow.spawnImpl }), /in time/);
   fs.rmSync(state, { recursive: true, force: true });
@@ -326,6 +326,7 @@ test('shareOrigin, parseShareUrl and per-share withSecret scoping (#1240)', () =
   const id = '0123456789abcdef';
   const shareUrl = m.shareOrigin('http://127.0.0.1:23456', id);
   assert.equal(shareUrl, `http://${id}.share.localhost:23456`);
+  assert.equal(m.shareOrigin('http://dreamshift.localhost:23456', id), `http://${id}.share.localhost:23456`, 'the new name of the local host name too');
   assert.equal(m.shareOrigin('https://taskdesk.example.com', id), null);
   assert.equal(m.shareOrigin('http://127.0.0.1:23456', 'bad!id'), null);
 
@@ -334,7 +335,7 @@ test('shareOrigin, parseShareUrl and per-share withSecret scoping (#1240)', () =
   assert.equal(m.parseShareUrl(`http://127.0.0.1:23456/s/${id}/`, 'http://127.0.0.1:23456'), id);
   assert.equal(m.parseShareUrl(`http://${id}.share.localhost:9999/`, 'http://127.0.0.1:23456'), null);
 
-  // Share window's webRequest hook sends X-Taskdesk-Net ONLY to the share's own origin, never to Taskdesk's main origin.
+  // Share window's webRequest hook sends X-Taskdesk-Net ONLY to the share's own origin, never to Dreamshift's main origin.
   const secret = 's'.repeat(64);
   assert.equal(m.withSecret({}, `${shareUrl}/index.html`, shareUrl, secret)[m.HEADER], secret);
   assert.equal(m.withSecret({}, 'http://127.0.0.1:23456/api/tasks', shareUrl, secret)[m.HEADER], undefined);
@@ -350,7 +351,7 @@ test('the deep link taskdesk://netshare/<id>; the preview session sends the secr
   const h = { Accept: '*/*' };
   assert.equal(m.withShareSecret(h, `http://${id}.share.localhost:23456/app`, base, secret)[m.HEADER], secret);
   assert.equal(m.withShareSecret(h, `ws://${id}.share.localhost:23456/hmr`, base, secret)[m.HEADER], secret);
-  assert.equal(m.withShareSecret(h, `${base}/api/tasks`, base, secret)[m.HEADER], undefined, 'never Taskdesk itself');
+  assert.equal(m.withShareSecret(h, `${base}/api/tasks`, base, secret)[m.HEADER], undefined, 'never Dreamshift itself');
   assert.equal(m.withShareSecret(h, `http://${id}.share.localhost:9999/`, base, secret)[m.HEADER], undefined, 'another port');
   assert.equal(m.withShareSecret(h, 'https://claude.ai/', base, secret)[m.HEADER], undefined);
   assert.equal(m.withShareSecret(h, `http://${id}.share.localhost:23456/`, 'https://taskdesk.example.com', secret)[m.HEADER], undefined, 'not on the proxy');

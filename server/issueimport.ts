@@ -21,6 +21,8 @@ import { runAs } from './runas.ts';
 import { capOutput } from './capout.ts';
 import { cleanEnv } from './env.ts';
 import type { IssueStatus } from '../web/issues.ts';
+import { personZone } from './cronzone.ts';
+import { wallOf } from '../web/wallclock.ts';
 
 export type ImportResult = { added: number; updated: number; skipped: number; groups: string[] };
 
@@ -94,10 +96,12 @@ export function fromLinear(n: LinearNode, personOf: (email: string) => string | 
 
 const FIELDS = 'id identifier title description priority dueDate url createdAt state { name type } team { key name } labels { nodes { name color parent { name } } } assignee { email name } trashed';
 const QUERY = `query($after: String, $teams: [String!]) { issues(first: 100, after: $after, filter: { state: { type: { nin: ["completed", "canceled"] } }, team: { key: { in: $teams } } }) { nodes { ${FIELDS} } pageInfo { hasNextPage endCursor } } }`;
-const QUERY_ALL = QUERY.replace(', $teams: [String!]', '').replace(', team: { key: { in: $teams } }', '');
+const allTeams = (query: string) => query.replace(', $teams: [String!]', '').replace(', team: { key: { in: $teams } }', '');
+const QUERY_ALL = allTeams(QUERY);
 // With the archived ones: Linear archives a done issue after a while and a deleted one at once (its trash), and lists
 // neither without includeArchived, so they would stay open here for good.
-const QUERY_IDS = `query($ids: [ID!]) { issues(first: 100, includeArchived: true, filter: { id: { in: $ids } }) { nodes { ${FIELDS} } } }`;
+const QUERY_IDS = `query($ids: [ID!], $teams: [String!]) { issues(first: 100, includeArchived: true, filter: { id: { in: $ids }, team: { key: { in: $teams } } }) { nodes { ${FIELDS} } } }`;
+const QUERY_IDS_ALL = allTeams(QUERY_IDS);
 
 /** The Linear key this person imports with: their own (LINEAR_API_KEY in their Keys), else the server's. */
 export function linearKeyFor(person: string | null): { key: string; own: boolean } | null {
@@ -139,25 +143,26 @@ function personByEmail(): (email: string) => string | null {
 
 export async function importLinear(person: string | null, key: string, teams?: string[]): Promise<ImportResult> {
   const nodes: LinearNode[] = [];
+  const selection = teams?.length ? { teams } : undefined;
   let after: string | null = null;
   // To the last page, however many: a run that stopped early would stop at the same issue every time.
   const read = new Set<string | null>();
   for (;;) {
     read.add(after);
     type Page = { issues: { nodes: LinearNode[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } };
-    const d: Page = await linear<Page>(key, teams?.length ? QUERY : QUERY_ALL, { after, ...(teams?.length ? { teams } : {}) });
+    const d: Page = await linear<Page>(key, selection ? QUERY : QUERY_ALL, { after, ...selection });
     nodes.push(...d.issues.nodes);
     if (!d.issues.pageInfo.hasNextPage) break;
     after = d.issues.pageInfo.endCursor;
     // More to come, but from no new place: never ask for the same page forever.
     if (read.has(after)) throw new Error('Linear stopped sending the list of issues partway. Nothing was imported; try again.');
   }
-  // Imported before and still open here, but not in the open list now: closed (or moved) there. Ask for their state.
+  // The missing ids also include every team left unchecked. Keep the team filter when asking about closed issues.
   const open = new Set(nodes.map((n) => n.id));
   const gone = openImported(person, 'linear').map((e) => e.linear!).filter((id) => !open.has(id));
   for (let i = 0; i < gone.length && i < 1000; i += 100) {
-    const d = await linear<{ issues: { nodes: LinearNode[] } }>(key, QUERY_IDS, { ids: gone.slice(i, i + 100) });
-    nodes.push(...d.issues.nodes);
+    const d = await linear<{ issues: { nodes: LinearNode[] } }>(key, selection ? QUERY_IDS : QUERY_IDS_ALL, { ids: gone.slice(i, i + 100), ...selection });
+    nodes.push(...d.issues.nodes.filter((n) => !selection || selection.teams.includes(n.team.key)));
   }
   const personOf = personByEmail();
   return importIssues(person, nodes.map((n) => fromLinear(n, personOf)));
@@ -209,7 +214,7 @@ export function fromGithub(repo: string, g: GithubIssue, personOf: (login: strin
     priority: priorityFromLabels(labels),
     labels,
     labelColors,
-    group: { name, key: keyFrom(name) },
+    group: { name, key: keyFrom(name), generatedKey: true },
     assignee,
     ...(g.due ? { due: g.due.slice(0, 10) } : {}),
     at: Date.parse(g.created) || Date.now(),
@@ -415,12 +420,15 @@ export function dayFirstDates(cells: string[]): boolean {
 
 /** A date in the exports' forms as YYYY-MM-DD: ISO, Jira's 16/Dec/26, US 12/16/2026 (16/12/2026 with `dayFirst`, see
  *  dayFirstDates), German 16.12.2026, "Dec 16, 2026",
- *  and Unix time in milliseconds or seconds (ClickUp's Due Date and Date Created; the text is in its "… Text" columns). */
-export function csvDate(s: string, dayFirst = false): string | null {
+ *  and Unix time in milliseconds or seconds (ClickUp's Due Date and Date Created; the text is in its "… Text" columns),
+ *  as the day it is in `tz` (the person's zone, personZone; the service's own without one). */
+export function csvDate(s: string, dayFirst = false, tz?: string | null): string | null {
   const v = s.trim();
   if (/^\d{10}(?:\d{3})?$/.test(v)) {
-    const d = new Date(v.length === 10 ? +v * 1000 : +v);
-    return ymd(d.getFullYear(), d.getMonth() + 1, d.getDate());
+    // ClickUp keeps a day without a time at 4:00 where the person set it: in UTC that is still the day before for
+    // anyone more than 4 hours east, so a server reads the day in the person's zone (#4696).
+    const d = new Date(wallOf(v.length === 10 ? +v * 1000 : +v, tz ?? undefined));
+    return ymd(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
   }
   let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v);
   if (m) return ymd(+m[1], +m[2], +m[3]);
@@ -453,8 +461,9 @@ function personByCell(): (cell: string) => string | null {
   };
 }
 
-/** The rows of a CSV file as ours. `name`: the file's name, the group when the file names no project. */
-export function fromCsv(rows: string[][], name: string, personOf: (cell: string) => string | null = personByCell()): { items: ImportedIssue[]; columns: Partial<Record<CsvField, string>> } {
+/** The rows of a CSV file as ours. `name`: the file's name, the group when the file names no project; `tz`: the
+ *  person's time zone, for Unix times (csvDate). */
+export function fromCsv(rows: string[][], name: string, personOf: (cell: string) => string | null = personByCell(), tz?: string | null): { items: ImportedIssue[]; columns: Partial<Record<CsvField, string>> } {
   const [header = [], ...body] = rows;
   const col = csvColumns(header);
   const columns = Object.fromEntries(Object.entries(col).map(([f, at]) => [f, [...new Set(at!.map((i) => header[i].trim()))].join(', ')])) as Partial<Record<CsvField, string>>;
@@ -478,8 +487,8 @@ export function fromCsv(rows: string[][], name: string, personOf: (cell: string)
     const assignee = personOf(cell(r, 'assignee'));
     if (status === 'todo' && !assignee) status = 'backlog';
     const labels = [...new Set((col.labels ?? []).flatMap((i) => (r[i] ?? '').split(/[,;|]/).map((l) => l.trim().slice(0, 30)).filter(Boolean)))];
-    const due = csvDate(cell(r, 'due'), dueDayFirst);
-    const created = csvDate(cell(r, 'created'), createdDayFirst);
+    const due = csvDate(cell(r, 'due'), dueDayFirst, tz);
+    const created = csvDate(cell(r, 'created'), createdDayFirst, tz);
     const notes = cell(r, 'notes');
     const url = cell(r, 'url');
     // The same row again (the same file once more, or a newer export): its id, else its title, group and date.
@@ -493,7 +502,7 @@ export function fromCsv(rows: string[][], name: string, personOf: (cell: string)
       status,
       priority: csvPriority(cell(r, 'priority')),
       labels,
-      group: { name: groupName, key: key ? KEY_LIKE.exec(key)![1].toUpperCase().slice(0, 6) : keyFrom(groupName) },
+      group: { name: groupName, key: key ? KEY_LIKE.exec(key)![1].toUpperCase().slice(0, 6) : keyFrom(groupName), generatedKey: !key },
       assignee,
       ...(due ? { due } : {}),
       at: created ? Date.parse(`${created}T12:00:00Z`) : Date.now(),
@@ -505,8 +514,8 @@ export function fromCsv(rows: string[][], name: string, personOf: (cell: string)
 export type CsvPreview = { columns: Partial<Record<CsvField, string>>; rows: number; open: number; groups: string[]; sample: { key: string; text: string; status: IssueStatus; priority: number; labels: string[]; due?: string; assigned: boolean }[] };
 
 /** What a CSV file would bring, without importing (the dialog shows it first). */
-export function previewCsv(text: string, name: string): CsvPreview {
-  const { items, columns } = fromCsv(parseCsv(text), name);
+export function previewCsv(text: string, name: string, person: string | null = null): CsvPreview {
+  const { items, columns } = fromCsv(parseCsv(text), name, undefined, personZone(person));
   const open = items.filter((x) => x.status !== 'done' && x.status !== 'canceled');
   return {
     columns,
@@ -518,7 +527,7 @@ export function previewCsv(text: string, name: string): CsvPreview {
 }
 
 export function importCsv(person: string | null, text: string, name: string): ImportResult {
-  const { items } = fromCsv(parseCsv(text), name);
+  const { items } = fromCsv(parseCsv(text), name, undefined, personZone(person));
   if (!items.length) throw new Error('No to-dos found: the file needs a header row with a title column (Summary, Title, Name, Task name or Card name).');
   return importIssues(person, items);
 }

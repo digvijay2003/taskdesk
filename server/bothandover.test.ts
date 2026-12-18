@@ -441,12 +441,12 @@ test('the recipient’s own agent may take an offer for them; the moved task run
   store.addEvent(bobs.id, { kind: 'user', text: 'Ann asks you to take it', by: 'person', person: 'ann', mode: 'continue' });
   assert.equal((await take(agentOf('bob', bobs.id), t.id)).status, 403, 'a turn a teammate’s message started');
   store.addEvent(bobs.id, { kind: 'user', text: 'reminder', by: 'system', mode: 'continue' });
-  assert.equal((await take(agentOf('bob', bobs.id), t.id)).status, 403, 'a turn Taskdesk started');
+  assert.equal((await take(agentOf('bob', bobs.id), t.id)).status, 403, 'a turn Dreamshift started');
   store.addEvent(bobs.id, { kind: 'user', text: 'Continue where you stopped.', by: 'system', mode: 'continue', resume: true });
   assert.equal((await take(agentOf('bob', bobs.id), t.id)).status, 403, 'a resume note does not hide the reminder that started the turn');
   store.addEvent(bobs.id, { kind: 'user', text: 'take Ann’s task', by: 'person', person: 'bob', mode: 'continue' });
   // A provider switch after a usage limit only resumes bob's turn: his message still started it.
-  store.addEvent(bobs.id, { kind: 'user', text: 'Claude ran out of quota. Taskdesk moved this chat to Codex. Continue where you stopped.', by: 'system', mode: 'continue', resume: true });
+  store.addEvent(bobs.id, { kind: 'user', text: 'Claude ran out of quota. Dreamshift moved this chat to Codex. Continue where you stopped.', by: 'system', mode: 'continue', resume: true });
   const r = await take(agentOf('bob', bobs.id), t.id);
   assert.equal(r.status, 200, JSON.stringify(r.body));
   const now = store.getTask(t.id)!;

@@ -1,4 +1,4 @@
-// shadcn's Checkbox on Taskdesk's tokens: 16 px, the primary color when checked, a dash when indeterminate.
+// shadcn's Checkbox on Dreamshift's tokens: 16 px, the primary color when checked, a dash when indeterminate.
 import type { ComponentProps } from "react";
 import { Checkbox as CheckboxPrimitive } from "radix-ui";
 import { cn } from "../../lib/utils.ts";

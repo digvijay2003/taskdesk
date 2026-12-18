@@ -1,4 +1,4 @@
-// Identity from the mesh node's serve headers (the Taskdesk network login `<id>@taskdesk.invalid`), with real HTTP
+// Identity from the mesh node's serve headers (the Dreamshift network login `<id>@taskdesk.invalid`), with real HTTP
 // servers on a unix socket (what serve talks to) and on a 127.0.0.1 TCP port. Requests are written by hand so the exact header names reach the server.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -63,7 +63,7 @@ after(() => {
 });
 
 /** Sends GET / with exactly these header lines and returns the parsed answer. Over the socket it adds the
- *  X-Forwarded-For of another device on the Taskdesk network, as serve does (CI runs this in server mode too, where a request without
+ *  X-Forwarded-For of another device on the Dreamshift network, as serve does (CI runs this in server mode too, where a request without
  *  one counts as started on this machine: identity.ts localRefused). */
 function send(via: 'unix' | 'tcp', headers: [string, string][]): Promise<{ ctx: unknown; host: string | null }> {
   if (via === 'unix' && !headers.some(([k]) => k.toLowerCase() === 'x-forwarded-for')) headers = [...headers, ['X-Forwarded-For', '100.64.0.79']];
@@ -99,7 +99,7 @@ test('single-user mode: every request is the local person, headers are ignored',
   }
 });
 
-test('multiplayer: the person comes from the Taskdesk network login over the socket', async () => {
+test('multiplayer: the person comes from the Dreamshift network login over the socket', async () => {
   setPeople({ people: [person('ana'), person('ben')] });
   assert.deepEqual((await send('unix', viaServe('ana@taskdesk.invalid'))).ctx, ana);
   assert.deepEqual((await send('unix', viaServe('ANA@TaskDesk.Invalid'))).ctx, ana);

@@ -1,7 +1,7 @@
-// The agent engines Taskdesk runs a task on, as equals: Claude Code (the Claude Agent SDK, also for every
+// The agent engines Dreamshift runs a task on, as equals: Claude Code (the Claude Agent SDK, also for every
 // Anthropic-compatible endpoint: OpenRouter, local models, custom gateways), OpenAI Codex (@openai/codex-sdk) and
 // Google Antigravity (agy over ACP, antigravity.ts), any other agent that speaks the Agent Client Protocol (Kiro,
-// OpenCode, Cursor, Gemini CLI, Copilot, … acpagents.ts, on the same ACP client), and Taskdesk's own agent loop (agentloop.ts: OpenAI-compatible chat
+// OpenCode, Cursor, Gemini CLI, Copilot, … acpagents.ts, on the same ACP client), and Dreamshift's own agent loop (agentloop.ts: OpenAI-compatible chat
 // completions with tools, in this process, for OpenRouter and local models without Claude Code). A provider (providers.ts) names its engine; what an engine can do
 // is one row of ENGINES, and every check that differs per engine (the runner, the routes, the UI through
 // `/api/providers`) asks this table, never `kind === 'claude'`. A new engine is one row here plus its turn in runner.ts.
@@ -26,7 +26,7 @@ export type EngineCaps = {
   /** Runs on the person's own computer as a place (macplace.ts) when the provider's endpoint is on the internet. */
   elsewhere: boolean;
   /** Runs on SSH machines (places.ts): Claude Code with the mirror of the setup, an ACP agent with that machine's own
-   *  sign-in and its Taskdesk tools through SSH (remoteAgent). */
+   *  sign-in and its Dreamshift tools through SSH (remoteAgent). */
   ssh: boolean;
   /** Runs as the task's owner on a shared server (through the run-as wrapper, runas.ts). */
   sharedServer: boolean;
@@ -42,7 +42,7 @@ export const ENGINES: Record<Engine, EngineCaps> = {
   // the agent can. Manual compaction summarizes into a fresh session; rewind resets to the conversation before that message.
   acp: { label: 'ACP agent', rewind: true, forkSession: false, compact: true, liveMessages: false, incognito: true, elsewhere: true, ssh: true, sharedServer: true, contextSize: true },
   // Runs in the service's own process: its tools run as the service user, so not on a shared server (no run-as yet).
-  loop: { label: 'Taskdesk agent', rewind: true, forkSession: true, compact: true, liveMessages: true, incognito: false, elsewhere: false, ssh: false, sharedServer: false, contextSize: true },
+  loop: { label: 'Dreamshift agent', rewind: true, forkSession: true, compact: true, liveMessages: true, incognito: false, elsewhere: false, ssh: false, sharedServer: false, contextSize: true },
 };
 
 /** What an engine that runs on the person's own computer (`elsewhere`) starts there through the computer channel, and
@@ -67,7 +67,7 @@ export function unsupported(e: Engine, cap: Exclude<keyof EngineCaps, 'label'>, 
   const on = `${name} (${ENGINES[e].label})`;
   switch (cap) {
     case 'rewind':
-      return `${on} keeps no checkpoints of the code or the conversation, so Taskdesk cannot go back to a message. Fork the chat instead.`;
+      return `${on} keeps no checkpoints of the code or the conversation, so Dreamshift cannot go back to a message. Fork the chat instead.`;
     case 'forkSession':
       return `${on} cannot copy its session: the fork starts a new session with a handover of the chat.`;
     case 'compact':

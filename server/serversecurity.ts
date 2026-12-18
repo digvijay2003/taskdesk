@@ -10,14 +10,14 @@
 //   runs, what the last run did, the firewall, automatic updates, fail2ban, how SSH is reached, and every port that
 //   listens with whether the internet reaches it (scripts/server/secure.mjs `audit`).
 //
-// secure.sh never locks the person out: it closes public SSH only on a Taskdesk network server and only when the
+// secure.sh never locks the person out: it closes public SSH only on a Dreamshift network server and only when the
 // private way in works there (the network's node up with TCP 22 served to 127.0.0.1:22 and sshd listening), keeps a
 // backup of the firewall rules taken right before, and a timer restores that backup and opens public SSH again after
 // 10 minutes unless a real SSH login over the network (127.0.0.1/::1 through its node, sshd's journal) came in since,
 // or the person confirmed they got in (`confirm`). `undo` opens public SSH again at any time.
 //
 // Who: an admin. Closing public SSH, `undo` and `confirm` are the person's own clicks: an agent that asks for one only
-// puts a card up (`proposeSecurity`, proposal kind `security`), which Taskdesk applies on the person's click.
+// puts a card up (`proposeSecurity`, proposal kind `security`), which Dreamshift applies on the person's click.
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR, addEvent, getEvents } from './store.ts';
@@ -45,7 +45,7 @@ export type ServerSecurity = {
   firewall?: boolean;
   updates?: boolean;
   fail2ban?: boolean;
-  /** How SSH is reached: from the internet (key only), only over the Taskdesk network, or not at all. */
+  /** How SSH is reached: from the internet (key only), only over the Dreamshift network, or not at all. */
   ssh?: 'public' | 'private' | 'none';
   /** Public SSH comes back by itself then (ms), unless the check after closing it passed. */
   revertAt?: number;
@@ -135,11 +135,11 @@ export function securityDone(s: ServerSecurity): boolean {
 const ASK: Record<string, { question: string; context: string; yes: string }> = {
   'apply-close-ssh': {
     question: 'Harden the server and close public SSH?',
-    context: 'Firewall, automatic security updates, SSH keys only, and SSH only over the Taskdesk network. Taskdesk checks first that SSH over the network works, and opens public SSH again by itself after 10 minutes unless you log in over it (or confirm here) in that time.',
+    context: 'Firewall, automatic security updates, SSH keys only, and SSH only over the Dreamshift network. Dreamshift checks first that SSH over the network works, and opens public SSH again by itself after 10 minutes unless you log in over it (or confirm here) in that time.',
     yes: 'Harden and close public SSH',
   },
   undo: { question: 'Open public SSH again?', context: 'SSH from the internet with keys only and fail2ban, as before closing it.', yes: 'Open public SSH' },
-  confirm: { question: 'You got in over the Taskdesk network: keep public SSH closed?', context: 'Stops the timer that would open public SSH again.', yes: 'Keep it closed' },
+  confirm: { question: 'You got in over the Dreamshift network: keep public SSH closed?', context: 'Stops the timer that would open public SSH again.', yes: 'Keep it closed' },
 };
 
 /** An agent asked for a person-only action: one card in its task, applied on the person's click (routes/tasks.ts). */
@@ -160,5 +160,5 @@ export function proposeSecurity(taskId: string, action: SecurityAction): string 
     commands: [],
     proposal: { kind: 'security', action: action as 'apply-close-ssh' | 'undo' | 'confirm' },
   });
-  return 'Only the person decides this: Taskdesk put a card up for it in this chat. Do not ask again; Taskdesk tells you the answer.';
+  return 'Only the person decides this: Dreamshift put a card up for it in this chat. Do not ask again; Dreamshift tells you the answer.';
 }

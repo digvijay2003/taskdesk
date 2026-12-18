@@ -1,5 +1,5 @@
 // Blocked sites: a page in the server browser refused the server (a bot check that does not pass, "Access Denied", a
-// captcha wall), seen by Taskdesk itself (`blockOfTitle`: the page's title, no script in the page) or told by the agent (the `site_blocked` tool). The task then gets one card for that site
+// captcha wall), seen by Dreamshift itself (`blockOfTitle`: the page's title, no script in the page) or told by the agent (the `site_blocked` tool). The task then gets one card for that site
 // (docs/hard-sites.md):
 //
 // - no residential IP on this server: Set up a residential IP / Not now;
@@ -7,7 +7,7 @@
 //   residential IP for <site> / Not now. Routes are the server's: only an admin gets the first two (else Not now only);
 // - the site already on the residential IP: it blocks that too, the card only says so (and Not now).
 //
-// Each card has the tickbox "Report to Taskdesk" (on by default; the person's own click on the card sends it, never an
+// Each card has the tickbox "Report to Dreamshift" (on by default; the person's own click on the card sends it, never an
 // agent's): only the site's name, the kind of block and which exit it came through leave (sitereport.ts). The reports
 // of many servers lead to new sites on the list (hardsites.json) after a maintainer's approval.
 import { browserExits, carefulSites, loadHomeIp, loadSiteRoutes, saveHomeIp, saveSiteRoute } from './browsernet.ts';
@@ -53,7 +53,7 @@ export function blockOfTitle(title: string): BlockHow | null {
   return null;
 }
 
-/** The person's own page: on this machine, its local network, the Taskdesk network, or a name for tests. Its 403 is no block, and no
+/** The person's own page: on this machine, its local network, the Dreamshift network, or a name for tests. Its 403 is no block, and no
  *  exit helps there. */
 export const ownHost = (host: string): boolean => !siteHost(host) || isLocalHost(host) || nearHost(host) || host.endsWith('.test');
 
@@ -92,7 +92,7 @@ function ownerAdmin(taskId: string): boolean {
 function cardOf(site: string, host: string, how: BlockHow, state: State, admin: boolean) {
   const who = hardSiteOf(site)?.who ?? host;
   const seen = `${host} showed ${HOW_WORDS[how]} instead of the page`;
-  const report = 'With Report to Taskdesk ticked, Taskdesk tells the Taskdesk team only the site\'s name, the kind of block and whether it came through the residential IP; sites many servers report go on Taskdesk\'s list of hard sites.';
+  const report = 'With Report to Dreamshift ticked, Dreamshift tells the Dreamshift team only the site\'s name, the kind of block and whether it came through the residential IP; sites many servers report go on Dreamshift\'s list of hard sites.';
   if (state === 'setup')
     return {
       question: `${host} blocked the server browser. Set up a residential IP?`,
@@ -146,9 +146,9 @@ export function siteBlocked(taskId: string, url: string, how: BlockHow, env: Nod
   const admin = ownerAdmin(taskId);
   const card = cardOf(site, host, how, state, admin);
   const proposal: SiteBlockedProposal = { kind: 'site-blocked', site, host, how, exit, state };
-  addEvent(taskId, { kind: 'ask', ...card, links: [], commands: [], proposal, tick: { label: 'Report to Taskdesk', on: true, hint: TICK_HINT } });
-  if (state === 'setup') return `${host} blocked the server browser (${HOW_WORDS[how]}). Taskdesk put a card up that offers a residential IP. Do not try to get past the check another way; go on with other steps, or use browser_mac when you have it.`;
-  if (state === 'try') return `${host} blocked the server browser (${HOW_WORDS[how]}). Taskdesk put a card up that offers to send ${site} through the residential IP; Taskdesk messages you when it does. Go on with other steps meanwhile; do not try to get past the check another way.`;
+  addEvent(taskId, { kind: 'ask', ...card, links: [], commands: [], proposal, tick: { label: 'Report to Dreamshift', on: true, hint: TICK_HINT } });
+  if (state === 'setup') return `${host} blocked the server browser (${HOW_WORDS[how]}). Dreamshift put a card up that offers a residential IP. Do not try to get past the check another way; go on with other steps, or use browser_mac when you have it.`;
+  if (state === 'try') return `${host} blocked the server browser (${HOW_WORDS[how]}). Dreamshift put a card up that offers to send ${site} through the residential IP; Dreamshift messages you when it does. Go on with other steps meanwhile; do not try to get past the check another way.`;
   return `${host} blocks the residential IP too (${HOW_WORDS[how]}). Do not try to get past the check another way: use browser_mac when you have it, or ask with ask_user for that step in the person's own browser.`;
 }
 

@@ -42,7 +42,9 @@ import dev.taskdesk.mobile.Notes
 import dev.taskdesk.mobile.api.ChatEvent
 import dev.taskdesk.mobile.gen.Action
 import dev.taskdesk.mobile.gen.ActionKey
+import dev.taskdesk.mobile.gen.ErrorItem
 import dev.taskdesk.mobile.gen.NoticeItem
+import dev.taskdesk.mobile.gen.UserMessageItem
 import dev.taskdesk.mobile.tr
 
 /** The icon of each name the server gives a note (web/noteitem.ts NoteIcon); core icons and Glyphs only. */
@@ -67,7 +69,7 @@ fun noticeActionLabel(key: ActionKey): String? = when (key) {
     ActionKey.UNKNOWN -> null
 }
 
-/** Taskdesk's own line in the chat (a status line, an error, a message Taskdesk sent in the person's place: its first
+/** Dreamshift's own line in the chat (a status line, an error, a message Dreamshift sent in the person's place: its first
  *  line only): always strictly one line when folded; if shortened (e.g. a verbose error) or clipped by the viewport,
  *  a chevron lets the person expand the full text. */
 @Composable
@@ -77,8 +79,23 @@ fun NoteRow(e: ChatEvent, canAct: Boolean = false, onAction: ((Action) -> Unit)?
     var open by rememberSaveable(e.id) { mutableStateOf(false) }
     val tone = Notes.tone(e)
     val raw = Notes.text(e)
-    val fullText = if (e.kind == "user") raw.substringBefore('\n') else raw
-    val foldedText = if (e.kind == "error" && e.labelKey == null) ErrorSummary.of(fullText).ifEmpty { fullText } else fullText.substringBefore('\n')
+    val label = if (e.kind == "user") raw.substringBefore('\n') else raw
+    val summaryKey = when (val item = e.item) {
+        is NoticeItem -> item.summaryKey
+        is UserMessageItem -> item.summaryKey
+        is ErrorItem -> item.summaryKey
+        else -> null
+    }
+    val fullText = when (val item = e.item) {
+        is NoticeItem -> item.detail ?: label
+        is UserMessageItem -> item.detail ?: label
+        else -> label
+    }
+    val foldedText = when {
+        summaryKey != null -> tr(summaryKey)
+        e.kind == "error" && e.labelKey == null -> ErrorSummary.of(label).ifEmpty { label }
+        else -> label.substringBefore('\n')
+    }
     val hasDetail = foldedText != fullText
     var overflows by remember(e.id, foldedText) { mutableStateOf(false) }
     val expandable = hasDetail || overflows || open
@@ -206,11 +223,11 @@ fun AgentSentRow(e: ChatEvent, taskTitle: String) {
 }
 
 /** The one-line summary of an automation's message (shared/items/originsummary.ts, the same cases): the first line
- *  that is not blank; a prompt that opens with Taskdesk's bracketed header ("[Taskdesk Inbox: a round of 10
+ *  that is not blank; a prompt that opens with Dreamshift's bracketed header ("[Dreamshift Inbox: a round of 10
  *  conversations…] Work…") shows the header's words without the brackets; a standalone preamble line skips to the
  *  next non-blank line. */
 object AutomationSummary {
-    private val header = Regex("""^\[Taskdesk(?: [^:\]\n]{1,40})?:\s*([^\]\n]*)\]""")
+    private val header = Regex("""^\[Dreamshift(?: [^:\]\n]{1,40})?:\s*([^\]\n]*)\]""")
 
     fun of(text: String): String {
         val lines = text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()

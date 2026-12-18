@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import android.graphics.BlurMaskFilter
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,12 +25,21 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.PaintingStyle
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -73,28 +83,50 @@ enum class BotAvatarState {
     }
 }
 
-private data class PastelSwatch(val id: String, val light: Color, val dark: Color, val dot: Color)
+/** A Bot colour: its pastel face in the light and the dark theme and its own sunrise [glow] (web/css/bots-parts.css `.rim-v-c`). */
+private data class PastelSwatch(val id: String, val light: Color, val dark: Color, val glow: Color)
 
 private val PASTEL_SWATCHES = listOf(
-    PastelSwatch("", Color(0xFFA7F3D0), Color(0xFF86EFAC), Color(0xFF22C55E)), // design-lint: allow Bot avatar pastel palette
-    PastelSwatch("teal", Color(0xFF99F6E4), Color(0xFF5EEAD4), Color(0xFF0D9488)), // design-lint: allow Bot avatar pastel palette
-    PastelSwatch("blue", Color(0xFFBFDBFE), Color(0xFF93C5FD), Color(0xFF2563EB)), // design-lint: allow Bot avatar pastel palette
-    PastelSwatch("purple", Color(0xFFDDD6FE), Color(0xFFC4B5FD), Color(0xFF7C3AED)), // design-lint: allow Bot avatar pastel palette
-    PastelSwatch("pink", Color(0xFFFBCFE8), Color(0xFFF9A8D4), Color(0xFFDB2777)), // design-lint: allow Bot avatar pastel palette
-    PastelSwatch("red", Color(0xFFFECACA), Color(0xFFFCA5A5), Color(0xFFDC2626)), // design-lint: allow Bot avatar pastel palette
-    PastelSwatch("orange", Color(0xFFFED7AA), Color(0xFFFDBA74), Color(0xFFEA580C)), // design-lint: allow Bot avatar pastel palette
-    PastelSwatch("yellow", Color(0xFFFEF08A), Color(0xFFFDE047), Color(0xFFCA8A04)), // design-lint: allow Bot avatar pastel palette
+    PastelSwatch("", Color(0xFFFDC9A4), Color(0xFFF2A172), Color(0xFFF56E1E)), // design-lint: allow Bot face, pastel Dreamshift Corona
+    PastelSwatch("teal", Color(0xFFA9E8DC), Color(0xFF74D4C4), Color(0xFF14B8A6)), // design-lint: allow Bot avatar pastel palette
+    PastelSwatch("blue", Color(0xFFBFD8F8), Color(0xFF8AB8EC), Color(0xFF3B82F6)), // design-lint: allow Bot avatar pastel palette
+    PastelSwatch("purple", Color(0xFFD4CAF6), Color(0xFFB2A2EB), Color(0xFF8B5CF6)), // design-lint: allow Bot avatar pastel palette
+    PastelSwatch("pink", Color(0xFFF4C4DA), Color(0xFFE695B8), Color(0xFFEC4899)), // design-lint: allow Bot avatar pastel palette
+    PastelSwatch("red", Color(0xFFF5C6C2), Color(0xFFEA948D), Color(0xFFEF4444)), // design-lint: allow Bot avatar pastel palette
+    // Shown as amber; the id "orange" stays for saved faces.
+    PastelSwatch("orange", Color(0xFFF9D49B), Color(0xFFE3B060), Color(0xFFD97706)), // design-lint: allow Bot avatar pastel palette
+    PastelSwatch("yellow", Color(0xFFF7E3A8), Color(0xFFE9C86F), Color(0xFFEAB308)), // design-lint: allow Bot avatar pastel palette
 )
+
+private val BOT_INK = Color(0xFF18181B) // design-lint: allow dark eyes/mouth on the pastel Bot face
 
 private fun swatchFor(face: String): PastelSwatch {
     val id = BotRules.pastelColorId(face)
     return PASTEL_SWATCHES.firstOrNull { it.id == id } ?: PASTEL_SWATCHES.first()
 }
 
+/** CSS `color-mix(in srgb, a [t], b)`: a straight mix of the sRGB channels. */
+private fun mix(a: Color, b: Color, t: Float): Color = Color(
+    red = a.red * t + b.red * (1f - t),
+    green = a.green * t + b.green * (1f - t),
+    blue = a.blue * t + b.blue * (1f - t),
+    alpha = a.alpha * t + b.alpha * (1f - t),
+)
+
+/** The status kind whose icon the badge on the upper right shows (the chat status icons), null for none. */
+private fun badgeKind(state: BotAvatarState): StatusKind? = when (state) {
+    BotAvatarState.QUESTION -> StatusKind.ASKS
+    BotAvatarState.PASSKEY -> StatusKind.APPROVE
+    BotAvatarState.ERROR -> StatusKind.FAILED
+    BotAvatarState.LIMIT -> StatusKind.LIMIT
+    BotAvatarState.DONE -> StatusKind.DONE
+    else -> null
+}
+
 /**
- * Round onboarding-style Taskdesk Bot avatar matching web/BotFace.tsx and ios/Taskdesk/BotFace.swift:
- * pastel circle, open 3/4 ring with 10-o'clock gap, expressive eyes/mouth, on-Bot status indicator,
- * and subtle orbital motion while working.
+ * Round Dreamshift Bot avatar, the "sunrise" face of web/BotFace.tsx (`Rim`, `rim-v-c`) and ios/Taskdesk/BotFace.swift:
+ * a pastel head left of centre with a full rim in the Bot's colour, a sunrise light along the rim (it travels around
+ * the head while the Bot works), expressive eyes/mouth and the status badge on the upper right. All in a 64 box.
  */
 @Composable
 fun BotFace(
@@ -106,26 +138,37 @@ fun BotFace(
     val p = LocalPalette.current
     val dark = isAppDark()
     val swatch = swatchFor(face)
-    val fill = if (dark) swatch.dark else swatch.light
-    val ringColor = p.ink
-    val featureColor = Color(0xFF18181B) // design-lint: allow dark eyes on pastel Bot face
-    val dotColor = if (state == BotAvatarState.WORKING) p.live else swatch.dot
+    val faceColor = if (dark) swatch.dark else swatch.light
+    val light = swatch.glow
+    val base = mix(light, faceColor, 0.45f)
+    val tip = mix(light, Color.White, 0.25f)
     val knockout = p.bg
+    val kind = badgeKind(state)
+    val badgePainter = kind?.let { rememberVectorPainter(it.icon()) }
+    val badgeTint = kind?.let { p.part(it.token) ?: p.inkMuted } ?: p.inkMuted
+    val still = reducedMotion()
 
     var motionMod = modifier
-    var pulse = 1f
-    if (state == BotAvatarState.WORKING) {
+    var lightTurn = 0f
+    if (state == BotAvatarState.WORKING && !still) {
         val inf = rememberInfiniteTransition(label = "bot-work")
         val phase by inf.animateFloat(
             initialValue = 0f,
             targetValue = (2.0 * PI).toFloat(),
             animationSpec = infiniteRepeatable(tween(1650, easing = LinearEasing), RepeatMode.Restart),
-            label = "bot-orbit",
+            label = "bot-bob",
         )
+        // The sunrise light: one turn around the head every two beats (web `bot-c-sunrise`, calc(var(--beat) * 2)).
+        val turn by inf.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(3300, easing = LinearEasing), RepeatMode.Restart),
+            label = "bot-sunrise",
+        )
+        lightTurn = turn
         val dx = sin(phase.toDouble()).toFloat()
         val dy = (-abs(cos(phase.toDouble() * 0.5)) * 1.4 + 0.4).toFloat()
         val tilt = (sin(phase.toDouble()) * 4.0).toFloat()
-        pulse = (0.72 + 0.28 * sin(phase.toDouble() * 1.3)).toFloat()
         motionMod = modifier
             .offset { IntOffset((dx * 1.8.dp.toPx()).roundToInt(), (dy * 1.6.dp.toPx()).roundToInt()) }
             .rotate(tilt)
@@ -133,130 +176,104 @@ fun BotFace(
 
     Canvas(motionMod.size(size)) {
         val s = minOf(this.size.width, this.size.height) / 64f
-        val cx = this.size.width / 2f
-        val cy = this.size.height / 2f
-        val r = 23f * s
+        val ox = (this.size.width - 64f * s) / 2f
+        val oy = (this.size.height - 64f * s) / 2f
+        fun v(x: Float, y: Float) = Offset(ox + x * s, oy + y * s)
+        val head = v(29f, 33f)
+        val asleep = state == BotAvatarState.SLEEP
 
-        // 1. Pastel circle face
-        drawCircle(color = fill, radius = r, center = Offset(cx, cy))
+        // The head (face, rim, light, eyes, mouth); a sleeping Bot's head is a little faded (web `.rim-Asleep .rim-head`).
+        if (asleep) drawContext.canvas.saveLayer(Rect(Offset.Zero, this.size), Paint().apply { alpha = 0.82f })
 
-        // 2. Open 3/4 Taskdesk ring (gap near 10 o'clock)
-        drawArc(
-            color = ringColor,
-            startAngle = -102f,
-            sweepAngle = 266f,
-            useCenter = false,
-            topLeft = Offset(cx - r, cy - r),
-            size = Size(r * 2f, r * 2f),
-            style = Stroke(width = 4.1f * s, cap = StrokeCap.Round),
+        drawCircle(faceColor, radius = 22.5f * s, center = head)
+        drawCircle(base, radius = 22.5f * s, center = head, style = Stroke(width = 3f * s))
+
+        // The sunrise light: a gradient stroke over the rim with a soft glow under it; it turns around the head while working.
+        val lightAlpha = if (asleep) 0.6f else 1f
+        val brush = Brush.linearGradient(
+            0.25f to light.copy(alpha = 0f),
+            0.6f to light,
+            1f to tip,
+            start = v(9f, 53f),
+            end = v(49f, 13f),
         )
+        rotate(lightTurn, pivot = head) {
+            drawIntoCanvas { canvas ->
+                val glow = Paint().apply {
+                    style = PaintingStyle.Stroke
+                    strokeWidth = 5f * s
+                    isAntiAlias = true
+                }
+                brush.applyTo(this.size, glow, 0.55f * lightAlpha)
+                glow.asFrameworkPaint().maskFilter = BlurMaskFilter(maxOf(1f * s, 0.5f), BlurMaskFilter.Blur.NORMAL)
+                canvas.drawCircle(head, 23f * s, glow)
+            }
+            drawCircle(brush, radius = 22.5f * s, center = head, alpha = lightAlpha, style = Stroke(width = 4.6f * s))
+        }
 
-        // 3. Eyes & mouth
+        // Eyes
+        val eyeStroke = Stroke(width = 3.8f * s, cap = StrokeCap.Round)
         when (state) {
-            BotAvatarState.SLEEP -> {
-                val leftEye = Path().apply {
-                    moveTo(cx - 9.5f * s, cy - 1.5f * s)
-                    quadraticTo(cx - 6.5f * s, cy + 2.0f * s, cx - 3.5f * s, cy - 1.5f * s)
+            BotAvatarState.SLEEP, BotAvatarState.DONE -> {
+                // Closed (asleep) or smiling (done) eye arcs.
+                val cy = if (asleep) 36.3f else 26.7f
+                listOf(18.6f, 32.6f).forEach { x ->
+                    val eye = Path().apply {
+                        val a = v(x, 32.5f); val c = v(x + 3.4f, cy); val e = v(x + 6.8f, 32.5f)
+                        moveTo(a.x, a.y); quadraticTo(c.x, c.y, e.x, e.y)
+                    }
+                    drawPath(eye, BOT_INK, style = eyeStroke)
                 }
-                val rightEye = Path().apply {
-                    moveTo(cx + 3.5f * s, cy - 1.5f * s)
-                    quadraticTo(cx + 6.5f * s, cy + 2.0f * s, cx + 9.5f * s, cy - 1.5f * s)
-                }
-                drawPath(leftEye, featureColor, style = Stroke(width = 3.0f * s, cap = StrokeCap.Round))
-                drawPath(rightEye, featureColor, style = Stroke(width = 3.0f * s, cap = StrokeCap.Round))
-                drawLine(featureColor, Offset(cx - 4.0f * s, cy + 8.0f * s), Offset(cx + 4.0f * s, cy + 8.0f * s), strokeWidth = 2.8f * s, cap = StrokeCap.Round)
             }
-            BotAvatarState.DONE -> {
-                val leftEye = Path().apply {
-                    moveTo(cx - 9.5f * s, cy - 1.5f * s)
-                    quadraticTo(cx - 6.5f * s, cy - 6.0f * s, cx - 3.5f * s, cy - 1.5f * s)
+            else -> {
+                val cr = CornerRadius(2.75f * s, 2.75f * s)
+                listOf(20.5f, 32f).forEach { x ->
+                    drawRoundRect(BOT_INK, topLeft = v(x, 24.6f), size = Size(5.5f * s, 10f * s), cornerRadius = cr)
                 }
-                val rightEye = Path().apply {
-                    moveTo(cx + 3.5f * s, cy - 1.5f * s)
-                    quadraticTo(cx + 6.5f * s, cy - 6.0f * s, cx + 9.5f * s, cy - 1.5f * s)
-                }
-                drawPath(leftEye, featureColor, style = Stroke(width = 3.0f * s, cap = StrokeCap.Round))
-                drawPath(rightEye, featureColor, style = Stroke(width = 3.0f * s, cap = StrokeCap.Round))
-                val smile = Path().apply {
-                    moveTo(cx - 6.5f * s, cy + 6.5f * s)
-                    quadraticTo(cx, cy + 12.5f * s, cx + 6.5f * s, cy + 6.5f * s)
-                }
-                drawPath(smile, featureColor, style = Stroke(width = 3.2f * s, cap = StrokeCap.Round))
-            }
-            BotAvatarState.QUESTION, BotAvatarState.PASSKEY, BotAvatarState.ERROR, BotAvatarState.LIMIT -> {
-                drawCircle(featureColor, radius = 3.1f * s, center = Offset(cx - 6.2f * s, cy - 3.5f * s))
-                drawCircle(featureColor, radius = 3.1f * s, center = Offset(cx + 6.2f * s, cy - 3.5f * s))
-                drawCircle(featureColor, radius = 2.6f * s, center = Offset(cx, cy + 8.0f * s))
-            }
-            BotAvatarState.IDLE, BotAvatarState.WORKING -> {
-                val ew = 4.2f * s
-                val eh = 7.4f * s
-                val cr = CornerRadius(ew / 2f, ew / 2f)
-                drawRoundRect(featureColor, topLeft = Offset(cx - 6.2f * s - ew / 2f, cy - 3.5f * s - eh / 2f), size = Size(ew, eh), cornerRadius = cr)
-                drawRoundRect(featureColor, topLeft = Offset(cx + 6.2f * s - ew / 2f, cy - 3.5f * s - eh / 2f), size = Size(ew, eh), cornerRadius = cr)
-                val smile = Path().apply {
-                    moveTo(cx - 6.2f * s, cy + 6.2f * s)
-                    quadraticTo(cx, cy + 12.2f * s, cx + 6.2f * s, cy + 6.2f * s)
-                }
-                drawPath(smile, featureColor, style = Stroke(width = 3.2f * s, cap = StrokeCap.Round))
             }
         }
 
-        // 4. Status indicator in the 10-o'clock gap
-        val bx = cx - 17.0f * s
-        val by = cy - 14.5f * s
+        // Mouth
+        fun curve(x0: Float, y0: Float, cx: Float, cy: Float, x1: Float, y1: Float, w: Float) {
+            val path = Path().apply {
+                val a = v(x0, y0); val c = v(cx, cy); val e = v(x1, y1)
+                moveTo(a.x, a.y); quadraticTo(c.x, c.y, e.x, e.y)
+            }
+            drawPath(path, BOT_INK, style = Stroke(width = w * s, cap = StrokeCap.Round))
+        }
         when (state) {
-            BotAvatarState.IDLE -> {
-                drawCircle(dotColor, radius = 4.6f * s, center = Offset(bx, by))
+            BotAvatarState.SLEEP -> drawLine(BOT_INK, v(25.4f, 42f), v(32.6f, 42f), strokeWidth = 3.3f * s, cap = StrokeCap.Round)
+            BotAvatarState.ERROR, BotAvatarState.LIMIT -> curve(24.2f, 43.4f, 29f, 39.2f, 33.8f, 43.4f, 3.6f)
+            BotAvatarState.QUESTION, BotAvatarState.PASSKEY -> drawCircle(BOT_INK, radius = 2.9f * s, center = v(29f, 42f))
+            else -> curve(24f, 40.4f, 29f, 45.6f, 34f, 40.4f, 3.6f)
+        }
+
+        if (asleep) drawContext.canvas.restore()
+
+        // The status badge on the upper right (web `StateBadge`): the chat status icon on a knockout disc, or zZ.
+        val bc = v(51.6f, 22.6f)
+        val badgeScale = 0.94f
+        if (badgePainter != null) {
+            val k = badgeScale * 1.48f
+            drawCircle(knockout, radius = 11.8f * k * s, center = bc)
+            val d = 24f * k * s
+            translate(bc.x - d / 2f, bc.y - d / 2f) {
+                with(badgePainter) { draw(Size(d, d), colorFilter = ColorFilter.tint(badgeTint)) }
             }
-            BotAvatarState.WORKING -> {
-                drawCircle(dotColor.copy(alpha = 0.28f * pulse), radius = 7.2f * s * (0.85f + 0.25f * pulse), center = Offset(bx, by))
-                drawCircle(dotColor, radius = 4.8f * s, center = Offset(bx, by))
-            }
-            BotAvatarState.DONE -> {
-                drawCircle(knockout, radius = 11.2f * s, center = Offset(bx, by))
-                drawCircle(p.inkFaint, radius = 9.0f * s, center = Offset(bx, by), style = Stroke(width = 2.4f * s))
-                val chk = Path().apply {
-                    moveTo(bx - 4.0f * s, by + 0.5f * s)
-                    lineTo(bx - 1.0f * s, by + 3.5f * s)
-                    lineTo(bx + 4.5f * s, by - 3.2f * s)
+        } else if (asleep) {
+            fun z(points: List<Pair<Float, Float>>) = Path().apply {
+                points.forEachIndexed { i, (x, y) ->
+                    val o = Offset(bc.x + x * badgeScale * s, bc.y + y * badgeScale * s)
+                    if (i == 0) moveTo(o.x, o.y) else lineTo(o.x, o.y)
                 }
-                drawPath(chk, p.inkFaint, style = Stroke(width = 2.4f * s, cap = StrokeCap.Round, join = StrokeJoin.Round))
             }
-            BotAvatarState.QUESTION, BotAvatarState.PASSKEY -> {
-                drawCircle(knockout, radius = 11.2f * s, center = Offset(bx, by))
-                drawCircle(p.info, radius = 9.0f * s, center = Offset(bx, by), style = Stroke(width = 2.4f * s))
-                val q = Path().apply {
-                    moveTo(bx - 2.6f * s, by - 2.6f * s)
-                    cubicTo(bx - 2.6f * s, by - 5.4f * s, bx + 2.8f * s, by - 5.4f * s, bx + 2.8f * s, by - 2.4f * s)
-                    cubicTo(bx + 2.8f * s, by - 0.6f * s, bx, by - 0.4f * s, bx, by + 1.4f * s)
-                }
-                drawPath(q, p.info, style = Stroke(width = 2.1f * s, cap = StrokeCap.Round))
-                drawCircle(p.info, radius = 1.2f * s, center = Offset(bx, by + 4.4f * s))
-            }
-            BotAvatarState.ERROR, BotAvatarState.LIMIT -> {
-                val tone = if (state == BotAvatarState.LIMIT) p.amber else p.danger
-                drawCircle(knockout, radius = 11.2f * s, center = Offset(bx, by))
-                drawCircle(tone, radius = 9.0f * s, center = Offset(bx, by), style = Stroke(width = 2.4f * s))
-                drawLine(tone, Offset(bx, by - 4.4f * s), Offset(bx, by + 1.0f * s), strokeWidth = 2.2f * s, cap = StrokeCap.Round)
-                drawCircle(tone, radius = 1.25f * s, center = Offset(bx, by + 4.3f * s))
-            }
-            BotAvatarState.SLEEP -> {
-                // Crisp outline zZ
-                val z1 = Path().apply {
-                    moveTo(bx - 6.0f * s, by + 0.5f * s)
-                    lineTo(bx - 1.2f * s, by + 0.5f * s)
-                    lineTo(bx - 6.0f * s, by + 5.2f * s)
-                    lineTo(bx - 1.2f * s, by + 5.2f * s)
-                }
-                val z2 = Path().apply {
-                    moveTo(bx + 0.2f * s, by - 6.0f * s)
-                    lineTo(bx + 6.4f * s, by - 6.0f * s)
-                    lineTo(bx + 0.2f * s, by + 0.2f * s)
-                    lineTo(bx + 6.4f * s, by + 0.2f * s)
-                }
-                drawPath(z1, p.inkMuted, style = Stroke(width = 1.9f * s, cap = StrokeCap.Round, join = StrokeJoin.Round))
-                drawPath(z2, p.inkMuted, style = Stroke(width = 2.1f * s, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            val zs = listOf(
+                z(listOf(-10f to 2f, -1.5f to 2f, -10f to 11f, -1.5f to 11f)),
+                z(listOf(0.5f to -10f, 10.5f to -10f, 0.5f to 0.5f, 10.5f to 0.5f)),
+            )
+            zs.forEach { zp ->
+                drawPath(zp, knockout, style = Stroke(width = 6.8f * badgeScale * s, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawPath(zp, p.inkMuted, style = Stroke(width = 3.1f * badgeScale * s, cap = StrokeCap.Round, join = StrokeJoin.Round))
             }
         }
     }
@@ -276,7 +293,8 @@ fun BotColorPicker(face: String, onPick: (String) -> Unit, modifier: Modifier = 
     ) {
         PASTEL_SWATCHES.forEach { sw ->
             val active = current == sw.id
-            val label = if (sw.id.isEmpty()) tr("Default") else sw.id
+            // The id "orange" is shown as amber (web/BotDetails.tsx); saved faces keep the id.
+            val label = when (sw.id) { "" -> tr("Default"); "orange" -> tr("Amber"); else -> sw.id }
             Box(
                 Modifier
                     .size(28.dp)

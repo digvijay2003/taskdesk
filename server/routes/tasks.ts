@@ -24,7 +24,7 @@ import { listAccounts } from '../accounts.ts';
 import { folders, gitInfoAs } from './system.ts';
 import { FileError, allFiles, changesOf, grepFiles, readPath, writePath } from '../taskfiles.ts';
 import { jobZone, personZone, timeLabel, zoneOrNull } from '../cronzone.ts';
-import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, setTaskRouteMode, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, goOnAfterMove, send, startHeld, stop, takeUnread, isRunning, summarize, transcript, HANDOVER_CHARS, backOf } from '../runner.ts';
+import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, setTaskRouteMode, forkAt, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, goOnAfterMove, send, startHeld, stop, takeUnread, isRunning, summarize, transcript, unseenConversation, HANDOVER_CHARS, backOf } from '../runner.ts';
 import { ownerName } from '../tools.ts';
 import { baseIdOf, elsewhereProblem, engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, providerStatus, label as modelLabel } from '../providers.ts';
 import { hubName, isServer } from '../mode.ts';
@@ -197,7 +197,7 @@ export function archiveSideChats(main: Task) {
 export function reminderPrompt(from: Pick<Task, 'id' | 'title' | 'brief'>, reply: string, until: number, tz?: unknown): string {
   return `${reply}
 
-(A reminder for ${remindLabel(until, tz)}, split off from the Taskdesk scheduled chat “${from.title}” (${from.id}) so that the scheduled chat keeps only its recurring runs.${from.brief ? ` That chat's goal: ${from.brief}` : ''} Its chat has the background: read it with the Taskdesk API (api GET /api/tasks/${from.id}/events) when this message is not enough.)`;
+(A reminder for ${remindLabel(until, tz)}, split off from the Dreamshift scheduled chat “${from.title}” (${from.id}) so that the scheduled chat keeps only its recurring runs.${from.brief ? ` That chat's goal: ${from.brief}` : ''} Its chat has the background: read it with the Dreamshift API (api GET /api/tasks/${from.id}/events) when this message is not enough.)`;
 }
 
 /**
@@ -219,7 +219,7 @@ async function splitReminder(ctx: Ctx, task: Task, until: number, then: NonNulla
     if (then.askId) patchEvent(task.id, then.askId, { answered: true });
     return { newTaskId: twin.id };
   }
-  const next = createTask({ prompt, cwd: task.cwd, provider: want, model, title: title || then.reply.split('\n')[0].slice(0, 80), place: task.place, parentTaskId: task.id, ...(routed ? { route: { pick: 'pending' } as const } : {}), ...origin(ctx, task.owner) });
+  const next = createTask({ prompt, cwd: task.cwd, provider: want, model, title: title || clip(then.reply.split('\n')[0], 80), place: task.place, parentTaskId: task.id, ...(routed ? { route: { pick: 'pending' } as const } : {}), ...origin(ctx, task.owner) });
   // No turn now: it waits in Later, and when it is due its first message starts the session (fireReminders).
   const toChat = isChatTask(task);
   updateTask(next.id, { status: 'input', pending: null, remindAt: until, remindThen: { reply: prompt, ...(ctx.person ? { by: ctx.person } : {}), ...(toChat ? { toChat: then.reply } : {}) } });
@@ -407,7 +407,7 @@ export function origin(ctx: Ctx, owner = ctx.person ?? undefined): { owner?: str
 /** Check the selected people and keep the owner implicit in the Bot's access settings. */
 function normalizeBotPeople(bot: Bot, owner?: string): string | undefined {
   const stranger = [...(bot.team ?? []), ...(bot.manager ? [bot.manager] : [])].find((id) => !getPerson(id));
-  if (stranger) return `No person "${stranger}" on this Taskdesk.`;
+  if (stranger) return `No person "${stranger}" on this Dreamshift.`;
   if (bot.manager && bot.manager !== owner && !bot.team?.includes(bot.manager)) return 'The manager is the owner or someone on the team.';
   if (bot.team?.length) bot.team = bot.team.filter((id) => id !== owner);
   if (bot.manager === owner) delete bot.manager;
@@ -581,7 +581,7 @@ function proposeBudget(task: Task, bot: { name: string; face: string; budget: nu
     commands: [],
     proposal: { kind: 'budget', usd, from: bot.budget },
   });
-  return `The budget stays $${bot.budget}/month for now: ${ownerName(task)} got a card to approve $${usd}/month. Do not ask again; Taskdesk tells you the answer.`;
+  return `The budget stays $${bot.budget}/month for now: ${ownerName(task)} got a card to approve $${usd}/month. Do not ask again; Dreamshift tells you the answer.`;
 }
 
 /** A Bot's agent asks for a higher level: one card for the person (Approve / Keep); the level changes only on Approve. */
@@ -600,7 +600,7 @@ function proposeLevel(task: Task, bot: Pick<Bot, 'name' | 'face' | 'level'>, lev
     commands: [],
     proposal: { kind: 'level', level, from: bot.level },
   });
-  return `The level stays ${bot.level} for now: ${ownerName(task)} got a card to approve level ${level}. Do not ask again; Taskdesk tells you the answer.`;
+  return `The level stays ${bot.level} for now: ${ownerName(task)} got a card to approve level ${level}. Do not ask again; Dreamshift tells you the answer.`;
 }
 
 /**
@@ -611,7 +611,7 @@ function proposeLevel(task: Task, bot: Pick<Bot, 'name' | 'face' | 'level'>, lev
 const posting = new Set<string>();
 
 export async function answerDraft(ctx: Ctx, task: Task, card: AskEv, post: 'github' | 'email' | false, note: string): Promise<{ status: number; body: unknown }> {
-  if (ctx.actor.kind === 'agent' || ctx.via || (isMultiplayer() && (task.owner ?? null) !== ctx.person)) return { status: 403, body: { error: 'Only the owner of this chat approves what goes to the Taskdesk team.' } };
+  if (ctx.actor.kind === 'agent' || ctx.via || (isMultiplayer() && (task.owner ?? null) !== ctx.person)) return { status: 403, body: { error: 'Only the owner of this chat approves what goes to the Dreamshift team.' } };
   const s = getStored(card.report!);
   const notes = getTask(task.id)?.notes ?? [];
   if (!post) {
@@ -627,15 +627,15 @@ export async function answerDraft(ctx: Ctx, task: Task, card: AskEv, post: 'gith
     if (!reportUrl()) return { status: 409, body: { error: 'Sending by email is off on this server (TASKDESK_REPORT_URL=off).' } };
     const text = [`${s.draft.title}\n\n${s.draft.body}`, mask(note.trim())].filter(Boolean).join('\n\n');
     const sent = await sendReport({ person: s.person, offerId: s.id, kind: s.report.kind, text, task: null, include: { system: true, errors: false, steps: false, screenshot: false } });
-    activity(task.id, 'report', sent.status === 'sent' ? `Sent to ${SUPPORT_EMAIL}` : `Kept: Taskdesk sends it to ${SUPPORT_EMAIL} when the team's server answers`);
-    updateTask(task.id, { notes: [...notes, `${ownerName(task)} sent your card's text by email to ${SUPPORT_EMAIL} (${sent.status === 'sent' ? 'sent' : 'kept, Taskdesk retries hourly'}). Nothing goes to GitHub; do not post it yourself.`] });
+    activity(task.id, 'report', sent.status === 'sent' ? `Sent to ${SUPPORT_EMAIL}` : `Kept: Dreamshift sends it to ${SUPPORT_EMAIL} when the team's server answers`);
+    updateTask(task.id, { notes: [...notes, `${ownerName(task)} sent your card's text by email to ${SUPPORT_EMAIL} (${sent.status === 'sent' ? 'sent' : 'kept, Dreamshift retries hourly'}). Nothing goes to GitHub; do not post it yourself.`] });
     return { status: 200, body: { ok: true, report: { id: sent.id, status: sent.status } } };
   }
   // The note is the person's own text, but it goes into a public issue: masked like the draft.
   const g = await startGithubReport(ctx, s.report, task, s.id, mask(note));
   if ('error' in g) return { status: g.status, body: { error: g.error } };
   activity(task.id, 'report', 'Taken to GitHub', { ref: refOf(g.task) });
-  updateTask(task.id, { notes: [...(getTask(task.id)?.notes ?? notes), `${ownerName(task)} approved your GitHub card with Send. Taskdesk started the chat ${g.task} that posts exactly that text${note ? ' with their note' : ''} on GitHub; do not post it yourself.`] });
+  updateTask(task.id, { notes: [...(getTask(task.id)?.notes ?? notes), `${ownerName(task)} approved your GitHub card with Send. Dreamshift started the chat ${g.task} that posts exactly that text${note ? ' with their note' : ''} on GitHub; do not post it yourself.`] });
   return { status: 200, body: { ok: true, newTaskId: g.task } };
 }
 
@@ -655,7 +655,7 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     if (choice === 'bug-github') {
       const s = getStored(p.report);
       if (!s) return { status: 410, body: { error: 'This report is gone (older than 7 days).' } };
-      const g = await startGithubReport(ctx, { ...s.report, text: reportNote.trim().slice(0, 5000) || s.report.text }, task, s.id);
+      const g = await startGithubReport(ctx, { ...s.report, text: mask(reportNote.trim()).slice(0, 5000) || s.report.text }, task, s.id);
       if ('error' in g) return { status: g.status, body: { error: g.error } };
       patchEvent(task.id, card.id, { answered: true });
       activity(task.id, 'report', 'Taken to GitHub', { ref: refOf(g.task) });
@@ -665,7 +665,7 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     if (r.close) {
       patchEvent(task.id, card.id, { answered: true });
       const sent = (r.body.report as { status?: string } | undefined)?.status;
-      if (choice === 'bug-send') activity(task.id, 'report', sent === 'sent' ? 'Bug report sent to the Taskdesk team' : 'Bug report kept: Taskdesk sends it when the team\'s server answers');
+      if (choice === 'bug-send') activity(task.id, 'report', sent === 'sent' ? 'Bug report sent to the Dreamshift team' : 'Bug report kept: Dreamshift sends it when the team\'s server answers');
       if (choice === 'bug-never') activity(task.id, 'report', 'No more bug report offers (⌘K turns them on again)');
     }
     return { status: r.status, body: r.body };
@@ -695,12 +695,12 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     if (setup) {
       // homeip.ts messages this task again once a residential IP is set up (homeIpReady).
       void send(task.id, p.kind === 'risky-login'
-        ? `[Taskdesk: ${userName()} chose to set up a residential IP before signing in to ${p.host}. Do not sign in there now; Taskdesk messages you once the residential IP is ready. End your turn with one short line.]`
-        : `[Taskdesk: ${userName()} is setting up a residential IP for sites like ${p.host}. Go on with your work; Taskdesk messages you once it is ready.]`, 'continue', 'system');
+        ? `[Dreamshift: ${userName()} chose to set up a residential IP before signing in to ${p.host}. Do not sign in there now; Dreamshift messages you once the residential IP is ready. End your turn with one short line.]`
+        : `[Dreamshift: ${userName()} is setting up a residential IP for sites like ${p.host}. Go on with your work; Dreamshift messages you once it is ready.]`, 'continue', 'system');
     } else if (p.kind === 'risky-login') {
       void send(task.id, ok
-        ? `[Taskdesk: ${userName()} chose Sign in anyway for ${p.host} after the warning. Call login_fill again now.]`
-        : `[Taskdesk: ${userName()} chose not to sign in to ${p.host} from the server browser. Do not sign in there from the server browser in any other way. If you still need the site, use browser_mac when you have it, or ask ${userName()} with ask_user to do that step in their own browser.]`, 'continue', 'system');
+        ? `[Dreamshift: ${userName()} chose Sign in anyway for ${p.host} after the warning. Call login_fill again now.]`
+        : `[Dreamshift: ${userName()} chose not to sign in to ${p.host} from the server browser. Do not sign in there from the server browser in any other way. If you still need the site, use browser_mac when you have it, or ask ${userName()} with ask_user to do that step in their own browser.]`, 'continue', 'system');
     }
     return { status: 200, body: { ok: true, setup } };
   }
@@ -723,17 +723,48 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     if (sb.reportTicked(card) && !sb.ownHost(p.host)) {
       const { queueSiteReport } = await import('../sitereport.ts');
       queueSiteReport({ site: p.site, how: p.how, exit: p.exit });
-      activity(task.id, 'report', `Reported to Taskdesk: ${p.site} blocks the server browser`);
+      activity(task.id, 'report', `Reported to Dreamshift: ${p.site} blocks the server browser`);
     }
     const name = userName();
     const say = {
-      setup: `[Taskdesk: ${name} is setting up a residential IP for ${p.host}. Go on with other steps; Taskdesk messages you once it is ready.]`,
-      try: `[Taskdesk: ${name} chose to try ${p.host} through the residential IP: ${p.site} goes through it for the next 2 hours. Reload the page now and go on.]`,
-      always: `[Taskdesk: ${name} put ${p.site} on the residential IP for good. Reload the page now and go on.]`,
-      no: `[Taskdesk: ${name} chose not now for ${p.host}. Do not try to get past its check another way; use browser_mac when you have it, or ask ${name} with ask_user to do that step in their own browser.]`,
+      setup: `[Dreamshift: ${name} is setting up a residential IP for ${p.host}. Go on with other steps; Dreamshift messages you once it is ready.]`,
+      try: `[Dreamshift: ${name} chose to try ${p.host} through the residential IP: ${p.site} goes through it for the next 2 hours. Reload the page now and go on.]`,
+      always: `[Dreamshift: ${name} put ${p.site} on the residential IP for good. Reload the page now and go on.]`,
+      no: `[Dreamshift: ${name} chose not now for ${p.host}. Do not try to get past its check another way; use browser_mac when you have it, or ask ${name} with ask_user to do that step in their own browser.]`,
     }[pick];
     if (say) void send(task.id, say, 'continue', 'system');
     return { status: 200, body: { ok: true } };
+  }
+  if (p.kind === 'security-mode') {
+    // Server Security's three choices (securityguard.ts proposeGuardMode): an admin's own click.
+    if (ctx.actor.kind === 'agent' || ctx.via || !isAdmin(ctx)) return { status: 403, body: { error: 'Only an admin of this server decides this, by their own click.' } };
+    const { MODE_CHOICES, applyGuardSettings } = await import('../securityguard.ts');
+    const c = MODE_CHOICES.find((x) => x.reply === choice);
+    patchEvent(task.id, card.id, { answered: true });
+    if (!c) {
+      void send(task.id, `${userName()} said not now to: ${card.question} Do not ask again unless they bring it up.`, 'continue', 'system');
+      return { status: 200, body: { ok: true } };
+    }
+    await applyGuardSettings({ mode: c.mode }, ctx.person ?? null);
+    void send(task.id, `${userName()} chose: ${c.label}. ${c.mode === 'off' ? 'Nothing changes; mark the setup item security as declined.' : 'Taskdesk hardens the server first when it is not yet, then scans. Check `GET /api/server-security` between items and report in a few short lines when hardened (and how SSH is reached, and the ports open to the internet).'}`, 'continue', 'system');
+    return { status: 200, body: { ok: true } };
+  }
+  if (p.kind === 'security-action') {
+    // A Server Security step only the person takes (securityguard.ts PERSON_ONLY_ACTIONS): an admin's own click.
+    if (ctx.actor.kind === 'agent' || ctx.via || !isAdmin(ctx)) return { status: 403, body: { error: 'Only an admin of this server decides this, by their own click.' } };
+    if (choice !== 'security-action-yes') {
+      patchEvent(task.id, card.id, { answered: true });
+      void send(task.id, `${userName()} said not now to: ${card.question} Do not ask again unless they bring it up.`, 'continue', 'system');
+      return { status: 200, body: { ok: true } };
+    }
+    const { actionRequest, guardInstalled, requestAction } = await import('../securityguard.ts');
+    if (!guardInstalled()) return { status: 409, body: { error: 'Server Security is not set up on this server yet. It comes with the next update.' } };
+    const r = actionRequest({ action: p.action, args: p.args, reason: p.reason });
+    if (typeof r === 'string') return { status: 400, body: { error: r } };
+    const id = requestAction(r, 'person', ctx.person ?? null);
+    patchEvent(task.id, card.id, { answered: true });
+    void send(task.id, `${userName()} approved: ${card.question} Root checks it now; \`GET /api/server-security/action/${id}\` gives the result. Report it in one line.`, 'continue', 'system');
+    return { status: 200, body: { ok: true, id } };
   }
   if (p.kind === 'dictation') {
     // Installing local speech to text as root: an admin's own click, never an agent.
@@ -897,7 +928,7 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
   const { want, routed, model } = m;
   const prompt = `${p.brief}
 
-(Split off from the Taskdesk chat “${task.title}” (${task.id}), which keeps the rest.)`;
+(Split off from the Dreamshift chat “${task.title}” (${task.id}), which keeps the rest.)`;
   // Same folder, same person: the person's click started it.
   const next = createTask({ prompt, cwd: task.cwd, provider: want, model, title: p.title, place: task.place, parentTaskId: task.id, ...(routed ? { route: { pick: 'pending' } as const } : {}), ...origin(ctx, task.owner) });
   void sendAs(ctx, next.id, prompt, 'continue');
@@ -905,7 +936,7 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
   activity(task.id, 'split', 'Split off', { ref: refOf(next.id) });
   activity(next.id, 'split', 'Split off from', { ref: refOf(task.id) });
   // The agent hears it at once while it works, else with the next message.
-  const note = `[Taskdesk: the person split “${p.title}” off into its own chat (${next.id}). Leave that part to it; go on with the rest.]`;
+  const note = `[Dreamshift: the person split “${p.title}” off into its own chat (${next.id}). Leave that part to it; go on with the rest.]`;
   if (isRunning(task.id)) void send(task.id, note, 'continue', 'system');
   else updateTask(task.id, { notes: [...(task.notes ?? []), note] });
   return { status: 200, body: { ok: true, newTaskId: next.id } };
@@ -1021,7 +1052,7 @@ export function register(router: Router) {
           ? getSettings(ctx.person).sidebar.projects.find((p) => p.id === body.projectId)
           : undefined;
         if (mayChooseProject && body.projectId !== undefined && !project) return json(res, 400, { error: 'This project no longer exists.' });
-        // An explicit composer folder wins. A project folder replaces Automatic; otherwise Taskdesk picks as usual.
+        // An explicit composer folder wins. A project folder replaces Automatic; otherwise Dreamshift picks as usual.
         const requestedFolder = String(body.cwd ?? '').trim();
         const folder = (!requestedFolder || requestedFolder === AUTO_FOLDER) && project?.cwd ? project.cwd : requestedFolder;
         const autoFolder = folder === AUTO_FOLDER;
@@ -1038,7 +1069,7 @@ export function register(router: Router) {
         // The model's options picked on New task (web/modeloptions.ts), the same check as the `traits` action.
         const traits = body.traits === undefined || body.traits === null ? undefined : parseTraits(body.traits);
         if (traits === null) return json(res, 400, { error: 'traits: an object of at most 16 picks, each a string (at most 40 characters) or true/false' });
-        // Repeat (New task screen, web/repeat.ts): the task starts now and Taskdesk adds a scheduled job for it in code
+        // Repeat (New task screen, web/repeat.ts): the task starts now and Dreamshift adds a scheduled job for it in code
         // (addjob.ts, the same rules as the agent's `schedule` tool); no gate, so at most once an hour.
         const repeat = body.repeat === undefined || body.repeat === null ? null : repeatOf(body.repeat);
         if (repeat && 'error' in repeat) return json(res, 400, { error: repeat.error });
@@ -1046,7 +1077,7 @@ export function register(router: Router) {
         // Incognito (incognito.ts): no folder or place to pick. The agent runs in a box of its own: Claude Code, or a
         // provider whose engine has an incognito box (engines.ts) when the server's wrapper has it.
         if (body.incognito === true) {
-          if (!me || !incognitoAvailable()) return json(res, 400, { error: 'Incognito chats need a shared Taskdesk server with the incognito box.' });
+          if (!me || !incognitoAvailable()) return json(res, 400, { error: 'Incognito chats need a shared Dreamshift server with the incognito box.' });
           const picked = typeof body.provider === 'string' && body.provider && body.provider !== 'claude' && body.provider !== 'auto' && !isAuto(body) ? body.provider : null;
           // Automatic (or no pick) without a working Claude: the first set-up provider whose engine has a box, in the
           // normal order, instead of a Claude that cannot run.
@@ -1153,7 +1184,7 @@ export function register(router: Router) {
             '4. Once approved, update this bot.md with your routines, rules, and style, schedule your wake-ups, and start working.',
             '',
           ].join('\n');
-          const startupNote = `[Taskdesk: You were just created as the Bot "${bot.name}" (folder: ${bot.dir}, level ${bot.level}: ${LEVELS[bot.level]}, monthly budget $${bot.budget}). Read ${bot.dir}/bot.md and follow its Startup instructions on this first turn. Keep your opening message short and friendly (1 sentence) followed by one clean ask_user card.]`;
+          const startupNote = `[Dreamshift: You were just created as the Bot "${bot.name}" (folder: ${bot.dir}, level ${bot.level}: ${LEVELS[bot.level]}, monthly budget $${bot.budget}). Read ${bot.dir}/bot.md and follow its Startup instructions on this first turn. Keep your opening message short and friendly (1 sentence) followed by one clean ask_user card.]`;
           updateTask(task.id, { bot, title: botTitle(bot), notes: [startupNote] });
           makeBotDir(task, bot.dir, starterMd);
           Object.assign(task, { bot, title: botTitle(bot) });
@@ -1185,7 +1216,7 @@ export function register(router: Router) {
         if (repeat) {
           // The app sends its time zone (`tz`), like a reminder (#949): "Every day 9:00" is 9:00 where the person is (#1170).
           const { tz } = addJob(task.id, { cron: repeat.cron, prompt, fresh: true, connectors: null, about: repeat.about, by: byOf(ctx, task.id), tz: body.tz, ranNow: true });
-          updateTask(task.id, { notes: [`[Taskdesk: ${userName(task.owner ?? currentPerson())} set this chat to repeat (cron "${repeat.cron}", ${tz ? `time zone ${tz}` : 'the server\'s time zone'}). This first run is now; later runs start by themselves as fresh sessions with the same message. Do not call schedule for it again.]`] });
+          updateTask(task.id, { notes: [`[Dreamshift: ${userName(task.owner ?? currentPerson())} set this chat to repeat (cron "${repeat.cron}", ${tz ? `time zone ${tz}` : 'the server\'s time zone'}). This first run is now; later runs start by themselves as fresh sessions with the same message. Do not call schedule for it again.]`] });
         }
         if (notThere) activity(task.id, 'place', `Stays on ${hubName()}: ${notThere}`);
         if (voice) claimVoice(voice.id, task.id);
@@ -1196,8 +1227,8 @@ export function register(router: Router) {
           if (!botSpec) void told.then(() => summarize(task.id));
           return json(res, 200, task);
         }
-        if (autoFolder) addEvent(task.id, { kind: 'status', text: 'Taskdesk is choosing the folder…' });
-        else addEvent(task.id, { kind: 'status', text: 'Taskdesk is choosing where this chat runs…' });
+        if (autoFolder) addEvent(task.id, { kind: 'status', text: 'Dreamshift is choosing the folder…' });
+        else addEvent(task.id, { kind: 'status', text: 'Dreamshift is choosing where this chat runs…' });
         const chosen = (async () => {
           let dir = cwd;
           await told;
@@ -1206,14 +1237,14 @@ export function register(router: Router) {
             if (!getTask(task.id)) return;
             dir = f.cwd;
             updateTask(task.id, { cwd: dir });
-            addEvent(task.id, { kind: 'status', text: `${f.create ? 'Taskdesk made a new folder' : 'Taskdesk chose the folder'} ${dir.replace(cwd, '~')}: ${f.reason}.` });
-            if (autoPlace) addEvent(task.id, { kind: 'status', text: 'Taskdesk is choosing where this chat runs…' });
+            addEvent(task.id, { kind: 'status', text: `${f.create ? 'Dreamshift made a new folder' : 'Dreamshift chose the folder'} ${dir.replace(cwd, '~')}: ${f.reason}.` });
+            if (autoPlace) addEvent(task.id, { kind: 'status', text: 'Dreamshift is choosing where this chat runs…' });
           }
           if (autoPlace) {
             const c = await within(choosePlace(getTask(task.id)?.prompt || prompt, dir), CHOOSE_MS, { place: getPlace('mac'), reason: 'the choice took too long' }).catch(() => ({ place: getPlace('mac'), reason: 'the choice failed' }));
             if (!getTask(task.id)) return;
             updateTask(task.id, { place: c.place.id === 'mac' ? undefined : c.place.id });
-            addEvent(task.id, { kind: 'status', text: `Taskdesk chose ${c.place.name}: ${c.reason}.` });
+            addEvent(task.id, { kind: 'status', text: `Dreamshift chose ${c.place.name}: ${c.reason}.` });
           }
         })();
         // The first message shows now and is the first thing the agent reads, after the choice: a message sent
@@ -1413,10 +1444,10 @@ export function register(router: Router) {
           // to an agent.
           const signIn = claudeCodeReply(ctx, task.id, typeof body.askId === 'string' ? body.askId : undefined, picked);
           if (signIn) return json(res, signIn.status, signIn.body);
-          // A merge or split card (streams.ts): Taskdesk answers it, not the agent. Only its buttons answer it; other
+          // A merge or split card (streams.ts): Dreamshift answers it, not the agent. Only its buttons answer it; other
           // text (the iPhone sends the newest open card's id with a typed message) goes to the agent as a message.
           const found = typeof body.askId === 'string' ? getEvents(task.id).find((e): e is AskEv => e.id === body.askId && e.kind === 'ask') : undefined;
-          // An agent's issue text for GitHub (bugreport.ts offerDraft): the person's Send is the approval and Taskdesk
+          // An agent's issue text for GitHub (bugreport.ts offerDraft): the person's Send is the approval and Dreamshift
           // starts the task that posts it; then the pick goes to the agent like any answer to its card.
           let draftAnswer: unknown;
           if (found?.report && !found.proposal && /^report-(send|email|no)$/.test(picked.split('\n\n')[0])) {
@@ -1500,9 +1531,8 @@ export function register(router: Router) {
             void sendAs(ctx, task.id, ex.text, 'wait', undefined, ex.note);
             return json(res, 200, { ok: true });
           }
-          if (asked.existing) return json(res, 200, { ok: true, question: asked.question });
           if (task.status === 'archived' || task.remindAt) updateTask(task.id, { status: task.status === 'archived' ? 'input' : task.status, remindAt: null });
-          void send(task.id, asked.chat, 'wait', 'person', undefined, { person: actorPerson(ctx) ?? null, explain: asked.note, cardQ: asked.ref });
+          if (!asked.existing) void send(task.id, asked.chat, 'wait', 'person', undefined, { person: actorPerson(ctx) ?? null, explain: asked.note, cardQ: asked.ref });
           const stackSnap = action === 'stack-ask' ? stackSnapshotOf(task.id, String(body.stack ?? '')) : undefined;
           return json(res, 200, { ok: true, question: asked.question, ...(stackSnap ? { stack: stackSnap } : {}) });
         }
@@ -1536,7 +1566,7 @@ export function register(router: Router) {
                 // Only new tasks picked: the person's note goes to each of them (with a "here" step it goes to this task).
                 const freshNote = !here.length ? stepNote : '';
                 for (const st of fresh) {
-                  const prompt = `${withNote(st.prompt ?? '', freshNote)}\n\n(Follow-up from the Taskdesk chat "${task.title}".)`;
+                  const prompt = `${withNote(st.prompt ?? '', freshNote)}\n\n(Follow-up from the Dreamshift chat "${task.title}".)`;
                   const next = createTask({ prompt, cwd: task.cwd, provider: want, model, title: st.label, place: task.place, ...origin(ctx, task.owner) });
                   void sendAs(ctx, next.id, prompt, 'continue');
                   void summarize(next.id);
@@ -1587,7 +1617,7 @@ export function register(router: Router) {
             const want = listProviders().some((x) => x.id === (task.provider ?? 'claude')) ? (task.provider ?? 'claude') : defaultProvider(task.owner ?? currentPerson()).provider;
             const model = await modelFor(getProvider(want), want === (task.provider ?? 'claude') ? task.model : undefined);
             if (model === null) return json(res, 400, { error: `Pick a model for ${getProvider(want).name} first.` });
-            const prompt = `${withNote(step.prompt ?? '', stepNote)}\n\n(Follow-up from the Taskdesk chat "${task.title}".)`;
+            const prompt = `${withNote(step.prompt ?? '', stepNote)}\n\n(Follow-up from the Dreamshift chat "${task.title}".)`;
             // The follow-up runs in the same folder, so it belongs to the same person (whoever picked the step).
             const next = createTask({ prompt, cwd: task.cwd, provider: want, model, title: step.label, place: task.place, ...origin(ctx, task.owner) });
             void sendAs(ctx, next.id, prompt, 'continue');
@@ -1698,7 +1728,7 @@ export function register(router: Router) {
           return json(res, 200, { ok: true, pins });
         }
         if (action === 'card-tick') {
-          // A card's tickbox (a blocked-site card's Report to Taskdesk, siteblock.ts): the owner's own click only.
+          // A card's tickbox (a blocked-site card's Report to Dreamshift, siteblock.ts): the owner's own click only.
           const notOwner = isMultiplayer() && (task.owner ?? null) !== ctx.person;
           if (personOnly(ctx) || notOwner) return json(res, 403, { error: 'Only the owner of this task changes this, by their own click.' });
           const ev = getEvents(task.id).find((e): e is AskEv => e.id === body.askId && e.kind === 'ask');
@@ -1755,7 +1785,7 @@ export function register(router: Router) {
         if (action === 'slash') {
           // /context, /status, /usage, /todos, /agents: the result goes into the chat as a block (slashout.ts).
           const name = SLASH_OUT[String(body.name ?? '').replace(/^\//, '')];
-          if (!name) return json(res, 400, { error: 'Not a command Taskdesk prints.' });
+          if (!name) return json(res, 400, { error: 'Not a command Dreamshift prints.' });
           const text = slashOutput(name, await slashData(task, name));
           addEvent(task.id, { kind: 'slash', name: `/${String(body.name).replace(/^\//, '')}`, text });
           return json(res, 200, { ok: true });
@@ -1764,9 +1794,9 @@ export function register(router: Router) {
           // Claude Code's /clear: the next message starts a new session; the chat stays as it is.
           if (task.incognito) return json(res, 400, { error: 'An incognito chat keeps its session to itself.' });
           if (isRunning(task.id)) return json(res, 409, { error: 'The agent is working: clear the conversation when it is done.' });
-          if (!task.sessionId) return json(res, 200, { ok: true, already: true });
-          updateTask(task.id, { sessionId: null, lastUuid: null, resumeAt: null, contextUsed: undefined, reportedContext: undefined });
-          activity(task.id, 'provider', 'Conversation cleared: the next message starts a new session', { by: byOf(ctx, task.id) });
+          if (!task.sessionId && !unseenConversation(task.id, [], '')) return json(res, 200, { ok: true, already: true });
+          updateTask(task.id, { sessionId: null, lastUuid: null, resumeAt: null, lostSession: null, contextUsed: undefined, reportedContext: undefined });
+          activity(task.id, 'clear', 'Conversation cleared: the next message starts a new chat', { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true });
         }
         if (action === 'compact') {
@@ -1969,12 +1999,10 @@ export function register(router: Router) {
           const wantLevel = byAgent && bot.level > (task.bot?.level ?? 1) ? bot.level : null;
           if (wantLevel !== null) bot.level = task.bot?.level ?? 1;
           // A higher budget from an agent is only a proposal: the budget stays and the person gets a card (answerProposal).
+          // The proposal is made after the checks below, so a rejected change leaves no budget card behind.
           let budgetAsk: string | null = null;
-          if (byAgent && raisesBudget(task.bot, bot)) {
-            const want = bot.budget;
-            bot.budget = task.bot?.budget ?? 0;
-            budgetAsk = proposeBudget(task, bot, want, typeof body.why === 'string' ? body.why.trim().slice(0, 400) : '');
-          }
+          const want = byAgent && raisesBudget(task.bot, bot) ? bot.budget : null;
+          if (want !== null) bot.budget = task.bot?.budget ?? 0;
           const peopleError = normalizeBotPeople(bot, task.owner);
           if (peopleError) return json(res, 400, { error: peopleError });
           const was = task.bot;
@@ -1988,6 +2016,8 @@ export function register(router: Router) {
             Object.assign(bot, change.fields);
             jobs = change.jobs;
           }
+          // Only after every check above passed: a rejected Bot change leaves no budget card behind.
+          if (want !== null) budgetAsk = proposeBudget(task, bot, want, typeof body.why === 'string' ? body.why.trim().slice(0, 400) : '');
           // Someone who left the team: the Bot's access to their protected connectors ends now.
           dropStaleGrants({ ...task, bot });
           const workflow = jobs && (body.goal !== undefined || jobs.some((j) => !j.fresh))
@@ -2134,7 +2164,7 @@ export function register(router: Router) {
           if (metrics(task.bot).some(g => g.id === body.jobId) && (ctx.actor.kind === 'agent' || ctx.via || (isMultiplayer() && task.owner !== ctx.person))) {
             return json(res, 403, { error: 'Only the owner can resume a goal check.' });
           }
-          // A job Taskdesk paused after failed runs (countFailure in runner.ts) runs again.
+          // A job Dreamshift paused after failed runs (countFailure in runner.ts) runs again.
           const jobs = task.workflow?.jobs ?? [];
           const job = jobs.find((j) => j.id === body.jobId);
           if (!job) return json(res, 404, { error: 'No such scheduled run.' });
@@ -2209,7 +2239,8 @@ export function register(router: Router) {
             status: 'input',
             pending: 'reply',
             brief: task.brief,
-            ...(session.sessionId ? { sessionId: session.sessionId, sessionProvider: task.provider ?? 'claude', sessionPlace: task.place ?? 'mac', lastUuid: session.lastUuid } : { notes: [handoverNote(next.id, task.title)] }),
+            // No session copy: its first turn starts a new session, which hears the conversation so far (runTurn).
+            ...(session.sessionId ? { sessionId: session.sessionId, sessionProvider: task.provider ?? 'claude', sessionPlace: task.place ?? 'mac', lastUuid: session.lastUuid } : {}),
           });
           return json(res, 200, { ok: true, newTaskId: next.id, text: ev.text });
         }
@@ -2345,7 +2376,7 @@ export function register(router: Router) {
 
 /**
  * Takes a report to GitHub (docs/bug-reports.md, "On GitHub"): a new task of the person whose agent opens the issue
- * in the Taskdesk repo by its contribution guide. The report is the
+ * in the Dreamshift repo by its contribution guide. The report is the
  * masked one, without the screenshot (an issue cannot take it from here). `storedId`: an offered report, now marked.
  */
 export async function startGithubReport(ctx: Ctx, report: Report, from?: Task | null, storedId?: string, note = ''): Promise<{ task: string } | { error: string; status: number }> {
@@ -2374,16 +2405,16 @@ async function githubTask(ctx: Ctx, report: Report, from: Task | null | undefine
   // An approved draft (offerDraft): the agent posts exactly that text; `note` is the person's addition at Send.
   const draft = stored?.draft;
   const prompt = githubReportPrompt({ n: userName(owner ?? null) || 'The person', repo: reportRepo(), kind: report.kind, note: draft ? note : (report.text ?? ''), report: json.length > 20_000 ? `${json.slice(0, 20_000)}\n…` : json, fromTask: from?.id, ...(draft ? { approved: draft } : {}) });
-  const title = `${report.kind === 'idea' ? 'Idea' : 'Bug'} on GitHub: ${(draft?.title || report.text || report.summary || 'Taskdesk error').split('\n')[0].slice(0, 60)}`;
+  const title = `${report.kind === 'idea' ? 'Idea' : 'Bug'} on GitHub: ${clip((draft?.title || report.text || report.summary || 'Dreamshift error').split('\n')[0], 60)}`;
   const next = createTask({ prompt, cwd: projectsRoot(home), provider: want, model, title, ...(from ? { parentTaskId: from.id } : {}), ...origin(ctx, owner) });
   void sendAs(ctx, next.id, prompt, 'continue');
   if (from) activity(next.id, 'report', 'Started from', { ref: refOf(from.id) });
-  saveStored(stored ? { ...stored, report: { ...stored.report, text: report.text }, status: 'github', githubTask: next.id } : { id: report.report_id, person: owner ?? null, task: from?.id, status: 'github', at: Date.now(), tries: 0, report, githubTask: next.id });
+  saveStored(stored ? { ...stored, report, status: 'github', githubTask: next.id } : { id: report.report_id, person: owner ?? null, task: from?.id, status: 'github', at: Date.now(), tries: 0, report, githubTask: next.id });
   return { task: next.id };
 }
 
-/** The report of a manual "Take it to GitHub" from the report dialog. */
-export const githubReportOf = (input: BuildInput) => buildReport({ ...input, include: { ...input.include, screenshot: false }, screenshot: null });
+/** The report of "Take it to GitHub" from the report dialog: without the screenshot and the email for a reply. */
+export const githubReportOf = (input: BuildInput) => buildReport({ ...input, contact: undefined, include: { ...input.include, screenshot: false }, screenshot: null });
 
 /** Starts a new task from a verified incoming webhook (server/routes/webhooks.ts). */
 export async function startTaskFromWebhook(
@@ -2421,7 +2452,7 @@ export async function startTaskFromWebhook(
     cwd,
     provider,
     model,
-    ...(opts.title ? { title: opts.title.slice(0, 90) } : {}),
+    ...(opts.title ? { title: clip(opts.title, 90) } : {}),
     ...(auto ? { route: { pick: 'pending' } as const } : {}),
     ...(place !== 'mac' ? { place } : {}),
     ...origin(ctx),
@@ -2450,7 +2481,7 @@ export function replyTaskFromWebhook(
     updateTask(task.id, { status: task.status === 'archived' ? 'input' : task.status, remindAt: null });
   }
   activity(task.id, 'reply', `Incoming webhook “${opts.webhookName}”`);
-  // As Taskdesk, not as the person: an external tool's text must not answer a card the person has open.
+  // As Dreamshift, not as the person: an external tool's text must not answer a card the person has open.
   void send(task.id, opts.prompt, 'continue', 'system');
   return { status: 200, body: { ok: true, taskId: task.id, created: false } };
 }

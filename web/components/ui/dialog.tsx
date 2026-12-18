@@ -1,4 +1,4 @@
-// shadcn's Dialog on Taskdesk's tokens: over the app with the scrim, focus kept inside, focus goes back to where it was.
+// shadcn's Dialog on Dreamshift's tokens: over the app with the scrim, focus kept inside, focus goes back to where it was.
 // Not modal for the browser by default, like the app's frame <Dialog> (web/surface.tsx, which says why): Tab stays
 // inside (focustrap.ts) and `aria-modal` tells screen readers the rest is out of reach.
 import { useRef, type ComponentProps } from "react";

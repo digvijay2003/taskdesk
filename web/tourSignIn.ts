@@ -56,7 +56,7 @@ export const CLAUDE_CODE_FALLBACK_MS = 15_000;
 
 /**
  * Milliseconds to wait before showing the manual code fallback (`null`: never show, `0`: show immediately). `manual`:
- * the printed link was opened (by Taskdesk or the person); for Claude that is the page that ends with a code to paste.
+ * the printed link was opened (by Dreamshift or the person); for Claude that is the page that ends with a code to paste.
  */
 export function pasteCodeDelayMs(provider: BrowserProvider, pasteCode: boolean, manual = false): number | null {
   if (!pasteCode) return null;

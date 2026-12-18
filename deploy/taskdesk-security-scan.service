@@ -1,0 +1,19 @@
+# Server Security's hourly scan (scripts/server/scan.sh --timer, docs/server-security.md): Trivy on the host and the
+# running containers, pending Ubuntu updates, the kernel, what the internet reaches, and the CISA KEV list. It changes
+# nothing and does nothing while Server Security is off (@DATA@/security/settings.json). Installed by
+# scripts/install-server.sh with the deploy checkout and the data folder filled in. Report:
+# /var/lib/taskdesk-security/scan.json (sudo scripts/server/scan.sh --show).
+[Unit]
+Description=Taskdesk Server Security scan
+Documentation=https://github.com/taskdeskdev/taskdesk/blob/master/docs/server-security.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=@CHECKOUT@/scripts/server/scan.sh --timer --data=@DATA@
+Nice=15
+IOSchedulingClass=idle
+CPUSchedulingPolicy=batch
+TimeoutStartSec=2h

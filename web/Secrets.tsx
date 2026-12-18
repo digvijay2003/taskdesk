@@ -1,6 +1,6 @@
 // Settings › Passwords and keys › Keys (G K; docs/secrets.md, server/routes/secrets.ts): the keys programs and agents use, in the
 // person's vaults. Built like Passwords: a list sorted by what needs the person (a connector waits for a key, a check
-// failed, Taskdesk cannot open a key it uses at its level), then the keys in use, then the ones only agents and
+// failed, Dreamshift cannot open a key it uses at its level), then the keys in use, then the ones only agents and
 // scripts use; the open one's detail sits on the right (below its row on a narrow screen): the masked value, revealed
 // only at "Fills at once", its level, what uses it (links), its check, last use, the name for scripts, Replace and Delete.
 // A row: the name (and its service) on the left, then icon columns with the words in their tooltips: what uses it
@@ -18,14 +18,14 @@ import { keyAway } from "./surface.tsx";
 import { inOverlay, isTyping } from "./typing.ts";
 import { ago } from "./md.tsx";
 import { NEW_SECRET, OPEN_SECRET, takePendingSecret } from "./secretlink.tsx";
-import { matches, partOf, sortSecrets, usedLabel } from "./secretlist.ts";
+import { checkNote, matches, partOf, sortSecrets, usedLabel } from "./secretlist.ts";
 import { useT } from "./i18n.ts";
 import { useConfirm } from "./ConfirmDialog.tsx";
 import { I } from "./icons.tsx";
 
 // i18n-ignore: translated at render
 const LEVELS: { value: SecretLevel; label: string; tip: string }[] = [
-  { value: "free", label: "Fills at once", tip: "Taskdesk and your agents use it without asking you" }, // i18n-ignore
+  { value: "free", label: "Fills at once", tip: "Dreamshift and your agents use it without asking you" }, // i18n-ignore
   { value: "approval", label: "Asks you", tip: "A chat asks you first, on your phone or computer (face or fingerprint)" }, // i18n-ignore
   { value: "never", label: "Never for agents", tip: "Only you, on your own devices" }, // i18n-ignore
 ];
@@ -38,7 +38,7 @@ type Tr = (k: string, v?: Record<string, string | number>) => string;
 function checkText(r: SecretRow, tr: Tr): { tone: "ok" | "bad" | "wait" | "muted"; text: string; icon: ReactNode; tip: string } {
   const bad = (text: string) => ({ tone: "bad" as const, text, icon: <I.warn />, tip: text });
   if (r.missing) return bad(tr("No value yet"));
-  if (r.serverCannot) return bad(tr("Taskdesk cannot open it at this level"));
+  if (r.serverCannot) return bad(tr("Dreamshift cannot open it at this level"));
   if (r.conflict) return bad(tr("Two values: pick one"));
   if (!r.check) return r.checkable ? { tone: "muted", text: tr("Not checked yet"), icon: <I.clock />, tip: tr("Not checked yet · open it and press C") } : { tone: "muted", text: tr("No automatic check"), icon: <I.minus />, tip: tr("No automatic check") };
   if (r.check.ok === false) return bad(r.check.detail || tr("Failed"));
@@ -172,7 +172,7 @@ export function SecretsPage({ flash, onSection }: { flash: (text: string) => voi
       {error && <Notice tone="danger" inline>{error}</Notice>}
       {(failed.length > 0 || page?.move?.error) && (
         <Notice tone="warn" inline>
-          {page?.move?.error ? tr("Moving your keys into the vaults did not run yet: {why}. Taskdesk tries again at its next start.", { why: page.move.error }) : tr("{n} keys could not move into the vaults yet ({names}). Taskdesk tries again at its next start; until then they work from where they were.", { n: failed.length, names: failed.map((f) => f.name).join(", ") })}
+          {page?.move?.error ? tr("Moving your keys into the vaults did not run yet: {why}. Dreamshift tries again at its next start.", { why: page.move.error }) : tr("{n} keys could not move into the vaults yet ({names}). Dreamshift tries again at its next start; until then they work from where they were.", { n: failed.length, names: failed.map((f) => f.name).join(", ") })}
         </Notice>
       )}
       <div className={`sec-split ${wide && detail ? "with-detail" : ""}`}>
@@ -313,7 +313,7 @@ function SecretDetail({ row: r, page, wide, flash, reload, onClose, onSection }:
       .finally(() => setBusy(null));
   };
   const reveal = () => (shown !== null ? setShown(null) : void run("reveal", () => api.secretReveal(r.name, svc).then((x) => setShown(x.value))));
-  const check = () => void run("check", () => api.secretCheck(r.name, svc).then((c) => (flash(c.ok === true ? tr("{name} works.", { name: r.name }) : c.ok === false ? tr("{name} failed: {why}", { name: r.name, why: c.detail ?? "" }) : tr("No check is known for {name}.", { name: r.name })), reload())));
+  const check = () => void run("check", () => api.secretCheck(r.name, svc).then((c) => (flash(checkNote(c, r.name, tr)), reload())));
   const save = () => {
     if (!value) return;
     void run("save", () =>
@@ -387,8 +387,8 @@ function SecretDetail({ row: r, page, wide, flash, reload, onClose, onSection }:
       )}
       {r.level && r.level !== "free" && <div className="sec-note muted">{tr("Back to “Fills at once”, or to another level, on your phone or computer (Passwords there). Replacing the value here keeps its level.")}</div>}
       {r.level === "free" && !page.devices && <div className="sec-note muted">{tr("“Asks you” and “Never for agents” open on your phone or computer: set one up on Passwords first.")}</div>}
-      {r.conflict && <Notice tone="warn" inline>{tr("When Taskdesk moved your keys into the vaults, an older copy of this key had another value than the one kept here. Taskdesk uses the one here. Replace the value to keep the right one.")}</Notice>}
-      {r.serverCannot && <Notice tone="warn" inline>{tr("Taskdesk itself uses this key (a model, voice or a messenger) and opens only keys that fill at once.")}</Notice>}
+      {r.conflict && <Notice tone="warn" inline>{tr("When Dreamshift moved your keys into the vaults, an older copy of this key had another value than the one kept here. Dreamshift uses the one here. Replace the value to keep the right one.")}</Notice>}
+      {r.serverCannot && <Notice tone="warn" inline>{tr("Dreamshift itself uses this key (a model, voice or a messenger) and opens only keys that fill at once.")}</Notice>}
       <div className="sec-field">
         <span className="sec-label">{tr("Used by")}</span>
         <span className="sec-uses">

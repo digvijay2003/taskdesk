@@ -1,6 +1,6 @@
 // Settings › Notifications: which sound plays when a task needs you. One dropdown (ui.tsx Select): picking a sound plays
 // it (this device); its last item, "Add a sound…", shares an audio file (MP3, WAV, M4A, …) with everyone on this
-// Taskdesk. A sound someone added gets a remove button next to the dropdown while it is the picked one.
+// Dreamshift. A sound someone added gets a remove button next to the dropdown while it is the picked one.
 import { useEffect, useRef, useState } from "react";
 import { useT } from "./i18n.ts";
 import { I } from "./icons.tsx";
@@ -31,7 +31,7 @@ export function SoundPick({ flash }: { flash: (text: string) => void }) {
     try {
       const s = await addOwnSound(f);
       playSound(s.id);
-      flash(tr("“{name}” plays when a chat needs you, and everyone on this Taskdesk can pick it now.", { name: s.name }));
+      flash(tr("“{name}” plays when a chat needs you, and everyone on this Dreamshift can pick it now.", { name: s.name }));
     } catch (e) {
       flash((e as Error).message);
     }

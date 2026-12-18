@@ -17,7 +17,7 @@ final class ApprovalFaceTests: XCTestCase {
 
     func testSourceNamesVaultAndManagerOnce() {
         XCTAssertEqual(ApprovalFace.source([("Work", "onepassword")]), "Work · 1Password")
-        XCTAssertEqual(ApprovalFace.source([("Private", "taskdesk"), ("Private", "taskdesk"), ("Team", "bitwarden")]), "Private · Taskdesk, Team · Bitwarden")
+        XCTAssertEqual(ApprovalFace.source([("Private", "taskdesk"), ("Private", "taskdesk"), ("Team", "bitwarden")]), "Private · Dreamshift, Team · Bitwarden")
         XCTAssertEqual(ApprovalFace.source([("Old", nil)]), "Old")
         XCTAssertNil(ApprovalFace.source([]))
     }

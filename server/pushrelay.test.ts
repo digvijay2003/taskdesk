@@ -97,9 +97,9 @@ test('a notification reaches Apple as "A chat needs you" plus a blob only the ph
   assert.equal(r.sent, 1);
   assert.equal(apple.length, 1);
   const { aps, e } = apple[0].body;
-  assert.deepEqual(aps.alert, { title: 'Taskdesk', body: 'A chat needs you' });
+  assert.deepEqual(aps.alert, { title: 'Dreamshift', body: 'A chat needs you' });
   assert.equal(aps['mutable-content'], 1);
-  assert.deepEqual(open(Buffer.from(KEY, 'base64'), e!), { aps: { alert: { title: 'Taskdesk', body: 'Notifications work.' }, sound: 'default' } });
+  assert.deepEqual(open(Buffer.from(KEY, 'base64'), e!), { aps: { alert: { title: 'Dreamshift', body: 'Notifications work.' }, sound: 'default' } });
   assert.ok(!relayCalls.join('').includes('Notifications work'));
 });
 
@@ -112,7 +112,7 @@ test('the test notification reads in the language of the app (Settings â€º App â
   } finally {
     saveSettings({ language: 'en' }, null);
   }
-  assert.deepEqual(open(Buffer.from(KEY, 'base64'), apple[0].body.e!), { aps: { alert: { title: 'Taskdesk', body: 'Benachrichtigungen funktionieren.' }, sound: 'default' } });
+  assert.deepEqual(open(Buffer.from(KEY, 'base64'), apple[0].body.e!), { aps: { alert: { title: 'Dreamshift', body: 'Benachrichtigungen funktionieren.' }, sound: 'default' } });
 });
 
 test('relayBody: alerts, silent pushes, badge-only pushes, and a text too long is cut to fit', () => {
@@ -193,7 +193,7 @@ test('Android: Google gets a data message with only the blob; it opens to the FC
   assert.equal(m.token, FCM_TOKEN);
   assert.equal(m.notification, undefined);
   assert.deepEqual(Object.keys(m.data), ['e']);
-  assert.deepEqual(open(Buffer.from(KEY, 'base64'), m.data.e), { title: 'Taskdesk', body: 'Notifications work.' });
+  assert.deepEqual(open(Buffer.from(KEY, 'base64'), m.data.e), { title: 'Dreamshift', body: 'Notifications work.' });
   assert.ok(!relayCalls.join('').includes('Notifications work'));
   assert.ok(!JSON.stringify(google).includes('Notifications work'));
 });
@@ -237,7 +237,7 @@ test('several servers on one phone: through the relay the sid rides inside the b
   relayCalls.length = 0;
   assert.equal((await notifyTest('ann')).sent, 1);
   const key = Buffer.from(KEY, 'base64');
-  assert.deepEqual(open(key, apple[0].body.e!), { aps: { alert: { title: 'Taskdesk', body: 'Notifications work.' }, sound: 'default' }, sid: SID });
+  assert.deepEqual(open(key, apple[0].body.e!), { aps: { alert: { title: 'Dreamshift', body: 'Notifications work.' }, sound: 'default' }, sid: SID });
   const sent = JSON.parse(relayCalls.find((c) => c.includes('"type"'))!) as { collapse: string };
   assert.equal(sent.collapse, opaqueId(key, groupId(SID, 'test')));
   assert.ok(!relayCalls.join('').includes('example.com'), 'the relay never sees the sid');
@@ -262,7 +262,7 @@ test('badgeSum through the relay: the count only inside the sealed blob, a badge
   assert.deepEqual(relayBody(key, c.payload, 'b', c.type), { type: 'badge', badge: 3 });
 });
 
-// #2929: one task's push goes to several people (owner, a Bot's team, followers); each reads Taskdesk's words in their own app language.
+// #2929: one task's push goes to several people (owner, a Bot's team, followers); each reads Dreamshift's words in their own app language.
 async function botTask(pending: 'reply' | 'ask') {
   const { saveSettings } = await import('./settings.ts');
   const { createTask, updateTask } = await import('./store.ts');
@@ -294,5 +294,5 @@ test("a teammate's phone push reads in the teammate's language, the owner's in t
   // When
   await notifyTask(task);
   // Then
-  assert.deepEqual(alertsOf(phones), { ana: { title: 'Taskdesk', body: 'Wartet auf deine Antwort' }, ben: { title: 'Taskdesk', body: 'Waits for your reply' } });
+  assert.deepEqual(alertsOf(phones), { ana: { title: 'Dreamshift', body: 'Wartet auf deine Antwort' }, ben: { title: 'Dreamshift', body: 'Waits for your reply' } });
 });

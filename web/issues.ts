@@ -24,8 +24,14 @@ export function cleanLabel(v: unknown): string | null {
   return s || null;
 }
 
+/** Check before recording Undo: adding a name the server already knows returns the existing tag. */
+export function duplicateLabel(labels: { name: string }[], name: string, before?: { name: string }): boolean {
+  const key = cleanLabel(name)?.toLowerCase();
+  return labels.some((l) => l !== before && l.name.toLowerCase() === key);
+}
+
 /** A short key for a group's issues: initials of several words ("Side project" → SP), else the first letters
- *  ("Taskdesk" → TAS), made unique against `taken` with a digit. */
+ *  ("Dreamshift" → TAS), made unique against `taken` with a digit. */
 export function groupKeyFor(name: string, taken: string[]): string {
   const words = name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9 ]/g, ' ').trim().split(/\s+/).filter(Boolean);
   let base = words.length > 1 ? words.map((w) => w[0]).join('').slice(0, 4) : (words[0] ?? 'G').slice(0, 3);
@@ -157,6 +163,13 @@ export function addFieldsFor(target: AddTarget, me: string): { status: IssueStat
   if (target.who === 'agent') return { status: 'backlog', assignee: null, startAgent: true };
   if (target.who === 'none') return { status: 'backlog', assignee: null };
   return { status: 'todo', assignee: target.who };
+}
+
+/** The new to-do a column's or section's + sends: all its target sets. A group section's own group goes before the group
+ *  filter (`filter`: a group's id, "all" or "none"), like on the phone apps. */
+export function addBodyFor(title: string, target: AddTarget, me: string, filter: string) {
+  const { startAgent: _, ...fields } = addFieldsFor(target, me);
+  return { title, tidy: true, ...(filter !== 'all' && filter !== 'none' ? { group: filter } : {}), ...fields };
 }
 
 /** The order inside a lane: urgent first by priority (none last), then the manual order (smaller first), newest first. */

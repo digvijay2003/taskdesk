@@ -25,10 +25,19 @@ internal fun BotFolderMenu(path: String, enabled: Boolean, edit: (BoardEdit) -> 
 }
 
 @Composable
-internal fun BotRowMenu(b: BotStats, ordered: List<BotStats>, enabled: Boolean, edit: (BoardEdit) -> Unit, reorder: (String) -> Unit) {
+internal fun BotRowMenu(
+    b: BotStats,
+    ordered: List<BotStats>,
+    enabled: Boolean,
+    edit: (BoardEdit) -> Unit,
+    onSettings: (() -> Unit)? = null,
+    reorder: (String) -> Unit,
+) {
     val peers = ordered.filter { it.channel == null && BotBoard.path(it).equals(BotBoard.path(b), true) }
     val i = peers.indexOfFirst { it.id == b.id }
     BotActions(enabled) { close ->
+        if (onSettings != null)
+            DropdownMenuItem(text = { Text(tr("Bot settings")) }, onClick = { close(); onSettings() })
         DropdownMenuItem(text = { Text(tr("Change face")) }, onClick = { close(); edit(BoardEdit("face", bot = b)) })
         DropdownMenuItem(text = { Text(tr("Move to folder")) }, onClick = { close(); edit(BoardEdit("move", BotBoard.path(b), b)) })
         peers.getOrNull(i - 1)?.let { prev -> DropdownMenuItem(text = { Text(tr("Move up")) }, onClick = { close(); reorder(prev.id) }) }

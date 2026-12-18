@@ -49,7 +49,7 @@ export function heavyScript(): string {
   return path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'kit', 'bin', 'heavy-slot');
 }
 
-/** The BASH_ENV file for engines whose shell Taskdesk cannot hook per call (kit/bin/heavy-env). On a shared server only
+/** The BASH_ENV file for engines whose shell Dreamshift cannot hook per call (kit/bin/heavy-env). On a shared server only
  *  this fixed, root-owned path passes the run-as wrapper (runas.ts drops any other). */
 export const HEAVY_ENV = '/opt/taskdesk/kit/bin/heavy-env';
 export function heavyEnvScript(): string {

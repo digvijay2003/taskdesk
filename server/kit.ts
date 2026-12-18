@@ -1,5 +1,5 @@
 // Multiplayer: a person's connectors, keys and connector logins live in their own taskdesk (their Linux user,
-// their ~/.config/taskdesk, their gateway). Taskdesk never reads those files; it runs the kit as the person
+// their ~/.config/taskdesk, their gateway). Dreamshift never reads those files; it runs the kit as the person
 // through the run-as wrapper (mode `kit`) and reads its JSON. The kit prints names and states only, never a key or
 // token. A key value goes in on stdin (`secret set NAME --stdin`), never in argv: command lines are readable by
 // every user on the machine.
@@ -108,7 +108,7 @@ export async function kitText(person: KitPerson, args: string[], opts: RunOpts =
   return r.stdout;
 }
 
-// --- What Taskdesk asks of a person's kit -------------------------------------------------------------------
+// --- What Dreamshift asks of a person's kit -------------------------------------------------------------------
 
 export type KitConnector = {
   name: string;
@@ -152,24 +152,24 @@ export type GatewayStatus = {
     protected?: string;
     /** "Never for agents" (turned off for agents) or "Asks you" (kit/lib/connectors.mjs setLevel). */
     level?: 'never' | 'approval';
-    /** A Google account whose sign-in the kit keeps here: Taskdesk can sign it in again (googlesignin.ts). */
+    /** A Google account whose sign-in the kit keeps here: Dreamshift can sign it in again (googlesignin.ts). */
     loginable?: boolean;
-    /** A Microsoft account whose sign-in the kit keeps here: Taskdesk signs it in with a device code (msdevice.ts). */
+    /** A Microsoft account whose sign-in the kit keeps here: Dreamshift signs it in with a device code (msdevice.ts). */
     codeLogin?: boolean;
     /** When it was last signed in through the browser, and for how many days at most (kit/lib/signin.mjs). */
     signedInAt?: string;
     maxAgeDays?: number;
     /** Its sign-in is sealed to the person's devices (connseal.ts), none in the clear here. */
     sealed?: boolean;
-    /** A sign-in in the clear at "Asks you": Taskdesk seals it next (connseal.ts sealWaiting). */
+    /** A sign-in in the clear at "Asks you": Dreamshift seals it next (connseal.ts sealWaiting). */
     clear?: boolean;
-    /** Its names before a rename while sealed, newest last: Taskdesk moves the seal to this name (connseal.ts). */
+    /** Its names before a rename while sealed, newest last: Dreamshift moves the seal to this name (connseal.ts). */
     was?: string[];
-    /** Set by Taskdesk (logins.ts withSeal): sealed to devices of which none is linked now. */
+    /** Set by Dreamshift (logins.ts withSeal): sealed to devices of which none is linked now. */
     locked?: boolean;
-    /** Set by Taskdesk (logins.ts withSeal): its unseal to "Fills at once" waits for an approval on a device. */
+    /** Set by Dreamshift (logins.ts withSeal): its unseal to "Fills at once" waits for an approval on a device. */
     unsealing?: boolean;
-    /** Set by Taskdesk (logins.ts withSeal): its last "Sign in again" failed while its old seal still works. */
+    /** Set by Dreamshift (logins.ts withSeal): its last "Sign in again" failed while its old seal still works. */
     signinFailed?: { error: string; at: string };
   }[];
 };
@@ -184,7 +184,7 @@ export const CONNECTOR_NAME = /^[a-z0-9][a-z0-9._-]{0,79}$/i;
 export const NEW_CONNECTOR_NAME = /^[a-z0-9][a-z0-9-]{0,79}$/;
 /** A key name: upper case, digits, underscore. */
 export const KEY_NAME = /^[A-Z][A-Z0-9_]{0,99}$/;
-/** The person's gateway key: their Mac and their agents use it; Taskdesk never changes or deletes it. */
+/** The person's gateway key: their Mac and their agents use it; Dreamshift never changes or deletes it. */
 export const GATEWAY_KEY = 'TASKDESK_KIT_GATEWAY_TOKEN';
 
 const objects = (v: unknown, key: string): Record<string, unknown>[] => {

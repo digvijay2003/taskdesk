@@ -1,4 +1,4 @@
-// The Taskdesk network (mesh.ts): invite links, devices, and mesh logins as people.
+// The Dreamshift network (mesh.ts): invite links, devices, and mesh logins as people.
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -287,12 +287,12 @@ test('sshHostKeys: the server\'s public host keys (type + key, no comment), noth
   }
 });
 
-test('notAPersonText: the way in is an invite link to the Taskdesk network, nothing else', () => {
+test('notAPersonText: the way in is an invite link to the Dreamshift network, nothing else', () => {
   for (const api of [true, false]) {
-    assert.match(notAPersonText(api, true), /Taskdesk network/);
+    assert.match(notAPersonText(api, true), /Dreamshift network/);
     assert.match(notAPersonText(api, true), /^Forbidden: /);
     assert.doesNotMatch(notAPersonText(api, true), /Tailscale/);
-    assert.match(notAPersonText(api, false), /no Taskdesk network yet/);
+    assert.match(notAPersonText(api, false), /no Dreamshift network yet/);
   }
 });
 
@@ -372,4 +372,13 @@ test('renameDevice: person can rename their own mesh device; removing clears the
   assert.equal(customDeviceName(bob, '2'), null);
   assert.equal(await removeDevice(alice, '2'), true);
   assert.equal(customDeviceName(alice, '2'), null, 'removing the device forgets its custom name');
+});
+
+test('DELETE /api/mesh/devices/:id also forgets a paired computer', async () => {
+  fakeHeadscale();
+  const paired = { id: '2', name: 'alice-mac', pairedAt: 1 };
+  fs.writeFileSync(path.join(data, 'mac.json'), JSON.stringify({ macs: { alice: paired }, all: { alice: [paired] }, primary: { alice: '2' }, pending: {}, pendingAll: {} }));
+  const { callApi } = await import('./tools.ts');
+  assert.equal((await callApi(alice, 'DELETE', '/api/mesh/devices/2')).status, 200);
+  assert.deepEqual((await import('./macchannel.ts')).macStatus('alice').macs, []);
 });

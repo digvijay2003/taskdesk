@@ -51,7 +51,7 @@ object LinkOpening {
     }
 
     /**
-     * Links of the server itself (NetLinks.kt: a share link, a task's files, and on the Taskdesk network a page on
+     * Links of the server itself (NetLinks.kt: a share link, a task's files, and on the Dreamshift network a page on
      * another port or any page of the server) open in the app's preview, never in a browser that cannot reach them:
      * MainActivity sets this; it answers true when it took the link.
      */

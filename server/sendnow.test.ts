@@ -62,6 +62,13 @@ const step = () => {
     clearInterval(timer);
     out(msg('user', [{ type: 'tool_result', tool_use_id: 'tool-1', content: 'ok' }]));
     ev('tool-done');
+    // <unit>.auth: the account's sign-in expired; the background shell goes on.
+    if (fs.existsSync(L + '/' + unit + '.auth')) {
+      const t = 'Failed to authenticate. API Error: 401 OAuth token has expired. Please obtain a new token or refresh your existing token.';
+      out({ ...msg('assistant', [{ type: 'text', text: t }]), error: 'authentication_failed' });
+      busy = false;
+      return out({ type: 'result', subtype: 'success', is_error: true, duration_ms: 1, duration_api_ms: 1, num_turns: 1, result: t, session_id: sid, total_cost_usd: 0, usage: {}, uuid: 'r-' + Math.random() });
+    }
     // <unit>.limit: the account's usage limit ends the turn; the background shell goes on.
     if (fs.existsSync(L + '/' + unit + '.limit')) {
       out({ ...msg('assistant', [{ type: 'text', text: "You've hit your session limit · resets 3pm" }]), error: 'rate_limit' });
@@ -228,7 +235,7 @@ test('cancel a message held behind a send now', async () => {
   await until('B read', () => userEv(t.id, 'B').queued === false);
   await new Promise((r) => setTimeout(r, 200));
   assert.deepEqual(reads(unit, 1).slice(1), ['read:B'], 'C was taken back');
-  assert.ok(!dropNotes(t.id).length, 'no "did not get your last message" for messages Taskdesk took back');
+  assert.ok(!dropNotes(t.id).length, 'no "did not get your last message" for messages Dreamshift took back');
   stop(t.id);
 });
 
@@ -319,6 +326,19 @@ test('send now on an orphaned queued row while a turn is running delivers it imm
     await until('orphaned message loses queued mark', () => userEv(t.id, 'orphaned follow-up').queued === false);
   } finally {
     stop(t.id);
+  }
+});
+
+test('an expired sign-in with a background shell open: the chat leaves Working at once', async () => {
+  const t = newTask();
+  const unit = unitForTask(t.id);
+  for (const f of ['bg', 'auth', 'release']) fs.writeFileSync(path.join(log, `${unit}.0.${f}`), '');
+  void send(t.id, 'start', 'continue', 'person', undefined, { person: 'sam' });
+  try {
+    await until('the chat waits for a sign-in', () => store.getTask(t.id)!.pending === 'limit');
+  } finally {
+    stop(t.id);
+    (await import('./accounts.ts')).accountWorked('test'); // the next test needs the account again
   }
 });
 

@@ -2,6 +2,7 @@
 // Pure functions over a task's events, so the state survives a service restart.
 import type { ChatEvent, Command } from './store.ts';
 import { asksSomething as asksSomethingShared } from '../web/dock.ts';
+import { isPagedAnswer } from '../web/multiask.ts';
 
 type Ev<K extends ChatEvent['kind']> = Extract<ChatEvent, { kind: K }>;
 export type AskEv = Ev<'ask'>;
@@ -65,14 +66,14 @@ export function afterCardCommand(events: ChatEvent[], askId: string, exitCode: n
  * closes the card too, also when it only asks something back: the agent decides whether it still needs the answer and
  * then puts the card up again itself.
  */
-export function closedNote(ask: Pick<AskEv, 'question' | 'options'>, text: string, who: string): string {
+export function closedNote(ask: Pick<AskEv, 'question' | 'options' | 'more'>, text: string, who: string): string {
   const t = text.trim();
-  const picked = ask.options.some((o) => o.kind !== 'remind' && [o.reply, o.label].some((r) => r && (t === r.trim() || t.startsWith(`${r.trim()}\n`))));
-  if (picked) return `\n\n[Taskdesk: ${who} answered your card "${ask.question}" with this pick; that card is closed now.]`;
+  const picked = isPagedAnswer(ask, t) || ask.options.some((o) => o.kind !== 'remind' && [o.reply, o.label].some((r) => r && (t === r.trim() || t.startsWith(`${r.trim()}\n`))));
+  if (picked) return `\n\n[Dreamshift: ${who} answered your card "${ask.question}" with this pick; that card is closed now.]`;
   const q = asksQuestion(t)
     ? ` This message asks you something: answer exactly that first, in plain chat text, in full (a "why" gets the reason, a "where is it" gets the thing itself, e.g. the command in a \`\`\`bash block). Do not only fix it silently or point to a card.`
     : '';
-  return `\n\n[Taskdesk: ${who} wrote this while your card "${ask.question}" was open. The card is closed now and off the screen; nothing is open for ${who} to click.${q} Decide yourself: when this message settles the card, act on it; when it is a side question or about something else, answer it first in plain chat text, in full (not in a card's context), and only if you still need the card's answer, put the card up again with ask_user (updated by what ${who} wrote). Never write that the card is still open.]`;
+  return `\n\n[Dreamshift: ${who} wrote this while your card "${ask.question}" was open. The card is closed now and off the screen; nothing is open for ${who} to click.${q} Decide yourself: when this message settles the card, act on it; when it is a side question or about something else, answer it first in plain chat text, in full (not in a card's context), and only if you still need the card's answer, put the card up again with ask_user (updated by what ${who} wrote). Never write that the card is still open.]`;
 }
 
 /** Added to an answer to a card whose commands did not all run: the agent learns what ran and what did not. */
@@ -80,7 +81,7 @@ export function answerNote(events: ChatEvent[], ask: AskEv, who: string): string
   if (!ask.commands.length) return '';
   const runs = cardRuns(events, ask.id);
   if (!runs.some(Boolean) || !commandsLeft(events, ask).length) return '';
-  return `\n\n[Taskdesk: the commands of the question "${ask.question}":\n${commandReport(events, ask, who)}]`;
+  return `\n\n[Dreamshift: the commands of the question "${ask.question}":\n${commandReport(events, ask, who)}]`;
 }
 
 /** For the "still open" note: the commands of an open card that are left. */
@@ -108,7 +109,7 @@ export const usesSudo = (command: string) => /(^|[;&|(\n])\s*(?:\S*\/)?sudo\b/.t
 export function sudoCardError(commands: { command: string; where?: string }[], who: string): string | null {
   const bad = commands.filter((c) => c.where !== 'mac' && usesSudo(c.command));
   if (!bad.length) return null;
-  return `sudo does not work in this server's terminal: the agents and the embedded terminal run with the "no new privileges" flag, so ${bad.map((c) => `\`${c.command}\``).join(', ')} would only fail with "sudo: The "no new privileges" flag is set". No card was shown. Do it without root if you can (a user service with \`systemctl --user\`, a tool in your home folder). Else it needs an admin of this server: call ask_user again without that command, and write the exact command into the question for ${who} to run as root in an SSH session of their own (Taskdesk's own scripts: \`sudo /opt/taskdesk-deploy/scripts/…\`); ${who} replies when it ran.`;
+  return `sudo does not work in this server's terminal: the agents and the embedded terminal run with the "no new privileges" flag, so ${bad.map((c) => `\`${c.command}\``).join(', ')} would only fail with "sudo: The "no new privileges" flag is set". No card was shown. Do it without root if you can (a user service with \`systemctl --user\`, a tool in your home folder). Else it needs an admin of this server: call ask_user again without that command, and write the exact command into the question for ${who} to run as root in an SSH session of their own (Dreamshift's own scripts: \`sudo /opt/taskdesk-deploy/scripts/…\`); ${who} replies when it ran.`;
 }
 
 // ---- The person's questions (answered in plain chat text) ----
@@ -131,7 +132,7 @@ export function stateBefore(before: State): State {
  * A message of the person that comes in later in the same turn closes the window: an answer written before it counts
  * (seen 2026-12-16: the agent answered "What are you sending?", the person then wrote "something seems broken" without a
  * question, the agent checked the server and asked a card, and the card was refused for the first question). Such a
- * message that asks something itself is the question to answer from then on. Messages Taskdesk sends (system, the
+ * message that asks something itself is the question to answer from then on. Messages Dreamshift sends (system, the
  * orchestrator: a decision stack's picks) neither answer nor close it.
  */
 export function cardBeforeAnswer(events: ChatEvent[], askedIds: string[]): boolean {
@@ -165,7 +166,7 @@ function answeredIn(events: ChatEvent[], from: number, to: number): boolean {
  * A card (ask_user, report_done) in a turn where nothing the agent wrote reached the person: no agent text since the
  * person's last message. Seen 2026-12-13: the agent worked out a table in its thinking, put up the card, and then wrote
  * "the table above shows ..." — the person never saw a table. Only text blocks show; thinking, tool calls and their
- * output never do. Taskdesk stored every text block, so the agent had simply never written it.
+ * output never do. Dreamshift stored every text block, so the agent had simply never written it.
  */
 export function cardWithoutText(events: ChatEvent[]): boolean {
   for (let i = events.length - 1; i >= 0; i--) {
@@ -233,7 +234,7 @@ export function explainText(events: ChatEvent[], cardId: string, index: number, 
     // What the person sees in the chat.
     text: `Explain this ${kind} further before I decide: "${label}"${desc ? ` (${desc})` : ''}. What it does, why you suggest it, trade-offs, what happens if I don't.`,
     // Only for the agent, after the text.
-    note: `\n\n[Taskdesk: ${who} clicked "Explain" on this ${kind}. It is a question, not a choice. Answer in plain text and end your turn. Do not pick it or do it, and do not ask the question again: the card keeps its buttons and ${who} picks afterwards.]`,
+    note: `\n\n[Dreamshift: ${who} clicked "Explain" on this ${kind}. It is a question, not a choice. Answer in plain text and end your turn. Do not pick it or do it, and do not ask the question again: the card keeps its buttons and ${who} picks afterwards.]`,
   };
 }
 

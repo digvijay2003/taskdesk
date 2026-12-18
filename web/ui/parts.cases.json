@@ -70,6 +70,6 @@
       "done": "ink-faint", "idle": "ink-faint", "backlog": "ink-faint", "canceled": "ink-faint", "skipped": "ink-faint"
     }
   },
-  "iconSizes": { "web": [12, 16, 20] },
+  "iconSizes": { "web": [12, 16, 20], "phoneChat": 32 },
   "iconButton": { "sizes": { "md": 30, "sm": 24 } }
 }

@@ -174,10 +174,10 @@ test('failed and empty recordings let the next words through', async (t) => {
 
 test('a failed transcription shows in the box until dismissed', async () => {
   v._reset();
-  (globalThis as { fetch?: unknown }).fetch = async () => ({ ok: false, status: 503, json: async () => ({ error: 'Speech to text is not set up on this Taskdesk.' }) });
+  (globalThis as { fetch?: unknown }).fetch = async () => ({ ok: false, status: 503, json: async () => ({ error: 'Speech to text is not set up on this Dreamshift.' }) });
   v.dictate('t3', recording);
   for (let i = 0; i < 20 && v.working('t3'); i++) await tick();
-  assert.equal(v.errorOf('t3'), 'Speech to text is not set up on this Taskdesk.');
+  assert.equal(v.errorOf('t3'), 'Speech to text is not set up on this Dreamshift.');
   v.clearError('t3');
   assert.equal(v.errorOf('t3'), null);
 });

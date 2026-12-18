@@ -2,7 +2,7 @@
 // an expired or revoked token), the tasks already go on with the person's next account (accounts.ts); this signs the
 // account in again without the person: one "Claude account re-login" task per person (whose task hit it, else the account's
 // owner, else the first admin) gets a run that does the "Sign in again" flow itself: POST /api/accounts/add, the claude.ai sign-in in
-// the server browser, the sign-in mail from the person's work mailbox (Gmail connectors), the code back to Taskdesk.
+// the server browser, the sign-in mail from the person's work mailbox (Gmail connectors), the code back to Dreamshift.
 // The person hears of it only when it fails or needs a 2FA code from their own device. At most one run per account per
 // RETRY_MS (relogin.json), so a sign-in that keeps failing does not loop. TASKDESK_RELOGIN=off turns it off.
 import fs from 'node:fs';

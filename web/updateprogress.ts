@@ -86,7 +86,7 @@ const LINES: Record<UpdatePhase, string> = {
   app: 'Building the desktop app again…',
   finishing: 'Setting up connectors and tools…',
   ready: 'The new version is installed',
-  latest: 'Taskdesk is up to date',
+  latest: 'Dreamshift is up to date',
   failed: 'The update stopped',
 };
 
@@ -112,7 +112,7 @@ export function updateView(f: UpdateFeed): UpdateView {
     const done = f.phase !== 'failed';
     return {
       title: f.phase === 'latest' ? tr('Up to date') : done ? tr('Updated{version}', { version }) : tr('Update failed'),
-      line: f.phase === 'latest' ? (server ? tr('Taskdesk is up to date on this server') : tr('Taskdesk is up to date on this computer')) : done ? (f.where === 'windows' ? tr('Restarting into the new version…') : tr('The new version loads in a moment')) : tr(LINES.failed),
+      line: f.phase === 'latest' ? (server ? tr('Dreamshift is up to date on this server') : tr('Dreamshift is up to date on this computer')) : done ? (f.where === 'windows' ? tr('Restarting into the new version…') : tr('The new version loads in a moment')) : tr(LINES.failed),
       detail: f.message,
       percent: 100,
       moving: false,

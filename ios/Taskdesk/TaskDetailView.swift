@@ -217,7 +217,7 @@ struct TaskChat: View {
     }
 
     private var task: TaskItem? { model.chatTask }
-    /// This task's voice messages that the chat from Taskdesk does not show yet.
+    /// This task's voice messages that the chat from Dreamshift does not show yet.
     private var myVoice: [VoiceOutbox.Item] { d.myVoice }
 
     /// The agent is idle and no card is open: a small Archive under its last text, whatever the turn ended with (a
@@ -233,7 +233,7 @@ struct TaskChat: View {
     /// The one open question card: the server keeps one open (a new card replaces the older one); old data with
     /// several shows the newest, then the next after an answer.
     private var focusedAsk: ChatEvent? { d.focusedAsk }
-    /// An open merge, split, move or Mac card: the "Taskdesk suggests" bar.
+    /// An open merge, split, move or Mac card: the "Dreamshift suggests" bar.
     private var dockProposal: ChatEvent? { d.dockProposal }
     /// The open done card (web/dock.ts `openDoneOf`).
     private var dockDone: ChatEvent? { d.dockDone }
@@ -285,7 +285,7 @@ struct TaskChat: View {
 
     /// A tapped link in the chat or on a card: a server path opens the task's preview of it, or says it is on the
     /// server (#1413); anything else as before (Settings › App › Links › Open links in).
-    /// A share link, a task's files elsewhere or (on the Taskdesk network) a page of the server open in the app's
+    /// A share link, a task's files elsewhere or (on the Dreamshift network) a page of the server open in the app's
     /// preview (NetLinks, `LinkOpening.handle` → `NetOpen`), never in a browser.
     private func openLink(_ url: URL) -> OpenURLAction.Result {
         switch PreviewTap.of(url.absoluteString, previews: task?.effectiveLocalBrowserPages ?? []) {
@@ -328,7 +328,7 @@ struct TaskChat: View {
                       discard: item.map { it in { withAnimation { voiceOutbox.discard(it.id) } } })
             .equatable()
         case let .event(e) where e.id.hasPrefix(Self.localPrefix):
-            // Same height as the sent message, so nothing moves when Taskdesk's copy replaces it.
+            // Same height as the sent message, so nothing moves when Dreamshift's copy replaces it.
             EventView(event: e, sending: true).equatable()
         case let .event(e):
             let canReact = !store.offline && task?.status != "archived"
@@ -659,7 +659,7 @@ struct TaskChat: View {
                     )
                 }
             }
-            // Earlier pages may load once the chat from Taskdesk is in and laid out at its newest part; they load only
+            // Earlier pages may load once the chat from Dreamshift is in and laid out at its newest part; they load only
             // when the person scrolls up to the oldest shown row.
             .task(id: loaded) {
                 guard loaded else { return }
@@ -1113,7 +1113,14 @@ struct TaskChat: View {
         }
     }
 
-    /// Edit a queued message: takes it out of the queue and puts its text and quote back into the reply box.
+    /// A message on its way back into the reply box: its files become tiles and its quote shows above the box. Returns its text.
+    private func takeBack(_ raw: String, eventId: String) -> String {
+        let back = QueuedEdit.restore(raw, events: events, eventId: eventId)
+        if let q = back.quote { quote = q }
+        return files.restore(back.text + back.files, api: store.api)
+    }
+
+    /// Edit a queued message: takes it out of the queue and puts its text, quote and files back into the reply box.
     private func editQueuedMessage(_ e: ChatEvent) {
         guard !editingQueued.contains(e.id), let api = store.api, !store.offline else { return }
         Haptics.decide()
@@ -1122,11 +1129,10 @@ struct TaskChat: View {
             do {
                 try await api.action(taskId, "cancel-queued", body: ["eventId": e.id])
                 model.hide(e.id)
-                let restored = QueuedEdit.restore(e.text ?? "", events: events, eventId: e.id)
-                if let q = restored.quote { quote = q }
-                if !restored.text.isEmpty {
+                let text = takeBack(e.text ?? "", eventId: e.id)
+                if !text.isEmpty {
                     let cur = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-                    draft = cur.isEmpty ? restored.text : restored.text + "\n\n" + draft
+                    draft = cur.isEmpty ? text : text + "\n\n" + draft
                 }
                 focused = true
             } catch {
@@ -1229,7 +1235,7 @@ struct TaskChat: View {
             Label(noModel ? tr("No AI model is connected yet. Connect one, then reply to go on.")
                   : login ? tr("Claude login expired.")
                   : removed.map { tr("{provider} was removed. Pick another model to go on.", ["provider": $0]) }
-                        ?? failed.map { tr("{provider} could not finish the turn. Taskdesk goes on when another subscription has room.", ["provider": $0]) }
+                        ?? failed.map { tr("{provider} could not finish the turn. Dreamshift goes on when another subscription has room.", ["provider": $0]) }
                         ?? (creditOnly ? tr("Usage limit reached on all resetting providers. Continue with a credit-based provider or switch account.")
                             : tr("The Claude account hit its usage limit. Switch the account and the chat goes on.")),
                   systemImage: login ? "person.crop.circle.badge.exclamationmark" : failed != nil && removed == nil ? "exclamationmark.circle" : "gauge.with.dots.needle.100percent")
@@ -1365,7 +1371,7 @@ struct TaskChat: View {
     private var dockLineText: String {
         if let a = focusedAsk { return a.question ?? tr("Needs you") }
         if let st = d.dockStack { return tr("Decisions") + " · " + (st.title ?? "") + " · " + tr("{n} wait", ["n": Stacks.counts(st.cards ?? []).waiting]) }
-        if let p = dockProposal { return tr("Taskdesk suggests") + " · " + (p.question ?? "") }
+        if let p = dockProposal { return tr("Dreamshift suggests") + " · " + (p.question ?? "") }
         if let d = dockDone { return tr("Done") + " · " + (d.summary ?? "").replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "`", with: "") }
         return tr("Needs you")
     }
@@ -1577,8 +1583,8 @@ struct TaskChat: View {
         if send(Picks.combine(replies), askId: a.id, note: note) { decided(tr("Sent")) }
     }
 
-    /// A button of a "Taskdesk suggests" bar: only its buttons answer it.
-    /// A card's tickbox (Report to Taskdesk on a blocked-site card): the person's own tap, sent at once.
+    /// A button of a "Dreamshift suggests" bar: only its buttons answer it.
+    /// A card's tickbox (Report to Dreamshift on a blocked-site card): the person's own tap, sent at once.
     private func setCardTick(_ p: ChatEvent, _ on: Bool) {
         let id = taskId
         guard let api = store.api, !store.offline else { return }
@@ -1690,7 +1696,8 @@ struct TaskChat: View {
         HStack(alignment: .center, spacing: 0) {
         Button { withAnimation(.snappy) { topicOpen.toggle() } } label: {
             // The model the session runs on, always (also with Automatic): small, at the right of the topic.
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+            HStack(alignment: .center, spacing: 8) {
+                if let task { ChatMark(task: task) }
                 Text(task?.title ?? "")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Palette.ink)
@@ -1862,6 +1869,7 @@ struct TaskChat: View {
                                     .fixedSize(horizontal: false, vertical: true)
                                     .focused($focused)
                                     .pastesFiles(into: files, api: store.api, focused: focused)
+                                    .accessibilityIdentifier("composer-input")
                             }
                             if !draft.isEmpty, !livePreview.isEmpty {
                                 Text(livePreview)
@@ -1910,6 +1918,7 @@ struct TaskChat: View {
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(sending || dictation.busy || files.uploading)
                     .accessibilityLabel(tr("Send"))
+                    .accessibilityIdentifier("composer-send")
                 }
             }
             .animation(Motion.tap, value: voice.phase)
@@ -2556,7 +2565,7 @@ enum ChatRow: Identifiable, Equatable {
 
 struct EventView: View {
     let event: ChatEvent
-    /// A reply that is not yet in Taskdesk's chat: faded, with a clock, at the same height as the sent one.
+    /// A reply that is not yet in Dreamshift's chat: faded, with a clock, at the same height as the sent one.
     var sending = false
     /// Shared server: who typed this message, when it was not me ("Alice").
     var author: String? = nil
@@ -2574,7 +2583,7 @@ struct EventView: View {
     var sendNow: (() -> Void)? = nil
     var editQueued: (() -> Void)? = nil
     var cancelQueued: (() -> Void)? = nil
-    /// A voice message on Taskdesk: Cancel while it transcribes, Transcribe again once it failed or heard nothing
+    /// A voice message on Dreamshift: Cancel while it transcribes, Transcribe again once it failed or heard nothing
     /// (`VoiceBubble.look` decides which); `voiceBusy` while that call runs.
     var voiceBusy = false
     var voiceCancel: (() -> Void)? = nil
@@ -3258,6 +3267,7 @@ struct MediaView: View {
                         .onTapGesture { onOpen() }
                         .accessibilityAddTraits(.isButton)
                         .accessibilityHint(tr("Opens the image full screen"))
+                        .accessibilityIdentifier("media-image")
                 } else {
                     Palette.surfaceHover.aspectRatio(aspect, contentMode: .fit).overlay { if failed { Image(systemName: "photo").foregroundStyle(Palette.inkFaint) } }.shimmer(!failed)
                 }
@@ -3650,8 +3660,9 @@ private extension TaskChat {
         rewindTarget = ChatRewindTarget(messages: Array(events.filter { ChatHistory.checkpoint(task, $0) }.reversed()))
     }
 
-    func restoreDraft(_ text: String?) {
-        if let text {
+    func restoreDraft(_ message: String?) {
+        if let message {
+            let text = takeBack(message, eventId: "")
             Drafts.restore(taskId, text)
             if draft.isEmpty { draft = text }
             else if !draft.contains(text) { draft = text + "\n\n" + draft }
@@ -3680,7 +3691,12 @@ private extension TaskChat {
                 if let eventId { result = try await api.historyAction(taskId, "fork", ["eventId": eventId]) }
                 else { result = try await api.historyAction(taskId, "side") }
                 guard current == store.pairing else { return }
-                if let text = result.text { Drafts.set(result.newTaskId, text) }
+                if let text = result.text {
+                    // The new chat takes the files out of its draft when it opens (ChatModel).
+                    let back = QueuedEdit.restore(text, events: events, eventId: eventId ?? "")
+                    Drafts.set(result.newTaskId, back.text + back.files)
+                    QuoteDrafts.set(result.newTaskId, back.quote)
+                }
                 let data = try await api.send("/api/tasks/\(API.pathPart(result.newTaskId))")
                 guard current == store.pairing else { return }
                 store.add(try JSONDecoder().decode(TaskItem.self, from: data))

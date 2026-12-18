@@ -229,7 +229,7 @@ test('a preset from the app: the provider opens at its token step, the size is p
   flow.leave();
   flow.start();
   assert.equal(last().step, 'provider');
-  assert.equal(last().soon[0].name, 'Taskdesk Cloud');
+  assert.equal(last().soon[0].name, 'Dreamshift Cloud');
 });
 
 // ---------- one server per Create (PR #650 review: overlapping Creates made two billable servers) ----------
@@ -625,7 +625,7 @@ test('Hostinger: the script with the setup token goes at the first report or aft
 
 // The tour drives the flow over IPC (main.cjs create:*): Create is not awaited there, so `creating` must be true in the
 // view right after the call; the soon list and an unknown action change nothing (moved here when the separate create page was removed).
-test('IPC caller: creating is true at once after Create, Taskdesk Cloud stays coming soon, no token in a view', async () => {
+test('IPC caller: creating is true at once after Create, Dreamshift Cloud stays coming soon, no token in a view', async () => {
   const { flow, models, last } = setup();
   flow.start({ provider: 'digitalocean' });
   assert.equal(last().step, 'token');

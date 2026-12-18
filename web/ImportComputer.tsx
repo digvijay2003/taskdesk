@@ -174,7 +174,7 @@ export function ImportComputer({
       <>
         {error && <Notice tone="danger" inline>{error}</Notice>}
         <SetGroup title={computer ? tr("{name} is not connected", { name: computer.name }) : tr("No computer is connected yet")}>
-          <SetRow label={tr("Connect your computer")} sub={computer ? tr("Open the desktop app on it with this server set. The list shows here once it is connected.") : tr("Open the Taskdesk desktop app on your computer (Mac, Windows or Linux) with this server set, then trust it here once.")}>
+          <SetRow label={tr("Connect your computer")} sub={computer ? tr("Open the desktop app on it with this server set. The list shows here once it is connected.") : tr("Open the Dreamshift desktop app on your computer (Mac, Windows or Linux) with this server set, then trust it here once.")}>
             {onOpen && (
               <Button size="sm" tip={tr("Settings › Your computer · ⇧D")} onClick={() => onOpen("mac")}>
                 {tr("Your computer ›")}

@@ -307,7 +307,7 @@ export const accountName = (a: { label: string; email: string }) => (a.email.inc
 export const regUsable = (a: RegAccount, now = Date.now()) => !((a.limited ?? 0) > now) && !a.rejected && !a.problem && !overCap(a, now);
 
 // ---- Usage caps: an account is not used past a share of its window, so some of it is always left ----
-/** Per window: the most (%) Taskdesk uses; null or missing = up to the limit. */
+/** Per window: the most (%) Dreamshift uses; null or missing = up to the limit. */
 export type UsageCap = { fiveHour?: number | null; sevenDay?: number | null };
 const CAP_WINDOWS = ['fiveHour', 'sevenDay'] as const;
 
@@ -348,7 +348,7 @@ export function findAccount(reg: Registry, key: string): RegAccount | undefined 
 
 /** The accounts a person's tasks try, in order: their order first (names they may use), then every other account they
  * may use, their own first. The order only sets the priority; it never leaves out an account. (It did: an order with
- * two limited accounts gave "no Claude account Taskdesk can use" while two more had room, and the ⇧A dialog showed
+ * two limited accounts gave "no Claude account Dreamshift can use" while two more had room, and the ⇧A dialog showed
  * them as 3 and 4.) */
 export function orderFor(reg: Registry, person: string, order: string[]): RegAccount[] {
   return orderedAccounts(reg.accounts, person, order, (key) => findAccount(reg, key));

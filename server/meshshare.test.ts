@@ -50,7 +50,7 @@ test('the shares live in the test data folder, never in the default ~/.taskdesk'
   assert.ok(fs.existsSync(path.join(dataDir, 'mesh-shares.json')));
 });
 
-test('port validation rejects privileged and blocked Taskdesk ports', () => {
+test('port validation rejects privileged and blocked Dreamshift ports', () => {
   assert.equal(validSharePort(5173, [5270, 5272]), true);
   assert.equal(validSharePort(80, [5270]), false);
   assert.equal(validSharePort(5270, [5270, 5272]), false);
@@ -83,6 +83,8 @@ test('share path, per-share host, origin URL and deep link parsing', () => {
 
   assert.equal(shareOriginUrl(id, '127.0.0.1:5270', null), `http://${id}.share.localhost:5270`);
   assert.equal(shareOriginUrl(id, 'localhost:23456', null), `http://${id}.share.localhost:23456`);
+  assert.equal(shareOriginUrl(id, 'taskdesk.localhost:5270', null), `http://${id}.share.localhost:5270`);
+  assert.equal(shareOriginUrl(id, 'dreamshift.localhost:5270', null), `http://${id}.share.localhost:5270`);
   assert.equal(shareOriginUrl(id, 'taskdesk.mesh.internal', 'taskdesk.mesh.internal'), `http://${id}.share.taskdesk.mesh.internal`);
   assert.equal(shareOriginUrl(id, 'box.example.com', null), null);
 
@@ -90,7 +92,7 @@ test('share path, per-share host, origin URL and deep link parsing', () => {
   assert.equal(parseShareDeepLink('taskdesk://join?control=https://example.com'), null);
   assert.equal(sharePath(id), `/s/${id}/`);
 
-  // Share origins are never allowed as Taskdesk's own Origin for /ws or /api.
+  // Share origins are never allowed as Dreamshift's own Origin for /ws or /api.
   assert.equal(originAllowed(`http://${id}.share.localhost:5270`, [], null), false);
   assert.equal(originAllowed(`http://${id}.share.taskdesk.mesh.internal`, ['taskdesk.mesh.internal'], 'taskdesk.mesh.internal'), false);
 });
@@ -136,7 +138,7 @@ test('multiplayer port ownership parses /proc/net/tcp and blocks ports owned by 
   assert.equal(checkPortOwnership(5173, 'alice', false, { ownerUid: null, uids: [0] }), 'ok');
 });
 
-test('forwardHeaders strips Taskdesk credentials, forwarded headers, and hop-by-hop headers', () => {
+test('forwardHeaders strips Dreamshift credentials, forwarded headers, and hop-by-hop headers', () => {
   const h = forwardHeaders(
     {
       authorization: 'Bearer secret',
@@ -218,7 +220,7 @@ test('proxyShare forwards on isolated origin without prefix and sandboxes same-o
     });
     assert.equal(rIso.status, 200);
     assert.equal(rIso.body, 'hello /api/tasks?x=1');
-    assert.equal(seen.auth, undefined, 'Taskdesk authorization header must not leak upstream');
+    assert.equal(seen.auth, undefined, 'Dreamshift authorization header must not leak upstream');
     assert.equal(rIso.headers['content-security-policy'], undefined);
 
     const rIsoRedir = await reqWithHost('/redir', { host: `${share.id}.share.localhost:${frontPort}` });
@@ -247,6 +249,11 @@ test('deep link: taskdesk://netshare/<id>, the older taskdesk://share/<id> still
   assert.equal(shareDeepLink(id), `taskdesk://netshare/${id}`);
   assert.equal(parseShareDeepLink(`taskdesk://share/${id}`), id);
   assert.equal(parseShareDeepLink('taskdesk://share?id=7D9F3A2E-1C4B-4E8A-9F00-123456789ABC'), null);
+  // The new name's links are the same links (web/deeplink.ts); made links stay taskdesk:// for now.
+  assert.equal(parseShareDeepLink(`dreamshift://netshare/${id}`), id);
+  assert.equal(parseShareDeepLink(`DreamShift://share/${id}`), id);
+  assert.equal(parseShareDeepLink('dreamshift://share?id=7D9F3A2E-1C4B-4E8A-9F00-123456789ABC'), null);
+  assert.ok(shareDeepLink(id).startsWith('taskdesk://netshare/'));
 });
 
 test('servePhoneShare: the page at its root for the people who may open it, 404 and 403 otherwise', async () => {

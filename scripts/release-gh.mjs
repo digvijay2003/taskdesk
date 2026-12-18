@@ -455,7 +455,7 @@ export function planText(p, dryRun) {
     : 'Android: channel stays on its current build.')
   out.push(p.desktop ? `Desktop app: ${p.desktop.tag} → its files on ${p.tag ?? 'the release'} (the ${p.to} channel)${p.to === 'stable' ? ', the download links and the apt/dnf repositories' : ''}`
     : 'Desktop app: no build on this commit, skipped.')
-  const chromeItemsText = (p.chrome?.items ?? []).map((i) => `${i.item === 'beta' ? 'Taskdesk Beta' : 'Taskdesk'} ${i.version}`).join(' and ')
+  const chromeItemsText = (p.chrome?.items ?? []).map((i) => `${i.item === 'beta' ? 'Dreamshift Beta' : 'Dreamshift'} ${i.version}`).join(' and ')
   out.push(chromeItemsText ? `Chrome extension: ${chromeItemsText} → the Chrome Web Store (live once approved); the file ${p.chrome.zip} on the release`
     : 'Chrome extension: unchanged, the store items keep their versions; its package goes on the release too.')
   if (p.to === 'stable' && p.ios) out.push('Check first: the selected iPhone build passed Public Beta review.')

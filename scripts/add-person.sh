@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Adds one person to a shared Taskdesk server (multiplayer). Run as root, after install-server.sh:
+# Adds one person to a shared Dreamshift server (multiplayer). Run as root, after install-server.sh:
 #
 #   sudo ./scripts/add-person.sh <id> [options]
 #   sudo ./scripts/add-person.sh alice --name "Alice Example" --admin --docker
 #
 # <id>: lower-case letters, digits, "-" (starts with a letter). The person's Linux user is td-<id>. They join with a
-# code from the Taskdesk network (sudo taskdesk-join <id>, or Settings › Environments › Taskdesk network): their devices
+# code from the Dreamshift network (sudo taskdesk-join <id>, or Settings › Environments › Dreamshift network): their devices
 # then sign in as <id>@taskdesk.invalid. --login (a Tailscale login) is no longer accepted (TAS-298).
 # Options:
 #   --name N         display name (default: the id)
@@ -25,7 +25,7 @@
 #   --dry-run        show what would change, change nothing
 #
 # What it does (each part skipped when already done; safe to run again):
-#  1. Linux user td-<id>: no password, no SSH key (reachable only through Taskdesk's wrapper and root), home 0750,
+#  1. Linux user td-<id>: no password, no SSH key (reachable only through Dreamshift's wrapper and root), home 0750,
 #     ~/tmp ~/Source ~/.local/bin, subuid/subgid ranges, linger on (a user manager for /run/user/<uid>).
 #  2. The service's access to the home, at once and without a restart: an ACL for the user taskdesk on the home
 #     (u:taskdesk:rwX, and as the default for what is made in it: a file's own group bits still cap it, so secret
@@ -36,7 +36,7 @@
 #     other engines are installed once for everyone (scripts/install-claude.sh, install-codex.sh, ...).
 #  3. /etc/taskdesk/people.allow (who the wrapper may run as), with --sudo also /etc/taskdesk/people.sudo and
 #     /etc/sudoers.d/td-<id>.
-#  4. An entry in /srv/taskdesk/data/people.json (taskdesk 0640). Creating that file turns Taskdesk into a shared
+#  4. An entry in /srv/taskdesk/data/people.json (taskdesk 0640). Creating that file turns Dreamshift into a shared
 #     server. Fields (server/people.ts checks them):
 #       id, name, linuxUser ("td-<id>"), admin, color?, git {name, email}, gateway {port}, accountOrder[],
 #       allowAgentWake ("yes" | "notify" | "no")
@@ -61,7 +61,7 @@ shift
 NAME="" ADMIN=false GIT_NAME="" GIT_EMAIL="" PORT="" COLOR="" ACCOUNTS="" WAKE=notify DOCKER=0 SUDO=0 GATEWAY=1
 while [ $# -gt 0 ]; do
   case "$1" in
-    --login) die "--login is gone: Taskdesk no longer uses Tailscale logins. People join with a code: Settings › Environments › Taskdesk network." ;;
+    --login) die "--login is gone: Dreamshift no longer uses Tailscale logins. People join with a code: Settings › Environments › Dreamshift network." ;;
     --name) NAME="${2:?}"; shift 2 ;;
     --admin) ADMIN=true; shift ;;
     --git-name) GIT_NAME="${2:?}"; shift 2 ;;
@@ -292,12 +292,12 @@ fi
 
 step "Next"
 cat <<NEXT
-  1. Added from the app: nothing to do. By hand: let the service read people.json (restarts Taskdesk; working tasks
+  1. Added from the app: nothing to do. By hand: let the service read people.json (restarts Dreamshift; working tasks
      resume):  sudo systemctl restart taskdesk
      (with scripts/server/limits.sh in use, run it again: it caps the new user's slice)
   2. Added from the app: the app shows their invite link. By hand: an invite link for their first device (one device,
      30 minutes; the desktop app's start page):  sudo taskdesk-join $ID
-     (or make it in Settings › Environments › Taskdesk network on a device that is in already)
+     (or make it in Settings › Environments › Dreamshift network on a device that is in already)
   3. Optional, their connectors and keys from their computer:  taskdesk export-to <this machine> --user $U --use-server
   4. Optional, GitHub for their agents:  sudo -u $U -H gh auth login
 NEXT

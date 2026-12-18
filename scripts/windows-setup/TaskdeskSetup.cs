@@ -1,12 +1,12 @@
 // TaskdeskSetup.exe: the Windows download. A small starter around Squirrel's Setup.exe (embedded as the resource
 // SquirrelSetup.exe; scripts/build-desktop.mjs --installer builds and signs both). Squirrel's own Setup.exe, started
-// while Taskdesk is installed, ends the running app, deletes %LOCALAPPDATA%\taskdesk and installs again ("burning it to
+// while Dreamshift is installed, ends the running app, deletes %LOCALAPPDATA%\taskdesk and installs again ("burning it to
 // the ground", Squirrel.Windows src/Update/Program.cs Install); two of them at once delete each other's files and end
 // with "Installation has failed". This starter decides first:
 //
-//   - Another Taskdesk setup runs (a named mutex of this Windows sign-in): "Taskdesk is already being installed"
+//   - Another Dreamshift setup runs (a named mutex of this Windows sign-in): "Dreamshift is already being installed"
 //     (with --silent: wait until it is done, then go on below).
-//   - Taskdesk is installed (Squirrel's uninstall entry in HKCU, Update.exe and an app-<version>\Taskdesk.exe, no
+//   - Dreamshift is installed (Squirrel's uninstall entry in HKCU, Update.exe and an app-<version>\Taskdesk.exe, no
 //     .dead mark): it asks "already installed: install anew?". Yes: Squirrel's setup installs it anew (a repair; the
 //     settings in %APPDATA%\Taskdesk stay). No: the installed app starts (or comes to the front) with --update-now:
 //     it looks for a newer version and installs it (electron/main.cjs); when it does not come up within 20 s, the
@@ -15,7 +15,7 @@
 //     entry) is not an install: Squirrel's setup installs as on a new computer and clears it away.
 //     With --silent (winget, scripted installs): nothing to do when the installed version is this one or newer; an
 //     older one is updated by Squirrel's setup as before.
-//   - Else: Squirrel's setup installs Taskdesk, with the same arguments.
+//   - Else: Squirrel's setup installs Dreamshift, with the same arguments.
 //
 // Built with the .NET Framework's csc.exe (Squirrel needs .NET Framework 4.6.2 anyway). No third-party code.
 using System;
@@ -48,12 +48,12 @@ static class TaskdeskSetup
 
     static void Tell(string de, string en)
     {
-        MessageBoxW(IntPtr.Zero, German() ? de : en, "Taskdesk", MB_ICONINFORMATION | MB_SETFOREGROUND);
+        MessageBoxW(IntPtr.Zero, German() ? de : en, "Dreamshift", MB_ICONINFORMATION | MB_SETFOREGROUND);
     }
 
     static bool Ask(string de, string en)
     {
-        return MessageBoxW(IntPtr.Zero, German() ? de : en, "Taskdesk", MB_YESNO | MB_ICONWARNING | MB_SETFOREGROUND) == IDYES;
+        return MessageBoxW(IntPtr.Zero, German() ? de : en, "Dreamshift", MB_YESNO | MB_ICONWARNING | MB_SETFOREGROUND) == IDYES;
     }
 
     /// <summary>A Taskdesk.exe out of this install folder runs (the app itself, or the one a second start went to).</summary>
@@ -96,8 +96,8 @@ static class TaskdeskSetup
             {
                 if (!silent)
                 {
-                    Tell("Taskdesk wird gerade schon installiert. Warte kurz, das andere Setup-Fenster macht es fertig.",
-                         "Taskdesk is already being installed. Give it a moment: the other setup finishes it.");
+                    Tell("Dreamshift wird gerade schon installiert. Warte kurz, das andere Setup-Fenster macht es fertig.",
+                         "Dreamshift is already being installed. Give it a moment: the other setup finishes it.");
                     return 0;
                 }
                 try
@@ -132,12 +132,12 @@ static class TaskdeskSetup
                 return RunSquirrel(args);
             }
             // Never end without a word: ask first, as an installer would ("already installed: install anew?").
-            if (Ask("Taskdesk ist schon installiert (Version " + installed + ").\n\n" +
+            if (Ask("Dreamshift ist schon installiert (Version " + installed + ").\n\n" +
                     "Neu installieren? Das repariert die Installation, deine Einstellungen bleiben.\n\n" +
-                    "Nein startet einfach Taskdesk.",
-                    "Taskdesk is already installed (version " + installed + ").\n\n" +
+                    "Nein startet einfach Dreamshift.",
+                    "Dreamshift is already installed (version " + installed + ").\n\n" +
                     "Install it anew? That repairs the install, your settings stay.\n\n" +
-                    "No just starts Taskdesk."))
+                    "No just starts Dreamshift."))
                 return RunSquirrel(args);
             // The installed app (or the running one, which gets this start as its second instance) looks for a newer
             // version at once and shows it in its window.
@@ -151,8 +151,8 @@ static class TaskdeskSetup
             }
             catch (Exception) { }
             if (started) return 0;
-            if (Ask("Taskdesk startet nicht. Jetzt neu installieren? Deine Einstellungen bleiben.",
-                    "Taskdesk does not start. Install it anew now? Your settings stay."))
+            if (Ask("Dreamshift startet nicht. Jetzt neu installieren? Deine Einstellungen bleiben.",
+                    "Dreamshift does not start. Install it anew now? Your settings stay."))
                 return RunSquirrel(args);
             return 0;
         }
@@ -180,7 +180,7 @@ static class TaskdeskSetup
         return best;
     }
 
-    /// <summary>Squirrel's uninstall entry of this Windows sign-in (Settings › Apps lists Taskdesk).</summary>
+    /// <summary>Squirrel's uninstall entry of this Windows sign-in (Settings › Apps lists Dreamshift).</summary>
     static bool Registered()
     {
         try
@@ -216,7 +216,7 @@ static class TaskdeskSetup
         }
         catch (Exception e)
         {
-            Tell("Taskdesk konnte nicht installiert werden: " + e.Message, "Taskdesk could not be installed: " + e.Message);
+            Tell("Dreamshift konnte nicht installiert werden: " + e.Message, "Dreamshift could not be installed: " + e.Message);
             return 1;
         }
         finally

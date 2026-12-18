@@ -1,4 +1,4 @@
-// First-start screen "Allow Taskdesk on this Mac": every macOS permission Taskdesk and Cua Driver use, in one place, each
+// First-start screen "Allow Dreamshift on this Mac": every macOS permission Dreamshift and Cua Driver use, in one place, each
 // with its state (checked again every 3 s) and one button. Accessibility, Input Monitoring and Cua Driver's switches open
 // the exact System Settings pane with the desktop app's drag helper beside it (electron/allowpanel.cjs); Microphone shows
 // macOS' own prompt.
@@ -68,7 +68,7 @@ export function AllowMac({ only }: { only?: 'computer' } = {}) {
     let timer: ReturnType<typeof setTimeout>;
     async function load() {
       if (typeof Notification !== 'undefined') setNotify(Notification.permission);
-      // Reading Accessibility can add Taskdesk to the list (#1426). Check it only where its own switch is shown.
+      // Reading Accessibility can add Dreamshift to the list (#1426). Check it only where its own switch is shown.
       if (only !== 'computer') void app()?.permissions?.().then((o) => { if (!stopped) setOwn(o); }).catch(() => {});
       if (!action.current) {
         const before = revision.current;
@@ -131,8 +131,8 @@ export function AllowMac({ only }: { only?: 'computer' } = {}) {
     }
   }
   const rows: Row[] = [
-    { key: 'ax', label: tr('Accessibility'), why: tr('Taskdesk pastes dictated text into other apps.'), on: own?.accessibility ?? null, act: () => ask('accessibility') },
-    { key: 'im', label: tr('Input Monitoring'), why: tr('Taskdesk sees the fn key, so you can hold it and speak.'), on: own?.inputMonitoring ?? null, act: () => ask('inputMonitoring') },
+    { key: 'ax', label: tr('Accessibility'), why: tr('Dreamshift pastes dictated text into other apps.'), on: own?.accessibility ?? null, act: () => ask('accessibility') },
+    { key: 'im', label: tr('Input Monitoring'), why: tr('Dreamshift sees the fn key, so you can hold it and speak.'), on: own?.inputMonitoring ?? null, act: () => ask('inputMonitoring') },
     { key: 'mic', label: tr('Microphone'), why: tr('Dictation: your voice becomes text on this computer.'), on: own?.microphone ?? null, act: () => ask('microphone') },
     {
       key: 'notify',
@@ -140,7 +140,7 @@ export function AllowMac({ only }: { only?: 'computer' } = {}) {
       why: tr('A note when a chat needs you.'),
       on: notify === null ? null : notify === 'granted',
       act: () => void Notification.requestPermission().then((p) => setNotify(p)),
-      note: notify === 'denied' ? tr('Blocked: allow Taskdesk in System Settings › Notifications.') : undefined,
+      note: notify === 'denied' ? tr('Blocked: allow Dreamshift in System Settings › Notifications.') : undefined,
     },
   ];
   if (only === 'computer') rows.length = 0;
@@ -157,7 +157,7 @@ export function AllowMac({ only }: { only?: 'computer' } = {}) {
     const lastError = actionError?.installed === cua.installed ? actionError.message : undefined;
     const error = busy ? undefined : lastError ?? (!cua.installed && install.state === 'failed'
       ? tr('Cua Driver did not install. Check your internet connection and try again.')
-      : checking ? tr('Taskdesk could not find Cua Driver after installation. Try again.') : undefined);
+      : checking ? tr('Dreamshift could not find Cua Driver after installation. Try again.') : undefined);
     rows.push({
       key: 'cua',
       label: tr('Computer use (Cua Driver)'),
@@ -171,7 +171,7 @@ export function AllowMac({ only }: { only?: 'computer' } = {}) {
   }
 
   if (only === 'computer' && cua === 'none')
-    rows.push({ key: 'cua', label: tr('Computer use (Cua Driver)'), why: tr('Agents click and type in apps in the background with Cua Driver.'), on: false, note: tr('Taskdesk could not check Cua Driver permissions. It will try again automatically.') });
+    rows.push({ key: 'cua', label: tr('Computer use (Cua Driver)'), why: tr('Agents click and type in apps in the background with Cua Driver.'), on: false, note: tr('Dreamshift could not check Cua Driver permissions. It will try again automatically.') });
 
   return (
     <ul className="tour-checks">

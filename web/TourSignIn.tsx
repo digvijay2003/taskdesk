@@ -35,7 +35,7 @@ export function TourSignIn({ provider, spec, tab, terminal, openAutomatically = 
   const [code, setCode] = useState('');
   const [submitted, setSubmitted] = useState(false);
   const [showPasteCode, setShowPasteCode] = useState(false);
-  // The printed link is Claude's manual sign-in (its page ends with a code to paste): once Taskdesk or the person
+  // The printed link is Claude's manual sign-in (its page ends with a code to paste): once Dreamshift or the person
   // opened it, the code field is needed right away. Only the CLI's own browser tab finishes by itself.
   const [manual, setManual] = useState(false);
   const preferTerminal = useRef(terminal);
@@ -226,10 +226,10 @@ export function TourSignIn({ provider, spec, tab, terminal, openAutomatically = 
                 : provider === 'antigravity' && showPasteCode
                   ? tr('Sign in with Google, then paste the code here.')
                   : provider === 'github' && link.code
-                    ? tr('Finish signing in on GitHub. Taskdesk continues automatically.')
+                    ? tr('Finish signing in on GitHub. Dreamshift continues automatically.')
                     : link.code
                       ? tr('Enter this one-time code on the sign-in page.')
-                      : tr('Finish signing in in your browser. Taskdesk checks the connection automatically.')}
+                      : tr('Finish signing in in your browser. Dreamshift checks the connection automatically.')}
             </p>
           )}
           {showPasteCode && (provider === 'antigravity' ? codeForm : (

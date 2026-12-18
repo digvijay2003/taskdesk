@@ -87,7 +87,7 @@ test('levels: a higher level needs a device; Never is refused to every program; 
   assert.equal(never.vault.name, 'Keys (never for agents)');
   const r = await s.readSecretFor('ann', 'STRIPE_KEY', 'taskdesk', { by: 'kit' });
   assert.equal(!r.ok && r.why, 'never');
-  assert.equal(s.serverSecret('ann', 'STRIPE_KEY'), null, 'not for Taskdesk itself either');
+  assert.equal(s.serverSecret('ann', 'STRIPE_KEY'), null, 'not for Dreamshift itself either');
   assert.throws(() => s.setSecretLevel('ann', 'STRIPE_KEY', 'taskdesk', 'free'), /only your phone or computer/);
 
   // Asks you: the free vault's token, kept for the test, is what the phone hands back after Face ID.
@@ -164,7 +164,7 @@ test('the kit API: only the person\'s key, on loopback; get, set, list, rm, chec
     s.putSecret('bob', { name: 'ROTATE_ME', value: 'two' });
     assert.equal(((await kit(server, bobKey, 'secret/list')).body.items as { name: string; replaced?: boolean }[]).find((i) => i.name === 'ROTATE_ME')?.replaced, true);
     s.removeSecret('bob', 'ROTATE_ME');
-    // Every answer says it is the kit API (an older Taskdesk's does not: the kit then treats it as not linked).
+    // Every answer says it is the kit API (an older Dreamshift's does not: the kit then treats it as not linked).
     assert.equal((await kit(server, 'tdk_wrong', 'ping', {})).body.kitapi, 1);
     // A new key ends the old one.
     const newer = kl.newKitKey('bob');
@@ -310,11 +310,11 @@ test('the same name in an older store and the vaults: the server\'s copy goes fi
 });
 
 test('Taskdesk\'s own services never become secrets; ones an earlier move put there are removed at the start', async () => {
-  assert.throws(() => s.putSecret('ann', { name: 'ann@example.com', service: 'taskdesk-claude-tokens', value: 'tok' }), /Taskdesk's own/);
+  assert.throws(() => s.putSecret('ann', { name: 'ann@example.com', service: 'taskdesk-claude-tokens', value: 'tok' }), /Dreamshift's own/);
   assert.equal(kl.importSecrets('ann', [{ service: 'taskdesk-claude-tokens', name: 'ann@example.com', value: 'tok' }], 'kit')[0].status, 'error');
   // Nor an item from the Passwords API (pwstore.ts reservedSecret).
   const v = s.secretsVault('ann');
-  assert.throws(() => pw.putItem('ann', v.slug, { kind: 'secret', title: 'x', value: 'oauth-token', secret: { name: 'ann@example.com', service: 'taskdesk-claude-tokens' } }), /Taskdesk's own/);
+  assert.throws(() => pw.putItem('ann', v.slug, { kind: 'secret', title: 'x', value: 'oauth-token', secret: { name: 'ann@example.com', service: 'taskdesk-claude-tokens' } }), /Dreamshift's own/);
   // An item an earlier version moved in (written into the vault file the way it did).
   pw.putItem('ann', v.slug, { kind: 'secret', title: 'x', value: 'oauth-token', secret: { name: 'ann@example.com', service: 'earlier-move-placeholder' } });
   const file = path.join(data, 'passwords', 'ann', `${v.slug}.json`);

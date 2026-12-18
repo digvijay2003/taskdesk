@@ -1,4 +1,4 @@
-// File previews: Taskdesk serves a task's files itself (HTML, SVG, PDF, images, Markdown, text, a folder's index.html)
+// File previews: Dreamshift serves a task's files itself (HTML, SVG, PDF, images, Markdown, text, a folder's index.html)
 // for the preview next to the chat, so an agent needs no port, no dev server and no tunnel to show a page it wrote.
 //
 // `ui` open_artifact with `path` makes a token for the file's folder (or the folder itself) and opens
@@ -6,8 +6,8 @@
 // folder. Everything under the folder is served, except hidden files and files that look like secrets.
 //
 // The pages run in a sandbox: HTML and SVG come with `Content-Security-Policy: sandbox …` without allow-same-origin,
-// so their scripts run in an opaque origin and cannot reach Taskdesk's API, cookies or storage, though they are
-// served from Taskdesk's own address. A small script goes in first (`shimOf`): it gives the page a localStorage in
+// so their scripts run in an opaque origin and cannot reach Dreamshift's API, cookies or storage, though they are
+// served from Dreamshift's own address. A small script goes in first (`shimOf`): it gives the page a localStorage in
 // memory (the sandbox has none, and many apps stop without it), tells the pane the page's title and address, and runs
 // the element picker when the pane asks (web/picker.ts, the same function the desktop app runs in its webview).
 // Markdown and plain text are turned into a page here, with no scripts at all. PDF, Word, Excel, PowerPoint and CSV
@@ -42,7 +42,7 @@ const FILE = () => path.join(DATA_DIR, 'local-browser.json');
 const LEGACY_FILE = () => path.join(DATA_DIR, 'previews.json');
 
 /** The file or folder an open_local_browser call names: `path`, a `file://` url, or a bare absolute path given as the url
- *  ("/home/me/x.html"; agents often pass that). An address of Taskdesk's own (`/local-browser/…` or legacy `/preview/…`), `//host` or a web url is no file. */
+ *  ("/home/me/x.html"; agents often pass that). An address of Dreamshift's own (`/local-browser/…` or legacy `/preview/…`), `//host` or a web url is no file. */
 export function fileTarget(url?: string, p?: string): string | undefined {
   if (p) return p;
   if (!url) return undefined;
@@ -79,6 +79,14 @@ const MIME: Record<string, string> = {
 /** Shown as a page of their own (Markdown rendered, the rest as text). */
 const MARKDOWN = new Set(['.md', '.markdown', '.mdx']);
 const TEXT = new Set(['.txt', '.log', '.csv', '.tsv', '.diff', '.patch', '.yaml', '.yml', '.toml', '.ts', '.tsx', '.jsx', '.py', '.go', '.rs', '.rb', '.sh', '.swift', '.kt', '.java', '.c', '.h', '.cpp', '.sql']);
+/** A text or Markdown file's bytes as text: UTF-16 when its byte order mark says so (what Windows PowerShell writes for
+ *  `>` and Out-File, Notepad's "UTF-16 LE"), as the CSV page reads them, else UTF-8. The mark is dropped in both: a
+ *  UTF-8 one (Notepad's "UTF-8 with BOM", Visual Studio, PowerShell 5's `Out-File -Encoding utf8`) left in front of
+ *  `# Title` made Markdown show the heading as a paragraph with its `#`. */
+function fileText(buf: Buffer): string {
+  const utf16 = buf[0] === 0xff && buf[1] === 0xfe ? 'utf-16le' : buf[0] === 0xfe && buf[1] === 0xff ? 'utf-16be' : null;
+  return new TextDecoder(utf16 ?? 'utf-8').decode(buf);
+}
 /** Pages that can run scripts: served in the sandbox, with the shim. */
 const ACTIVE = new Set(['text/html', 'image/svg+xml', 'application/xml', 'application/xhtml+xml']);
 
@@ -509,7 +517,7 @@ export function serveLocalBrowser(req: http.IncomingMessage, res: http.ServerRes
   if (url.searchParams.get('raw') !== '1' && (MARKDOWN.has(ext) || TEXT.has(ext)) && r.size <= MAX_RENDER && (!dest || dest === 'iframe' || dest === 'document')) {
     let text: string;
     try {
-      text = fs.readFileSync(r.fd, 'utf8');
+      text = fileText(fs.readFileSync(r.fd));
     } finally {
       fs.closeSync(r.fd);
     }

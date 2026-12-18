@@ -1,5 +1,5 @@
 // The text of the computer's Touch ID sheet for a website login, a card, a key or a 1Password change (loginsmac.ts,
-// macitemlogins.ts). macOS draws the sheet itself: "“Taskdesk Logins” wants to <reason>." in the computer's own
+// macitemlogins.ts). macOS draws the sheet itself: "“Dreamshift Logins” wants to <reason>." in the computer's own
 // language, every line bold. So the first line finishes macOS's sentence in that language, and the rest is one short
 // line: who asks, how long, from which vault. The site comes first, since that is what the person checks; the
 // agent's reason stays on the phone's popup.
@@ -23,7 +23,7 @@ export function macLang(): Lang {
 }
 export const _setLang = (l: Lang | null) => void (lang = l);
 
-const MANAGERS: Record<string, string> = { onepassword: '1Password', bitwarden: 'Bitwarden', keepassxc: 'KeePassXC', taskdesk: 'Taskdesk' };
+const MANAGERS: Record<string, string> = { onepassword: '1Password', bitwarden: 'Bitwarden', keepassxc: 'KeePassXC', taskdesk: 'Dreamshift' };
 
 /** "Work · 1Password": each vault once, with its password manager when known. */
 export function sourceOf(vaults: { name: string; manager?: string }[]): string {
@@ -55,10 +55,10 @@ export function loginLine(o: { sites: string[]; items: { title: string; host: st
   const sites = o.sites.join(', ');
   const extra = o.items.filter((i) => !repeatsSite(i.title, [...o.sites, i.host])).map((i) => i.title);
   const title =
-    l === 'de' ? `Taskdesk: dich bei ${sites} anmelden?`
-    : l === 'es' ? `Taskdesk: ¿iniciar sesión en ${sites}?`
-    : l === 'fr' ? `Taskdesk\u00a0: vous connecter à ${sites}\u202f?`
-    : `Taskdesk: sign you in to ${sites}?`;
+    l === 'de' ? `Dreamshift: dich bei ${sites} anmelden?`
+    : l === 'es' ? `Dreamshift: ¿iniciar sesión en ${sites}?`
+    : l === 'fr' ? `Dreamshift\u00a0: vous connecter à ${sites}\u202f?`
+    : `Dreamshift: sign you in to ${sites}?`;
   return {
     title,
     info: [extra.join(', '), join([o.taskTitle, duration(o.minutes), o.source])].filter(Boolean).join('\n'),
@@ -69,15 +69,15 @@ export function loginLine(o: { sites: string[]; items: { title: string; host: st
 export function cardLine(o: { sites: string[]; amount?: string; card: string; taskTitle: string; submit?: boolean; source: string }, l: Lang = macLang()): Line {
   const sites = o.sites.join(', ');
   const once =
-    l === 'de' ? (o.submit ? 'Eine Zahlung, Taskdesk drückt auf Bezahlen' : 'Eine Zahlung, der Agent drückt auf Bezahlen')
-    : l === 'es' ? (o.submit ? 'Un pago, Taskdesk pulsa pagar' : 'Un pago, el agente pulsa pagar')
-    : l === 'fr' ? (o.submit ? 'Un paiement, Taskdesk clique sur Payer' : 'Un paiement, l’agent clique sur Payer')
-    : o.submit ? 'One payment, Taskdesk presses pay' : 'One payment, the agent presses pay';
+    l === 'de' ? (o.submit ? 'Eine Zahlung, Dreamshift drückt auf Bezahlen' : 'Eine Zahlung, der Agent drückt auf Bezahlen')
+    : l === 'es' ? (o.submit ? 'Un pago, Dreamshift pulsa pagar' : 'Un pago, el agente pulsa pagar')
+    : l === 'fr' ? (o.submit ? 'Un paiement, Dreamshift clique sur Payer' : 'Un paiement, l’agent clique sur Payer')
+    : o.submit ? 'One payment, Dreamshift presses pay' : 'One payment, the agent presses pay';
   const title =
-    l === 'de' ? `Taskdesk: ${o.amount ? `${o.amount} ` : ''}auf ${sites} bezahlen?`
-    : l === 'es' ? `Taskdesk: ¿pagar ${o.amount ? `${o.amount} ` : ''}en ${sites}?`
-    : l === 'fr' ? `Taskdesk\u00a0: payer ${o.amount ? `${o.amount} ` : ''}sur ${sites}\u202f?`
-    : `Taskdesk: pay ${o.amount ? `${o.amount} ` : ''}on ${sites}?`;
+    l === 'de' ? `Dreamshift: ${o.amount ? `${o.amount} ` : ''}auf ${sites} bezahlen?`
+    : l === 'es' ? `Dreamshift: ¿pagar ${o.amount ? `${o.amount} ` : ''}en ${sites}?`
+    : l === 'fr' ? `Dreamshift\u00a0: payer ${o.amount ? `${o.amount} ` : ''}sur ${sites}\u202f?`
+    : `Dreamshift: pay ${o.amount ? `${o.amount} ` : ''}on ${sites}?`;
   return {
     title,
     info: once + '\n' + join([o.card, o.taskTitle, o.source]),
@@ -88,19 +88,19 @@ export function cardLine(o: { sites: string[]; amount?: string; card: string; ta
 export function secretLine(o: { sites: string[]; taskTitle: string; minutes: number; source: string }, l: Lang = macLang()): Line {
   const sites = o.sites.join(', ');
   const title =
-    l === 'de' ? `Taskdesk: einen Agenten ${sites} nutzen lassen?`
-    : l === 'es' ? `Taskdesk: ¿dejar que un agente use ${sites}?`
-    : l === 'fr' ? `Taskdesk\u00a0: autoriser un agent à utiliser ${sites}\u202f?`
-    : `Taskdesk: let an agent use ${sites}?`;
+    l === 'de' ? `Dreamshift: einen Agenten ${sites} nutzen lassen?`
+    : l === 'es' ? `Dreamshift: ¿dejar que un agente use ${sites}?`
+    : l === 'fr' ? `Dreamshift\u00a0: autoriser un agent à utiliser ${sites}\u202f?`
+    : `Dreamshift: let an agent use ${sites}?`;
   return { title, info: join([o.taskTitle, duration(o.minutes), o.source]) };
 }
 
 /** A 1Password change: its lines are what is approved, so they all stay. */
 export function changeLine(o: { lines: string[]; taskTitle: string }, l: Lang = macLang()): Line {
   const title =
-    l === 'de' ? 'Taskdesk: dein 1Password ändern?'
-    : l === 'es' ? 'Taskdesk: ¿cambiar tu 1Password?'
-    : l === 'fr' ? 'Taskdesk\u00a0: modifier votre 1Password\u202f?'
-    : 'Taskdesk: change your 1Password?';
+    l === 'de' ? 'Dreamshift: dein 1Password ändern?'
+    : l === 'es' ? 'Dreamshift: ¿cambiar tu 1Password?'
+    : l === 'fr' ? 'Dreamshift\u00a0: modifier votre 1Password\u202f?'
+    : 'Dreamshift: change your 1Password?';
   return { title, info: [o.lines.join('\n'), o.taskTitle].filter(Boolean).join('\n') };
 }

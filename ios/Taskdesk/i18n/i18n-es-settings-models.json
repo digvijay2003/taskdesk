@@ -47,7 +47,7 @@
   "% of 5 h": "% de 5 h",
   "Weekly cap in percent": "Tope semanal en porcentaje",
   "% of the week": "% de la semana",
-  "Empty: no cap, up to the limit": "Vacío: sin tope, hasta el límite",
+  "Empty, 0 or 100: no cap, up to the limit": "Vacío, 0 o 100: sin tope, hasta el límite",
   "Shared with": "Compartido con",
   "Provider": "Proveedor",
   "Favourite models": "Modelos favoritos",
@@ -109,7 +109,7 @@
   "Subscriptions and API keys are equals. Automatic walks down this list, and when one runs out the next one that switches automatically takes over. It stops at one that asks first; after you approve it, it goes on in this order. Subscriptions switch automatically by default, API keys ask first.": "Las suscripciones y las claves API son iguales. Automático recorre esta lista de arriba abajo y, cuando una se agota, toma el relevo la siguiente que cambia automáticamente. Se detiene en una que pregunta primero; tras aprobarla, continúa en este orden. Las suscripciones cambian automáticamente por defecto; las claves API preguntan primero.",
   "Ask first": "Preguntar antes",
   "Auto": "Auto",
-  "Asks first before it is used. Click to let Taskdesk switch to it automatically.": "Pregunta antes de usarse. Haz clic para que Taskdesk cambie a él automáticamente.",
-  "Taskdesk switches to it automatically. Click to ask first instead.": "Taskdesk cambia a él automáticamente. Haz clic para que pregunte primero.",
+  "Asks first before it is used. Click to let Dreamshift switch to it automatically.": "Pregunta antes de usarse. Haz clic para que Dreamshift cambie a él automáticamente.",
+  "Dreamshift switches to it automatically. Click to ask first instead.": "Dreamshift cambia a él automáticamente. Haz clic para que pregunte primero.",
   "Use for new chats": "Usar para nuevos chats"
 }

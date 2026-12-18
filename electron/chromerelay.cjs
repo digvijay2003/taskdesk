@@ -1,6 +1,6 @@
-// Your Chrome over the Taskdesk network (docs/mesh.md, "Your Chrome and the other ways in"). The Taskdesk extension in
+// Your Chrome over the Dreamshift network (docs/mesh.md, "Your Chrome and the other ways in"). The Dreamshift extension in
 // the person's own Chrome connects to the server's /chromebridge. Chrome cannot resolve the server's name on the
-// Taskdesk network, and the app's proxy (mesh.cjs) refuses every request without its per-start secret, which Chrome
+// Dreamshift network, and the app's proxy (mesh.cjs) refuses every request without its per-start secret, which Chrome
 // never has and must not get (with it, any page or program could act as the person on the whole API).
 //
 // So the app relays exactly the bridge, on a loopback port of its own (saved in server.json, `chromePort`, so the
@@ -81,7 +81,7 @@ function ownReply(origin, status, error) {
   return { status, headers, body };
 }
 /** What the person reads when the desktop app cannot reach the server for them. */
-const NO_SERVER = 'The Taskdesk desktop app is not connected to your Taskdesk server right now. Check that it shows your server, then click Connect again.';
+const NO_SERVER = 'The Dreamshift desktop app is not connected to your Dreamshift server right now. Check that it shows your server, then click Connect again.';
 
 const refuse = (socket, status) => socket.end(`HTTP/1.1 ${status}\r\nconnection: close\r\ncontent-length: 0\r\n\r\n`);
 

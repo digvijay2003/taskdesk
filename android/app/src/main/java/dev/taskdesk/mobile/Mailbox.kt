@@ -37,6 +37,7 @@ object Mailbox {
     @Serializable data class Thread(
         val id: String,
         val source: String,
+        val ext: String? = null,
         val subject: String? = null,
         val summary: String? = null,
         val people: List<String>,
@@ -57,6 +58,7 @@ object Mailbox {
         val at: Long,
         val text: String,
         val fromMe: Boolean? = null,
+        val reply: String? = null,
     )
     @Serializable data class Draft(
         val text: String,
@@ -163,6 +165,19 @@ object Mailbox {
         val mine: Boolean,
         val count: Int,
     )
+
+    /** A Slack conversation that is a whole DM or group DM (web/inbox-rules.ts `isSlackDm`). */
+    fun isSlackDm(channel: String?, ext: String?): Boolean = channel == "slack" && ext?.contains(':') != true
+
+    /** The message a reply answers (web/inbox-rules.ts `answeredMessage` and `slackDmTarget`). */
+    fun answered(messages: List<Message>, slackDm: Boolean): String? {
+        val pool = if (slackDm) {
+            val ids = messages.mapTo(HashSet()) { it.id }
+            messages.filter { m -> m.reply.isNullOrEmpty() || m.reply == m.id || m.reply !in ids }
+        } else messages
+        val ordered = pool.sortedBy { it.at }
+        return (ordered.lastOrNull { it.fromMe != true } ?: ordered.lastOrNull())?.id
+    }
 }
 
 internal val Mailbox.Source.title get() = label?.takeIf { it.isNotBlank() } ?: account

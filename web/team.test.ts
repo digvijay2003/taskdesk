@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChatEvent, KitConnector, Task } from './api.ts';
-import { answeredBy, authorOf, canDo, connectorState, filterTasks, isMine, nextWho, moveInOrder, onlyText, personColor, setMe, sortByRank, teammateNote } from './team.ts';
+import { answeredBy, authorOf, canDo, connectorState, filterTasks, isMine, nextWho, moveInOrder, onlyText, personColor, setMe, showRowOwner, sortByRank, teammateNote } from './team.ts';
 
 const people = [
   { id: 'ana', name: 'Ana', admin: true, color: '#3b82f6' },
@@ -181,4 +181,21 @@ test('main and side chats check permissions without flashing a warning during re
     assert.doesNotMatch(control, /\bdenied\(/);
     assert.match(control, control.startsWith('onMoveTask') ? /canDo\(\w+, "place"\)/ : /canDo\(\w+, "terminal"\)/);
   }
+});
+
+test('showRowOwner: shows teammate avatar under Mine, omits own avatar under Mine, shows all under Everyone', () => {
+  asAna();
+  const mine = task('a', 'ana');
+  const theirs = task('b', 'ben');
+  const noOwner = task('c');
+  assert.equal(showRowOwner(mine, 'mine'), false);
+  assert.equal(showRowOwner(theirs, 'mine'), true);
+  assert.equal(showRowOwner(noOwner, 'mine'), false);
+  assert.equal(showRowOwner(mine, 'all'), true);
+  assert.equal(showRowOwner(theirs, 'all'), true);
+  assert.equal(showRowOwner(mine, 'all', true), false);
+  assert.equal(showRowOwner(theirs, 'all', true), true);
+  single();
+  assert.equal(showRowOwner(theirs, 'mine'), false);
+  assert.equal(showRowOwner(theirs, 'all'), false);
 });

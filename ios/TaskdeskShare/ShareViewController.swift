@@ -1,7 +1,7 @@
 import UIKit
 import UniformTypeIdentifiers
 
-/// The share sheet's Taskdesk: takes the shared text, links and files, leaves them in the App Group (ShareInbox.swift)
+/// The share sheet's Dreamshift: takes the shared text, links and files, leaves them in the App Group (ShareInbox.swift)
 /// and opens the app on "Share to…" with them (taskdesk://share?id=…: New task or one of my tasks, SharePicker.swift). When the system does not let it open the app, the
 /// app takes the share the next time it comes to the front.
 final class ShareViewController: UIViewController {
@@ -12,7 +12,7 @@ final class ShareViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
-        label.text = tr("Adding to Taskdesk…")
+        label.text = tr("Adding to Dreamshift…")
         label.textAlignment = .center
         label.numberOfLines = 0
         label.font = .preferredFont(forTextStyle: .body)
@@ -60,12 +60,12 @@ final class ShareViewController: UIViewController {
         guard !text.isEmpty || !files.isEmpty else { return finish(tr("Nothing to add here.")) }
         let id: String
         do { id = try ShareInbox.put(text: text, files: files) } catch {
-            return finish(tr("Taskdesk could not keep this share (this build has no shared folder for it)."))
+            return finish(tr("Dreamshift could not keep this share (this build has no shared folder for it)."))
         }
         if open(URL(string: "taskdesk://share?id=\(id)")!) {
             extensionContext?.completeRequest(returningItems: nil)
         } else {
-            finish(tr("Added. Open Taskdesk to pick a chat for it."))
+            finish(tr("Added. Open Dreamshift to pick a chat for it."))
         }
     }
 

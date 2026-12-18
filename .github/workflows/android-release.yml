@@ -193,7 +193,7 @@ jobs:
         working-directory: .
         env:
           PLAY_TOKEN: ${{ steps.gauth.outputs.access_token }}
-          PLAY_PACKAGE: dev.taskdesk.mobile
+          PLAY_PACKAGE: dev.dreamshift.mobile
           PLAY_STATUS: ${{ inputs.status || 'completed' }}
           RELEASE_NAME: ${{ env.VERSION_NAME }} (build ${{ env.VERSION_CODE }})
           BUNDLE_FILE: android/app/build/outputs/bundle/release/app-release.aab

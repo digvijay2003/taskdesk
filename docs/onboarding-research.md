@@ -1,6 +1,6 @@
 # Onboarding research: what the setup checklist takes from others
 
-Short notes from known tools with good (agent) onboarding, and what Taskdesk's setup checklist takes from each.
+Short notes from known tools with good (agent) onboarding, and what Dreamshift's setup checklist takes from each.
 
 - **OpenClaw (onboarding wizard, `openclaw onboard`)**: one guided run sets up model auth, workspace, channels (WhatsApp, Telegram) and the daemon, and every step can be skipped and run again later. We take: one agent-led run for everything, each item skippable and safe to run again.
 - **Home Assistant (onboarding)**: a short first-run flow (account, location, found devices) and then "integrations found" cards that stay on the dashboard until set up or ignored. We take: detect what already exists, show it as done, and keep the open items visible after the first run until done or skipped.

@@ -59,7 +59,7 @@ import { getPerson, isMultiplayer, listPeople } from '../people.ts';
 import { dropModels, setLocalKey, storeKeyFor } from '../providers.ts';
 import { openTerminal, terminalOutput, writeTerminal } from '../terminal.ts';
 import { PASTE_CODE, providerSignInOf } from '../providersignin.ts';
-import { autoStart, autoSwitchOf, defaultProvider, invalidateClaudeLogin, subscriptionOf, subscriptionsFor, subscriptionsShown, switchModes } from '../modelready.ts';
+import { autoStart, autoSwitchOf, defaultProvider, invalidateClaudeLogin, providersInOrder, subscriptionOf, subscriptionsFor, subscriptionsShown, switchModes } from '../modelready.ts';
 import { asPerson, getSettings, saveSettings } from '../settings.ts';
 import { caps, isServer } from '../mode.ts';
 import { MAC_PLACE, macAgentProblem } from '../macplace.ts';
@@ -243,7 +243,7 @@ export async function inUseFor(providers: ProviderStatus[], person: string | nul
   const s = getSettings(who);
   const claudeRoom = s.fallback.by === 'room' ? await Promise.race([claudeRoomFor(who).catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 5000))]) : null;
   const modes = { ...switchModes(who), ...(s.fallback.modes ?? {}) };
-  return inUseFromStatuses(providers, s.use, subscriptionsShown(who).map((p) => p.id), s.fallback.by, claudeRoom, Date.now(), getSettings(who).preferredAccount, modes);
+  return inUseFromStatuses(providers, s.use, providersInOrder(who).map((p) => p.id), s.fallback.by, claudeRoom, Date.now(), getSettings(who).preferredAccount, modes);
 }
 
 /**
@@ -280,13 +280,15 @@ export function foldAccounts(all: ProviderStatus[], person: string | null | unde
     const limits = accounts.map((a) => a.limitedUntil ?? null);
     const limitedUntil = limits.every((l) => !!l) ? Math.min(...(limits as number[])) : null;
     const { limitedUntil: _own, ...rest } = st;
+    const name = p.id !== baseIdOf(p.id) && KINDS[p.kind]?.label ? KINDS[p.kind].label : st.name;
     return [{
       ...rest,
+      name,
       ready: accounts.some((a) => a.ready),
       status: next.status,
       ...(next.usage ? { usage: next.usage } : { usage: undefined }),
       ...(limitedUntil ? { limitedUntil } : {}),
-      accountOrder: getSettings(person).providerAccountOrder?.[p.id] ?? [],
+      accountOrder: getSettings(person).providerAccountOrder?.[baseIdOf(p.id)] ?? getSettings(person).providerAccountOrder?.[p.id] ?? [],
       accountIds: accounts.map((a) => a.id),
       accounts,
     }];
@@ -329,7 +331,7 @@ async function multiplayer(ctx: Ctx, req: http.IncomingMessage, res: http.Server
       return json(res, 200, { ok: true, resumed: resumeOnServerAccount() });
     }
     if (parts[2] && parts[3] === 'relogin') {
-      // Sign the account in again by itself (relogin.ts), now: the same run Taskdesk starts when Claude rejects a login.
+      // Sign the account in again by itself (relogin.ts), now: the same run Dreamshift starts when Claude rejects a login.
       return json(res, 200, { ok: true, taskId: reloginNow(ctx, parts[2]) });
     }
     if (parts[2] && parts[3] === 'delete') {
@@ -374,10 +376,10 @@ export async function openRouterCallback(ctx: Ctx, req: http.IncomingMessage, re
   const code = url.searchParams.get('code');
   const host = forwardedHost(req);
   if (req.method !== 'GET' || ctx.via || (mp() && ctx.actor.kind !== 'person') || !host || !code || code.length > 4096) {
-    return openRouterResult(res, 400, 'OpenRouter sign-in did not finish. Return to Taskdesk to try again.');
+    return openRouterResult(res, 400, 'OpenRouter sign-in did not finish. Return to Dreamshift to try again.');
   }
   const flow = takeOpenRouterLogin(ctx.person, host.toLowerCase(), url.searchParams.get('state'));
-  if (!flow) return openRouterResult(res, 403, 'This sign-in has expired or belongs to another device or account. Start again in Taskdesk.');
+  if (!flow) return openRouterResult(res, 403, 'This sign-in has expired or belongs to another device or account. Start again in Dreamshift.');
   const [status, message] = await finishOpenRouter(mp() ? ctx.person : null, flow, code);
   return openRouterResult(res, status, message);
 }
@@ -386,7 +388,7 @@ export async function openRouterCallback(ctx: Ctx, req: http.IncomingMessage, re
  *  computer's. Also used by the server's own sign-in address (signinreturn.ts). The status and line for the page. */
 export async function finishOpenRouter(person: string | null, flow: { provider: string; verifier: string }, code: string): Promise<[number, string]> {
   const provider = listProviders().find((p) => p.id === flow.provider);
-  if (!provider?.key || provider.kind !== 'openrouter') return [404, 'OpenRouter is no longer configured in Taskdesk.'];
+  if (!provider?.key || provider.kind !== 'openrouter') return [404, 'OpenRouter is no longer configured in Dreamshift.'];
   try {
     const key = await exchangeOpenRouterCode(code, flow.verifier);
     if (mp() && person) {
@@ -394,9 +396,9 @@ export async function finishOpenRouter(person: string | null, flow: { provider: 
       storeKeyFor(person, provider.key, key);
     } else setLocalKey(provider.key, key);
     completedLogin(provider, person);
-    return [200, 'OpenRouter is connected. You can close this tab and return to Taskdesk.'];
+    return [200, 'OpenRouter is connected. You can close this tab and return to Dreamshift.'];
   } catch {
-    return [400, 'Taskdesk could not connect OpenRouter. Return to Taskdesk to try again or use an API key.'];
+    return [400, 'Dreamshift could not connect OpenRouter. Return to Dreamshift to try again or use an API key.'];
   }
 }
 
@@ -515,7 +517,8 @@ export function register(router: Router) {
           return json(res, 200, {
             providers: catalogExisting(shownProviders(configured)).map((p) => {
               const ids = accountsOf(p.id, configured).map((a) => a.id);
-              return ids.length > 1 ? { ...p, accountIds: ids } : p;
+              const name = ids.length > 1 && p.id !== baseIdOf(p.id) && KINDS[p.kind]?.label ? KINDS[p.kind].label : p.name;
+              return ids.length > 1 ? { ...p, name, accountIds: ids } : p;
             }),
             use: shownUse(getSettings().use),
             routeMode: getSettings().routeMode ?? 'balanced',

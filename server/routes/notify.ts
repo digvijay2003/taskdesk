@@ -44,7 +44,7 @@ export function register(router: Router) {
     if (parts.length === 3 && parts[2] === 'test') {
       const sub = mine(body.endpoint);
       if (!sub) return json(res, 404, { error: 'This browser is not subscribed' });
-      const r = await sendWebPush(sub, { title: 'Taskdesk', body: inLang(ctx.person, 'Notifications work.'), tag: 'test' });
+      const r = await sendWebPush(sub, { title: 'Dreamshift', body: inLang(ctx.person, 'Notifications work.'), tag: 'test' });
       return json(res, 200, { ok: r.ok, status: r.status });
     }
     return false;

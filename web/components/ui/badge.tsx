@@ -1,4 +1,4 @@
-// shadcn's Badge on Taskdesk's tokens, with the app's tones: neutral, outline, ok, bad, warn, now; sm is 18 px high.
+// shadcn's Badge on Dreamshift's tokens, with the app's tones: neutral, outline, ok, bad, warn, now; sm is 18 px high.
 import type { ComponentProps } from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "../../lib/utils.ts";

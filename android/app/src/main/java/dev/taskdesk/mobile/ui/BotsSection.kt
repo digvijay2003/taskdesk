@@ -101,7 +101,7 @@ internal fun BotRow(b: BotStats, modifier: Modifier = Modifier, onClick: () -> U
             .clickable(onClick = onClick).then(modifier).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BotFace(face = b.bot.face, state = BotAvatarState.from(b), size = 28.dp)
+        BotFace(face = b.bot.face, state = BotAvatarState.from(b), size = IconSize.chat)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(b.bot.name.ifBlank { b.title }, fontWeight = FontWeight.Medium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)

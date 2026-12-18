@@ -1,4 +1,4 @@
-// Startup migrations of the data in DATA_DIR. Today one: turning a single-user Taskdesk into a multiplayer one
+// Startup migrations of the data in DATA_DIR. Today one: turning a single-user Dreamshift into a multiplayer one
 // (people.json exists). It backs up tasks.json and the events once, gives every task without an owner to the
 // first admin and copies settings.json to that admin's people/<id>/settings.json. Without people.json nothing
 // happens. Safe to run on every start: each step only does what is still missing.

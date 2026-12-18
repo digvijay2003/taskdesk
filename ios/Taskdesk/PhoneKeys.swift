@@ -227,7 +227,15 @@ struct KeybindingAction: Codable, Identifiable, Equatable {
     let clashes: [String]?
 }
 
+/// The keys are taken (POST /api/keybindings): nothing was saved; Settings asks, then sends again with `take`.
+struct KeybindingAsk: Codable, Equatable, Identifiable {
+    let id: String
+    let keys: String
+    let taken: [String]
+}
+
 struct KeybindingList: Codable, Equatable {
+    var ask: KeybindingAsk? = nil
     let keybindings: [String: String]
     let actions: [KeybindingAction]
 }
@@ -242,7 +250,9 @@ struct KeybindingsView: View {
     @State private var error: String? = nil
     @State private var editing: KeybindingAction? = nil
     @State private var draft = ""
+    @State private var initialDraft = ""
     @State private var saving = false
+    @State private var asking: KeybindingAsk? = nil
 
     private var hasChanged: Bool { actions.contains(where: \.changed) }
 
@@ -360,14 +370,30 @@ struct KeybindingsView: View {
                     ToolbarItem(placement: .confirmationAction) {
                         Button(tr("Save")) {
                             let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-                            Task { await save(id: a.id, keys: trimmed) }
+                            // An action with several default keys shows them as alternatives; saving the prefilled first
+                            // key unchanged must keep all its defaults, not replace them with a single custom key.
+                            let keepDefaults = !a.changed && a.keys.count > 1 && trimmed == initialDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                            Task { await save(id: a.id, keys: keepDefaults ? nil : trimmed) }
                         }
                         .disabled(saving)
                     }
                 }
             }
             .presentationDetents([.medium])
+            // Like the web: a key another action uses is taken over only after a yes.
+            .alert(asking.map { tr("{keys} is used by {names}.", ["keys": $0.keys, "names": names($0.taken)]) } ?? "", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } })) {
+                Button(tr("Use it here")) {
+                    guard let ask = asking else { return }
+                    asking = nil
+                    Task { await save(id: ask.id, keys: ask.keys, take: ask.taken) }
+                }
+                Button(tr("Cancel"), role: .cancel) { asking = nil }
+            }
         }
+    }
+
+    private func names(_ ids: [String]) -> String {
+        ids.map { id in actions.first { $0.id == id }.map { tr($0.label) } ?? id }.joined(separator: ", ")
     }
 
     @ViewBuilder
@@ -388,7 +414,8 @@ struct KeybindingsView: View {
         }
         if a.fixed == nil && !store.offline {
             Button {
-                draft = a.keys.first ?? ""
+                initialDraft = a.keys.first ?? ""
+                draft = initialDraft
                 error = nil
                 editing = a
             } label: { content }
@@ -410,15 +437,17 @@ struct KeybindingsView: View {
         }
     }
 
-    @MainActor private func save(id: String, keys: String?) async {
+    @MainActor private func save(id: String, keys: String?, take: [String]? = nil) async {
         guard let api = store.api else { return }
         saving = true
         defer { saving = false }
         do {
-            let resp = try await api.setKeybinding(id: id, keys: keys)
+            let resp = try await api.setKeybinding(id: id, keys: keys, take: take)
             actions = resp.actions
             loaded = true
             error = nil
+            // Taken by other actions: the sheet stays open and asks first.
+            if let ask = resp.ask { asking = ask; return }
             editing = nil
         } catch {
             self.error = error.localizedDescription

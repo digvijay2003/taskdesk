@@ -18,10 +18,10 @@
     { "name": "a second screen to the left", "win": { "x": -1600, "y": 200, "w": 715, "h": 600 }, "screen": { "x": -1920, "y": 0, "w": 1920, "h": 1080 }, "want": { "x": -873, "y": 252, "side": "right" } }
   ],
   "view": [
-    { "input": { "phase": "working", "kind": "accessibility", "index": 0, "total": 2, "listed": false, "name": "Taskdesk" },
-      "want": { "title": "Turn on Taskdesk", "body": "Not in the list yet? Drag it in from here. Then turn its switch on. This panel closes by itself.", "step": "Step 1 of 2 · Accessibility", "icon": true, "primary": null, "secondary": "Cancel" } },
-    { "input": { "phase": "working", "kind": "inputMonitoring", "index": 0, "total": 1, "listed": true, "name": "Taskdesk" },
-      "want": { "title": "Turn on Taskdesk", "body": "Find Taskdesk in the list and turn its switch on. This panel closes by itself.", "step": "Input Monitoring", "icon": true, "primary": null, "secondary": "Cancel" } },
+    { "input": { "phase": "working", "kind": "accessibility", "index": 0, "total": 2, "listed": false, "name": "Dreamshift" },
+      "want": { "title": "Turn on Dreamshift", "body": "Not in the list yet? Drag it in from here. Then turn its switch on. This panel closes by itself.", "step": "Step 1 of 2 · Accessibility", "icon": true, "primary": null, "secondary": "Cancel" } },
+    { "input": { "phase": "working", "kind": "inputMonitoring", "index": 0, "total": 1, "listed": true, "name": "Dreamshift" },
+      "want": { "title": "Turn on Dreamshift", "body": "Find Dreamshift in the list and turn its switch on. This panel closes by itself.", "step": "Input Monitoring", "icon": true, "primary": null, "secondary": "Cancel" } },
     { "input": { "phase": "restart", "kind": "screenRecording", "index": 1, "total": 2, "listed": false, "name": "Cua Driver" },
       "want": { "title": "Screen & System Audio Recording is on", "body": "Cua Driver needs a restart to use it.", "step": "Step 2 of 2 · Screen & System Audio Recording", "icon": false, "primary": "Restart Cua Driver", "secondary": "Later" } }
   ],

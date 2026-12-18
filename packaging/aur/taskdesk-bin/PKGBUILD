@@ -1,12 +1,12 @@
-# Maintainer: Taskdesk <janik at taskdesk dot dev>
+# Maintainer: Dreamshift <janik at taskdesk dot dev>
 
 pkgname=taskdesk-bin
 _pkgname=taskdesk
 pkgver=0.3.51
 pkgrel=1
-pkgdesc='Desktop app for Taskdesk: background Claude Code agents that work until they are done or need you'
+pkgdesc='Desktop app for Dreamshift: background Claude Code agents that work until they are done or need you'
 arch=('x86_64' 'aarch64')
-url='https://taskdesk.dev'
+url='https://dreamshift.dev'
 license=('MIT')
 depends=('gtk3' 'libnotify' 'nss' 'libxss' 'libxtst' 'xdg-utils' 'at-spi2-core' 'util-linux-libs' 'libsecret' 'mesa' 'alsa-lib')
 optdepends=('chromium: open pages next to the app'
@@ -31,7 +31,7 @@ prepare() {
 
 package() {
   cd "${srcdir}/deb"
-  # The .deb adds Taskdesk's apt repository and its key; pacman keeps the app current here instead.
+  # The .deb adds Dreamshift's apt repository and its key; pacman keeps the app current here instead.
   install -dm755 "${pkgdir}/opt"
   cp -a opt/Taskdesk "${pkgdir}/opt/Taskdesk"
   chmod 4755 "${pkgdir}/opt/Taskdesk/chrome-sandbox"

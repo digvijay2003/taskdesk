@@ -5,7 +5,7 @@
 // - the phone app (iPhone, Android) while it is open: its own clipboard, on its next poll (GET /api/clipboard);
 // - none of these: a push to the phones with a Copy action (opening it copies), and every window that shows up later
 //   offers the same Copy toast.
-// Text only, at most CLIP_MAX bytes, never a secret Taskdesk holds for the person (vault logins, cards, SMS codes) nor
+// Text only, at most CLIP_MAX bytes, never a secret Dreamshift holds for the person (vault logins, cards, SMS codes) nor
 // text that looks like a key; the person's switch in Settings › Behavior (`clipboard`, on by default) turns it off.
 // Clips live in memory only (never on disk) and end after CLIP_TTL.
 import { randomUUID } from 'node:crypto';
@@ -24,16 +24,16 @@ export type Seen = { client: string; device: 'desktop' | 'web'; person: string |
 export type Target = { kind: 'window'; client: string; device: 'desktop' | 'web' } | { kind: 'phone' } | { kind: 'push' };
 export type Clip = { id: string; person: string | null; taskId: string; text: string; note?: string; at: number; target: Target; copied?: { at: number; on: string }; row?: string };
 
-/** Why the text may not go to the clipboard, or null. `held`: the secrets Taskdesk holds right now. */
+/** Why the text may not go to the clipboard, or null. `held`: the secrets Dreamshift holds right now. */
 export function clipProblem(text: unknown, held: string[], looksSecret: (t: string) => string | null): string | null {
   if (typeof text !== 'string' || !text.length) return 'text is empty: give the text to copy.';
   if (Buffer.byteLength(text) > CLIP_MAX) return `The text is ${Buffer.byteLength(text)} bytes; the clipboard takes at most ${CLIP_MAX} (32 KB). Put longer text into a file and give its path instead.`;
   // Plain text only: tabs and line breaks are fine, other control characters (and NUL) are not.
   if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(text)) return 'Only plain text goes to the clipboard (no control characters or binary data).';
   const t = text.trim();
-  if (held.some((s) => s.length >= 4 && (t === s.trim() || (s.length >= 8 && text.includes(s))))) return 'This is a secret from the vault (a password, code or card). Taskdesk never puts vault secrets into the clipboard: use login_fill or card_fill, which fill the page without showing the secret.';
+  if (held.some((s) => s.length >= 4 && (t === s.trim() || (s.length >= 8 && text.includes(s))))) return 'This is a secret from the vault (a password, code or card). Dreamshift never puts vault secrets into the clipboard: use login_fill or card_fill, which fill the page without showing the secret.';
   const secret = looksSecret(text);
-  if (secret) return `The text looks like ${secret}. Taskdesk never puts secrets into the clipboard: the person copies it from where it is kept.`;
+  if (secret) return `The text looks like ${secret}. Dreamshift never puts secrets into the clipboard: the person copies it from where it is kept.`;
   return null;
 }
 
@@ -75,7 +75,7 @@ export function clipRow(c: Pick<Clip, 'text' | 'note' | 'target' | 'copied'>): s
 export function targetWords(t: Target, name: string): string {
   if (t.kind === 'window') return t.device === 'desktop' ? `Copied into ${name}'s clipboard on their computer (the desktop app).` : `${name}'s browser window shows a Copy button; one tap puts the text into the clipboard (browsers allow it only after a click).`;
   if (t.kind === 'phone') return `Sent to the phone app ${name} has open; it copies the text there. If it does not take it within ${PHONE_GRACE / 1000} s, a notification with Copy goes out.`;
-  return `${name} is not using Taskdesk right now: a notification with a Copy action went to their phone, and the next Taskdesk window they open offers Copy.`;
+  return `${name} is not using Dreamshift right now: a notification with a Copy action went to their phone, and the next Dreamshift window they open offers Copy.`;
 }
 
 // ---------- state (memory only) ----------

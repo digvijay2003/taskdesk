@@ -97,10 +97,10 @@ export function phoneChannels(platform: Platform, build: number, builds: Channel
 
 /** The links and the mail for a phone that has to move to a channel: store, opt-in page or the invitation mail. */
 export function joinActions(platform: Platform, channel: Channel): TrackAction[] {
-  if (channel === 'stable') return [{ kind: 'link', label: platform === 'ios' ? 'Get Taskdesk from the App Store' : 'Get Taskdesk from Google Play', url: platform === 'ios' ? APP_STORE : PLAY_STORE }];
+  if (channel === 'stable') return [{ kind: 'link', label: platform === 'ios' ? 'Get Dreamshift from the App Store' : 'Get Dreamshift from Google Play', url: platform === 'ios' ? APP_STORE : PLAY_STORE }];
   if (channel === 'beta') return [{ kind: 'link', label: platform === 'ios' ? 'Join the beta on TestFlight' : 'Join the beta on Google Play', url: platform === 'ios' ? TESTFLIGHT_PUBLIC : PLAY_OPT_IN }];
   if (!INVITE_MAIL) return [{ kind: 'link', label: 'Ask us for the internal test (edge)', url: INVITE_DISCUSSIONS }];
-  const subject = encodeURIComponent(`Taskdesk edge: invite me to the internal test (${platform === 'ios' ? 'iPhone' : 'Android'})`);
+  const subject = encodeURIComponent(`Dreamshift edge: invite me to the internal test (${platform === 'ios' ? 'iPhone' : 'Android'})`);
   return [{ kind: 'link', label: 'Ask us for the internal test (edge)', url: `mailto:${INVITE_MAIL}?subject=${subject}` }];
 }
 
@@ -131,7 +131,7 @@ let inFlight: Promise<void> | null = null;
 /** Reads the builds of the channels from GitHub's releases. */
 export async function fetchChannelBuilds(repo: string, fetcher: typeof fetch = fetch): Promise<ChannelBuilds> {
   const res = await fetcher(`https://api.github.com/repos/${repo}/releases?per_page=30`, {
-    headers: { accept: 'application/vnd.github+json', 'user-agent': 'Taskdesk' },
+    headers: { accept: 'application/vnd.github+json', 'user-agent': 'Dreamshift' },
     signal: AbortSignal.timeout(10_000),
   });
   if (!res.ok) throw new Error(`GitHub ${res.status}`);

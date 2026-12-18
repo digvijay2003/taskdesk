@@ -4,7 +4,7 @@
 .frame-nav { position: fixed; top: 8px; left: calc(var(--mac-buttons) + 8px); z-index: 30; display: flex; gap: 2px; -webkit-app-region: no-drag; }
 
 .frame-nav .icon-btn:disabled { opacity: 0.35; background: none; cursor: default; }
-.app:not(.phone) .side-top { height: 44px; }
+.app:not(.phone) .side-top { height: 44px; padding-left: calc(var(--mac-buttons) + 98px); padding-right: 6px; }
 .app.side-off { --side-w: 0px; }
 .app.side-off > .side { visibility: hidden; overflow: hidden; border: 0; }
 /* --frame-inset (styles.css :root): the window's top-left corner that the Mac app's window buttons (--mac-buttons)
@@ -16,8 +16,7 @@
 .app.side-off .page-top,
 .app.side-off .is-top,
 .app.side-off .ib-head,
-.app.side-off .ib-thread-head,
-.app.side-off .ns-head { padding-left: var(--frame-inset); }
+.app.side-off .ib-thread-head { padding-left: var(--frame-inset); }
 /* The Bots board keeps its own margins: its head starts below the strip. */
 .app.side-off .bots-board-head { margin-top: 28px; }
 @media (max-width: 1180px) {
@@ -26,12 +25,14 @@
 }
 /* To-dos beside the task (with-split) has its own columns: the hidden sidebar takes no room there too. */
 .app.side-off.with-split { grid-template-columns: 0 minmax(380px, var(--chat-col, 1fr)) minmax(420px, var(--side-col, 1fr)); }
-/* The app's name with its icon, right of the sidebar toggle and back/forward (frame-nav: 3 × 28px + gaps). */
+/* The app's name with its icon, centered optically in the space right of frame-nav (3 × 30px + gaps). */
 .app > .side { container: side / inline-size; }
-.btn.sm.side-brand { margin-left: 94px; margin-right: auto; min-width: 0; flex-shrink: 1; justify-content: flex-start; overflow: hidden; padding-inline: 5px; font-weight: 600; cursor: pointer; -webkit-app-region: no-drag; }
-/* At the sidebar's 200 px minimum the brand tightens so "Taskdesk" still fits beside frame-nav instead of "Taskd…". */
+.btn.sm.side-brand { margin-inline: auto; min-width: 0; flex-shrink: 1; justify-content: flex-start; overflow: hidden; padding-inline: 5px; font-weight: 600; cursor: pointer; -webkit-app-region: no-drag; }
+/* At the sidebar's 200 px minimum the brand tightens so "Dreamshift" still fits beside frame-nav instead of truncating. */
 @container side (max-width: 220px) {
-  .btn.sm.side-brand { margin-left: 88px; padding-inline: 2px; gap: 3px; }
+  .app:not(.phone) .side-top { padding-left: calc(var(--mac-buttons) + 93px); padding-right: 4px; }
+  .btn.sm.side-brand { padding-inline: 2px; gap: 3px; }
+  .side-brand .brand-wordmark { font-size: var(--fs-sm); }
 }
 .side-brand .side-logo { flex: none; width: 16px; height: 16px; color: var(--ink); }
 .side-brand > span { overflow: hidden; text-overflow: ellipsis; }
@@ -59,5 +60,5 @@ body.side-anim .app:not(.phone) > .side > .seg-row { min-width: calc(var(--side-
 @media (prefers-reduced-motion: no-preference) {
   .app:not(.phone) > .side { transition: visibility 0s; }
   .app.side-off:not(.phone) > .side { transition: visibility 0s linear 280ms; }
-  body.side-anim .app:not(.phone) :is(.chat-head, .preview-head, .page-top, .is-top, .ib-head, .ib-thread-head, .ns-head) { transition: padding-left 280ms cubic-bezier(0.22, 1, 0.36, 1); }
+  body.side-anim .app:not(.phone) :is(.chat-head, .preview-head, .page-top, .is-top, .ib-head, .ib-thread-head) { transition: padding-left 280ms cubic-bezier(0.22, 1, 0.36, 1); }
 }

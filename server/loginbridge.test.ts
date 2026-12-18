@@ -1,5 +1,5 @@
 // Website logins in the person's own Chrome (login_fill through the extension bridge): which tab a fill may go to
-// (only a tab of the task's own browser_mac connection), that Taskdesk's calls run as that client with answers the
+// (only a tab of the task's own browser_mac connection), that Dreamshift's calls run as that client with answers the
 // agent never gets, and that the filled password is scrubbed from everything the bridge sends to agents.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -130,7 +130,7 @@ test('bridgeFill: fills only a tab of the task\'s own connection, as its client,
   await assert.rejects(cb.bridgeFill('alice', 'tA', 'P1', { hosts: ['example.com'], password: PASSWORD, submit: false }), /no longer open/, "the person's own tab is not shared");
   assert.equal(internal.length, 0, 'nothing went to the extension for a refused tab');
 
-  // The fill: runs as task A's client in its session, with ids of Taskdesk's own and only the fill's calls.
+  // The fill: runs as task A's client in its session, with ids of Dreamshift's own and only the fill's calls.
   const r = await cb.bridgeFill('alice', 'tA', 'N1', { hosts: ['example.com'], tabHost: 'example.com', username: 'me@example.com', password: PASSWORD, submit: false });
   assert.equal(r.ok, true);
   assert.deepEqual(r.filled, ['username', 'password']);
@@ -146,7 +146,7 @@ test('bridgeFill: fills only a tab of the task\'s own connection, as its client,
 
   // Reading the field back, the network panel (raw, URL-encoded, form bytes): scrubbed for every agent of the person.
   const read = await a.call('Runtime.evaluate', { expression: 'document.querySelector("input[type=password]").value' }, 's1');
-  assert.equal((read.result as { result: { value: string } }).result.value, '[filled by Taskdesk]');
+  assert.equal((read.result as { result: { value: string } }).result.value, '[filled by Dreamshift]');
   const net = { method: 'Network.requestWillBeSent', params: { request: { postData: `user=me&password=${encodeURIComponent(PASSWORD)}`, postDataEntries: [{ bytes: Buffer.from(PASSWORD).toString('base64') }] } } };
   ext.send(JSON.stringify({ cid: 1, ...net, sessionId: 's1' }));
   ext.send(JSON.stringify({ cid: 2, ...net, sessionId: 's2' }));
@@ -157,7 +157,7 @@ test('bridgeFill: fills only a tab of the task\'s own connection, as its client,
     assert.ok(!seen[0].includes(PASSWORD) && !seen[0].includes(encodeURIComponent(PASSWORD)) && !seen[0].includes('postDataEntries') && !seen[0].includes('"postData"'), seen[0]);
   }
 
-  // A client cannot use Taskdesk's own ids (it would get the answer to a fill call).
+  // A client cannot use Dreamshift's own ids (it would get the answer to a fill call).
   const reserved = await a.call('Runtime.evaluate', { expression: '1' }, 's1', 'td-0000000000000000-1');
   assert.match((reserved.error as { message: string }).message, /reserved/);
 
@@ -169,12 +169,12 @@ test('bridgeFill: fills only a tab of the task\'s own connection, as its client,
   tabs[0].title = `x ${PASSWORD}`;
   tabs[0].url = `https://example.com/?p=${encodeURIComponent(PASSWORD)}`;
   const listed = JSON.stringify(await cb.listChromeTabs('alice', 'tA'));
-  assert.ok(listed.includes('Person') || listed.includes('[filled by Taskdesk]'));
+  assert.ok(listed.includes('Person') || listed.includes('[filled by Dreamshift]'));
   assert.ok(!listed.includes(PASSWORD) && !listed.includes(encodeURIComponent(PASSWORD)), listed);
   ext.send(JSON.stringify({ claims: [{ tabId: 101, targetId: 'N1', title: PASSWORD, url: `https://example.com/#${PASSWORD}`, cid: 1, label: 'tA', since: 1 }] }));
   await new Promise((r) => setTimeout(r, 30));
   const st = JSON.stringify(cb.chromeBridgeStatus('alice').claims);
-  assert.ok(st.includes('[filled by Taskdesk]') && !st.includes(PASSWORD), st);
+  assert.ok(st.includes('[filled by Dreamshift]') && !st.includes(PASSWORD), st);
 
   // A late answer to a fill call (its caller gave up) never reaches the agent.
   ext.send(JSON.stringify({ cid: 1, id: 'td-ffffffffffffffff-9', result: { marker: 'late-answer' } }));

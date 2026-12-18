@@ -6,7 +6,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { StepNumber, Button } from './ui.tsx';
 import { Mascot } from './Mascot.tsx';
-import { TourLogo } from './Logo.tsx';
+import { BrandWordmark, TourLogo } from './Logo.tsx';
 import { useT } from './i18n.ts';
 import { isTyping } from './typing.ts';
 import type { PhaseId } from './setupflow.ts';
@@ -32,7 +32,7 @@ export function SetupFrame({ phases, later, children }: { phases: Phase[]; later
         <div className="drag-strip" />
         <div className="tour-top wz-top">
           <span className="tour-brand">
-            <TourLogo /> <span className="wz-brand-name">Taskdesk</span>
+            <TourLogo /> <BrandWordmark brand="dreamshift" className="wz-brand-name" />
           </span>
           {phases.length > 0 && (
             <ol className="wz-phases" aria-label={tr('Setup steps')}>

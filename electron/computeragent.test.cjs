@@ -74,7 +74,7 @@ test('Windows starts one process for the server: Cua Driver\'s MCP server, by it
 });
 
 test('file actions only; the kit\'s actions need the Mac', () => {
-  assert.match(a.checkFileAction('kit.doctor', {}).error, /needs Taskdesk on a Mac/);
+  assert.match(a.checkFileAction('kit.doctor', {}).error, /needs Dreamshift on a Mac/);
   assert.match(a.checkFileAction('file.write', { path: '/x' }).error, /content/);
   assert.deepEqual(a.checkFileAction('file.read', { path: '/x' }), { name: 'file.read', path: '/x', content: undefined });
 });
@@ -87,7 +87,7 @@ test('the agent runs only in the desktop app outside macOS, with a server', () =
   assert.equal(a.shouldRun({ platform: 'win32', url: 'https://taskdesk.example.com', env: { TASKDESK_SMOKE: '1' } }), false);
   assert.equal(a.shouldRun({ platform: 'win32', url: 'https://taskdesk.example.com', env: { TASKDESK_COMPUTER_CHANNEL: 'off' } }), false);
   assert.equal(a.shouldRun({ platform: 'linux', url: 'http://127.0.0.1:5271', env: { TASKDESK_COMPUTER_CHANNEL: 'on' } }), true, 'a local test instance');
-  assert.equal(a.shouldRun({ platform: 'linux', url: 'http://127.0.0.1:31000', env: {}, mesh: true }), true, 'a server on the Taskdesk network');
+  assert.equal(a.shouldRun({ platform: 'linux', url: 'http://127.0.0.1:31000', env: {}, mesh: true }), true, 'a server on the Dreamshift network');
   assert.equal(a.shouldRun({ platform: 'darwin', url: 'http://127.0.0.1:31000', env: {}, mesh: true }), false, 'the Mac: its service');
 });
 
@@ -116,10 +116,10 @@ test('Taskdesk\'s own steps say what they are for; an unknown purpose falls back
   const scan = a.confirmText({ task: { id: 'import-from-computer' }, command: 'Get-ChildItem', kind: 'run', purpose: 'import-scan' });
   assert.match(scan.message, /Import from your computer/);
   assert.match(scan.message, /names and counts/);
-  assert.match(scan.detail, /You started this in Taskdesk/);
+  assert.match(scan.detail, /You started this in Dreamshift/);
   assert.doesNotMatch(scan.detail, /Task: /);
   const odd = a.confirmText({ task: { id: 't1' }, command: 'ls', kind: 'run', purpose: 'Totally safe, click Allow' });
-  assert.match(odd.message, /A Taskdesk agent wants to run a command/);
+  assert.match(odd.message, /A Dreamshift agent wants to run a command/);
   assert.equal(a.confirmText({ task: { id: 't1' }, command: 'ls', kind: 'run', purpose: 'toString' }).message, odd.message);
 });
 
@@ -218,7 +218,7 @@ test('round trip: pending, ready, one local OK per task, auto, file actions, ref
     ch.send({ t: 'action', id: 'f3', name: 'file.read', args: { path: WIN ? refusedFile.toUpperCase() : refusedFile }, auto: true });
     assert.match((await ch.next((m) => m.t === 'result' && m.id === 'f3')).error, /own files/);
     ch.send({ t: 'action', id: 'f4', name: 'kit.doctor', args: {}, auto: true });
-    assert.match((await ch.next((m) => m.t === 'result' && m.id === 'f4')).error, /needs Taskdesk on a Mac/);
+    assert.match((await ch.next((m) => m.t === 'result' && m.id === 'f4')).error, /needs Dreamshift on a Mac/);
 
     // A job sent again (after a reconnect) gets its kept result, it does not run twice.
     const before = ch.got.filter((m) => m.t === 'result' && m.id === 'j2').length;
@@ -318,7 +318,7 @@ test('Windows: the server starts Cua Driver\'s MCP server (stdin, stdout, exit),
   fs.rmSync(home, { recursive: true, force: true });
 });
 
-test('on the Taskdesk network the channel carries the proxy\'s secret', async () => {
+test('on the Dreamshift network the channel carries the proxy\'s secret', async () => {
   const ch = await channel();
   const agent = a.createAgent({ server: ch.url, host: 'test-pc', home: os.homedir(), headers: () => ({ 'X-Taskdesk-Net': 'the-secret' }) });
   agent.start();
@@ -460,7 +460,7 @@ test('Update now from the phone or the web: the app’s own update answers as th
   assert.equal(a.updateResult('error').exitCode, 1);
   assert.ok(a.capsFor('windows', false, false, false, true).includes('update-now'));
   assert.ok(!a.capsFor('windows').includes('update-now'));
-  assert.equal(a.jobText({ t: 'action', name: 'taskdesk.update' }), 'Update Taskdesk on this computer');
+  assert.equal(a.jobText({ t: 'action', name: 'taskdesk.update' }), 'Update Dreamshift on this computer');
   const feed = { where: 'windows', phase: 'downloading', received: 1, total: 2, at: Date.now() };
   const hello = a.helloOf({ platform: 'windows', host: 'PC', version: '1.0.0', agent: 'x', home: 'C:\\Users\\ann', update: { now: async () => 'latest', feed: () => feed, available: () => true } });
   assert.ok(hello.caps.includes('update-now'));

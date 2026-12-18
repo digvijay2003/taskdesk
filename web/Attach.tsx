@@ -98,7 +98,7 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
     return before;
   }, []);
 
-  /** An element picked without a screenshot (out of view, or a page Taskdesk cannot take a picture of): a chip only. */
+  /** An element picked without a screenshot (out of view, or a page Dreamshift cannot take a picture of): a chip only. */
   const addPick = useCallback((pick: Picked) => {
     const key = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     setItems((list) => [...list, { key, name: pick.selector, size: 0, pick, pickOnly: true }]);

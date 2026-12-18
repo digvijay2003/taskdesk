@@ -8,6 +8,6 @@ export const TESTFLIGHT_PUBLIC = 'https://testflight.apple.com/join/5MjGPRa6';
 /** How to build the Android app yourself, while it is not on Google Play for everyone. */
 export const ANDROID_BUILD = 'https://github.com/taskdeskdev/taskdesk/blob/master/docs/android.md#build-and-try-it';
 /** Google Play's open testing: the opt-in page. */
-export const PLAY_OPT_IN = 'https://play.google.com/apps/testing/dev.taskdesk.mobile';
+export const PLAY_OPT_IN = 'https://play.google.com/apps/testing/dev.dreamshift.mobile';
 /** The Android app's Google Play page. */
-export const PLAY_STORE = 'https://play.google.com/store/apps/details?id=dev.taskdesk.mobile';
+export const PLAY_STORE = 'https://play.google.com/store/apps/details?id=dev.dreamshift.mobile';

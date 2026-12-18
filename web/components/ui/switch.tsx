@@ -1,4 +1,4 @@
-// shadcn's Switch on Taskdesk's tokens: 36 × 20 px, the primary color when on. A <label> around it with its text
+// shadcn's Switch on Dreamshift's tokens: 36 × 20 px, the primary color when on. A <label> around it with its text
 // toggles it too (it is a <button role="switch">).
 import type { ComponentProps } from "react";
 import { Switch as SwitchPrimitive } from "radix-ui";

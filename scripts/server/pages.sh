@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Published pages: the public link of a page an agent showed (like Conductor's Publish; server/publish.ts,
-# server/pagesd.ts). Run as root on a server with the Taskdesk network (after scripts/server/mesh.sh):
+# server/pagesd.ts). Run as root on a server with the Dreamshift network (after scripts/server/mesh.sh):
 #
 #   sudo ./scripts/server/pages.sh               # set up (or repair)
 #   sudo ./scripts/server/pages.sh --off         # stop serving published pages (the pages stay on disk)
@@ -48,7 +48,7 @@ fi
 
 # The network's public name: the one its certificate is for.
 MESH_HOST="$(sed -n 's/^tls_letsencrypt_hostname: *//p' /etc/headscale/config.yaml 2>/dev/null | tail -1)"
-[ -n "$MESH_HOST" ] || die "no Taskdesk network here: run scripts/server/mesh.sh first (published pages use its public name and certificate)"
+[ -n "$MESH_HOST" ] || die "no Dreamshift network here: run scripts/server/mesh.sh first (published pages use its public name and certificate)"
 CERT=/var/lib/headscale/cache/$MESH_HOST
 PORT="$(keep_setting "$SETTINGS" TASKDESK_PAGES_PORT 8443)"
 { printf '%s' "$PORT" | grep -Eq '^[0-9]{2,5}$' && [ "$PORT" != 443 ]; } || die "TASKDESK_PAGES_PORT must be a port other than 443 (Headscale has 443)"
@@ -81,13 +81,13 @@ fi
 
 step "3. Firewall"
 if have ufw && ufw status 2>/dev/null | grep -q "Status: active"; then
-  run ufw allow "$PORT/tcp" comment 'Taskdesk published pages' >/dev/null && ok "$PORT/tcp open"
+  run ufw allow "$PORT/tcp" comment 'Dreamshift published pages' >/dev/null && ok "$PORT/tcp open"
 else
   info "ufw is not active: make sure $PORT/tcp reaches this server"
 fi
 info "a firewall of the cloud provider in front of the server must allow $PORT/tcp too"
 
-step "4. Taskdesk settings"
+step "4. Dreamshift settings"
 if set_env "$ENV_FILE" TASKDESK_PUBLISH_URL "$URL" && systemd_up; then
   run systemctl restart taskdesk.service && ok "taskdesk.service restarted (Publish is on)"
 else

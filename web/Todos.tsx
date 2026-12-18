@@ -13,7 +13,7 @@ import { undoable } from "./undo.ts";
 import { api, type OwnTodo, type Task, type TodoFields, type TodoGroup } from "./api.ts";
 import { I } from "./icons.tsx";
 import { getCaps } from "./caps.ts";
-import { BUCKETS, GROUP_COLORS, PRIO_BUCKETS, REMIND_STEPS, bucketOf, byDue, cleanGrouping, dueLabel, hasTime, prioBucketOf, remindLabel, type TodoGrouping } from "./todos.ts";
+import { BUCKETS, GROUP_COLORS, PRIO_BUCKETS, REMIND_STEPS, bucketOf, byDue, cleanGrouping, cleanTodoFilter, dueLabel, hasTime, prioBucketOf, remindLabel, type TodoGrouping } from "./todos.ts";
 import { PriorityIcon } from "./PriorityIcon.tsx";
 import { CloseButton, Surface } from "./surface.tsx";
 import { Button, Chip, Count, Dot, Empty, IconButton, Segmented, Select, SidebarRow, SkeletonRows } from "./ui.tsx";
@@ -120,6 +120,11 @@ export function YourTodos({ tasks, all, onOpen, onTick, onError, mode, onPage, s
       .then((r) => {
         setOwn(r.todos);
         setGroups(r.groups);
+        setFilter((f) => {
+          const next = cleanTodoFilter(f, r.groups);
+          if (next !== f) store.set("todos:group", next);
+          return next;
+        });
         setFlipped(new Map());
         setRead("ok");
       })
@@ -241,15 +246,10 @@ export function YourTodos({ tasks, all, onOpen, onTick, onError, mode, onPage, s
           tip={tr("To-dos · G T")}
           kbd="G T"
           trailing={
-            (overdue > 0 || allOpen.length > 0) && (
-              <>
-                {overdue > 0 && (
-                  <Count tone="strong" tip={tr("Overdue")}>
-                    {overdue}
-                  </Count>
-                )}
-                {allOpen.length > 0 && <Count>{allOpen.length}</Count>}
-              </>
+            overdue > 0 && (
+              <Count tone="strong" tip={tr("Overdue")}>
+                {overdue}
+              </Count>
             )
           }
           actions={

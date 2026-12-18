@@ -1,9 +1,9 @@
 import SwiftUI
 
 /// The network blocks at the end of Settings › Environments (DevicesView), in the spec's blocks (SettingsTree.Places,
-/// web/settings.cases.json): Taskdesk network (a one-time code to add a phone, a QR code its app scans, or a computer,
+/// web/settings.cases.json): Dreamshift network (a one-time code to add a phone, a QR code its app scans, or a computer,
 /// text to paste into the desktop app; server/mesh.ts, docs/mesh.md; only the person makes a code, agents get 403; the
-/// code shows right below), Connection (the Taskdesk this phone is paired with: its address, how the app reaches it, and
+/// code shows right below), Connection (the Dreamshift this phone is paired with: its address, how the app reaches it, and
 /// Your servers: switch, add, remove; Servers.swift; Disconnect) and Shared links (local ports of the server shared only
 /// on its network). In the demo only Leave the demo. Sections only: DevicesView's List holds them. Android's
 /// `networkBlocks` (ui/ServerPage.kt) is the same.
@@ -13,11 +13,14 @@ struct NetworkSections: View {
     @Environment(\.openURL) private var openURL
     /// Goes up when the page is pulled to refresh: the blocks load again.
     var reload = 0
-    /// The Taskdesk network as loaded here (a new device after a code): My devices above shows it too.
+    /// The Dreamshift network as loaded here (a new device after a code): My devices above shows it too.
     var onMesh: (MeshPage) -> Void = { _ in }
     @Binding var requestedJoin: String?
+    /// A code was made (or failed): the page scrolls to it.
+    var onJoin: () -> Void = {}
+    static let joinAnchor = "network-join"
     @State private var advanced = false
-    /// The Taskdesk network (GET /api/mesh): on or off, and the devices (a new one ends the code below).
+    /// The Dreamshift network (GET /api/mesh): on or off, and the devices (a new one ends the code below).
     @State private var mesh: MeshPage?
     @State private var join: (kind: String, code: String, expires: Date?)?
     /// How many devices the network had when the code was made: one more, and the code did its job.
@@ -30,7 +33,7 @@ struct NetworkSections: View {
     private let timer = Timer.publish(every: 4, on: .main, in: .common).autoconnect()
     private typealias N = SettingsTree.Places
 
-    // The page's modifiers sit on one section (the Taskdesk network's, there whenever the blocks are): on a Group they
+    // The page's modifiers sit on one section (the Dreamshift network's, there whenever the blocks are): on a Group they
     // would run once per section.
     var body: some View {
         if store.pairing?.isDemo == true {
@@ -38,12 +41,14 @@ struct NetworkSections: View {
                 Text(tr("The demo: sample chats, nothing runs."))
                 Button(tr("Leave the demo"), role: .destructive) { store.unpair(); dismiss() }
             } header: { Text(tr("Demo")) } footer: {
-                Text(tr("To use your own Taskdesk, leave the demo and connect to it: open Settings › Environments › Taskdesk network › Add a phone in Taskdesk on your computer and scan the code."))
+                Text(tr("To use your own Dreamshift, leave the demo and connect to it: open Settings › Environments › Dreamshift network › Add a phone in Dreamshift on your computer and scan the code."))
             }
         } else {
+            // The code (or why there is none) is its own section with an anchor: the Add menu sits at the top of the
+            // page, so DevicesView scrolls here once it is made (`onJoin`), or the tap looks like it did nothing.
+            if let error { Section { Text(error).foregroundStyle(.red).font(.subheadline) }.id(join == nil ? NetworkSections.joinAnchor : "network-error") }
+            if let join { joinSection(join).id(NetworkSections.joinAnchor) }
             Section {
-                if let error { Text(error).foregroundStyle(.red).font(.subheadline) }
-                if let join { joinSection(join) }
                 DisclosureGroup(tr("Advanced"), isExpanded: $advanced) {
                     sharesRows
                 }
@@ -102,7 +107,7 @@ struct NetworkSections: View {
             }
             Button(tr("Done"), role: .cancel) { join = nil; copied = false }
         } header: {
-            Text(j.kind == "phone" ? tr("Scan it with the other phone's Taskdesk app") : tr("Paste it into the desktop app on the computer"))
+            Text(j.kind == "phone" ? tr("Scan it with the other phone's Dreamshift app") : tr("Paste it into the desktop app on the computer"))
         } footer: {
             Text(joinFooter(j))
         }
@@ -167,6 +172,7 @@ struct NetworkSections: View {
             devicesAtJoin = mesh?.devices.count ?? 0
             error = nil
         } catch { self.error = error.localizedDescription }
+        onJoin()
     }
 
 }

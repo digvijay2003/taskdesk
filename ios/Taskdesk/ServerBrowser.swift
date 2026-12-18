@@ -8,7 +8,7 @@ struct ServerBrowserStatus: Codable, Equatable {
 }
 
 extension API {
-    /// nil when this Taskdesk has no server browser (a Mac: the route answers 404 outside server mode).
+    /// nil when this Dreamshift has no server browser (a Mac: the route answers 404 outside server mode).
     func serverBrowser() async throws -> ServerBrowserStatus? {
         do {
             return try JSONDecoder().decode(ServerBrowserStatus.self, from: await send("/api/browser", timeout: 15))

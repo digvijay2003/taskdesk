@@ -64,7 +64,7 @@ test('no residential IP: one card per task and site, Set up a residential IP; th
   const [card] = cards(t.id);
   assert.equal(card.proposal?.kind === 'site-blocked' && card.proposal.state, 'setup');
   assert.deepEqual(card.options.map((o) => o.reply), ['block-setup', 'block-no']);
-  assert.deepEqual(card.tick, { label: 'Report to Taskdesk', on: true, hint: sb.TICK_HINT });
+  assert.deepEqual(card.tick, { label: 'Report to Dreamshift', on: true, hint: sb.TICK_HINT });
 
   // The agent and other people neither answer nor untick it.
   const agent = { person: 'ann', actor: { kind: 'agent' as const, taskId: t.id, person: 'ann' }, via: t.id };
@@ -89,7 +89,7 @@ test("a 403 of the person's own app is no block: no card, and a card from before
   for (const host of ['localhost:3000', 'app.localhost', '172.17.0.2', '[::1]:8080', 'gpu-box', 'nas.lan', 'myapp.test', 'box.tailXXXX.ts.net']) assert.equal(sb.siteBlocked(t.id, `http://${host}/admin`, 'denied'), null, host);
   assert.equal(cards(t.id).length, 0);
   const before = got.length;
-  const old = store.addEvent(t.id, { kind: 'ask', question: 'localhost blocked the server browser. Set up a home IP?', options: [{ label: 'Set up a home IP', reply: 'block-setup' }], links: [], commands: [], proposal: { kind: 'site-blocked', site: 'localhost', host: 'localhost', how: 'denied', exit: 'server', state: 'setup' }, tick: { label: 'Report to Taskdesk', on: true, hint: '' } });
+  const old = store.addEvent(t.id, { kind: 'ask', question: 'localhost blocked the server browser. Set up a home IP?', options: [{ label: 'Set up a home IP', reply: 'block-setup' }], links: [], commands: [], proposal: { kind: 'site-blocked', site: 'localhost', host: 'localhost', how: 'denied', exit: 'server', state: 'setup' }, tick: { label: 'Report to Dreamshift', on: true, hint: '' } });
   assert.equal((await callApi(ctx('ann'), 'POST', `/api/tasks/${t.id}/reply`, { text: 'block-setup', askId: old.id })).status, 200);
   await settle();
   assert.equal(got.length, before);

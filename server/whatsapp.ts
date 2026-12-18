@@ -1,6 +1,6 @@
-// WhatsApp: a person talks to their Taskdesk agent from WhatsApp, like a personal assistant in a chat.
-// The person gives Taskdesk a number of its own (a second SIM, an eSIM, a WhatsApp Business number) and links it to
-// Taskdesk as a WhatsApp linked device (Baileys, the WhatsApp Web protocol; QR code or pairing code). Taskdesk then
+// WhatsApp: a person talks to their Dreamshift agent from WhatsApp, like a personal assistant in a chat.
+// The person gives Dreamshift a number of its own (a second SIM, an eSIM, a WhatsApp Business number) and links it to
+// Dreamshift as a WhatsApp linked device (Baileys, the WhatsApp Web protocol; QR code or pairing code). Dreamshift then
 // reads that number's chats, but only messages from the numbers on the person's allowlist reach an agent; every other
 // sender, group, status or channel is ignored without an answer.
 //
@@ -8,7 +8,7 @@
 // to it as replies (voice notes are transcribed like the app's voice messages, photos and files are attached by path).
 // What the agent writes in that task goes back to WhatsApp: its text, its question cards (options as numbers; "2"
 // picks option 2), its done cards (next steps as numbers), errors. "/new" starts a fresh chat task, "/stop" stops the
-// agent. The task is a normal Taskdesk task: the same tools, connectors, browser and schedules (a scheduled run's
+// agent. The task is a normal Dreamshift task: the same tools, connectors, browser and schedules (a scheduled run's
 // message reaches WhatsApp too).
 //
 // Data per person: <data>/whatsapp/<person>/config.json (allowlist, the chat task) and auth/ (the linked-device keys,
@@ -29,6 +29,7 @@ import { chatTaskId, inbound, inOrder, newChat as newChatCore, outgoingMd, ownWo
 import { MEDIA_MAX, readMediaFor, uploadsDir } from './routes/media.ts';
 import { getPerson } from './people.ts';
 import { setAside } from './setaside.ts';
+import { isInside } from './safefile.ts';
 
 type Baileys = typeof import('baileys');
 type Socket = ReturnType<Baileys['makeWASocket']>;
@@ -42,7 +43,7 @@ export type WaConfig = {
   taskId?: string | null;
   /** The chat the agent's messages go to (the last allowed sender's jid). */
   replyTo?: string | null;
-  /** The linked account whose profile picture Taskdesk already set to its icon. */
+  /** The linked account whose profile picture Dreamshift already set to its icon. */
   avatar?: string | null;
   /** On the line's owner: other people of this server who write to the same number, by their number. Each of them
    *  talks to their own agent (their own task, their own access), never to the owner's. */
@@ -132,13 +133,13 @@ export function notesDir(notes: string | null | undefined, home: string): string
   if (!notes || typeof notes !== 'string') return fallback;
   const rel = notes.startsWith('~/') ? notes.slice(2) : notes === '~' ? '' : notes;
   const abs = path.resolve(home, rel);
-  return abs === home || abs.startsWith(home.endsWith('/') ? home : `${home}/`) ? abs : fallback;
+  return isInside(home, abs) ? abs : fallback;
 }
 
 /** The chat's folder of a person, for the session start (runner.ts). */
 export const chatNotesDir = (person: string | null, home: string) => notesDir(readConfig(person).notes, home);
 /** The same folder as the agent's prompt names it: "~/…" (its home on any place). */
-export const chatNotesShown = (person: string | null, home: string) => `~/${path.relative(home, chatNotesDir(person, home)) || '.'}`.replace(/\/\.$/, '');
+export const chatNotesShown = (person: string | null, home: string) => `~/${path.relative(home, chatNotesDir(person, home)).split(path.sep).join('/') || '.'}`.replace(/\/\.$/, '');
 
 // ---------- config ----------
 
@@ -231,7 +232,7 @@ const quiet = {
 
 const linked = (person: string | null) => fs.existsSync(path.join(authDir(person), 'creds.json'));
 
-/** The number Taskdesk is linked as (from the saved keys). */
+/** The number Dreamshift is linked as (from the saved keys). */
 function ownNumber(person: string | null, sock?: Socket | null): string | null {
   const id = sock?.user?.id;
   if (id) return numberOfJid(id.replace(/:\d+@/, '@'));
@@ -292,9 +293,9 @@ export function summary(person: string | null): WaSummary {
 }
 
 /** Why the own WhatsApp cannot be the linked one: the person writes from it, and a WhatsApp account cannot chat with
- *  itself. Taskdesk needs an account of its own with a second number (e.g. WhatsApp Business as a second app). */
-export const OWN_NUMBER_LINK = "That is your own WhatsApp number. Taskdesk needs a WhatsApp account of its own with a second number: you write to it from your own WhatsApp. Install WhatsApp Business as a second app, register it with a second number and link that account instead.";
-export const OWN_NUMBER_ALLOW = 'That is the number Taskdesk is linked to. Add the number you write from, your own WhatsApp.';
+ *  itself. Dreamshift needs an account of its own with a second number (e.g. WhatsApp Business as a second app). */
+export const OWN_NUMBER_LINK = "That is your own WhatsApp number. Dreamshift needs a WhatsApp account of its own with a second number: you write to it from your own WhatsApp. Install WhatsApp Business as a second app, register it with a second number and link that account instead.";
+export const OWN_NUMBER_ALLOW = 'That is the number Dreamshift is linked to. Add the number you write from, your own WhatsApp.';
 /** The linked number is one the person writes from (their own WhatsApp): refuse it before or right after the link. */
 export const isOwnNumber = (cfg: WaConfig, n: string | null | undefined) => !!n && cfg.allow.includes(n);
 
@@ -374,7 +375,7 @@ async function connect(person: string | null, opts: { pair?: string | null; fres
   const sock = B.makeWASocket({
     auth: { creds: state.creds, keys: B.makeCacheableSignalKeyStore(state.keys, quiet as never) },
     logger: quiet as never,
-    browser: B.Browsers.ubuntu('Taskdesk'),
+    browser: B.Browsers.ubuntu('Dreamshift'),
     markOnlineOnConnect: false,
     // A link waits up to 5 min for the scan or the pairing code (the default QR rounds end after about a minute).
     qrTimeout: 300_000,
@@ -457,7 +458,7 @@ async function connect(person: string | null, opts: { pair?: string | null; fres
     }
   });
   const told = new Set<string>();
-  // Every type: a message that waited at WhatsApp while Taskdesk was away comes as 'append', a live one as 'notify'.
+  // Every type: a message that waited at WhatsApp while Dreamshift was away comes as 'append', a live one as 'notify'.
   sock.ev.on('messages.upsert', ({ messages }) => {
     if (conn.stopped) return;
     // Waiting messages can come before the connection is open, when nothing can be sent yet.
@@ -465,13 +466,15 @@ async function connect(person: string | null, opts: { pair?: string | null; fres
   });
 }
 
-/** The Taskdesk icon as the agent number's profile picture, once per link (`avatar` in the config). */
-const ICON = path.join(path.dirname(fileURLToPath(import.meta.url)), '../ios/Taskdesk/Assets.xcassets/AppIcon.appiconset/icon.png');
+/** The Dreamshift icon as the agent number's profile picture, once per link (`avatar` in the config). */
+const ICON = path.join(path.dirname(fileURLToPath(import.meta.url)), '../ios/Taskdesk/Assets.xcassets/DreamshiftIcon.appiconset/icon.png');
+const LEGACY_ICON = path.join(path.dirname(fileURLToPath(import.meta.url)), '../ios/Taskdesk/Assets.xcassets/AppIcon.appiconset/icon.png');
 async function setAvatar(person: string | null, sock: Socket) {
   const me = sock.user?.id;
-  if (!me || readConfig(person).avatar === me || !fs.existsSync(ICON)) return;
+  const iconFile = fs.existsSync(ICON) ? ICON : LEGACY_ICON;
+  if (!me || readConfig(person).avatar === me || !fs.existsSync(iconFile)) return;
   try {
-    await sock.updateProfilePicture(me.replace(/:\d+@/, '@'), fs.readFileSync(ICON));
+    await sock.updateProfilePicture(me.replace(/:\d+@/, '@'), fs.readFileSync(iconFile));
     writeConfig(person, { avatar: me });
   } catch (e) {
     console.error(`[whatsapp] ${keyOf(person)}: profile picture: ${(e as Error).message}`);
@@ -548,7 +551,7 @@ async function incoming(person: string | null, sock: Socket, m: WAMessage, told:
     // Added to the guest's own list, never in place of it.
     writeConfig(who.person, { line, replyTo: jid, allow: [...new Set([...(readConfig(who.person).allow ?? []), from!])] });
     console.log(`[whatsapp] ${keyOf(line)}: ${who.person} joined with a code`);
-    return say(who.person, `Welcome${getPerson(who.person ?? '')?.name ? `, ${getPerson(who.person ?? '')!.name}` : ''}! This chat is your own Taskdesk agent now: it works with your access, as in your Taskdesk app. Write or send a voice note to start. /help shows the commands.`, [], { via: whatsappChannel });
+    return say(who.person, `Welcome${getPerson(who.person ?? '')?.name ? `, ${getPerson(who.person ?? '')!.name}` : ''}! This chat is your own Dreamshift agent now: it works with your access, as in your Dreamshift app. Write or send a voice note to start. /help shows the commands.`, [], { via: whatsappChannel });
   }
   person = who.person;
   const cfg = readConfig(person);
@@ -557,7 +560,7 @@ async function incoming(person: string | null, sock: Socket, m: WAMessage, told:
   if (Date.now() - Number(m.messageTimestamp) * 1000 > MISSED_MAX) {
     if (told.has(jid)) return;
     told.add(jid);
-    return say(person, ownWords(person, 'Taskdesk was away. Your messages from more than 24 hours ago did not run: send them again if you still need them.'), [], { via: whatsappChannel });
+    return say(person, ownWords(person, 'Dreamshift was away. Your messages from more than 24 hours ago did not run: send them again if you still need them.'), [], { via: whatsappChannel });
   }
 
   const text = messageText(msg);

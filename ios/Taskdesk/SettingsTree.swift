@@ -26,7 +26,7 @@ enum SettingsTree {
         let rows: [String]
     }
 
-    static let groups = ["Preferences", "AI agents", "Connections", "Taskdesk"] // i18n-ignore
+    static let groups = ["Preferences", "AI agents", "Connections", "Dreamshift"] // i18n-ignore
 
     static let profileId = "profile"
     static let profileLabel = "Profile settings" // i18n-ignore
@@ -51,10 +51,10 @@ enum SettingsTree {
         Entry(id: "browser", label: "Agent browser", group: "Connections", icon: "globe"), // i18n-ignore
         Entry(id: "chats", label: "Messenger apps", group: "Connections", icon: "bubble.left.and.bubble.right"), // i18n-ignore
         Entry(id: "webhooks", label: "Webhooks", group: "Connections", icon: "link"), // i18n-ignore
-        Entry(id: "mac", label: "Your computer", group: "Taskdesk", icon: "laptopcomputer"), // i18n-ignore
-        Entry(id: "places", label: "Environments", group: "Taskdesk", icon: "macbook.and.iphone"), // i18n-ignore
-        Entry(id: "care", label: "Maintenance", group: "Taskdesk", icon: "stethoscope"), // i18n-ignore
-        Entry(id: "people", label: "Team", group: "Taskdesk", icon: "person.2"), // i18n-ignore
+        Entry(id: "mac", label: "Your computer", group: "Dreamshift", icon: "laptopcomputer"), // i18n-ignore
+        Entry(id: "places", label: "Environments", group: "Dreamshift", icon: "macbook.and.iphone"), // i18n-ignore
+        Entry(id: "care", label: "Maintenance", group: "Dreamshift", icon: "stethoscope"), // i18n-ignore
+        Entry(id: "people", label: "Team", group: "Dreamshift", icon: "person.2"), // i18n-ignore
     ]
 
     /// The rows of one group in the list, in their order (a page inside another section, `parent`, is not one of them).
@@ -221,11 +221,12 @@ enum SettingsTree {
         static let showFailures = "Show all failures" // i18n-ignore
         static let advanced = "Advanced" // i18n-ignore
         static let repair = "Repair failures at once" // i18n-ignore
-        static let reportProblems = "Send problems to the Taskdesk team" // i18n-ignore
-        static let offerReport = "Offer a report when Taskdesk hits an error" // i18n-ignore
+        static let reportProblems = "Send problems to the Dreamshift team" // i18n-ignore
+        static let offerReport = "Offer a report when Dreamshift hits an error" // i18n-ignore
         static let groups = [
             Group(title: "", rows: [updates]),
             Group(title: updateSettings, rows: []),
+            Group(title: "Server security", rows: ["Who takes care of it", "Last scan", "Safety delay for updates", "Act at once on known exploited vulnerabilities the internet reaches", "Reboot window", "Open the Server Security bot"]), // i18n-ignore
             Group(title: healthy, rows: [nightly, lastNightly]),
             Group(title: bugReports, rows: [report, showReports]),
             Group(title: failures, rows: [showFailures]),
@@ -282,7 +283,7 @@ enum SettingsTree {
         static let ownApp = "Your own GitHub App" // i18n-ignore
         static let slug = "App slug" // i18n-ignore
         static let clientId = "Client ID" // i18n-ignore
-        static let backToDefault = "Back to Taskdesk Agents" // i18n-ignore
+        static let backToDefault = "Back to Dreamshift Agents" // i18n-ignore
         static let groups = [
             Group(title: "", rows: [signedIn, app, repositories]),
             Group(title: useOwn, rows: [ownApp, slug, clientId, backToDefault]),
@@ -290,9 +291,9 @@ enum SettingsTree {
     }
 
     /// Settings › Passwords and keys (`VaultView`). SMS codes and Fill in other apps at the end are the phone's own (codes
-    /// from its messages, Taskdesk as its AutoFill provider).
+    /// from its messages, Dreamshift as its AutoFill provider).
     enum Passwords {
-        /// The Passwords module's own switch (Taskdesk's own vaults), on top of the page.
+        /// The Passwords module's own switch (Dreamshift's own vaults), on top of the page.
         static let passwords = "Passwords" // i18n-ignore
         /// The row that opens Keys (SecretsView): a page inside Passwords and keys on every app, right under the switch.
         static let keys = "Keys" // i18n-ignore
@@ -311,7 +312,7 @@ enum SettingsTree {
         static let loginsNow = "Website logins now" // i18n-ignore
         static let asksForSMS = "Asks for an SMS code" // i18n-ignore
         static let smsCodes = "SMS codes" // i18n-ignore
-        /// Taskdesk as the phone's AutoFill provider (FillOtherApps.swift), turned on in iOS Settings.
+        /// Dreamshift as the phone's AutoFill provider (FillOtherApps.swift), turned on in iOS Settings.
         static let fillOtherApps = "Fill in other apps" // i18n-ignore
         static let groups = [
             Group(title: "", rows: [passwords, keys]),

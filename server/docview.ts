@@ -2,7 +2,7 @@
 // desktop app, a browser and the phone apps, with no viewer of the platform needed (Android's web view has none for
 // PDF, and none of them shows Office files).
 //
-// - PDF: a viewer page with pdf.js (pdfjs-dist), served from Taskdesk itself under the preview's own token
+// - PDF: a viewer page with pdf.js (pdfjs-dist), served from Dreamshift itself under the preview's own token
 //   (`/preview/<token>/_taskdesk/pdfjs/…`, `LIBS`), so it loads through every client's own connection. The page runs in the
 //   preview's sandbox (an opaque origin): the worker starts from a `data:` module, and the file is fetched with `?raw=1`.
 // - Word (.docx): docx-preview lays it out in the page as Word pages (served the same way as pdf.js).
@@ -14,6 +14,7 @@
 // Older binary formats (.doc, .xls, .ppt) and OpenDocument files get a page that says so, with Download.
 // No page here runs a script of the file: Office content becomes markup only, links only to http(s) and mail.
 
+import { isUtf8 } from 'node:buffer';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -360,6 +361,16 @@ export function delimitedPage(name: string, text: string, sep: string, shim: str
 
 const DATE_IDS = new Set([14, 15, 16, 17, 18, 19, 20, 21, 22, 45, 46, 47]);
 const BUILTIN_FMT: Record<number, string> = { 1: '0', 2: '0.00', 3: '#,##0', 4: '#,##0.00', 9: '0%', 10: '0.00%', 11: '0.00E+00', 14: 'yyyy-mm-dd', 15: 'd-mmm-yy', 16: 'd-mmm', 17: 'mmm-yy', 18: 'h:mm AM/PM', 19: 'h:mm:ss AM/PM', 20: 'h:mm', 21: 'h:mm:ss', 22: 'yyyy-mm-dd h:mm', 37: '#,##0 ;(#,##0)', 38: '#,##0 ;[Red](#,##0)', 39: '#,##0.00;(#,##0.00)', 40: '#,##0.00;[Red](#,##0.00)', 45: 'mm:ss', 46: '[h]:mm:ss', 47: 'mm:ss.0', 49: '@' };
+/** Built-in ids of other locales (East Asian, Thai) that a file uses without writing their format out: the format they
+ *  stand for here, as SheetJS reads them. 27-31 and 50-58 are dates in Chinese, Japanese and Korean Excel (56 a time),
+ *  72-81 the Thai dates, times and minutes, 59-62 and 67-68 its numbers and percents. Without this such a date showed as
+ *  its serial number (45000). */
+const LOCALE_IDS: Record<number, number> = {
+  ...Object.fromEntries([27, 28, 29, 30, 31, 50, 51, 52, 53, 54, 55, 57, 58].map((id) => [id, 14])),
+  56: 21,
+  59: 1, 60: 2, 61: 3, 62: 4, 67: 9, 68: 10,
+  72: 14, 73: 15, 74: 16, 75: 17, 76: 20, 77: 21, 78: 22, 79: 45, 80: 46, 81: 47,
+};
 /** Excel keeps a number format to 255 characters; a longer one comes from no spreadsheet app and is read per cell,
  *  so it is left out (the cell shows as General). */
 const MAX_FMT = 255;
@@ -444,7 +455,9 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
   const general = () => (Number.isInteger(v) ? String(v) : String(Number(v.toPrecision(11))));
   if (!code || /^general$/i.test(code) || code === '@') return general();
   const sec = code.split(';');
-  const pick = v < 0 && sec[1] ? sec[1] : v === 0 && sec[2] ? sec[2] : sec[0]!;
+  // The section goes by how many there are, an empty one too: it shows nothing, so `0;-0;;@` (Microsoft's way to hide
+  // zero values) hides a zero and `0;` a negative number.
+  const pick = v < 0 && sec.length > 1 ? sec[1] : v === 0 && sec.length > 2 ? sec[2] : sec[0]!;
   const bare = pick.replace(/"[^"]*"/g, '').replace(/\\./g, '').replace(BRACKETS, '');
   // An elapsed time counts on past a day: `[h]:mm` (also `[hh]`, or after `[Red]` or `[$-409]`) is 36:00 for 1.5 days,
   // `[mm]:ss` 2160:00, `[ss]` 129600; the unit in brackets has no limit, the ones after it wrap as on a clock.
@@ -487,8 +500,9 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
   const sci = /E[+-]/i.test(bare);
   // Decimals: as many as the format has 0s after the point; `#`s after them are shown only when not zero ("0.0#":
   // 1.25 is 1.25, 1.5 is 1.5; "000.##": 5.5678 is 005.57, 5 is 005). Capped at 100: toFixed throws above, and one such
-  // cell would fail the whole workbook.
-  const frac = /\.([0#]+)/.exec(bare)?.[1] ?? '';
+  // cell would fail the whole workbook. A `?` counts as a `#` ("0.0??": 1.234 is 1.234, 1.5 is 1.5); Excel puts a space
+  // in place of a `?`'s zero, to line up the points, and that space is left out like `_x` padding.
+  const frac = /\.([0#?]+)/.exec(bare)?.[1] ?? '';
   const dec = Math.min(100, /^0+/.exec(frac)?.[0].length ?? 0);
   const maxDec = Math.min(100, Math.max(dec, frac.length));
   const thousands = /[#0],[#0]/.test(bare);
@@ -584,7 +598,9 @@ export function xlsxPage(name: string, buf: Buffer, shim: string): string {
     const fonts = kids(find(t, 'fonts'), 'font');
     const fills = kids(find(t, 'fills'), 'fill');
     for (const xf of kids(find(t, 'cellXfs'), 'xf')) {
-      const id = Number(xf.attrs.numFmtId ?? 0);
+      const own = Number(xf.attrs.numFmtId ?? 0);
+      // A format the file writes out wins; else a locale's built-in id reads as the standard one it stands for.
+      const id = fmts.has(own) ? own : (LOCALE_IDS[own] ?? own);
       const css: string[] = [];
       const font = fonts[Number(xf.attrs.fontId ?? 0)];
       if (font && Number(xf.attrs.fontId ?? 0) !== 0) {
@@ -604,7 +620,7 @@ export function xlsxPage(name: string, buf: Buffer, shim: string): string {
       }
       const al = child(xf, 'alignment');
       styles.push({
-        fmt: fmts.get(id) ?? BUILTIN_FMT[id],
+        fmt: fmts.get(own) ?? BUILTIN_FMT[id],
         date: DATE_IDS.has(id),
         css: css.join(';'),
         align: al?.attrs.horizontal,
@@ -1104,8 +1120,11 @@ export async function documentPage(kind: string, name: string, buf: Buffer, shim
     if (kind === 'xlsx') html = xlsxPage(name, buf, shim);
     else if (kind === 'pptx') html = pptxPage(name, buf, shim);
     else if (kind === 'csv' || kind === 'tsv') {
+      // Without a mark, bytes that are not valid UTF-8 read as Windows-1252: Excel on Windows saves "CSV (Comma
+      // delimited)" in the system's code page, Windows-1252 in Western Europe and the Americas (ü, é and € one byte
+      // each). Decided once for the whole file; the preview never writes it back.
       const encoding = buf[0] === 0xff && buf[1] === 0xfe ? 'utf-16le'
-        : buf[0] === 0xfe && buf[1] === 0xff ? 'utf-16be' : 'utf-8';
+        : buf[0] === 0xfe && buf[1] === 0xff ? 'utf-16be' : isUtf8(buf) ? 'utf-8' : 'windows-1252';
       const decoder = new TextDecoder(encoding, { ignoreBOM: true }); // guessSep and delimitedPage already strip the mark.
       const sep = kind === 'tsv' ? '\t' : guessSep(decoder.decode(buf.subarray(0, 4096)));
       html = delimitedPage(name, decoder.decode(buf), sep, shim);

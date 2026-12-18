@@ -110,7 +110,8 @@ export function saveWaiting(drafts: Draft[]) {
 /** A start the page left before it went through (a reload while it waited for uploads or its answer): its text waits
  *  under New task with its id, once (#2976). Never under the reply box of a task that may never exist. */
 export function rescueStart(drafts: Draft[], d: Draft): Draft[] {
-  if (!d.text.trim() || drafts.some((x) => x.text.trim() === d.text.trim() && x.project === d.project)) return drafts;
+  // A repeated pagehide has the same start id. Different starts may have identical prompts.
+  if (!d.text.trim() || drafts.some((x) => d.id ? x.id === d.id : !x.id && x.text.trim() === d.text.trim() && x.project === d.project)) return drafts;
   return [...drafts, d];
 }
 
@@ -121,7 +122,7 @@ export function notStarted(drafts: Draft[], started: (id: string) => boolean): D
 }
 
 // The error a failed start left on its draft, as shown now. The offline refusal (api.ts VIEW_ONLY) is about the
-// connection, not the draft: it shows only while the app is still view only and goes once Taskdesk is reachable again.
+// connection, not the draft: it shows only while the app is still view only and goes once Dreamshift is reachable again.
 export function shownError(error: string | null | undefined, viewOnly: boolean, offlineText: string, folderChecked = false): string | null {
   if (!error) return null;
   if (error === offlineText && !viewOnly) return null;

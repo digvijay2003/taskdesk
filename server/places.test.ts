@@ -11,10 +11,15 @@ const data = path.join(dir, 'data');
 const file = path.join(data, 'places.json');
 process.env.TASKDESK_DATA = data;
 process.env.HOME = dir;
+// A stand-in scp: `scp … host:/path to` copies the place's file, which lives under <dir>/remote.
+const bin = path.join(dir, 'bin');
+fs.mkdirSync(bin);
+fs.writeFileSync(path.join(bin, 'scp'), `#!/bin/sh\nfor a; do last2=$last; last=$a; done\ncp "${dir}/remote\${last2#*:}" "$last"\n`, { mode: 0o755 });
+process.env.PATH = `${bin}:${process.env.PATH}`;
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
 beforeEach(() => fs.rmSync(file, { force: true }));
 
-const { listPlaces, removePlace, savePlace } = await import('./places.ts');
+const { fetchFiles, listPlaces, removePlace, savePlace } = await import('./places.ts');
 
 const add = (name: string, n: number) => savePlace({ name, ssh: `user@192.0.2.${n}` });
 
@@ -70,4 +75,14 @@ test('duplicate SSH host and duplicate name on edit are rejected', () => {
   assert.throws(() => savePlace({ id: otherHome.id, name: 'dev box', ssh: 'alice@192.0.2.50', home: '/srv/alt' }), /already there/);
   // Editing a place in place with its own name and host succeeds.
   assert.equal(savePlace({ id: first.id, name: 'Dev box', ssh: 'alice@192.0.2.50' }).id, first.id);
+});
+
+test("a file from an SSH place is the place's, also when this computer has a file of that path", async () => {
+  const f = path.join(dir, 'ui-walkthroughs', 'login', 'shot.png');
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, 'old, this computer');
+  fs.mkdirSync(path.dirname(path.join(dir, 'remote', f)), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'remote', f), 'new, the place');
+  const [got] = await fetchFiles({ id: 'box', name: 'Build box', ssh: 'user@192.0.2.10' }, [f], 't1', null);
+  assert.equal(fs.readFileSync(got, 'utf8'), 'new, the place');
 });

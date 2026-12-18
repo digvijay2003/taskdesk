@@ -1,6 +1,6 @@
-// Taskdesk drag helper next to System Settings (macOS). Started by the desktop app (electron/main.cjs) when the person
+// Dreamshift drag helper next to System Settings (macOS). Started by the desktop app (electron/main.cjs) when the person
 // allows a permission (web/AllowMac.tsx): it opens the exact Privacy pane by deep link and shows a small floating panel
-// beside the System Settings window: "Turn on Taskdesk" (drag it in when it is missing), a Taskdesk icon to drag into the list, the step and
+// beside the System Settings window: "Turn on Dreamshift" (drag it in when it is missing), a Dreamshift icon to drag into the list, the step and
 // Cancel. The panel follows the Settings window, hides while Settings is not in front or a password sheet is up, and
 // closes by itself once the switch is on. A permission that needs a restart (Screen Recording) ends with "Restart …".
 //
@@ -226,7 +226,7 @@ func selftest(_ file: String) -> Never {
 
 var steps: [String] = []
 var appPath = ""
-var appName = "Taskdesk"
+var appName = "Dreamshift"
 var listed = Set<String>()
 var cuaBin: String?
 var cli = CommandLine.arguments.dropFirst().makeIterator()
@@ -364,7 +364,7 @@ func screenFor(_ f: Frame) -> Frame {
 // MARK: - The panel
 
 /// What the panel drags: a link to the app in the temp folder, with the app's own name. Putting another developer's bundle
-/// itself on a pasteboard makes macOS ask for write access to it for this app (App Management), so the person saw "Taskdesk
+/// itself on a pasteboard makes macOS ask for write access to it for this app (App Management), so the person saw "Dreamshift
 /// was prevented from modifying apps on your Mac" (#1538). The link is not a bundle, and System Settings follows it.
 func dragURL(_ app: String) -> URL {
   let target = URL(fileURLWithPath: app)

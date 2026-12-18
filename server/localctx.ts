@@ -13,8 +13,8 @@ import { isServer } from './mode.ts';
 import { isMultiplayer } from './people.ts';
 import { meshConfig } from './mesh.ts';
 
-/** Browsers Taskdesk runs for agents keep their profiles in its data folder (the server browser, the re-login Chrome)
- *  or in the Taskdesk Chrome profile. */
+/** Browsers Dreamshift runs for agents keep their profiles in its data folder (the server browser, the re-login Chrome)
+ *  or in the Dreamshift Chrome profile. */
 const AGENT_DIRS = [DATA_DIR, macChromeProfile()];
 let agentCgroups: string[] = [];
 void ownCgroup().then((cg) => {
@@ -27,7 +27,7 @@ export const callerRules = (): Rules => ({ self: process.pid, personTerminals: p
 /** The API listener's local caller: the person's own process, or an agent. */
 export const exactCtx = (req: http.IncomingMessage, ctx: Ctx) => withLocalCaller(req, ctx, callerRules);
 
-/** The phone listener's local caller: same rule. On a single-user server the Taskdesk network's node forwards phones to
+/** The phone listener's local caller: same rule. On a single-user server the Dreamshift network's node forwards phones to
  *  the loopback listener as root (taskdesk-mesh.service, docs/mesh.md), so root is the person there, as root already
  *  can read everything; a same-user agent is still an agent. */
 export const mobileCtx = (req: http.IncomingMessage, ctx: Ctx) =>

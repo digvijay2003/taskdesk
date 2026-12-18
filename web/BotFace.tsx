@@ -1,8 +1,9 @@
-// Bot avatars: round Taskdesk-logo ring Bots in onboarding mint by default, with optional pastel colors
+// Bot avatars: round faces in onboarding mint by default with a sunrise light in the Bot's own colour on the upper right
+// (the light of the Dreamshift icon), with optional pastel colors
 // editable in Bot settings ("g:smile:<color>" or legacy "g:<glyph>:<color>"). BotFaceEdit opens the picker on hover or focus.
 import type { Expression } from "./botface.ts";
-import { useEffect, useRef, useState, type AnimationEvent, type PointerEvent } from "react";
-import { statusShape } from "./icons.tsx";
+import { useEffect, useId, useRef, useState, type AnimationEvent, type PointerEvent } from "react";
+import { statusShape, useWaveSync } from "./icons.tsx";
 import type { StatusState } from "./ui/classes.ts";
 import { Button, Chip } from "./ui.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "./components/ui/popover.tsx";
@@ -55,8 +56,13 @@ export function followBotPointer({ currentTarget, pointerType, clientX, clientY 
   const x = (clientX - box.left) / box.width - 0.5;
   const y = (clientY - box.top) / box.height - 0.5;
   const scale = 1 / Math.max(0.45, Math.hypot(x, y));
-  face.style.setProperty("--look-x", `${x * scale * 9}px`);
-  face.style.setProperty("--look-y", `${y * scale * 7}px`);
+  const lookX = x * scale * 9;
+  // Looking down moves the eyes less and the mouth along, so the eyes never touch the mouth.
+  const lookY = y * scale * (y > 0 ? 4.5 : 7);
+  face.style.setProperty("--look-x", `${lookX}px`);
+  face.style.setProperty("--look-y", `${lookY}px`);
+  face.style.setProperty("--mouth-x", `${lookX * 0.4}px`);
+  face.style.setProperty("--mouth-y", `${lookY * (lookY > 0 ? 0.9 : 0.35)}px`);
   face.dataset.looking = "";
 }
 
@@ -114,9 +120,9 @@ export function botAlertOf(t: {
   return null;
 }
 
-/** On-Bot status icon placed in the 10 o'clock ring gap — reuses the exact outline shapes and colors
- *  from StatusMark in the main layout. Working uses animation + pulsing green dot only (no badge). */
-function StateBadge({ state, alert, cx = 12.4, cy = 22.6, scale = 0.94 }: { state: Expression; alert?: BotAlert; cx?: number; cy?: number; scale?: number }) {
+/** On-Bot status icon on the upper right, where the sunrise light sits — reuses the exact outline shapes and colors
+ *  from StatusMark in the main layout. Working has no badge: the light travels once around the head per beat. */
+function StateBadge({ state, alert, cx = 51.6, cy = 22.6, scale = 0.94 }: { state: Expression; alert?: BotAlert; cx?: number; cy?: number; scale?: number }) {
   const statusState: StatusState | null =
     alert === "question" ? "question"
       : alert === "passkey" ? "passkey"
@@ -188,9 +194,12 @@ function Rim({
   showStateBadge?: boolean;
   mascot?: boolean;
 }) {
+  // A working face moves on the shared working beat, in step with the row dots (useWaveSync in web/icons.tsx).
+  useWaveSync(state === "Working");
   const alertClass = alert ? ` rim-alert-${alert}` : "";
   const hasBadge = !mascot && showStateBadge && (alert != null || state === "Happy" || state === "Asleep");
   const cColor = mascot || !colorId ? undefined : colorId;
+  const lightId = `rim-light-${useId().replace(/:/g, "")}`;
   return (
     <svg
       className={`bot-glyph rim rim-${state} rim-v-c${alertClass}`}
@@ -207,19 +216,22 @@ function Rim({
       viewBox="0 0 64 64"
       aria-hidden="true"
     >
+      {/* The head sits left of centre so the status badge on the upper right stays inside the icon box. */}
+      <g transform="translate(-6 0)">
       <g className="rim-head">
         <circle cx="35" cy="33" r="22.5" fill="var(--rim-c-face)" />
-        <circle
-          cx="35" cy="33" r="22.5"
-          fill="none"
-          className="rim-c-ring"
-          stroke="var(--rim-c-ring)"
-          strokeWidth="4.1"
-          strokeLinecap="round"
-          pathLength={100}
-          strokeDasharray="66 34"
-          transform="rotate(-98 35 33)"
-        />
+        <circle cx="35" cy="33" r="22.5" fill="none" className="rim-c-base" stroke="var(--rim-c-base)" strokeWidth="3" />
+        <g className="rim-c-light">
+          <defs>
+            <linearGradient id={lightId} x1="15" y1="53" x2="55" y2="13" gradientUnits="userSpaceOnUse">
+              <stop offset="0.25" stopColor="var(--rim-c-light)" stopOpacity="0" />
+              <stop offset="0.6" stopColor="var(--rim-c-light)" />
+              <stop offset="1" stopColor="var(--rim-c-tip)" />
+            </linearGradient>
+          </defs>
+          <circle cx="35" cy="33" r="23" fill="none" stroke={`url(#${lightId})`} strokeWidth="5" className="rim-c-glow" />
+          <circle cx="35" cy="33" r="22.5" fill="none" stroke={`url(#${lightId})`} strokeWidth="4.6" />
+        </g>
         <g className="rim-eyes">
           {!mascot && state === "Asleep" ? (
             <path d="M24.6 32.5q3.4 3.8 6.8 0M38.6 32.5q3.4 3.8 6.8 0" fill="none" stroke="var(--rim-c-ink)" strokeWidth="3.8" strokeLinecap="round" />
@@ -236,6 +248,7 @@ function Rim({
           <rect x="26.5" y="24.6" width="5.5" height="10" rx="2.75" fill="var(--rim-c-ink)" />
           <rect x="38" y="24.6" width="5.5" height="10" rx="2.75" fill="var(--rim-c-ink)" />
         </g>
+        <g className="rim-mouth">
         {!mascot && state === "Asleep" ? (
           <path d="M31.4 42h7.2" stroke="var(--rim-c-ink)" fill="none" strokeWidth="3.3" strokeLinecap="round" />
         ) : !mascot && (alert === "error" || alert === "limit") ? (
@@ -245,14 +258,8 @@ function Rim({
         ) : (
           <path d="M30 40.4q5 5.2 10 0" stroke="var(--rim-c-ink)" fill="none" strokeWidth="3.6" strokeLinecap="round" />
         )}
-        {!hasBadge && (
-          <>
-            {!mascot && state === "Working" && !alert && (
-              <circle cx="13.8" cy="24" r="5.8" className="rim-c-halo" fill="none" stroke="var(--live)" strokeWidth="2.1" />
-            )}
-            <circle cx="13.8" cy="24" r="5.6" fill="var(--live)" stroke="var(--badge-bg, var(--bg))" strokeWidth="1.7" />
-          </>
-        )}
+        </g>
+      </g>
       </g>
       {hasBadge && <StateBadge state={state} alert={alert} />}
     </svg>

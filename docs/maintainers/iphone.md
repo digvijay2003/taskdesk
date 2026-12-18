@@ -22,7 +22,7 @@ The same fixes as the Android app ([android.md](android.md), "Security review (p
 - **Item-vault tokens:** the app remembers every vault it has seen as an item vault (tier `item`, its own list tokens,
   the item tokens of requests) and every vault it added itself (`ItemVaults` in `WebLogins.swift`, a file in the app's
   own storage). A website-login request whose `sealed` names one is refused before Face ID (`ApproveActions.login`);
-  only on-request tokens are ever handed to Taskdesk.
+  only on-request tokens are ever handed to Dreamshift.
 - **OAuth endpoints:** Google's and Microsoft's authorize and token addresses are fixed in the app
   (`VaultOAuth.ENDPOINTS` in `VaultView.swift`). The server's provider entry still carries `authorizeUrl` and
   `tokenUrl` for older apps; this app ignores them, so the code and the refresh token never go anywhere else.

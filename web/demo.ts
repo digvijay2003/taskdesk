@@ -1,4 +1,4 @@
-// The demo: Taskdesk with sample tasks and no server of one's own (the desktop app's start page "Try the demo", D;
+// The demo: Dreamshift with sample tasks and no server of one's own (the desktop app's start page "Try the demo", D;
 // web/demo.html). The app's calls are answered here, in the page: nothing leaves the device. A reply or a picked
 // next step makes a task work, and a few seconds later it comes back with a done card, like an agent would. The
 // sample tasks are web/demo.json, the same file the phone apps' demo (ios/Taskdesk/Demo.swift, Android's Demo.kt)
@@ -7,6 +7,7 @@
 import data from './demo.json' with { type: 'json' };
 import { t as tr } from './i18n.ts';
 import { matches } from './search.ts';
+import { PRACTICE_BOT_ID } from './demolink.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Obj = Record<string, any>;
@@ -112,6 +113,16 @@ export function seed(now: number, d: DemoData = data): DemoState {
   };
 }
 
+/** The guide shows a recurring Bot using the same sidebar and task model as the app. */
+export function seedPractice(s: DemoState, now: number) {
+  s.settings.bots = true;
+  s.still = true;
+  const example = s.tasks.find((t) => t.id === PRACTICE_BOT_ID);
+  const job = example?.workflow?.jobs[0];
+  if (!example || !job) return;
+  example.bot = { name: example.title, face: 'g:checklist:green', job: job.prompt, level: 0, budget: 0, since: now, dir: example.cwd };
+}
+
 /** The tasks whose demo work is over come back with the done card, as an agent would. Returns their ids. */
 export function finishWork(s: DemoState, now: number, d: DemoData = data): string[] {
   const done: string[] = [];
@@ -193,7 +204,11 @@ export function handle(s: DemoState, method: string, path: string, body: unknown
       case '/api/people':
         return ok([{ id: d.person.id, name: d.person.name }]);
       case '/api/bots':
-        return ok([]);
+        return ok(s.tasks.filter((t) => t.bot && t.status !== 'archived').map((t) => ({
+          id: t.id, title: t.title, bot: t.bot, spent: 0, budget: t.bot.budget, budgetState: 'ok', aiCost: 0,
+          shipped: 0, lastWake: t.updatedAt, nextWake: t.workflow?.jobs[0]?.nextRunAt ?? null,
+          needsYou: false, stuck: null, working: t.busy, status: t.status,
+        })));
       case '/api/version':
         return ok({ behind: 0 });
       // What the app reads once at start, as a fresh single-person install with a Claude account answers it.

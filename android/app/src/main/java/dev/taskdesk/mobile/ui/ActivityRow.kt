@@ -3,6 +3,7 @@ package dev.taskdesk.mobile.ui
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -38,6 +39,8 @@ import androidx.compose.ui.unit.dp
 import dev.taskdesk.mobile.Activities
 import dev.taskdesk.mobile.I18n
 import dev.taskdesk.mobile.api.ChatEvent
+import dev.taskdesk.mobile.gen.ActivityItem
+import dev.taskdesk.mobile.tr
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -80,6 +83,34 @@ private fun activityTime(at: Double): String {
  *  expands the full text. */
 @Composable
 fun ActivityRow(e: ChatEvent, details: Boolean = false, openTask: ((String) -> Unit)? = null) {
+    val summaryKey = (e.item as? ActivityItem)?.summaryKey?.takeUnless { details }
+    if (summaryKey == null) {
+        FullActivityRow(e, details, openTask)
+        return
+    }
+
+    val p = LocalPalette.current
+    var open by rememberSaveable(e.id) { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().animateContentSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(activityIcon(Activities.icon(e)), contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(16.dp))
+            Text(tr(summaryKey), style = MaterialTheme.typography.bodyLarge, color = p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(16.dp).rotate(if (open) 90f else 0f))
+        }
+        if (open) {
+            Column(Modifier.padding(start = 22.dp)) {
+                FullActivityRow(e, details = true, openTask = openTask)
+            }
+        }
+    }
+}
+
+@Composable
+private fun FullActivityRow(e: ChatEvent, details: Boolean, openTask: ((String) -> Unit)?) {
     val p = LocalPalette.current
     var open by rememberSaveable(e.id) { mutableStateOf(false) }
     var overflows by remember(e.id) { mutableStateOf(false) }

@@ -75,7 +75,7 @@ class TaskdeskMessaging : FirebaseMessagingService() {
         // The card's buttons (server push.ts categoryOf, the iPhone's categories): the recommended option for a question,
         // Reply typed in the notification and Remind in 1 hour for every task's card, Archive for a done card.
         if (taskId != null) {
-            // A server that is not the current one: its node on the Taskdesk network would stop the current server's, so its
+            // A server that is not the current one: its node on the Dreamshift network would stop the current server's, so its
             // buttons open the app, which switches to it and does it there (an activity: Android does not let a
             // receiver open one after a notification's button).
             val inApp = entry != null && entry.id != dev.taskdesk.mobile.SavedServers.current(this)

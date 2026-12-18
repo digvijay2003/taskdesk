@@ -7,7 +7,7 @@
 // read, and the folder is wiped; nothing stays logged in, nothing is cached on disk. The secrets go to `bw` only in
 // its environment (never argv), stdin is closed and `--nointeraction` keeps it from ever asking.
 //
-// An API key reads the whole account, so the "vault" (the scope) is a filter Taskdesk applies, not a limit Bitwarden
+// An API key reads the whole account, so the "vault" (the scope) is a filter Dreamshift applies, not a limit Bitwarden
 // enforces: a folder, collection or organization of that name ("*" = every item). Give agents an account of their own
 // (or an organization member that only sees one collection) when that matters; the setup says so.
 //

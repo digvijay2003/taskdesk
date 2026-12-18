@@ -1,5 +1,5 @@
 // Keep awake on Windows and Linux (server/awake.ts keeps macOS on pmset): a small holder process blocks sleep for as
-// long as it runs, and Taskdesk starts it when a chat starts working and ends it when none works any more.
+// long as it runs, and Dreamshift starts it when a chat starts working and ends it when none works any more.
 //
 // - Linux: `systemd-inhibit --what=sleep:idle:handle-lid-switch --mode=block cat`. logind holds the lock while `cat`
 //   runs, so the computer neither sleeps when idle nor when the lid closes. logind asks polkit; an active desktop
@@ -9,7 +9,7 @@
 //   system awake until that thread ends; no admin rights needed. Closing the lid still does what the power plan says
 //   (Windows has no lock for it), so the texts leave "lid closed too" out there (`lidHeld`).
 //
-// The holder reads its stdin until it closes: when Taskdesk stops, even killed, the pipe closes and the holder exits,
+// The holder reads its stdin until it closes: when Dreamshift stops, even killed, the pipe closes and the holder exits,
 // so a crash never leaves the computer unable to sleep. The pure parts are tested in awakehold.test.ts.
 import { execFileSync, spawn as nodeSpawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
@@ -17,7 +17,7 @@ import path from 'node:path';
 
 /** The logind locks Linux holds: idle sleep, suspend and the lid switch. */
 export const LINUX_WHAT = 'sleep:idle:handle-lid-switch';
-const WHO = 'Taskdesk';
+const WHO = 'Dreamshift';
 const WHY = 'Chats are working';
 /** ES_CONTINUOUS (0x80000000) | ES_SYSTEM_REQUIRED (0x00000001). */
 export const WIN_FLAGS = 0x80000001;
@@ -33,7 +33,7 @@ export const lidHeld = (platform: NodeJS.Platform) => platform === 'darwin' || p
 /** The PowerShell script of the Windows holder. */
 export const WIN_SCRIPT = [
   "$ErrorActionPreference = 'Stop'",
-  `Add-Type -Namespace Taskdesk -Name Power -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint esFlags);'`,
+  `Add-Type -Namespace Dreamshift -Name Power -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint esFlags);'`,
   `if ([Taskdesk.Power]::SetThreadExecutionState([uint32]${WIN_FLAGS}) -eq 0) { exit 1 }`,
   '[Console]::In.ReadToEnd() | Out-Null',
 ].join('\n');

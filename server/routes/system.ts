@@ -4,6 +4,7 @@ import { cleanEnv } from '../env.ts';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { GIT_STATUS_CAP, runCapped } from '../capout.ts';
 import os from 'node:os';
 import path from 'node:path';
 import { meshConfig } from '../mesh.ts';
@@ -124,7 +125,7 @@ const gbText = (b: number) => `${(b / GB).toFixed(1)} GB`;
 /** What is near its limit, in words for the fix prompt. */
 function systemProblems(s: SystemStatus): string[] {
   const out: string[] = [];
-  if (s.saveError) out.push(`the disk is full and Taskdesk cannot save (${s.saveError})`);
+  if (s.saveError) out.push(`the disk is full and Dreamshift cannot save (${s.saveError})`);
   else if (s.low) out.push(`the disk is almost full (${gbText(s.free)} free of ${gbText(s.total)})`);
   if (s.memLow) out.push(`memory is almost full (${gbText(s.memUsed)} of ${gbText(s.memTotal)} used)`);
   if (s.cpuHigh) out.push(`the CPU is at ${s.cpuAvg}% on average over the last minute`);
@@ -185,6 +186,7 @@ export function setupBase(ctx: Ctx) {
     root: ROOT,
     /** 'mac' or 'server' (TASKDESK_MODE): the app hides what only works on a Mac. */
     mode: MODE,
+    ...(cloudAccountUrl() ? { hosted: true } : {}),
     /** The machine's name: "This computer", or the server's "<name>'s server" in the person's language (servername.ts). */
     hub: serverLabel(getSettings().language),
     /** This server can run incognito tasks (incognito.ts): New task shows the switch. */
@@ -208,24 +210,28 @@ function walkthroughReady(): boolean {
   }
 }
 
-/** Branch and uncommitted changes of the task folder, for the header and the side panel. */
-export function gitInfo(cwd: string): { branch: string | null; changed: number; ahead: number } {
-  const git = (...args: string[]) => {
-    try {
-      // Without the service's keys in git's environment, and no fsmonitor hook of the repository's config.
-      return execFileSync('git', ['-c', 'core.fsmonitor=false', '-C', cwd, ...args], { encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'], env: cleanEnv() }).trim();
-    } catch {
-      return null;
-    }
-  };
-  const branch = git('rev-parse', '--abbrev-ref', 'HEAD');
-  const status = git('status', '--porcelain');
-  const ahead = git('rev-list', '--count', '@{u}..HEAD');
-  return { branch, changed: status ? status.split('\n').filter(Boolean).length : 0, ahead: Number(ahead ?? 0) || 0 };
+type GitInfo = { branch: string | null; changed: number; ahead: number };
+
+// Per folder: the running `git status`, and one follow-up run shared by everyone who asked meanwhile.
+const gitInfoRuns = new Map<string, { run: Promise<GitInfo>; next?: Promise<GitInfo> }>();
+
+/**
+ * Branch and uncommitted changes of the task folder, for the header and the side panel. Async, since sync git here
+ * froze the whole service. The long timeout lets git finish once and save its refreshed index.
+ */
+export function gitInfo(cwd: string): Promise<GitInfo> {
+  const running = gitInfoRuns.get(cwd);
+  if (running) return (running.next ??= running.run.then(() => gitInfo(cwd)));
+  // Without the service's keys in git's environment, and no fsmonitor hook of the repository's config.
+  const run = runCapped('git', ['-c', 'core.fsmonitor=false', '-C', cwd, 'status', '--porcelain=v2', '--branch'], { env: cleanEnv(), timeoutMs: 15_000, cap: GIT_STATUS_CAP })
+    .then((r) => parseGitStatus(r.code === 0 || r.over ? r.out : null))
+    .finally(() => gitInfoRuns.delete(cwd));
+  gitInfoRuns.set(cwd, { run });
+  return run;
 }
 
 /** `git status --porcelain=v2 --branch` in the gitInfo shape (branch "HEAD" when detached, as rev-parse says). */
-export function parseGitStatus(out: string | null): { branch: string | null; changed: number; ahead: number } {
+export function parseGitStatus(out: string | null): GitInfo {
   if (out === null) return { branch: null, changed: 0, ahead: 0 };
   let branch: string | null = null;
   let ahead = 0;
@@ -245,7 +251,7 @@ export function parseGitStatus(out: string | null): { branch: string | null; cha
  * not read another user's repository as its own (and never marks it safe for itself). One call, 5 s at most.
  * Without a person: gitInfo as before.
  */
-export async function gitInfoAs(person: Person | undefined, cwd: string): Promise<{ branch: string | null; changed: number; ahead: number }> {
+export async function gitInfoAs(person: Person | undefined, cwd: string): Promise<GitInfo> {
   if (!person || !isMultiplayer()) return gitInfo(cwd);
   const out = await new Promise<string | null>((resolve) => {
     let child: ReturnType<typeof runAs>;
@@ -299,7 +305,7 @@ export function register(router: Router) {
         if (size > 30 * 1024 * 1024) return json(res, 413, { error: 'The recording is too long.' });
         chunks.push(chunk as Buffer);
       }
-      if (!dictationStatus(ctx.person).installed) return json(res, 503, { error: 'Speech to text is not set up on this Taskdesk.' });
+      if (!dictationStatus(ctx.person).installed) return json(res, 503, { error: 'Speech to text is not set up on this Dreamshift.' });
       if (!getSettings().voice) return json(res, 403, { error: 'Voice input is off (Settings › Voice).' });
       try {
         // `before`/`after`: the box's text around the cursor (dictation into a box), for the clean-up.
@@ -348,10 +354,10 @@ export function register(router: Router) {
       // computer, or a shared server); a single-user server takes them in its env file.
       const cloud = cloudAccountUrl();
       const cloudField = cloud ? { cloudUrl: cloud } : {};
-      if (!p) return json(res, 200, { ...cloudField, person: null, name: userName(), multiplayer: false, addsAccounts: !isServer() || isMultiplayer(), workingChip: getSettings().workingChip, voice: getSettings().voice, language: getSettings().language, namesInAppLanguage: getSettings().namesInAppLanguage, ...chatStepsMe(), caps: capsFor(ctx) });
-      return json(res, 200, { ...cloudField, person: p.id, name: p.name, admin: p.admin, avatar: avatarUrl(p.id), multiplayer: true, addsAccounts: true, people: withAvatars(publicPeople()), incognito: incognitoAvailable(), workingChip: getSettings().workingChip, voice: getSettings().voice, language: getSettings().language, namesInAppLanguage: getSettings().namesInAppLanguage, ...chatStepsMe(), caps: capsFor(ctx) });
+      if (!p) return json(res, 200, { ...cloudField, person: null, name: userName(), multiplayer: false, addsAccounts: !isServer() || isMultiplayer(), workingChip: getSettings().workingChip, voice: getSettings().voice, language: getSettings().language, namesInAppLanguage: getSettings().namesInAppLanguage, brandRevealed: getSettings().brandRevealed, ...chatStepsMe(), caps: capsFor(ctx) });
+      return json(res, 200, { ...cloudField, person: p.id, name: p.name, admin: p.admin, avatar: avatarUrl(p.id), multiplayer: true, addsAccounts: true, people: withAvatars(publicPeople()), incognito: incognitoAvailable(), workingChip: getSettings().workingChip, voice: getSettings().voice, language: getSettings().language, namesInAppLanguage: getSettings().namesInAppLanguage, brandRevealed: getSettings().brandRevealed, ...chatStepsMe(), caps: capsFor(ctx) });
     }
-    // Multiplayer: who is on this Taskdesk (names and colors for owners and authors); single-user: nobody.
+    // Multiplayer: who is on this Dreamshift (names and colors for owners and authors); single-user: nobody.
     if (parts[1] === 'people' && parts.length === 2 && method === 'GET') {
       return json(res, 200, isMultiplayer() ? withAvatars(listPeople().map((p) => ({ id: p.id, name: p.name, ...(p.color ? { color: p.color } : {}) }))) : []);
     }
@@ -407,8 +413,9 @@ export function register(router: Router) {
     // history instead of the server's (loadhistory.ts keeps it while the computer is online).
     if (parts[1] === 'system' && parts[2] === 'history' && method === 'GET') {
       const days = Math.min(30, Math.max(1, Math.round(Number(url.searchParams.get('days')) || 7)));
-      const paired = isServer() ? macStatusOf(ctx.person).paired : null;
-      const computer = paired ? { name: paired.name } : null;
+      const st = isServer() ? macStatusOf(ctx.person) : null;
+      const paired = st?.paired ?? null;
+      const computer = st && 'label' in st ? { name: st.label } : null;
       if (url.searchParams.get('machine') === 'computer') {
         if (!paired) return json(res, 404, { error: 'No computer is paired.' });
         return json(res, 200, { ...loadHistory(days, computerDir(ctx.person)), computer });

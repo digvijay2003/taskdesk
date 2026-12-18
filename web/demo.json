@@ -85,7 +85,7 @@
   },
   "working": { "t4": 20000, "t5": 20000 },
   "done": {
-    "summary": "**Done.** This is the demo, so nothing ran. On your own Taskdesk an agent does the work on your computer or server and reports back here.",
+    "summary": "**Done.** This is the demo, so nothing ran. On your own Dreamshift an agent does the work on your computer or server and reports back here.",
     "preview": "Done.",
     "nextSteps": [
       { "label": "Open a pull request", "kind": "here" },
@@ -94,7 +94,7 @@
   },
   "workingNow": "Working on it",
   "newTaskNow": "Reading the code",
-  "explain": "Option {n}, in more detail: on your own Taskdesk the agent explains its option here, and the card stays open until you pick one.",
+  "explain": "Option {n}, in more detail: on your own Dreamshift the agent explains its option here, and the card stays open until you pick one.",
   "todoGroups": [
     { "id": "g1", "name": "Home", "color": "#2f855a" },
     { "id": "g2", "name": "Work", "color": "#2b6cb0" }

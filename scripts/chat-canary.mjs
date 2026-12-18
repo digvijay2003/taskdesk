@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The chat canary (docs/chat-canary.md): runs the chat scenarios (chat-canary.scenarios.json) against real models through
-// a real Taskdesk, the way the apps use it: a message with files, a pick on a question card with a note, several picks, a
+// a real Dreamshift, the way the apps use it: a message with files, a pick on a question card with a note, several picks, a
 // written answer, a question on an option, a done card's next step, media on a card, a model switch in the middle of a
 // chat. One chat per engine, the scenarios one after the other in it, so a run stays cheap. It catches what the fakes and
 // recorded streams of the unit tests cannot: a provider that changed its CLI, events, tool schemas or limits.
@@ -17,7 +17,7 @@
 //   CANARY_CLAUDE_TOKENS     Claude tokens (`claude setup-token`), whitespace-separated: the instance's Claude accounts
 //                            (CANARY_CLAUDE_TOKEN for one)
 //   CANARY_CODEX_HOMES       Codex sign-in folders (CODEX_HOME), colon-separated: the first is the instance's codex,
-//                            the others its codex-2, codex-3, … (Taskdesk switches between them at a limit)
+//                            the others its codex-2, codex-3, … (Dreamshift switches between them at a limit)
 //   CANARY_AGY_HOMES         homes with an Antigravity sign-in (.gemini), colon-separated: the first with capacity is used
 //   CANARY_OPENROUTER_KEY    an OpenRouter key (for an engine like openrouter:moonshotai/kimi-k2)
 //   CANARY_ENGINES           default for --engines
@@ -34,6 +34,7 @@ import {
   combineReplies,
   contractProblems,
   expectProblems,
+  fieldsReply,
   fill,
   fixtureFiles,
   lastDone,
@@ -41,6 +42,7 @@ import {
   nextEngine,
   noCapacity,
   openAsk,
+  openStack,
   parseEngines,
   parseNdjson,
   rawEngineOf,
@@ -147,7 +149,7 @@ async function startInstance(home) {
     TASKDESK_RELAY: 'off',
     TASKDESK_RECORD_RAW_STREAMS: path.join(out, 'raw-streams'),
   });
-  // Every token is an account of its own (CANARY1, CANARY2, …): at a limit Taskdesk goes on with the next, as live.
+  // Every token is an account of its own (CANARY1, CANARY2, …): at a limit Dreamshift goes on with the next, as live.
   const tokens = (process.env.CANARY_CLAUDE_TOKENS || process.env.CANARY_CLAUDE_TOKEN || '').split(/\s+/).filter(Boolean);
   tokens.forEach((t, i) => Object.assign(env, { [`TASKDESK_ACCOUNT_CANARY${i + 1}_TOKEN`]: t, [`TASKDESK_ACCOUNT_CANARY${i + 1}_EMAIL`]: `canary-${i + 1}` }));
   if (tokens.length) env.TASKDESK_ACCOUNTS = tokens.map((_, i) => `CANARY${i + 1}`).join(' ');
@@ -190,13 +192,25 @@ const events = async (id) => {
   return Array.isArray(v) ? v : (v.events ?? []);
 };
 
-/** Waits until the task's turn (and any turn the orchestrator starts after it) is over. */
-async function settle(id) {
+/** Waits until the task's turn (and any turn the orchestrator starts after it) is over — or, when the next step expects
+ *  an open decision stack, as soon as that stack is ready (decision stacks are designed to be decided while busy). */
+async function settle(id, nextExpect = null) {
   const t0 = Date.now();
   let seenBusy = false;
   let idleSince = 0;
+  let stackReadySince = 0;
+  const wantStackCards = typeof nextExpect?.stack === 'object' ? (nextExpect.stack.cards ?? 1) : nextExpect?.stack ? 1 : 0;
   for (;;) {
     const t = await api('GET', `/api/tasks/${id}`);
+    if (wantStackCards > 0) {
+      const st = openStack(await events(id));
+      if (st && (st.cards ?? []).length >= wantStackCards) {
+        stackReadySince ||= Date.now();
+        if (Date.now() - stackReadySince > 2000) return t;
+      } else {
+        stackReadySince = 0;
+      }
+    }
     const busy = t.busy || (t.queue?.length ?? 0) > 0;
     if (busy) {
       seenBusy = true;
@@ -256,7 +270,7 @@ async function ready(e, home, agyHomes) {
       }
       const none = noCapacity(st);
       if (!none) {
-        // Put the ready account first so Taskdesk's pickAccount starts on it instead of an exhausted slot.
+        // Put the ready account first so Dreamshift's pickAccount starts on it instead of an exhausted slot.
         const order = [aid, ...accountIds.filter((id) => id !== aid)];
         await api('POST', `/api/providers/${encodeURIComponent(e.provider)}/account-order`, { order }).catch(() => {});
         return { status: st, account: aid };
@@ -311,7 +325,9 @@ async function runEngine(e, results, ctx) {
     let seen = task ? new Set((await events(task)).map((x) => x.id)) : new Set();
     let failed = null;
     try {
-      for (const step of s.steps) {
+      for (let si = 0; si < s.steps.length; si++) {
+        const step = s.steps[si];
+        const nextExpect = s.steps[si + 1]?.expect ?? null;
         const kind = stepKind(step);
         if (kind === 'expect') {
           const all = await events(task);
@@ -361,6 +377,39 @@ async function runEngine(e, results, ctx) {
           if (opts.some((o) => !o)) throw new Error(`the card has no option ${labels.join('/')} (it has ${(ask.options ?? []).map((o) => o.label).join(', ')})`);
           const text = kind === 'answer' ? step.answer : combineReplies(opts.map((o) => o.reply || o.label));
           await api('POST', `/api/tasks/${task}/reply`, { text, mode: 'continue', askId: ask.id, ...(step.note ? { note: step.note } : {}) });
+        } else if (kind === 'fill') {
+          const ask = openAsk(await events(task));
+          if (!ask) throw new Error('no open question card with form fields');
+          if (!(ask.fields ?? []).length) throw new Error('the open card has no form fields');
+          const text = fieldsReply(ask.fields, step.fill);
+          await api('POST', `/api/tasks/${task}/reply`, { text, mode: 'continue', askId: ask.id });
+        } else if (kind === 'run') {
+          const ask = openAsk(await events(task));
+          if (!ask) throw new Error('no open question card with a command');
+          if (!ask.commands?.[step.run]) throw new Error(`the card has no command at index ${step.run}`);
+          await api('POST', `/api/tasks/${task}/card-command`, { askId: ask.id, index: step.run });
+          // Wait until the command exits and records its event before settle() checks task.busy.
+          const deadline = Date.now() + 30_000;
+          while (Date.now() < deadline) {
+            const evs = await events(task);
+            if (evs.some((ev) => ev.kind === 'command' && ev.askId === ask.id && ev.index === step.run)) break;
+            await sleep(250);
+          }
+        } else if (kind === 'stackPick') {
+          const stack = openStack(await events(task));
+          if (!stack) throw new Error('no open decision stack');
+          const cards = stack.cards ?? [];
+          for (let pi = 0; pi < step.stackPick.length; pi++) {
+            const item = step.stackPick[pi];
+            const card = cards.find((c) => c.id.toLowerCase() === String(item.card).toLowerCase()) ?? cards[pi];
+            if (!card) throw new Error(`stack has no card ${item.card}`);
+            const optIdx = (card.options ?? []).findIndex((o) => o.label.toLowerCase() === String(item.option).toLowerCase() || o.label.toLowerCase().startsWith(String(item.option).toLowerCase()));
+            if (optIdx < 0) throw new Error(`card ${card.id} has no option ${item.option}`);
+            await api('POST', `/api/tasks/${task}/stack-pick`, { stack: stack.id, card: card.id, option: optIdx, rev: card.rev ?? 1 });
+          }
+          if (step.flush) {
+            await api('POST', `/api/tasks/${task}/stack-flush`, { stack: stack.id });
+          }
         } else if (kind === 'explain') {
           const ask = openAsk(await events(task));
           if (!ask) throw new Error('no open question card to ask about');
@@ -370,7 +419,7 @@ async function runEngine(e, results, ctx) {
           if (!done) throw new Error('no done card');
           await api('POST', `/api/tasks/${task}/next`, { index: step.next, ...(step.note ? { note: step.note } : {}) });
         }
-        await settle(task);
+        await settle(task, nextExpect);
       }
       record(s.id, 'pass');
     } catch (err) {
@@ -457,7 +506,7 @@ function loadFixtureEvents(engine) {
   for (const dir of dirs) {
     if (!fs.existsSync(dir)) continue;
     for (const f of fs.readdirSync(dir)) {
-      if (!f.endsWith('.ndjson')) continue;
+      if (!f.endsWith('.ndjson') && !f.endsWith('.jsonl')) continue;
       outEvents.push(...parseNdjson(fs.readFileSync(path.join(dir, f), 'utf8')));
     }
   }

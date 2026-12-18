@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Taskdesk as the autofill service (autofill/TaskdeskAutofill.kt): its settings are the app's Protected page. -->
+<!-- Dreamshift as the autofill service (autofill/TaskdeskAutofill.kt): its settings are the app's Protected page. -->
 <autofill-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:settingsActivity="dev.taskdesk.mobile.MainActivity" />

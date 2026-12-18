@@ -1,7 +1,7 @@
 // "Asks you" (vaultmcp.ts, tools.ts): a decision on the phone while a tool call waits for it comes back as that call's
 // result, and only then. The message to the agent ("… approved … Call its tools again now.", "… denied …") is for a
 // decision nobody waits for any more; sent while the call waits, it tells the agent to run a call again that already ran.
-// No Claude Code runs: a message to the agent shows as a chat row of Taskdesk's.
+// No Claude Code runs: a message to the agent shows as a chat row of Dreamshift's.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

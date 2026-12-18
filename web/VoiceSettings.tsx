@@ -50,7 +50,7 @@ const APPLE = "Apple Speech"; // i18n-ignore (a product name)
 export function VoicePage({ flash, server, top }: { flash: (text: string) => void; server: boolean; /** the voice on/off switch, on top of the first block */ top?: ReactNode }) {
   const tr = useT();
   const [s, setS] = useState<SpeechStatus | null>(null);
-  // Apple Speech on the Mac the desktop app runs on, while Taskdesk runs on a server (a Mac's own service offers it
+  // Apple Speech on the Mac the desktop app runs on, while Dreamshift runs on a server (a Mac's own service offers it
   // itself, `s.apple`). Its choice is this Mac's own; every other device keeps the server's.
   const [mac, setMac] = useState<AppleOnMac | null>(null);
   const [askKey, setAskKey] = useState<SpeechCloudId | null>(null);
@@ -399,7 +399,7 @@ function LiveTextRow() {
   return (
     <SetRow
       label={tr("Live text")}
-      tip={tr("While you speak, this browser shows a quick preview; the final text from Taskdesk replaces it. Only where the browser recognizes speech on this computer. This device only.")}
+      tip={tr("While you speak, this browser shows a quick preview; the final text from Dreamshift replaces it. Only where the browser recognizes speech on this computer. This device only.")}
       status={state}
     >
       <Select ariaLabel={tr("Live text")} className="live-text-lang" value={lang} options={options} onChange={pick} />
@@ -687,7 +687,7 @@ function KeyDialog({ cloud, url, picking = false, onClose, onDone }: { cloud: Sp
         }}
       >
         <h2>{cloud.hasKey ? tr("Change {name} key", { name: cloud.label }) : tr("Add {name} key", { name: cloud.label })}</h2>
-        <p className="dialog-lede">{picking ? tr("{name} needs your API key. Taskdesk tries it with one second of quiet audio and switches to {name} only when {name} takes it.", { name: cloud.label }) : tr("Taskdesk tries the key with one second of quiet audio and saves it only when {name} takes it.", { name: cloud.label })}</p>
+        <p className="dialog-lede">{picking ? tr("{name} needs your API key. Dreamshift tries it with one second of quiet audio and switches to {name} only when {name} takes it.", { name: cloud.label }) : tr("Dreamshift tries the key with one second of quiet audio and saves it only when {name} takes it.", { name: cloud.label })}</p>
         <KeyPageLink id={cloud.id} name={cloud.label} />
         <Input
           className="set-input speech-key-input"
@@ -846,7 +846,7 @@ function Languages({ s, save }: { s: SpeechStatus; save: (patch: Partial<SpeechP
   const sub =
     mine.length === 1
       ? tr("Always transcribed as {lang}. Add a language if you also speak another one.", { lang: nameOf(mine[0]) })
-      : tr("Taskdesk detects which of these languages you speak.");
+      : tr("Dreamshift detects which of these languages you speak.");
   return (
     <div className="speech-langs">
       <SetRow label={tr("Languages")} sub={sub}>

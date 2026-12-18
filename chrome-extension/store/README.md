@@ -6,9 +6,9 @@
 - The icon (128x128) is `../extension/icons/icon128.png`.
 
 Build the upload: `pnpm chrome-extension:build` writes `dist/chrome-extension-<taskdesk version>.zip` (`--channel beta`:
-the Taskdesk Beta item's package, `chrome-extension-beta-<version>.zip`). The release train uploads and submits it
+the Dreamshift Beta item's package, `chrome-extension-beta-<version>.zip`). The release train uploads and submits it
 (`.github/workflows/chrome-store.yml`, docs/RELEASING.md "The Chrome extension"); the listing text, screenshots and
 privacy answers are still edited in the developer dashboard.
 
-The items: `CHROME_STORE_ID` ("Taskdesk", public) and `CHROME_BETA_ID` ("Taskdesk Beta", unlisted; its listing is the
+The items: `CHROME_STORE_ID` ("Dreamshift", public) and `CHROME_BETA_ID` ("Dreamshift Beta", unlisted; its listing is the
 same text with "Beta" in the name) in `server/chromestore.ts`.

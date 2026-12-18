@@ -1,7 +1,7 @@
 // Server mode: the live view as real video (WebRTC). Chrome itself captures the viewed tab (chrome.tabCapture in the
 // small extension in ./livevideo, allowlisted with --allowlisted-extension-id so no click is needed) and sends it to
 // each viewer over its own peer connection: Chrome's encoder (H.264 first), bandwidth estimation and adaptation, about
-// 30 frames per second at the screen's full resolution. Taskdesk only passes the offer, answer and ICE candidates over
+// 30 frames per second at the screen's full resolution. Dreamshift only passes the offer, answer and ICE candidates over
 // the live view's WebSocket. The JPEG frames stay as the fallback for viewers without video.
 import crypto from 'node:crypto';
 import path from 'node:path';

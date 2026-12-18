@@ -249,7 +249,7 @@ test('desktop build: only the app of the promoted commit itself, with its macOS 
 })
 
 test('release notes: thanks every contributor once, A-Z, no bots; then the star sentence', () => {
-  const star = 'If this release helped you, [star Taskdesk on GitHub](https://github.com/taskdeskdev/taskdesk) so others can find it.'
+  const star = 'If this release helped you, [star Dreamshift on GitHub](https://github.com/taskdeskdev/taskdesk) so others can find it.'
   assert.equal(thanksLines(['zoe', 'dependabot[bot]', 'Alice', 'zoe', '', 'renovate-bot']),
     `Thanks to everyone who contributed to this release: @Alice, @zoe.\n\n${star}`)
   assert.equal(thanksLines([]), star)
@@ -295,7 +295,7 @@ test('hotfix release branches: parseReleaseBranch, versionGap and changelogSecti
   assert.deepEqual(changelogSection(md, '0.4.2'), [])
 })
 
-test('Chrome extension: store versions from Taskdesk versions, and which items a promotion sends it to', async () => {
+test('Chrome extension: store versions from Dreamshift versions, and which items a promotion sends it to', async () => {
   const { chromeStoreVersion: v, chromeTagOf, newestChromeTag, chromeItems } = await import('./release-lib.mjs')
   assert.equal(v('0.5.1-beta.2'), '0.5.1.2')
   assert.equal(v('v0.5.1'), '0.5.1.999')
@@ -329,7 +329,7 @@ test('Chrome extension: the store steps of one item', async () => {
   assert.deepEqual(s({ item: 'stable', version: '0.5.1.999', status: st('0.5.1.999', null) }).steps, [])
   assert.deepEqual(s({ item: 'stable', version: '0.5.1.999', status: st('0.5.0.999', { version: '0.5.1.999', state: 'STAGED' }) }).steps, ['publish:DEFAULT_PUBLISH'])
   assert.deepEqual(s({ item: 'stable', version: '0.5.1.999', status: st('0.5.0.999', { version: '0.5.1.999', state: 'CANCELLED' }) }).steps, ['upload', 'publish:DEFAULT_PUBLISH'])
-  assert.throws(() => s({ item: 'beta', version: '0.5.1.3', status: st(null, { version: '0.5.1.3', state: 'REJECTED' }) }), /rejected 0.5.1.3 of Taskdesk Beta/)
+  assert.throws(() => s({ item: 'beta', version: '0.5.1.3', status: st(null, { version: '0.5.1.3', state: 'REJECTED' }) }), /rejected 0.5.1.3 of Dreamshift Beta/)
 })
 
 test('Chrome extension: the store state as the steps read it', async () => {
@@ -385,7 +385,7 @@ test("TestFlight: another build in Apple's review is a warning, not a failure", 
 test('beta notes name the Beta and Stable downloads and the edge switch', () => {
   const t = betaDownloadNotes('owner/repo')
   assert.match(t, /Beta \(this build\).*attached to this release/)
-  assert.match(t, /Stable: https:\/\/taskdesk\.dev\/download\.html/)
+  assert.match(t, /Stable: https:\/\/dreamshift\.dev\/download\.html/)
   assert.match(t, /Settings › Maintenance › Channel/)
 })
 

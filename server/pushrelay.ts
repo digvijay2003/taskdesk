@@ -1,10 +1,10 @@
-// Push through the Taskdesk push relay (push-relay/, a Cloudflare Worker run by the Taskdesk team) for the public
+// Push through the Dreamshift push relay (push-relay/, a Cloudflare Worker run by the Dreamshift team) for the public
 // iPhone and Android apps: a self-hosted server has no Apple push key for the iPhone app's bundle and no Firebase key
 // for the Android app's project, the relay has both (and says which bundle and which Firebase project it serves).
 // End to end encrypted: the phone makes a random AES-256 key and gives it only to its own server (POST /api/push,
 // `key`); the server seals the whole notification (title, text, buttons, task id) with it, and the relay passes on
 // only that blob, the badge number and an opaque collapse id. The app's notification service extension
-// (ios/TaskdeskNotify) opens it on the phone; Apple and the relay see "Taskdesk / A chat needs you". Android: the blob
+// (ios/TaskdeskNotify) opens it on the phone; Apple and the relay see "Dreamshift / A chat needs you". Android: the blob
 // is the FCM data map (fcm.ts fcmData), sent as a data message with only `e`; the app (android push/PushSeal.kt)
 // opens it and shows the notification itself, so Google sees no text at all.
 // TASKDESK_PUSH_RELAY: the relay's address (default below), `off` = never use it. Spec: push-relay/README.md.

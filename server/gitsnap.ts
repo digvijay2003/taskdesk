@@ -1,5 +1,5 @@
 // Code rewind for every engine (docs: CLAUDE.md "Rewind, fork, queued messages"). Claude Code keeps its own file
-// checkpoints (rewindFiles); Codex, Antigravity, ACP agents and the loop do not. For them Taskdesk takes a snapshot of
+// checkpoints (rewindFiles); Codex, Antigravity, ACP agents and the loop do not. For them Dreamshift takes a snapshot of
 // the task's git checkout before each turn a message starts: a commit of the whole working tree (tracked and untracked
 // files, never ignored ones) made in a temporary index and kept under a hidden ref, refs/taskdesk/rewind/<task>/<time>.
 // HEAD, the branch, the person's index and the working tree stay as they are. A rewind with "restore code" brings every
@@ -55,9 +55,9 @@ export function snapshotScript(dir: string, taskId: string, stamp = Date.now()):
   const refs = snapshotRefs(taskId);
   return [
     ...head(dir),
-    `export GIT_AUTHOR_NAME=Taskdesk GIT_AUTHOR_EMAIL=taskdesk@localhost GIT_COMMITTER_NAME=Taskdesk GIT_COMMITTER_EMAIL=taskdesk@localhost`,
+    `export GIT_AUTHOR_NAME=Dreamshift GIT_AUTHOR_EMAIL=taskdesk@localhost GIT_COMMITTER_NAME=Dreamshift GIT_COMMITTER_EMAIL=taskdesk@localhost`,
     `p=$(git rev-parse -q --verify HEAD^{commit} 2>/dev/null)`,
-    `c=$(git commit-tree "$cur" \${p:+-p "$p"} -m 'Taskdesk rewind point' 2>/dev/null) || { echo "${MARK} failed commit"; exit 0; }`,
+    `c=$(git commit-tree "$cur" \${p:+-p "$p"} -m 'Dreamshift rewind point' 2>/dev/null) || { echo "${MARK} failed commit"; exit 0; }`,
     `git update-ref ${sq(`${refs}/${stamp}`)} "$c" || { echo "${MARK} failed ref"; exit 0; }`,
     // The newest KEEP_SNAPSHOTS stay (the stamp is the time, so the name sorts by age).
     `git for-each-ref --format='%(refname)' ${sq(`${refs}/`)} | sort -t/ -k5,5n | awk -v k=${KEEP_SNAPSHOTS} '{ a[NR] = $0 } END { for (i = 1; i <= NR - k; i++) print a[i] }' | while read -r r; do git update-ref -d "$r"; done`,
@@ -127,7 +127,7 @@ export function parseRestore(out: string): Restore {
   if (ls.includes('gone')) return { canRewind: false, error: 'The snapshot of the code for this message is gone (its git refs were removed).' };
   if (ls.includes('nogit')) return { canRewind: false, error: 'The chat\'s folder is no longer a git checkout.' };
   const failed = ls.find((l) => l.startsWith('failed'));
-  if (failed || !ls.includes('done')) return { canRewind: false, error: `Taskdesk could not restore the code (${failed ? failed.slice(7) : 'no answer from git'}).` };
+  if (failed || !ls.includes('done')) return { canRewind: false, error: `Dreamshift could not restore the code (${failed ? failed.slice(7) : 'no answer from git'}).` };
   const files = ls.filter((l) => l.startsWith('n ')).map((l) => l.slice(2));
   const stat = /^stat (\d+) (\d+)$/.exec(ls.find((l) => l.startsWith('stat ')) ?? '');
   return { canRewind: true, filesChanged: files, insertions: stat ? Number(stat[1]) : 0, deletions: stat ? Number(stat[2]) : 0 };

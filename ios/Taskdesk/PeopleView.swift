@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Settings › Team, admins of a shared server only, as the web's (web/People.tsx): who is on this server, adding a
 /// person, their invite link, their role and removing them. Add person (top right) opens one row at the top of the
-/// list: name, Member or Admin, Add (on a server without the Taskdesk network it says to set that up first: people join
+/// list: name, Member or Admin, Add (on a server without the Dreamshift network it says to set that up first: people join
 /// it with a code). The service cannot create Linux users, so Add leaves a request a root unit carries out in seconds,
 /// without a restart (server/addperson.ts); the new person shows at once with the step root is at, then Copy invite link
 /// with the time it is still valid, and New link once it ran out. "Invited" stands for the role until they joined. GET/POST /api/people-admin, admins only, never
@@ -146,13 +146,13 @@ struct PeopleView: View {
         }
     }
 
-    /// The add row: name, Member or Admin, Add. Without the Taskdesk network on the server nobody can join: it says so.
+    /// The add row: name, Member or Admin, Add. Without the Dreamshift network on the server nobody can join: it says so.
     @ViewBuilder private func addRow(mesh: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             TextField(tr("Name"), text: Binding(get: { name }, set: { name = String($0.prefix(40)) }))
                 .autocorrectionDisabled().disabled(sending).focused($nameFocused)
             if !mesh {
-                Text(tr("Set up the Taskdesk network on this server first: people join it with a code.")).font(.caption).foregroundStyle(.orange)
+                Text(tr("Set up the Dreamshift network on this server first: people join it with a code.")).font(.caption).foregroundStyle(.orange)
             }
             HStack {
                 Picker(tr("Role"), selection: $admin) {

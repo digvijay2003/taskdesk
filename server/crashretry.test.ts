@@ -94,7 +94,7 @@ function codexReady(t: TestContext) {
   });
 }
 
-test('after a move off a failed turn the task goes back only when Taskdesk would retry the error (#2867)', async (t) => {
+test('after a move off a failed turn the task goes back only when Dreamshift would retry the error (#2867)', async (t) => {
   // Given
   codexReady(t);
   const rows = [
@@ -116,7 +116,7 @@ test('after a move off a failed turn the task goes back only when Taskdesk would
     await send(task.id, 'hello', 'continue', 'person', undefined, { person: 'sam' });
     t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
     t.mock.timers.tick(5 * 60_000 + 1);
-    const back = returnFromLimit();
+    const back = await returnFromLimit();
     t.mock.timers.reset();
     // Then
     const cur = store.getTask(task.id)!;

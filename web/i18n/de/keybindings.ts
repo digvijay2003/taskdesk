@@ -13,7 +13,7 @@ export const DE_KEYBINDINGS: Record<string, string> = {
   'Press keys…': 'Tasten drücken…',
   'No key': 'Keine Taste',
   'Keybindings': 'Tastenkürzel',
-  'Click a key to change it. Your keys apply on every computer and browser you use Taskdesk on. Agents can change them for you too: ask in any chat.': 'Klicke auf eine Taste, um sie zu ändern. Deine Tasten gelten auf jedem Computer und in jedem Browser, in dem du Taskdesk nutzt. Agenten können sie auch für dich ändern: frag in einem beliebigen Chat.',
+  'Click a key to change it. Your keys apply on every computer and browser you use Dreamshift on. Agents can change them for you too: ask in any chat.': 'Klicke auf eine Taste, um sie zu ändern. Deine Tasten gelten auf jedem Computer und in jedem Browser, in dem du Dreamshift nutzt. Agenten können sie auch für dich ändern: frag in einem beliebigen Chat.',
   'Reset all': 'Alle zurücksetzen',
   'Search keys': 'Tasten suchen',
   '{keys} is used by {names}.': '{keys} wird von {names} verwendet.',

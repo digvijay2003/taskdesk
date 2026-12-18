@@ -172,7 +172,7 @@ test('the desktop app says its Chrome relay port, so the phone app can make a co
   await until('pending', () => pc.status().state === 'waiting-for-ok');
   mc.answerPairing('ann', true, 'nPC');
   await until('connected', () => pc.status().state === 'connected');
-  assert.equal(mc.computerChromePort('ann'), null, 'not on the Taskdesk network: no relay');
+  assert.equal(mc.computerChromePort('ann'), null, 'not on the Dreamshift network: no relay');
   port = 41000;
   pc.refresh();
   await until('relay port', () => mc.computerChromePort('ann') === 41000);

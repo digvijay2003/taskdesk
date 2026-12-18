@@ -10,7 +10,7 @@ import java.net.URI
  */
 object Previews {
     enum class Kind {
-        /** `/preview/<token>/…`: the task's own files, served by Taskdesk (server/preview.ts), also on the phone listener. */
+        /** `/preview/<token>/…`: the task's own files, served by Dreamshift (server/preview.ts), also on the phone listener. */
         TASK_FILE,
         /** A page the phone can load itself: claude.ai, any other https address. */
         WEB,
@@ -21,17 +21,17 @@ object Previews {
         /** A share link (NetLinks `Share`): a page on the server shared with the phone, loaded through the app's
          *  connection on its own origin (`<id>.share.taskdesk.invalid`, [shareOrigin]). */
         SHARE,
-        /** Taskdesk network only: a page of the server on another port (NetLinks `Port`): the preview shares the port
+        /** Dreamshift network only: a page of the server on another port (NetLinks `Port`): the preview shares the port
          *  first (`POST /api/mesh/shares`), then loads the share. */
         PORT,
-        /** Taskdesk network only: any other page of the server (NetLinks `Server`): only the desktop app or a browser
+        /** Dreamshift network only: any other page of the server (NetLinks `Server`): only the desktop app or a browser
          *  on the server's network opens it ([NetLinks.SERVER_NOTE]). */
         SERVER,
     }
 
     private val LOCAL = Regex("""^https?://(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(:\d+)?(/|$|\?|#)""", RegexOption.IGNORE_CASE)
 
-    /** `net`: the pairing's NetLinks context (on the Taskdesk network an old `*.ts.net` page of a chat is the server's, NetLinks.kt). */
+    /** `net`: the pairing's NetLinks context (on the Dreamshift network an old `*.ts.net` page of a chat is the server's, NetLinks.kt). */
     fun kindOf(url: String, net: NetLinks.Ctx = NetLinks.NO_CTX): Kind = when {
         url.startsWith("/local-browser/") || url.startsWith("/preview/") -> Kind.TASK_FILE
         else -> when (NetLinks.routeLink(url, net)) {
@@ -52,7 +52,7 @@ object Previews {
     /**
      * The WebView's own origin for a task's files. Nothing goes there over the network: the preview answers every
      * request to it itself (`shouldInterceptRequest` in ui/PreviewScreen.kt) through the app's connection (Api
-     * `previewFile`), with the bearer token and, on the Taskdesk network, the node's secret, which a WebView could not
+     * `previewFile`), with the bearer token and, on the Dreamshift network, the node's secret, which a WebView could not
      * add to the page's own requests. Relative links and a page's pictures, scripts and styles stay on it. The iPhone
      * does the same with its own scheme (ios/Taskdesk/Previews.swift `PreviewScheme`).
      */

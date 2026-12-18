@@ -3,7 +3,7 @@
 // (a tested recipe or the official MCP registry) or the https address of the vendor's own MCP server.
 // `how`: login = a browser sign-in (a small window, right on the page), none = nothing to sign in to; key = an API
 // key, app = an OAuth app of the person's own (the service does not let apps register), account = a Google/Microsoft
-// account: these three need more than one click, so a Taskdesk task does them for the person (`byAgent`).
+// account: these three need more than one click, so a Dreamshift task does them for the person (`byAgent`).
 
 export type CatalogGroup = "work" | "tasks" | "code" | "cloud" | "sales" | "money" | "data" | "design" | "web" | "auto";
 export type CatalogEntry = { id: string; title: string; about: string; add: string; how: "login" | "key" | "app" | "account" | "none"; group: CatalogGroup; popular?: boolean; color: string; logo?: string };
@@ -85,13 +85,13 @@ export const logoOf = (e: CatalogEntry) => `/connectors/${e.logo ?? `${e.id}.svg
 
 export const HOW_TEXT: Record<CatalogEntry["how"], string> = {
   login: "Sign in in a small window",
-  key: "A Taskdesk chat gets the API key for you",
-  app: "A Taskdesk chat sets up the sign-in for you",
-  account: "A Taskdesk chat signs in the account with you",
+  key: "A Dreamshift chat gets the API key for you",
+  app: "A Dreamshift chat sets up the sign-in for you",
+  account: "A Dreamshift chat signs in the account with you",
   none: "No sign-in needed",
 };
 
-/** Connect needs more than one click (a key, an own OAuth app, an account): a Taskdesk task does it for the person. */
+/** Connect needs more than one click (a key, an own OAuth app, an account): a Dreamshift task does it for the person. */
 export const byAgent = (e: Pick<CatalogEntry, "how">) => e.how === "key" || e.how === "app" || e.how === "account";
 
 // Parts of an address or registry name that say nothing about the service.
@@ -99,9 +99,9 @@ const GENERIC = ["mcp", "com", "io", "net", "ai", "app", "dev", "api", "v1", "v2
 
 /**
  * Google: the open connector (workspace-mcp) needs a Google OAuth client, and a self-hosted install ships none
- * (kit/docs/connectors.md "Google": Google's terms keep Taskdesk's own clients out of this repository; only Taskdesk
+ * (kit/docs/connectors.md "Google": Google's terms keep Dreamshift's own clients out of this repository; only Dreamshift
  * Cloud servers have them). So the brief tries every way without a new Google Cloud project first, in this order:
- * which account; a client already here (the key store, or Taskdesk Cloud's); on a person's own computer Claude's own
+ * which account; a client already here (the key store, or Dreamshift Cloud's); on a person's own computer Claude's own
  * Gmail/Calendar/Drive connectors (a shared server's Claude accounts are setup tokens everyone shares, which carry no
  * one's claude.ai connectors); and only then a card that says why a project is needed and what it takes, the project
  * itself only after a yes.
@@ -111,7 +111,7 @@ function googleSteps({ shared, signIn }: { shared: boolean; signIn: (n: string) 
   const kit = 'the kit is two folders up from `readlink -f "$(command -v taskdesk)"`';
   return [
     "Ask me on a card which Google account to connect (offer the addresses you know from my saved logins), unless only one fits.",
-    `Use a Google OAuth client that is already here: \`taskdesk secret list --all\` names GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET (someone of the team made one; never print a value), or this is a Taskdesk Cloud server and \`/etc/taskdesk/oauth/google.json\` has a \`desktop\` client (the kit takes it by itself). Then ${add}`,
+    `Use a Google OAuth client that is already here: \`taskdesk secret list --all\` names GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET (someone of the team made one; never print a value), or this is a Dreamshift Cloud server and \`/etc/taskdesk/oauth/google.json\` has a \`desktop\` client (the kit takes it by itself). Then ${add}`,
     ...(!shared
       ? [
           `No client here: on this computer of mine, offer Claude's own Gmail, Google Calendar and Google Drive connectors on a card, when Claude Code here is signed in with my claude.ai login (\`claude auth status\`; an API key or a long-lived setup token does not count). They need no Google Cloud project: I turn them on at claude.ai › Settings › Connectors and Claude sessions here get them by themselves (\`claude mcp list\` shows them as "claude.ai Gmail" and so on). Say on the card that they reach only Claude sessions, not Codex, Antigravity or other models, and have fewer tools than the open connector (no archive, labels or filters in Gmail). On my pick, wait until I turned them on, then check them.`,
@@ -149,11 +149,11 @@ export const newName = (before: string[], after: string[]) => after.find((n) => 
  * The prompt of the task that connects one service for the person: a key, an OAuth app of their own or an account
  * (`byAgent`), a failed in-place sign-in, or every Connect on a computer on its own. The agent does every step it
  * can itself (the server browser, the person's saved logins), so the person does as little as possible.
- * `shared`: a shared server (Taskdesk's own sign-in and its redirect), else a computer on its own (the kit's).
+ * `shared`: a shared server (Dreamshift's own sign-in and its redirect), else a computer on its own (the kit's).
  */
 export function connectPrompt(e: CatalogEntry, { shared = false, failed }: { shared?: boolean; failed?: string } = {}): string {
   const name = e.id;
-  // On a shared server Taskdesk's own sign-in (its link comes back to the server); on a computer on its own the kit's,
+  // On a shared server Dreamshift's own sign-in (its link comes back to the server); on a computer on its own the kit's,
   // which comes back to localhost.
   const kitSignIn = (n: string, browser: string) =>
     `\`taskdesk gateway login ${n} --start\` gives the link (JSON, \`url\`); open it in ${browser} and sign in; the browser then ends on a http://localhost:53682/callback… page that does not load: pass that whole address to \`taskdesk gateway login --finish '<address>'\`.`;
@@ -170,13 +170,13 @@ export function connectPrompt(e: CatalogEntry, { shared = false, failed }: { sha
       : e.how === "key"
         ? [
             `\`taskdesk add ${e.add} --name ${name}\`. It names the key it waits for.`,
-            `Get that key yourself: open the service's API key page in the server browser, sign in with \`login_fill\` (a "Sign in with Google" button, then \`login_fill\` on Google's page), create a key named "Taskdesk" with the least rights the connector needs.`,
+            `Get that key yourself: open the service's API key page in the server browser, sign in with \`login_fill\` (a "Sign in with Google" button, then \`login_fill\` on Google's page), create a key named "Dreamshift" with the least rights the connector needs.`,
             "Put it straight into the key store, never into a message to me, a file or a log: pipe it into `taskdesk secret set <NAME> --stdin` without printing it. Then `taskdesk apply`.",
             "Only when the service blocks you (no saved login, 2FA on my phone, a paid plan): ask me on a card for exactly that one step, or for the key through a command card with `taskdesk secret set <NAME>` and `secret: true`.",
           ]
         : e.how === "app"
           ? [
-              `${e.title} does not let apps register themselves, so the sign-in needs an OAuth app of my own. Create it yourself in ${e.title}'s developer console in the server browser (sign in with \`login_fill\`): name "Taskdesk", redirect URL ${redirectStep}, the scopes the connector needs.`,
+              `${e.title} does not let apps register themselves, so the sign-in needs an OAuth app of my own. Create it yourself in ${e.title}'s developer console in the server browser (sign in with \`login_fill\`): name "Dreamshift", redirect URL ${redirectStep}, the scopes the connector needs.`,
               "Store its client secret (if it has one) like a key: pipe it into `taskdesk secret set " + name.toUpperCase().replace(/[^A-Z0-9]+/g, "_") + "_OAUTH_CLIENT_SECRET --stdin` without printing it.",
               `\`taskdesk add ${e.add} --name ${name} --client-id <its client id> --client-secret-key ${name.toUpperCase().replace(/[^A-Z0-9]+/g, "_")}_OAUTH_CLIENT_SECRET\` (leave out the secret part when the app has none).`,
               `Then the sign-in: ${signIn(name)} Only a step only I can do (2FA, a consent only I may give) goes on a card, with the link.`,

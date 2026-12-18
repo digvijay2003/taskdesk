@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Phase 2 of the chat test matrix (docs/chat-canary.md): runs every scenario of scripts/chat-canary.scenarios.json
-// against deterministic fake engines through a REAL Taskdesk test instance AND the REAL built Web UI in headless
+// against deterministic fake engines through a REAL Dreamshift test instance AND the REAL built Web UI in headless
 // Chrome (scripts/headless.mjs). Clicks real card options, attaches real files via <input type="file">, types notes,
 // asks "?" card questions, clicks Done next steps, verifies card media images actually load in the DOM, checks every
 // emitted ChatItem against shared/contracts/validate.ts, asserts zero uncaught page errors, and saves a screenshot of
@@ -22,6 +22,7 @@ import {
   fill,
   fixtureFiles,
   lastDone,
+  openAsk,
   parseNdjson,
   report,
   stepKind,
@@ -280,6 +281,105 @@ async function uiClickNext(page, index) {
   if (!ok) throw new Error(`done next step #${index} not found`);
 }
 
+async function setInputValue(page, selector, value) {
+  const ok = await page.eval(
+    (sel, val) => {
+      const el = document.querySelector(sel);
+      if (!el) return false;
+      el.focus();
+      const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+      if (setter) setter.call(el, val);
+      else el.value = val;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    },
+    selector,
+    value,
+  );
+  if (!ok) throw new Error(`could not fill input ${selector}`);
+}
+
+async function uiFillFields(page, values, shotFile) {
+  await waitUntil(() => page.eval(() => !!document.querySelector('.dock-card.ask .card-fields')), 'card form fields');
+  for (let i = 0; i < values.length; i++) {
+    await setInputValue(page, `.dock-card.ask #card-field-${i}`, values[i]);
+  }
+  await waitUntil(
+    () =>
+      page.eval(() => {
+        const b = document.querySelector('.dock-card.ask .card-fields button[type="submit"]');
+        return !!b && !b.disabled;
+      }),
+    'enabled card form Send button',
+  );
+  if (shotFile) await page.screenshot(shotFile);
+  await page.eval(() => document.querySelector('.dock-card.ask .card-fields button[type="submit"]').click());
+}
+
+async function uiRunCommand(page, index, taskId, askId, shotFile) {
+  await waitUntil(() => page.eval((idx) => document.querySelectorAll('.dock-card.ask .dock-cmd').length > idx, index), 'card command row');
+  if (shotFile) await page.screenshot(shotFile);
+  const ok = await page.eval((idx) => {
+    const row = document.querySelectorAll('.dock-card.ask .dock-cmd')[idx];
+    if (!row) return false;
+    const btns = [...row.querySelectorAll('button')];
+    const runBtn = btns.find((b) => /\b(run|again)\b/i.test(b.textContent ?? '')) ?? btns[btns.length - 1];
+    if (!runBtn || runBtn.disabled) return false;
+    runBtn.click();
+    return true;
+  }, index);
+  if (!ok) throw new Error(`card command Run button #${index} not found`);
+  await waitUntil(async () => {
+    const evs = await events(taskId);
+    return evs.some((ev) => ev.kind === 'command' && ev.askId === askId && ev.index === index);
+  }, `command #${index} completion`, 30_000);
+}
+
+async function uiStackPick(page, picks, flush, taskId, shotFile) {
+  await waitUntil(() => page.eval(() => !!document.querySelector('.dock-card.stack-card .dock-opt')), 'decision stack card options');
+  if (shotFile) await page.screenshot(shotFile);
+  for (const item of picks) {
+    await waitUntil(
+      () =>
+        page.eval((cid) => {
+          const idEl = document.querySelector('.dock-card.stack-card .stack-id');
+          if (!idEl) return false;
+          return (idEl.textContent ?? '').trim().toLowerCase() === cid.toLowerCase();
+        }, item.card),
+      `stack card ${item.card}`,
+    );
+    const clicked = await page.eval((want) => {
+      const btns = [...document.querySelectorAll('.dock-card.stack-card .dock-opt')];
+      const target = btns.find((b) => (b.querySelector('.opt-label')?.textContent ?? '').trim().toLowerCase().startsWith(want.toLowerCase()));
+      if (!target || target.disabled) return null;
+      target.click();
+      return target.querySelector('.opt-label')?.textContent?.trim() ?? want;
+    }, item.option);
+    if (!clicked) throw new Error(`option "${item.option}" not found on stack card ${item.card}`);
+    await sleep(150);
+  }
+  if (flush) {
+    await waitUntil(async () => {
+      const clicked = await page.eval(() => {
+        const btns = [...document.querySelectorAll('.dock-card.stack-card .stack-grace button')];
+        const sendNow = btns.find((b) => /send now/i.test(b.textContent ?? ''));
+        if (!sendNow || sendNow.disabled) return false;
+        sendNow.click();
+        return true;
+      });
+      if (clicked) return true;
+      const evs = await events(taskId);
+      return evs.some((ev) => ev.kind === 'user' && String(ev.text ?? '').includes('[Decision stack'));
+    }, 'decision stack Send now / flush', 10_000);
+    await waitUntil(async () => {
+      const evs = await events(taskId);
+      return evs.some((ev) => ev.kind === 'user' && String(ev.text ?? '').includes('[Decision stack'));
+    }, 'flushed decision stack message on server', 10_000);
+  }
+}
+
 async function main() {
   const started = Date.now();
   const home = path.join(data, 'home');
@@ -337,7 +437,10 @@ async function main() {
             if (p.length) throw new Error(p.join('; '));
             if (step.expect.ask) {
               await waitUntil(() => page.eval(() => !!document.querySelector('.dock-card.ask')), `rendered ask card (${s.id})`);
-              if (s.id !== 'ask-multi') await page.screenshot(path.join(shotsDir, `${s.id}.png`));
+              if (!['ask-multi', 'ask-fields', 'ask-commands'].includes(s.id)) await page.screenshot(path.join(shotsDir, `${s.id}.png`));
+            }
+            if (step.expect.stack) {
+              await waitUntil(() => page.eval(() => !!document.querySelector('.dock-card.stack-card')), `rendered decision stack (${s.id})`);
             }
             if (step.expect.answered) {
               await waitUntil(
@@ -406,6 +509,14 @@ async function main() {
             await uiPickMulti(page, step.picks, path.join(shotsDir, `${s.id}.png`));
           } else if (kind === 'answer') {
             await uiSendMessage(page, step.answer);
+          } else if (kind === 'fill') {
+            await uiFillFields(page, step.fill, path.join(shotsDir, `${s.id}.png`));
+          } else if (kind === 'run') {
+            const ask = openAsk(await events(taskId));
+            if (!ask) throw new Error('no open ask card for command');
+            await uiRunCommand(page, step.run, taskId, ask.id, path.join(shotsDir, `${s.id}.png`));
+          } else if (kind === 'stackPick') {
+            await uiStackPick(page, step.stackPick, !!step.flush, taskId, path.join(shotsDir, `${s.id}.png`));
           } else if (kind === 'explain') {
             await uiExplain(page, step.explain, step.text);
           } else if (kind === 'next') {

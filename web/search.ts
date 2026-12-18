@@ -1,4 +1,4 @@
-// One search rule for every list in Taskdesk (docs/search.md): how a query is folded, cut into terms, matched,
+// One search rule for every list in Dreamshift (docs/search.md): how a query is folded, cut into terms, matched,
 // ranked and highlighted. The cases are in web/search.cases.json, run here (search.test.ts), on the iPhone
 // (ios/Taskdesk/SearchMatch.swift, SearchMatchTests) and on Android (SearchMatch.kt, SearchMatchTest): change the
 // three together. Offsets are UTF-16 units (JavaScript and Kotlin strings, Swift's `utf16` view).

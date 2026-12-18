@@ -7,6 +7,22 @@ const openrouter: Provider = { id: 'openrouter', kind: 'openrouter', name: 'Open
 const local: Provider = { id: 'ollama', kind: 'ollama', name: 'Ollama', models: ['shared/model'] };
 const providers = [claude, openrouter, local];
 
+test('every provider hint has its German, Spanish and French text on the web, the iPhone and Android', async () => {
+  const fs = await import('node:fs');
+  const { KINDS } = await import('./providers.ts');
+  const tables: [string, Record<string, string>][] = [];
+  for (const [lang, mod, name] of [['de', '../web/i18n/de/server.ts', 'DE_SERVER'], ['es', '../web/i18n/es/server.ts', 'ES_SERVER'], ['fr', '../web/i18n/fr/server.ts', 'FR_SERVER']] as const) {
+    tables.push([`web ${lang}`, (await import(mod))[name]]);
+    tables.push([`iPhone ${lang}`, JSON.parse(fs.readFileSync(new URL(`../ios/Taskdesk/i18n/i18n-${lang}-server.json`, import.meta.url), 'utf8'))]);
+    tables.push([`Android ${lang}`, JSON.parse(fs.readFileSync(new URL(`../android/app/src/main/assets/i18n/${lang}-server.json`, import.meta.url), 'utf8'))]);
+  }
+  for (const [kind, info] of Object.entries(KINDS)) {
+    // A hint still written with the old name has its text under the new one (#4856 changes those hints).
+    if (!info.hint || /Taskdesk/.test(info.hint)) continue;
+    for (const [where, table] of tables) assert.ok(table[info.hint], `${kind}: no ${where} text for "${info.hint}"`);
+  }
+});
+
 test('a model-only task uses the one provider that offers the model', () => {
   assert.equal(inferProvider('moonshotai/kimi-k3.1-pro', 'claude', providers), 'openrouter');
   assert.equal(inferProvider(' opus ', 'openrouter', providers), 'claude');
@@ -361,4 +377,16 @@ test('fallbackUsage preserves recent non-expired windows when live usage is empt
   });
   assert.deepEqual(out, [10, 20, 30, 40, 50, 60]);
   assert.ok(peak <= 2);
+});
+
+test('a provider hint that names the app has its German, Spanish and French text: the apps look it up by its English words', async () => {
+  const { KINDS } = await import('./providers.ts');
+  const { DE_SERVER } = await import('../web/i18n/de/server.ts');
+  const { ES_SERVER } = await import('../web/i18n/es/server.ts');
+  const { FR_SERVER } = await import('../web/i18n/fr/server.ts');
+  for (const [kind, info] of Object.entries(KINDS)) {
+    // The rename (#4736) changed the keys to Dreamshift but not three hints written as Taskdesk\'s: they showed in English.
+    if (!info.hint || !/Dreamshift|Taskdesk/.test(info.hint)) continue;
+    for (const [lang, table] of [['de', DE_SERVER], ['es', ES_SERVER], ['fr', FR_SERVER]] as const) assert.ok(table[info.hint], `${kind}: no ${lang} text for "${info.hint}"`);
+  }
 });

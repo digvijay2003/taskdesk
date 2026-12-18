@@ -1,6 +1,6 @@
 // A single computer (no server mode, no people.json): the app, also the phone, adds a Claude account with setup-token
 // and saves a provider key through the API (accounts.ts startAddAccountLocal, providers.ts setLocalKey). The token
-// stays out of the terminal's login; Taskdesk's sessions get it once the person switches to that account.
+// stays out of the terminal's login; Dreamshift's sessions get it once the person switches to that account.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -56,7 +56,7 @@ const waitFor = async (id: string, states: string[]) => {
   throw new Error(`flow stuck in ${accounts.addAccountStatusLocal(id).state}`);
 };
 
-test('a Claude account added on a single computer: link, code, token kept by Taskdesk, never in a response', async () => {
+test('a Claude account added on a single computer: link, code, token kept by Dreamshift, never in a response', async () => {
   await assert.rejects(() => accounts.startAddAccountLocal({ email: 'not-an-email' }));
   const v0 = await accounts.startAddAccountLocal({ email: 'Alex@Example.com' });
   const v1 = await waitFor(v0.id, ['url', 'failed']);

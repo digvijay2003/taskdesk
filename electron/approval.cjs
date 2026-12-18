@@ -1,9 +1,9 @@
 // Approval cards (server/approval.ts) in the Mac app: the passkey page of another site opens as a small Chrome app
-// window (no tabs, no address bar), next to the Taskdesk window. Electron itself has no iCloud Keychain passkeys for
+// window (no tabs, no address bar), next to the Dreamshift window. Electron itself has no iCloud Keychain passkeys for
 // other sites (that needs Apple's browser entitlement); Chrome has them, so the passkey sheet of macOS shows there.
 // Chrome is only the nicer window here, never required: without it the page opens in the person's default browser
 // (main.cjs, `platform.findChrome`), which has passkeys too, and the person closes that tab.
-// When Taskdesk saw the approval, the card closes and the page asks to close that window again.
+// When Dreamshift saw the approval, the card closes and the page asks to close that window again.
 
 /** Whether a URL hostname names this machine (localhost / *.localhost, loopback, unspecified, or IPv4-mapped IPv6). */
 function isLocalHost(hostname) {
@@ -25,7 +25,7 @@ function approvalUrl(raw) {
   }
 }
 
-/** `open` arguments for a small Chrome app window on the page, right of `bounds` (the Taskdesk window) when it fits. */
+/** `open` arguments for a small Chrome app window on the page, right of `bounds` (the Dreamshift window) when it fits. */
 function openArgs(url, bounds, screen) {
   const w = 460;
   const h = 720;
@@ -54,8 +54,8 @@ end tell`;
 
 /**
  * AppleScript that brings the Chrome window on this page (this request: the whole address) to the front and activates
- * Chrome; it answers "true" when there was one. Without it the window opened behind the Taskdesk window (in full
- * screen too: Chrome puts it into Taskdesk's Space), so the person saw it flash and go, and every click opened another.
+ * Chrome; it answers "true" when there was one. Without it the window opened behind the Dreamshift window (in full
+ * screen too: Chrome puts it into Dreamshift's Space), so the person saw it flash and go, and every click opened another.
  */
 function frontScript(url) {
   const prefix = new URL(url).href;

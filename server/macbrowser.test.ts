@@ -1,5 +1,5 @@
 // The Mac side of "Send login to server" and of the shared Mac browser. The end-to-end test runs two throwaway headless
-// Chromiums: one as the Mac's Taskdesk Chrome, one as the server browser (skipped when no Chrome/Chromium is installed).
+// Chromiums: one as the Mac's Dreamshift Chrome, one as the server browser (skipped when no Chrome/Chromium is installed).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -99,8 +99,8 @@ test('server side: a socket left over from an ended tunnel is removed, so the ne
   fs.rmSync(sock);
 });
 
-test('send login to server: the Taskdesk Chrome’s cookies for one site arrive in the server browser, nothing else', { skip }, async () => {
-  // "Mac": the Taskdesk Chrome with a few test cookies (as if signed in), on 127.0.0.1 only.
+test('send login to server: the Dreamshift Chrome’s cookies for one site arrive in the server browser, nothing else', { skip }, async () => {
+  // "Mac": the Dreamshift Chrome with a few test cookies (as if signed in), on 127.0.0.1 only.
   const port = await mb.openChrome();
   await mb.withBrowser(port, (cdp) =>
     cdp.call('Storage.setCookies', {
@@ -165,7 +165,7 @@ test('passkeys in the person’s own Chrome: only a named profile, only the list
   assert.equal(mb.ownPasskeyProfile('login.acme.de'), null);
 });
 
-test('Send login goes to the server set here, else the one the desktop app shows (on the Taskdesk network with the proxy secret)', async () => {
+test('Send login goes to the server set here, else the one the desktop app shows (on the Dreamshift network with the proxy secret)', async () => {
   const conf = { server: '', ssh: '', passkeyProfile: '', passkeySites: [], passkeyRelayPort: 5711 };
   const secret = (s: string): Record<string, string> => (s === 'http://127.0.0.1:31000' ? { 'X-Taskdesk-Net': 'ab'.repeat(16) } : {});
   assert.deepEqual(mb.sendTarget(conf, 'http://127.0.0.1:31000', secret), { server: 'http://127.0.0.1:31000', headers: { 'X-Taskdesk-Net': 'ab'.repeat(16) } });

@@ -1,7 +1,7 @@
 import Foundation
 
 /// The demo: "Try the demo" on the pairing screen. A phone listener inside the app with sample tasks, so the app can be
-/// tried (and reviewed in the App Store and TestFlight) without a Taskdesk of one's own. Every request to `Demo.host`
+/// tried (and reviewed in the App Store and TestFlight) without a Dreamshift of one's own. Every request to `Demo.host`
 /// is answered here by `DemoURLProtocol`; nothing leaves the phone. A reply or a picked next step sets the task to work
 /// and, a few seconds later, it comes back with a done card, like an agent would. The sample tasks, chats, to-dos and
 /// issues are web/demo.json (a resource of the app), the same file the web, the desktop app and Android's Demo.kt read;

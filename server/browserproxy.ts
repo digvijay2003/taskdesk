@@ -6,7 +6,7 @@
 //
 // It speaks what Chrome sends to an HTTP proxy: CONNECT host:port (https, wss) and plain requests in absolute form
 // (http). Upstreams: socks5:// (host names go to the proxy, so DNS takes the exit's way too), http:// and https://
-// proxies (CONNECT), or direct. Loopback, the Taskdesk network and .local always go direct (Chrome's bypass list keeps them
+// proxies (CONNECT), or direct. Loopback, the Dreamshift network and .local always go direct (Chrome's bypass list keeps them
 // away from here anyway).
 //
 // It runs in the browser host (browserhost.ts: it lives as long as the Chromes that use it, through service restarts)
@@ -46,7 +46,7 @@ function loginOf(p: URL): { user: string; pass: string } | null {
   return { user: decodeURIComponent(p.username), pass: decodeURIComponent(p.password) };
 }
 
-/** Hosts that never take an exit: loopback, private and Taskdesk network (100.64.0.0/10) addresses and *.local (same as the old PAC). */
+/** Hosts that never take an exit: loopback, private and Dreamshift network (100.64.0.0/10) addresses and *.local (same as the old PAC). */
 export function isLocalHost(host: string): boolean {
   const h = host.toLowerCase().replace(/^\[|\]$/g, '');
   if (h === 'localhost' || h.endsWith('.localhost') || h === '::1' || h.endsWith('.local')) return true;

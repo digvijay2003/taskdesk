@@ -1,4 +1,4 @@
-// The desktop app's own page where it has no Taskdesk service (Windows): the welcome tour's "Where should your agents
+// The desktop app's own page where it has no Dreamshift service (Windows): the welcome tour's "Where should your agents
 // live?" (web/where.tsx), built with the web UI and shipped in resources/web (scripts/build-desktop.mjs). It loads
 // from taskdesk-app://local/where.html, a scheme of the app's own that serves only the files of that folder, so the
 // first start looks and works like the tour on a Mac or Linux instead of the plain start page (connect.cjs).

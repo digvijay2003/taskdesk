@@ -22,5 +22,7 @@
   "Change the key": "Taste ändern",
   "Key shortcut (e.g. ⇧⌘J or G X)": "Tastenkürzel (z. B. ⇧⌘J oder G X)",
   "Write keys with ⌃ ⌥ ⇧ ⌘ and one key, or two letters like G X. Leave empty for no key.": "Tasten mit ⌃ ⌥ ⇧ ⌘ und einer Taste angeben, oder zwei Buchstaben wie G X. Leer lassen für keine Taste.",
-  "Back to default": "Zurück zum Standard"
+  "Back to default": "Zurück zum Standard",
+  "{keys} is used by {names}.": "{keys} wird von {names} verwendet.",
+  "Use it here": "Hier verwenden"
 }

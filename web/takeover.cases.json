@@ -1,5 +1,5 @@
 {
-  "about": "Who sees a proposal card (web/takeover.ts proposalShown): a Bot takeover offer (proposal kind \"takeover\") only for the person it is offered to; every other proposal for everyone. me: the viewer's person id (null on a single-user Taskdesk). Run by web/takeover.test.ts, iOS TakeoverTests and Android TakeoverTest: change them together.",
+  "about": "Who sees a proposal card (web/takeover.ts proposalShown): a Bot takeover offer (proposal kind \"takeover\") only for the person it is offered to; every other proposal for everyone. me: the viewer's person id (null on a single-user Dreamshift). Run by web/takeover.test.ts, iOS TakeoverTests and Android TakeoverTest: change them together.",
   "cases": [
     { "name": "takeover, the person it is offered to", "proposal": { "kind": "takeover", "to": "td-bob", "from": "td-alice" }, "me": "td-bob", "shown": true },
     { "name": "takeover, the owner who offered it", "proposal": { "kind": "takeover", "to": "td-bob", "from": "td-alice" }, "me": "td-alice", "shown": false },

@@ -8,7 +8,7 @@ import { isMultiplayer } from './team.ts';
 import { CloseButton, Surface, keyAway } from './surface.tsx';
 import { ConnectorCatalog } from './ConnectorCatalog.tsx';
 import type { CatalogEntry } from './connectorCatalog.ts';
-import { Notice, Chip, Button, IconButton, Kbd, SkeletonRows, Dot } from "./ui.tsx";
+import { Notice, Chip, Button, IconButton, Kbd, Skeleton, SkeletonRows, Dot } from "./ui.tsx";
 import { useGithubLogin } from "./GithubSettings.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
@@ -209,7 +209,7 @@ export function Connectors({
                     {tr("Sign-in, repositories")} ›
                   </Button>
                   <span className="mrow-fill" />
-                  <span className="mrow-usage">{github === undefined ? "" : github ? tr("Signed in as {login}", { login: github }) : tr("Not signed in")}</span>
+                  <span className="mrow-usage">{github === undefined ? <Skeleton className="sk-val" /> : github ? tr("Signed in as {login}", { login: github }) : tr("Not signed in")}</span>
                   {github === null && onGithubSignIn && (
                     <Button size="sm" icon={<I.github />} onClick={onGithubSignIn} tip={tr("A one-time code in a terminal here, typed on github.com")}>
                       {tr("Sign in to GitHub")}
@@ -220,9 +220,15 @@ export function Connectors({
             </div>
           </>
         )}
-        {onConnect && (
+        {/* The catalog waits for what is connected: before that it would offer every service, connected ones too. */}
+        {onConnect && !data && !error && (
+          <div className="mgroup">
+            <SkeletonRows variant="settings" rows={3} label={tr("Loading…")} leading="icon" trailing="button" />
+          </div>
+        )}
+        {onConnect && data && (
           <ConnectorCatalog
-            connected={(data?.servers ?? []).map((s) => s.name)}
+            connected={data.servers.map((s) => s.name)}
             busy={connecting}
             onConnect={(e) => {
               // GitHub is its sign-in (the row above), never a key.
@@ -261,17 +267,20 @@ export function Connectors({
               <Chips all={all} on={r.servers} onToggle={(n) => setRule(i, { servers: toggle(r.servers, n) })} />
             </div>
           ))}
-          <div className="mrow">
-            <div className="mrow-main">
-              <span className="set-label">{tr("Every other folder")}</span>
-              <span className="mrow-usage">{def ? tr("{n} on · {local} local", { n: def.length, local: local(def) }) : tr("all {n} · {local} local", { n: all.length, local: local(null) })}</span>
-              <span className="mcp-all">
-                <Checkbox id={allId} checked={!def} onCheckedChange={(c) => setDef(c === true ? null : all.map((s) => s.name))} />
-                <Label htmlFor={allId}>{tr("All")}</Label>
-              </span>
+          {/* Not before the connectors are known: "all 0 · 0 local" would read as none at all. */}
+          {data && (
+            <div className="mrow">
+              <div className="mrow-main">
+                <span className="set-label">{tr("Every other folder")}</span>
+                <span className="mrow-usage">{def ? tr("{n} on · {local} local", { n: def.length, local: local(def) }) : tr("all {n} · {local} local", { n: all.length, local: local(null) })}</span>
+                <span className="mcp-all">
+                  <Checkbox id={allId} checked={!def} onCheckedChange={(c) => setDef(c === true ? null : all.map((s) => s.name))} />
+                  <Label htmlFor={allId}>{tr("All")}</Label>
+                </span>
+              </div>
+              {def && <Chips all={all} on={def} onToggle={(n) => setDef(toggle(def, n))} />}
             </div>
-            {def && <Chips all={all} on={def} onToggle={(n) => setDef(toggle(def, n))} />}
-          </div>
+          )}
         </div>
         {server && data && all.length === 0 && (
           <p className="acct-note">

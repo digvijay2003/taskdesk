@@ -2,7 +2,7 @@
 // IP (the "careful" exit, browsernet.ts), and an agent's actions on them are paced like a person's: a short pause
 // before a click, typing that takes a moment, and no page loads in quick succession on one site. One good IP keeps
 // its reputation only when what comes from it looks human. Not slow: about half a second to a second per action.
-// Only agents are paced; the live view (the person) and Taskdesk itself are not.
+// Only agents are paced; the live view (the person) and Dreamshift itself are not.
 
 /** CDP methods an agent's pacing applies to. */
 export function pacedMethod(method: string): boolean {

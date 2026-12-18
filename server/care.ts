@@ -1,13 +1,13 @@
 // Care: every install keeps itself healthy in the background (docs/care.md). One process per person, managed in
 // Settings › Maintenance:
 //   1. Detect: what fails goes into the person's failure log (<data>/care/<person>.json): a scheduled run that ends
-//      with `Failed:`, a gate that errors or times out, a job Taskdesk paused, a stuck Bot, a turn that ended in an
+//      with `Failed:`, a gate that errors or times out, a job Dreamshift paused, a stuck Bot, a turn that ended in an
 //      error. GET /api/care reads it.
 //   2. Repair at once: the first failure of a scheduled job (per job and day) starts a repair turn in that task
 //      (`startRepairs` in runner.ts, `careRepairPrompt`), no card. Setting `careRepair`, on by default.
 //   3. Nightly care: the nightly retro job (retro.ts) also checks updates, sweeps the failure log and reports
 //      upstream (`careNightlyNote`, added when the run starts).
-//   4. Upstream reports: failures whose cause is in Taskdesk itself become a GitHub issue in the Taskdesk repo
+//   4. Upstream reports: failures whose cause is in Dreamshift itself become a GitHub issue in the Dreamshift repo
 //      (setting `careReports`: `issue` by default, or `off`); without a GitHub login the private report
 //      endpoint (bugreport.ts). Masked like every bug report.
 // The pure parts are tested in care.test.ts.

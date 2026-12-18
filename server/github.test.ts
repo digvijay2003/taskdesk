@@ -28,9 +28,9 @@ test('the sign-in goes through Taskdesk\'s GitHub App, never the GitHub CLI\'s o
   // A shell command line: cmd.exe on Windows has no shebang and no single quotes, so the kit runs through node there.
   if (process.platform === 'win32') {
     assert.ok(cmd.startsWith(`"${process.execPath}" "`), cmd);
-    assert.match(cmd, /\\kit\\bin\\taskdesk" github login$/);
+    assert.match(cmd, /\\kit\\bin\\dreamshift" github login$/);
   } else {
-    assert.match(cmd, /\/kit\/bin\/taskdesk' github login$/);
+    assert.match(cmd, /\/kit\/bin\/dreamshift' github login$/);
   }
   assert.doesNotMatch(cmd, /gh auth login|--scopes/);
   assert.equal(GH_LOGIN_CARD, 'taskdesk github login');

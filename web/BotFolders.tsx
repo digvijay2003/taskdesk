@@ -1,6 +1,6 @@
 // A Bots folder's heading actions, the same in the sidebar and on the Bots page: on hover + (new subfolder) and ⋯
 // (New subfolder, Rename, Delete folder), the ⋯ menu also on right-click; + and Rename open a small form beside the
-// heading. A folder is a project (bot.company) or a subfolder in it (bot.unit), its path "Taskdesk / Growth / SEO".
+// heading. A folder is a project (bot.company) or a subfolder in it (bot.unit), its path "Dreamshift / Growth / SEO".
 import { useState, type ReactNode } from "react";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "./components/ui/popover.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "./components/ui/dropdown-menu.tsx";

@@ -1,5 +1,5 @@
 // "Bring my claude.ai connectors" (claudelogin.ts): a full Claude login of a person's own account, kept and renewed by
-// Taskdesk, whose owner's turns get the scopes so Claude Code loads their claude.ai connectors. Anthropic's token
+// Dreamshift, whose owner's turns get the scopes so Claude Code loads their claude.ai connectors. Anthropic's token
 // endpoint is a fake here.
 import { test } from 'node:test';
 import { until } from './testuntil.ts';

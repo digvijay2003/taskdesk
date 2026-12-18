@@ -1,4 +1,4 @@
-// The best open coding models on OpenRouter, kept current by Taskdesk itself (modelroute.ts uses them).
+// The best open coding models on OpenRouter, kept current by Dreamshift itself (modelroute.ts uses them).
 //
 // Two tiers: `best` (hard work; the default when a task runs on OpenRouter) and `cheap` (simple work). A weekly refresh
 // reads OpenRouter's models API (tool support, open weights, price), its public programming ranking and the list of

@@ -94,22 +94,28 @@ def render(doc, out, w, h):
     Image.open(out).convert("RGB").save(out)
 
 FEATURE = """<!doctype html><meta charset=utf-8><style>%(css)s
-body{background:#1c1917;color:#fafaf9}
-.brand{position:absolute;left:72px;top:64px;display:flex;align-items:center;gap:14px;font-size:26px;font-weight:600;letter-spacing:-.02em}
+@font-face{font-family:'Source Serif 4';src:url('%(serif)s') format('woff2');font-weight:400 700}
+body{background:radial-gradient(56%% 72%% at 34%% 42%%,rgba(255,194,77,.14) 0%%,rgba(245,110,30,.10) 38%%,rgba(9,11,18,0) 74%%),#090B12;color:#fafaf8}
+.brand{position:absolute;left:72px;top:64px;display:flex;align-items:center;gap:14px;font-family:'Source Serif 4',Georgia,serif;font-size:30px;font-weight:600;letter-spacing:-.025em}
 .brand img{width:44px;height:44px;border-radius:11px}
 .h{position:absolute;left:72px;top:176px;font-size:62px;font-weight:620;line-height:1.04;letter-spacing:-.034em}
-.s{position:absolute;left:72px;top:330px;font-size:23px;color:#a8a29e;line-height:1.35;width:430px;letter-spacing:-.01em}
-.ph{position:absolute;left:598px;top:58px;width:360px;padding:12px;background:#0c0a09;border-radius:52px;box-shadow:0 0 0 2px #44403c inset}
+.s{position:absolute;left:72px;top:330px;font-size:23px;color:rgba(250,250,248,.72);line-height:1.35;width:430px;letter-spacing:-.01em}
+.ph{position:absolute;left:598px;top:58px;width:360px;padding:12px;background:#0c0a09;border-radius:52px;box-shadow:0 0 0 2px rgba(255,255,255,.14) inset}
 .ph img{display:block;width:100%%;border-radius:40px}
 </style><body>
-<div class=brand><img src='%(icon)s'>Taskdesk</div>
+<div class=brand><img src='%(icon)s'>Dreamshift</div>
 <div class=h>Your agents ask.<br>You decide.</div>
 <div class=s>Answer, approve and sign in for the AI agents on your own server.</div>
 <div class=ph><img src='%(shot)s'></div></body>"""
 
 def feature(raw, out):
     css = CSS % {"font": (HERE / "fonts/geist.woff2").as_uri(), "w": 1024, "h": 500}
-    doc = FEATURE % {"css": css, "icon": (HERE.parent / "android/play/icon-512.png").as_uri(), "shot": pathlib.Path(raw).resolve().as_uri()}
+    doc = FEATURE % {
+        "css": css,
+        "serif": (HERE.parent / "web/fonts/source-serif-4.woff2").as_uri(),
+        "icon": (HERE.parent / "android/play/icon-512.png").as_uri(),
+        "shot": pathlib.Path(raw).resolve().as_uri(),
+    }
     render(doc, out, 1024, 500)
     print(out)
 

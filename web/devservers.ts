@@ -14,7 +14,7 @@ const LOCAL = new Set(['localhost', '127.0.0.1', '[::1]', '0.0.0.0']);
 /** The dev server a preview address belongs to: the same address (origin), else the same port on this server's own name
  *  or a local address. Only configured ones (a server whose config is gone cannot be started again). */
 export function devServerFor(pageUrl: string, servers: DevServer[]): DevServer | null {
-  // A dev server on the Taskdesk network shows through its share link (server/devservers.ts): the same share id, in
+  // A dev server on the Dreamshift network shows through its share link (server/devservers.ts): the same share id, in
   // any of its forms (the deep link, `/s/<id>/`, `<id>.share.localhost`), is the same server.
   let host = '';
   try {

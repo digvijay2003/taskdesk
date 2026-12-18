@@ -16,7 +16,7 @@ everyone: [../android.md](../android.md).
 | iPad keyboard shortcuts (`keyboardShortcut`, ⌘ and ⌃⌘) | `Shortcuts` in `Wide.kt`, handled in `MainActivity.dispatchKeyEvent`: Ctrl+1…4 tabs, Ctrl+N new task, Ctrl+R refresh (in a chat also the reply box), Ctrl+[ back, Ctrl+Shift+S list, Ctrl+Shift+A archive; Ctrl+Enter sends in the reply box | Listed in Android's shortcut helper (Meta+/). |
 | `Dock.swift` (question card, done card, "?", remind chips, commands) | `Dock.kt` | docs/cards.md is the spec for both. |
 | `Todos.swift` | `TodosScreen` | `/api/todos`. |
-| `VoiceNote.swift`, `VoiceOutbox.swift`, `Dictation.swift` | `AudioRecord` 16 kHz mono WAV (`Voice.kt`) → `/api/voice`; a voice reply or voice task goes through `VoiceOutbox.kt` (kept on the phone until Taskdesk has it: Retry and Delete in the chat, Send and Delete in New chat; a voice task's id is picked on the phone, so a retry never starts it twice); later sends wait for it (`SendOrder`, `Store.inOrder`), the chat's offline cache is `ChatCache.kt` | Same server side (voice.ts). |
+| `VoiceNote.swift`, `VoiceOutbox.swift`, `Dictation.swift` | `AudioRecord` 16 kHz mono WAV (`Voice.kt`) → `/api/voice`; a voice reply or voice task goes through `VoiceOutbox.kt` (kept on the phone until Dreamshift has it: Retry and Delete in the chat, Send and Delete in New chat; a voice task's id is picked on the phone, so a retry never starts it twice); later sends wait for it (`SendOrder`, `Store.inOrder`), the chat's offline cache is `ChatCache.kt` | Same server side (voice.ts). |
 | `Drafts`, `QuoteDrafts` | `Drafts.kt`: the reply box's text and quote per task, kept across leaving the task and app restarts; a reply that did not go out (also from a notification) comes back into it | Unpairing forgets them. |
 | `Push.swift` (APNs, categories, actions, retract) | `FirebaseMessagingService`, notification channels per kind, actions | Data-only messages: the app builds the notification itself. |
 | `MediaViewer.swift`, `AttachmentDraft.swift`, `FilePaste.swift` | `MediaLoader` (no image library) + a zoomable pager; Photo Picker; share target; images and files pasted into the reply box (keyboard image insert, clipboard; `ui/Paste.kt`, copied into `cache/paste`) and the attach menu's Paste | `/media`, `/api/upload`. |
@@ -48,13 +48,13 @@ then the app installs as an APK from the GitHub Actions run and works without pu
 ## Decisions taken in phase 1
 
 - Min SDK 28 (Android 9), target the newest stable SDK. Kotlin, Compose, Material 3, no cross-platform layer.
-- Package `dev.taskdesk.mobile` (like the iPhone's default bundle id); forks change `applicationId`.
+- Package `dev.dreamshift.mobile` (`namespace` stays `dev.taskdesk.mobile`); forks change `applicationId`.
 - Firebase values come from Gradle properties (`taskdesk.fcm.*`), not a checked-in `google-services.json`: a build
   without them runs without push, like an iPhone build without the push entitlement.
 - Polling every 4 s like the iPhone; no WebSocket for the task lists (the phone listener has none). Only the server browser's live view uses a WebSocket (phase 5).
 - Every dependency pinned to an exact version that is at least 3 days old (the repo's supply-chain rule), Gradle wrapper
   with its checksum.
-- Cleartext HTTP is allowed in the network security config only to 127.0.0.1: the app talks only to its own Taskdesk
+- Cleartext HTTP is allowed in the network security config only to 127.0.0.1: the app talks only to its own Dreamshift
   network node's proxy there.
 - Notifications open the task.
 
@@ -129,7 +129,7 @@ then the app installs as an APK from the GitHub Actions run and works without pu
   or English), German or English. Older phones show no preview.
 - Usage: Claude accounts in their order with badges (In use, Limited, Skipped, Token rejected), "N chats running",
   when checked, pull to check now, "+" to add one; the other providers grouped by vendor with their model groups.
-- Offline: when the Taskdesk does not answer, the app shows what it has and sends nothing ("Offline · view only").
+- Offline: when the Dreamshift does not answer, the app shows what it has and sends nothing ("Offline · view only").
   The task list and the last 30 chats (400 events each) are kept in the app's own files (`ChatCache.kt`, never backed
   up), so the app opens on them at once; Disconnect deletes them.
 
@@ -147,7 +147,7 @@ then the app installs as an APK from the GitHub Actions run and works without pu
 
 ## Local browser
 
-The pages an agent opens with `ui` open_local_browser (`Task.localBrowserPages`) show like on the iPhone: the chat's Local browser button lists them (tinted while the newest is not shown yet), a page the agent opens while the chat is open is offered by a banner under the bar, and on a foldable or a two-screen phone the local browser stands beside the chat. `Panes.kt` (pure, `PanesTest`) decides the split: a separating vertical fold or hinge from Jetpack WindowManager (`androidx.window`) puts the chat on one side and the local browser on the other, else a window from 600 dp wide goes side by side, else the local browser is full screen. A task's files load on the WebView's own origin `https://preview.taskdesk.invalid`, which never goes to the network: `shouldInterceptRequest` (`ui/LocalBrowserScreen.kt`) answers each request through `Api.previewFile` with the bearer token and, on the Taskdesk network, the node's secret; a redirect becomes a page that goes on (a WebView takes no 3xx there). Rules in `LocalBrowser.kt` (`LocalBrowserTest`).
+The pages an agent opens with `ui` open_local_browser (`Task.localBrowserPages`) show like on the iPhone: the chat's Local browser button lists them (tinted while the newest is not shown yet), a page the agent opens while the chat is open is offered by a banner under the bar, and on a foldable or a two-screen phone the local browser stands beside the chat. `Panes.kt` (pure, `PanesTest`) decides the split: a separating vertical fold or hinge from Jetpack WindowManager (`androidx.window`) puts the chat on one side and the local browser on the other, else a window from 600 dp wide goes side by side, else the local browser is full screen. A task's files load on the WebView's own origin `https://preview.taskdesk.invalid`, which never goes to the network: `shouldInterceptRequest` (`ui/LocalBrowserScreen.kt`) answers each request through `Api.previewFile` with the bearer token and, on the Dreamshift network, the node's secret; a redirect becomes a page that goes on (a WebView takes no 3xx there). Rules in `LocalBrowser.kt` (`LocalBrowserTest`).
 
 ## Decisions taken in phase 4 (Protected)
 
@@ -165,7 +165,7 @@ The pages an agent opens with `ui` open_local_browser (`Task.localBrowserPages`)
   tokens").
 - Phone-held accounts (until 2027-06-30, `PHONE_ACCOUNTS_UNTIL` in `server/vault.ts`): nothing adds new ones; the
   sign-in of one added earlier stays in the Keystore, and each approval mints one access token for that mode with
-  `vault/OAuth.kt` `token` (`GET /api/vault?platform=android` gives the app its client). Their row points to Taskdesk ›
+  `vault/OAuth.kt` `token` (`GET /api/vault?platform=android` gives the app its client). Their row points to Dreamshift ›
   Connectors, where "Sign in again on the server" moves them to the server. Its requests show only on the phone that
   holds its sign-in.
 - Computer guard (each signature its own prompt, see the review below): the same commit-then-reveal pairing (one code covers the guard key, the computer's logins key and
@@ -177,17 +177,17 @@ The pages an agent opens with `ui` open_local_browser (`Task.localBrowserPages`)
   app, every other request refused, no file or content access, and the SDK's requests through a small JS bridge that
   OkHttp sends only to 1Password's hosts. What an approval signs is what the request shows (the signed text itself).
 - SMS codes: no Shortcuts automation on Android, but the SMS User Consent API of Google Play services: while a request
-  is open and the app is in front, Android asks once whether Taskdesk may read the next SMS; on Allow the code fills
+  is open and the app is in front, Android asks once whether Dreamshift may read the next SMS; on Allow the code fills
   the field (kept in memory 10 min, never on disk). No SMS permission. Without Play services the code is typed.
 - Approvals pop up over every screen (`ApprovalPopup`, one at a time, Later hides it here), a task's own requests show
   as a card in its chat (`ApprovalsCard`), and Settings has Access › Protected and Your computer (the latter on a
   server). A notification's `open: vault|mac` + `grant` opens the page with that request in front.
 
-- Taskdesk's own vaults (docs/passwords.md, "On the phone"): Settings › Passwords and keys lists them; a vault
+- Dreamshift's own vaults (docs/passwords.md, "On the phone"): Settings › Passwords and keys lists them; a vault
   opens with one approval (its `keep` box, then the fields on the phone), shows logins, cards, notes and one-time
   codes, and changes its level (less protection hands the key over once). While a vault is open, New login, Edit
   ("Generate a strong password") and Delete work on the phone: only changed fields go, each sealed here to the
-  vault's key (`PwEdit` in `vault/Passwords.kt`, tested in `PwEditTest`). Taskdesk is also the phone's autofill
+  vault's key (`PwEdit` in `vault/Passwords.kt`, tested in `PwEditTest`). Dreamshift is also the phone's autofill
   service and, from Android 14, a Credential Manager provider (`autofill/`): locked suggestions from the cached vaults,
   each fill behind the approval in `FillActivity`. Tests `PasswordsTest` (a vault the real `pwstore.ts` made,
   `server/pwstore.cases.json` from `scripts/pwstore-cases.ts`).
@@ -198,7 +198,7 @@ A review of the phase 4 code from the threat model of docs/logins.md (a hacked s
 open or reveal what the person did not see). Fixed in this phase:
 
 - Item-vault tokens: the phone remembers every vault it has seen as an item vault (and its own write tokens of vaults
-  it added) and never hands such a token to Taskdesk, whatever a login request lists (`ItemVaults` in
+  it added) and never hands such a token to Dreamshift, whatever a login request lists (`ItemVaults` in
   `vault/Approve.kt`). Before, a hacked server could slip an item vault's sealed token into a request's `sealed` and
   get it with one approval.
 - OAuth endpoints: Google's and Microsoft's authorize and token addresses are fixed in the app (`OAuth.ENDPOINTS`);
@@ -249,11 +249,11 @@ scopes. (The sealed box's AAD names its purpose since 06.12.2026, docs/logins.md
 - Fit (default on): the page is laid out for the stage (`viewport`), a "desktop site" switch in the ⋮ menu. Tabs: a
   strip under the address bar plus the list in ⋮; Back, Forward, Reload, New tab, Pause agents as on the web.
 - The demo (`DemoLive.kt`) answers like a server browser with pictures in the app's assets (rendered from
-  `android/demo-live/*.html`), so the live view can be tried and reviewed without a Taskdesk.
+  `android/demo-live/*.html`), so the live view can be tried and reviewed without a Dreamshift.
 
 ## Release (Google Play)
 
-- Package `dev.taskdesk.mobile`, target SDK 36 (Google Play wants API 36 for new apps and updates since 31.08.2026).
+- Package `dev.dreamshift.mobile`, target SDK 36 (Google Play wants API 36 for new apps and updates since 31.08.2026).
   Play App Signing: Google holds the app signing key; we sign with an upload key (RSA 4096, alias `upload`), kept out
   of the repo (the maintainers' key store has a backup). A lost upload key is reset in the Play Console, not lost for good.
 - `app/build.gradle.kts` signs `release` only when `TASKDESK_UPLOAD_KEYSTORE` (path), `TASKDESK_UPLOAD_KEYSTORE_PASSWORD`,
@@ -272,7 +272,7 @@ scopes. (The sealed box's AAD names its purpose since 06.12.2026, docs/logins.md
   named "<versionName> (build <versionCode>)"), so the next run knows what is new; the older `android-v<versionName>`
   tags count too.
 - Channels: internal testing is `edge` (the maintainers), open testing (track `beta`, opt in at
-  https://play.google.com/apps/testing/dev.taskdesk.mobile) is `beta`, production is `stable`. A build moves on only
+  https://play.google.com/apps/testing/dev.dreamshift.mobile) is `beta`, production is `stable`. A build moves on only
   through [Promote](../RELEASING.md#review-the-github-release-notes-before-publishing), which makes the
   newest `android-b*` (or older `android-v*`) build on or before the promoted commit that track's release (`scripts/play-promote.mjs`, Play
   Developer API edits, status completed, the release notes it had on internal). The service account may only
@@ -295,17 +295,17 @@ scopes. (The sealed box's AAD names its purpose since 06.12.2026, docs/logins.md
 ### The Play Console
 
 - Account: an organisation account (not a personal one, so no 12-tester closed test is needed before
-  production). App `dev.taskdesk.mobile`, production in 177 countries and regions, managed publishing off (an approved
+  production). App `dev.dreamshift.mobile`, production in 177 countries and regions, managed publishing off (an approved
   review goes live at once).
 - Store listing assets in `android/play/`: phone screenshots (1080 × 1920, from the demo, see its README), the feature
   graphic (1024 × 500, `feature.html`) and the 512 px icon. The texts live in the Play Console (Grow users › Store
   presence › Store listings).
 - Data safety (App content): data is collected: device or other IDs (the push token, for app functionality, sent to
-  the person's own Taskdesk); nothing shared with third parties; encrypted in transit; no account creation in the
+  the person's own Dreamshift); nothing shared with third parties; encrypted in transit; no account creation in the
   app. The live view, tasks and messages go only to the person's own server, which the developer never sees.
 - Content rating (IARC): category "All other app types", "the app features or promotes online content", no other
   descriptors: Everyone / PEGI 3 / USK 0. The live view is covered by the online content answer.
-- Privacy policy: `https://taskdesk.dev/privacy` (also linked in the app, `ui/Privacy.kt`).
+- Privacy policy: `https://dreamshift.dev/privacy` (also linked in the app, `ui/Privacy.kt`).
 - Sign-in for the review: App content › App access points the reviewers to "Try the demo" ([../android.md](../android.md),
   "The demo, push and privacy").
 

@@ -1,4 +1,4 @@
-// Shared sounds for "Sound when a task needs you" (web/sound.ts): anyone on this Taskdesk adds an audio file once and
+// Shared sounds for "Sound when a task needs you" (web/sound.ts): anyone on this Dreamshift adds an audio file once and
 // everyone here can pick it (on a shared server the whole team, on a Mac this Mac). Files in <data>/sounds/, the list
 // in <data>/sounds/index.json. Who picked which sound stays on each device.
 import { createHash } from 'node:crypto';

@@ -107,7 +107,7 @@ const sameSlug = (slug: string) => loadVaults().vaults.filter((x) => slugOf(x.na
 export async function putToken(v: VaultToken): Promise<void> {
   const slug = slugOf(v.name);
   const clash = sameSlug(slug).find((x) => x.account !== v.account);
-  if (clash) throw new Error(`"${clash.name}" (${clash.account}) is set up here already and has the same name as "${v.name}" (${v.account}). Taskdesk knows vaults by name: rename one of them in 1Password, then run the setup again.`);
+  if (clash) throw new Error(`"${clash.name}" (${clash.account}) is set up here already and has the same name as "${v.name}" (${v.account}). Dreamshift knows vaults by name: rename one of them in 1Password, then run the setup again.`);
   const r = await helperCall('token-put', { name: keychainName(v), token: v.token });
   if (r.ok !== true) throw new Error(String(r.error ?? 'The Keychain refused the token.'));
   const s = loadVaults();
@@ -488,7 +488,7 @@ export async function onRead(m: Record<string, unknown>): Promise<Record<string,
   const key = trustedPhoneKey();
   if (!key || !config) return { ok: false, error: 'This computer has no paired phone or no logins config yet.' };
   const r = readRelease(key, m.text, m.signature);
-  if (!r || r.person !== config.person || r.id !== m.grant || !once(String(m.signature))) return { ok: false, error: 'The signed release is not valid here (update Taskdesk on the phone if this keeps happening).' };
+  if (!r || r.person !== config.person || r.id !== m.grant || !once(String(m.signature))) return { ok: false, error: 'The signed release is not valid here (update Dreamshift on the phone if this keeps happening).' };
   const { items, errors } = await readItems(r.items, r.vaults);
   return { ok: Object.keys(items).length > 0, items, ...(errors.length ? { error: errors.join('; ').slice(0, 300) } : {}) };
 }
@@ -499,7 +499,7 @@ export async function onChange(m: Record<string, unknown>, send: Send): Promise<
   const key = trustedPhoneKey();
   if (!key || !config) return { ok: false, error: 'This computer has no paired phone or no logins config yet.' };
   const r = readChange(key, m.text, m.signature, Date.now(), m.secrets);
-  if (!r || r.payload.person !== config.person || r.payload.id !== m.grant) return { ok: false, error: 'The signed change is not valid here (update Taskdesk on the phone if this keeps happening).' };
+  if (!r || r.payload.person !== config.person || r.payload.id !== m.grant) return { ok: false, error: 'The signed change is not valid here (update Dreamshift on the phone if this keeps happening).' };
   // Sent again (the answer got lost): the first result, nothing runs twice.
   const ran = loadDone()[r.payload.id];
   if (ran) return ran.result ?? { ok: false, error: 'This change ran on the computer already (or is running).' };

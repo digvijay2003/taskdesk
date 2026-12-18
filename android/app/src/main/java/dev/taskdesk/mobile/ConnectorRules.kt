@@ -61,7 +61,7 @@ object ConnectorRules {
     fun isBad(c: LoginConnector, page: LoginsPage): Boolean =
         !c.ok || page.broken.any { it.id == "connector:${c.name}" } || keysOf(c).any { stored(it, page)?.check?.ok == false }
 
-    /** Taskdesk's own key to the connectors: listed, never replaced from the phone. */
+    /** Dreamshift's own key to the connectors: listed, never replaced from the phone. */
     fun isGateway(s: LoginSecret): Boolean = s.service == "taskdesk" && s.name == "TASKDESK_KIT_GATEWAY_TOKEN"
 
     /** The one button that fixes a broken item, right in "Needs you". */
@@ -96,7 +96,7 @@ object ConnectorRules {
             (if (c.group != "protected") listOf<Action>(Action.Remove(c.name)) else emptyList())
 
     /** Connect a service, as the web's Connect (web/Logins.tsx `connect`): a browser login or a service without sign-in
-     *  is added at once; a key, an own OAuth app or an account needs more than a tap, so a Taskdesk task does it. */
+     *  is added at once; a key, an own OAuth app or an account needs more than a tap, so a Dreamshift task does it. */
     fun connectsAtOnce(e: LoginCatalogItem): Boolean = (e.how == "login" || e.how == "none") && e.add.isNotBlank()
 
     /** A pasted connector address: Search adds it at once (the web's search box). */
@@ -253,9 +253,9 @@ object ConnectorRules {
     fun how(how: String): Cell? {
         val (icon, short, text) = when (how) {
             "login" -> Triple("globe", "Sign-in", "Sign in in a small window") // i18n-ignore: translated below
-            "key" -> Triple("key", "API key", "A Taskdesk task gets the API key for you") // i18n-ignore: translated below
-            "app" -> Triple("apps", "Own app", "A Taskdesk task sets up the sign-in for you") // i18n-ignore: translated below
-            "account" -> Triple("account", "Account", "A Taskdesk task signs in the account with you") // i18n-ignore: translated below
+            "key" -> Triple("key", "API key", "A Dreamshift task gets the API key for you") // i18n-ignore: translated below
+            "app" -> Triple("apps", "Own app", "A Dreamshift task sets up the sign-in for you") // i18n-ignore: translated below
+            "account" -> Triple("account", "Account", "A Dreamshift task signs in the account with you") // i18n-ignore: translated below
             "none" -> Triple("ban", "No sign-in", "No sign-in needed") // i18n-ignore: translated below
             else -> return null
         }
@@ -265,7 +265,7 @@ object ConnectorRules {
     /** Why a level is not open to a connector today (web/Logins.tsx levelOff), one line in its level menu. */
     fun levelOff(c: LoginConnector, l: String): String = when (l) {
         "free" -> tr("Its sign-in stays on your phone, so a chat always asks you there first.")
-        "approval" -> c.levelWhy ?: tr("“Asks you” needs Taskdesk on a shared server: the approval goes to your phone.")
+        "approval" -> c.levelWhy ?: tr("“Asks you” needs Dreamshift on a shared server: the approval goes to your phone.")
         else -> ""
     }
 
@@ -302,7 +302,7 @@ object AccountRules {
     /** "Use this account": every account but the one in use and one whose login Claude refused. */
     fun canUse(a: AccountUsage): Boolean = a.active != true && !rejected(a)
 
-    /** "Sign in again" (Taskdesk's automatic re-login): a known account whose login Claude refused. */
+    /** "Sign in again" (Dreamshift's automatic re-login): a known account whose login Claude refused. */
     fun canRelogin(a: AccountUsage): Boolean = a.id != null && rejected(a)
 
 
@@ -315,7 +315,7 @@ object AccountRules {
         if (noModel) tr("No AI model is connected yet. Connect one, then reply to go on.") to tr("Connect a model")
         else if (login) tr("Claude login expired.") to tr("Sign in again")
         else if (removed != null) tr("{provider} was removed. Pick another model to go on.", "provider" to removed) to tr("Switch account")
-        else if (failed != null) tr("{provider} could not finish the turn. Taskdesk goes on when another subscription has room.", "provider" to failed) to tr("Switch account")
+        else if (failed != null) tr("{provider} could not finish the turn. Dreamshift goes on when another subscription has room.", "provider" to failed) to tr("Switch account")
         else tr("The Claude account hit its usage limit. Switch the account and the chat goes on.") to tr("Switch account")
 }
 
@@ -334,7 +334,7 @@ object PeopleRules {
         return teammate(t, v, people)
     }
 
-    /** The owner of a teammate's task (null for my own tasks and in single-user Taskdesk). */
+    /** The owner of a teammate's task (null for my own tasks and in single-user Dreamshift). */
     fun teammate(t: TaskItem, v: Viewer, people: Map<String, PersonItem>): PersonItem? {
         val o = t.owner ?: return null
         if (!v.multiplayer || o == v.person) return null

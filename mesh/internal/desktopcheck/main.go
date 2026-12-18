@@ -1,5 +1,5 @@
-// desktopcheck: a whole Taskdesk network on one machine for the desktop app's check (scripts/mesh-desktop-check.sh):
-// a DERP relay, the pinned Headscale (HEADSCALE_BIN), and a stand-in Taskdesk server on the network ("taskdesk", tagged
+// desktopcheck: a whole Dreamshift network on one machine for the desktop app's check (scripts/mesh-desktop-check.sh):
+// a DERP relay, the pinned Headscale (HEADSCALE_BIN), and a stand-in Dreamshift server on the network ("taskdesk", tagged
 // like the real one) whose page names the login that reached it. It prints one invite link per line for the person
 // alice@taskdesk.invalid (as server/mesh.ts makes them), one per -codes, then -bob codes for a second person,
 // bob@taskdesk.invalid (the same computer joins again as another person, #1112), and runs until stdin closes.
@@ -161,7 +161,7 @@ unix_socket_permission: "0770"
 		login := who.UserProfile.LoginName
 		log.Printf("request %s %s from %s (host %s)", r.Method, r.URL.Path, login, r.Host)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		fmt.Fprintf(w, "<!doctype html><title>Taskdesk %s</title><body>Taskdesk for %s, host %s</body>", login, login, r.Host)
+		fmt.Fprintf(w, "<!doctype html><title>Dreamshift %s</title><body>Dreamshift for %s, host %s</body>", login, login, r.Host)
 	}))
 
 	alice := user("alice@taskdesk.invalid")

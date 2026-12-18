@@ -64,7 +64,7 @@ test('fork from before a compaction makes no session, so the history is handed o
   const t = store.createTask({ prompt: 'p', cwd: dir, model: 'mock', provider: p.id });
   const sid = 'loop-fork-compacted';
   const messages = [
-    { role: 'user', content: '[Taskdesk: the earlier part of this conversation was compacted. Its summary:\ns\n]' },
+    { role: 'user', content: '[Dreamshift: the earlier part of this conversation was compacted. Its summary:\ns\n]' },
     { role: 'assistant', content: 'Understood.' },
     { role: 'user', content: 'three' },
     { role: 'assistant', content: 'a3' },

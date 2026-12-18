@@ -56,7 +56,7 @@ const isLocalUrl = (url) => {
   }
 };
 
-/** The id of a saved server: "net:<control host>" on the Taskdesk network, "local" for the app's own, else its key. */
+/** The id of a saved server: "net:<control host>" on the Dreamshift network, "local" for the app's own, else its key. */
 function idOf({ url, mesh }) {
   if (mesh?.control) {
     try {

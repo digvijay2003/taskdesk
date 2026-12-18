@@ -3,7 +3,7 @@
 // about 34 KB each), copied into 724 tasks although there were only 25 different lists. So a list is kept once: in
 // memory every task with the same list shares one array (`intern`), and on disk tasks.json names it by its hash
 // (`commandsRef`) while the lists are in task-commands.json, rewritten only when the set of lists changes. An older
-// Taskdesk that reads this tasks.json only misses the lists until each task's next session reports them again.
+// Dreamshift that reads this tasks.json only misses the lists until each task's next session reports them again.
 // Pure, tested in taskfile.test.ts.
 
 import crypto from 'node:crypto';
@@ -74,7 +74,7 @@ export function keepOnly(commands: Record<string, unknown[]>) {
 /** tasks.json kept as one JSON text per task (as UTF-8 bytes), so a write stringifies only the tasks that changed
  *  since the last one (a busy server rewrote 1600 tasks, about 15 ms, once a second for a handful of changed ones) and
  *  only copies the bytes of the rest. The file is byte for byte what `JSON.stringify(toDisk(tasks).tasks)` gives, so
- *  every reader (also an older Taskdesk after a rollback) reads it as before. `changed(id)` must be called for every
+ *  every reader (also an older Dreamshift after a rollback) reads it as before. `changed(id)` must be called for every
  *  change of a task; `all()` when that is not known (every task is stringified at the next write).
  *  As a net for a change made past the store, each write also stringifies a few more tasks in turn (all of them over
  *  `sweepWrites` writes, about a minute on a busy server, so no write stalls), writes their new text and reports the

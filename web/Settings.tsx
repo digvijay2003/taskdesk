@@ -1,7 +1,7 @@
 import { PHONE_QUERY, useMedia } from "./useMedia.ts";
-// Settings (⌘, · the gear in the sidebar · ⌘K "Settings"): every setting of Taskdesk on one screen, like the
+// Settings (⌘, · the gear in the sidebar · ⌘K "Settings"): every setting of Dreamshift on one screen, like the
 // iPhone's Settings. Left the sections, right the open one. The heavy sections are the existing dialogs
-// (accounts, connectors, Your Mac, places, iPhone pairing, Taskdesk Chrome), drawn inside <Embedded> so they keep
+// (accounts, connectors, Your Mac, places, iPhone pairing, Dreamshift Chrome), drawn inside <Embedded> so they keep
 // their own state and calls; App passes them in `panes`. The small switches live here and call App's toggles.
 import { ariaKeys, keyText, onlyModKey } from "./keys.ts";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
@@ -738,7 +738,7 @@ export function BrowserNotify({ onChange }: { onChange: (on: boolean) => void })
   );
 }
 
-/** Web Push of this browser (web/webpush.ts): notifications also with no Taskdesk tab open. Shown once the browser's
+/** Web Push of this browser (web/webpush.ts): notifications also with no Dreamshift tab open. Shown once the browser's
  *  notifications are on. */
 export function WebPushRow({ onEndpoint }: { /** this browser's subscription as it changes (null: none) */ onEndpoint?: (endpoint: string | null) => void } = {}) {
   const tr = useT();
@@ -778,7 +778,7 @@ export function WebPushRow({ onEndpoint }: { /** this browser's subscription as 
       .then(() => setEndpoint(null))
       .catch(fail);
   return (
-    <SetRow label={tr("With no tab open")} tip={tr("Web Push: a notification also when no Taskdesk tab is open. End to end encrypted; the browser's push service sees only ciphertext")}>
+    <SetRow label={tr("With no tab open")} tip={tr("Web Push: a notification also when no Dreamshift tab is open. End to end encrypted; the browser's push service sees only ciphertext")}>
       {note?.warn && (
         <InfoTip warn side="end" label={tr("With no tab open")}>
           {note.text}

@@ -32,6 +32,6 @@ test('the same files and version give the same bytes; the beta item\'s package h
   assert.ok(!readFileSync(buildAt('--taskdesk-version', '0.5.0')).equals(readFileSync(buildAt('--taskdesk-version', '0.6.0'))))
   const file = buildAt('--taskdesk-version', '0.5.1-beta.1', '--channel', 'beta')
   assert.ok(file.endsWith('chrome-extension-beta-0.5.1-beta.1.zip'))
-  assert.equal(manifestOf(file).name, 'Taskdesk Beta')
+  assert.equal(manifestOf(file).name, 'Dreamshift Beta')
   assert.throws(() => buildAt('--channel', 'edge'))
 })

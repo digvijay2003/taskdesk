@@ -1,10 +1,10 @@
 # Chat canary
 
-Chats are what Taskdesk is for: a message with images and files, an answer on every model, every kind of card, every
+Chats are what Dreamshift is for: a message with images and files, an answer on every model, every kind of card, every
 click on a card, a model switch in the middle of a chat. The unit tests check each part against fakes and recorded
 streams. They stay green when a provider changes its CLI, its events, its tool schemas or its limits, so a broken chat
 was first seen by the people who use it. The chat canary closes that gap: it runs the same chat scenarios against the
-real models through a real Taskdesk, every night.
+real models through a real Dreamshift, every night.
 
 ## What it does
 
@@ -26,6 +26,9 @@ and keeps the prompt cache warm. The catalog today:
 | `ask-multi` | Question card with `multi`: several picks reach the agent |
 | `ask-input` | Question card with a text field: the written answer reaches the agent |
 | `ask-explain` | A question on an option (`?`): the agent answers on the card (`card_answer`), the card stays open, then a pick |
+| `ask-fields` | Question card with form `fields`: filled values are sent as `"label: value"` lines |
+| `ask-commands` | Question card with a `commands` entry: Run executes it in the terminal and returns the output to the agent |
+| `decisions-stack` | Decision stack (`decisions`): decide cards, flush with Send now, mark cards done and finish |
 | `done-next` | Done card with a next step: the click sends its reply to the agent |
 | `media-out` | The agent shows an image on its card and `/media` serves it |
 | `handover` | The chat moves to the next engine of the run, which still knows what was said before |
@@ -36,7 +39,7 @@ Besides the scenarios, every row of every chat must fit the ChatItem contract
 
 During every canary run the instance also records each engine's native raw event stream (`TASKDESK_RECORD_RAW_STREAMS`,
 `server/engines/rawrecord.ts`: Claude SDK messages, Codex app-server/SDK events, ACP `session/update` notifications,
-and Taskdesk's own loop events) under `<out>/raw-streams/<engine>.ndjson`. At the end of the run `streamDiff`
+and Dreamshift's own loop events) under `<out>/raw-streams/<engine>.ndjson`. At the end of the run `streamDiff`
 (`scripts/chat-canary-lib.mjs`) compares the observed event signatures against `server/engines/fixtures/<engine>/`
 (plus `server/fixtures/codex-appserver/` for Codex), writes `stream-diff.json`, and lists any unknown provider event
 types under `## Stream drift vs fixtures` in `report.md`. New event types also wake the nightly check so they are
@@ -50,7 +53,7 @@ expected next steps or media, a code word from the image, the file, the note or 
 
 To catch UI, card interaction, upload, media and handover regressions on every pull request without paying for live
 models, `node scripts/chat-e2e.mjs` runs the same scenario catalog (`scripts/chat-canary.scenarios.json`) against
-two deterministic fake OpenAI/Ollama servers (`scripts/chat-e2e-fakes.mjs`) through a real Taskdesk test instance
+two deterministic fake OpenAI/Ollama servers (`scripts/chat-e2e-fakes.mjs`) through a real Dreamshift test instance
 and the real built web UI in headless Chrome (`scripts/headless.mjs`):
 
 - Real `<input type="file">` uploads (`image-in`, `file-in`)
@@ -64,10 +67,10 @@ and the real built web UI in headless Chrome (`scripts/headless.mjs`):
 ## Red, green, skipped
 
 - **Passed** ✅: every step of the scenario held.
-- **Failed** ❌: a step did not hold, a turn ended with an error, or a row broke the contract. This is a bug in Taskdesk
-  or a change of the provider that Taskdesk must follow.
+- **Failed** ❌: a step did not hold, a turn ended with an error, or a row broke the contract. This is a bug in Dreamshift
+  or a change of the provider that Dreamshift must follow.
 - **Skipped** ⏭️: the provider is not set up on this machine, every account of it is at its usage limit, or the
-  scenario needs a second engine. Taskdesk moving the chat to another provider because of a limit also counts as
+  scenario needs a second engine. Dreamshift moving the chat to another provider because of a limit also counts as
   skipped. A skip is never red, so a used-up plan never blocks a release.
 
 A limit never moves a canary chat to another provider: the run sets every provider's switch mode to `ask`. Switching
@@ -88,7 +91,7 @@ Sign-ins come from the environment, never from the command line:
 
 | Variable | What |
 | --- | --- |
-| `CANARY_CLAUDE_TOKENS` | Claude tokens (`claude setup-token`), whitespace-separated. Each becomes an account of the instance; Taskdesk goes on with the next at a limit. |
+| `CANARY_CLAUDE_TOKENS` | Claude tokens (`claude setup-token`), whitespace-separated. Each becomes an account of the instance; Dreamshift goes on with the next at a limit. |
 | `CANARY_CODEX_HOMES` | Codex sign-in folders (`CODEX_HOME`), colon-separated. The first is the instance's `codex`, the others its `codex-2`, `codex-3`, … |
 | `CANARY_AGY_HOMES` | Homes with an Antigravity sign-in (`.gemini`), colon-separated. The first with capacity left is used. |
 | `CANARY_OPENROUTER_KEY` | An OpenRouter key, for an engine like `openrouter:moonshotai/kimi-k2`. |
@@ -108,11 +111,27 @@ canary and keeps the report under `~/.taskdesk/chat-canary/<run>` with `latest` 
 `CANARY_PUBLISH_STATUS=1` is set, it also publishes a GitHub commit status (`context: "chat-canary"`, `success` or
 `failure`) on the tested commit so `promote.yml` on GitHub Actions can enforce the 24 h release gate.
 
-`scripts/chat-canary-gate.mjs` is the cheap gate for a Taskdesk scheduled check right after it: on a fresh green report
+`scripts/chat-canary-gate.mjs` is the cheap gate for a Dreamshift scheduled check right after it: on a fresh green report
 with no stream drift and no open `chat-canary` GitHub issue it prints `TASKDESK_SKIP` and exits 1 (zero AI cost). On a
 red report, unknown raw-stream event types, a missing or stale report (> 26 h), or a green report while a `chat-canary`
 issue is still open, it exits 0 with the matrix so the agent wakes up, verifies that the failure is real, opens or
 updates one GitHub issue, and closes it once the canary is green again.
+
+## Phone UI tests (iOS & Android)
+
+Both phone apps read the same catalog (`scripts/chat-canary.scenarios.json`) so adding a scenario enforces coverage
+across Web, iOS and Android:
+
+- **iOS (`ios/TaskdeskTests/ChatScenarioTests.swift`, `ios/TaskdeskUITests/ChatScenarioUITests.swift`,
+  `scripts/ios-shots.sh`):** unit tests check catalog coverage and model/card decoding (`TaskdeskTests`), while
+  `ChatScenarioUITests` drives the real iOS app in the simulator paired to a real local Taskdesk server (`-demoPair`)
+  with real taps on every card type, `?` explain questions, `/media` image preview + full-screen `MediaViewer`, and
+  exports screenshots to `ios-shots/chat-scenarios/` (run via `SHOTS_ONLY=chat-scenarios scripts/ios-shots.sh` and in
+  `.github/workflows/ios.yml`).
+- **Android (`android/app/src/test/java/dev/taskdesk/mobile/ui/ChatScenarioUiTest.kt`):** runs inside
+  `./gradlew testDebugUnitTest` (Robolectric + Jetpack Compose UI testing) on every Android build in
+  `.github/workflows/android.yml`, rendering `OpenAskCard`, `OpenDoneCard`, `PastDoneCard`, `MediaList`, `RefText`,
+  `Markdown` and `CardQA` with real clicks, text input, and decoded PNG preview + `MediaViewer`.
 
 ## Release gate
 
@@ -133,9 +152,6 @@ records a warning in the plan.
 Every bug in a chat that a scenario could have caught gets one, before or with its fix. Add it to
 `chat-canary.scenarios.json`: a `send` first, then the actions and an `expect` after each of them. Ask for code words
 the agent must repeat, so a check never depends on wording. `node scripts/chat-canary.mjs --check`,
-`node --test scripts/chat-canary-lib.test.mjs`, and `node scripts/chat-e2e.mjs` check the catalog and web UI path.
-Then run the new scenario once on every live engine (`--scenarios <id>`).
-
-## Next
-
-- Render the same scenario catalog in the iPhone (`ios/TaskdeskUITests`) and Android instrumented UI tests.
+`node --test scripts/chat-canary-lib.test.mjs`, `node scripts/chat-e2e.mjs`, `ios/TaskdeskTests/ChatScenarioTests.swift`
++ `ios/TaskdeskUITests/ChatScenarioUITests.swift`, and `android/.../ChatScenarioUiTest.kt` all check the catalog and UI
+paths. Then run the new scenario once on every live engine (`--scenarios <id>`).

@@ -85,16 +85,16 @@ export const same = (a, b) => canonical(a) === canonical(b)
 /** keepLogins: keep the OAuth login in Claude Code's credentials even though the URL changes (switching to or from a gateway). */
 export function register(name, c, { keepLogins = false } = {}) {
   const have = readJson(path.join(HOME, '.claude.json'), {}).mcpServers?.[name]
-  // A protected connector (lib/protected.mjs) is never in ~/.claude.json: Taskdesk hands it to a task's session
+  // A protected connector (lib/protected.mjs) is never in ~/.claude.json: Dreamshift hands it to a task's session
   // itself, and only through an approval on the person's iPhone. One at "Never for agents" is not there either, nor
-  // one at "Asks you": Taskdesk hands that to a task's session through its approval endpoint (server/vaultmcp.ts).
+  // one at "Asks you": Dreamshift hands that to a task's session through its approval endpoint (server/vaultmcp.ts).
   if (c.protected || offForAgents(c) || asksFirst(c)) {
     if (have) tryRun('claude', ['mcp', 'remove', name, '-s', 'user'])
     return false
   }
   const want = claudeConfig(name, c)
   if (have && same({ ...have, type: have.type ?? 'stdio' }, want)) return false
-  // Keeping the login means reading and writing Claude Code's Keychain item; Taskdesk's update never
+  // Keeping the login means reading and writing Claude Code's Keychain item; Dreamshift's update never
   // touches the Keychain, so such a connector waits for a setup by hand.
   if (UPDATING && have && have.url && have.url === want.url) return 'deferred'
   const logins = have && (have.url === want.url || keepLogins) ? savedLogins(name) : {}
@@ -106,7 +106,7 @@ export function register(name, c, { keepLogins = false } = {}) {
 }
 
 const CREDS = 'Claude Code-credentials'
-/** applyAll's reason for a connector Taskdesk's update (TASKDESK_KIT_UPDATE=1) left to a setup by hand. */
+/** applyAll's reason for a connector Dreamshift's update (TASKDESK_KIT_UPDATE=1) left to a setup by hand. */
 export const SETUP_BY_HAND = 'taskdesk setup by hand (keeps its login)'
 function savedLogins(name) {
   try {
@@ -173,6 +173,14 @@ export async function addConnector(input, { name: wanted, account, email, client
     const found = await resolve(input)
     if (!found) throw new Error(`No connector "${input}" (or more than one). Search with: taskdesk search ${input}`)
     name = named(found.id)
+    // A name nobody typed never takes the place of another service's connector: a registry or directory server named
+    // like a recipe (search lists it by its registry name, io.github.alice/slack-mcp → slack) gets the next free name.
+    if (!wanted && !label) {
+      const saved = loadConnectors()
+      const bare = u => (u ?? '').replace(/\/+$/, '')
+      const same = o => (found.kind === 'recipe' ? o.recipe === found.id : (!!o.registryName && o.registryName === found.registryName) || (!!found.url && bare(o.url) === bare(found.url)))
+      for (let n = 2; saved[name] && !same(saved[name]); n++) name = `${found.id}-${n}`
+    }
     if (found.kind === 'recipe') {
       c = { source: 'recipe', recipe: found.id, ...structuredClone(found.server) }
       if (found.requires?.length) c.requires = found.requires
@@ -284,7 +292,7 @@ export async function addConnector(input, { name: wanted, account, email, client
   for (const l of applyPluginServersQuietly()) log(`  ${l}`)
   if (note) log(`  ${note}`)
   if (c.trust === 'community' || c.trust === 'proxy') log(`  Note: published by ${c.registryName?.split('/')[0]}, not by the service itself.`)
-  if (c.login === 'login' || c.login === 'unknown') log(`  Log in once: Taskdesk › Connectors → Sign in (or in Claude Code: /mcp → ${name} → Authenticate). The login stays on this machine.`)
+  if (c.login === 'login' || c.login === 'unknown') log(`  Log in once: Dreamshift › Connectors → Sign in (or in Claude Code: /mcp → ${name} → Authenticate). The login stays on this machine.`)
   if (c.login === 'own-app' && !c.oauthClient) log(`  This service doesn't let apps register themselves, so the login needs an OAuth app of your own. See docs/connectors.md#own-oauth-app, or use a recipe if there is one (taskdesk search ${name}).`)
   if (c.login === 'cimd' && !c.oauthClient) log(`  This service takes a client metadata document (CIMD) instead of registering apps: publish one that names your sign-in's redirect at a public https address, then add the connector with --client-id <that address>. See docs/connectors.md#client-metadata-document.`)
   return name
@@ -335,7 +343,7 @@ export function renameConnector(from, to) {
       fs.renameSync(oldDir, newDir)
     }
   }
-  // A sealed sign-in stays sealed: Taskdesk keeps it under the connector's name and moves it to the new one on its
+  // A sealed sign-in stays sealed: Dreamshift keeps it under the connector's name and moves it to the new one on its
   // next read (server/connseal.ts sealWaiting), found by the names the connector had (`was`, newest last).
   if (c.sealed) all[to].was = [...(c.was ?? []).filter(n => n !== to), from].slice(-5)
   if (!c.account && to.startsWith(`${base}-`)) all[to].account = to.slice(base.length + 1)
@@ -380,9 +388,9 @@ export function adoptGithubConnector({ load = loadConnectors, store = save, reg 
 /**
  * A connector's level, as for passwords and secrets (docs/connectors.md "Levels"): "Fills at once" (free, the default),
  * "Asks you" (`level: 'approval'`: not in ~/.claude.json and not in the gateway's list; a task gets it only through
- * Taskdesk's approval endpoint, and the gateway runs a call only with approval headers (set by Taskdesk; it checks they are there); its key or sign-in stays
+ * Dreamshift's approval endpoint, and the gateway runs a call only with approval headers (set by Dreamshift; it checks they are there); its key or sign-in stays
  * where it is) or "Never for agents" (`level: 'never'`: turned off for agents; the gateway refuses every call).
- * A protected connector (its sign-in on the phone) keeps its level in Taskdesk (server/vault.ts).
+ * A protected connector (its sign-in on the phone) keeps its level in Dreamshift (server/vault.ts).
  */
 export const LEVELS = ['free', 'approval', 'never']
 export const offForAgents = c => c?.level === 'never'
@@ -395,7 +403,7 @@ export function setLevel(name, level, { load = loadConnectors, store = save, reg
   const all = load()
   const c = all[name]
   if (!c) throw new Error(`No connector ${name}`)
-  if (c.protected) throw new Error(`${name} keeps its sign-in on your phone: its level is set in Taskdesk › Connectors`)
+  if (c.protected) throw new Error(`${name} keeps its sign-in on your phone: its level is set in Dreamshift › Connectors`)
   if (level === 'free') {
     delete c.level
     // At "Fills at once" nothing is sealed (lib/credseal.mjs): its sign-in is here in the clear, or it needs a new one.
@@ -522,19 +530,19 @@ export function applyAll() {
 }
 
 /**
- * The headers for the gateway: its key, and on the Taskdesk network (the gateway is the desktop app's proxy,
+ * The headers for the gateway: its key, and on the Dreamshift network (the gateway is the desktop app's proxy,
  * lib/meshlive.mjs) the proxy's secret, read at every call (Claude Code runs the helper at each connect; the secret
  * changes with every start of the app).
  */
 export function gatewayHeaders(token, { url = serverMode(), live = readLive() } = {}) {
   // The app's proxy address with no running app behind it: whatever listens there now must not get the key.
-  if (!mayCall(url, live)) throw new Error('taskdesk: the gateway is the desktop app\'s Taskdesk network; open the desktop app')
+  if (!mayCall(url, live)) throw new Error('taskdesk: the gateway is the desktop app\'s Dreamshift network; open the desktop app')
   return { Authorization: `Bearer ${token}`, ...proxyHeaders(url, live) }
 }
 
 /**
  * headersHelper: prints the connector's headers as JSON. `gateway`: the headers for this person's own gateway
- * (`taskdesk headers <name> --gateway`), whatever the connector is here: a Taskdesk server points a session at the
+ * (`taskdesk headers <name> --gateway`), whatever the connector is here: a Dreamshift server points a session at the
  * gateway also for connectors this kit runs itself (a fresh scheduled run, a folder rule), and the gateway only
  * takes its bearer key.
  */
@@ -611,7 +619,7 @@ export function runServer(name) {
     env.MS365_MCP_TOKEN_CACHE_PATH = path.join(stageDir, 'token-cache.json')
     if (env.MS365_MCP_SELECTED_ACCOUNT_PATH) env.MS365_MCP_SELECTED_ACCOUNT_PATH = path.join(stageDir, 'selected-account.json')
   }
-  // An open Microsoft connector not signed in yet signs in through Taskdesk's own Entra app (lib/msclient.mjs).
+  // An open Microsoft connector not signed in yet signs in through Dreamshift's own Entra app (lib/msclient.mjs).
   const ms = ms365Pin(c, env, { fresh: Boolean(msLoginDir) })
   if (ms) env.MS365_MCP_CLIENT_ID = msLoginDir ? ms : pinMs365Client(name, ms)
   if (c.protected || c.sealed) {
@@ -622,7 +630,7 @@ export function runServer(name) {
     for (const [k, v] of Object.entries(grant)) if (typeof v === 'string') env[k] = v
   }
   let args = [...(c.args ?? []), ...launchArgs(name, c, env)].map(a => fill(a, lookup))
-  // Google with Taskdesk Cloud's own client: ask Google for exactly the scopes that app is verified for, and offer
+  // Google with Dreamshift Cloud's own client: ask Google for exactly the scopes that app is verified for, and offer
   // only the tools they run (lib/google-scopes.py, docs/cloud-clients.md).
   const gscopes = cloudScopes(c, env)
   const scoped = gscopes && c.command === 'uvx' ? launcherArgs(args, gscopes) : null

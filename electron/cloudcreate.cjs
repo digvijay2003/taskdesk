@@ -1,11 +1,11 @@
 // "Create my server" (docs/deploy.md, "Create it from the desktop app"): the desktop app creates a cloud machine with the
-// person's own API token and Taskdesk's first-boot script inside, then hands over to the setup watcher (setupwatch.cjs).
+// person's own API token and Dreamshift's first-boot script inside, then hands over to the setup watcher (setupwatch.cjs).
 // This file is the pure part: one adapter per provider (request builders and response parsers on an injected
 // `http(method, path, body)`), price formatting, the default picks and the plain-word errors. No Electron, no network of
 // its own: main.cjs passes the real http (makeHttp), the tests a fake one (cloudcreate.test.cjs).
 //
 // The provider token never leaves the desktop app's main process: it goes only into the Authorization header of the
-// provider's own API (makeHttp), never into a log, a file, an error text, the page or any Taskdesk server or relay.
+// provider's own API (makeHttp), never into a log, a file, an error text, the page or any Dreamshift server or relay.
 //
 // API references (checked 2026-12):
 //   Hetzner Cloud   https://docs.hetzner.cloud/reference/cloud (OpenAPI: https://docs.hetzner.cloud/cloud.spec.json)
@@ -44,7 +44,7 @@ function mayHaveMade(err) {
   return !err.status || err.status >= 500 || err.status === 408 || err.status === 429;
 }
 
-// ---------- sizes: what Taskdesk needs ----------
+// ---------- sizes: what Dreamshift needs ----------
 
 /** The three sizes the page offers; `rec` is the default (docs/deploy.md: 4 vCPU / 8 GB, 2 / 4 the least). */
 const TIERS = [
@@ -405,7 +405,7 @@ const digitalocean = {
       try {
         await http('POST', '/tags', { name: requestTag(requestId) });
       } catch (err) {
-        if (err.status === 403 || err.kind === 'scope') throw new ProviderError('scope', 'This DigitalOcean token may not create tags. Make a new one with tag:create too (or Full access): Taskdesk marks the new droplet with a tag so it never makes a second one.', 403);
+        if (err.status === 403 || err.kind === 'scope') throw new ProviderError('scope', 'This DigitalOcean token may not create tags. Make a new one with tag:create too (or Full access): Dreamshift marks the new droplet with a tag so it never makes a second one.', 403);
         if (err.status !== 422 && err.status !== 409) throw err; // the tag is there already (a retry): fine
       }
     }
@@ -529,7 +529,7 @@ const linode = {
 
 /**
  * Hostinger: no purchase here (a Hostinger VPS is a plan paid for months ahead; buying is the person's own step in
- * hPanel). It sets up a VPS the person bought and did not set up yet (state "initial"): Ubuntu 24.04 with Taskdesk's
+ * hPanel). It sets up a VPS the person bought and did not set up yet (state "initial"): Ubuntu 24.04 with Dreamshift's
  * script as the post-install script, which runs once after the install (/post_install.log on the VPS).
  */
 const hostinger = {
@@ -661,7 +661,7 @@ async function createServer({ provider, http, region, size, vps, userData, key, 
       }
     } catch (err) {
       if (err.kind === 'token' || err.kind === 'network' || err.kind === 'rate') throw err;
-      throw new ProviderError('gone', '{provider} does not show the server of the try before (id {id}) with this token. Maybe you deleted it, or this token belongs to another project. Taskdesk makes no new one until you check {provider}’s console and choose Forget it.', err.status || 0, { provider: p.name, id: String(knownId) });
+      throw new ProviderError('gone', '{provider} does not show the server of the try before (id {id}) with this token. Maybe you deleted it, or this token belongs to another project. Dreamshift makes no new one until you check {provider}’s console and choose Forget it.', err.status || 0, { provider: p.name, id: String(knownId) });
     }
     onStep('Found it at {provider}: no second server', { provider: p.name });
   } else if (retry && requestId) {
@@ -669,7 +669,7 @@ async function createServer({ provider, http, region, size, vps, userData, key, 
     // Fails closed: when the provider cannot say, nothing new is created.
     made = await lookup();
     if (made) onStep('Found it at {provider}: no second server', { provider: p.name });
-    else if (!mayCreate) throw new ProviderError('wait', '{provider} did not answer the last create in time, and it does not list a server from it yet. Wait a few minutes and press Create again: Taskdesk checks again first.', 0, { provider: p.name });
+    else if (!mayCreate) throw new ProviderError('wait', '{provider} did not answer the last create in time, and it does not list a server from it yet. Wait a few minutes and press Create again: Dreamshift checks again first.', 0, { provider: p.name });
     else userData = (await onMiss()) ?? userData;
   }
   if (!made) {

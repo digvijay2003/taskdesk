@@ -11,7 +11,7 @@ export const proposalShown = (p: ProposalLike, me: string | null): boolean => p?
 export const TAKEOVER_YES = 'takeover-yes';
 export const TAKEOVER_NO = 'takeover-no';
 
-/** Whether "Hand over to…" (⇧L, the task menu, ⌘K) is offered on this task to `me`: a shared Taskdesk, my own task,
+/** Whether "Hand over to…" (⇧L, the task menu, ⌘K) is offered on this task to `me`: a shared Dreamshift, my own task,
  *  not a Bot (Bot settings › Owner hands those over), not incognito or a chat task, and not already accepted. */
 export const handoverShown = (
   t: { owner?: string; bot?: unknown; incognito?: boolean; channel?: string | null; ownerOffer?: { taken?: boolean } | null; status?: string },

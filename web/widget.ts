@@ -1,5 +1,5 @@
 // Inline widgets (the agent's `widget` tool, Widget.tsx): the HTML the agent wrote runs in a sandboxed iframe
-// (scripts only: an opaque origin, no cookies, no Taskdesk API) with a CSP that blocks every network request. Its one
+// (scripts only: an opaque origin, no cookies, no Dreamshift API) with a CSP that blocks every network request. Its one
 // way out is a message to this page: its height, a prompt for the reply box (the person sends it), or an element the
 // person clicked to comment on it in full screen (like Conductor's artifact comments). Pure, tested.
 //

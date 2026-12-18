@@ -127,12 +127,12 @@ test('a judge that hangs ends after the timeout: the task waits for the person w
   await until('the task waits for the person', () => store.getTask(task.id)!.status === 'input', 8000);
   assert.ok(Date.now() - t0 >= 2000, 'not before the timeout');
   const t = store.getTask(task.id)!;
-  // The agent's text is its reply: it waits under Needs you with the note, no card from Taskdesk.
+  // The agent's text is its reply: it waits under Needs you with the note, no card from Dreamshift.
   assert.equal(t.pending, 'reply');
   assert.equal(isRunning(task.id), false);
   const note = store.getEvents(task.id).filter((e) => e.kind === 'orchestrator').at(-1);
   assert.ok(note && note.kind === 'orchestrator' && note.action === 'escalate' && /did not decide within 2 s/.test(note.reason ?? ''), JSON.stringify(note));
-  assert.deepEqual(store.getEvents(task.id).filter((e) => e.kind === 'ask'), [], 'no question card from Taskdesk');
+  assert.deepEqual(store.getEvents(task.id).filter((e) => e.kind === 'ask'), [], 'no question card from Dreamshift');
   await until('the judge unit is stopped', () => stops().includes(unit));
   assert.equal(turns(task.id), 1, 'no new turn started');
 });

@@ -2,7 +2,7 @@
 //
 // A Claude Code session gets its connectors as in-process SDK servers (mcpproxy.ts: the server browser, cua_mac, the
 // kit's connectors, the protected ones). Codex and agy run as their own processes and only take MCP servers they can
-// reach themselves, so Taskdesk serves the same SDK servers over HTTP at /mcp/<task>/<server> (index.ts, with the
+// reach themselves, so Dreamshift serves the same SDK servers over HTTP at /mcp/<task>/<server> (index.ts, with the
 // task's token). One registered set per task, replaced at every turn: every engine sees the same tools, and a task
 // keeps them when it switches provider.
 
@@ -33,7 +33,7 @@ class Link implements Transport {
   async close() {
     this.closed = true;
     this.finishConnecting();
-    for (const [, done] of this.waiting) done({ jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Taskdesk: the connector closed.' } });
+    for (const [, done] of this.waiting) done({ jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Dreamshift: the connector closed.' } });
     this.waiting.clear();
   }
   /** Answers from the server. */
@@ -47,7 +47,7 @@ class Link implements Transport {
   }
   async request(msg: Rpc): Promise<Answer> {
     await this.ready;
-    if (this.closed) return { jsonrpc: '2.0', id: msg.id ?? null, error: { code: -32000, message: 'Taskdesk: the connector closed.' } };
+    if (this.closed) return { jsonrpc: '2.0', id: msg.id ?? null, error: { code: -32000, message: 'Dreamshift: the connector closed.' } };
     const id = this.next++;
     const out = new Promise<Answer>((resolve) => this.waiting.set(id, resolve));
     this.onmessage?.({ jsonrpc: '2.0', id, method: msg.method ?? '', ...(msg.params ? { params: msg.params } : {}) } as JSONRPCMessage);
@@ -148,7 +148,7 @@ export async function handleEngineMcp(taskId: string, server: string, msg: Rpc):
   if (msg.id === undefined || msg.id === null) return null;
   if (server === CALLER && !sets.get(taskId)?.has(CALLER)) return callerAnswer(taskId, msg);
   const link = sets.get(taskId)?.get(server);
-  if (!link) return { jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: `Taskdesk: no connector "${server}" in this chat's turn.` } };
+  if (!link) return { jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: `Dreamshift: no connector "${server}" in this chat's turn.` } };
   return link.request(msg);
 }
 

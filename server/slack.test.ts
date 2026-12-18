@@ -37,9 +37,13 @@ const api = http.createServer((req, res) => {
     if (method === 'bots.info') return send({ ok: true, bot: { app_id: 'A0TEST' } });
     if (method === 'users.info') return send({ ok: true, user: { real_name: 'Ada Lovelace' } });
     if (method === 'conversations.open') return send({ ok: true, channel: { id: 'D0002' } });
+    if (method === 'conversations.history') {
+      return send(historyHandler ? historyHandler(body) : { ok: true, messages: [], has_more: false });
+    }
     return send({ ok: true });
   });
 });
+let historyHandler: ((body: Record<string, string>) => unknown) | null = null;
 const wss = new WebSocketServer({ server: api });
 wss.on('connection', (ws) => {
   sock = ws;
@@ -127,11 +131,33 @@ test('a section cut at 3000 keeps a whole emoji, never half of one', async () =>
   assert.ok(shown.endsWith('a'), 'the cut moved back rather than splitting the emoji');
 });
 
+test('long Slack text with buttons splits into whole sections, never inside an escape or a link', async () => {
+  calls.length = 0;
+  const part = `${'x'.repeat(2998)}&amp;${'y'.repeat(2990)}<https://example.com|site> tail`;
+  await sl.slackChannel.send(null, { parts: [part], media: [], choices: [{ label: 'Tea' }] } as never);
+  const blocks = JSON.parse(posted().at(-1)!.body.blocks) as { type: string; text?: { text: string } }[];
+  const sections = blocks.filter((b) => b.type === 'section').map((b) => b.text!.text);
+  assert.deepEqual(sections, ['x'.repeat(2998), `&amp;${'y'.repeat(2990)}`, '<https://example.com|site> tail']);
+  assert.equal(blocks.at(-1)!.type, 'actions');
+});
+
 test('a slash command from another direct message answers in the direct message with the app', async () => {
   calls.length = 0;
   sock!.send(JSON.stringify({ type: 'slash_commands', envelope_id: 'sc1', payload: { user_id: 'UADA00001', channel_id: 'D0000009', text: 'help' } }));
   await until('new task reply posted', () => posted().some((c) => /new/.test(c.body.text ?? '')), 3000);
   assert.ok(posted().every((c) => c.body.channel === 'D0002'), 'never into the colleague chat');
+});
+
+test('/dreamshift (the new name) and /taskdesk are both in the manifest and do the same', async () => {
+  const cmds = sl.SLACK_MANIFEST.features.slash_commands.map((c) => c.command);
+  assert.deepEqual(cmds, ['/dreamshift', '/taskdesk']);
+  assert.match(decodeURIComponent(sl.manifestLink()), /"\/dreamshift".*"\/taskdesk"/);
+  for (const command of cmds) {
+    calls.length = 0;
+    sock!.send(JSON.stringify({ type: 'slash_commands', envelope_id: `sc-${command}`, payload: { command, user_id: 'UADA00001', channel_id: 'D0000009', text: 'help' } }));
+    await until(`${command} help answered`, () => posted().some((c) => /new/.test(c.body.text ?? '')), 3000);
+    assert.ok(posted().every((c) => c.body.channel === 'D0002'), command);
+  }
 });
 
 test('the allowlist takes member ids only', () => {
@@ -178,4 +204,77 @@ test('mrkdwn: a command keeps its first word, on a card and in a one-line ``` sp
   assert.equal(sl.toSlack('```reboot```'), '```reboot```');
   assert.equal(sl.toSlack('```\ncd app\nnpm test\n```'), '```cd app\nnpm test```');
   assert.equal(sl.toSlack('```c++\nint x;\n```'), '```int x;```');
+});
+
+test('hello catches up missed paginated DMs in order, dedupes Socket Mode retries, and ignores disconnect warning', async () => {
+  calls.length = 0;
+  await sl.setTokens(null, BOT, APP);
+  await until('slack socket open', () => !!sock && sock.readyState === 1, 3000);
+  const { code } = sl.slackLink(null);
+  dm('UADA00001', code!);
+  await until('slack user allowed', () => sl.slackStatus(null).allow.length === 1, 3000);
+  await until('linked reply posted', () => posted().some((c) => /Linked/.test(c.body.text)), 3000);
+  dm('UADA00001', 'help');
+  await until('live msg handled', () => posted().length >= 2, 3000);
+
+  // Warning disconnect must not close the live socket.
+  const prevSock = sock;
+  const opens = () => calls.filter((c) => c.method === 'apps.connections.open').length;
+  const opensBefore = opens();
+  sock!.send(JSON.stringify({ type: 'disconnect', reason: 'warning' }));
+  // A DM after it on the same socket: once its answer is posted, the warning before it was handled.
+  const beforeSentinel = posted().length;
+  dm('UADA00001', 'help');
+  await until('the DM after the warning is answered', () => posted().length > beforeSentinel, 3000);
+  assert.equal(sock, prevSock);
+  assert.equal(opens(), opensBefore, 'a warning opens no new connection');
+  assert.equal(sock!.readyState, 1);
+
+  // Simulate offline missed commands ("help" at 10.2, "stop" at 10.3) across two backward-paginated history pages.
+  const preCatchUpPosts = posted().length;
+  historyHandler = (body) => {
+    if (!body.cursor) {
+      return {
+        ok: true,
+        messages: [{ type: 'message', user: 'UADA00001', text: 'stop', ts: '10.3' }],
+        has_more: true,
+        response_metadata: { next_cursor: 'page2' },
+      };
+    }
+    return {
+      ok: true,
+      messages: [{ type: 'message', user: 'UADA00001', text: 'help', ts: '10.2' }],
+      has_more: false,
+    };
+  };
+
+  // Force a real refresh disconnect so connect() opens a fresh WebSocket and receives hello.
+  sock!.send(JSON.stringify({ type: 'disconnect', reason: 'refresh' }));
+  await until('conversations.history paged', () => calls.filter((c) => c.method === 'conversations.history').length >= 2, 10000);
+  await until('missed messages delivered', () => posted().length >= preCatchUpPosts + 2, 10000);
+
+  // Replaying "stop" (10.3) via Socket Mode must be deduplicated cleanly.
+  sock!.send(JSON.stringify({ type: 'events_api', envelope_id: 'dup1', payload: { event: { type: 'message', channel: 'D0001', channel_type: 'im', user: 'UADA00001', text: 'stop', ts: '10.3' } } }));
+  // Events are handled one after the other (inOrder): once a later DM's answer is posted, the replay was handled
+  // before it, and posted nothing.
+  const helps = () => posted().filter((c) => /Write or speak to me/.test(c.body.text)).length;
+  const helpsBefore = helps();
+  dm('UADA00001', 'help');
+  await until('the DM after the replay is answered', () => helps() > helpsBefore, 3000);
+
+  const histCalls = calls.filter((c) => c.method === 'conversations.history');
+  assert.equal(histCalls[0].body.cursor, undefined);
+  assert.equal(histCalls[0].body.inclusive, 'false');
+  assert.equal(histCalls[0].body.limit, '100');
+  assert.ok(histCalls[0].body.oldest);
+  assert.equal(histCalls[1].body.cursor, 'page2');
+  assert.equal(posted().length, preCatchUpPosts + 3, 'the two missed DMs and the DM after the replay, nothing for the replay');
+  historyHandler = null;
+  sl.slackUnlink(null);
+});
+
+test('mrkdwn: bold inside a heading is not doubled', () => {
+  assert.equal(sl.toSlack('## **Summary**'), '*Summary*');
+  assert.equal(sl.toSlack('### Step 1: **Install** it'), '*Step 1: Install it*');
+  assert.equal(sl.toSlack('## Plan'), '*Plan*');
 });

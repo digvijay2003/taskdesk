@@ -73,9 +73,9 @@ class BugReportTest {
     }
 
     @Test fun toastsAndStates() {
-        assertEquals("Sent to the Taskdesk team", BugReports.toast("sent"))
-        assertEquals("Kept: Taskdesk sends it when the team's server answers", BugReports.toast("kept"))
-        assertEquals("Kept: Taskdesk sends it when the team's server answers", BugReports.toast(null))
+        assertEquals("Sent to the Dreamshift team", BugReports.toast("sent"))
+        assertEquals("Kept: Dreamshift sends it when the team's server answers", BugReports.toast("kept"))
+        assertEquals("Kept: Dreamshift sends it when the team's server answers", BugReports.toast(null))
         assertEquals("Waiting to send", BugReports.statusLabel("kept"))
         assertEquals("Sent", BugReports.statusLabel("sent"))
     }
@@ -103,7 +103,7 @@ class BugReportTest {
 
     @Test fun anyProposalKindParsesAndABugOfferNamesItsReport() {
         val events = json.decodeFromString(ListSerializer(ChatEvent.serializer()), """[
-            {"id":"a1","kind":"ask","question":"Report this error to the Taskdesk team?","proposal":{"kind":"bug","report":"r1"},
+            {"id":"a1","kind":"ask","question":"Report this error to the Dreamshift team?","proposal":{"kind":"bug","report":"r1"},
              "options":[{"label":"Send report","reply":"bug-send"},{"label":"See it first","reply":"bug-look"}]},
             {"id":"a2","kind":"ask","question":"Raise?","proposal":{"kind":"budget","usd":50,"from":20}},
             {"id":"a3","kind":"ask","question":"New?","proposal":{"kind":"something-new","report":{"nested":true},"extra":[1,2]}}
@@ -185,7 +185,7 @@ class BugReportTest {
 
     /** #1417: a chat that does not load goes into the error log, and says whether it was the first load. */
     @Test fun chatLoadLogLineAndState() {
-        val offline = ApiException(0, "Taskdesk is not reachable right now. Check your phone's connection.")
+        val offline = ApiException(0, "Dreamshift is not reachable right now. Check your phone's connection.")
         val first = ChatLoad.logLine("t1", loaded = false, error = offline)
         assertTrue(first.startsWith("Chat t1 did not load (first load): "))
         val later = ChatLoad.logLine("t1", loaded = true, error = offline)
@@ -200,7 +200,7 @@ class BugReportTest {
         assertEquals(ChatLoad.State.CONTENT, ChatLoad.state(loaded = true, hasEvents = false, loadError = null))
         assertEquals(ChatLoad.State.CONTENT, ChatLoad.state(loaded = true, hasEvents = false, loadError = "offline"))
 
-        assertEquals("Taskdesk is not reachable right now. Check your phone's connection.", ChatLoad.errorMessage(offline))
+        assertEquals("Dreamshift is not reachable right now. Check your phone's connection.", ChatLoad.errorMessage(offline))
         assertEquals("The chat did not load", ChatLoad.errorMessage(RuntimeException("")))
     }
 }

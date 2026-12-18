@@ -1,13 +1,13 @@
 // Keys live in the macOS Keychain (generic passwords, service "taskdesk"), never in a file.
-// On Linux (a server, e.g. a person's user on a Taskdesk server) there is no Keychain: keys go into one file only that user
+// On Linux (a server, e.g. a person's user on a Dreamshift server) there is no Keychain: keys go into one file only that user
 // can read (~/.config/taskdesk/secrets.json, mode 600, its folder 700), and Claude Code's own login and its
 // connector logins (mcpOAuth) live in ~/.claude/.credentials.json, as Claude Code keeps them there.
 // TASKDESK_KIT_SECRETS=file uses the file store on macOS too (tests).
 //
-// Since the move into Taskdesk's vaults (docs/secrets.md): once Taskdesk has linked this kit (TASKDESK_KIT_VAULT in the
+// Since the move into Dreamshift's vaults (docs/secrets.md): once Dreamshift has linked this kit (TASKDESK_KIT_VAULT in the
 // store above), every key is read and written in the person's vaults through the service (vaultlink.mjs), at the
 // key's level. The store above then keeps only the kit's own entries (the link, the gateway key) and, read only, the
-// copies from before the move; a key is read from there only while Taskdesk does not answer or has not moved it yet,
+// copies from before the move; a key is read from there only while Dreamshift does not answer or has not moved it yet,
 // and never when the vaults keep it above "Fills at once", with a newer value or deleted (those copies are deleted).
 // The service itself uses this file in its own process with setLocalOnly() (it reads its vaults directly).
 import fs from 'node:fs'
@@ -92,7 +92,7 @@ export function checkItem(service, name) {
   if (!SERVICE_NAME.test(service) || OWN.has(service)) throw new Error(`Not a service for keys: ${service}`)
   if (!ACCOUNT_NAME.test(name)) throw new Error(`Not a key name: ${name}`)
 }
-// ---------- The vaults (through the Taskdesk service) ----------
+// ---------- The vaults (through the Dreamshift service) ----------
 
 /** The kit's own entries: always in the local store, never in the vaults. */
 const INTERNAL = new Set([LINK_NAME, 'TASKDESK_KIT_GATEWAY_TOKEN', APP_TOKEN_KEY])
@@ -122,15 +122,15 @@ export const _setCall = (fn) => {
   callImpl = fn ?? callLink
   resetVaultCache()
 }
-/** The link Taskdesk wrote, or null (none: the kit works on its own store as before). */
+/** The link Dreamshift wrote, or null (none: the kit works on its own store as before). */
 export function vaultLink() {
   if (localOnly) return null
   if (!linkCache) linkCache = parseLink(keychainRead(SERVICE, LINK_NAME))
   return linkCache
 }
-/** `taskdesk secret link --stdin`: Taskdesk hands over the link (only it knows the key's hash). */
+/** `taskdesk secret link --stdin`: Dreamshift hands over the link (only it knows the key's hash). */
 export function setLink(raw) {
-  if (!parseLink(raw)) throw new Error('Not a Taskdesk link.')
+  if (!parseLink(raw)) throw new Error('Not a Dreamshift link.')
   keychainWrite(SERVICE, LINK_NAME, raw)
   resetVaultCache()
 }
@@ -148,14 +148,14 @@ const call = (path, opts) => {
   }
   return r
 }
-/** An answer of Taskdesk's kit API (server/kitlink.ts marks each one). Anything else (no answer, an older Taskdesk
+/** An answer of Dreamshift's kit API (server/kitlink.ts marks each one). Anything else (no answer, an older Dreamshift
  *  without it after a rollback, another program on the port) means: not linked right now. */
 const fromKitApi = (r) => r?.body?.kitapi === 1
 
-// ---------- What the vaults said about each key (no values), kept while Taskdesk does not answer ----------
+// ---------- What the vaults said about each key (no values), kept while Dreamshift does not answer ----------
 //
 // A key above "Fills at once", one with a newer value in the vaults, one deleted there, or one whose old copy here
-// differs from the vaults' ("conflict"): the old local copy is never read for it, also while Taskdesk does not
+// differs from the vaults' ("conflict"): the old local copy is never read for it, also while Dreamshift does not
 // answer, and (except a conflict, which the person settles) it is deleted here. The list's answer brings these
 // (`guardsOf`); they are kept in vault-state.json (mode 600) so they hold without an answer.
 
@@ -192,7 +192,7 @@ function tidyLocal(guards) {
   }
   return n
 }
-/** Taskdesk changed a key (another level, a new value, deleted): its old copy here goes and is never read again.
+/** Dreamshift changed a key (another level, a new value, deleted): its old copy here goes and is never read again.
  *  The service calls it on a computer (the same user); on a shared server the person's kit runs `secret tidy`. */
 export function dropLocalCopy(service, name, why = 'replaced') {
   const state = readState()
@@ -205,10 +205,10 @@ const guardMessage = (name, why) =>
   why === 'archived'
     ? `No key ${name} (deleted in Settings › Passwords and keys › Keys).`
     : why === 'conflict'
-      ? `${name} has another value in your vaults than the old copy on this computer, and Taskdesk does not answer: start Taskdesk, then pick the right value in Settings › Passwords and keys › Keys.`
-      : `${name} is in your vaults${why === 'never' ? ' at "Never for agents"' : why === 'approval' ? ' at "Asks you"' : ' with a newer value'}, and Taskdesk does not answer: start Taskdesk, then run the command again.`
+      ? `${name} has another value in your vaults than the old copy on this computer, and Dreamshift does not answer: start Dreamshift, then pick the right value in Settings › Passwords and keys › Keys.`
+      : `${name} is in your vaults${why === 'never' ? ' at "Never for agents"' : why === 'approval' ? ' at "Asks you"' : ' with a newer value'}, and Dreamshift does not answer: start Dreamshift, then run the command again.`
 
-/** A read in the vaults: { value } | { local } (not there, or Taskdesk does not answer: the old copy) | { error }. */
+/** A read in the vaults: { value } | { local } (not there, or Dreamshift does not answer: the old copy) | { error }. */
 function vaultGet(service, name) {
   if (!vaultLink()) return { local: true }
   const k = cacheKey(service, name)
@@ -228,7 +228,7 @@ function vaultGet(service, name) {
   // Deleted in the vaults after the move: the old copy must not come back.
   if (r.status === 404 && r.body?.migrated) return { error: guardMessage(name, 'archived') }
   if (r.status === 404 || r.status === 401) return { local: true }
-  return { error: r.body?.error ?? `Taskdesk answered ${r.status} for ${name}.` }
+  return { error: r.body?.error ?? `Dreamshift answered ${r.status} for ${name}.` }
 }
 
 /** The vaults' list (names, levels, checks; never a value), cached for a moment; null when not linked or no answer.
@@ -250,12 +250,12 @@ function vaultList({ tidy = false } = {}) {
 const inVault = (service, name) => (vaultList() ?? []).some((i) => i.service === service && i.name === name)
 const archivedInVault = (service, name) => !!listCache?.archived?.has(cacheKey(service, name))
 
-/** `taskdesk secret tidy`: asks the vaults' list now and deletes the old copies it names. Throws when Taskdesk does
+/** `taskdesk secret tidy`: asks the vaults' list now and deletes the old copies it names. Throws when Dreamshift does
  *  not answer. Returns how many copies went. */
 export function tidyNow() {
   if (!vaultLink()) return 0
   listCache = null
-  if (vaultList({ tidy: true }) === null) throw new Error('Taskdesk does not answer.')
+  if (vaultList({ tidy: true }) === null) throw new Error('Dreamshift does not answer.')
   return listCache.dropped ?? 0
 }
 
@@ -295,11 +295,11 @@ export function exists(service, name) {
 /** Why a store in the vaults failed, for the person. */
 function setError(r) {
   const url = vaultLink()?.url ?? 'its address'
-  if (r.status === 0) return `Taskdesk does not answer at ${url}, so the key was not stored: keys are kept in your vaults now (Settings › Passwords and keys › Keys). Start Taskdesk (or wait until it is back), then run the command again.`
-  if (!fromKitApi(r) || r.status === 401) return `Taskdesk at ${url} does not know this kit's link (an older version, or another Taskdesk), so the key was not stored. Taskdesk renews the link when it starts; run the command again then.`
-  return r.body?.error ?? `Taskdesk answered ${r.status}.`
+  if (r.status === 0) return `Dreamshift does not answer at ${url}, so the key was not stored: keys are kept in your vaults now (Settings › Passwords and keys › Keys). Start Dreamshift (or wait until it is back), then run the command again.`
+  if (!fromKitApi(r) || r.status === 401) return `Dreamshift at ${url} does not know this kit's link (an older version, or another Dreamshift), so the key was not stored. Dreamshift renews the link when it starts; run the command again then.`
+  return r.body?.error ?? `Dreamshift answered ${r.status}.`
 }
-/** Stores a value: in the vaults when linked (an error when Taskdesk does not answer), else locally. A stored value
+/** Stores a value: in the vaults when linked (an error when Dreamshift does not answer), else locally. A stored value
  *  replaces the old local copy: that one goes. */
 function writeValue(service, name, value) {
   if (isInternal(service, name) || !vaultLink()) {
@@ -424,7 +424,7 @@ export function keychainWrite(service, account, value) {
 export const keychainDelete = (service, account) => (!MAC ? fileDelete(service, account) : security(['delete-generic-password', '-s', service, '-a', account]).ok)
 
 // GITHUB_APP_TOKEN is not stored: it is the GitHub App's current token (lib/github.mjs), renewed every 30 minutes.
-/** A stored key, else a built-in one (Taskdesk's own Google client, lib/googleclient.mjs), else null. */
+/** A stored key, else a built-in one (Dreamshift's own Google client, lib/googleclient.mjs), else null. */
 export const getSecret = name =>
   name === APP_TOKEN_KEY ? appTokenAt(CONFIG_DIR) : (readValue(SERVICE, name) ?? builtinSecret(name, n => (exists(SERVICE, n) ? '' : null)))
 /** Whether the person stored this key themselves (not a built-in default). */

@@ -1,6 +1,6 @@
-// Package meshclient is the Taskdesk network inside the apps: a userspace WireGuard node (tsnet) that joins the
+// Package meshclient is the Dreamshift network inside the apps: a userspace WireGuard node (tsnet) that joins the
 // server's own coordination server (Headscale, run by scripts/server/mesh.sh) and a small local proxy to the
-// Taskdesk server on that network. The desktop app (cmd/taskdesk-net) and the phone apps (package mobile) use it;
+// Dreamshift server on that network. The desktop app (cmd/taskdesk-net) and the phone apps (package mobile) use it;
 // no Tailscale app, account or system VPN is needed.
 //
 // The proxy listens on 127.0.0.1 only and forwards to exactly one address on the mesh (the server's name and port).
@@ -33,7 +33,7 @@ import (
 )
 
 func init() {
-	// tsnet uploads its debug logs to log.tailscale.com by default. The Taskdesk network is the server's own: nothing
+	// tsnet uploads its debug logs to log.tailscale.com by default. The Dreamshift network is the server's own: nothing
 	// of it goes to Tailscale's servers.
 	logtail.Disable()
 	envknob.SetNoLogsNoSupport()
@@ -400,8 +400,8 @@ func (n *Node) rewrite(target string) func(*httputil.ProxyRequest) {
 		r.Out.URL.Host = target
 		if shareID, isShare := parseShareLocalHost(r.In.Host, localPort); isShare {
 			// Per-share origin (#1240): the server routes it exclusively to the shared port and never to
-			// Taskdesk's `/api` or `/ws`. It goes to the server's own name with ShareHeader: the server's node
-			// answers only its own names, so `<id>.share.<targetHost>` never reached Taskdesk (a plain 404).
+			// Dreamshift's `/api` or `/ws`. It goes to the server's own name with ShareHeader: the server's node
+			// answers only its own names, so `<id>.share.<targetHost>` never reached Dreamshift (a plain 404).
 			r.Out.Host = targetHost
 			r.Out.Header.Set(ShareHeader, shareID)
 			shareSelf := "http://" + strings.ToLower(r.In.Host)

@@ -2,6 +2,7 @@
 // above the reply box. Which ones, given the task's events. Pure, tested in dock.test.ts.
 import { perList } from './evcache.ts';
 import type { ChatEvent, NextStep } from './api.ts';
+import { noMarks } from './headline.ts';
 import { isPagedAnswer } from './multiask.ts';
 import { monitorStackOf, openStackOf, type StackEv } from './stack.ts';
 import { proposalShown } from './takeover.ts';
@@ -14,7 +15,7 @@ export type Dock = {
   /** The open question card of the agent: at most one. The server keeps one open (a new card replaces the older one);
    *  old data with several shows the newest, then the next after an answer. */
   asks: AskEv[];
-  /** An open merge/split/move/Mac proposal ("Taskdesk suggests"), shown only when no question is open. */
+  /** An open merge/split/move/Mac proposal ("Dreamshift suggests"), shown only when no question is open. */
   proposal: AskEv | null;
   /** The open done card, shown only when nothing else is open. */
   done: DoneEv | null;
@@ -28,7 +29,7 @@ export const askIsOpen = (e: AskEv): boolean => !e.answered && !e.closed && !e.h
 
 /** A person's message that moves the work on (the done card is then no longer open): not a question only (wait), not
  *  an Explain, not a question the agent only answered, and not a voice message in which nothing was said (the service
- *  gives it to nobody, as for the open question card: `closesCard`). Taskdesk's note of a person's act (`handover`: a
+ *  gives it to nobody, as for the open question card: `closesCard`). Dreamshift's note of a person's act (`handover`: a
  *  merge) counts as theirs (`asks`, stamped by the service when the turn ends: the task went back to its done card,
  *  server runner.ts). */
 export const movesOn = (e: ChatEvent): boolean =>
@@ -47,7 +48,7 @@ export function openDoneOf(events: ChatEvent[]): DoneEv | null {
 
 /** A person's message below an open card: it closes the card (server runner.ts `markAnswered`, any message, also a
  *  question the agent only answers or a voice message whose transcript is not ready yet). The card goes off the screen at once, before
- *  the service's copy says `answered`. Not an Explain, not Taskdesk's or an agent's messages, not a voice message in
+ *  the service's copy says `answered`. Not an Explain, not Dreamshift's or an agent's messages, not a voice message in
  *  which nothing was said (the service gives it to nobody). */
 const closesCard = (e: ChatEvent): boolean => e.kind === 'user' && !e.hidden && !e.explain && e.by === 'person' && e.voice?.state !== 'empty';
 
@@ -140,10 +141,12 @@ export function cardFolded(cardId: string, sent: number, f: CardFold): boolean {
 /** What the folded line of the open card says. `t`: the app's translator (Dock.tsx passes useT's). */
 export function foldLineText(card: AskEv | DoneEv, t: (k: string, v?: Record<string, string>) => string = (k, v) => k.replace(/\{(\w+)\}/g, (_, n) => v?.[n] ?? '')): string {
   if (card.kind === 'done') return t('Done · {text}', { text: firstLine(card.summary) });
-  if (card.proposal?.kind === 'risky-login' || card.proposal?.kind === 'hard-site' || card.proposal?.kind === 'site-blocked') return t('Taskdesk warns · {text}', { text: firstLine(card.question) });
-  return card.proposal ? t('Taskdesk suggests · {text}', { text: firstLine(card.question) }) : firstLine(card.question);
+  if (card.proposal?.kind === 'risky-login' || card.proposal?.kind === 'hard-site' || card.proposal?.kind === 'site-blocked') return t('Dreamshift warns · {text}', { text: firstLine(card.question) });
+  return card.proposal ? t('Dreamshift suggests · {text}', { text: firstLine(card.question) }) : firstLine(card.question);
 }
-const firstLine = (t: string): string => t.replace(/[*`_#>]/g, '').split('\n').map((l) => l.trim()).find(Boolean) ?? '';
+// The first line with text, without Markdown marks: `_` only as emphasis, so `parse_date` keeps it (`noMarks`, as the
+// done card's headline), and `#`/`>` only where they start a heading or a quote, so "#4512" and "a > b" keep theirs.
+const firstLine = (t: string): string => t.split('\n').map((l) => noMarks(l.replace(/^\s*(?:>\s*|#{1,6}(?:\s+|$))*/, '')).trim()).find(Boolean) ?? '';
 
 type CardShape = Pick<AskEv, 'options' | 'input' | 'commands' | 'browser'> & { proposal?: unknown; question?: string; more?: AskEv['more'] };
 
@@ -193,7 +196,7 @@ export function doneSteps(steps: NextStep[], reminded: number[] = []): { primary
   };
 }
 
-/** The buttons of a "Taskdesk suggests" card: the first choice is the main button, the last one (Not now, Keep
+/** The buttons of a "Dreamshift suggests" card: the first choice is the main button, the last one (Not now, Keep
  *  separate, Stay here, …) a quiet button on the right, the rest plain buttons between them; choices marked `more` go
  *  into the ⋯ menu. `key` is the choice's number on the card (1–9), unchanged by where it shows. */
 export function proposalButtons<O extends { label: string; more?: boolean }>(opts: O[]): { main: { o: O; key: number }[]; decline: { o: O; key: number } | null; more: { o: O; key: number }[] } {
@@ -284,7 +287,7 @@ export function doneAnswers(events: ChatEvent[]): Record<string, DoneAnswer> {
         if (t === r || t.startsWith(`${r}\n\n`)) note = t.slice(r.length);
       }
       if (note !== null) {
-        // "(Started as their own chats: …)" is Taskdesk's, not the person's (older events say "tasks").
+        // "(Started as their own chats: …)" is Dreamshift's, not the person's (older events say "tasks").
         note = note.split('\n\n').filter((b) => !/^\(Started as their own (chats|tasks)/.test(b.trim())).join('\n\n').trim();
         out[waiting.id] = { evId: e.id, note };
       }

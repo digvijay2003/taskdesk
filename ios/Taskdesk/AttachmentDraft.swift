@@ -10,10 +10,14 @@ final class AttachmentDraft: ObservableObject {
     struct Item: Identifiable {
         let id = UUID()
         var name: String
-        var size: Int
+        /// Unknown for a file that came back with its message (`restore`).
+        var size: Int?
         var thumbnail: UIImage?
         var path: String?
         var error: String?
+        /// A picture that came back with its message: it counts as one before its thumbnail loads.
+        var sentImage = false
+        var isImage: Bool { thumbnail != nil || sentImage }
     }
 
     @Published private(set) var items: [Item] = []
@@ -27,7 +31,7 @@ final class AttachmentDraft: ObservableObject {
     /// 1-based image index among attached image items, nil for non-images.
     func imageNumber(of id: UUID) -> Int? {
         var n = 0
-        for it in items where it.thumbnail != nil {
+        for it in items where it.isImage {
             n += 1
             if it.id == id { return n }
         }
@@ -39,7 +43,7 @@ final class AttachmentDraft: ObservableObject {
         var imgIndex = 0
         var list: [String] = []
         for it in items {
-            let isImg = it.thumbnail != nil
+            let isImg = it.isImage
             if isImg { imgIndex += 1 }
             guard let path = it.path else { continue }
             list.append(isImg ? "- \(path) (image #\(imgIndex))" : "- \(path)")
@@ -52,6 +56,31 @@ final class AttachmentDraft: ObservableObject {
     func composeWhenReady(_ text: String) async -> String {
         while uploading { try? await Task.sleep(for: .milliseconds(150)) }
         return compose(text)
+    }
+
+    /// Puts a message's files back into the list (Fork, Rewind, Edit of a queued message): they are on the server already,
+    /// so nothing uploads again. Returns the message's text, its "[image #n]" labels renumbered to the place each
+    /// picture now has in the list.
+    func restore(_ message: String, api: API?) -> String {
+        let m = Attachments.split(message)
+        guard !m.files.isEmpty else { return message }
+        var number = items.filter(\.isImage).count
+        var renumbered: [Int: Int] = [:]
+        for path in m.files {
+            let old = m.refs.first { $0.value == path }?.key
+            let image = old != nil || (Media.isMedia(path) && !Media.isVideo(path))
+            let item = Item(name: (path as NSString).lastPathComponent, size: nil, path: path, sentImage: image)
+            items.append(item)
+            guard image else { continue }
+            number += 1
+            if let old { renumbered[old] = number }
+            guard let api else { continue }
+            Task {
+                let img = await MediaCache.image(path, api: api)
+                if let i = items.firstIndex(where: { $0.id == item.id }) { items[i].thumbnail = img?.preparingThumbnail(of: CGSize(width: 96, height: 96)) }
+            }
+        }
+        return m.body.replacing(#/\[image #(\d+)\]/#) { l in Int(l.1).flatMap { renumbered[$0] }.map { "[image #\($0)]" } ?? String(l.0) }
     }
 
     func remove(_ id: UUID) {
@@ -273,7 +302,7 @@ struct AttachmentChips: View {
                 Group {
                     if let e = it.error { Text(e).foregroundStyle(Palette.danger) }
                     else if it.path == nil { Text(tr("Uploading…")).foregroundStyle(Palette.inkFaint) }
-                    else { Text(ByteCountFormatter.string(fromByteCount: Int64(it.size), countStyle: .file)).foregroundStyle(Palette.inkFaint) }
+                    else if let size = it.size { Text(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)).foregroundStyle(Palette.inkFaint) }
                 }
                 .font(.caption).lineLimit(1)
             }

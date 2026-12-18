@@ -253,7 +253,7 @@ internal fun VoicePage(me: Me?, isServer: Boolean, offline: Boolean, actions: Se
             item { Column { TestDictationRow(actions.testDictation, offline, speech.prefs.cleanup?.on ?: true) } }
             item { Column { LanguagesRow(speech, offline) { sub = "languages" } } }
             item { LanguageRow(liveLang) { dev.taskdesk.mobile.LiveText.set(ctx, it) } }
-            item { SetFoot(tr("Live text: while you speak, this phone shows a quick preview; the final text from Taskdesk replaces it. This device only.")) }
+            item { SetFoot(tr("Live text: while you speak, this phone shows a quick preview; the final text from Dreamshift replaces it. This device only.")) }
             item { NoteRow(speech.note) }
             item { Column { DictionaryBlock(speech, offline) } }
             item { Column { SnippetsBlock(speech, offline) } }
@@ -647,7 +647,7 @@ internal fun AiModelsPage(me: Me?, accounts: List<AccountUsage>, providers: List
                         }
                     }
                 }
-                if (call != null) item(key = "top") { AiModelsTop(actions, accounts, providers, offline) }
+                if (call != null) item(key = "top") { AiModelsTop(actions, accounts, providers, offline, loaded) }
                 note?.let { n -> item(key = "note") { Text(n, style = MaterialTheme.typography.bodySmall, color = p.inkMuted, modifier = Modifier.padding(horizontal = 4.dp)) } }
                 error?.let { e -> item(key = "error") { Text(e, style = MaterialTheme.typography.bodySmall, color = p.danger, modifier = Modifier.padding(horizontal = 4.dp)) } }
                 if (accounts.isEmpty() && providers.isEmpty() && !loaded) {
@@ -710,6 +710,12 @@ internal fun AiModelsPage(me: Me?, accounts: List<AccountUsage>, providers: List
                                         }
                                     }
                                 }
+                        }
+                    }
+                    if (!loaded) item(key = "loading-more-providers") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SkeletonRows(2, label = tr("Checking providers…"), leading = SkeletonLeading.ICON, trailing = SkeletonTrailing.VALUE)
+                            ShimmerText(tr("Checking providers…"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 4.dp))
                         }
                     }
                 }
@@ -993,7 +999,7 @@ private fun FoldHeading(title: String, shut: Boolean, onToggle: () -> Unit) {
 }
 
 /** The usage cap of an account, a Claude account's or an agent's (the web's CapForm): up to how much of each window its
- *  tasks use; then they go on with the next account. Empty: no cap. */
+ *  tasks use; then they go on with the next account. Empty, 0 or 100: no cap. */
 @Composable
 private fun CapForm(cap: AccountUsage.Cap?, onCancel: () -> Unit, onSave: (Int?, Int?) -> Unit) {
     val p = LocalPalette.current
@@ -1016,6 +1022,7 @@ private fun CapForm(cap: AccountUsage.Cap?, onCancel: () -> Unit, onSave: (Int?,
             TextButton(onClick = onCancel) { Text(tr("Cancel")) }
             androidx.compose.material3.Button(onClick = { onSave(AccountMenu.capValue(five), AccountMenu.capValue(week)) }, enabled = valid) { Text(tr("Save")) }
         }
+        Text(tr("Empty, 0 or 100: no cap, up to the limit"), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
     }
 }
 
@@ -1073,7 +1080,7 @@ private fun SharingEditor(owner: String, sharedWith: List<String>, people: List<
  *  web: POST /api/use, and routeMode and fallback through /api/settings/personal; the state from /api/providers?fast=1. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AiModelsTop(actions: SettingsActions, accounts: List<AccountUsage>, providers: List<ProviderUsage>, offline: Boolean) {
+private fun AiModelsTop(actions: SettingsActions, accounts: List<AccountUsage>, providers: List<ProviderUsage>, offline: Boolean, loaded: Boolean = true) {
     val p = LocalPalette.current
     val call = actions.call ?: return
     val scope = rememberCoroutineScope()
@@ -1081,12 +1088,14 @@ private fun AiModelsTop(actions: SettingsActions, accounts: List<AccountUsage>, 
     var use by remember { mutableStateOf<Pair<String, String>?>(null) }
     var mode by remember { mutableStateOf("balanced") }
     var subs by remember { mutableStateOf<List<String>>(emptyList()) }
+    var savedOrder by remember { mutableStateOf<List<String>>(emptyList()) }
     var by by remember { mutableStateOf("order") }
-    // Every provider's effective switch mode ("auto": Taskdesk moves a task there by itself, "ask": only after you approve it)
+    // Every provider's effective switch mode ("auto": Dreamshift moves a task there by itself, "ask": only after you approve it)
     // and the person's own saved ones (web/api.ts `Fallback.modes`).
     var switchModes by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var savedModes by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var models by remember { mutableStateOf<List<dev.taskdesk.mobile.api.Model>>(emptyList()) }
+    var modelsLoading by remember { mutableStateOf(actions.models != null) }
     var picking by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     suspend fun load() {
@@ -1096,6 +1105,7 @@ private fun AiModelsTop(actions: SettingsActions, accounts: List<AccountUsage>, 
             (o["subscriptions"] as? JsonArray)?.let { a -> subs = a.mapNotNull { it.jsonPrimitive.contentOrNull } }
             (o["fallback"] as? JsonObject)?.let { f ->
                 f["by"]?.jsonPrimitive?.contentOrNull?.let { by = it }
+                savedOrder = (f["order"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull } ?: emptyList()
                 savedModes = (f["modes"] as? JsonObject)?.mapNotNull { (k, v) -> v.jsonPrimitive.contentOrNull?.let { k to it } }?.toMap() ?: emptyMap()
             }
             (o["switchModes"] as? JsonObject)?.let { m -> switchModes = m.mapNotNull { (k, v) -> v.jsonPrimitive.contentOrNull?.let { k to it } }.toMap() }
@@ -1104,15 +1114,59 @@ private fun AiModelsTop(actions: SettingsActions, accounts: List<AccountUsage>, 
     LaunchedEffect(Unit) {
         load()
         actions.models?.let { m -> runCatching { m() }.onSuccess { models = it } }
+        modelsLoading = false
     }
     fun save(block: suspend () -> Unit) = scope.launch {
         runCatching { block() }.onSuccess { error = null }.onFailure { error = it.message }
         load()
     }
     val auto = use?.let { it.first == "auto" || it.second == "auto" } ?: true
-    val claudeReady = accounts.any { it.expired != true }
-    val ready = subs.filter { id -> (id == "claude" && claudeReady) || providers.any { it.id == id && it.ready } }
-    val nameOf = { id: String -> if (id == "claude") "Claude" else providers.firstOrNull { it.id == id }?.name ?: id } // i18n-ignore: a product name
+    val usableClaude = accounts.filter { it.mayUse != false }.sortedBy { it.rank ?: Int.MAX_VALUE }
+    // Flat hybrid priority order (web/flatorder.ts): every Claude account, Codex/Antigravity account, and single provider.
+    val claudeKey = { a: AccountUsage -> a.id ?: a.email }
+    val flatItems = buildList<Pair<String, String>> {
+        usableClaude.forEach { add("claude:${claudeKey(it)}" to "claude") }
+        providers.filter { it.id != "claude" }.forEach { pr ->
+            val base = if (pr.kind == "codex" || pr.kind == "antigravity") pr.kind else pr.id
+            val accts = pr.accounts?.takeIf { it.size > 1 }
+            if (accts != null) accts.forEach { add(it.id to base) } else add(pr.id to base)
+        }
+    }
+    val ready = run {
+        val byId = flatItems.toMap()
+        val srcOrder = savedOrder.ifEmpty { subs }
+        val explicitBases = srcOrder.mapNotNull { id -> byId[id]?.takeIf { it != id } }.toSet()
+        val out = mutableListOf<String>()
+        val seen = mutableSetOf<String>()
+        fun push(id: String) { if (byId.containsKey(id) && seen.add(id)) out.add(id) }
+        for (raw in srcOrder) {
+            val base = byId[raw]
+            if (base != null) {
+                push(raw)
+                if (raw == base && base !in explicitBases) flatItems.forEach { (k, b) -> if (b == base) push(k) }
+            } else if (raw !in explicitBases) {
+                flatItems.forEach { (k, b) -> if (b == raw) push(k) }
+            }
+        }
+        flatItems.forEach { (k, _) -> push(k) }
+        out
+    }
+    val nameOf = { id: String ->
+        when {
+            id.startsWith("claude:") -> {
+                val cid = id.removePrefix("claude:")
+                usableClaude.firstOrNull { claudeKey(it) == cid }?.email?.takeIf { it.isNotBlank() } ?: "Claude" // i18n-ignore: email or product name
+            }
+            id == "claude" -> "Claude" // i18n-ignore: a product name
+            else -> providers.firstNotNullOfOrNull { pr ->
+                val fallbackLabel = when (pr.kind) { "codex" -> "ChatGPT"; "antigravity" -> "Google Antigravity"; else -> pr.name }
+                when {
+                    pr.id == id -> pr.email?.takeIf { it.isNotBlank() } ?: fallbackLabel
+                    else -> pr.accounts?.firstOrNull { it.id == id }?.let { a -> a.email?.takeIf { it.isNotBlank() } ?: fallbackLabel }
+                }
+            } ?: id
+        }
+    }
     val pickable = models.filter { m -> m.provider == "claude" || providers.any { it.id == m.provider && it.ready } }
     val current = use?.takeIf { !auto }?.let { (pr, mo) -> pickable.firstOrNull { it.provider == pr && it.id == mo }?.label ?: mo }
     UsageCardBox {
@@ -1120,7 +1174,8 @@ private fun AiModelsTop(actions: SettingsActions, accounts: List<AccountUsage>, 
             Box {
                 Row(Modifier.fillMaxWidth().clickable(enabled = !offline) { picking = true }, verticalAlignment = Alignment.CenterVertically) {
                     Text(tr(A.PREFERRED_MODEL), color = p.ink, modifier = Modifier.weight(1f))
-                    Text(if (use == null) "…" else current ?: tr("Automatic"), style = MaterialTheme.typography.bodySmall, color = p.inkMuted) // i18n-ignore: loading
+                    if (use == null && error == null) Skeleton(width = 72.dp, height = 13.dp)
+                    else Text(current ?: tr("Automatic"), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
                     Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = p.inkFaint, modifier = Modifier.size(IconSize.row))
                 }
                 androidx.compose.material3.DropdownMenu(picking, { picking = false }) {
@@ -1132,6 +1187,9 @@ private fun AiModelsTop(actions: SettingsActions, accounts: List<AccountUsage>, 
                         androidx.compose.material3.DropdownMenuItem(text = { Text("${nameOf(m.provider)} · ${m.label}", fontWeight = if (on) FontWeight.SemiBold else null) }, onClick = { // i18n-ignore: names
                             picking = false; use = m.provider to m.id; save { call("/api/use", "POST", mapOf("provider" to m.provider, "model" to m.id)) }
                         })
+                    }
+                    if (modelsLoading) {
+                        androidx.compose.material3.DropdownMenuItem(text = { ShimmerText(tr("Loading…"), style = MaterialTheme.typography.bodySmall) }, onClick = {}, enabled = false)
                     }
                 }
             }
@@ -1167,7 +1225,13 @@ private fun AiModelsTop(actions: SettingsActions, accounts: List<AccountUsage>, 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("${i + 1}. ${nameOf(id)}", color = p.ink, modifier = Modifier.weight(1f)) // i18n-ignore: a number and a name
                     run {
-                        val ask = (switchModes[id] ?: "auto") == "ask"
+                        val base = when {
+                            id.startsWith("claude:") -> "claude"
+                            id.startsWith("codex-") -> "codex"
+                            id.startsWith("antigravity-") -> "antigravity"
+                            else -> id
+                        }
+                        val ask = (switchModes[id] ?: switchModes[base] ?: "auto") == "ask"
                         TextButton(onClick = {
                             val next = if (ask) "auto" else "ask"
                             switchModes = switchModes + (id to next)
@@ -1179,9 +1243,8 @@ private fun AiModelsTop(actions: SettingsActions, accounts: List<AccountUsage>, 
                             val l = ready.toMutableList(); val j = i + d
                             if (j !in l.indices) return
                             l[i] = l[j].also { l[j] = l[i] }
-                            val order = l + subs.filter { it !in l }
-                            subs = order
-                            save { actions.savePersonal?.invoke("fallback", mapOf("order" to order)) }
+                            savedOrder = l
+                            save { actions.savePersonal?.invoke("fallback", mapOf("order" to l)) }
                         }
                         TextButton(onClick = { move(-1) }, enabled = !offline && i > 0) { Text(tr("Move up")) }
                         TextButton(onClick = { move(1) }, enabled = !offline && i < ready.size - 1) { Text(tr("Move down")) }
@@ -1189,6 +1252,9 @@ private fun AiModelsTop(actions: SettingsActions, accounts: List<AccountUsage>, 
                 }
             }
             Text(if (by == "room") tr("Subscriptions and API keys are equals. Automatic walks down this list, and when one runs out the next one that switches automatically takes over: the one with the most usage left (your order breaks ties). It stops at one that asks first; after you approve it, it goes on in this order.") else tr("Subscriptions and API keys are equals. Automatic walks down this list, and when one runs out the next one that switches automatically takes over. It stops at one that asks first; after you approve it, it goes on in this order. Subscriptions switch automatically by default, API keys ask first."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+        } else if (!loaded && subs.size > 1) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(tr(A.SUBSCRIPTION_ORDER), color = p.ink)
+            SkeletonRows(2, meta = false, trailing = SkeletonTrailing.BADGE, divided = false)
         }
         error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.danger) }
     }

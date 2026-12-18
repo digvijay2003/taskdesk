@@ -37,14 +37,14 @@ export function register(router: Router) {
     const id = parts[2] ?? '';
     if (parts.length === 3 && method === 'GET') {
       const c = getClip(id, ctx.person);
-      return c ? json(res, 200, { clip: shown(c) }) : json(res, 404, { error: 'This text is no longer there (Taskdesk keeps it 15 minutes).' });
+      return c ? json(res, 200, { clip: shown(c) }) : json(res, 404, { error: 'This text is no longer there (Dreamshift keeps it 15 minutes).' });
     }
     if (parts.length === 4 && parts[3] === 'copied' && method === 'POST') {
       const body = await readBody(req, 4096);
       const on = ['desktop', 'web', 'iphone', 'android'].includes(String(body.on)) ? String(body.on) : 'web';
       const was = getClip(id, ctx.person)?.copied;
       const c = markCopied(id, ctx.person, on);
-      if (!c) return json(res, 404, { error: 'This text is no longer there (Taskdesk keeps it 15 minutes).' });
+      if (!c) return json(res, 404, { error: 'This text is no longer there (Dreamshift keeps it 15 minutes).' });
       // The clip's activity row says where it went (one row per clip; the first copy counts).
       if (!was && c.row) patchEvent(c.taskId, c.row, { text: clipRow(c) });
       return json(res, 200, { ok: true });

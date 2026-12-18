@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks a Taskdesk server set up by scripts/install-server.sh. Run as root: sudo ./scripts/doctor-server.sh
+# Checks a Dreamshift server set up by scripts/install-server.sh. Run as root: sudo ./scripts/doctor-server.sh
 # Prints one line per check (✓ fine, ! optional or not done yet, ✗ broken) and exits 1 when something is broken.
 # Never prints a secret: it only says whether a value is set. Each Claude account token is tried with one tiny
 # `claude -p` call (a few tokens of that account's usage); DOCTOR_PROBE=0 skips that.
@@ -74,7 +74,7 @@ elif [ -x "$HOME_DIR/.local/bin/claude" ]; then
     if probe "$(envval CLAUDE_CODE_OAUTH_TOKEN)"; then ok "Claude accepts CLAUDE_CODE_OAUTH_TOKEN"; else bad "CLAUDE_CODE_OAUTH_TOKEN does not work ($PROBE_ERR): claude setup-token again"; fi
   fi
 fi
-if envset TASKDESK_PUBLIC_HOSTS; then ok "TASKDESK_PUBLIC_HOSTS is set"; else warn "TASKDESK_PUBLIC_HOSTS is empty: the server's Taskdesk network name will get 403 (sudo scripts/server/mesh.sh sets it)"; fi
+if envset TASKDESK_PUBLIC_HOSTS; then ok "TASKDESK_PUBLIC_HOSTS is set"; else warn "TASKDESK_PUBLIC_HOSTS is empty: the server's Dreamshift network name will get 403 (sudo scripts/server/mesh.sh sets it)"; fi
 if sudo -u $USER_NAME -H gh auth status >/dev/null 2>&1; then ok "gh is signed in for $USER_NAME"; else warn "gh is not signed in for $USER_NAME: sudo -u $USER_NAME -H gh auth login"; fi
 
 echo "Service"
@@ -145,14 +145,14 @@ else
       [ "$(stat -c '%U %a' "$CFG")" = "$USER_NAME 600" ] && ok "the agents' browser config is $USER_NAME 0600" || bad "$CFG is $(stat -c '%U %a' "$CFG"), not 0600"
       grep -q '"ws://127.0.0.1:' "$CFG" && ok "agents reach the browser on 127.0.0.1 only" || bad "$CFG does not point to 127.0.0.1"
     else bad "$CFG is missing"; fi
-    if [ "$(echo "$BROWSER_JSON" | jq -r '.mac.online')" = true ]; then ok "the Mac shares its Taskdesk Chrome right now ($(echo "$BROWSER_JSON" | jq -r '.mac.version'))"; else ok "the Mac's Taskdesk Chrome is not shared (the normal state; the Mac turns it on)"; fi
+    if [ "$(echo "$BROWSER_JSON" | jq -r '.mac.online')" = true ]; then ok "the Mac shares its Dreamshift Chrome right now ($(echo "$BROWSER_JSON" | jq -r '.mac.version'))"; else ok "the Mac's Dreamshift Chrome is not shared (the normal state; the Mac turns it on)"; fi
   elif [ -n "$NOAPI" ]; then
     warn "server browser checks skipped (no API)"
   else
     bad "the service does not answer /api/browser"
   fi
   if have ss; then
-    # Chrome talks to Taskdesk over a pipe: no Chrome process may listen on any port (no DevTools on the network).
+    # Chrome talks to Dreamshift over a pipe: no Chrome process may listen on any port (no DevTools on the network).
     CHROME_PORTS="$(ss -Hltnp 2>/dev/null | grep -E '"(chrome|chromium|chrome_crashpad|headless_shell)"' || true)"
     [ -z "$CHROME_PORTS" ] && ok "no Chrome process listens on a TCP port" || bad "Chrome listens on a TCP port: $CHROME_PORTS"
     WIDE="$(ss -Hltnp 2>/dev/null | grep -E 'users:\(\("(node|chrome)' | awk '{print $4}' | grep -Ev '^(127\.0\.0\.1|\[::1\]):[0-9]+$' || true)"
@@ -163,16 +163,16 @@ else
       PAGES="$(sed -n 's/^TASKDESK_PAGES_PORT=\([0-9]*\).*/\1/p' /etc/taskdesk/pages.conf | tail -1)"
       WIDE="$(printf '%s\n' "$WIDE" | grep -Ev ":${PAGES:-8443}\$" || true)"
     fi
-    [ -z "$WIDE" ] && ok "Taskdesk and Chrome listen on loopback only" || bad "Taskdesk or Chrome listens on: $WIDE"
+    [ -z "$WIDE" ] && ok "Dreamshift and Chrome listen on loopback only" || bad "Dreamshift or Chrome listens on: $WIDE"
   fi
   check "$(dirname "$DATA")/run is $USER_NAME 0700 (Mac browser tunnel)" "[ \"\$(stat -c '%U %a' $(dirname "$DATA")/run)\" = '$USER_NAME 700' ]" "run install-server.sh again"
 fi
 
-# The Taskdesk network (docs/mesh.md): the server's own private network, its people's only way in (TAS-298). A system
-# tailscaled this machine runs for anything else is not Taskdesk's and not checked here.
+# The Dreamshift network (docs/mesh.md): the server's own private network, its people's only way in (TAS-298). A system
+# tailscaled this machine runs for anything else is not Dreamshift's and not checked here.
 MESH_CONTROL="$(envval TASKDESK_MESH_CONTROL)"
 MESH_SOCK=/run/taskdesk-mesh/tailscaled.sock
-echo "Taskdesk network"
+echo "Dreamshift network"
 if [ -z "$MESH_CONTROL" ]; then
   bad "not set up: no device can reach this server. sudo scripts/server/mesh-first.sh (docs/mesh.md)"
 else
@@ -182,12 +182,12 @@ else
   if have tailscale && [ -S "$MESH_SOCK" ] && MESH_IP="$(tailscale --socket="$MESH_SOCK" ip -4 2>/dev/null | head -1)" && [ -n "$MESH_IP" ]; then
     ok "the server's node is up ($MESH_IP)"
     SERVE="$(tailscale --socket="$MESH_SOCK" serve status --json 2>/dev/null || true)"
-    if printf '%s' "$SERVE" | jq -e '.TCP["22"].TCPForward // empty' >/dev/null 2>&1; then ok "SSH is served on the Taskdesk network (private way in)"
-    else warn "SSH is not served on the Taskdesk network: sudo scripts/server/mesh.sh"; fi
+    if printf '%s' "$SERVE" | jq -e '.TCP["22"].TCPForward // empty' >/dev/null 2>&1; then ok "SSH is served on the Dreamshift network (private way in)"
+    else warn "SSH is not served on the Dreamshift network: sudo scripts/server/mesh.sh"; fi
   elif ! have tailscale; then
     bad "the tailscale package (the engine of the server's node) is missing: run scripts/install-server.sh again"
   else
-    bad "the server's node on the Taskdesk network is not up: sudo scripts/server/mesh.sh"
+    bad "the server's node on the Dreamshift network is not up: sudo scripts/server/mesh.sh"
   fi
 fi
 
@@ -200,7 +200,7 @@ for name in TASKDESK_SOCKET TASKDESK_ADMIN_SOCKET; do
   else bad "$name=$f but there is no socket (restart taskdesk; RuntimeDirectory in a drop-in?)"; fi
 done
 # A socket file nobody listens on (a test instance with the service's sockets replaced it and exited) still passes the
-# checks above, while the Taskdesk network node's serve gets "connection refused" (502). So: one real HTTP request over each socket.
+# checks above, while the Dreamshift network node's serve gets "connection refused" (502). So: one real HTTP request over each socket.
 # Any HTTP answer counts (TASKDESK_SOCKET answers 403 to a request that does not come from serve); none is broken.
 for name in TASKDESK_SOCKET TASKDESK_ADMIN_SOCKET; do
   f="$(envval "$name")"
@@ -216,10 +216,10 @@ if [ -f "$DATA/people.json" ] || [ -f "$UNITDIR/taskdesk.service.d/multiplayer.c
   echo "Several people"
   W=/usr/local/libexec/taskdesk-as
   if [ ! -x "$W" ]; then bad "no wrapper $W: sudo TASKDESK_MULTIPLAYER=1 $APP/scripts/install-server.sh"
-  elif cmp -s "$W" "$APP/deploy/taskdesk-as"; then ok "wrapper $W is the one of this Taskdesk"
+  elif cmp -s "$W" "$APP/deploy/taskdesk-as"; then ok "wrapper $W is the one of this Dreamshift"
   else warn "wrapper $W differs from $APP/deploy/taskdesk-as: run install-server.sh (TASKDESK_MULTIPLAYER=1)"; fi
   R=/usr/local/libexec/taskdesk-relay.mjs
-  if cmp -s "$R" "$APP/deploy/taskdesk-relay.mjs"; then ok "session relay $R is the one of this Taskdesk"
+  if cmp -s "$R" "$APP/deploy/taskdesk-relay.mjs"; then ok "session relay $R is the one of this Dreamshift"
   else warn "session relay $R missing or different: a deploy ends running sessions; run install-server.sh (TASKDESK_MULTIPLAYER=1)"; fi
   if [ -x /usr/local/libexec/taskdesk-relay ]; then ok "session relay in Go /usr/local/libexec/taskdesk-relay"
   else warn "no Go session relay /usr/local/libexec/taskdesk-relay: the Node one runs (~110 MB per session); run install-server.sh"; fi
@@ -253,7 +253,7 @@ if [ -n "$(envval TASKDESK_MESH_CONTROL)" ]; then
     if [ -r "$SIGNIN_CERT" ] && [ "$(stat -c '%G %a' "$SIGNIN_CERT")" = "$USER_NAME 640" ]; then ok "certificate $SIGNIN_CERT ($USER_NAME 0640)"
     else bad "no readable certificate (group $USER_NAME, 0640) for the sign-in address at $SIGNIN_CERT: sudo systemctl start taskdesk-signin-cert.service (or run mesh.sh again)"; fi
     systemctl is-enabled -q taskdesk-signin-cert.path 2>/dev/null && ok "taskdesk-signin-cert.path copies it on every renewal" || bad "taskdesk-signin-cert.path is not enabled: run mesh.sh again"
-    if ss -Htln "sport = :$SIGNIN_PORT" 2>/dev/null | grep -q .; then ok "Taskdesk listens on $SIGNIN_PORT/tcp"
+    if ss -Htln "sport = :$SIGNIN_PORT" 2>/dev/null | grep -q .; then ok "Dreamshift listens on $SIGNIN_PORT/tcp"
     else bad "nothing listens on $SIGNIN_PORT/tcp: journalctl -u taskdesk | grep signin-return"; fi
     # The service notes the first finished TLS handshake from an address that is not this server's (signinreturn.ts).
     if grep -qs "\"origin\":\"https://[^\"]*:$SIGNIN_PORT\",\"reachedAt\"" "$DATA/signin-return.json"; then ok "reached from outside this server (the firewall in front lets $SIGNIN_PORT/tcp in)"
@@ -270,7 +270,7 @@ if have ufw && ufw status 2>/dev/null | grep -q '^Status: active'; then
   # Public = a rule from Anywhere. A rule limited to some addresses (an admin's fixed IP) is not public.
   SSH_RULES="$(ufw status 2>/dev/null | grep -E '^22(/tcp)?( \(v6\))?[[:space:]]+ALLOW')"
   SSH_FROM="$(echo "$SSH_RULES" | grep -v 'Anywhere' | sed 's/[[:space:]]*#.*//' | awk '{print $NF}' | sort -u | tr '\n' ' ')"
-  if echo "$SSH_RULES" | grep -q 'Anywhere'; then warn "public SSH (22) is open: harden.sh --lockdown once SSH over the Taskdesk network works"
+  if echo "$SSH_RULES" | grep -q 'Anywhere'; then warn "public SSH (22) is open: harden.sh --lockdown once SSH over the Dreamshift network works"
   elif [ -n "${SSH_FROM// /}" ]; then ok "no public SSH rule (22 only from ${SSH_FROM% })"
   else ok "no public SSH rule"; fi
 else

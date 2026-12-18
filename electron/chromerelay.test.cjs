@@ -1,4 +1,4 @@
-// The Chrome relay over the Taskdesk network (chromerelay.cjs): only the bridge, only from an extension, with the secret.
+// The Chrome relay over the Dreamshift network (chromerelay.cjs): only the bridge, only from an extension, with the secret.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
@@ -108,7 +108,7 @@ test('the relay forwards the v2 pair call and bridge WebSocket to the server\'s 
     assert.equal(down.status, 503, 'network down');
     // The confirm page reads why (CORS for the extension), instead of a bare "Failed to fetch".
     assert.equal(down.headers.get('access-control-allow-origin'), EXT);
-    assert.match((await down.json()).error, /desktop app is not connected to your Taskdesk server/);
+    assert.match((await down.json()).error, /desktop app is not connected to your Dreamshift server/);
   } finally {
     await relay.close();
     p.s.close();

@@ -66,12 +66,13 @@ import androidx.compose.ui.unit.isSpecified
 // the icon sizes and the row that centres an icon on the first line of its text. The web's are in web/ui/parts.tsx,
 // the iPhone's in ios/Taskdesk. Draw a status, a dot, a badge, a count or a chip only with these.
 
-/** The three icon sizes: 16 inside small text, chips and badges; 20 in rows and buttons; 24 in the app bar and the
- *  bottom bar (Material's default). Bigger only for an empty state's picture. */
+/** Standard icon sizes: 16 inside small text, chips and badges; 20 in rows and buttons; 24 in the app bar and the
+ *  bottom bar (Material's default). Chat and Bot icons share one size in lists, headers and navigation. */
 object IconSize {
     val inline = 16.dp
     val row = 20.dp
     val bar = 24.dp
+    val chat = 32.dp
 }
 
 /** Icon buttons keep Material's default (48 dp to touch). Only a dense toolbar (the server browser's bar) uses 40. */
@@ -113,7 +114,7 @@ enum class StatusKind(val token: String) {
     CANCELED("ink-faint"),
 }
 
-private fun StatusKind.icon(): ImageVector = when (this) {
+internal fun StatusKind.icon(): ImageVector = when (this) {
     StatusKind.ASKS -> Glyphs.Help
     StatusKind.FAILED -> Glyphs.ErrorCircle
     StatusKind.APPROVE -> Glyphs.Key
@@ -137,7 +138,7 @@ fun StatusMark(kind: StatusKind, modifier: Modifier = Modifier, size: Dp = IconS
     val p = LocalPalette.current
     val m = modifier.size(size).let { if (label != null) it.semantics { contentDescription = label } else it }
     if (kind == StatusKind.WORKING) {
-        Box(m, contentAlignment = Alignment.Center) { WorkWave(Modifier.wrapContentSize(unbounded = true)) }
+        Box(m, contentAlignment = Alignment.Center) { WorkWave(Modifier.wrapContentSize(unbounded = true), dotSize = if (size == IconSize.chat) 7.dp else 5.dp) }
         return
     }
     Icon(kind.icon(), null, tint = p.part(kind.token) ?: p.inkMuted, modifier = m)
@@ -152,18 +153,18 @@ internal fun rowWave(ms: Long, dot: Int): Float {
     return (tri * tri * (3 - 2 * tri)).toFloat()
 }
 
-/** Three waving dots (5 dp, the one other dot size): the app's one sign that an agent works (StatusMark WORKING, the
+/** Three waving dots (5 dp inline, 7 dp in a chat icon): the app's one sign that an agent works (StatusMark WORKING, the
  * chat's Working line). The wave runs on the wall clock, not on each view's own start, so every working sign waves in
  * step (web `RowMark`: 1.6 s, a dot every 0.2 s), and around its centre line, so it stays centred on its text. */
 @Composable
-fun WorkWave(modifier: Modifier = Modifier) {
+fun WorkWave(modifier: Modifier = Modifier, dotSize: Dp = 5.dp) {
     val p = LocalPalette.current
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { withFrameNanos { now = System.currentTimeMillis() } } }
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(if (dotSize > 5.dp) 4.dp else 3.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
         for (i in 0..2) {
             val w = rowWave(now, i)
-            Box(Modifier.offset(y = (1.5f - 3f * w).dp).size(5.dp).background(p.live.copy(alpha = 0.3f + 0.7f * w), CircleShape))
+            Box(Modifier.offset(y = (1.5f - 3f * w).dp).size(dotSize).background(p.live.copy(alpha = 0.3f + 0.7f * w), CircleShape))
         }
     }
 }

@@ -24,13 +24,13 @@ export type KeyGroup =
   | 'Reply'
   | 'Cards'
   | 'This chat'
-  | 'Taskdesk'
+  | 'Dreamshift'
   | 'Settings pages';
 
 /** Display order: the help's order. */
-export const KEY_GROUPS: KeyGroup[] = ['Chats', 'Inbox', 'Scheduled page', 'Project page', 'To-dos page', 'Connectors', 'Bots', 'New chat', 'Reply', 'Cards', 'This chat', 'Taskdesk', 'Settings pages'];
+export const KEY_GROUPS: KeyGroup[] = ['Chats', 'Inbox', 'Scheduled page', 'Project page', 'To-dos page', 'Connectors', 'Bots', 'New chat', 'Reply', 'Cards', 'This chat', 'Dreamshift', 'Settings pages'];
 
-/** The help's conditions besides the caps features. `server`: Taskdesk in server mode (Help's `server`);
+/** The help's conditions besides the caps features. `server`: Dreamshift in server mode (Help's `server`);
  *  `not-server`: on a computer's own install; `server-mode`: isServerMode() (mode.ts); `electron-server`: the desktop
  *  app showing a server; `demo`: the demo page (web/demo.html). */
 export type KeyWhen = 'server' | 'not-server' | 'multiplayer' | 'bots' | 'whatsapp' | 'inbox' | 'electron-server' | 'server-mode' | 'incognito' | 'demo';
@@ -85,7 +85,7 @@ const USAGE = 'body[data-settings="usage"]';
 const LOAD = 'body[data-settings="load"]';
 const PASSWORDS = 'body[data-settings="passwords"]';
 const SECRETS = 'body[data-settings="secrets"]';
-const NETWORK = 'body[data-settings="places"]'; // Environments › Taskdesk network
+const NETWORK = 'body[data-settings="places"]'; // Environments › Dreamshift network
 const COMPUTER = 'body[data-settings="mac"]'; // Your computer (⇧D)
 
 export const KEYMAP: KeyAction[] = [
@@ -287,49 +287,49 @@ export const KEYMAP: KeyAction[] = [
   { id: 'task.section-up', group: 'This chat', label: 'Details panel: move a section up', keys: ['⌥↑'], note: 'on a section heading', where: DETAILS },
   { id: 'task.section-down', group: 'This chat', label: 'Details panel: move a section down', keys: ['⌥↓'], note: 'on a section heading', where: DETAILS },
 
-  // ---------- Taskdesk ----------
-  { id: 'taskdesk.help', group: 'Taskdesk', label: 'Keyboard shortcuts (this list)', keys: ['?'] },
-  { id: 'taskdesk.leave-demo', group: 'Taskdesk', label: 'Leave the demo', keys: [], fixed: '⇧⌘L', note: 'in the demo', when: 'demo' },
-  { id: 'taskdesk.settings', group: 'Taskdesk', label: 'Settings', keys: ['⌘,'] },
-  { id: 'taskdesk.settings-beside', group: 'Taskdesk', label: 'Settings beside the chat, or full screen', keys: ['⇧⌘,'] },
-  { id: 'taskdesk.clipboard-copy', group: 'Taskdesk', label: 'Copy the text an agent sent to your clipboard', keys: [], fixed: '⌥⇧C', note: 'the Copy offer at the top, in a browser' },
-  { id: 'taskdesk.settings-search', group: 'Taskdesk', label: 'Search all settings (in Settings; / too)', keys: ['⌘F', '/'], where: SETTINGS },
-  { id: 'taskdesk.mine', group: 'Taskdesk', label: 'Mine / Everyone', keys: ['O'], when: 'multiplayer' },
-  { id: 'taskdesk.only-mine', group: 'Taskdesk', label: 'Only my chats', keys: ['⇧O'], when: 'multiplayer' },
-  { id: 'taskdesk.providers', group: 'Taskdesk', label: 'AI providers', keys: ['⇧A'] },
-  { id: 'taskdesk.connectors', group: 'Taskdesk', label: 'Connectors', keys: ['⇧M'] },
-  { id: 'taskdesk.places', group: 'Taskdesk', label: 'Places: {here} or another machine', keys: ['⇧P'], params: { here: 'here' } },
-  { id: 'taskdesk.usage', group: 'Taskdesk', label: 'AI cost: what the AI work costs', keys: ['⇧Y'] },
-  { id: 'taskdesk.computer', group: 'Taskdesk', label: 'Your computer', keys: ['⇧D'], feature: 'mac' },
-  { id: 'taskdesk.computer-closing', group: 'Taskdesk', label: "I'm closing my computer: its chats push their work and go on on this server", keys: ['C'], note: 'in Your computer (⇧D)', where: COMPUTER, feature: 'mac' },
-  { id: 'taskdesk.computer-auto', group: 'Taskdesk', label: 'Run on my computer without asking (or ask again)', keys: ['A'], note: 'in Your computer (⇧D)', where: COMPUTER, feature: 'mac' },
-  { id: 'taskdesk.computer-use', group: 'Taskdesk', label: 'Use my computer for chats: Off, When the server is busy, Prefer my computer', keys: ['U'], note: 'in Your computer (⇧D)', where: COMPUTER, feature: 'mac' },
-  { id: 'taskdesk.computer-fewer', group: 'Taskdesk', label: 'Chats on my computer at once: fewer', keys: ['-'], note: 'in Your computer (⇧D)', where: COMPUTER, feature: 'mac' },
-  { id: 'taskdesk.computer-more', group: 'Taskdesk', label: 'Chats on my computer at once: more', keys: ['+', '='], note: 'in Your computer (⇧D)', where: COMPUTER, feature: 'mac' },
-  { id: 'taskdesk.computer-no-limit', group: 'Taskdesk', label: 'Chats on my computer at once: no limit', keys: ['0'], note: 'in Your computer (⇧D)', where: COMPUTER, feature: 'mac' },
-  { id: 'taskdesk.computer-log', group: 'Taskdesk', label: 'Show or hide what ran on my computer', keys: ['W'], note: 'in Your computer (⇧D)', where: COMPUTER, feature: 'mac' },
-  { id: 'taskdesk.computer-import', group: 'Taskdesk', label: 'Import from your computer: connectors, keys, memory and rules', keys: ['I'], note: 'in Your computer (⇧D)', where: COMPUTER, feature: 'mac', when: 'server' },
-  { id: 'taskdesk.phone', group: 'Taskdesk', label: 'Connect phone', keys: ['⇧I'], feature: 'iphone' },
-  { id: 'taskdesk.whatsapp', group: 'Taskdesk', label: 'WhatsApp: talk to your agent from WhatsApp', keys: ['⇧H'], when: 'whatsapp' },
-  { id: 'taskdesk.browser', group: 'Taskdesk', label: 'Server browser', keys: ['⇧B'], feature: 'browser', when: 'server' },
-  { id: 'taskdesk.chrome', group: 'Taskdesk', label: 'Taskdesk Chrome', keys: ['⇧B'], feature: 'browser', when: 'not-server' },
-  { id: 'taskdesk.browser-dock', group: 'Taskdesk', label: 'Server browser: docked / full screen', keys: ['⇧V'], where: BROWSER_FULL, when: 'server' },
-  { id: 'taskdesk.browser-address', group: 'Taskdesk', label: 'Server browser or local browser: the address bar (↑ ↓ suggestions, Tab completes, ⇧⌦ removes one)', keys: ['⌘L'], where: BROWSER, when: 'server' },
-  { id: 'taskdesk.browser-new-tab', group: 'Taskdesk', label: 'Server browser: new tab', keys: ['⌘T'], where: BROWSER, when: 'server' },
-  { id: 'taskdesk.browser-reopen-tab', group: 'Taskdesk', label: 'Server browser: the last closed tab again', keys: ['⇧⌘T'], where: BROWSER, when: 'server' },
-  { id: 'taskdesk.browser-tab-n', group: 'Taskdesk', label: 'Server browser: go to a tab', keys: [], fixed: '⌘1 – ⌘9', when: 'server' },
-  { id: 'taskdesk.browser-next-tab', group: 'Taskdesk', label: 'Server browser: the next tab', keys: ['⌃Tab'], where: BROWSER, when: 'server' },
-  { id: 'taskdesk.browser-close-tab', group: 'Taskdesk', label: 'Server browser: close the tab', keys: ['⌘W'], where: BROWSER, when: 'server' },
-  { id: 'taskdesk.browser-back', group: 'Taskdesk', label: 'Server browser: back', keys: ['⌘['], where: BROWSER, when: 'server' },
-  { id: 'taskdesk.browser-forward', group: 'Taskdesk', label: 'Server browser: forward', keys: ['⌘]'], where: BROWSER, when: 'server' },
-  { id: 'taskdesk.browser-steps', group: 'Taskdesk', label: "Server browser: the agent's steps", keys: ['⇧⌘Y'], where: BROWSER, when: 'server' },
-  { id: 'taskdesk.browser-downloads', group: 'Taskdesk', label: 'Server browser: downloaded files', keys: ['⇧⌘J'], where: BROWSER, when: 'server' },
-  { id: 'taskdesk.browser-pick', group: 'Taskdesk', label: 'Server browser: pick an element', keys: ['⇧⌘C'], where: BROWSER, when: 'server' },
-  { id: 'taskdesk.report', group: 'Taskdesk', label: 'Report a bug or share an idea with the Taskdesk team', keys: ['⇧Q'] },
-  { id: 'taskdesk.setup', group: 'Taskdesk', label: 'Setup chat', keys: ['⇧S'] },
-  { id: 'taskdesk.update', group: 'Taskdesk', label: 'Update Taskdesk', keys: ['⇧U'], feature: 'update' },
-  { id: 'taskdesk.awake', group: 'Taskdesk', label: 'Keep awake', keys: ['⇧W'], feature: 'awake' },
-  { id: 'taskdesk.escape', group: 'Taskdesk', label: 'Leave a field, close dialogs', keys: ['esc'], inText: true },
+  // ---------- Dreamshift ----------
+  { id: 'taskdesk.help', group: 'Dreamshift', label: 'Keyboard shortcuts (this list)', keys: ['?'] },
+  { id: 'taskdesk.leave-demo', group: 'Dreamshift', label: 'Leave the demo', keys: [], fixed: '⇧⌘L', note: 'in the demo', when: 'demo' },
+  { id: 'taskdesk.settings', group: 'Dreamshift', label: 'Settings', keys: ['⌘,'] },
+  { id: 'taskdesk.settings-beside', group: 'Dreamshift', label: 'Settings beside the chat, or full screen', keys: ['⇧⌘,'] },
+  { id: 'taskdesk.clipboard-copy', group: 'Dreamshift', label: 'Copy the text an agent sent to your clipboard', keys: [], fixed: '⌥⇧C', note: 'the Copy offer at the top, in a browser' },
+  { id: 'taskdesk.settings-search', group: 'Dreamshift', label: 'Search all settings (in Settings; / too)', keys: ['⌘F', '/'], where: SETTINGS },
+  { id: 'taskdesk.mine', group: 'Dreamshift', label: 'Mine / Everyone', keys: ['O'], when: 'multiplayer' },
+  { id: 'taskdesk.only-mine', group: 'Dreamshift', label: 'Only my chats', keys: ['⇧O'], when: 'multiplayer' },
+  { id: 'taskdesk.providers', group: 'Dreamshift', label: 'AI providers', keys: ['⇧A'] },
+  { id: 'taskdesk.connectors', group: 'Dreamshift', label: 'Connectors', keys: ['⇧M'] },
+  { id: 'taskdesk.places', group: 'Dreamshift', label: 'Places: {here} or another machine', keys: ['⇧P'], params: { here: 'here' } },
+  { id: 'taskdesk.usage', group: 'Dreamshift', label: 'AI cost: what the AI work costs', keys: ['⇧Y'] },
+  { id: 'taskdesk.computer', group: 'Dreamshift', label: 'Your computer', keys: ['⇧D'], feature: 'mac' },
+  { id: 'taskdesk.computer-closing', group: 'Dreamshift', label: "I'm closing my computer: its chats push their work and go on on this server", keys: ['C'], note: 'in Your computer (⇧D)', where: COMPUTER, feature: 'mac' },
+  { id: 'taskdesk.computer-auto', group: 'Dreamshift', label: 'Run on my computer without asking (or ask again)', keys: ['A'], note: 'in Your computer (⇧D)', where: COMPUTER, feature: 'mac' },
+  { id: 'taskdesk.computer-use', group: 'Dreamshift', label: 'Use my computer for chats: Off, When the server is busy, Prefer my computer', keys: ['U'], note: 'in Your computer (⇧D)', where: COMPUTER, feature: 'mac' },
+  { id: 'taskdesk.computer-fewer', group: 'Dreamshift', label: 'Chats on my computer at once: fewer', keys: ['-'], note: 'in Your computer (⇧D)', where: COMPUTER, feature: 'mac' },
+  { id: 'taskdesk.computer-more', group: 'Dreamshift', label: 'Chats on my computer at once: more', keys: ['+', '='], note: 'in Your computer (⇧D)', where: COMPUTER, feature: 'mac' },
+  { id: 'taskdesk.computer-no-limit', group: 'Dreamshift', label: 'Chats on my computer at once: no limit', keys: ['0'], note: 'in Your computer (⇧D)', where: COMPUTER, feature: 'mac' },
+  { id: 'taskdesk.computer-log', group: 'Dreamshift', label: 'Show or hide what ran on my computer', keys: ['W'], note: 'in Your computer (⇧D)', where: COMPUTER, feature: 'mac' },
+  { id: 'taskdesk.computer-import', group: 'Dreamshift', label: 'Import from your computer: connectors, keys, memory and rules', keys: ['I'], note: 'in Your computer (⇧D)', where: COMPUTER, feature: 'mac', when: 'server' },
+  { id: 'taskdesk.phone', group: 'Dreamshift', label: 'Connect phone', keys: ['⇧I'], feature: 'iphone' },
+  { id: 'taskdesk.whatsapp', group: 'Dreamshift', label: 'WhatsApp: talk to your agent from WhatsApp', keys: ['⇧H'], when: 'whatsapp' },
+  { id: 'taskdesk.browser', group: 'Dreamshift', label: 'Server browser', keys: ['⇧B'], feature: 'browser', when: 'server' },
+  { id: 'taskdesk.chrome', group: 'Dreamshift', label: 'Dreamshift Chrome', keys: ['⇧B'], feature: 'browser', when: 'not-server' },
+  { id: 'taskdesk.browser-dock', group: 'Dreamshift', label: 'Server browser: docked / full screen', keys: ['⇧V'], where: BROWSER_FULL, when: 'server' },
+  { id: 'taskdesk.browser-address', group: 'Dreamshift', label: 'Server browser or local browser: the address bar (↑ ↓ suggestions, Tab completes, ⇧⌦ removes one)', keys: ['⌘L'], where: BROWSER, when: 'server' },
+  { id: 'taskdesk.browser-new-tab', group: 'Dreamshift', label: 'Server browser: new tab', keys: ['⌘T'], where: BROWSER, when: 'server' },
+  { id: 'taskdesk.browser-reopen-tab', group: 'Dreamshift', label: 'Server browser: the last closed tab again', keys: ['⇧⌘T'], where: BROWSER, when: 'server' },
+  { id: 'taskdesk.browser-tab-n', group: 'Dreamshift', label: 'Server browser: go to a tab', keys: [], fixed: '⌘1 – ⌘9', when: 'server' },
+  { id: 'taskdesk.browser-next-tab', group: 'Dreamshift', label: 'Server browser: the next tab', keys: ['⌃Tab'], where: BROWSER, when: 'server' },
+  { id: 'taskdesk.browser-close-tab', group: 'Dreamshift', label: 'Server browser: close the tab', keys: ['⌘W'], where: BROWSER, when: 'server' },
+  { id: 'taskdesk.browser-back', group: 'Dreamshift', label: 'Server browser: back', keys: ['⌘['], where: BROWSER, when: 'server' },
+  { id: 'taskdesk.browser-forward', group: 'Dreamshift', label: 'Server browser: forward', keys: ['⌘]'], where: BROWSER, when: 'server' },
+  { id: 'taskdesk.browser-steps', group: 'Dreamshift', label: "Server browser: the agent's steps", keys: ['⇧⌘Y'], where: BROWSER, when: 'server' },
+  { id: 'taskdesk.browser-downloads', group: 'Dreamshift', label: 'Server browser: downloaded files', keys: ['⇧⌘J'], where: BROWSER, when: 'server' },
+  { id: 'taskdesk.browser-pick', group: 'Dreamshift', label: 'Server browser: pick an element', keys: ['⇧⌘C'], where: BROWSER, when: 'server' },
+  { id: 'taskdesk.report', group: 'Dreamshift', label: 'Report a bug or share an idea with the Dreamshift team', keys: ['⇧Q'] },
+  { id: 'taskdesk.setup', group: 'Dreamshift', label: 'Setup chat', keys: ['⇧S'] },
+  { id: 'taskdesk.update', group: 'Dreamshift', label: 'Update Dreamshift', keys: ['⇧U'], feature: 'update' },
+  { id: 'taskdesk.awake', group: 'Dreamshift', label: 'Keep awake', keys: ['⇧W'], feature: 'awake' },
+  { id: 'taskdesk.escape', group: 'Dreamshift', label: 'Leave a field, close dialogs', keys: ['esc'], inText: true },
 
   // ---------- Settings pages ----------
   { id: 'settings.provider-next', group: 'Settings pages', label: 'Next provider', keys: ['J', '↓'], note: 'AI providers', where: ACCOUNTS },
@@ -360,6 +360,6 @@ export const KEYMAP: KeyAction[] = [
   { id: 'settings.key-replace', group: 'Settings pages', label: 'Replace key', keys: ['R'], note: 'Keys, a key open', where: SECRETS },
   { id: 'settings.key-check', group: 'Settings pages', label: 'Check the key', keys: ['C'], note: 'Keys, a key open', where: SECRETS },
   { id: 'settings.key-reveal', group: 'Settings pages', label: 'Show the value', keys: ['V'], note: 'Keys, a key open', where: SECRETS },
-  { id: 'settings.network-desktop', group: 'Settings pages', label: 'An invite link for the desktop app on another computer', keys: ['C'], note: 'Taskdesk network', where: NETWORK, feature: 'mesh' },
-  { id: 'settings.network-phone', group: 'Settings pages', label: 'An invite link for the phone app', keys: ['P'], note: 'Taskdesk network', where: NETWORK, feature: 'mesh' },
+  { id: 'settings.network-desktop', group: 'Settings pages', label: 'An invite link for the desktop app on another computer', keys: ['C'], note: 'Dreamshift network', where: NETWORK, feature: 'mesh' },
+  { id: 'settings.network-phone', group: 'Settings pages', label: 'An invite link for the phone app', keys: ['P'], note: 'Dreamshift network', where: NETWORK, feature: 'mesh' },
 ];

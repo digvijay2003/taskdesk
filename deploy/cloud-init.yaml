@@ -1,11 +1,11 @@
 #cloud-config
-# Taskdesk on a new server: paste this into the "User data" field when you create an Ubuntu 24.04 machine (DigitalOcean,
+# Dreamshift on a new server: paste this into the "User data" field when you create an Ubuntu 24.04 machine (DigitalOcean,
 # AWS, Google Cloud, Vultr, Akamai, ...), and add your SSH key as usual. No account or key of anyone else is needed: the
-# server sets up its own private network, the Taskdesk network.
+# server sets up its own private network, the Dreamshift network.
 # After about 10 to 15 minutes, `ssh root@<the machine's IP>` shows an invite link with a QR code for a computer: paste it
-# into the Taskdesk desktop app, and you are in as the server's admin (a phone then gets its own code on that computer:
-# Settings › Environments › Taskdesk network › Add a phone). A new code any time: `sudo taskdesk-join`. Progress meanwhile: `tail -f /var/log/taskdesk-bootstrap.log` over the same SSH.
-# Without SSH: add TASKDESK_CLAIM=tdc1_… (a setup token from the desktop app or https://taskdesk.dev/deploy.html) below;
+# into the Dreamshift desktop app, and you are in as the server's admin (a phone then gets its own code on that computer:
+# Settings › Environments › Dreamshift network › Add a phone). A new code any time: `sudo taskdesk-join`. Progress meanwhile: `tail -f /var/log/taskdesk-bootstrap.log` over the same SSH.
+# Without SSH: add TASKDESK_CLAIM=tdc1_… (a setup token from the desktop app or https://dreamshift.dev/deploy.html) below;
 # the install then shows on that page and the invite link appears there (docs/deploy.md, "Without SSH").
 # The guide: https://github.com/taskdeskdev/taskdesk/blob/master/docs/deploy.md
 write_files:

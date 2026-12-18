@@ -14,9 +14,9 @@ const cands: Candidate[] = [
 const none = () => false;
 
 test('an existing folder from the list', () => {
-  assert.deepEqual(readChoice('{"folder": "/home/p/Source/taskdesk", "reason": "the task is about Taskdesk."}', cands, root, none), {
+  assert.deepEqual(readChoice('{"folder": "/home/p/Source/taskdesk", "reason": "the task is about Dreamshift."}', cands, root, none), {
     cwd: '/home/p/Source/taskdesk',
-    reason: 'the task is about Taskdesk',
+    reason: 'the task is about Dreamshift',
   });
 });
 

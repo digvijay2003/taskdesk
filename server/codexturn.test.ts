@@ -126,12 +126,12 @@ test('AppServerMapper: signed out, the retries show nothing and the last error f
 });
 
 test('serverRequestAnswer: a request from the app-server is refused, never left waiting; anything else needs no answer', () => {
-  assert.deepEqual(serverRequestAnswer({ id: 7, method: 'item/commandExecution/requestApproval', params: {} }), { id: 7, error: { code: -32601, message: 'Taskdesk does not answer item/commandExecution/requestApproval here.' } });
+  assert.deepEqual(serverRequestAnswer({ id: 7, method: 'item/commandExecution/requestApproval', params: {} }), { id: 7, error: { code: -32601, message: 'Dreamshift does not answer item/commandExecution/requestApproval here.' } });
   assert.equal(serverRequestAnswer({ method: 'turn/started', params: {} }), null);
   assert.equal(serverRequestAnswer({ id: 7, result: {} }), null);
 });
 
-test('appServerThread: a whole recorded turn, with the requests Taskdesk sends; the process ends with the turn', async () => {
+test('appServerThread: a whole recorded turn, with the requests Dreamshift sends; the process ends with the turn', async () => {
   const f = fake('multi');
   const thread = appServerThread(f.spawnChild, opts);
   const { out, error } = await collect((await thread.runStreamed('Fix calc.py')).events);

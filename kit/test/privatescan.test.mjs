@@ -51,7 +51,7 @@ test('lets placeholders and public addresses through', () => {
   for (const ok of [
     'write to alice@example.com or bob@example.org',
     'git@github.com:owner/repo.git and 12345+bot@users.noreply.github.com',
-    'Report it to security@taskdesk.dev',
+    'Report it to security@dreamshift.dev',
     'tailscale ip 100.64.0.5, DNS 100.100.100.100',
     'docs at 192.0.2.10, 198.51.100.7 and 203.0.113.9; dns 1.1.1.1; local 127.0.0.1 and 10.0.0.2',
     'https://host.tailXXXX.ts.net and box.tailnet.ts.net',
@@ -137,6 +137,7 @@ test('the Claude hook checks commit messages, PR texts and branch names in opted
   const dir = repo()
   const env = { TASKDESK_PRIVATE_DENYLIST: path.join(dir, 'none.txt') }
   assert.ok(check(bash(`git commit -m "Fix login for ${STAFF_EMAIL}"`, dir), env).length)
+  assert.ok(check(bash(`git commit -am "Fix login for ${STAFF_EMAIL}"`, dir), env).length)
   assert.ok(check(bash(`git commit -m "$(cat <<'EOF'\nFix\n\nseen on ${FAKE_TS_IP}\nEOF\n)"`, dir), env).length)
   assert.ok(check(bash(`gh pr create --title "Fix" --body "Call ${PHONE}"`, dir), env).length)
   const dl = path.join(dir, 'deny.txt')

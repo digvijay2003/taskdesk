@@ -5,8 +5,8 @@ import Speech
 
 /// Settings › Voice › Speech service (this device only): who makes the final text of a dictation.
 /// - This device (the default where the phone has it, `standard`): Apple's on-device speech to text (SpeechAnalyzer, iOS 26). The audio never leaves the phone; the AI
-///   clean-up (POST /api/dictate/cleanup) still runs in Taskdesk. Voice messages stay with Taskdesk either way.
-/// - Taskdesk (the default before iOS 26): the server or the computer (POST /api/dictate).
+///   clean-up (POST /api/dictate/cleanup) still runs in Dreamshift. Voice messages stay with Dreamshift either way.
+/// - Dreamshift (the default before iOS 26): the server or the computer (POST /api/dictate).
 enum SpeechToText {
     static let key = "speechToText"
     static let taskdesk = "taskdesk"
@@ -20,7 +20,7 @@ enum SpeechToText {
         return false
     }
 
-    /// This device's speech to text unless the person picked Taskdesk: the default where the phone has it (nothing to
+    /// This device's speech to text unless the person picked Dreamshift: the default where the phone has it (nothing to
     /// download, nothing on the server's CPU).
     static var onDevice: Bool { (UserDefaults.standard.string(forKey: key) ?? device) == device && deviceAvailable }
     /// What Settings › Voice shows while the person picked nothing.

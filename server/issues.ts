@@ -3,7 +3,7 @@ import { applyDueFields } from './duefields.ts';
 // One file for the whole server, <data>/issues.json: every issue, the groups and the labels. Before it each person had
 // their own to-do file (<data>/todos.json, <data>/people/<id>/todos.json); `migrate` moves them in once and keeps the old
 // files. An issue has a status (backlog → done), a priority, labels, a due date with reminders (todos.ts sends them),
-// a group and who does it: nobody yet, a person, or an agent (then `agentTask` is its Taskdesk task). Groups are the
+// a group and who does it: nobody yet, a person, or an agent (then `agentTask` is its Dreamshift task). Groups are the
 // projects: one key each (TD, LIN), shared with everyone of the server or private to one person; a Bot's company is a
 // group too (`ensureGroup`). A task a person starts gets its own issue, owned by its agent (`issueForTask`), and the
 // issue follows its task: title, Done with report_done or Archive (`syncFromTask`). The old to-do calls (/api/todos,
@@ -49,11 +49,11 @@ export type Issue = {
   taskId?: string | null;
   /** The task an agent does it in. */
   agentTask?: string | null;
-  /** Made for a task by Taskdesk: its title follows the task's until someone renames it. */
+  /** Made for a task by Dreamshift: its title follows the task's until someone renames it. */
   auto?: boolean;
   /** Its place in a board column (smaller first); new ones go on top. */
   order: number;
-  /** Where it came from outside Taskdesk (the imports, server/issueimport.ts): one id per source, its link, and the
+  /** Where it came from outside Dreamshift (the imports, server/issueimport.ts): one id per source, its link, and the
    *  status it had there at the last import (`state`), so a run again follows only what changed there. */
   ext?: IssueExt;
   /** A to-do of a done card (report_done's `open_todos`): its task, the card (event id) and its place on it. Ticking
@@ -137,8 +137,18 @@ function write(f: File) {
   fs.renameSync(tmp, file);
 }
 
-function save(f: File) {
-  write(f);
+function save(f: File, onSaved?: () => void) {
+  try {
+    write(f);
+  } catch (e) {
+    // The cached data was changed before saving.
+    // Reload the last persisted state on the next access.
+    cache = null;
+    throw e;
+  }
+
+  onSaved?.();
+
   // Every person's list may have changed (shared groups): the apps load theirs again.
   broadcast({ type: 'todos', person: null });
 }
@@ -366,10 +376,7 @@ function apply(f: File, i: Issue, set: Partial<Issue>, by: string) {
     const g = f.groups.find((x) => x.id === i.group);
     log(i, by, g ? `moved it to ${g.name}` : 'took it out of its group');
   }
-  if (set.text !== undefined && set.text !== i.text) {
-    i.text = set.text;
-    if (by !== 'taskdesk') delete i.auto;
-  }
+  if (set.text !== undefined && set.text !== i.text) i.text = set.text;
   if ('status' in set && set.status && set.status !== i.status) {
     log(i, by, `set the status to ${STATUS_NAME[set.status]}`);
     i.status = set.status;
@@ -484,9 +491,18 @@ export function removeIssue(person: string | null, ref: string) {
   if (!i) throw new Error('No such issue.');
   f.issues.splice(f.issues.indexOf(i), 1);
   const now = Date.now();
-  for (const [id, r] of removed) if (now - r.at > UNDO_MS) removed.delete(id);
-  removed.set(i.id, { issue: structuredClone(i), by: meOf(person), at: now });
-  save(f);
+  const undo = {
+    issue: structuredClone(i),
+    by: meOf(person),
+    at: now,
+  };
+
+  save(f, () => {
+    for (const [id, r] of removed) {
+      if (now - r.at > UNDO_MS) removed.delete(id);
+    }
+    removed.set(i.id, undo);
+  });
   // A done card's to-do that is deleted is no longer open on its card either (else the card would bring it back).
   if (i.card) pushToCard({ ...i, status: 'canceled' });
 }
@@ -506,7 +522,7 @@ export function restoreIssue(person: string | null, ref: string | { id?: unknown
   const kept = removed.get(id);
   if (!kept || kept.by !== me || Date.now() - kept.at > UNDO_MS) throw new Error('This issue can no longer be put back.');
   if (f.issues.some((x) => x.id === id)) throw new Error('This issue is there already.');
-  removed.delete(id);
+
   const issue = kept.issue;
   const g = issue.group ? f.groups.find((x) => x.id === issue.group) : undefined;
   const back: Issue = { ...issue, group: g && seesGroup(me, g) ? g.id : null, updatedAt: Date.now() };
@@ -516,7 +532,9 @@ export function restoreIssue(person: string | null, ref: string | { id?: unknown
   const c = back.card;
   if (c && f.issues.some((x) => x.card?.task === c.task && x.card.event === c.event && x.card.i === c.i)) delete back.card;
   f.issues.push(back);
-  save(f);
+  save(f, () => {
+    removed.delete(id);
+  });
   pushToCard(back);
   return back;
 }
@@ -708,7 +726,7 @@ export function issuesDone(taskId: string) {
   for (const i of done) pushToCard(i);
 }
 
-/** Keeps the issues in step with their task: the title of an issue Taskdesk made, Done on Archive, the folder's group,
+/** Keeps the issues in step with their task: the title of an issue Dreamshift made, Done on Archive, the folder's group,
  *  and what happens when the task goes away. */
 export function syncFromTask(task: Task) {
   const f = load();
@@ -746,7 +764,7 @@ export function syncFromTask(task: Task) {
   for (const i of pushed) pushToCard(i);
 }
 
-/** The task is gone: an issue Taskdesk made for it goes too; one handed to it goes back to the list, undone. */
+/** The task is gone: an issue Dreamshift made for it goes too; one handed to it goes back to the list, undone. */
 export function taskGone(taskId: string) {
   const f = load();
   let changed = false;
@@ -996,7 +1014,7 @@ export type ImportedIssue = {
   labels: string[];
   /** The labels' colors there, by name. */
   labelColors?: Record<string, string>;
-  group: { name: string; key: string };
+  group: { name: string; key: string; generatedKey?: boolean };
   assignee: string | null;
   due?: string;
   at: number;
@@ -1053,7 +1071,7 @@ export function importIssues(person: string | null, list: ImportedIssue[]): { ad
       skipped++;
       continue;
     }
-    const g = ensureGroupWithKey(f, me, x.group.name, x.group.key);
+    const g = ensureGroupWithKey(f, me, x.group);
     groups.add(g.name);
     const num = x.num ?? Number(x.key.split('-').pop());
     // Its own number when the group has that key and the number is free; else the group's next one.
@@ -1096,8 +1114,9 @@ export function importedCount(person: string | null, source: 'linear' | 'github'
 }
 
 /** The person's group of this name, shared (the team's), with this key when it is free. */
-function ensureGroupWithKey(f: File, me: string, name: string, key: string): Group {
-  const same = f.groups.find((g) => seesGroup(me, g) && (g.name.toLowerCase() === name.toLowerCase() || g.key === key));
+function ensureGroupWithKey(f: File, me: string, { name, key, generatedKey }: ImportedIssue['group']): Group {
+  // A short key guessed from the name can be taken by an unrelated project.
+  const same = f.groups.find((g) => seesGroup(me, g) && (g.name.toLowerCase() === name.toLowerCase() || (!generatedKey && g.key === key)));
   if (same) {
     if (!same.shared && same.owner === me) same.shared = true;
     if (same.key !== key && !f.groups.some((g) => g.key === key) && !f.issues.some((i) => i.group === same.id)) same.key = key;

@@ -2,12 +2,12 @@
 // an admin's own click, never themselves, never the last admin, never an agent).
 //
 // What the service does itself, at once (it may):
-//   1. takes them out of people.json: no phone token or Taskdesk network device signs in as them any
+//   1. takes them out of people.json: no phone token or Dreamshift network device signs in as them any
 //      more, and their open app windows close (people.ts dropPerson, index.ts);
 //   2. stops their working tasks and pauses their scheduled jobs (a task of a person who is not in people.json cannot
 //      run anyway; paused, the jobs stay as they were and show why nothing ran);
 //      They also leave other people's Bots, and a handover to them ends (releaseChats);
-//   3. deletes their phone token (its streams end) and takes their devices off the Taskdesk network;
+//   3. deletes their phone token (its streams end) and takes their devices off the Dreamshift network;
 //   4. leaves the root part as a request (addperson.ts writeRequest, kind "remove"): scripts/remove-person.sh stops and
 //      disables their connector gateway, takes their Linux user off the wrapper's lists (no task can run as them),
 //      ends what still runs as that user and locks it.
@@ -58,7 +58,7 @@ export async function removePerson(id: string, now = Date.now()): Promise<Remove
     return { ok: false, status: 409, error: 'Another change to the people on this server is running. Wait until it is done.' };
 
   // 1. Access first: from here on nothing signs in as them.
-  if (!dropPerson(id)) return { ok: false, status: 500, error: 'Taskdesk could not change people.json.' };
+  if (!dropPerson(id)) return { ok: false, status: 500, error: 'Dreamshift could not change people.json.' };
 
   // 2. Their tasks: working ones stop, scheduled jobs pause. Nothing is deleted.
   let stopped = 0;
@@ -92,7 +92,7 @@ export async function removePerson(id: string, now = Date.now()): Promise<Remove
   try {
     devices = await removePersonDevices(id);
   } catch (e) {
-    notes.push(`Taskdesk network: ${(e as Error).message}`);
+    notes.push(`Dreamshift network: ${(e as Error).message}`);
   }
 
   // 4. The root part.

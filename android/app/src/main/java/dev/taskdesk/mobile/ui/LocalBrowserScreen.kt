@@ -238,10 +238,10 @@ fun PreviewPending(preview: TaskItem.PreviewRef, modifier: Modifier = Modifier, 
 
 /**
  * One page of the preview (web/Artifact.tsx on the desktop), full screen or beside the chat (`beside`: a foldable
- * open, a tablet; MainActivity): a task's file through the app's own connection (`fileResponse`, the Taskdesk
+ * open, a tablet; MainActivity): a task's file through the app's own connection (`fileResponse`, the Dreamshift
  * network's node), a share link on its own origin through the same connection (`shareResponse`), a web
  * page or claude.ai in the WebView as it is; a page on the person's computer (localhost) only says so. On the
- * Taskdesk network (NetLinks.kt) a page of the server on another port is shared first (`Api.sharePort`), and any other
+ * Dreamshift network (NetLinks.kt) a page of the server on another port is shared first (`Api.sharePort`), and any other
  * page of the server says that the desktop app opens it. Back goes back in the page first.
  */
 @SuppressLint("SetJavaScriptEnabled")
@@ -254,7 +254,7 @@ fun PreviewScreen(preview: TaskItem.PreviewRef, api: Api?, demo: Boolean, beside
     val kind = Previews.kindOf(preview.url, net)
     // The demo has no server: its task files are pages of the app itself.
     val demoHtml = if (demo && kind == Previews.Kind.TASK_FILE) Demo.previewHtml(preview.url) else null
-    // A page on another port of the server (Taskdesk network): no address until the server shared it with the phone.
+    // A page on another port of the server (Dreamshift network): no address until the server shared it with the phone.
     var startState by remember(preview.url) { mutableStateOf(if (demoHtml != null) Demo.PREVIEW_BASE + preview.url else Previews.resolve(preview.url, net)) }
     var portError by remember(preview.url) { mutableStateOf<String?>(null) }
     androidx.compose.runtime.LaunchedEffect(preview.url) {
@@ -332,7 +332,7 @@ fun PreviewScreen(preview: TaskItem.PreviewRef, api: Api?, demo: Boolean, beside
 
     // What "Open in browser" and Share give: the page shown now (the agent's page for one on the computer).
     // A task's file has no address outside the app: Share gives its path, Open in browser is not offered.
-    // A shared page (and any page of the server on the Taskdesk network) has none a browser could reach: neither is
+    // A shared page (and any page of the server on the Dreamshift network) has none a browser could reach: neither is
     // offered, only Copy link with its `taskdesk://netshare/<id>` link, which opens it in the phone and desktop apps.
     val shareUrl = if (kind == Previews.Kind.TASK_FILE) preview.url else (current?.takeUnless { demoHtml != null } ?: start ?: preview.url)
     val shownShare = (current ?: start)?.let { Previews.shareIdOf(it) }
@@ -401,7 +401,7 @@ fun PreviewScreen(preview: TaskItem.PreviewRef, api: Api?, demo: Boolean, beside
                                 val page = current?.let { c -> runCatching { java.net.URI(c) }.getOrNull()?.takeIf { Previews.shareIdOf(c) == linkId }?.let { u -> u.rawPath.orEmpty() + (u.rawQuery?.let { q -> "?$q" } ?: "") } } ?: "/"
                                 val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                                 cm.setPrimaryClip(android.content.ClipData.newPlainText(heading, dev.taskdesk.mobile.NetLinks.shareLink(linkId, page)))
-                                android.widget.Toast.makeText(ctx, tr("Link copied. It opens in the Taskdesk apps."), android.widget.Toast.LENGTH_SHORT).show()
+                                android.widget.Toast.makeText(ctx, tr("Link copied. It opens in the Dreamshift apps."), android.widget.Toast.LENGTH_SHORT).show()
                             })
                         }
                     }
@@ -454,7 +454,7 @@ fun PreviewScreen(preview: TaskItem.PreviewRef, api: Api?, demo: Boolean, beside
                 failed?.let { why ->
                     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            if (kind == Previews.Kind.TASK_FILE) tr("This file did not load ({why}). Is your Taskdesk reachable?", "why" to why) else tr("This page did not load ({why}).", "why" to why),
+                            if (kind == Previews.Kind.TASK_FILE) tr("This file did not load ({why}). Is your Dreamshift reachable?", "why" to why) else tr("This page did not load ({why}).", "why" to why),
                             color = p.ink, textAlign = TextAlign.Center,
                         )
                         TextButton(onClick = { failed = null; web.reload() }) { Text(tr("Reload")) }

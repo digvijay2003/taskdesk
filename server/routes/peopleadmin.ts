@@ -3,7 +3,7 @@
 //                                   admin, invited?, setup?, invite? }: `invited` until they joined (invites.ts),
 //                                   `setup` (account | gateway | invite) while root sets them up (they are not in
 //                                   people.json yet), `invite` { code, expires } while their invite link is valid.
-//   POST /api/people-admin {name, admin?} → { rid, id }  (admins; only with the Taskdesk network set up). The person
+//   POST /api/people-admin {name, admin?} → { rid, id }  (admins; only with the Dreamshift network set up). The person
 //                                   shows at once with `setup`; root needs seconds, no restart.
 //   POST /api/people-admin/:id/invite → { code, expires }  a new invite link for a person who has not joined
 //                                   (the person's next ones they make themselves)
@@ -63,7 +63,7 @@ export function register(router: Router) {
       const id = parts[2];
       if (parts.length === 4) {
         if (method !== 'POST') return false;
-        if (!meshConfig()) return json(res, 409, { error: 'Invite links are for a server on the Taskdesk network. Set the network up first (scripts/server/mesh.sh, docs/mesh.md).' });
+        if (!meshConfig()) return json(res, 409, { error: 'Invite links are for a server on the Dreamshift network. Set the network up first (scripts/server/mesh.sh, docs/mesh.md).' });
         if (!getPerson(id)) return json(res, 404, { error: 'This person is not on this server.' });
         await noteDevices(true);
         if (!isAdmin(ctx)) return json(res, 403, { error: 'Only an admin changes people, with their own click.' });
@@ -86,7 +86,7 @@ export function register(router: Router) {
         const why = checkRoleChange(ctx.person, id, body.admin, listPeople());
         if (why) return json(res, getPerson(id) ? 409 : 404, { error: why });
         const p = setAdmin(id, body.admin);
-        if (!p) return json(res, 500, { error: 'Taskdesk could not change people.json.' });
+        if (!p) return json(res, 500, { error: 'Dreamshift could not change people.json.' });
         // That person's open app reads /api/me again, as after a name change: an admin's pages (Team) go away at once.
         broadcast({ type: 'me', person: p.id });
         return json(res, 200, { id: p.id, admin: p.admin });

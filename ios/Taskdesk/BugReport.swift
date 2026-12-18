@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-// Bug reports to the Taskdesk team (docs/bug-reports.md, server/routes/reports.ts): the report sheet, the app's own
+// Bug reports to the Dreamshift team (docs/bug-reports.md, server/routes/reports.ts): the report sheet, the app's own
 // last errors, the screenshot, and the list of sent reports. Entry points: Settings › Maintenance › Report a bug or share an idea, a task's menu (…),
 // and an offer card's "See it first" (TaskDetailView pickBug).
 
@@ -169,14 +169,14 @@ enum BugReport {
     /// The line above the sheet's buttons: what Take it to GitHub does.
     static func githubNote(repo: String?, signedIn: Bool) -> String {
         var s = repo.map { tr("Via GitHub, an agent writes a public issue in {repo} with steps to reproduce the problem and changes no code. You see the text before it posts.", ["repo": $0]) }
-            ?? tr("Via GitHub, an agent writes a public issue in the Taskdesk repository with steps to reproduce the problem and changes no code. You see the text before it posts.")
+            ?? tr("Via GitHub, an agent writes a public issue in the Dreamshift repository with steps to reproduce the problem and changes no code. You see the text before it posts.")
         if !signedIn { s += " " + tr("It asks you to sign in to GitHub first.") }
         return s
     }
 
     /// The toast after Send.
     static func sentText(_ status: String?) -> String {
-        status == "sent" ? tr("Sent to the Taskdesk team") : tr("Kept: Taskdesk sends it when the team's server answers")
+        status == "sent" ? tr("Sent to the Dreamshift team") : tr("Kept: Dreamshift sends it when the team's server answers")
     }
 }
 
@@ -196,7 +196,7 @@ struct BugReportSheet: View {
     @State private var withSteps = true
     /// The offered report's error, in a few words (GET /api/bug-reports/<id>).
     @State private var summary: String?
-    /// false: this Taskdesk sends no reports (TASKDESK_REPORT_URL=off); they stay there.
+    /// false: this Dreamshift sends no reports (TASKDESK_REPORT_URL=off); they stay there.
     @State private var sending = true
     /// The repository a report goes to on GitHub, and the person's GitHub login (nil: not signed in).
     @State private var repo: String?
@@ -277,7 +277,7 @@ struct BugReportSheet: View {
                 } header: { Text(tr("Sent along")) } footer: {
                     Text(error ?? (sending
                         ? tr("Keys, emails, names, addresses and hosts are masked before it leaves. The chat's steps are tool names and errors, never what you or the agent wrote.")
-                        : Host.isServer ? tr("Sending is off on the server: the report is kept there.") : tr("Sending is off in Taskdesk: the report is kept there.")))
+                        : Host.isServer ? tr("Sending is off on the server: the report is kept there.") : tr("Sending is off in Dreamshift: the report is kept there.")))
                         .foregroundStyle(error == nil ? Color.secondary : Palette.danger)
                 }
                 if withErrors && !perf.isEmpty {
@@ -313,8 +313,8 @@ struct BugReportSheet: View {
                         .textCase(nil)
                 } footer: {
                     Text(request.shot != nil
-                        ? tr("Report it (via Email) goes to support@taskdesk.dev, not public, with the screenshot.")
-                        : tr("Report it (via Email) goes to support@taskdesk.dev, not public."))
+                        ? tr("Report it (via Email) goes to support@dreamshift.dev, not public, with the screenshot.")
+                        : tr("Report it (via Email) goes to support@dreamshift.dev, not public."))
                 }
                 // The fallback when neither way goes (sending off, offline, no GitHub sign-in): the report as an issue
                 // text to copy, or GitHub's new-issue page filled in, in the phone's browser.
@@ -381,6 +381,7 @@ struct BugReportSheet: View {
             "client": BugReport.client(),
         ]
         if let t = request.task { b["task"] = t }
+        if let o = request.offer { b["offer"] = o }
         if withErrors { b["clientErrors"] = ErrorLog.lines }
         if withErrors && !perf.isEmpty { b["clientPerf"] = perf }
         if let screenshot { b["screenshot"] = screenshot }
@@ -395,9 +396,7 @@ struct BugReportSheet: View {
         error = nil
         defer { busy = false }
         do {
-            var body = payload(screenshot: nil)
-            if let o = request.offer { body["offer"] = o }
-            let data = try await api.send("/api/bug-reports/github", method: "POST", body: body, timeout: 40)
+            let data = try await api.send("/api/bug-reports/github", method: "POST", body: payload(screenshot: nil), timeout: 40)
             let obj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
             guard let task = obj["task"] as? String else {
                 error = (obj["error"] as? String) ?? tr("The chat that takes it to GitHub did not start.")
@@ -470,12 +469,11 @@ struct BugReportSheet: View {
             var body = payload(screenshot: try await screenshotPath(api))
             let mail = contact.trimmingCharacters(in: .whitespacesAndNewlines)
             if !mail.isEmpty { body["contact"] = mail }
-            if let o = request.offer { body["offer"] = o }
             let data = try await api.send("/api/bug-reports", method: "POST", body: body, timeout: 40)
             let obj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
             let status = obj["status"] as? String
             if status == "refused" {
-                error = (obj["error"] as? String).map { tr("Refused: {error}", ["error": $0]) } ?? tr("The Taskdesk team's server refused this report.")
+                error = (obj["error"] as? String).map { tr("Refused: {error}", ["error": $0]) } ?? tr("The Dreamshift team's server refused this report.")
                 return
             }
             store.show(BugReport.sentText(status), undo: nil, reopen: nil, icon: "checkmark")
@@ -531,7 +529,7 @@ struct BugReportsSection: View {
             .foregroundStyle(Palette.ink)
             // Sending is off on this install (TASKDESK_REPORT_URL=off): reports stay on it.
             if page?.sending == false {
-                LabeledContent(tr("Sending reports"), value: tr("Off on your Taskdesk: reports stay there"))
+                LabeledContent(tr("Sending reports"), value: tr("Off on your Dreamshift: reports stay there"))
             }
             if let reports = page?.reports, !reports.isEmpty {
                 NavigationLink { BugReportsList(reports: reports) } label: {
@@ -543,7 +541,7 @@ struct BugReportsSection: View {
                 }
             }
         } header: { Text(tr(C.bugReports)) } footer: {
-            Text(tr("A bug or an idea: report it via GitHub, where an agent writes the issue (no code change), or via Email to support@taskdesk.dev. You see what leaves before it does."))
+            Text(tr("A bug or an idea: report it via GitHub, where an agent writes the issue (no code change), or via Email to support@dreamshift.dev. You see what leaves before it does."))
         }
         .task { await load() }
         .sheet(item: $request, onDismiss: { Task { await load() } }) { r in
@@ -606,7 +604,7 @@ struct BugReportsList: View {
 
 // MARK: - Care › Advanced: offers on errors
 
-/// Settings › Maintenance › Advanced: "Offer a report when Taskdesk hits an error" (the person's own setting on the
+/// Settings › Maintenance › Advanced: "Offer a report when Dreamshift hits an error" (the person's own setting on the
 /// server, `bugOffers`). Rows only: they sit in Care's Advanced section.
 struct BugOfferRows: View {
     @EnvironmentObject var store: Store

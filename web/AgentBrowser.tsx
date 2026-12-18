@@ -176,7 +176,7 @@ export function SignOutSitesPage({ flash }: { flash: (text: string) => void }) {
 /** Settings › Agent browser › Residential IP (`residential-ip`; until 2026-12 two pages, Home IP and Network exit per
  *  site): the residential proxy (IPRoyal recommended) that is the careful exit (server/homeip.ts) and the sites that go
  *  through it (GET/POST /api/browser/routes, server/browsernet.ts). Not set up: the provider and one field for its address
- *  with the login (an admin's own hand); Taskdesk checks it and puts the recommended sites of server/hardsites.ts on it.
+ *  with the login (an admin's own hand); Dreamshift checks it and puts the recommended sites of server/hardsites.ts on it.
  *  Set up: where it comes from, Every site, the sites on it (a recommended one says why), the recommended ones taken off
  *  (Add puts one back) and Add a site. A server with more exits of its own (TASKDESK_BROWSER_EXITS) lists their sites
  *  below, a menu per row moves a site between them. A search once the list is long. */
@@ -282,7 +282,7 @@ export function ResidentialIpPage({ flash }: { flash: (text: string) => void }) 
       ) : !st.set ? (
         <SetGroup
           title={tr("Set up")}
-          foot={st.canEdit ? tr("Buy one static residential (ISP) proxy, best in your own country, and paste its address with the login. Taskdesk checks it, then puts the recommended sites on it. The login stays on this server and never shows again.") : tr("Only an admin of this server sets up the residential IP.")}
+          foot={st.canEdit ? tr("Buy one static residential (ISP) proxy, best in your own country, and paste its address with the login. Dreamshift checks it, then puts the recommended sites on it. The login stays on this server and never shows again.") : tr("Only an admin of this server sets up the residential IP.")}
         >
           <SetRow label={tr("Recommended provider")} status={`${st.provider.name} · ${tr(st.provider.product)}`}>
             <Button variant="outline" size="sm" onClick={() => window.open(st.provider.url, "_blank", "noopener")} tip={st.provider.url}>
@@ -355,7 +355,7 @@ export function ResidentialIpPage({ flash }: { flash: (text: string) => void }) 
       })}
 
       {offHard.length > 0 && (
-        <SetGroup title={`${tr("Recommended, taken off")} · ${offHard.length}`} foot={tr("These go out the server's own way, and Taskdesk does not warn about them again.")}>
+        <SetGroup title={`${tr("Recommended, taken off")} · ${offHard.length}`} foot={tr("These go out the server's own way, and Dreamshift does not warn about them again.")}>
           {offHard.map((x) => (
             <SetRow key={x.site} label={<Highlight text={x.site} query={query} />} status={why(x.site)}>
               {admin && (

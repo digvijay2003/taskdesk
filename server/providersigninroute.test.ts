@@ -1,7 +1,7 @@
 // The phone apps follow a provider's sign-in (routes/accounts.ts, providersignin.ts): only a sign-in POST …/login started
 // answers, only to whoever started it, never to an agent; a code for any other id types nothing anywhere and starts
 // no new sign-in.
-import { test } from 'node:test';
+import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -94,4 +94,32 @@ test('clearDuplicateAccountLogin only removes an Antigravity token when its emai
   assert.equal(fs.existsSync(tokFile), true);
   assert.equal(await clearDuplicateAccountLogin(agy, null, 'DUP@example.org'), true);
   assert.equal(fs.existsSync(tokFile), false);
+});
+
+test('clearDuplicateAccountLogin logs out a duplicate local Codex account', { skip: process.platform === 'win32' || process.env.TASKDESK_MODE === 'server' }, async () => {
+  const { addProvider, clearDuplicateAccountLogin, codexBin, resetCodexBin } = await import('./providers.ts');
+  const bin = path.join(dir, '.local', 'bin', 'codex');
+  const loggedOut = path.join(dir, 'codex-logged-out');
+  fs.mkdirSync(path.dirname(bin), { recursive: true });
+  fs.writeFileSync(bin, `#!${process.execPath}
+if (process.argv[2] === 'logout') require('node:fs').writeFileSync(${JSON.stringify(loggedOut)}, process.env.CODEX_HOME ?? '');
+else require('node:readline').createInterface({ input: process.stdin }).on('line', (l) => {
+  const { id } = JSON.parse(l);
+  if (id === 1) console.log(JSON.stringify({ id: 1, result: {} }));
+  if (id === 2) console.log(JSON.stringify({ id: 2, result: { account: { email: 'dup@example.org' } } }));
+});
+`, { mode: 0o755 });
+  addProvider({ kind: 'codex' });
+  const p = addProvider({ kind: 'codex' });
+  assert.equal(p.id, 'codex-2');
+  const exists = mock.method(fs, 'existsSync', (f: fs.PathLike) => String(f) === bin);
+  try { resetCodexBin(); assert.equal(codexBin(), bin); } finally { exists.mock.restore(); }
+  try {
+    assert.equal(await clearDuplicateAccountLogin(p, null, 'other@example.org'), false);
+    assert.equal(fs.existsSync(loggedOut), false);
+    assert.equal(await clearDuplicateAccountLogin(p, null, 'DUP@example.org'), true);
+    assert.match(fs.readFileSync(loggedOut, 'utf8'), /\.codex-accounts[\\/]codex-2$/);
+  } finally {
+    resetCodexBin();
+  }
 });

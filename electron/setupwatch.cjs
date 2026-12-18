@@ -1,5 +1,5 @@
 // The desktop app watches a new server set itself up (docs/deploy.md, "Without SSH"): every 3 s it reads the server's
-// sealed report from the setup relay and opens it (setupclaim.cjs), checks from outside that the server's Taskdesk
+// sealed report from the setup relay and opens it (setupclaim.cjs), checks from outside that the server's Dreamshift
 // network is reachable (443/tcp: Headscale's /health over https; 3478/udp: a STUN binding request), and hands the invite
 // link over once it is there. The rules of what it believes are setupclaim.cjs createTracker (seq grows, the server's
 // host and IP are pinned from the first report except for the installer's host fallback; a 404 after a report ends it).

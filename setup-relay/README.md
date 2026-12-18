@@ -1,14 +1,14 @@
-# Taskdesk setup relay
+# Dreamshift setup relay
 
-A Cloudflare Worker run by the Taskdesk team at `https://setup-relay.taskdesk.dev/api/taskdesk-setup/v1` (a Workers custom
+A Cloudflare Worker run by the Dreamshift team at `https://setup-relay.taskdesk.dev/api/taskdesk-setup/v1` (a Workers custom
 domain; the old address `https://linedesk.ai/api/taskdesk-setup/v1` reaches the same Worker and its data until
-2026-12-10, for servers and apps from before the move). A new Taskdesk server
+2026-12-10, for servers and apps from before the move). A new Dreamshift server
 set up without SSH (docs/deploy.md, "Without SSH") reports its install's progress here and, at the end, an invite link
 for its first person. The person's desktop app or the website's `/setup/` page reads it and shows it. The relay cannot
 read any of it.
 
 The website's privacy policy says what it keeps (`privacy.html#setup-relay` in the repository taskdeskdev/website,
-https://taskdesk.dev/privacy.html#setup-relay). Change both together.
+https://dreamshift.dev/privacy.html#setup-relay). Change both together.
 
 ## End to end encrypted
 
@@ -38,8 +38,9 @@ nobody, the relay included, can read the steps or the invite link, or put their 
 | `DELETE /s/<id>` | `Authorization: Bearer <write>` | `{ok}` |
 | `GET` (the base) | | `{service, paused}` |
 
-Only the newest report of an id is kept. CORS: `GET` only, for the pages in `ORIGINS` (`https://taskdesk.dev`); no
-page ever writes or deletes. The desktop app reads without CORS.
+Only the newest report of an id is kept. CORS: `GET` only, for the pages in `ORIGINS` (the website,
+`https://dreamshift.dev` and its old address `https://taskdesk.dev`, each with `www.`); no page ever writes or deletes.
+The desktop app reads without CORS.
 
 ## Limits and what it keeps
 

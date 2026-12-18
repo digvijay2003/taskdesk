@@ -1,6 +1,6 @@
 # Memory
 
-Taskdesk keeps one memory per person that every model shares: Claude Code, OpenAI Codex, Google Antigravity, OpenRouter and local models. A note one model saves, the next one reads, also when a chat switches model in the middle or a new chat starts on another one.
+Dreamshift keeps one memory per person that every model shares: Claude Code, OpenAI Codex, Google Antigravity, OpenRouter and local models. A note one model saves, the next one reads, also when a chat switches model in the middle or a new chat starts on another one.
 
 ## What it is
 
@@ -11,7 +11,7 @@ A folder of plain Markdown files in the person's home, by default `~/.taskdesk/m
   ```markdown
   ---
   name: merge-without-asking
-  description: Taskdesk PRs the person asked for: merge and deploy after green CI, no card
+  description: Dreamshift PRs the person asked for: merge and deploy after green CI, no card
   metadata:
     type: feedback          # user | feedback | project | reference
     updated: 2026-12-07
@@ -56,13 +56,13 @@ A forgotten note goes to `.trash/` (restore in Settings › Memory; the last 200
 
 ## Each model's own memory comes in
 
-Claude Code keeps memory of its own in `~/.claude/memory`, in `autoMemoryDirectory` and in every project's `~/.claude/projects/<project>/memory`. Taskdesk imports them into the store at start, every 6 hours, before every sync from the person's computer, and with Import the models' own memories (Settings › Memory, `POST /api/memory/import`), together with Codex's and Antigravity's (below):
+Claude Code keeps memory of its own in `~/.claude/memory`, in `autoMemoryDirectory` and in every project's `~/.claude/projects/<project>/memory`. Dreamshift imports them into the store at start, every 6 hours, before every sync from the person's computer, and with Import the models' own memories (Settings › Memory, `POST /api/memory/import`), together with Codex's and Antigravity's (below):
 
-- a note that is new or changed since the last import comes in (`.imported.json` keeps what came in and which file each note came from); a note from a project's folder says which project in its `source` and is scoped to that folder (`project`, when the folder still exists), so it only shows there;
+- a note that is new or changed since the last import comes in (`.imported.json` keeps what came in and which file each note came from); an import that updates a note also updates its index line (keeping the line's title); a note from a project's folder says which project in its `source` and is scoped to that folder (`project`, when the folder still exists), so it only shows there;
 - two folders with a note of the same name (two projects' `user_role.md`) keep both: the second one comes in as `<name>--<project>`;
 - the newer copy wins when the store has the same name from the same place (the older one goes to the trash); a note the store forgot after it last changed stays forgotten;
 - a note with a secret (a key, token or password written out) never comes in: the store goes to every model, Claude Code's own folder only to Anthropic. `lint.secrets` names such notes in the store (Claude Code can write them natively), and the nightly run takes the secret out;
-- Claude Code outside Taskdesk (a terminal) is pointed at the store too: `~/.claude/settings.json` gets `autoMemoryDirectory: ~/.taskdesk/memory` (or `TASKDESK_MEMORY_DIR`), only when it was unset or one of Claude Code's own folders (never a folder the person chose; the file before is kept as `settings.json.before-taskdesk-memory`; a settings file that is a link stays a link, the change goes to the file it points at). Only the service does this, by the person's mode; the sync from the computer only imports.
+- Claude Code outside Dreamshift (a terminal) is pointed at the store too: `~/.claude/settings.json` gets `autoMemoryDirectory: ~/.taskdesk/memory` (or `TASKDESK_MEMORY_DIR`), only when it was unset or one of Claude Code's own folders (never a folder the person chose; the file before is kept as `settings.json.before-taskdesk-memory`; a settings file that is a link stays a link, the change goes to the file it points at). Only the service does this, by the person's mode; the sync from the computer only imports.
 
 Codex and Antigravity come in the same way (`importOthers` in `kit/lib/memstore.mjs`; same state file, tombstones, secret check and "newer wins"), so the three models are treated alike. Neither keeps notes in the store's format, so each item becomes one note:
 
@@ -75,11 +75,11 @@ Both formats are read defensively (Codex documents only the folders, Antigravity
 
 Settings › Memory (⌘K "Memory"; agents: `POST /api/settings` with `{memory}`), each person's own:
 
-- **Taskdesk memory** (default): as above.
-- **Each model its own**: each agent keeps its own memory, if it has one (Claude Code its auto memory); Taskdesk adds none and gives no memory tools.
+- **Dreamshift memory** (default): as above.
+- **Each model its own**: each agent keeps its own memory, if it has one (Claude Code its auto memory); Dreamshift adds none and gives no memory tools.
 - **Off**: no memory, also Claude Code's own is off (`CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`).
 
-Picking "each model its own" or "off" gives Claude Code its own folder back at once (`autoMemoryDirectory` as it was before, or unset; only while it still points at the store). Picking Taskdesk memory again imports and points it at the store again.
+Picking "each model its own" or "off" gives Claude Code its own folder back at once (`autoMemoryDirectory` as it was before, or unset; only while it still points at the store). Picking Dreamshift memory again imports and points it at the store again.
 
 `TASKDESK_MEMORY=off|native` sets it for everyone of a service; `TASKDESK_MEMORY_DIR` moves the store (single user only); `TASKDESK_MEMORY_IMPORT=off` stops the import timer.
 

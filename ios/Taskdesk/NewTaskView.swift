@@ -15,7 +15,7 @@ struct NewTaskView: View {
     /// Idempotency-Key), so a try whose answer was lost never becomes a second task (#984).
     @State private var kept: (id: String, text: String)?
     @State private var folders: [Folder] = []
-    /// "auto": Taskdesk picks the folder from the task, or makes a new one. The default for every new task.
+    /// "auto": Dreamshift picks the folder from the task, or makes a new one. The default for every new task.
     @State private var cwd = "auto"
     @State private var place = ""
     /// Incognito: the agent runs in an empty box and knows nothing of the person. No folder, no place.
@@ -238,7 +238,7 @@ struct NewTaskView: View {
                 } footer: {
                     if cwd == "auto", let f = activeProject?.cwd, !f.isEmpty {
                         Text(tr("Default working folder: {folder}", ["folder": f]))
-                    } else if cwd == "auto" { Text(tr("Taskdesk picks the folder from the chat, or makes a new one.")) }
+                    } else if cwd == "auto" { Text(tr("Dreamshift picks the folder from the chat, or makes a new one.")) }
                 }
                 }
                 if !incognito && store.developer { Section { modelField } }
@@ -463,7 +463,7 @@ struct NewTaskView: View {
         }
     }
 
-    /// The task as the list shows it until Taskdesk has it.
+    /// The task as the list shows it until Dreamshift has it.
     private func pendingTask(id: String, text: String, voice: Bool, cwd: String, place: String, incognito: Bool) -> TaskItem {
         let now = Date().timeIntervalSince1970 * 1000
         let cleaned = text.replacing(#/\[image[ \u{00A0}]#\d+\]/#, with: " ")
@@ -601,7 +601,7 @@ struct SettingsView: View {
 
     private var content: some View {
         // The same tree as the web's Settings (web/settings.cases.json, SettingsTree.swift): the profile on top, then
-        // the groups Preferences, AI agents, Connections and Taskdesk with their sections in order.
+        // the groups Preferences, AI agents, Connections and Dreamshift with their sections in order.
         Form {
             Section {
                 NavigationLink { ProfileView() } label: { profileRow }
@@ -651,7 +651,7 @@ struct SettingsView: View {
         case "passwords": return store.showProtected || (store.pairing != nil && !isDemo)
         // The pages below talk to the server; the demo has none of their calls.
         case "memory", "webhooks", "chats": return store.pairing != nil && !isDemo
-        // The server browser; on a single computer only its Taskdesk Chrome (its agents use that computer's own Chrome).
+        // The server browser; on a single computer only its Dreamshift Chrome (its agents use that computer's own Chrome).
         case "browser": return store.pairing != nil && !isDemo
         // Admins of a shared server only (GET/POST /api/people-admin refuse everyone else).
         case "people": return store.multiplayer && store.me?.admin == true && !isDemo
@@ -876,10 +876,10 @@ struct NotificationsView: View {
                 }
             } header: { Text(tr(N.notifications)) } footer: {
                 Text(testResult ?? (push.buildHasNoPush
-                    ? tr("This build of the app has no push notifications (it was built without a paid Apple developer team). Everything else works: open the app to see what needs you. For push, build it with a paid team and give Taskdesk an Apple push key (docs/iphone.md).")
+                    ? tr("This build of the app has no push notifications (it was built without a paid Apple developer team). Everything else works: open the app to see what needs you. For push, build it with a paid team and give Dreamshift an Apple push key (docs/iphone.md).")
                     : push.serverReady == false && push.enabled
-                    ? tr("Taskdesk cannot reach this phone: it has no Apple push key for this app and its push relay is off or not reachable. Its admin adds a key with scripts/push-key.sh or leaves TASKDESK_PUSH_RELAY on (docs/iphone.md). Open the app to see what needs you.")
-                    : push.enabled ? tr("A tap opens the chat or the request.") : tr("Off: Taskdesk sends this {device} no notifications. Requests for your computer and protected accounts still wait in the app.", ["device": Device.name])))
+                    ? tr("Dreamshift cannot reach this phone: it has no Apple push key for this app and its push relay is off or not reachable. Its admin adds a key with scripts/push-key.sh or leaves TASKDESK_PUSH_RELAY on (docs/iphone.md). Open the app to see what needs you.")
+                    : push.enabled ? tr("A tap opens the chat or the request.") : tr("Off: Dreamshift sends this {device} no notifications. Requests for your computer and protected accounts still wait in the app.", ["device": Device.name])))
             }
             if push.enabled && push.permission != .denied && !push.buildHasNoPush {
                 // Sound when a task needs you, like the web's switch and Sound picker (PushSound.swift): picking plays it.
@@ -997,7 +997,7 @@ struct NotificationsView: View {
             soundFile = file
             PushSound.save(on: soundOn, pick: added.id, sharedFile: file)
             PushSound.preview(added.id, sharedFile: file)
-            soundNote = tr("“{name}” plays when a chat needs you, and everyone on this Taskdesk can pick it now.", ["name": added.name])
+            soundNote = tr("“{name}” plays when a chat needs you, and everyone on this Dreamshift can pick it now.", ["name": added.name])
         } catch {
             soundNote = error.localizedDescription
         }
@@ -1031,7 +1031,7 @@ struct NotificationsView: View {
             if !push.enabled { return nil }
             if push.buildHasNoPush { return tr("Not in this build") }
             if let p = push.problem { return tr("No push: {problem}", ["problem": p]) }
-            if push.serverReady == false { return tr("Taskdesk has no push key") }
+            if push.serverReady == false { return tr("Dreamshift has no push key") }
             return nil
         }
     }
@@ -1346,7 +1346,7 @@ struct VoiceView: View {
                     if !onDevice && speech.recommend { SpeechRecommend(speech: speech, pick: useGemini).font(.footnote).foregroundStyle(.secondary) }
                 } else {
                     Picker(tr(V.transcribeWith), selection: $speechToText) {
-                        Text(Host.isServer ? tr("Taskdesk (server)") : tr("Taskdesk (your computer)")).tag(SpeechToText.taskdesk)
+                        Text(Host.isServer ? tr("Dreamshift (server)") : tr("Dreamshift (your computer)")).tag(SpeechToText.taskdesk)
                         Text(SpeechToText.deviceAvailable ? tr("This {device} (Apple, on device)", ["device": Device.name]) : tr("This {device} · Needs iOS 26", ["device": Device.name])).tag(SpeechToText.device)
                     }
                     .disabled(!SpeechToText.deviceAvailable)
@@ -1393,7 +1393,7 @@ struct VoiceView: View {
 
     /// The footer: what each row does, and the scope.
     private var note: String {
-        let s = tr("Voice input: the mic in the reply box and in New chat. On all your devices.") + " " + tr("Speech service: who makes the final text. On this {device}, Apple's speech to text makes it and Taskdesk gets only the text; voice messages are always transcribed by Taskdesk. Live text: a quick preview in this language while you speak. This device only.", ["device": Device.name])
+        let s = tr("Voice input: the mic in the reply box and in New chat. On all your devices.") + " " + tr("Speech service: who makes the final text. On this {device}, Apple's speech to text makes it and Dreamshift gets only the text; voice messages are always transcribed by Dreamshift. Live text: a quick preview in this language while you speak. This device only.", ["device": Device.name])
         return SpeechToText.deviceAvailable ? s : s + " " + tr("Needs iOS 26.")
     }
 
@@ -1414,5 +1414,5 @@ struct VoiceView: View {
 
 /// The privacy policy's address (the same page as Android's ui/Privacy.kt and the website's privacy.html).
 enum Privacy {
-    static let url = URL(string: "https://taskdesk.dev/privacy.html")!
+    static let url = URL(string: "https://dreamshift.dev/privacy.html")!
 }

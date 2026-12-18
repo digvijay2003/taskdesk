@@ -1,4 +1,4 @@
-// Add a provider, step by step (the flow of T3 Code's AddProviderInstanceDialog, MIT; Taskdesk's look): Provider (the
+// Add a provider, step by step (the flow of T3 Code's AddProviderInstanceDialog, MIT; Dreamshift's look): Provider (the
 // main kinds, the ACP agents behind "Show more", a search) → Account email or settings (per kind, providerwizard.ts) → Sign in
 // (every way the provider signs in, server/loginmethods.ts: a link from a sign-in command with Copy link and a code
 // field, a one-time code, the app terminal, or a key field that goes to the key store). The status line follows the
@@ -51,7 +51,7 @@ import {
   type WizardStep,
 } from './providerwizard.ts';
 
-/** The catalog did not load (offline, an error): the kinds Taskdesk always has and the providers the opener passed in
+/** The catalog did not load (offline, an error): the kinds Dreamshift always has and the providers the opener passed in
  *  (a function: dialogs.tsx imports this file too). */
 const fallback = (existing: Known[] = []): ProviderCatalog => ({
   entries: [
@@ -602,7 +602,7 @@ function SignInStep({
                 <div className="wiz-copy"><code>{entry.install}</code><CopyBtn text={entry.install} /></div>
               </>
             ) : catalog.server && catalog.admin && entry.kind === 'acp' ? (
-              <p className="tm-note">{tr('Taskdesk has no pinned version of {name} yet, so it cannot be installed on this server.', { name: tr(entry.label) })}</p>
+              <p className="tm-note">{tr('Dreamshift has no pinned version of {name} yet, so it cannot be installed on this server.', { name: tr(entry.label) })}</p>
             ) : catalog.server ? (
               <p className="tm-note">{tr('{name} is not installed on this server. Ask an admin to install it.', { name: tr(entry.label) })}</p>
             ) : (

@@ -9,9 +9,9 @@ private let log = Logger(subsystem: "dev.taskdesk.mobile", category: "dictation"
 /// Dictation like on the Mac, with live text while you speak.
 /// - While recording: the iPhone's own speech recognizer shows the text live (SpeechAnalyzer on iOS 26 when the app is
 ///   built with the iOS 26 SDK, else SFSpeechRecognizer, on the device when it can).
-/// - On stop: Taskdesk makes the final text (POST /api/dictate: OpenAI on a server, whisper.cpp on a Mac), or, with
+/// - On stop: Dreamshift makes the final text (POST /api/dictate: OpenAI on a server, whisper.cpp on a Mac), or, with
 ///   Settings › Voice › Speech service › This device (iOS 26), Apple's speech to text on the phone (AppleSpeech.swift).
-///   When that fails, the live text is the result. Then Taskdesk's AI clean-up polishes it (POST /api/dictate/cleanup); the raw
+///   When that fails, the live text is the result. Then Dreamshift's AI clean-up polishes it (POST /api/dictate/cleanup); the raw
 ///   text wins when the clean-up fails.
 @MainActor
 final class LevelMeter: ObservableObject {
@@ -93,7 +93,7 @@ final class Dictation: ObservableObject {
         let permission = AVAudioApplication.shared.recordPermission
         if permission != .granted {
             guard await AVAudioApplication.requestRecordPermission() else {
-                state = .failed(tr("Allow the microphone in Settings › Taskdesk."))
+                state = .failed(tr("Allow the microphone in Settings › Dreamshift."))
                 return
             }
         }
@@ -170,7 +170,7 @@ final class Dictation: ObservableObject {
         return text
     }
 
-    /// Send in the recording bar: stops the recording for a voice message, without any transcription here (Taskdesk
+    /// Send in the recording bar: stops the recording for a voice message, without any transcription here (Dreamshift
     /// makes the text after it was sent). The WAV moves to a file of its own (VoiceOutbox), so a new recording can
     /// start at once while it uploads. nil when nothing was said (only silence or room noise): nothing is sent.
     func finishRecording() -> URL? {
@@ -208,7 +208,7 @@ final class Dictation: ObservableObject {
         lastCleanupMs = 0
         var lt = liveTranscriber
         liveTranscriber = nil
-        let liveFinal = Task { [lt] in await lt?.finish() ?? "" } // runs while Taskdesk transcribes
+        let liveFinal = Task { [lt] in await lt?.finish() ?? "" } // runs while Dreamshift transcribes
 
         // Nothing said (only silence or room noise): no upload, no error, nothing sent.
         if !heardSpeech && live.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -219,7 +219,7 @@ final class Dictation: ObservableObject {
         }
         var raw = ""
         var lastError: Error?
-        // Taskdesk makes the final text: it handles German, English and both mixed in one sentence. The live text when
+        // Dreamshift makes the final text: it handles German, English and both mixed in one sentence. The live text when
         // it fails or cannot be reached.
         let onDevice = SpeechToText.onDevice
         if onDevice {
@@ -242,7 +242,7 @@ final class Dictation: ObservableObject {
         }
         let fallback = await liveFinal.value.trimmingCharacters(in: .whitespacesAndNewlines)
         if raw.isEmpty, !fallback.isEmpty, lastError != nil || (api == nil && !onDevice) {
-            // Taskdesk could not transcribe, but you saw text: keep it.
+            // Dreamshift could not transcribe, but you saw text: keep it.
             engine = .live
             raw = fallback
             lastError = nil
@@ -486,7 +486,7 @@ enum LiveSpeech {
 }
 
 /// German (on the iPhone) and English (Apple's server: two on-device recognizers cannot run at once) on the same audio. The text that reads more like its own language shows;
-/// German wins when it is unclear (most dictation is German). Taskdesk still makes the final text.
+/// German wins when it is unclear (most dictation is German). Dreamshift still makes the final text.
 final class DualLive: LiveTranscriber, @unchecked Sendable {
     private let lock = NSLock()
     private var de: LiveTranscriber?
@@ -778,10 +778,10 @@ struct DictationStatus: View {
             Label(dictation.downloadingModel ? tr("Downloading Apple's speech model…") : tr("Transcribing on this {device}…", ["device": Device.name]), systemImage: dictation.downloadingModel ? "arrow.down.circle" : "waveform")
                 .font(.caption).foregroundStyle(.secondary).lineLimit(2).shimmer()
         case .transcribing:
-            Label(Host.isServer ? tr("Transcribing on the server…") : tr("Transcribing in Taskdesk…"), systemImage: "waveform")
+            Label(Host.isServer ? tr("Transcribing on the server…") : tr("Transcribing in Dreamshift…"), systemImage: "waveform")
                 .font(.caption).foregroundStyle(.secondary).lineLimit(2).shimmer()
         case .polishing:
-            Label(dictation.engine == .live ? (SpeechToText.onDevice ? tr("Apple's speech to text failed · cleaning up the live text…") : tr("Taskdesk not reached · cleaning up…")) : tr("Cleaning up…"), systemImage: "sparkles")
+            Label(dictation.engine == .live ? (SpeechToText.onDevice ? tr("Apple's speech to text failed · cleaning up the live text…") : tr("Dreamshift not reached · cleaning up…")) : tr("Cleaning up…"), systemImage: "sparkles")
                 .font(.caption).foregroundStyle(.secondary).shimmer()
         case let .failed(msg): Label(msg, systemImage: "exclamationmark.circle").font(.caption).foregroundStyle(.red).onTapGesture { dictation.state = .idle }
         case .idle: EmptyView()

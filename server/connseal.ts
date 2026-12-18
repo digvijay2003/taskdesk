@@ -435,7 +435,7 @@ export async function remintFor(g: Grant): Promise<boolean> {
 
 // ---------- back to "Fills at once" ----------
 
-/** Asks one of the person's devices to open the sign-in for Taskdesk itself: on approval it goes back to the kit in
+/** Asks one of the person's devices to open the sign-in for Dreamshift itself: on approval it goes back to the kit in
  *  the clear (`finishUnseal`). Returns the request. */
 export function unsealConnector(p: KitPerson, name: string): LoginGrant {
   if (sealOf(p.id, name) !== 'sealed') throw new Error(`${name}'s sign-in is not sealed to a device that is linked now.`);

@@ -113,7 +113,7 @@ test('server reasons: each failure has its own words', () => {
   // One row per check, and none for a way in the app no longer has.
   assert.deepEqual(t({ ok: false, reason: 'name' }).checks.map((c) => c.id), ['network', 'dns', 'internet', 'ping', 'server']);
   // An old reason the app no longer gives falls back to the general words.
-  assert.equal(t({ ok: false, reason: 'tailscale' }).title, 'Can’t reach the Taskdesk server');
+  assert.equal(t({ ok: false, reason: 'tailscale' }).title, 'Can’t reach the Dreamshift server');
 });
 
 test('error codes sort into reasons', () => {
@@ -141,7 +141,7 @@ test('probeServer: refused, HTTP error, ok, mesh helper down', async () => {
   assert.deepEqual(mesh, { ok: false, reason: 'mesh' });
 });
 
-test('probeServer: on the Taskdesk network no answer never blames a VPN', async () => {
+test('probeServer: on the Dreamshift network no answer never blames a VPN', async () => {
   const timeout = async () => { throw Object.assign(new Error('x'), { name: 'TimeoutError' }); };
   const ok = async () => {};
   const t = await n.probeServer({ firewallCheck: noFirewall, url: 'http://127.0.0.1:5999', mesh: true, ensureMesh: ok, fetchFn: timeout });
@@ -153,7 +153,7 @@ test('probeServer: on the Taskdesk network no answer never blames a VPN', async 
   const server502 = async () => ({ status: 502, headers: new Headers() });
   assert.equal((await n.probeServer({ firewallCheck: noFirewall, url: 'http://127.0.0.1:5999', mesh: true, ensureMesh: ok, fetchFn: server502 })).reason, 'http');
   const words = n.textOf('server', { ok: false, reason: 'meshroute' });
-  assert.equal(words.title, 'The server does not answer over the Taskdesk network');
+  assert.equal(words.title, 'The server does not answer over the Dreamshift network');
   // A VPN only as the way around a firewall of this network, not as the cause.
   assert.ok(!/VPN is not connected/.test(words.title + words.hint));
 });
@@ -192,7 +192,7 @@ test('DNS check on Windows and Linux still asks the DNS servers themselves (no O
   }
 });
 
-test('runChecks: a server check that runs out of time on the Taskdesk network is its route', async () => {
+test('runChecks: a server check that runs out of time on the Dreamshift network is its route', async () => {
   const slow = () => new Promise(() => {});
   const base = { online: true, server: slow, dnsCheck: async () => true, internetCheck: async () => true, pingCheck: async () => true };
   const [onMesh, plain] = await Promise.all([n.runChecks({ ...base, mesh: true }), n.runChecks(base)]);
@@ -207,7 +207,7 @@ test('firewallOf: names the firewall that issued a certificate, nothing for a re
   assert.equal(n.firewallOf(null), null);
 });
 
-test('tlsTarget: the network’s control on the Taskdesk network, else the server, https only', () => {
+test('tlsTarget: the network’s control on the Dreamshift network, else the server, https only', () => {
   assert.deepEqual(n.tlsTarget('http://127.0.0.1:5999', 'https://1-2-3-4.sslip.io'), { host: '1-2-3-4.sslip.io', port: 443 });
   assert.deepEqual(n.tlsTarget('https://taskdesk.example.com:8443', ''), { host: 'taskdesk.example.com', port: 8443 });
   assert.equal(n.tlsTarget('http://taskdesk.example.com', ''), null);

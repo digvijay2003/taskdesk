@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// The server browser's live view (the same as ⇧B in Taskdesk on the web, web/Browser.tsx): the pictures of my
+/// The server browser's live view (the same as ⇧B in Dreamshift on the web, web/Browser.tsx): the pictures of my
 /// browser on the server, with touch (taps, scrolling, swipes, sliders), pinch zoom, typing, the address bar and tabs.
 /// It talks to server/browser.ts through the phone listener: a one-time ticket (POST /api/browser/ticket), then the
 /// WebSocket /browser/<profile>?ticket=… with the pairing token. What is typed or pasted goes straight into the page;
@@ -13,6 +13,9 @@ import UniformTypeIdentifiers
 
 struct LiveTab: Codable, Equatable, Identifiable { var id: String; var url: String; var title: String }
 struct LiveFileChooser: Codable, Equatable { var multiple: Bool; var accept: String }
+/// The page asks and waits for the answer (server/browser.ts `dialogView`, web/pagedialog.ts): "beforeunload" is
+/// Chrome's "Leave site?" on unsaved changes, else the page's own "alert", "confirm" or "prompt" (its text in `message`).
+struct LivePageDialog: Codable, Equatable, Identifiable { var id: String; var type: String; var message: String; var origin: String; var defaultPrompt: String }
 struct LiveState: Codable, Equatable {
     var running: Bool
     var tabs: [LiveTab]
@@ -24,6 +27,8 @@ struct LiveState: Codable, Equatable {
     var manualPause: Bool
     /// A file input on the page asked for files (nil: none).
     var fileChooser: LiveFileChooser?
+    /// The page waits for an answer (nil: it does not; also while an agent works in the tab, which answers itself).
+    var dialog: LivePageDialog? = nil
 }
 
 extension API {
@@ -353,6 +358,13 @@ final class LiveBrowser: ObservableObject {
         send(["t": "files", "ids": ids])
     }
 
+    /// The answer to the page's question (Leave or Stay, OK or Cancel, a prompt's text): the page waits for it.
+    func answerDialog(_ id: String, accept: Bool, text: String? = nil) {
+        var m: [String: Any] = ["t": "dialog", "id": id, "accept": accept]
+        if let text { m["text"] = text }
+        send(m)
+    }
+
     /// A long-press: a right-click on the page; what is under the finger comes back as `context`.
     func contextMenu(at p: CGPoint) { send(["t": "contextmenu", "x": p.x, "y": p.y]) }
     func tap(_ p: CGPoint) {
@@ -421,6 +433,9 @@ struct LiveBrowserView: View {
     @State private var filesOpen = false
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var uploading = false
+    /// The page's question: a prompt's text, and the question already answered (the alert closes after its button).
+    @State private var dialogText = ""
+    @State private var answeredDialog: String?
     @State private var toolSheet: LiveToolSheet?
     @State private var marking: BrowserMark?
     @State private var draft: BrowserDraft?
@@ -506,7 +521,7 @@ struct LiveBrowserView: View {
 
     // The page's modifiers in parts: one long chain is too much for the Swift type checker.
     private var page: some View {
-        toolOverlays(filePickers(pageCore))
+        toolOverlays(filePickers(pageDialog(pageCore)))
             .confirmationDialog(browser.context?.title ?? "", isPresented: Binding(get: { browser.context != nil }, set: { if !$0 { browser.context = nil } }), titleVisibility: .visible, presenting: browser.context) { c in
                 contextActions(c)
             }
@@ -547,6 +562,34 @@ struct LiveBrowserView: View {
                     }
                 }
             }
+    }
+
+    /// The page asks ("Leave site?" on unsaved changes, its own alert, confirm or prompt) and waits: the system's alert,
+    /// the same words as the web (web/PageDialog.tsx). Stay and Cancel are the cancel button.
+    private func pageDialog(_ content: some View) -> some View {
+        let d = browser.state?.dialog
+        let title = d?.type == "beforeunload" ? tr("Leave this page?") : (d?.origin ?? "").isEmpty ? tr("This page says") : tr("{site} says", ["site": d?.origin ?? ""])
+        return content
+            .onChange(of: d?.id, initial: true) { _, _ in dialogText = browser.state?.dialog?.defaultPrompt ?? "" }
+            .alert(title, isPresented: Binding(get: { d != nil && answeredDialog != d?.id }, set: { if !$0, let d { answerDialog(d, false) } }), presenting: d) { d in
+                if d.type == "prompt" { TextField(tr("Your answer"), text: $dialogText) }
+                if d.type == "beforeunload" {
+                    Button(tr("Stay"), role: .cancel) { answerDialog(d, false) }
+                    Button(tr("Leave"), role: .destructive) { answerDialog(d, true) }
+                } else {
+                    if d.type != "alert" { Button(tr("Cancel"), role: .cancel) { answerDialog(d, false) } }
+                    Button(tr("OK")) { answerDialog(d, true) }
+                }
+            } message: { d in
+                Text(d.type == "beforeunload" ? tr("Changes you made may not be saved.") : d.message)
+            }
+    }
+
+    /// One answer per question (the alert's own close comes after its button).
+    private func answerDialog(_ d: LivePageDialog, _ accept: Bool) {
+        guard answeredDialog != d.id else { return }
+        answeredDialog = d.id
+        browser.answerDialog(d.id, accept: accept, text: accept && d.type == "prompt" ? dialogText : nil)
     }
 
     private func filePickers(_ content: some View) -> some View {

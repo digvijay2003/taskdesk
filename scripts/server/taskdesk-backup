@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# taskdesk-backup: restic backups of a Taskdesk server to any restic repository (an S3-compatible bucket, SFTP, a
+# taskdesk-backup: restic backups of a Dreamshift server to any restic repository (an S3-compatible bucket, SFTP, a
 # local disk). Installed by scripts/server/backup.sh to /usr/local/sbin/taskdesk-backup; taskdesk-backup.timer runs
 # `taskdesk-backup run` daily.
 # Settings: /etc/taskdesk/backup.env (root 0600). Password: /etc/taskdesk/restic.pass (root 0600; keep a copy outside
@@ -133,7 +133,7 @@ case "$cmd" in
     else
       set -- /srv/taskdesk/data /etc/taskdesk /home
       [ -d "$SECRETS_DIR" ] && set -- "$@" "$SECRETS_DIR"
-      # State outside those folders, where the server has it: the Taskdesk network (Headscale's database, keys and
+      # State outside those folders, where the server has it: the Dreamshift network (Headscale's database, keys and
       # certificates, the server's own node) and the other Antigravity sign-ins. TASKDESK_STATE_ROOT: for tests.
       for dir in /var/lib/headscale /var/lib/taskdesk-mesh /var/lib/taskdesk-accounts; do
         [ -d "${TASKDESK_STATE_ROOT:-}$dir" ] && set -- "$@" "${TASKDESK_STATE_ROOT:-}$dir"
@@ -179,7 +179,7 @@ case "$cmd" in
       restic prune $prune_args || echo "taskdesk-backup: prune failed (the backup itself is fine)" >&2
     fi
     if [ "$net_failed" = 1 ]; then
-      echo "taskdesk-backup: everything else is backed up, but not the Taskdesk network's database (see above)" >&2
+      echo "taskdesk-backup: everything else is backed up, but not the Dreamshift network's database (see above)" >&2
       exit 1
     fi
     ;;

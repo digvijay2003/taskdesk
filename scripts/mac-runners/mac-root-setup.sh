@@ -24,7 +24,7 @@ xcrun simctl list runtimes | grep -q '^iOS' || xcodebuild -downloadPlatform iOS
 
 echo "== 2/3 user tdci"
 if ! id tdci >/dev/null 2>&1; then
-  sysadminctl -addUser tdci -fullName "Taskdesk CI" -password "$(openssl rand -base64 30)" -home /Users/tdci
+  sysadminctl -addUser tdci -fullName "Dreamshift CI" -password "$(openssl rand -base64 30)" -home /Users/tdci
   createhomedir -c -u tdci >/dev/null
   dscl . create /Users/tdci IsHidden 1
 fi
@@ -63,7 +63,7 @@ echo "job-guard: ok ($GITHUB_EVENT_NAME $GITHUB_WORKFLOW_REF)"
 EOF
 cat > "$r/job-done.sh" <<'EOF'
 #!/bin/bash
-# After every job: no simulator, no Taskdesk server left running.
+# After every job: no simulator, no Dreamshift server left running.
 xcrun simctl shutdown all 2>/dev/null || true
 pkill -u "$(id -u)" -f 'TASKDESK_MODE=server|node .*server/' 2>/dev/null || true
 exit 0

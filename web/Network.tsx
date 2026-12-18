@@ -1,11 +1,11 @@
-// The Taskdesk network's parts of Settings › Environments (server/mesh.ts, docs/mesh.md): the server's own network, no
+// The Dreamshift network's parts of Settings › Environments (server/mesh.ts, docs/mesh.md): the server's own network, no
 // outside account. The page itself is web/Environments.tsx; these are its network pieces.
 // Add phone / Add computer (its Add menu, keys P and C): a one-time code for a new device. The phone apps (iPhone and
 // Android) scan it as a QR code, next to the phone app's download as a QR code too (GetPhoneApp.tsx), so nothing has to
 // be copied to the phone; the desktop app gets it as text to paste on its start page (no QR: it is on a computer, not a
 // camera). The code is valid for 30 minutes and is never shown again. The phone apps have the same page (ios
 // DevicesView.swift, android DevicesScreen.kt).
-// Advanced › Shared links (ports shared on the network) and SSH over the Taskdesk network (the desktop app's command).
+// Advanced › Shared links (ports shared on the network) and SSH over the Dreamshift network (the desktop app's command).
 import { useCallback, useEffect, useState } from "react";
 import { api, type MeshShare } from "./api.ts";
 import { GetAppTile, QrTile, TypeCodeHint, TypeCodeRow } from "./GetPhoneApp.tsx";
@@ -74,7 +74,7 @@ export function JoinBox({ join, onClose, flash }: { join: Join; onClose: () => v
         <>
         <div className="mrow qr-tiles">
           <GetAppTile step={tr("1. Get the phone app")} />
-          <QrTile step={tr("2. Scan this in the app")} text={join.code} alt={tr("Invite link for the Taskdesk network")}>
+          <QrTile step={tr("2. Scan this in the app")} text={join.code} alt={tr("Invite link for the Dreamshift network")}>
             <span>{tr("On the app's start screen: one scan connects and pairs.")}</span>
           </QrTile>
         </div>
@@ -123,7 +123,7 @@ export function useMeshShares(flash: (text: string) => void, on: boolean) {
   const open = (s: MeshShare) => {
     const h = window.location.hostname.toLowerCase();
     const target =
-      h === "127.0.0.1" || h === "localhost" || h === "taskdesk.localhost"
+      h === "127.0.0.1" || h === "localhost" || h === "taskdesk.localhost" || h === "dreamshift.localhost"
         ? `http://${s.id}.share.localhost${window.location.port ? `:${window.location.port}` : ""}/`
         : s.path;
     window.open(target, "_blank", "noopener,noreferrer");

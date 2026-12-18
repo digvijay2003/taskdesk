@@ -56,7 +56,7 @@ test('holderCommand builds Linux systemd-inhibit and Windows SetThreadExecutionS
   const lin = holderCommand('linux');
   assert.deepEqual(lin, {
     cmd: 'systemd-inhibit',
-    args: [`--what=${LINUX_WHAT}`, '--who=Taskdesk', '--why=Chats are working', '--mode=block', 'cat'],
+    args: [`--what=${LINUX_WHAT}`, '--who=Dreamshift', '--why=Chats are working', '--mode=block', 'cat'],
   });
 
   const win = holderCommand('win32', { SystemRoot: 'C:\\Windows' });
@@ -74,7 +74,7 @@ test('holderCommand builds Linux systemd-inhibit and Windows SetThreadExecutionS
 });
 
 test('linuxCheckArgs uses block mode with true so it returns immediately', () => {
-  assert.deepEqual(linuxCheckArgs(), [`--what=${LINUX_WHAT}`, '--who=Taskdesk', '--why=Checking keep awake', '--mode=block', 'true']);
+  assert.deepEqual(linuxCheckArgs(), [`--what=${LINUX_WHAT}`, '--who=Dreamshift', '--why=Checking keep awake', '--mode=block', 'true']);
 });
 
 test('probeLinux distinguishes ok, denied, and missing', () => {

@@ -20,7 +20,7 @@ export type SetupItem = {
   title: string;
   /** One line: what it gives. */
   about: string;
-  /** Not needed for a working Taskdesk; the checklist says "Optional". */
+  /** Not needed for a working Dreamshift; the checklist says "Optional". */
   optional?: boolean;
   /** Optional, but most people want it: the checklist says "Recommended" instead of "Optional". */
   recommended?: boolean;
@@ -42,7 +42,7 @@ export type SetupItem = {
 /** Where the desktop app comes from, per computer (the README's download table; the release `desktop` keeps the newest
  *  stable files under these fixed names). The one way in for people: git clone + install.sh is SETUP.md's developer path. */
 const REL = 'github.com/taskdeskdev/taskdesk/releases/download/desktop';
-export const DESKTOP_DOWNLOADS = `Mac: ${REL}/Taskdesk-arm64.dmg (Apple silicon) or ${REL}/Taskdesk-x64.dmg (Intel), open it and drag Taskdesk to Applications; Windows: ${REL}/TaskdeskSetup.exe; Linux: ${REL}/Taskdesk-x86_64.AppImage (arm64: ${REL}/Taskdesk-aarch64.AppImage), or the .deb / .rpm (github.com/taskdeskdev/taskdesk/releases/tag/desktop)`;
+export const DESKTOP_DOWNLOADS = `Mac: ${REL}/Taskdesk-arm64.dmg (Apple silicon) or ${REL}/Taskdesk-x64.dmg (Intel), open it and drag Dreamshift to Applications; Windows: ${REL}/TaskdeskSetup.exe; Linux: ${REL}/Taskdesk-x86_64.AppImage (arm64: ${REL}/Taskdesk-aarch64.AppImage), or the .deb / .rpm (github.com/taskdeskdev/taskdesk/releases/tag/desktop)`;
 
 /** The checklist, in its order: on a local install (the desktop app's own service) the model, GitHub, then the offer
  *  of a server of the person's own early, then the rest. A server has its own order (SERVER_FIRST). */
@@ -64,7 +64,7 @@ export const SETUP_ITEMS: SetupItem[] = [
     optional: true,
     recommended: true,
     only: 'server',
-    about: 'Lock the server down: a firewall that lets in only what Taskdesk needs, SSH only over the Taskdesk network where that works, automatic security updates, and a check of every open port.',
+    about: 'Server Security: a firewall that lets in only what Dreamshift needs, security updates (others after a safety delay), an hourly scan of what the internet reaches, and optionally a bot that fixes what matters. No guarantee: you stay responsible for your server.',
     manual: {
       label: 'Show steps',
       steps: [
@@ -74,9 +74,9 @@ export const SETUP_ITEMS: SetupItem[] = [
     },
     agent: {
       how: [
-        'Offer it on one `ask_user` card, "Harden the server (Recommended)" first, then Later and No. In two short lines: a firewall that lets in only what Taskdesk needs (the Taskdesk network\'s relay 443/tcp, 3478/udp, 41642/udp), every other way in only over the Taskdesk network, automatic security updates, fail2ban while SSH stays public, and a check of the open ports afterwards. It never locks anyone out: it closes public SSH only when SSH over the Taskdesk network works, and puts it back by itself if the check after that fails.',
-        '`GET /api/server-security` first: `network` says whether the server has the Taskdesk network (`mesh`). On the Taskdesk network: closing public SSH (SSH only over the network) is only for the person to click: `POST /api/server-security {action: "apply", closeSsh: true}` from you only puts the card of Taskdesk for it up (202), so do not make a card of your own for it; the run checks first that SSH over the network works and else leaves public SSH open (keys only, fail2ban) and says why, and public SSH opens again by itself after 10 minutes unless the person logs in over it or confirms (`{action: "confirm"}`, again a card). On the Taskdesk network, suggest closing public SSH once a computer has joined and the person has tested the SSH command in Settings › Environments › Taskdesk network.',
-        'Do it: `POST /api/server-security {action: "apply"}` (an admin\'s session; it runs as root through the server\'s own job, no sudo needed). Mark `security` running (`POST /api/setup-items/security` `{"action": "start", "note": "Hardening server in the background"}`). Tell the person in one plain line that hardening has started in the background (a few minutes) and move on to the simpler items instead of waiting. Check `GET /api/server-security` between items and before Step 3 until `state` is done or failed without writing internal notes or tool names to the chat. When done, report in a few short lines: what it set up, how SSH is reached now, and each port in `ports` with `exposure: open` (what listens there). Failed: say why from `message` in one line and offer to try again or Later. Undo on request: `{action: "undo"}`.',
+        'Offer it with Dreamshift\'s own card: `POST /api/server-security/settings {}` from you puts up the card with the three choices of Server Security (docs/server-security.md): "Dreamshift takes care of it (recommended)", "Base layer only", "I\'ll take care of it myself", with its no-guarantee note; do not make a card of your own for it. The person\'s choice hardens the server by itself when it is on (firewall, automatic security updates, SSH keys only, fail2ban while SSH stays public), keeps updates on a safety delay and scans every hour; with the first choice a Server Security bot fixes what matters. "Myself": mark `security` declined. Server Security never locks anyone out: closing public SSH stays a separate step (below).',
+        '`GET /api/server-security` first: `network` says whether the server has the Dreamshift network (`mesh`). On the Dreamshift network: closing public SSH (SSH only over the network) is only for the person to click: `POST /api/server-security {action: "apply", closeSsh: true}` from you only puts the card of Dreamshift for it up (202), so do not make a card of your own for it; the run checks first that SSH over the network works and else leaves public SSH open (keys only, fail2ban) and says why, and public SSH opens again by itself after 10 minutes unless the person logs in over it or confirms (`{action: "confirm"}`, again a card). On the Dreamshift network, suggest closing public SSH once a computer has joined and the person has tested the SSH command in Settings › Environments › Dreamshift network.',
+        'After a choice that turns it on, the hardening starts by itself (as root through the server\'s own job, no sudo needed; `POST /api/server-security {action: "apply"}` only runs it again). Mark `security` running (`POST /api/setup-items/security` `{"action": "start", "note": "Hardening server in the background"}`). Tell the person in one plain line that hardening has started in the background (a few minutes) and move on to the simpler items instead of waiting. Check `GET /api/server-security` between items and before Step 3 until `state` is done or failed without writing internal notes or tool names to the chat. When done, report in a few short lines: what it set up, how SSH is reached now, and each port in `ports` with `exposure: open` (what listens there). Failed: say why from `message` in one line and offer to try again or Later. Undo on request: `{action: "undo"}`.',
       ].join('\n     '),
       you: 'Choose; nothing else',
       check: '`GET /api/server-security`: hardened, firewall and updates on; `GET /api/setup-items`: security done',
@@ -88,14 +88,14 @@ export const SETUP_ITEMS: SetupItem[] = [
     title: 'GitHub',
     optional: true,
     recommended: true,
-    about: 'Sign in to review and submit Taskdesk bug reports on GitHub. If you also use agents for coding, you can separately choose which repositories they can access.',
+    about: 'Sign in to review and submit Dreamshift bug reports on GitHub. If you also use agents for coding, you can separately choose which repositories they can access.',
     manual: {
       terminal: 'github',
       label: 'Sign in to GitHub',
-      steps: ['Sign in to GitHub opens a terminal here and github.com/login/device in your browser. Type the code the terminal shows on that page and authorize "Taskdesk Agents". That is all bug reports need (Report a bug, ⇧Q).', 'Agents should code for you too? Pick the repositories they may work in (all, or only some) on the page the terminal links. Only those: change them any time at github.com/settings/installations.'],
+      steps: ['Sign in to GitHub opens a terminal here and github.com/login/device in your browser. Type the code the terminal shows on that page and authorize "Dreamshift Agents". That is all bug reports need (Report a bug, ⇧Q).', 'Agents should code for you too? Pick the repositories they may work in (all, or only some) on the page the terminal links. Only those: change them any time at github.com/settings/installations.'],
     },
     agent: {
-      how: 'Check `gh auth status`. The sign-in hands its token to the GitHub CLI: on the person\'s own computer without `gh` (command not found), install it first with `POST /api/install` `{"only": ["gh"]}` (a pinned, checksum-checked release, no admin rights; `GET /api/install` until it is there). When it is not signed in, put the sign-in on a command card for the person: `taskdesk github login` (Taskdesk\'s GitHub App: the terminal shows a one-time code, the person types it at github.com/login/device; that alone is enough for bug reports). Then ask whether agents should code for them too; only then the person picks the repositories (the link the terminal shows, github.com/apps/taskdesk-agents/installations/new, or the own app\'s when the person set one in Settings › Connectors › GitHub; `taskdesk github app` shows it). A repository agents cannot reach later: the person adds it at github.com/settings/installations (the app › Configure). Never ask for a token in the chat.',
+      how: 'Check `gh auth status`. The sign-in hands its token to the GitHub CLI: on the person\'s own computer without `gh` (command not found), install it first with `POST /api/install` `{"only": ["gh"]}` (a pinned, checksum-checked release, no admin rights; `GET /api/install` until it is there). When it is not signed in, put the sign-in on a command card for the person: `taskdesk github login` (Dreamshift\'s GitHub App: the terminal shows a one-time code, the person types it at github.com/login/device; that alone is enough for bug reports). Then ask whether agents should code for them too; only then the person picks the repositories (the link the terminal shows, github.com/apps/taskdesk-agents/installations/new, or the own app\'s when the person set one in Settings › Connectors › GitHub; `taskdesk github app` shows it). A repository agents cannot reach later: the person adds it at github.com/settings/installations (the app › Configure). Never ask for a token in the chat.',
       you: 'Type a one-time code at github.com/login/device (and, to let agents code, pick the repositories)',
       check: '`gh auth status` shows the login; `GET /api/setup-items`: github done',
     },
@@ -105,7 +105,7 @@ export const SETUP_ITEMS: SetupItem[] = [
     title: 'Your own server',
     optional: true,
     recommended: true,
-    about: 'Taskdesk runs on this computer now. A server of your own keeps your agents working while this computer sleeps, and adds passwords and payments with your approval, protected mail and SMS codes. This computer stays fully usable without one.',
+    about: 'Dreamshift runs on this computer now. A server of your own keeps your agents working while this computer sleeps, and adds passwords and payments with your approval, protected mail and SMS codes. This computer stays fully usable without one.',
     manual: {
       label: 'Show steps',
       steps: [
@@ -117,7 +117,7 @@ export const SETUP_ITEMS: SetupItem[] = [
     },
     agent: {
       how: [
-        'Taskdesk runs on this computer (the desktop app with its local service). The welcome tour\'s first screen already asked where agents run, and the person picked this computer (or started a new server there that is not connected yet: then ask, and go on at step 3): offer a server of their own once more here, briefly: recommended, never required; this computer stays fully usable when they say no. Explain why in two or three short lines: agents keep working while this computer sleeps or is closed; passwords and payment cards with the person\'s approval, protected mail and calendar, SMS codes and the server browser need a server; the phone app reaches it from anywhere. Recommend Hetzner Cloud CX33 (4 vCPU, 8 GB, about €8.49 a month) or Hostinger KVM 2 (2 vCPU, 8 GB, about $9 a month on a 2-year plan, $15 after; bought at Hostinger first). Options: "Set up a server (Recommended)", "I already have a server", "Later", "No, keep this computer". Then walk the person through it, one step per card, and keep them in Taskdesk: give the exact link and the few clicks of their provider only, never a whole guide to read.',
+        'Dreamshift runs on this computer (the desktop app with its local service). The welcome tour\'s first screen already asked where agents run, and the person picked this computer (or started a new server there that is not connected yet: then ask, and go on at step 3): offer a server of their own once more here, briefly: recommended, never required; this computer stays fully usable when they say no. Explain why in two or three short lines: agents keep working while this computer sleeps or is closed; passwords and payment cards with the person\'s approval, protected mail and calendar, SMS codes and the server browser need a server; the phone app reaches it from anywhere. Recommend Hetzner Cloud CX33 (4 vCPU, 8 GB, about €8.49 a month) or Hostinger KVM 2 (2 vCPU, 8 GB, about $9 a month on a 2-year plan, $15 after; bought at Hostinger first). Options: "Set up a server (Recommended)", "I already have a server", "Later", "No, keep this computer". Then walk the person through it, one step per card, and keep them in Dreamshift: give the exact link and the few clicks of their provider only, never a whole guide to read.',
         '1. The machine: the person signs up at the provider of their pick and rents it (their own step, with their payment): give the exact sign-up and create page links of that provider only.',
         '2. The walkthrough of docs/deploy.md: the person opens File › Set Up a New Server… › Make a setup token (in a browser: taskdesk.dev/setup/); it shows the user data with the token inside, made on their device (never ask for it in the chat). One card with the provider\'s link and exact path to the user data field from the table in docs/deploy.md section 1; Ubuntu 24.04, 4 vCPU and 8 GB RAM (2 vCPU and 4 GB at least), a region near them. Hostinger and other VPS without a user data field: the one-line variant the page shows, pasted into the provider\'s browser terminal.',
         '3. The install takes 10 to 15 minutes: the setup page shows each step, checks 443/tcp and 3478/udp from this computer and says which ports to open in the provider\'s firewall (docs/deploy.md, the firewall table). Go on with the next checklist items meanwhile and come back to this one when the page shows the invite link.',
@@ -146,19 +146,19 @@ export const SETUP_ITEMS: SetupItem[] = [
     phone: 'The desktop app runs on a computer: install it there and join with the code below.',
     title: 'Desktop app',
     optional: true,
-    about: 'The Taskdesk desktop app for Mac, Windows and Linux: its own window and keys. Recommended over the browser tab.',
+    about: 'The Dreamshift desktop app for Mac, Windows and Linux: its own window and keys. Recommended over the browser tab.',
     manual: {
       label: 'Show steps',
       steps: [
         `Download the desktop app for your computer: ${DESKTOP_DOWNLOADS}. It updates itself.`,
-        'With a server: on the first start paste your server\'s invite link (taskdesk://join?…; a new one: Settings › Environments › Taskdesk network, C; on a Mac the welcome tour\'s first screen, "I already have a server › Taskdesk is already on it", or File › Server › Add Server…).',
-        'The item ticks itself the first time the app opens Taskdesk.',
+        'With a server: on the first start paste your server\'s invite link (taskdesk://join?…; a new one: Settings › Environments › Dreamshift network, C; on a Mac the welcome tour\'s first screen, "I already have a server › Dreamshift is already on it", or File › Server › Add Server…).',
+        'The item ticks itself the first time the app opens Dreamshift.',
       ],
     },
     agent: {
-      how: `Give the person the download for their computer (${DESKTOP_DOWNLOADS}); ask which computer only when you cannot tell. The desktop app carries Taskdesk itself: never offer git clone, ./scripts/install.sh or another terminal command as the way to get it (a developer checkout is only SETUP.md's developer path). With a server, on the first start it takes an invite link (taskdesk://join?…) the person makes in Settings › Environments › Taskdesk network (C; only they can, never an agent). Joining from the app also connects that computer to this server by itself (its own Taskdesk is the computer's end). Never ask for root@, SSH logins or a hostname. Taskdesk records the first request from the app.`,
+      how: `Give the person the download for their computer (${DESKTOP_DOWNLOADS}); ask which computer only when you cannot tell. The desktop app carries Dreamshift itself: never offer git clone, ./scripts/install.sh or another terminal command as the way to get it (a developer checkout is only SETUP.md's developer path). With a server, on the first start it takes an invite link (taskdesk://join?…) the person makes in Settings › Environments › Dreamshift network (C; only they can, never an agent). Joining from the app also connects that computer to this server by itself (its own Dreamshift is the computer's end). Never ask for root@, SSH logins or a hostname. Dreamshift records the first request from the app.`,
       you: 'Download and open the app, and paste the invite link',
-      check: '`GET /api/setup-items`: desktop is done (Taskdesk saw a request from the desktop app)',
+      check: '`GET /api/setup-items`: desktop is done (Dreamshift saw a request from the desktop app)',
     },
   },
   {
@@ -168,12 +168,12 @@ export const SETUP_ITEMS: SetupItem[] = [
     about: 'The folders chats start in: your git repos under ~/Source.',
     manual: { label: 'Show steps', steps: ['Clone your repos into ~/Source (gh repo clone <owner>/<repo> ~/Source/<repo>).', 'New chats pick the folder by themselves (Auto), or you pick one.'] },
     agent: {
-      how: 'Ask which repos the person works on (one card, input). Clone each into ~/Source with `gh repo clone` (sign in to GitHub first with `taskdesk github login` in the embedded terminal if needed; a repo it cannot reach: the person adds it to Taskdesk Agents at github.com/settings/installations).',
+      how: 'Ask which repos the person works on (one card, input). Clone each into ~/Source with `gh repo clone` (sign in to GitHub first with `taskdesk github login` in the embedded terminal if needed; a repo it cannot reach: the person adds it to Dreamshift Agents at github.com/settings/installations).',
       you: 'Name the repos; sign in to GitHub once',
       check: '`GET /api/setup`: folders ≥ 1; `git -C ~/Source/<repo> status` works',
     },
   },
-  // Server only, so it shows once Taskdesk runs on the server (after the place step); before connectors, since the
+  // Server only, so it shows once Dreamshift runs on the server (after the place step); before connectors, since the
   // import brings them along.
   {
     id: 'import',
@@ -195,7 +195,7 @@ export const SETUP_ITEMS: SetupItem[] = [
     agent: {
       how: 'The import itself is the person\'s own click: its scan and run refuse agents. When the computer is not connected yet, help with the `mac` item first. Then open the list for the person with the app call `openImportComputer` (`POST /api/import-computer/open`) and ask them (one card) to scan, tick what they want and press Import; never read their keys or CLAUDE.md from the computer yourself. Without the desktop app, `taskdesk export-to <this server>` on their Mac or Linux computer does the same over SSH.',
       you: 'Open Settings › Import from your computer, tick what you want, press Import',
-      check: '`GET /api/setup-items`: import done (Taskdesk marks it after an import with a part done)',
+      check: '`GET /api/setup-items`: import done (Dreamshift marks it after an import with a part done)',
     },
   },
   {
@@ -205,7 +205,7 @@ export const SETUP_ITEMS: SetupItem[] = [
     about: 'GitHub, Linear, Google, Slack, Notion, … for every agent.',
     manual: { open: 'connectors', label: 'Open connectors', steps: ['Settings › Connectors', 'Click Connect next to a service; sign in, or paste its key into the hidden field.'] },
     agent: {
-      how: `Ask which services the person uses: one card with \`multi: true\`, the most used ones of Taskdesk's list as options (${CATALOG.filter((e) => e.popular).map((e) => e.title).join(', ')}), and an input field for others (the full list: ${CATALOG.filter((e) => !e.popular).map((e) => e.title).join(', ')}, or any other service). Add each with the kit: \`taskdesk add <id>\`, ids: ${CATALOG.map((e) => `${e.title} = \`${e.add}\``).join(', ')}; other services: \`taskdesk search <service>\`. Keys only through the key store (\`taskdesk secret set <NAME>\` on a command card with \`secret: true\`). Browser sign-ins: the Connectors page (Connect) or the server browser.`,
+      how: `Ask which services the person uses: one card with \`multi: true\`, the most used ones of Dreamshift's list as options (${CATALOG.filter((e) => e.popular).map((e) => e.title).join(', ')}), and an input field for others (the full list: ${CATALOG.filter((e) => !e.popular).map((e) => e.title).join(', ')}, or any other service). Add each with the kit: \`taskdesk add <id>\`, ids: ${CATALOG.map((e) => `${e.title} = \`${e.add}\``).join(', ')}; other services: \`taskdesk search <service>\`. Keys only through the key store (\`taskdesk secret set <NAME>\` on a command card with \`secret: true\`). Browser sign-ins: the Connectors page (Connect) or the server browser.`,
       you: 'Sign in per service, or type a key into a hidden prompt',
       check: '`taskdesk doctor` shows each connector ready',
     },
@@ -229,21 +229,21 @@ export const SETUP_ITEMS: SetupItem[] = [
     title: 'Passwords',
     optional: true,
     recommended: true,
-    about: 'Agents sign in and pay with logins and cards from Taskdesk\'s own vaults or your password manager (1Password, Bitwarden or KeePassXC), without ever seeing them. You decide which ones need your OK each time.',
+    about: 'Agents sign in and pay with logins and cards from Dreamshift\'s own vaults or your password manager (1Password, Bitwarden or KeePassXC), without ever seeing them. You decide which ones need your OK each time.',
     only: 'server',
     manual: {
       open: 'passwords',
       label: 'Open passwords',
       steps: [
         'Settings › Passwords and keys is always listed on a server: opening it (or its Passwords switch) turns Passwords on, also before the first vault.',
-        'Quickest: Settings › Passwords and keys › a Taskdesk vault. Import the export file of your password manager, or add logins one by one, and pick its level: fills at once, asks you, or never for agents. Keep payment cards in a vault that asks you.',
+        'Quickest: Settings › Passwords and keys › a Dreamshift vault. Import the export file of your password manager, or add logins one by one, and pick its level: fills at once, asks you, or never for agents. Keep payment cards in a vault that asks you.',
         'Or connect your password manager: in it, a vault (Bitwarden: a folder or collection, KeePassXC: a group) with the logins agents may use. Then Settings › Passwords and keys: pick 1Password, Bitwarden or KeePassXC and add the vault with its read-only credential (1Password: a service-account token, Bitwarden: an API key and the master password, KeePassXC: the .kdbx path and password). It fills at once (free).',
         'Vaults that should ask you each time (and your cards): phone app › Settings › Passwords and keys › Your devices › Website logins. You approve each one with your fingerprint or face.',
         'Sites with "Sign in with Google" (or Microsoft, Apple): keep that account\'s login in a vault too, or sign in to it once in the server browser (⇧B).',
       ],
     },
     agent: {
-      how: 'Do it for the person; they only choose. First `GET /api/passwords`: `phone` says whether the phone app is set up. Then one card (`ask_user`) where the person picks, never you, and never level free without their pick. The card must stand on its own for someone who has never heard of a vault: its `context` explains in plain, whole sentences (no bare option names, no jargon like "free" or "approval"), in this order: 1) What this is for: agents sign in to websites (login_fill, login_otp) and pay (card_fill) with logins and cards kept in a vault, a locked list of logins on this server; the agent never sees a password or card number, Taskdesk types it into the page. Recommend a small vault: only the logins agents need, not the whole password manager. 2) The two ways a vault can work: "Fills at once" means agents use a login whenever they need it, without asking (handy for low-risk sites); "Asks you each time" means every sign-in waits until the person approves it with their fingerprint or face on their phone (right for banking, shopping and payment cards; cards only ever go into a vault that asks). 3) Why the phone app comes up: the approval in "Asks you each time" happens in the phone app, so that kind of vault only works once the phone app is set up and joined to this server; it has nothing else to do with passwords. 4) What connecting a password manager means: instead of a Taskdesk vault, agents read logins from one vault of the person\'s 1Password, Bitwarden or KeePassXC (read-only). Each option gets a `description` of one whole sentence that says what happens next. With the phone app: "Asks you each time (Recommended)" (level "approval") / "Fills at once" (level "free") / "Use my password manager" / "Not now". Without the phone app, say plainly that right now only a vault that fills at once is possible and why (the asking happens on the phone), that this is fine for a start and a vault that asks can be added once the phone app is set up; offer "Start with a vault that fills at once" (description: agents can use these logins without asking; keep banking and cards out for now) / "Set up the phone app first" (description: then every sign-in can wait for your OK on the phone; we come back to passwords right after) / "Use my password manager" (description: agents read one vault of 1Password, Bitwarden or KeePassXC instead) / "Not now" (description: agents only use sites you sign in to yourself in the server browser). On "Set up the phone app first": do the phone app item (`iphone`) first, then come back here and ask again. On a pick, do every step yourself through the API (`api_list`, then `api`): 1) turn the Passwords feature on (`POST /api/settings` with `{features: {passwords: true}}`), 2) make the vault (`POST /api/passwords/vault` with `{name: "Agents", level}` as picked; an agent may make only the first vault), 3) logins in: add the few the person names (`login_change` create, with `generate: true` for new accounts), or import an export file: ask the person to export only the logins agents need (a folder or a selection in their manager; give the exact menu path, docs/passwords.md), find the file in Downloads, Desktop or Documents on their paired computer (`run_on_mac` with `ls`), check it with `POST /api/passwords/preview` and import it with `POST /api/passwords/import` with `{slug, macPath, deleteAfter: true}` (formats: `GET /api/passwords`). `deleteAfter` moves the plaintext export to the computer\'s Trash after a full import (nothing failed); say so in one line (the answer\'s `trashNote`), and when it stayed, ask the person to delete it. When the computer asks before each command, the call says so: then the person imports it with one click in Settings › Passwords and keys and deletes the file. Never ask for a password, token or file content in the chat. Then open Settings › Passwords and keys for them (always listed on a server) so they see the vault, and check. Connect instead: a vault in Settings › Passwords and keys for 1Password (a read-only service account for one vault, developer.1password.com/docs/service-accounts/get-started), Bitwarden or Vaultwarden (the API key and master password; best a separate account for agents) or KeePassXC (a .kdbx on the server, its password, a group); the credential goes only into the page\'s hidden fields. Sites that sign in with Google, Microsoft or Apple need that provider\'s login: in a vault, or signed in once in the server browser (⇧B). "Not now": manual sign-ins in the server browser (⇧B) need nothing now: say so and mark the item done.',
+      how: 'Do it for the person; they only choose. First `GET /api/passwords`: `phone` says whether the phone app is set up. Then one card (`ask_user`) where the person picks, never you, and never level free without their pick. The card must stand on its own for someone who has never heard of a vault: its `context` explains in plain, whole sentences (no bare option names, no jargon like "free" or "approval"), in this order: 1) What this is for: agents sign in to websites (login_fill, login_otp) and pay (card_fill) with logins and cards kept in a vault, a locked list of logins on this server; the agent never sees a password or card number, Dreamshift types it into the page. Recommend a small vault: only the logins agents need, not the whole password manager. 2) The two ways a vault can work: "Fills at once" means agents use a login whenever they need it, without asking (handy for low-risk sites); "Asks you each time" means every sign-in waits until the person approves it with their fingerprint or face on their phone (right for banking, shopping and payment cards; cards only ever go into a vault that asks). 3) Why the phone app comes up: the approval in "Asks you each time" happens in the phone app, so that kind of vault only works once the phone app is set up and joined to this server; it has nothing else to do with passwords. 4) What connecting a password manager means: instead of a Dreamshift vault, agents read logins from one vault of the person\'s 1Password, Bitwarden or KeePassXC (read-only). Each option gets a `description` of one whole sentence that says what happens next. With the phone app: "Asks you each time (Recommended)" (level "approval") / "Fills at once" (level "free") / "Use my password manager" / "Not now". Without the phone app, say plainly that right now only a vault that fills at once is possible and why (the asking happens on the phone), that this is fine for a start and a vault that asks can be added once the phone app is set up; offer "Start with a vault that fills at once" (description: agents can use these logins without asking; keep banking and cards out for now) / "Set up the phone app first" (description: then every sign-in can wait for your OK on the phone; we come back to passwords right after) / "Use my password manager" (description: agents read one vault of 1Password, Bitwarden or KeePassXC instead) / "Not now" (description: agents only use sites you sign in to yourself in the server browser). On "Set up the phone app first": do the phone app item (`iphone`) first, then come back here and ask again. On a pick, do every step yourself through the API (`api_list`, then `api`): 1) turn the Passwords feature on (`POST /api/settings` with `{features: {passwords: true}}`), 2) make the vault (`POST /api/passwords/vault` with `{name: "Agents", level}` as picked; an agent may make only the first vault), 3) logins in: add the few the person names (`login_change` create, with `generate: true` for new accounts), or import an export file: ask the person to export only the logins agents need (a folder or a selection in their manager; give the exact menu path, docs/passwords.md), find the file in Downloads, Desktop or Documents on their paired computer (`run_on_mac` with `ls`), check it with `POST /api/passwords/preview` and import it with `POST /api/passwords/import` with `{slug, macPath, deleteAfter: true}` (formats: `GET /api/passwords`). `deleteAfter` moves the plaintext export to the computer\'s Trash after a full import (nothing failed); say so in one line (the answer\'s `trashNote`), and when it stayed, ask the person to delete it. When the computer asks before each command, the call says so: then the person imports it with one click in Settings › Passwords and keys and deletes the file. Never ask for a password, token or file content in the chat. Then open Settings › Passwords and keys for them (always listed on a server) so they see the vault, and check. Connect instead: a vault in Settings › Passwords and keys for 1Password (a read-only service account for one vault, developer.1password.com/docs/service-accounts/get-started), Bitwarden or Vaultwarden (the API key and master password; best a separate account for agents) or KeePassXC (a .kdbx on the server, its password, a group); the credential goes only into the page\'s hidden fields. Sites that sign in with Google, Microsoft or Apple need that provider\'s login: in a vault, or signed in once in the server browser (⇧B). "Not now": manual sign-ins in the server browser (⇧B) need nothing now: say so and mark the item done.',
       you: 'Pick the level on one card; export only the logins agents need when you want them imported',
       check: '`login_list` lists at least one login and `card_list` the cards when there are some (never print a secret)',
     },
@@ -306,7 +306,7 @@ export const SETUP_ITEMS: SetupItem[] = [
     title: 'Speech to text',
     about: 'Speak instead of typing: the mic in every app, and in the desktop app on a Mac hold fn to dictate into any app. On a Mac (macOS 26) and an iPhone (iOS 26) Apple\'s speech to text works on the device by itself; elsewhere a cloud service with your key, or a local model that fits this computer.',
     optional: true,
-    manual: { open: 'voice', label: 'Open Voice', steps: ['On a Mac or an iPhone: nothing to do, Apple\'s speech to text on the device is the default (Settings › Voice shows it).', 'Elsewhere: Settings › Voice, pick a cloud service (OpenAI, OpenRouter, Gemini, xAI, ElevenLabs or your own server) and paste its key. A Gemini key of a personal Google account is free to start.', 'Or a model on this computer: Settings › Voice lists only the models that are fast enough here.', 'On a Mac, for hold fn: System Settings › Keyboard › "Press 🌐 key to" → Do Nothing, and allow Accessibility, Input Monitoring and Microphone for Taskdesk (the welcome tour has a screen for it).'] },
+    manual: { open: 'voice', label: 'Open Voice', steps: ['On a Mac or an iPhone: nothing to do, Apple\'s speech to text on the device is the default (Settings › Voice shows it).', 'Elsewhere: Settings › Voice, pick a cloud service (OpenAI, OpenRouter, Gemini, xAI, ElevenLabs or your own server) and paste its key. A Gemini key of a personal Google account is free to start.', 'Or a model on this computer: Settings › Voice lists only the models that are fast enough here.', 'On a Mac, for hold fn: System Settings › Keyboard › "Press 🌐 key to" → Do Nothing, and allow Accessibility, Input Monitoring and Microphone for Dreamshift (the welcome tour has a screen for it).'] },
     agent: {
       how: 'Never download a speech model without the person\'s pick: a model that is too big fills the CPU and voice messages break off. Read `GET /api/speech`: `status.installed` says whether speech to text works here; `models[]` lists only the local models that fit this machine, each with its `role`. On a Mac with the desktop app or an iPhone, Apple\'s speech to text on the device is the default and needs nothing. Otherwise ask once in one card: a cloud service with their key (Gemini is free to start with a personal Google account; OpenAI or Mistral-class models are cheap and best for German), or a local model from `models[]` (say its size and that it runs on this computer). Cloud: `POST /api/speech/prefs {engine: "cloud", cloud: {provider}}`; the key is the person\'s to type in Settings › Voice, never yours. Local: `POST /api/speech/models/<id>/use` with the picked model\'s id (url-encoded); poll `GET /api/speech` until its `state` is `installed`. On a shared server only admins download models. On a Mac, for hold fn, tell the person to set System Settings › Keyboard › "Press 🌐 key to" to Do Nothing; the permissions are the welcome tour\'s screen.',
       you: 'Pick a cloud service or a model that fits; then say a sentence into the mic',
@@ -325,12 +325,12 @@ export const SETUP_ITEMS: SetupItem[] = [
       label: 'Open Your computer',
       steps: [
         `Install the desktop app on the computer: ${DESKTOP_DOWNLOADS}.`,
-        'Make an invite link here (Settings › Environments › Taskdesk network › C) and paste it on the app\'s first page (on a Mac the welcome tour\'s first screen, "I already have a server › Taskdesk is already on it", or File › Server › Add Server…).',
+        'Make an invite link here (Settings › Environments › Dreamshift network › C) and paste it on the app\'s first page (on a Mac the welcome tour\'s first screen, "I already have a server › Dreamshift is already on it", or File › Server › Add Server…).',
         'Connecting is your OK: the app connects the computer as yours while it is open, Settings › Your computer (⇧D) shows it. On Windows and Linux the app also asks once per chat before an agent runs something there.',
       ],
     },
     agent: {
-      how: 'First read `GET /api/mac`, before any card about the computer. A computer paired there (`macs` not empty) means this item is done: tick it and say nothing more about it. One waiting there (`pending`) is the person\'s computer that connected another way: tell them in one line to press Allow on the notice in the sidebar (or in Your computer, ⇧D; only they can, never an agent) and offer no install. Only when neither: the person installs the desktop app on the computer (' + DESKTOP_DOWNLOADS + ') and connects it to this server with an invite link they make in Settings › Environments › Taskdesk network (C; only they can, never an agent). The desktop app carries Taskdesk itself and connects the computer by itself once it is connected, as the person\'s own (no extra OK): never offer git clone, ./scripts/install.sh or another terminal command to connect a computer (that is only SETUP.md\'s developer path). Never ask for root@, an SSH login or a hostname. Then wait for the computer in `GET /api/mac`.',
+      how: 'First read `GET /api/mac`, before any card about the computer. A computer paired there (`macs` not empty) means this item is done: tick it and say nothing more about it. One waiting there (`pending`) is the person\'s computer that connected another way: tell them in one line to press Allow on the notice in the sidebar (or in Your computer, ⇧D; only they can, never an agent) and offer no install. Only when neither: the person installs the desktop app on the computer (' + DESKTOP_DOWNLOADS + ') and connects it to this server with an invite link they make in Settings › Environments › Dreamshift network (C; only they can, never an agent). The desktop app carries Dreamshift itself and connects the computer by itself once it is connected, as the person\'s own (no extra OK): never offer git clone, ./scripts/install.sh or another terminal command to connect a computer (that is only SETUP.md\'s developer path). Never ask for root@, an SSH login or a hostname. Then wait for the computer in `GET /api/mac`.',
       you: 'Install the desktop app and paste an invite link; nothing else',
       check: '`GET /api/mac`: online; one harmless `run_on_mac` works (Mac: kit.doctor; Windows, Linux: a file.read of a file in the home folder)',
     },
@@ -344,7 +344,7 @@ export const SETUP_ITEMS: SetupItem[] = [
     // it there (1. get the app from the App Store, 2. scan the code in it).
     manual: { open: 'add-phone', label: 'Set up the phone app', steps: [] },
     agent: {
-      how: `Two cards (\`ask_user\`), in this order. Card 1 "Set up the Taskdesk phone app?": iPhone (Recommended) / Android / Later / No, I don't need it. On iPhone or Android: open Settings › Environments › Add phone beside the chat for the person (\`ui\` open_local_browser with url "#/settings/add-phone"; they can also use ⌘K → Environments: Add phone). That page walks through it: step 1 the app (an App Store QR code for the iPhone, ${APP_STORE}, "Taskdesk: AI Agents"; the beta is on TestFlight, ${TESTFLIGHT_PUBLIC}), step 2 the code to scan in the app, which joins and pairs in one scan (it carries the phone key, so agents never fetch it and only the person can open it). Card 2 says in one line that Add phone is open beside the chat, install the app and scan the code there; do not repeat the page's steps, links or codes on the card. Its options: Done, phone paired / Back (put card 1 up again, unanswered, and follow the new pick) / Later / No, I don't need it. Android: Google Play is not live yet; say so on card 2 in one sentence: the Taskdesk team adds testers to its internal test on Google Play (the person asks in an issue on github.com/taskdeskdev/taskdesk), or it is built from android/ (docs/android.md). Never send them to Xcode or \`pnpm mobile:install\`: that is only for developers who build the app themselves (SETUP.md, "iPhone and iPad app").`,
+      how: `Two cards (\`ask_user\`), in this order. Card 1 "Set up the Dreamshift phone app?": iPhone (Recommended) / Android / Later / No, I don't need it. On iPhone or Android: open Settings › Environments › Add phone beside the chat for the person (\`ui\` open_local_browser with url "#/settings/add-phone"; they can also use ⌘K → Environments: Add phone). That page walks through it: step 1 the app (an App Store QR code for the iPhone, ${APP_STORE}, "Dreamshift: AI Agents"; the beta is on TestFlight, ${TESTFLIGHT_PUBLIC}), step 2 the code to scan in the app, which joins and pairs in one scan (it carries the phone key, so agents never fetch it and only the person can open it). Card 2 says in one line that Add phone is open beside the chat, install the app and scan the code there; do not repeat the page's steps, links or codes on the card. Its options: Done, phone paired / Back (put card 1 up again, unanswered, and follow the new pick) / Later / No, I don't need it. Android: Google Play is not live yet; say so on card 2 in one sentence: the Dreamshift team adds testers to its internal test on Google Play (the person asks in an issue on github.com/taskdeskdev/taskdesk), or it is built from android/ (docs/android.md). Never send them to Xcode or \`pnpm mobile:install\`: that is only for developers who build the app themselves (SETUP.md, "iPhone and iPad app").`,
       you: 'Install the app (App Store on the iPhone; Android: the Google Play test), then scan the code on Settings › Environments › Add phone',
       check: 'The phone shows up (`GET /api/setup-items`: iphone done) and a test push arrives',
     },
@@ -356,7 +356,7 @@ export const SETUP_ITEMS: SetupItem[] = [
     optional: true,
     manual: { open: 'whatsapp', label: 'Open WhatsApp', steps: ['Type your own WhatsApp number, the one you write from.', 'Set up a second WhatsApp (e.g. WhatsApp Business) with a second number.', 'Link that second WhatsApp as a linked device (QR code), never your own.'] },
     agent: {
-      how: 'First the person types their own WhatsApp number in the app (the allowlist, their own step: tell them where, never set it yourself). Then make sure they have a second WhatsApp account with another number (e.g. WhatsApp Business as a second app with a second SIM, eSIM or prepaid number): their own WhatsApp can never be the linked one (a WhatsApp account cannot chat with itself; Taskdesk refuses it). Only then start the link (`POST /api/whatsapp/link`; the QR code also in `GET /api/whatsapp/status`) and show the QR code on a card (the `qrFile` as media), to scan with the second WhatsApp.',
+      how: 'First the person types their own WhatsApp number in the app (the allowlist, their own step: tell them where, never set it yourself). Then make sure they have a second WhatsApp account with another number (e.g. WhatsApp Business as a second app with a second SIM, eSIM or prepaid number): their own WhatsApp can never be the linked one (a WhatsApp account cannot chat with itself; Dreamshift refuses it). Only then start the link (`POST /api/whatsapp/link`; the QR code also in `GET /api/whatsapp/status`) and show the QR code on a card (the `qrFile` as media), to scan with the second WhatsApp.',
       you: 'Add your own number; set up WhatsApp Business with a second number; scan the QR code with that second WhatsApp',
       check: '`GET /api/whatsapp`: linked, state connected, allowed ≥ 1',
     },
@@ -421,7 +421,7 @@ export const COMPUTER_FIRST: ItemId[] = ['place', 'github', 'mail', 'chrome', 'i
 
 /**
  * What the setup session asks, in its order, and what it leaves for later: GitHub only for software development (the
- * welcome tour's "How you use Taskdesk"; `developer` false = everyday work only, undefined = not answered: still asked).
+ * welcome tour's "How you use Dreamshift"; `developer` false = everyday work only, undefined = not answered: still asked).
  */
 export function sessionItems(todo: SetupItem[], o: { platform: Platform; developer?: boolean }): { ask: SetupItem[]; later: SetupItem[] } {
   const later = todo.filter((i) => LATER_ONLY.includes(i.id) || (i.id === 'github' && o.developer === false));
@@ -444,7 +444,7 @@ export type Stored = {
   done: Partial<Record<ItemId, { by: 'agent' | 'person'; at: number; note?: string }>>;
   /** The person's setup task (the session that sets up the rest), kept so the app can show the checklist next to it. */
   task?: string;
-  /** When Taskdesk first saw a request from the desktop app (Electron) of this person: the `desktop` item. */
+  /** When Dreamshift first saw a request from the desktop app (Electron) of this person: the `desktop` item. */
   desktopAt?: number;
 };
 export type ItemStatus = { id: ItemId; state: ItemState; by?: DoneBy; detail?: string; at?: number };
@@ -464,11 +464,11 @@ export function resolveOne(id: ItemId, det: Detected | undefined, stored: Stored
 
 export const resolve = (items: SetupItem[], detected: Partial<Record<ItemId, Detected>>, stored: Stored): ItemStatus[] => items.map((i) => resolveOne(i.id, detected[i.id], stored));
 
-/** The phone app item. A phone reaches a server only through its Taskdesk network (docs/mesh.md): the server's own
+/** The phone app item. A phone reaches a server only through its Dreamshift network (docs/mesh.md): the server's own
  *  node forwards port 5272 to the phone listener. Without the network (a computer without a server, or a server that
  *  has not set it up) the item is not applicable. */
 export function phoneState(p: { mesh: boolean; phones: string[]; seen: boolean }): Detected {
-  if (!p.mesh) return { ok: false, na: 'The phone app needs a Taskdesk server' };
+  if (!p.mesh) return { ok: false, na: 'The phone app needs a Dreamshift server' };
   if (p.phones.length) return { ok: true, detail: p.phones.filter(Boolean).join(', ') || `${p.phones.length} phone${p.phones.length === 1 ? '' : 's'}` };
   return p.seen ? { ok: true, detail: 'Phone paired' } : { ok: false };
 }
@@ -487,13 +487,13 @@ export function serverCuaState(o: { allowed: boolean; computer: boolean; cua: bo
 }
 
 /** The passwords item's done text: the password managers the person's website-login vaults really come from
- *  (Taskdesk's own vaults, pwstore.ts, or 1Password, Bitwarden, KeePassXC), never "1Password" for all of them. */
+ *  (Dreamshift's own vaults, pwstore.ts, or 1Password, Bitwarden, KeePassXC), never "1Password" for all of them. */
 export function loginsState(vaults: { manager?: ManagerId }[]): Detected {
   if (!vaults.length) return { ok: false };
   // Fixed texts only: the web translates the detail as a whole (web/setupItems.ts, web/i18n/de/onboarding.ts).
   const kinds = [...new Set(vaults.map((v) => v.manager ?? 'onepassword'))];
   if (kinds.length > 1) return { ok: true, detail: 'Several password managers connected' };
-  if (kinds[0] === 'taskdesk') return { ok: true, detail: vaults.length > 1 ? 'Taskdesk vaults set up' : 'Taskdesk vault set up' };
+  if (kinds[0] === 'taskdesk') return { ok: true, detail: vaults.length > 1 ? 'Dreamshift vaults set up' : 'Dreamshift vault set up' };
   return { ok: true, detail: `${labelOf(kinds[0])} connected` };
 }
 

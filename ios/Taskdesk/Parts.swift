@@ -154,17 +154,13 @@ enum StatusKind: String, CaseIterable {
     }
 }
 
-/// StatusMark's size per context: `row` in the lists (20 pt at the default text size, `.title3`), `inline` in a line
-/// of body text, `small` next to footnote or caption text (steps, card heads).
+/// Chat and Bot icons keep the same footprint in lists, topic bars and tab items.
+enum ChatIcon {
+    static let size: CGFloat = 32
+}
+
 enum StatusMarkSize {
     case row, inline, small
-    var style: Font.TextStyle {
-        switch self {
-        case .row: .title3
-        case .inline: .body
-        case .small: .footnote
-        }
-    }
 }
 
 struct StatusMark: View {
@@ -172,7 +168,6 @@ struct StatusMark: View {
     var size: StatusMarkSize = .row
     /// Said by VoiceOver when the mark is the only place that names the state; nil: hidden (the row says it).
     var label: String? = nil
-    @ScaledMetric(relativeTo: .title3) private var rowBox: CGFloat = 24
     @ScaledMetric(relativeTo: .body) private var inlineBox: CGFloat = 20
     @ScaledMetric(relativeTo: .footnote) private var smallBox: CGFloat = 16
 
@@ -184,7 +179,7 @@ struct StatusMark: View {
 
     private var box: CGFloat {
         switch size {
-        case .row: rowBox
+        case .row: ChatIcon.size
         case .inline: inlineBox
         case .small: smallBox
         }
@@ -193,9 +188,11 @@ struct StatusMark: View {
     var body: some View {
         Group {
             if kind == .working {
-                WorkWave()
+                WorkWave(dotSize: size == .row ? 7 : 5)
+            } else if size == .row {
+                Image(systemName: kind.symbol).resizable().scaledToFit().foregroundStyle(kind.color)
             } else {
-                Image(systemName: kind.symbol).font(.system(size.style).weight(.regular)).foregroundStyle(kind.color)
+                Image(systemName: kind.symbol).font(.system(size == .inline ? .body : .footnote).weight(.regular)).foregroundStyle(kind.color)
             }
         }
         .frame(width: box, height: box)

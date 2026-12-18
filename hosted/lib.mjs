@@ -1,5 +1,5 @@
-// Taskdesk hosted pilot (docs/hosted.md): the pure parts of the provisioner (hosted/provision.mjs). One private server per
-// customer, running the unchanged open-source install: bootstrap.sh with the Taskdesk network, the update timer on the
+// Dreamshift hosted pilot (docs/hosted.md): the pure parts of the provisioner (hosted/provision.mjs). One private server per
+// customer, running the unchanged open-source install: bootstrap.sh with the Dreamshift network, the update timer on the
 // stable channel and memory limits. The customer owns their data: we keep no key, password, backup or copy of it
 // (docs/hosted.md). No network calls here: provider adapters take an injected `http(method, path, body)`, so the tests (hosted/provision.test.mjs) run them against a fake.
 //
@@ -90,7 +90,7 @@ export function userData({ claim, channel = 'stable', owner = null, installUrl =
   const files = [['/root/.taskdesk-bootstrap.env', env.join('\n') + '\n']];
   return [
     '#cloud-config',
-    '# Taskdesk hosted server (docs/hosted.md). Same install as deploy/cloud-init.yaml.',
+    '# Dreamshift hosted server (docs/hosted.md). Same install as deploy/cloud-init.yaml.',
     'write_files:',
     ...files.flatMap(([path, content]) => [`  - path: ${path}`, "    permissions: '0600'", '    owner: root:root', '    content: |', indent(content.replace(/\n$/, ''))]),
     // No root password and no password SSH: providers (Contabo) set a root password of their own, which would give the

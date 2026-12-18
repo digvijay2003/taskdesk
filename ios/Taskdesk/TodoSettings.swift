@@ -552,7 +552,7 @@ struct TodoImportSourceView: View {
                 }
             }
         } footer: {
-            Text(tr("An export of Jira, Asana, Trello, ClickUp, Notion, Linear or any table with a title column. Taskdesk finds the columns itself and shows them first."))
+            Text(tr("An export of Jira, Asana, Trello, ClickUp, Notion, Linear or any table with a title column. Dreamshift finds the columns itself and shows them first."))
         }
         if let p = preview {
             if p.columns["title"] != nil {

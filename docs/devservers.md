@@ -1,6 +1,6 @@
 # Dev servers
 
-Taskdesk runs the dev servers a project names in `.taskdesk/launch.json` (and also reads `.claude/launch.json` as a fallback for existing repos). The local browser pane can then start or restart a
+Dreamshift runs the dev servers a project names in `.taskdesk/launch.json` (and also reads `.claude/launch.json` as a fallback for existing repos). The local browser pane can then start or restart a
 page's server in one click, without an agent turn. Use this launcher for previews that should stay open across agent
 turns, provider switches, or quota handoffs. A raw port share routes requests to an existing listener. The listener
 keeps its original process lifetime, so a background process in an agent's unit can disappear during a handoff.
@@ -27,7 +27,7 @@ keeps its original process lifetime, so a background process in an agent's unit 
 | `cwd` | a folder inside the project (no `..`, no absolute path) |
 | `env` | extra environment (`NAME: "value"`) |
 | `autoPort` | when the port is taken, the next free one; the port in `runtimeArgs` and `url` moves with it |
-| `url` | the address to open; default: on a server its share link on the Taskdesk network `taskdesk://netshare/<id>`, on a computer `http://localhost:<port>` |
+| `url` | the address to open; default: on a server its share link on the Dreamshift network `taskdesk://netshare/<id>`, on a computer `http://localhost:<port>` |
 
 A bad entry is skipped; the list call names it in `errors`.
 
@@ -37,9 +37,9 @@ A bad entry is skipped; the list call names it in `errors`.
   the same sandbox as the agent's own units). The unit keeps running when the service restarts. Its output goes to the
   journal; `logs` reads it back. Before the command, the server's own expose command runs when it names one
   (`TASKDESK_PREVIEW_COMMAND`, best effort; none by default).
-- **A server with the Taskdesk network** (docs/mesh.md, "Pages and links"): the start shares the port as a network-only
+- **A server with the Dreamshift network** (docs/mesh.md, "Pages and links"): the start shares the port as a network-only
   share link (`server/meshshare.ts`) and answers with it, `taskdesk://netshare/<id>`; every app opens it in the
-  local browser, also a phone with only the Taskdesk network. The link stays the same across restarts and ends when the chat
+  local browser, also a phone with only the Dreamshift network. The link stays the same across restarts and ends when the chat
   is archived or deleted.
 - **A computer or a single-person server:** a detached process group, its output in `<data>/devservers/<unit>.log`.
 - **Chats on another place** (an SSH place, the person's computer through the channel) and incognito chats: not

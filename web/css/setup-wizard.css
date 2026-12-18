@@ -38,12 +38,15 @@
 /* One screen: mascot, title, one sentence, content, footer. Only ↵ and ← show as key badges (in the footer). */
 .wz-card { gap: 14px; }
 .wz-card h1 { font-size: var(--fs-2xl); line-height: 30px; }
+.tour-cloud-welcome { text-align: center; align-items: center; }
+.tour-cloud-welcome .tour-lede { max-width: 39ch; }
 @media (max-width: 480px) {
   .wz .tour-body { padding: 16px 16px 32px; place-items: start center; }
+  .wz .tour-cloud-stage { place-items: center; }
   .wz-card h1 { font-size: var(--fs-xl); line-height: 26px; }
 }
 .wz-card kbd { display: none; }
-.wz-card .wz-foot kbd { display: inline-flex; }
+.wz-card .wz-foot kbd, .wz-card.tour-cloud-welcome kbd { display: inline-flex; }
 .wz-foot { flex-wrap: wrap; gap: 8px; }
 .wz-foot .tour-foot-right { flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
 .wz-sub { margin: 6px 0 0; font-size: var(--fs-sm); font-weight: 600; color: var(--ink); }

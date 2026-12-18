@@ -77,7 +77,7 @@ import java.io.File
 import java.security.MessageDigest
 
 /**
- * Reads the agents' images and videos and the voice recordings from the Taskdesk (`/media`, with the phone's token),
+ * Reads the agents' images and videos and the voice recordings from the Dreamshift (`/media`, with the phone's token),
  * images kept in memory, videos and recordings in the app's cache folder.
  */
 class MediaLoader(private val api: Api?, private val cacheDir: File) {
@@ -291,7 +291,7 @@ private fun VideoPage(path: String) {
     }
 }
 
-/** A voice message's recording: play / pause, read from the Taskdesk on the first tap. */
+/** A voice message's recording: play / pause, read from the Dreamshift on the first tap. */
 @Composable
 fun VoicePlay(id: String, seconds: Double?) {
     val p = LocalPalette.current

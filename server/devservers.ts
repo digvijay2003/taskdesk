@@ -1,11 +1,11 @@
-// Dev servers (docs/devservers.md): Taskdesk itself starts, stops and restarts the dev servers a project names in
+// Dev servers (docs/devservers.md): Dreamshift itself starts, stops and restarts the dev servers a project names in
 // `.taskdesk/launch.json` (falling back to `.claude/launch.json` when present), so the preview pane's Start server
 // and Restart work in one click, without an agent turn, and the server does not end with the agent's work.
 // On a shared server each one runs as the task's owner in a unit of its own (the wrapper's mode dev, td-dev-*), which
 // outlives a restart of the service; on a computer or a single-person server it is a detached process group with a log
 // file. They stop when their task is archived or deleted. Tasks on another place (SSH, the person's computer through
 // the channel) are not supported yet: the call says so and the agent starts the server itself as before.
-// On a server with the Taskdesk network (docs/mesh.md) a dev server shows through a network-only share link
+// On a server with the Dreamshift network (docs/mesh.md) a dev server shows through a network-only share link
 // (meshshare.ts, `taskdesk://netshare/<id>`), which every app opens.
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -134,7 +134,7 @@ export function devUrl(c: DevConfig, port: number | undefined): string | null {
   return `http://localhost:${port}`;
 }
 
-/** Taskdesk network: the share link of a task's dev server on `port` (made once, the same id across restarts, so the
+/** Dreamshift network: the share link of a task's dev server on `port` (made once, the same id across restarts, so the
  *  preview keeps its page); null without the network. */
 export function devShare(task: Pick<Task, 'id' | 'owner'>, name: string, port: number | undefined, opts: { create?: boolean; env?: NodeJS.ProcessEnv } = {}): string | null {
   if (!port || !meshConfig(opts.env ?? process.env)) return null;
@@ -190,11 +190,11 @@ function ownerOf(task: Task) {
   return p;
 }
 
-/** Throws when Taskdesk cannot run this task's dev servers (another place, incognito). */
+/** Throws when Dreamshift cannot run this task's dev servers (another place, incognito). */
 function checkPlace(task: Task) {
   if (task.incognito) throw new DevError(409, 'unsupported: an incognito chat has no folder on this server.');
   const place = getPlace(task.place, task.owner ?? null);
-  if (isRemote(place) || isMacPlace(place)) throw new DevError(409, 'unsupported: this chat runs on another computer; dev servers run only where Taskdesk runs. Start the server yourself.');
+  if (isRemote(place) || isMacPlace(place)) throw new DevError(409, 'unsupported: this chat runs on another computer; dev servers run only where Dreamshift runs. Start the server yourself.');
 }
 
 const READ_MARK = '@@taskdesk-launch-root ';
@@ -403,7 +403,7 @@ export async function startDevServer(task: Task, name: string, waitMs = 45_000):
       const fd = fs.openSync(path.join(LOGS(), `${unit}.log`), 'w');
       const env = cleanEnv();
       delete env.TASKDESK_TASK_KEY;
-      delete env.TASKDESK_TASK; // not ended with the task's session (cleanup.ts); Taskdesk stops it with the task
+      delete env.TASKDESK_TASK; // not ended with the task's session (cleanup.ts); Dreamshift stops it with the task
       let child: ReturnType<typeof spawn>;
       try {
         child = spawn('/bin/bash', ['-lc', script], { cwd: launch.root, env, detached: true, stdio: ['ignore', fd, fd] });

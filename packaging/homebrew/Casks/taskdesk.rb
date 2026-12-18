@@ -10,9 +10,9 @@ cask "taskdesk" do
 
   url "https://github.com/taskdeskdev/taskdesk/releases/download/desktop-v#{version}/Taskdesk-darwin-#{arch}.zip",
       verified: "github.com/taskdeskdev/taskdesk/"
-  name "Taskdesk"
+  name "Dreamshift"
   desc "Background Claude Code agents that work until they are done or need you"
-  homepage "https://taskdesk.dev/"
+  homepage "https://dreamshift.dev/"
 
   livecheck do
     url :url

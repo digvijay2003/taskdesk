@@ -14,5 +14,5 @@
 .msg-row.user.other > .queued-bar { justify-content: flex-start; }
 .queued-note { font-size: var(--fs-xs); color: var(--ink-muted); }
 /* "Send now" under the queued bubble: quiet text, darker on hover. */
-.queued-send { font: inherit; font-size: var(--fs-xs); color: var(--ink-muted); background: none; border: 0; padding: 4px 6px; border-radius: 6px; cursor: pointer; }
+.queued-send { font: inherit; font-size: var(--fs-xs); color: var(--ink-muted); background: none; border: 0; padding: 4px 6px; border-radius: var(--radius-xs); cursor: pointer; }
 .queued-send:hover { color: var(--ink); background: var(--surface-hover); }

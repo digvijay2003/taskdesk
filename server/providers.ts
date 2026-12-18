@@ -1,6 +1,6 @@
 // Providers: where a task's agent runs. "claude" is the Claude account (taskdesk switches it). The others are
 // added in the app: OpenRouter, Ollama, LM Studio and any Anthropic-compatible endpoint run on Claude Code with
-// another base URL (same tools, same loop), or on Taskdesk's own agent loop (agentloop.ts, `ownLoop`) when it is
+// another base URL (same tools, same loop), or on Dreamshift's own agent loop (agentloop.ts, `ownLoop`) when it is
 // turned on or Claude Code is not installed; OpenAI Codex runs on the Codex SDK, Google Antigravity on its CLI over ACP
 // (antigravity.ts), and every other ACP agent (Kiro, OpenCode, Cursor, Gemini CLI, Copilot, …) as kind `acp` with its
 // `agent` (acpagents.ts). A new provider is one entry in KINDS.
@@ -33,7 +33,7 @@ import { exhaustedUntil, tierModels, type TierModel } from './fallback.ts';
 import { openModel } from './openmodels.ts';
 import { displayName, learnNames } from './modelnames.ts';
 import { claudeOptions, codexOptions, type OptionDescriptor } from '../web/modeloptions.ts';
-import { kitCommandLine, kitDir } from './kitcmd.ts';
+import { kitBin, kitCommandLine, kitDir, kitLink } from './kitcmd.ts';
 import { AGENTS, agentSpec, learnedOptions, sessionModels, sessionOptions, type AcpSession, type AcpAgentSpec } from './acpagents.ts';
 import { acpBin, acpLoginCommand, authMethodsOf, learnedAll, mayProbe, notInstalled, probe } from './acpprobe.ts';
 
@@ -50,7 +50,7 @@ export type Provider = {
   key?: string;
   /** Models to offer first in the picker (any other id can be typed). */
   models: string[];
-  /** Run on Taskdesk's own agent loop instead of Claude Code (OpenRouter, local models, custom endpoints; ownLoop). */
+  /** Run on Dreamshift's own agent loop instead of Claude Code (OpenRouter, local models, custom endpoints; ownLoop). */
   loop?: boolean;
   /** A custom endpoint that takes no key (a keyless gateway on any address): the person chose "No key". */
   keyless?: boolean;
@@ -134,7 +134,7 @@ export const KINDS: Record<Kind, KindInfo> = {
     fixedUrl: true,
     key: 'OPENROUTER_API_KEY',
     models: ['moonshotai/kimi-k3.1-pro', 'z-ai/glm-5.4', 'deepseek/deepseek-v4-pro', 'deepseek/deepseek-v4.1-flash', 'qwen/qwen3-coder-next', 'openai/gpt-oss-120b'],
-    hint: 'Any model on OpenRouter, also open-source models. Runs on Claude Code, or on Taskdesk\'s own agent loop without it.',
+    hint: 'Any model on OpenRouter, also open-source models. Runs on Claude Code, or on Dreamshift\'s own agent loop without it.',
   },
   codex: {
     label: 'OpenAI Codex',
@@ -163,8 +163,8 @@ export const KINDS: Record<Kind, KindInfo> = {
     models: [''],
     hint: 'A coding agent that speaks the Agent Client Protocol (Kiro, OpenCode, Cursor, Gemini CLI, GitHub Copilot, Grok Build, Pi, goose, Qwen Code, …), signed in with its own account.',
   },
-  ollama: { label: 'Ollama', engine: 'claude', baseUrl: 'http://127.0.0.1:11434', keyOptional: true, models: [], hint: 'Local models in Ollama (0.14 or newer). Runs on Claude Code, or on Taskdesk\'s own agent loop without it.' },
-  lmstudio: { label: 'LM Studio', engine: 'claude', baseUrl: 'http://127.0.0.1:1234', keyOptional: true, models: [], hint: 'Local models in LM Studio (0.4.1 or newer, server on). Runs on Claude Code, or on Taskdesk\'s own agent loop without it.' },
+  ollama: { label: 'Ollama', engine: 'claude', baseUrl: 'http://127.0.0.1:11434', keyOptional: true, models: [], hint: 'Local models in Ollama (0.14 or newer). Runs on Claude Code, or on Dreamshift\'s own agent loop without it.' },
+  lmstudio: { label: 'LM Studio', engine: 'claude', baseUrl: 'http://127.0.0.1:1234', keyOptional: true, models: [], hint: 'Local models in LM Studio (0.4.1 or newer, server on). Runs on Claude Code, or on Dreamshift\'s own agent loop without it.' },
   anthropic: { label: 'Custom endpoint', engine: 'claude', baseUrl: '', keyOptional: true, models: [], hint: 'Any Anthropic-compatible API (a LiteLLM proxy, a gateway, the Anthropic API with a key).' },
 };
 
@@ -193,7 +193,7 @@ function save(list: Provider[]) {
 
 export const listProviders = (): Provider[] => [CLAUDE, ...load()];
 export const getProvider = (id: string | undefined): Provider => listProviders().find((p) => p.id === (id || 'claude')) ?? CLAUDE;
-/** Provider kinds that can run on Taskdesk's own agent loop (agentloop.ts) instead of Claude Code: they speak the
+/** Provider kinds that can run on Dreamshift's own agent loop (agentloop.ts) instead of Claude Code: they speak the
  *  OpenAI-compatible chat completions API too. A custom endpoint (`anthropic`) may speak only Anthropic's API, so it
  *  runs there only with its own `loop` setting (OPT_IN_LOOP), never by the env or because Claude Code is missing. */
 export const OPT_IN_LOOP: ReadonlySet<Kind> = new Set<Kind>(['anthropic']);
@@ -218,7 +218,7 @@ function onPath(bin: string): boolean {
 }
 
 /**
- * Does this provider run on Taskdesk's own agent loop? Only the kinds that speak chat completions, never on a shared
+ * Does this provider run on Dreamshift's own agent loop? Only the kinds that speak chat completions, never on a shared
  * server (the loop's tools would run as the service user). TASKDESK_OWN_LOOP=1 turns it on for all of them, =0 off;
  * else the provider's own setting (`loop`), and always when Claude Code is not installed (no other way to run them).
  * A custom endpoint (OPT_IN_LOOP) only by its own setting.
@@ -249,7 +249,7 @@ const HTTPS = /^https:\/\/([a-z0-9.-]+|\[[0-9a-f:.]+\])(:\d+)?(\/[^\s'"`$;|&<>]*
 
 /** A host on this computer or the person's own networks: loopback, private and link-local ranges (IPv4, IPv6 and
  *  IPv4-mapped), the CGNAT range 100.64.0.0/10, and .local, .lan, .internal, .home.arpa names, and *.ts.net (a VPN of
- *  the person's own, e.g. a model server on their tailnet; not how Taskdesk is reached). */
+ *  the person's own, e.g. a model server on their tailnet; not how Dreamshift is reached). */
 export function nearHost(host: string): boolean {
   const h = host.toLowerCase().replace(/^\[|\]$/g, '');
   if (/^(localhost|[a-z0-9.-]+\.(local|lan|internal|home\.arpa|ts\.net))$/.test(h)) return true;
@@ -392,7 +392,8 @@ export function addProvider(input: { kind: string; name?: string; baseUrl?: stri
   const p: Provider = {
     id,
     kind,
-    name: (input.name ?? '').trim().slice(0, 40) || (id === base ? label : `${label} ${id.split('-').pop()}`),
+    // Subscription accounts (Codex, Antigravity) never get custom/numbered names: they are identified by email.
+    name: kind === 'codex' || kind === 'antigravity' ? label : (input.name ?? '').trim().slice(0, 40) || (id === base ? label : `${label} ${id.split('-').pop()}`),
     ...(spec ? { agent: spec.id } : {}),
     ...(baseUrl ? { baseUrl } : {}),
     ...(key ? { key } : {}),
@@ -422,7 +423,7 @@ export function updateProvider(id: string, patch: Partial<Pick<Provider, 'name' 
   if (i < 0) throw new Error('Unknown provider.');
   const next: Provider = { ...list[i], ...(patch.name !== undefined ? { name: String(patch.name).trim().slice(0, 40) || list[i].name } : {}), ...(patch.models ? { models: patch.models } : {}) };
   if (patch.loop !== undefined) {
-    if (patch.loop && !LOOP_KINDS.has(next.kind)) throw new Error(`${next.name} cannot run on Taskdesk's own agent loop.`);
+    if (patch.loop && !LOOP_KINDS.has(next.kind)) throw new Error(`${next.name} cannot run on Dreamshift's own agent loop.`);
     if (patch.loop) next.loop = true;
     else delete next.loop;
   }
@@ -502,8 +503,7 @@ export async function removeProvider(id: string) {
 
 // ---- Keys (Keychain, taskdesk service) ----
 
-const KIT_LINK = path.join(os.homedir(), '.local/bin/taskdesk');
-const KIT = fs.existsSync(KIT_LINK) ? KIT_LINK : undefined;
+const KIT = kitLink() ?? undefined;
 
 /** A provider key on a computer or a one-person server: from the person's vaults (secrets.ts, Settings › Passwords and keys › Keys),
  *  else where it was kept before (the Keychain, the kit's store, the env file) while those are still read. Never logged,
@@ -518,7 +518,7 @@ const KEY_NAME = /^[A-Z][A-Z0-9_]{1,63}$/;
 const shellQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 /** node and the kit: cmd.exe has no single quotes (kitcmd.ts), so a Windows terminal runs it through `kitCommandLine`. */
 const kitCommand = () =>
-  process.platform === 'win32' ? kitCommandLine() : `${shellQuote(process.execPath)} ${shellQuote(path.join(ROOT, 'kit/bin/taskdesk'))}`;
+  process.platform === 'win32' ? kitCommandLine() : `${shellQuote(process.execPath)} ${shellQuote(path.join(ROOT, 'kit/bin/dreamshift'))}`;
 
 /**
  * The apiKeyHelper command that hands Claude Code a provider key from where this install keeps it, per platform
@@ -731,14 +731,24 @@ export function baseIdOf(id: string): string {
 
 /** The accounts of provider `base` in the saved order: the provider itself first, then its further accounts by number. */
 export function accountsOf(base: string, list: Provider[] = listProviders()): Provider[] {
-  const num = (id: string) => (id === base ? 0 : Number(id.slice(base.length + 1)));
-  return list.filter((p) => p.id === base || (baseIdOf(p.id) === base && p.id !== base)).sort((a, b) => num(a.id) - num(b.id));
+  // `base` may be the head of a group whose first provider is gone (`codex-2`, headIdOf): its group is its agent's.
+  const kind = baseIdOf(base);
+  const num = (id: string) => (id === kind ? 0 : Number(id.slice(kind.length + 1)));
+  return list.filter((p) => baseIdOf(p.id) === kind).sort((a, b) => num(a.id) - num(b.id));
+}
+
+/** The provider that stands for `id`'s group in the lists: its agent's first provider (`codex`), or, when that one was
+ *  removed, the lowest-numbered account left (`codex-2`), so the further accounts stay one group. */
+export function headIdOf(id: string, list: Provider[] = listProviders()): string {
+  const kind = baseIdOf(id);
+  if (kind === id && !/^(codex|antigravity)$/.test(id)) return id;
+  return accountsOf(kind, list)[0]?.id ?? id;
 }
 
 /** The providers as the pickers and lists show them: one per agent, its further accounts folded in (an account whose
  *  provider is gone shows by itself). */
 export function shownProviders(list: Provider[] = listProviders()): Provider[] {
-  return list.filter((p) => baseIdOf(p.id) === p.id || !list.some((x) => x.id === baseIdOf(p.id)));
+  return list.filter((p) => headIdOf(p.id, list) === p.id);
 }
 
 /** An account's place in the person's order of provider `base`'s accounts (`providerAccountOrder[base]`: account ids,
@@ -752,7 +762,7 @@ export function accountRank(order: string[], account: string, grants: string[] =
 export function orderedAccountsOf(base: string, person: string | null | undefined, list: Provider[] = listProviders()): Provider[] {
   const accounts = accountsOf(base, list);
   if (accounts.length < 2) return accounts;
-  const order = getSettings(person).providerAccountOrder?.[base] ?? [];
+  const order = getSettings(person).providerAccountOrder?.[baseIdOf(base)] ?? getSettings(person).providerAccountOrder?.[base] ?? [];
   const viewer = person && perPerson() ? getPerson(person) : undefined;
   const grants = (id: string) => (viewer ? providerShares.list(id, viewer, listPeople()).map((g) => g.id) : []);
   const rank = new Map(accounts.map((a, i) => [a.id, accountRank(order, a.id, grants(a.id)) * 1000 + i]));
@@ -764,7 +774,7 @@ export function orderedAccountsOf(base: string, person: string | null | undefine
 export function accountProblem(p: { id: string; kind: string }): string | null {
   if (!accountOf(p)) return null;
   if (perPerson()) return wrapperHasAccounts() ? null : 'Another account needs the newest server update (sudo /opt/taskdesk-deploy/scripts/update-server.sh).';
-  return p.kind === 'antigravity' ? 'Another Antigravity account works on a shared Taskdesk server only: Antigravity keeps its sign-in in ~/.gemini alone.' : null;
+  return p.kind === 'antigravity' ? 'Another Antigravity account works on a shared Dreamshift server only: Antigravity keeps its sign-in in ~/.gemini alone.' : null;
 }
 
 /** The sign-in command's prefix for another Antigravity account: the wrapper gives the terminal the account's home
@@ -944,7 +954,7 @@ function codexRequests(bin: string, person: string | null | undefined, methods: 
   });
 }
 
-/** One model of Codex's `model/list` (app-server protocol v2 `Model`, Codex 0.174): the fields Taskdesk reads. */
+/** One model of Codex's `model/list` (app-server protocol v2 `Model`, Codex 0.174): the fields Dreamshift reads. */
 type CodexListed = TierModel & { supportedReasoningEfforts?: unknown; defaultReasoningEffort?: unknown; serviceTiers?: unknown; additionalSpeedTiers?: unknown };
 
 /** Codex's own model list (`model/list`, as the person): ids with their description, the default, and what each model
@@ -1207,7 +1217,8 @@ export async function clearDuplicateAccountLogin(p: Provider, person: string | n
   const target = expectedEmail.trim().toLowerCase();
   if (!target || (p.kind !== 'antigravity' && p.kind !== 'codex')) return false;
   const account = accountOf(p);
-  if (!perPerson() && account) return false;
+  // A single-user computer supports Codex's own CODEX_HOME account folders; Antigravity's need a shared server's wrapper.
+  if (!perPerson() && account && p.kind === 'antigravity') return false;
   if (p.kind === 'antigravity') {
     const script = `
       const fs = require('node:fs');
@@ -1299,7 +1310,7 @@ export async function googleAccountEmail(person: string | null | undefined, acco
  *  own sign-in in their home), else this user with `bin`. */
 function cliRun(mode: 'agy' | 'codex' | 'pty', bin: string | null, args: string[], person: string | null | undefined, timeout: number, env?: Record<string, string>, account?: string): Promise<{ ok: boolean; out: string }> {
   if (!perPerson()) {
-    if (account && mode === 'agy') return Promise.resolve({ ok: false, out: 'Another Antigravity account works on a shared Taskdesk server only.' });
+    if (account && mode === 'agy') return Promise.resolve({ ok: false, out: 'Another Antigravity account works on a shared Dreamshift server only.' });
     return bin ? run(bin, args, timeout, { ...(env ?? {}), ...(mode === 'codex' ? codexAccountEnv(account) : {}) }) : Promise.resolve({ ok: false, out: `${mode} is not installed` });
   }
   const who = person ? getPerson(person) : undefined;
@@ -1338,7 +1349,7 @@ export function claudeSettings(p: Provider, person?: string | null): { apiKeyHel
   if (perPerson() && p.key && readSharedKeyFor(p, person).key) return undefined;
   if (!perPerson() && p.key && KEY_NAME.test(p.key) && secretKnown(null, p.key)) {
     // The helper reads it through the kit at each start, at its level (never in the session's environment).
-    return { apiKeyHelper: keyHelperCommand({ platform: process.platform, key: p.key, node: process.execPath, kit: path.join(ROOT, 'kit/bin/taskdesk') }) };
+    return { apiKeyHelper: keyHelperCommand({ platform: process.platform, key: p.key, node: process.execPath, kit: path.join(ROOT, 'kit/bin/dreamshift') }) };
   }
   // Local servers take any token; a helper also stops Claude Code from using the Claude login.
   return { apiKeyHelper: `echo ${p.kind}` };
@@ -1686,7 +1697,7 @@ export function loginCommandsOf(p: Provider, person: string | null | undefined):
 }
 
 /**
- * Whether a provider is signed in for this person, for a card watch (cardwatch.ts): from what Taskdesk keeps only, no
+ * Whether a provider is signed in for this person, for a card watch (cardwatch.ts): from what Dreamshift keeps only, no
  * key value read, no network, no agent run, and never through another member's grant. null: cannot tell (a ChatGPT or
  * Google sign-in of Codex, Antigravity, an ACP agent, a local server): such a card needs the agent's own `watch`.
  */
@@ -1804,9 +1815,13 @@ export function providerStatus(p: Provider, person?: string | null, opts?: { cac
         if (previous && kept?.length) status = { ...raw, usage: kept, checkedAt: previous.at };
       }
     }
-    const finalStatus = takesCap(p)
-      ? { ...status, cap: getSettings(status.sharedFrom ?? person).providerCaps?.[p.id], checkedAt: status.checkedAt ?? now }
+    // Subscription accounts (Codex, Antigravity) are identified by email, never by legacy custom/numbered names.
+    const normalized = p.kind === 'codex' || p.kind === 'antigravity'
+      ? { ...status, name: status.email || KINDS[p.kind].label }
       : status;
+    const finalStatus = takesCap(p)
+      ? { ...normalized, cap: getSettings(normalized.sharedFrom ?? person).providerCaps?.[p.id], checkedAt: normalized.checkedAt ?? now }
+      : normalized;
     // Only cache ready results: a transient failure or sign-out must allow immediate retry and sign-in polling.
     if (current) {
       if (cacheable && finalStatus.ready) statusCache.set(key, { at: now, status: finalStatus });
@@ -1847,7 +1862,7 @@ async function computeProviderStatus(p: Provider, person?: string | null): Promi
           : undefined;
     return { ...base, ready: true, status: p.kind === 'codex' ? 'Signed in with ChatGPT' : p.kind === 'antigravity' ? 'Signed in · Gemini 4 Neon' : p.kind === 'ollama' ? 'Running · 3 local models' : p.kind === 'lmstudio' ? 'Server on · 2 local models' : 'Key in Keychain · $18.40 credits left', ...(usage ? { usage } : {}) };
   }
-  // Taskdesk works without a Claude account too (modelready.ts): then Claude is not ready, the other providers are.
+  // Dreamshift works without a Claude account too (modelready.ts): then Claude is not ready, the other providers are.
   if (p.kind === 'claude') {
     if (!claudeConfigured(person ?? null)) return { ...base, ready: false, status: caps.keychain ? 'Not signed in: run claude in a terminal and sign in, or add an account (⇧A)' : 'No Claude account: add one with Add (⇧A)' };
     const email = (perPerson() ? claudeAccountOf({ person: person ?? null, actor: { kind: 'system' } }) : activeAccount())?.email;
@@ -1893,7 +1908,7 @@ async function computeProviderStatus(p: Provider, person?: string | null): Promi
   }
   if (p.kind === 'codex') {
     const bin = codexCli();
-    if (!bin) return { ...base, ready: false, status: perPerson() ? 'Codex is not installed on this server (scripts/install-codex.sh)' : 'Codex is not installed (pnpm install in the Taskdesk folder)' };
+    if (!bin) return { ...base, ready: false, status: perPerson() ? 'Codex is not installed on this server (scripts/install-codex.sh)' : 'Codex is not installed (pnpm install in the Dreamshift folder)' };
     // A server has no browser for the localhost callback: the device code flow (a code to type on any device). On a
     // shared server the terminal runs as the person, so the sign-in lands in their own ~/.codex.
     // Another account (accountOf): its own folder, here CODEX_HOME before the command; on a shared server the wrapper

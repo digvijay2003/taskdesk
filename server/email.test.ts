@@ -8,7 +8,7 @@ import type { ChatEvent } from './store.ts';
 
 // The adapter test at the end sends a mail through email.ts, which reads the mailbox's password from the vaults and,
 // on a computer, from the kit's own store (the Keychain on a Mac). So this file gets its own data folder, home and kit
-// folder and the kit's file store, before anything of Taskdesk is imported: never the person's real ones.
+// folder and the kit's file store, before anything of Dreamshift is imported: never the person's real ones.
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-email-'));
 fs.mkdirSync(path.join(dir, 'home'));
 process.env.TASKDESK_DATA = path.join(dir, 'data');
@@ -66,6 +66,11 @@ test('a sender counts only when the provider confirmed the From domain', () => {
     'mx.google.com; dmarc=pass header.from=example.com', 
     'mx.google.com; dmarc=fail header.from=example.com'
   ], from, G), true, `the provider's own pass on top`);
+
+  // iCloud and Fastmail write lines without a word on the sender above their verdict
+  const icloud = (dmarc: string) => ['bimi.icloud.com; bimi=none', 'arc.icloud.com; arc=none', `dmarc.icloud.com; dmarc=${dmarc} header.from=example.com`];
+  assert.equal(senderVerified(icloud('pass'), from, ['icloud.com']), true, 'the verdict below bimi and arc');
+  assert.equal(senderVerified([...icloud('fail'), ...icloud('pass')], from, ['icloud.com']), false, 'a forged pass below that verdict');
 });
 
 test('a forged Authentication-Results header in a parsed mail does not confirm the sender', async () => {
@@ -97,18 +102,18 @@ test('mail servers on internal networks are refused', () => {
 const SENT = 'Shall I book the room for Friday?\n\n1. Yes\n2. No\n\nAnswer with the number.';
 
 test('a quote of the agent\'s own mail is left out, wrapped or not', () => {
-  const reply = 'Yes, do it.\n\nOn Mon, 7 Dec 2026 at 22:01, Taskdesk <agent@example.com> wrote:\n> Shall I book the room for\n> Friday?\n>\n> 1. Yes\n> 2. No\n>\n> Answer with the number.\n';
+  const reply = 'Yes, do it.\n\nOn Mon, 7 Dec 2026 at 22:01, Dreamshift <agent@example.com> wrote:\n> Shall I book the room for\n> Friday?\n>\n> 1. Yes\n> 2. No\n>\n> Answer with the number.\n';
   assert.deepEqual(splitMail(reply, [SENT]), { text: 'Yes, do it.', own: 'Yes, do it.', rest: '' });
-  assert.deepEqual(splitMail('2\n\nOn Mon, 7 Dec 2026 at 22:01, Taskdesk Agent\n<agent@example.com> wrote:\n> Shall I book the room for Friday? 1. Yes 2. No Answer with the number.', [SENT]), { text: '2', own: '2', rest: '' });
-  assert.equal(splitMail('Ja\n\nAm 07.12.2026 um 22:01 schrieb Taskdesk <agent@example.com>:\n> Frage', ['Frage']).rest, '');
+  assert.deepEqual(splitMail('2\n\nOn Mon, 7 Dec 2026 at 22:01, Dreamshift Agent\n<agent@example.com> wrote:\n> Shall I book the room for Friday? 1. Yes 2. No Answer with the number.', [SENT]), { text: '2', own: '2', rest: '' });
+  assert.equal(splitMail('Ja\n\nAm 07.12.2026 um 22:01 schrieb Dreamshift <agent@example.com>:\n> Frage', ['Frage']).rest, '');
   // Other languages: the header is known by its shape (the address, a date, ":" at the end) right above the quote.
-  for (const head of ['Le lun. 7 déc. 2026 à 22:01, Taskdesk <agent@example.com> a écrit :', 'În lun., 7 dec. 2026 la 22:01, Taskdesk <agent@example.com> a\nscris:'])
+  for (const head of ['Le lun. 7 déc. 2026 à 22:01, Dreamshift <agent@example.com> a écrit :', 'În lun., 7 dec. 2026 la 22:01, Dreamshift <agent@example.com> a\nscris:'])
     assert.deepEqual(splitMail(`Sí\n\n${head}\n> Frage`, ['Frage']), { text: 'Sí', own: 'Sí', rest: '' }, head);
   // The shape alone is not a quote header: it needs the date and the quote below it.
   assert.equal(splitMail('Ask Ada <ada@example.com>:\n> Which day?').own, 'Ask Ada <ada@example.com>:');
   // Outlook's original message in another language: its separator by shape (a phrase between dashes), its fields by
   // shape (a short label and ":"), so the agent's own mail below them is left out as in English.
-  assert.deepEqual(splitMail('Sí, resérvala.\n\n-----Mensaje original-----\nDe: Taskdesk <agent@example.com>\nEnviado: lunes, 7 de diciembre de 2026 22:01\nPara: Ada\nAsunto: Sala\n\nFrage', ['Frage']), { text: 'Sí, resérvala.', own: 'Sí, resérvala.', rest: '' });
+  assert.deepEqual(splitMail('Sí, resérvala.\n\n-----Mensaje original-----\nDe: Dreamshift <agent@example.com>\nEnviado: lunes, 7 de diciembre de 2026 22:01\nPara: Ada\nAsunto: Sala\n\nFrage', ['Frage']), { text: 'Sí, resérvala.', own: 'Sí, resérvala.', rest: '' });
   assert.equal(commandOf('stop\nPlease look at the invoice from Bob'), null);
   assert.equal(commandOf('Please stop'), null);
   assert.equal(commandOf(''), null);

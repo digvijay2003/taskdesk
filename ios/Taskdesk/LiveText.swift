@@ -1,6 +1,6 @@
 import Foundation
 
-/// Dictation settings on the iPhone. The final text is always made by Taskdesk (POST /api/dictate); the iPhone only shows
+/// Dictation settings on the iPhone. The final text is always made by Dreamshift (POST /api/dictate); the iPhone only shows
 /// live text while you speak, with its own speech recognizer.
 @MainActor
 final class LiveText: ObservableObject {
@@ -20,7 +20,7 @@ final class LiveText: ObservableObject {
         didSet { UserDefaults.standard.set(speechLanguages, forKey: "speechLanguages") }
     }
 
-    /// Reads the list again (at most 4 s; the last list stays when Taskdesk cannot be reached).
+    /// Reads the list again (at most 4 s; the last list stays when Dreamshift cannot be reached).
     func refreshLanguages(_ api: API?) async {
         guard let api, let list = await api.dictateLanguages() else { return }
         if list != speechLanguages { speechLanguages = list }

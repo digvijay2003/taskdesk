@@ -1,5 +1,5 @@
 // Claude Code's session file (`~/.claude/projects/*/<sessionId>.jsonl`): small readers that need no SDK, for the
-// places where Taskdesk must know what the session really holds (the compaction summary, a rewind point).
+// places where Dreamshift must know what the session really holds (the compaction summary, a rewind point).
 
 const ID = /^[0-9a-f-]{8,64}$/i;
 
@@ -24,7 +24,7 @@ export function uuidNeedle(uuid: string): string | null {
 
 /**
  * The entry before `uuid` in the session's chain (its `parentUuid`), read from what `sessionGrepScript` printed.
- * Taskdesk notes a message's parent from the stream when the message goes in, but that is not always what Claude
+ * Dreamshift notes a message's parent from the stream when the message goes in, but that is not always what Claude
  * Code wrote: after a stopped turn Claude Code adds an entry of its own ("No response requested.") and chains the
  * next message to it, while the last entry the stream showed was never written. A rewind to that noted parent then
  * fails with "No message found with message.uuid of: …". The file is the truth.

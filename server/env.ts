@@ -2,20 +2,23 @@
 // and without the service's secrets (server mode: TASKDESK_SECRET_*, TASKDESK_ACCOUNT_*, CLAUDE_CODE_OAUTH_TOKEN).
 // Nor the service's own unix sockets (TASKDESK_SOCKET, TASKDESK_ADMIN_SOCKET): a test instance an agent starts must
 // never bind them (it once took the live sockets over, and the network node's serve answered 502 until a restart).
+// Each of these goes under both names, TASKDESK_* and DREAMSHIFT_* (the product is being renamed): what is left gets
+// both too, with `extra` winning (kit/lib/envalias.cjs), so a session's own scripts may read either.
 import os from 'node:os';
 import path from 'node:path';
+import { mirrorEnv } from '../kit/lib/envalias.cjs';
 import { isServer } from './mode.ts';
 
-const DROP = /^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_AGENT_SDK_|CLAUDE_PID|CLAUDE_EFFORT|CLAUDE_AUTOCOMPACT|CLAUDE_PREVIEW|ANTHROPIC_BASE_URL|MCP_|USE_LOCAL_OAUTH|USE_STAGING_OAUTH|AI_AGENT|DISABLE_MICROCOMPACT|DISABLE_AUTOUPDATER|API_TIMEOUT_MS|BAGGAGE|TASKDESK_SECRET_|TASKDESK_ACCOUNT_|TASKDESK_(?:ADMIN_)?SOCKET$)/i;
+const DROP = /^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_AGENT_SDK_|CLAUDE_PID|CLAUDE_EFFORT|CLAUDE_AUTOCOMPACT|CLAUDE_PREVIEW|ANTHROPIC_BASE_URL|MCP_|USE_LOCAL_OAUTH|USE_STAGING_OAUTH|AI_AGENT|DISABLE_MICROCOMPACT|DISABLE_AUTOUPDATER|API_TIMEOUT_MS|BAGGAGE|(?:TASKDESK|DREAMSHIFT)_SECRET_|(?:TASKDESK|DREAMSHIFT)_ACCOUNT_|(?:TASKDESK|DREAMSHIFT)_(?:ADMIN_)?SOCKET$)/i;
 
-/** Taskdesk's own tools on this computer (the GitHub CLI the welcome tour installs, installer.ts; the Mac's Touch ID
+/** Dreamshift's own tools on this computer (the GitHub CLI the welcome tour installs, installer.ts; the Mac's Touch ID
  *  helpers): on the PATH of every session, terminal and command through cleanEnv. `TASKDESK_TOOLS` for a test instance. */
 export const TOOLS_DIR = () => process.env.TASKDESK_TOOLS || `${os.homedir()}/.taskdesk/bin`;
 
 /** The system folders a server's PATH puts first. */
 const SERVER_SYSTEM_BINS = ['/usr/local/bin', '/usr/bin', '/bin'];
 
-/** The folder of the Node that runs this service, when it is not one of the system folders (#3429). Taskdesk's own
+/** The folder of the Node that runs this service, when it is not one of the system folders (#3429). Dreamshift's own
  *  `.ts` launchers (codexas.ts, codexlocal.ts: `#!/usr/bin/env node`) must find this Node, not an older one or one
  *  without TypeScript support in /usr/bin. A server set up with install-server.sh runs /usr/bin/node: nothing changes. */
 export function serviceNodeDir(execPath = process.execPath): string[] {
@@ -29,19 +32,30 @@ export function cleanEnv(extra: Record<string, string> = {}): Record<string, str
   if (process.platform === 'win32') {
     // Windows hands its folders out under `Path`, and the code reads `PATH` (a child that gets both names gets the
     // first one in the block only, so the second would be dead weight). `;` is the separator here, and the folders a
-    // Mac or a server puts in front of a session's PATH do not exist on Windows — only Taskdesk's own tools (the
+    // Mac or a server puts in front of a session's PATH do not exist on Windows — only Dreamshift's own tools (the
     // pinned gh) and the machine's own PATH, tools first.
     const own = env.PATH ?? env.Path ?? '';
     delete env.Path;
     env.PATH = [TOOLS_DIR(), own].filter(Boolean).join(';');
-    return { ...env, ...extra };
+    return bothNames(env, extra);
   }
   const home = os.homedir();
   env.PATH = isServer()
     ? [`${home}/.local/bin`, ...serviceNodeDir(), ...SERVER_SYSTEM_BINS, env.PATH ?? ''].filter(Boolean).join(':')
-    : // Taskdesk's own tools (the pinned gh) last: only a fallback when the person has none of their own.
+    : // Dreamshift's own tools (the pinned gh) last: only a fallback when the person has none of their own.
       [`${home}/.local/bin`, '/opt/homebrew/bin', '/usr/local/bin', env.PATH ?? '/usr/bin:/bin', TOOLS_DIR()].join(':');
-  return { ...env, ...extra };
+  return bothNames(env, extra);
+}
+
+/** TASKDESK_* and DREAMSHIFT_* with the same values; a variable `extra` sets wins under both of its names. */
+export function bothNames(env: Record<string, string>, extra: Record<string, string> = {}): Record<string, string> {
+  const out = { ...env, ...extra };
+  for (const [k, v] of Object.entries(extra)) {
+    const twin = k.startsWith('TASKDESK_') ? `DREAMSHIFT_${k.slice(9)}` : k.startsWith('DREAMSHIFT_') ? `TASKDESK_${k.slice(11)}` : null;
+    if (twin && !(twin in extra)) out[twin] = v;
+  }
+  mirrorEnv(out);
+  return out;
 }
 
 /**

@@ -1,4 +1,4 @@
-// "Sign in again" for a Google account (server/googlesignin.ts): what Taskdesk clicks on each of Google's pages, the
+// "Sign in again" for a Google account (server/googlesignin.ts): what Dreamshift clicks on each of Google's pages, the
 // ticket (only that person, 15 min), the job (the kit's sign-in plus the browser; a password page stops it and keeps
 // the tab), the way back into the iPhone app or the web app.
 import { test } from 'node:test';
@@ -109,7 +109,7 @@ test('job: Google wants a password → the kit is stopped, the error says what t
   await G.runJob(alice, j);
   assert.ok(stopped);
   assert.equal(j.state, 'error');
-  assert.match(j.error!, /^Google needs a sign-in in the server browser: open Taskdesk › Browser and sign in to sam@work\.example/);
+  assert.match(j.error!, /^Google needs a sign-in in the server browser: open Dreamshift › Browser and sign in to sam@work\.example/);
   assert.match(j.to!, /^taskdesk:\/\/logins\?connectorLogin=google-work&error=Google\+needs/);
 });
 

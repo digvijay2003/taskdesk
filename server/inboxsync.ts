@@ -2,7 +2,7 @@
 // The Inbox is an experimental beta feature and is NOT ready for general use. It is hidden by default for new users
 // and gated behind an explicit opt-in setting in Settings › App › Advanced (web/features.ts).
 //
-// The Inbox's sync in code (docs/inbox.md, "Sync"): every 2 minutes Taskdesk reads each person's Gmail and Slack
+// The Inbox's sync in code (docs/inbox.md, "Sync"): every 2 minutes Dreamshift reads each person's Gmail and Slack
 // channels itself, with their own connectors' sign-ins, and writes the threads into their Inbox. No agent, no model
 // call: the reading is the kit's `taskdesk inbox-sync` (kit/lib/inboxsync.mjs), run as the person on a shared server
 // (it reads their token files and keys), in this process elsewhere. Each channel keeps its cursor (`source.sync`), so a
@@ -81,7 +81,7 @@ async function kit(person: string | null, input: Record<string, unknown>): Promi
   return input.list ? readable() : runSync(input as { sources: SyncSource[] });
 }
 
-/** Whether Taskdesk sends this channel's replies itself (Gmail and Slack with a connector), not the thread's agent. */
+/** Whether Dreamshift sends this channel's replies itself (Gmail and Slack with a connector), not the thread's agent. */
 export const sendsInCode = (s: InboxSource) => !!s.connector && (s.channel === 'email' || s.channel === 'slack');
 
 /** What one Send gives the kit: the exact text and where it goes (Gmail: the thread; Slack: always a thread reply). Pure. */
@@ -469,7 +469,7 @@ export function startInboxSync() {
     const old = retireAgent(p);
     const t = old ? getTask(old) : undefined;
     if (t && t.status !== 'archived')
-      void send(t.id, 'Taskdesk now reads Gmail and Slack into the Inbox itself (docs/inbox.md, "Sync"). Stop writing threads to /api/inbox/threads: end the schedule jobs that only did that (unschedule) and keep only other work. Reply in one line what you changed.', 'continue', 'system').catch(() => {});
+      void send(t.id, 'Dreamshift now reads Gmail and Slack into the Inbox itself (docs/inbox.md, "Sync"). Stop writing threads to /api/inbox/threads: end the schedule jobs that only did that (unschedule) and keep only other work. Reply in one line what you changed.', 'continue', 'system').catch(() => {});
   }
   const all = () => {
     for (const p of people()) void syncPerson(p);

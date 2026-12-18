@@ -78,7 +78,7 @@ test('deleteAfter only touches a file on the computer: an uploaded file has noth
   assert.equal((r.body as { trashed?: boolean }).trashed, undefined);
 });
 
-test("an item from the API never gets a name Taskdesk keeps for itself: a connector's sign-in, its own services, the kit's own keys", async () => {
+test("an item from the API never gets a name Dreamshift keeps for itself: a connector's sign-in, its own services, the kit's own keys", async () => {
   const { findSecret, allSecrets, CRED_SERVICE } = await import('./secrets.ts');
   const { putItem } = await import('./pwstore.ts');
   const reserved = [
@@ -92,7 +92,7 @@ test("an item from the API never gets a name Taskdesk keeps for itself: a connec
     for (const secret of reserved) {
       const r = await callApi(ctx, 'POST', '/api/passwords/item', { slug: 'agents', kind: 'secret', title: 'x', value: '{"logins":{"accessToken":"planted"}}', secret });
       assert.equal(r.status, 400, `${ctx.via ?? 'person'} ${JSON.stringify(secret)}: ${JSON.stringify(r.body)}`);
-      assert.match(String((r.body as { error: string }).error), /Taskdesk keeps them|Taskdesk's own|the kit's own/);
+      assert.match(String((r.body as { error: string }).error), /Dreamshift keeps them|Dreamshift's own|the kit's own/);
     }
   }
   assert.equal(findSecret('', 'gmail', CRED_SERVICE), null, 'nothing planted for the connector');
@@ -103,10 +103,10 @@ test("an item from the API never gets a name Taskdesk keeps for itself: a connec
   const turn = await callApi(LOCAL_CTX, 'POST', '/api/passwords/item', { slug: 'agents', id, secret: { name: 'gmail', service: CRED_SERVICE } });
   assert.equal(turn.status, 400);
   assert.deepEqual(allSecrets('').map((f) => `${f.item.secret!.service}/${f.item.secret!.name}`), ['taskdesk/LINEAR_API_KEY']);
-  // Taskdesk itself still writes a connector's sign-in (connseal.ts).
+  // Dreamshift itself still writes a connector's sign-in (connseal.ts).
   putItem('', 'agents', { kind: 'secret', title: 'gmail sign-in', value: '{}', secret: { name: 'gmail', service: CRED_SERVICE } }, undefined, Date.now(), true);
   assert.equal(findSecret('', 'gmail', CRED_SERVICE)?.item.title, 'gmail sign-in');
-  assert.throws(() => putItem('', 'agents', { kind: 'secret', title: 'again', value: '{}', secret: { name: 'gmail', service: CRED_SERVICE } }), /Taskdesk keeps them/);
+  assert.throws(() => putItem('', 'agents', { kind: 'secret', title: 'again', value: '{}', secret: { name: 'gmail', service: CRED_SERVICE } }), /Dreamshift keeps them/);
 });
 
 test("a vault's Rename, Delete vault and its archive from the phone app: the person's own calls, the archive through the phone's vault calls", async () => {

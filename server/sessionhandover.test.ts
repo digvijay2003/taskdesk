@@ -17,7 +17,7 @@ const store = await import('./store.ts');
 const { transcript, buildHandover, HANDOVER_CHARS } = await import('./runner.ts');
 const { taskdeskTools } = await import('./tools.ts');
 const { noteToolCall, clearToolCallsCache } = await import('./toolcalls.ts');
-const { READ_HISTORY_MAX_CHARS } = await import('./sessionhandover.ts');
+const { READ_HISTORY_MAX_CHARS, handoverSummary } = await import('./sessionhandover.ts');
 
 const toolText = (r: { content: { type: string; text: string }[] }) => r.content.map((c) => c.text).join('\n');
 
@@ -50,6 +50,34 @@ test('1. routine prompts are mentioned once briefly instead of repeated verbatim
   assert.equal(repeats.length, 2, 'subsequent runs collapse to short repeat markers');
   assert.ok(out.includes('[agent] Run 1 checked 2 emails.'));
   assert.ok(out.includes('[agent] Run 3 checked 1 email.'));
+});
+
+test('1b. Inbox rounds and care repair prompts stay verbatim instead of collapsing as scheduled runs', () => {
+  const t = store.createTask({ prompt: 'Inbox manager', cwd: dir, model: 'opus', title: 'Inbox Manager' });
+  store.updateTask(t.id, { workflow: { jobs: [{ id: 'j1', title: 'Check mail', about: 'Check new mail.', cron: '0 9 * * *', prompt: 'Read the mail and report.', nextRunAt: Date.now() + 60_000 }] } });
+  store.addEvent(t.id, { kind: 'user', text: '[Taskdesk Inbox: a round of 1 conversation with new messages.] Work through each as your instructions say.', by: 'system', mode: 'continue', origin: { kind: 'automation', jobId: 'inbox' } });
+  store.addEvent(t.id, { kind: 'assistant', text: "Sorted Ann's invoice question." });
+  store.addEvent(t.id, { kind: 'user', text: 'Draft it for me: Bob asks whether we can deliver the migration by Friday.', by: 'system', mode: 'continue', origin: { kind: 'automation', jobId: 'inbox' } });
+  store.addEvent(t.id, { kind: 'assistant', text: 'Draft ready for Bob.' });
+  store.addEvent(t.id, { kind: 'user', text: '[Taskdesk care: a scheduled job of this chat just failed. Repair it now.]\n\nWhat failed (run-failed): Failed: 401\n> Read the mail and report.', by: 'system', mode: 'continue', origin: { kind: 'automation', jobId: 'j1' } });
+  store.addEvent(t.id, { kind: 'user', text: 'Unknown automation notice that is not a workflow job.', by: 'system', mode: 'continue', origin: { kind: 'automation', jobId: 'gone' } });
+  const out = transcript(t.id, 10_000);
+  assert.ok(out.includes('[Taskdesk Inbox: a round of 1 conversation with new messages.] Work through each as your instructions say.'), 'first Inbox round stays verbatim');
+  assert.ok(out.includes('Draft it for me: Bob asks whether we can deliver the migration by Friday.'), 'second distinct Inbox message is not replaced by a repeat marker');
+  assert.ok(out.includes('[Taskdesk care: a scheduled job of this chat just failed. Repair it now.]'), 'care repair prompt stays verbatim');
+  assert.ok(out.includes('Unknown automation notice that is not a workflow job.'), 'unknown job id is not called a scheduled run');
+  assert.ok(!out.includes('[scheduled run "inbox"'), 'Inbox manager messages are not scheduled runs');
+});
+
+test('1c. handover summary lists only successful edits as changed files, not reads or failed edits', () => {
+  const t = store.createTask({ prompt: 'Fix the bug', cwd: dir, model: 'opus', title: 'Fix Bug' });
+  store.addEvent(t.id, { kind: 'tool', name: 'Read', summary: 'Read README', input: '{}', file: '/repo/README.md', status: 'completed' });
+  store.addEvent(t.id, { kind: 'tool', name: 'Edit', summary: 'Failed edit', input: '{}', file: '/repo/src/a.ts', added: 3, removed: 1, isError: true, status: 'failed' });
+  store.addEvent(t.id, { kind: 'tool', name: 'Edit', summary: 'Good edit', input: '{}', file: '/repo/src/b.ts', added: 2, removed: 0, status: 'completed' });
+  const out = handoverSummary({ task: t, events: store.getEvents(t.id), ownerLabel: 'Ann', personName: (id) => id, isPersonMessage: (e) => e.by === 'person' });
+  assert.ok(out.includes('Changed files:\n- /repo/src/b.ts (+2/-0)'));
+  assert.ok(!out.includes('/repo/README.md'), 'read files are not changes');
+  assert.ok(!out.includes('/repo/src/a.ts'), 'failed edits are not changes');
 });
 
 test('2. decision stack and ask cards include full options, descriptions, replies, decisions, notes, and statuses', () => {

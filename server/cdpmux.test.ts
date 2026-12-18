@@ -79,8 +79,8 @@ test('an agent opens only web pages: file:, chrome:, devtools:, view-source: and
   for (const url of bad) assert.ok(!reached.includes(url), `${url} reached Chrome`);
   assert.equal(answers.filter((a) => a.error).length, bad.length * 3, 'each refused call is answered with an error');
   assert.equal(reached.length, good.length * 2 + 1, 'web pages and blank tabs still go through');
-  // Taskdesk's own clients are not checked here (the address bar has navUrl).
+  // Dreamshift's own clients are not checked here (the address bar has navUrl).
   own.sessions.add('s-2');
   mux.fromClient(own, JSON.stringify({ id: 99, method: 'Page.navigate', params: { url: 'file:///x' }, sessionId: 's-2' }));
-  await until("Taskdesk's own call reached Chrome", () => chrome.sent.some((s) => s.params?.url === 'file:///x'));
+  await until("Dreamshift's own call reached Chrome", () => chrome.sent.some((s) => s.params?.url === 'file:///x'));
 });

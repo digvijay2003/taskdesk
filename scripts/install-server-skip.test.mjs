@@ -1,4 +1,4 @@
-// install-server.sh: SKIP_MESH_ENGINE=1 leaves out the tailscale package (the Taskdesk network node's engine). The old
+// install-server.sh: SKIP_MESH_ENGINE=1 leaves out the tailscale package (the Dreamshift network node's engine). The old
 // name SKIP_TAILSCALE=1 keeps working until 2027-03-31 (TAS-298); then remove it from install-server.sh and this test.
 // Runs the script's `compat:mesh-engine` block for real in bash.
 import { test } from 'node:test';

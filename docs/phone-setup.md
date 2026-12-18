@@ -1,6 +1,6 @@
-# Setting Taskdesk up from the phone
+# Setting Dreamshift up from the phone
 
-The phone app (iPhone and Android) sets Taskdesk up as fully as the desktop app does (issue TAS-291): a fresh app can
+The phone app (iPhone and Android) sets Dreamshift up as fully as the desktop app does (issue TAS-291): a fresh app can
 create a server, follow its install, join it, run the welcome tour and the setup chat with its checklist, through
 the same setup wizard as the desktop app (TAS-279). The phone
 is only a companion where a computer is really needed, and it says so: computer use (Cua Driver), the import from a
@@ -31,12 +31,12 @@ What only a phone has: **Try the demo** below S1, and on J1 the invite link can 
 ### Before the phone has a server (S1…S9, J1)
 
 - **S1** “Your agents need a computer that never sleeps”: Set up a server for me (recommended, preselected), or
-  I already have a server › Taskdesk is not on it yet (S8) / Taskdesk is already on it (J1). Try the demo below.
-- **S2** the hosting companies Taskdesk rents at (Hetzner in Europe, DigitalOcean elsewhere first) and Another
+  I already have a server › Dreamshift is not on it yet (S8) / Dreamshift is already on it (J1). Try the demo below.
+- **S2** the hosting companies Dreamshift rents at (Hetzner in Europe, DigitalOcean elsewhere first) and Another
   hosting company (S6). **S3** the company's API key (pasted, sent once to the engine), or Create the server by hand
   instead (S7). **S4** location and size, Rent server for {price}/month: it cannot be undone, Back does not lead behind it.
 - **S6** the other hosting companies (each with its setup text) or Let my coding agent do it (S9). **S7** the steps at
-  that company with its setup text; at Hostinger also “Let Taskdesk set it up with an API key” (S3 for a VPS bought
+  that company with its setup text; at Hostinger also “Let Dreamshift set it up with an API key” (S3 for a VPS bought
   there). **S8** the one command. **S9** the prompt for a coding agent. These four start the engine's setup watch
   (`setupStart`) and move on to S5 by themselves once the server reports.
 - **S5** the install, live; Connect to my server asks once (“Connect to your new server?”) and joins. **J1** the invite
@@ -48,9 +48,9 @@ A setup that already runs opens at S5 (the app was closed). Back is on every scr
 
 The server's tour (`GET`/`POST /api/onboarding`) with the steps hello, use, model, github, intro, drawn as the
 wizard's P1, P2, P3 and P7: **P1** “What should your agents call you?” with the first name and “What will you use
-Taskdesk for? Pick one or both.” (Everyday work, Also for code; neither ticked at first). **P2** “Connect your AI
+Dreamshift for? Pick one or both.” (Everyday work, Also for code; neither ticked at first). **P2** “Connect your AI
 account”: required on a server, no Skip. **P3** “Connect GitHub” only when Also for code is ticked, by device code,
-Skip for now. **P7** “Nice work, {name}. Now let’s make Taskdesk yours.”: Start setup with my agent (`then: "agent"`)
+Skip for now. **P7** “Nice work, {name}. Now let’s make Dreamshift yours.”: Start setup with my agent (`then: "agent"`)
 or Look around first (`then: "none"`).
 
 ## Create my server on the phone
@@ -74,7 +74,7 @@ computer).
 
 ## The join with a computer's code
 
-A computer's join code has no phone-listener token. The phone joins the Taskdesk network with it (target port 80, the
+A computer's join code has no phone-listener token. The phone joins the Dreamshift network with it (target port 80, the
 web UI, where the network names the person), asks for its own token with `POST /api/mobile/token`
 (`phoneTokenReply` in `server/mobile.ts`: the person only, never an agent; `{token, target}`), then talks to the phone
 listener on `target` (5272) with that token. The node's state folder is per control host, so the node keeps its keys.
@@ -82,7 +82,7 @@ listener on `target` (5272) with that token. The node's state folder is per cont
 ## Type the code
 
 When the phone cannot scan (no camera, camera denied, a blurry screen), Add phone (Settings › Environments ›
-Taskdesk network, ⇧I) also shows the server's address and a short one-time code under its QR code, each with Copy:
+Dreamshift network, ⇧I) also shows the server's address and a short one-time code under its QR code, each with Copy:
 `192.0.2.10` and `ABCD-EFGH-JKMN`. On the pairing screen and the setup's J1, "Type the code instead" takes both.
 
 - The code is 12 signs of Crockford's base32 (no I, L, O or U; typed any case, with or without dashes or spaces,

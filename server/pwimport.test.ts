@@ -99,6 +99,11 @@ test('Chrome CSV: title, url, notes; a row without anything useful is skipped; b
   assert.equal(r.items[1].notes, 'my note');
 });
 
+test('Chrome CSV: a login saved in an Android app keeps its app (android://<hash>@<package>/ is androidapp://<package>) (#4726)', () => {
+  const r = read('Chrome Passwords.csv', lines('name,url,username,password,note', 'Instagram,android://Q2VydA+/hash==@com.instagram.android/,alice_ig,fake-pw,'), 'chrome-csv');
+  assert.deepEqual(r.items[0].urls, ['androidapp://com.instagram.android']);
+});
+
 test('Firefox CSV: title from the host, guid as the source id', () => {
   const r = read('logins.csv', lines(
     '"url","username","password","httpRealm","formActionOrigin","guid","timeCreated","timeLastUsed","timePasswordChanged"',

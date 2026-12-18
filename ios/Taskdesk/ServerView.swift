@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// Settings › Maintenance, its first two blocks (SettingsTree.Care, web/settings.cases.json): the updates (on a server
+/// Settings › Maintenance, its first blocks (SettingsTree.Care, web/settings.cases.json): the updates (on a server
 /// their state and Update now; on a single computer the care run's line), then Update settings (for an admin automatic
-/// updates and the channel; the version and how far it is behind). Above them, when this app is not on the server's
+/// updates and the channel; the version and how far it is behind), then for a server's admin Server security
+/// (ServerSecuritySections). Above them, when this app is not on the server's
 /// channel, One track. Sections only: CareView puts them on top of its Form. Android's CarePage (ui/CarePage.kt) shows
 /// the same blocks; the words come from ServerInfo (web/serverinfo.ts).
 struct ServerUpdatesSections: View {
@@ -53,6 +54,8 @@ struct ServerUpdatesSections: View {
             updateSettings
             computersSection
             versionsSection
+            // Server Security: an admin's block (everyone else gets 403 from GET /api/server-security).
+            if Host.isServer, update?.admin == true { ServerSecuritySections() }
         }
         // Another server became current: what the blocks show is read again from it.
         .task(id: store.pairing?.id) {
@@ -172,7 +175,7 @@ struct ServerUpdatesSections: View {
         }
     }
 
-    /// Update settings › Your computers: the update channel of Taskdesk on each paired computer (a Mac's service, the
+    /// Update settings › Your computers: the update channel of Dreamshift on each paired computer (a Mac's service, the
     /// desktop app on Windows and Linux); the person picks it here, the computer switches it itself.
     @ViewBuilder private var computersSection: some View {
         if Host.isServer, !computers.isEmpty {
@@ -189,13 +192,13 @@ struct ServerUpdatesSections: View {
                     } else {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(m.label)
-                            Text(m.online == true ? tr("Taskdesk there is too old to switch its channel from here: update it there first") : tr("Offline: open Taskdesk there to switch its channel"))
+                            Text(m.online == true ? tr("Dreamshift there is too old to switch its channel from here: update it there first") : tr("Offline: open Dreamshift there to switch its channel"))
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
                     }
                 }
             } header: { Text(tr("Your computers")) } footer: {
-                Text(tr("The update channel of Taskdesk on each of your computers; the computer switches it itself"))
+                Text(tr("The update channel of Dreamshift on each of your computers; the computer switches it itself"))
             }
         }
     }
@@ -215,7 +218,7 @@ struct ServerUpdatesSections: View {
                         if let d = v.detail, !d.isEmpty { Text(d).font(.caption).foregroundStyle(.secondary) }
                     }
                 } else if upToDate {
-                    Text(tr("Taskdesk there is up to date")).font(.subheadline).foregroundStyle(.secondary)
+                    Text(tr("Dreamshift there is up to date")).font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Button {
@@ -244,9 +247,9 @@ struct ServerUpdatesSections: View {
         do {
             let state = try await api.updateComputer(mac: m.id)
             switch state {
-            case "latest": note = (true, tr("Taskdesk on {computer} is up to date", ["computer": m.label]))
-            case "package": note = (true, tr("Taskdesk on {computer} is updated by its system's package manager (sudo apt upgrade or sudo dnf upgrade)", ["computer": m.label]))
-            default: note = (true, tr("Updating Taskdesk on {computer}…", ["computer": m.label]))
+            case "latest": note = (true, tr("Dreamshift on {computer} is up to date", ["computer": m.label]))
+            case "package": note = (true, tr("Dreamshift on {computer} is updated by its system's package manager (sudo apt upgrade or sudo dnf upgrade)", ["computer": m.label]))
+            default: note = (true, tr("Updating Dreamshift on {computer}…", ["computer": m.label]))
             }
             computers = (try? await api.mac())?.macs ?? computers
         } catch {
@@ -254,7 +257,7 @@ struct ServerUpdatesSections: View {
         }
     }
 
-    /// Update settings › Versions: which Taskdesk version runs where, and on which channel (the web's Versions list).
+    /// Update settings › Versions: which Dreamshift version runs where, and on which channel (the web's Versions list).
     @ViewBuilder private var versionsSection: some View {
         if let list = devices, !list.isEmpty {
             let rows = CareRules.deviceRows(list)
@@ -275,7 +278,7 @@ struct ServerUpdatesSections: View {
                     }
                 }
             } header: { Text(tr("Versions")) } footer: {
-                Text(rows.contains { $0.mismatch } ? tr("The Taskdesk version and update channel of each of your devices that talked to this server in the last 30 days") + " " + tr("Not on the server's channel: keep server, desktop app and phone on one channel (Settings › Maintenance)") : tr("The Taskdesk version and update channel of each of your devices that talked to this server in the last 30 days"))
+                Text(rows.contains { $0.mismatch } ? tr("The Dreamshift version and update channel of each of your devices that talked to this server in the last 30 days") + " " + tr("Not on the server's channel: keep server, desktop app and phone on one channel (Settings › Maintenance)") : tr("The Dreamshift version and update channel of each of your devices that talked to this server in the last 30 days"))
             }
         }
     }
@@ -356,7 +359,7 @@ struct ServerUpdatesSections: View {
             }
         }
         if let b = v?.behind, b.commits > 0, let latest = b.latest {
-            parts.append(tr("Compared with the newest Taskdesk of its channel on GitHub ({latest}).", ["latest": latest]))
+            parts.append(tr("Compared with the newest Dreamshift of its channel on GitHub ({latest}).", ["latest": latest]))
         }
         return parts.joined(separator: " ")
     }
@@ -397,7 +400,7 @@ struct ServerUpdatesSections: View {
             }
         } footer: {
             if !u.installed {
-                Text(tr("Automatic updates are not set up on this server yet. Once as root on the server: sudo /opt/taskdesk-deploy/scripts/update-server.sh. After that every update goes through Taskdesk."))
+                Text(tr("Automatic updates are not set up on this server yet. Once as root on the server: sudo /opt/taskdesk-deploy/scripts/update-server.sh. After that every update goes through Dreamshift."))
             } else if u.admin != true {
                 Text(tr("Everyone of the server can update it now."))
             }
@@ -455,6 +458,200 @@ struct ServerUpdatesSections: View {
             await load()
         } catch {
             note = (false, error.localizedDescription)
+        }
+    }
+}
+
+/// Settings › Maintenance › Server security, after Update settings (docs/server-security.md; the web's block and
+/// Android's `securityBlock` in ServerPage.kt): the status, the three choices, the no-guarantee line, and while it is
+/// on the last scan, the findings that need action, the updates that wait, the last actions, its settings and the
+/// bot's chat. GET /api/server-security, admins only: a 403 (not an admin) or a 404 (a server without it) leaves the
+/// block out. A change is the person's own click: POST /api/server-security/settings answers with the new state.
+/// Read again every minute while the page is open. Words from ServerGuard (ServerInfo.swift).
+struct ServerSecuritySections: View {
+    @EnvironmentObject var store: Store
+    @State private var security: ServerSecurity?
+    /// 403 (not an admin) or 404 (no Server Security on this server): the block is not shown.
+    @State private var hidden = false
+    @State private var failed: String?
+    @State private var busy = false
+    @State private var note: (ok: Bool, text: String)?
+    @State private var editReboot = false
+    @State private var rebootWindow = ""
+    private let timer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        Group {
+            if !hidden && store.pairing?.isDemo != true {
+                if let g = security?.guardInfo {
+                    if g.installed { guardSections(g) } else {
+                        Section { Text(tr("Comes with the next server update")).foregroundStyle(.secondary) } header: { Text(tr(ServerGuard.title)) }
+                    }
+                } else {
+                    Section {
+                        if let failed { Text(failed).foregroundStyle(.secondary) } else { SkeletonRows(count: 2, trailing: .value) }
+                    } header: { Text(tr(ServerGuard.title)) }
+                }
+            }
+        }
+        // Another server became current: read it again from that one.
+        .task(id: store.pairing?.id) {
+            security = nil; hidden = false; failed = nil; note = nil
+            await load()
+        }
+        .onReceive(timer) { _ in
+            if !hidden, !busy { Task { await load() } }
+        }
+    }
+
+    @ViewBuilder private func guardSections(_ g: ServerSecurity.Guard) -> some View {
+        let s = g.settings
+        let can = !busy && !store.offline
+        Section {
+            if let note { ResultLabel(text: note.text, ok: note.ok) }
+            LabeledContent(tr("Status")) {
+                Text(ServerGuard.status(g)).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+            }
+            Picker(tr("Who takes care of it"), selection: Binding(get: { s.mode }, set: { m in
+                guard m != s.mode, let label = ServerGuard.modes.first(where: { $0.id == m })?.label else { return }
+                change(["mode": m], done: tr("Server security: {choice}", ["choice": tr(label)]))
+            })) {
+                ForEach(ServerGuard.modes, id: \.id) { c in Text(tr(c.label)).tag(c.id) }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+            .disabled(!can)
+        } header: { Text(tr(ServerGuard.title)) } footer: {
+            Text(tr(ServerGuard.noGuarantee))
+        }
+        if s.mode != "off" {
+            scanSection(g)
+            let actions = ServerGuard.lastActions(g)
+            if !actions.isEmpty { actionsSection(actions) }
+            settingsSection(g, can: can)
+        }
+    }
+
+    /// The last scan, its errors, the findings that need action and the updates that wait for the safety delay.
+    @ViewBuilder private func scanSection(_ g: ServerSecurity.Guard) -> some View {
+        Section {
+            Text(ServerGuard.scanLine(g.scan)).foregroundStyle(g.scan?.stale == true ? Color.orange : Palette.ink)
+            ForEach(Array((g.scan?.errors ?? []).enumerated()), id: \.offset) { _, e in
+                Text(e).font(.subheadline).foregroundStyle(Palette.danger)
+            }
+            ForEach(ServerGuard.actFindings(g.scan)) { f in
+                twoLines(ServerGuard.findingTitle(f), [ServerGuard.findingWhere(f), f.why].filter { !$0.isEmpty }.joined(separator: " · "))
+            }
+            if let line = ServerGuard.waitingLine(g.updates) {
+                Text(line)
+                ForEach(Array(ServerGuard.waitingRows(g.updates).enumerated()), id: \.offset) { _, r in
+                    Text(r).font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+        } header: { Text(tr("Last scan")) }
+    }
+
+    /// Root's last answers (done or refused), newest first.
+    @ViewBuilder private func actionsSection(_ list: [ServerSecurity.Action]) -> some View {
+        Section {
+            ForEach(list) { a in
+                twoLines(a.message, ServerGuard.actionState(a) + " · " + ServerGuard.ago(a.at))
+            }
+        } header: { Text(tr("Last actions")) }
+    }
+
+    @ViewBuilder private func settingsSection(_ g: ServerSecurity.Guard, can: Bool) -> some View {
+        let s = g.settings
+        Section {
+            Picker(tr("Safety delay for updates"), selection: Binding(get: { s.delayDays }, set: { d in
+                guard d != s.delayDays else { return }
+                change(["delayDays": d], done: tr("Safety delay: {delay}", ["delay": ServerGuard.delayLabel(d)]))
+            })) {
+                ForEach(ServerGuard.delays, id: \.self) { d in Text(ServerGuard.delayLabel(d)).tag(d) }
+            }
+            .disabled(!can)
+            Toggle(tr("Act at once on known exploited vulnerabilities the internet reaches"), isOn: Binding(get: { s.emergency }, set: { on in
+                change(["emergency": on], done: on ? tr("Emergency actions on") : tr("Emergency actions off"))
+            }))
+            .tint(Palette.live)
+            .disabled(!can)
+            Button {
+                rebootWindow = s.rebootWindow
+                editReboot = true
+            } label: {
+                LabeledContent(tr("Reboot window"), value: s.rebootWindow)
+            }
+            .disabled(!can)
+            .alert(tr("Reboot window"), isPresented: $editReboot) {
+                TextField("HH:MM-HH:MM", text: $rebootWindow) // i18n-ignore
+                Button(tr("Save")) { change(["rebootWindow": rebootWindow], done: tr("Reboot window")) }
+                Button(tr("Cancel"), role: .cancel) {}
+            }
+            if ServerGuard.paused(s) {
+                Button {
+                    change(["pauseHours": 0], done: tr("Server security resumed"))
+                } label: {
+                    LabeledContent(tr("Resume"), value: ServerGuard.status(g))
+                }
+                .disabled(!can)
+            } else {
+                Button(tr("Pause for 24 hours")) { change(["pauseHours": 24], done: tr("Pause for 24 hours")) }
+                    .disabled(!can)
+                Button(tr("Pause for 7 days")) { change(["pauseHours": 168], done: tr("Pause for 7 days")) }
+                    .disabled(!can)
+            }
+            if let id = g.bot?.taskId {
+                Button {
+                    Push.shared.openTask = id
+                } label: {
+                    HStack {
+                        Text(tr("Open the Server Security bot"))
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                    }
+                }
+            }
+        } header: { Text(tr("Server security settings")) } footer: {
+            Text(tr("Updates that are not Ubuntu security fixes wait the safety delay. Reboots happen only in the reboot window, server time. A pause stops reboots and actions."))
+        }
+    }
+
+    /// A line with a small second line under it (a finding, an action).
+    private func twoLines(_ title: String, _ sub: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+            if !sub.isEmpty { Text(sub).font(.footnote).foregroundStyle(.secondary) }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func load() async {
+        guard let api = store.api, store.pairing?.isDemo != true, Host.isServer else { hidden = true; return }
+        do {
+            let next = try await api.serverSecurity()
+            security = next
+            failed = nil
+            // A server from before Server Security answers without `guard`: nothing to show.
+            hidden = next.guardInfo == nil
+        } catch let APIError.http(code, _) where code == 403 || code == 404 {
+            hidden = true
+        } catch {
+            if security == nil { failed = error.localizedDescription }
+        }
+    }
+
+    /// The person's own choice: the answer is the new state.
+    private func change(_ body: [String: Any], done: String) {
+        guard let api = store.api else { return }
+        Task {
+            busy = true
+            defer { busy = false }
+            do {
+                security = try await api.setServerSecurity(body)
+                note = (true, done)
+            } catch {
+                note = (false, error.localizedDescription)
+            }
         }
     }
 }

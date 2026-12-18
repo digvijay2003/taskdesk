@@ -86,7 +86,7 @@ test('the admin takes a site off: it stays off when the list goes on again; Ever
   assert.throws(() => setAlways(true, env), /Set up a residential IP first/);
 });
 
-test('a careful exit from the server\'s own settings (Taskdesk Cloud) counts as set up and gets the list once', () => {
+test('a careful exit from the server\'s own settings (Dreamshift Cloud) counts as set up and gets the list once', () => {
   const env = envOf({ TASKDESK_BROWSER_EXITS: 'careful=http://127.0.0.1:25346' });
   saveSiteRoute('example.org', 'careful', env);
   assert.ok(homeIpSet(env));

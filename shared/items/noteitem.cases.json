@@ -1,23 +1,23 @@
 {
- "about": "Taskdesk's own lines in the chat (web/noteitem.ts): `ev` (kind, text, by) as the server writes it, `item` what noteItem gives it (labelKey, labelVars, labelSubs, icon, tone), `en`/`de` the line each client shows from the item (noteText; a text without a key as it came). shared/items/noteitem.test.ts, ios NoteRowTests and Android NoteRowTest run every case.",
+ "about": "Dreamshift's own lines in the chat (web/noteitem.ts): `ev` (kind, text, by) as the server writes it, `item` what noteItem gives it (labelKey, labelVars, labelSubs, icon, tone), `en`/`de` the line each client shows from the item (noteText; a text without a key as it came). shared/items/noteitem.test.ts, ios NoteRowTests and Android NoteRowTest run every case.",
  "cases": [
   {
    "name": "a retry with a reason that is a line of its own",
    "ev": {
     "kind": "status",
-    "text": "The Claude Code session of this task is gone; Taskdesk starts a new one with the conversation so far. Trying again in 30 s (1/3)."
+    "text": "The Claude Code session of this task is gone; Dreamshift starts a new one with the conversation so far. Trying again in 30 s (1/3)."
    },
    "item": {
     "labelKey": "{why} Trying again in {s} s ({tries}/{max}).",
     "labelVars": {
-     "why": "The Claude Code session of this task is gone; Taskdesk starts a new one with the conversation so far.",
+     "why": "The Claude Code session of this task is gone; Dreamshift starts a new one with the conversation so far.",
      "s": "30",
      "tries": "1",
      "max": "3"
     },
     "labelSubs": {
      "why": {
-      "key": "The {engine} session of this task is gone; Taskdesk starts a new one with the conversation so far.",
+      "key": "The {engine} session of this task is gone; Dreamshift starts a new one with the conversation so far.",
       "vars": {
        "engine": "Claude Code"
       }
@@ -26,8 +26,8 @@
     "icon": "retry",
     "tone": "retry"
    },
-   "en": "The Claude Code session of this task is gone; Taskdesk starts a new one with the conversation so far. Trying again in 30 s (1/3).",
-   "de": "Die Claude Code-Sitzung dieses Chats ist weg; Taskdesk startet eine neue mit der bisherigen Unterhaltung. Neuer Versuch in 30 s (1/3)."
+   "en": "The Claude Code session of this task is gone; Dreamshift starts a new one with the conversation so far. Trying again in 30 s (1/3).",
+   "de": "Die Claude Code-Sitzung dieses Chats ist weg; Dreamshift startet eine neue mit der bisherigen Unterhaltung. Neuer Versuch in 30 s (1/3)."
   },
   {
    "name": "a retry with a provider's own words",
@@ -201,7 +201,7 @@
    "de": "API Error: 529 overloaded"
   },
   {
-   "name": "Taskdesk's message after a crash",
+   "name": "Dreamshift's message after a crash",
    "ev": {
     "kind": "user",
     "text": "The Claude Code process stopped unexpectedly. Check where you stopped and continue.",
@@ -219,7 +219,7 @@
    "de": "Claude Code neu gestartet."
   },
   {
-   "name": "Taskdesk's long prompt: no key, info",
+   "name": "Dreamshift's long prompt: no key, info",
    "ev": {
     "kind": "user",
     "text": "Look at this failure and repair it.\nMore lines.",
@@ -236,10 +236,10 @@
    "name": "a folder chosen",
    "ev": {
     "kind": "status",
-    "text": "Taskdesk chose the folder ~/Source/app: it holds the code the task names."
+    "text": "Dreamshift chose the folder ~/Source/app: it holds the code the task names."
    },
    "item": {
-    "labelKey": "Taskdesk chose the folder {dir}: {reason}.",
+    "labelKey": "Dreamshift chose the folder {dir}: {reason}.",
     "labelVars": {
      "dir": "~/Source/app",
      "reason": "it holds the code the task names"
@@ -247,14 +247,14 @@
     "icon": "folder",
     "tone": "info"
    },
-   "en": "Taskdesk chose the folder ~/Source/app: it holds the code the task names.",
-   "de": "Taskdesk hat den Ordner ~/Source/app gewählt: it holds the code the task names."
+   "en": "Dreamshift chose the folder ~/Source/app: it holds the code the task names.",
+   "de": "Dreamshift hat den Ordner ~/Source/app gewählt: it holds the code the task names."
   },
   {
-   "name": "Taskdesk's message with lines for the agent below: the first line is the line",
+   "name": "Dreamshift's message with lines for the agent below: the first line is the line",
    "ev": {
     "kind": "user",
-    "text": "The Taskdesk service restarted while you were working. Check where you stopped and continue.\n\n[Taskdesk: still open for Alex, the card stays.]",
+    "text": "The Dreamshift service restarted while you were working. Check where you stopped and continue.\n\n[Dreamshift: still open for Alex, the card stays.]",
     "by": "system"
    },
    "item": {

@@ -172,7 +172,7 @@ export function askText(a: LoginsAsk): { title: string; info: string } {
   const source = sourceOf([...Object.entries(a.vaultNames).map(([slug, name]) => ({ name, manager: a.managers?.[slug] })), ...(a.mint ? [{ name: a.mint.name }] : [])]);
   if (a.kind === 'card') return cardLine({ sites: a.sites, amount: a.amount, card: a.items.map((i) => i.title).join(', '), taskTitle: a.taskTitle, submit: a.submit, source });
   // A connector's sign-in or a key (connseal.ts, `taskdesk secret get`): no site, nothing typed into a page.
-  if (a.mint?.reveal) return { title: `Taskdesk: hand the ${a.mint.name} back to the server?`, info: `Every chat can then use it without asking.\n${[a.reason, source].filter(Boolean).join(' · ')}` };
+  if (a.mint?.reveal) return { title: `Dreamshift: hand the ${a.mint.name} back to the server?`, info: `Every chat can then use it without asking.\n${[a.reason, source].filter(Boolean).join(' · ')}` };
   if (a.kind === 'secret') {
     const base = secretLine({ sites: a.sites, taskTitle: a.taskTitle, minutes: a.minutes, source });
     return a.mint ? { title: base.title, info: `${base.info}\nThis computer refreshes the sign-in itself; the server gets only an access token that ends within an hour.` } : base;
@@ -309,7 +309,7 @@ export async function shareHere(m: Record<string, unknown>, phoneKey: string): P
   if (!hasLoginsHelper()) return { ok: false, error: 'The Touch ID helper is missing on this computer.' };
   const names = req.vaults.map((v) => `• ${v.name}`).join('\n');
   const input = JSON.stringify({
-    title: 'Taskdesk: give your phone these vaults?',
+    title: 'Dreamshift: give your phone these vaults?',
     info: `Your phone is linked with this computer. These vaults are only on this computer so far:\n\n${names}\n\nWith Touch ID your phone gets its own copy: it shows them, opens them with Face ID and approves their logins too. Nothing is readable on the server.`,
     person: req.person,
     purpose: 'keep',

@@ -39,3 +39,16 @@ test('agents cannot pick, undo, close or ask on stack cards; the person still ca
   const person = { person: null as string | null, actor: { kind: 'system' as const } };
   assert.equal((await callApi(person, 'POST', `/api/tasks/${task.id}/stack-ask`, { stack: stack.id, card: 'nope', text: 'Why?' })).status, 400);
 });
+
+test('a duplicate stack-ask still unarchives, clears a reminder and returns the stack, without a second question', async () => {
+  const { askOnCard } = await import('./cardqaflow.ts');
+  const task = store.createTask({ prompt: 'Review PRs', cwd: dir, model: 'opus', title: 'Review' });
+  sf.changeStack(task.id, { title: 'My stack', add: [{ id: 'c1', question: 'Merge PR #1?', options: [{ label: 'Merge' }] }] });
+  const stack = sf.currentStack(task.id)!;
+  askOnCard(task.id, { stack: stack.id, card: 'c1' }, 'Why merge?', 'You');
+  store.updateTask(task.id, { status: 'archived', archivedAt: Date.now(), remindAt: Date.now() + 60_000 });
+  const r = await callApi({ person: null, actor: { kind: 'system' } }, 'POST', `/api/tasks/${task.id}/stack-ask`, { stack: stack.id, card: 'c1', text: 'Why merge?' });
+  assert.equal((r.body as { stack?: { id: string } }).stack?.id, stack.id);
+  assert.deepEqual([store.getTask(task.id)!.status, store.getTask(task.id)!.remindAt], ['input', null]);
+  assert.equal(sf.currentStack(task.id)!.cards[0].qa?.length, 1);
+});

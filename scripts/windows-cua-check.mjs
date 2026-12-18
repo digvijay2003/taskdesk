@@ -15,7 +15,7 @@ const r = await keeper.check();
 console.log(JSON.stringify(r));
 if (r.did !== 'installed') throw new Error(`expected an install, got ${JSON.stringify(r)}`);
 const exe = keeper.path();
-if (!exe || !exe.startsWith(ownRoot(env))) throw new Error(`driver not in Taskdesk's folder: ${exe}`);
+if (!exe || !exe.startsWith(ownRoot(env))) throw new Error(`driver not in Dreamshift's folder: ${exe}`);
 const again = await keeper.check();
 if (again.did !== 'nothing' || again.version !== r.version) throw new Error(`second check: ${JSON.stringify(again)}`);
 console.log(`ok: ${exe} (${r.version})`);

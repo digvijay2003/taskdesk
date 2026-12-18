@@ -9,10 +9,10 @@ import { DATA_DIR } from './store.ts';
 
 export type StepId = 'hello' | 'use' | 'model' | 'github' | 'computer' | 'access' | 'intro';
 /** Every step the tour knows, in the setup wizard's order (web/setupflow.ts, docs/setup-flow.md): the person's name and
- *  how they use Taskdesk (one screen in the app: hello + use; the setup session picks its items by that), then the AI
+ *  how they use Dreamshift (one screen in the app: hello + use; the setup session picks its items by that), then the AI
  *  setup. (The app's keyboard practice comes before them and is no step here: an agent cannot do it for the person. An old tour file that still names a `practice` step reads without it, `loadTour`.) */
 export const ALL_STEPS: StepId[] = ['hello', 'use', 'model', 'github', 'computer', 'access', 'intro'];
-/** Steps the tour had once and no longer has. 'install' ("Install what Taskdesk needs") is gone: Claude Code installs on
+/** Steps the tour had once and no longer has. 'install' ("Install what Dreamshift needs") is gone: Claude Code installs on
  *  the AI account step when the person picks Claude, the GitHub CLI on the GitHub step. An agent that still posts one
  *  gets the tour back unchanged with a note (`retiredNote`), never an error; a tour file or an app's list that names
  *  one reads without it. */
@@ -36,6 +36,8 @@ export type Tour = {
   /** The steps the app showing the tour registered (its list rule); none yet: `defaultSteps`. */
   steps?: StepId[];
   marks: Partial<Record<StepId, Mark>>;
+  /** The person continued from the hosted server's welcome screen. */
+  cloudWelcomeAt?: number;
   finishedAt?: number;
   finishedBy?: Who;
   then?: 'agent' | 'none';
@@ -62,7 +64,7 @@ export function cleanSteps(v: unknown, mac: boolean, server = false): StepId[] |
 
 export const TITLES: Record<StepId, string> = {
   hello: 'Your name',
-  use: 'How you use Taskdesk',
+  use: 'How you use Dreamshift',
   model: 'Connect your AI account (Claude, ChatGPT, Google Gemini, OpenRouter or a local model)',
   github: 'GitHub (optional)',
   computer: 'Computer use on this computer (optional)',
@@ -72,7 +74,7 @@ export const TITLES: Record<StepId, string> = {
 
 /** For agents: which calls do a step (besides `POST /api/onboarding`). */
 export const HOW: Record<StepId, string> = {
-  hello: 'POST /api/onboarding {step: "hello", action: "done", value: "<first name>"} saves the name (as POST /api/settings {name}). Skip keeps the name Taskdesk has.',
+  hello: 'POST /api/onboarding {step: "hello", action: "done", value: "<first name>"} saves the name (as POST /api/settings {name}). Skip keeps the name Dreamshift has.',
   use: 'POST /api/onboarding {step: "use", action: "done", value: {everyday: true, dev: true}}: dev sets Settings › App › Developer tools (POST /api/settings {features: {developer}}). Skip leaves it automatic.',
   model:
     'Connect a model first: Claude (on a computer it needs Claude Code: GET /api/install says whether it is there, POST /api/install {only: ["claude"]} installs it, no admin rights; then `claude auth login` in a terminal, or on a server POST /api/accounts/add), or another provider (GET /api/providers, POST /api/providers {kind, key?, baseUrl?}). GET /api/setup says models.ready. Then {step: "model", action: "done"}; it is refused while no model is ready. Skip marks the setup item "model" as Later.',
@@ -83,7 +85,8 @@ export const HOW: Record<StepId, string> = {
 };
 
 export function stepState(t: Tour, id: StepId): StepState {
-  return t.marks[id]?.state ?? 'open';
+  // The shared tour only offers GitHub on the developer path. Keep the same next step after a reload or device switch.
+  return t.marks[id]?.state ?? (id === 'github' && tourDeveloper(t) === false ? 'skipped' : 'open');
 }
 
 /** The first open step of the list; null when every step is done or skipped. */
@@ -149,7 +152,7 @@ export function usesOf(v: unknown): { everyday: boolean; dev: boolean } | null {
   return u && (u.everyday || u.dev) ? u : null;
 }
 
-/** The tour's answer to "How will you use Taskdesk?" as Settings › App › Developer tools: true or false when the 'use'
+/** The tour's answer to "How will you use Dreamshift?" as Settings › App › Developer tools: true or false when the 'use'
  *  step was answered (done with a readable value), undefined when it was skipped or is still open. settings.ts reads it
  *  when the person's settings have no Developer switch yet, so the setup task never asks the same question again. */
 export function tourDeveloper(t: Tour): boolean | undefined {
@@ -158,8 +161,21 @@ export function tourDeveloper(t: Tour): boolean | undefined {
   return usesOf(m.value)?.dev;
 }
 
+/** The Cloud agent saves this once for the assigned owner before issuing the first join link. */
+export function cloudFirstName(person: string | null): string | undefined {
+  if (!person) return;
+  try {
+    const profile = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'cloud-owner.json'), 'utf8'));
+    if (profile?.person === person && typeof profile.firstName === 'string' &&
+        profile.firstName.length <= 40 && /^[\p{L}\p{M}][\p{L}\p{M}'’.-]*$/u.test(profile.firstName)) return profile.firstName;
+  } catch {
+    // Older Cloud servers have no name suggestion.
+  }
+}
+
 /** What GET /api/onboarding answers. */
-export function view(t: Tour, steps: StepId[], finished: boolean) {
+export function view(t: Tour, steps: StepId[], finished: boolean, cloud = false, firstName?: string) {
+  const developer = tourDeveloper(t);
   return {
     steps: steps.map((id) => {
       const m = t.marks[id];
@@ -167,6 +183,9 @@ export function view(t: Tour, steps: StepId[], finished: boolean) {
     }),
     current: finished ? null : currentStep(t, steps),
     finished,
+    ...(developer !== undefined ? { developer } : {}),
+    ...(cloud && !finished && !t.cloudWelcomeAt && !t.marks.hello ? { cloudWelcome: true as const } : {}),
+    ...(firstName ? { firstName } : {}),
     ...(t.finishedAt ? { finishedAt: t.finishedAt, finishedBy: t.finishedBy } : {}),
     ...(t.then ? { then: t.then } : {}),
     ...(t.task ? { task: t.task } : {}),
@@ -184,6 +203,7 @@ export function loadTour(person: string | null): Tour {
     for (const [k, m] of Object.entries(raw.marks ?? {})) if (isStepId(k) && m && (m.state === 'done' || m.state === 'skipped')) marks[k] = m;
     return {
       marks,
+      ...(typeof raw.cloudWelcomeAt === 'number' ? { cloudWelcomeAt: raw.cloudWelcomeAt } : {}),
       ...(Array.isArray(raw.steps) ? { steps: raw.steps.filter(isStepId) } : {}),
       ...(typeof raw.finishedAt === 'number' ? { finishedAt: raw.finishedAt, finishedBy: raw.finishedBy === 'agent' ? 'agent' : 'person' } : {}),
       ...(raw.then === 'agent' || raw.then === 'none' ? { then: raw.then } : {}),

@@ -1,6 +1,6 @@
-// Taskdesk site reports (Cloudflare Worker). A Taskdesk server reports a site that refused its browser when a person
-// ticked "Report to Taskdesk" on the blocked-site card (server/siteblock.ts, server/sitereport.ts). The maintainers read
-// the counts per site and decide by PR which sites go on Taskdesk's list (server/hardsites.json, docs/hard-sites.md).
+// Dreamshift site reports (Cloudflare Worker). A Dreamshift server reports a site that refused its browser when a person
+// ticked "Report to Dreamshift" on the blocked-site card (server/siteblock.ts, server/sitereport.ts). The maintainers read
+// the counts per site and decide by PR which sites go on Dreamshift's list (server/hardsites.json, docs/hard-sites.md).
 // Nothing is approved here: the Worker only counts.
 //
 // It keeps per (site, server, how, exit): counts and two times, 180 days. `server` is an HMAC of the site with the

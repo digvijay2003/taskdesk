@@ -1,4 +1,4 @@
-// Setting up a new Taskdesk server without SSH (docs/deploy.md, "Without SSH"): the pure parts shared by the desktop
+// Setting up a new Dreamshift server without SSH (docs/deploy.md, "Without SSH"): the pure parts shared by the desktop
 // app (electron/main.cjs, setupwatch.cjs, the tour's wizard) and the website's /setup page (taskdeskdev/website copies this
 // file to /setup/setupclaim.js; in a browser it is window.TaskdeskSetup). No Electron, no Node-only modules: crypto is
 // WebCrypto (globalThis.crypto), which Node 22, Electron and every browser have.
@@ -24,7 +24,7 @@
 
   const PREFIX = 'tdc1';
   const AAD = 'taskdesk-setup/v1';
-  /** The Taskdesk team's setup relay (setup-relay/README.md). A server can use another with TASKDESK_SETUP_RELAY. */
+  /** The Dreamshift team's setup relay (setup-relay/README.md). A server can use another with TASKDESK_SETUP_RELAY. */
   const RELAY = 'https://setup-relay.taskdesk.dev/api/taskdesk-setup/v1';
   const WATCH_PAGE = 'https://taskdesk.dev/setup/';
   const INSTALL_URL = 'https://taskdesk.dev/install.sh';
@@ -205,9 +205,9 @@
   /** The steps the server reports, in order (scripts/server/setup-report.mjs has the same ids). */
   const STEPS = [
     { id: 'start', label: 'The server started' },
-    { id: 'code', label: 'Taskdesk’s code' },
+    { id: 'code', label: 'Dreamshift’s code' },
     { id: 'install', label: 'Install (10 to 15 minutes)' },
-    { id: 'network', label: 'The Taskdesk network and its certificate' },
+    { id: 'network', label: 'The Dreamshift network and its certificate' },
     { id: 'person', label: 'You, the first person' },
     { id: 'harden', label: 'Firewall and automatic updates' },
     { id: 'join', label: 'Your invite link' },
@@ -215,7 +215,7 @@
 
   /**
    * What to open in the cloud provider's firewall, per provider (the server guesses its provider, setup-report.mjs
-   * guessProvider). The Taskdesk network needs 443/tcp (Headscale, Let's Encrypt), 8444/tcp (connector sign-ins coming back,
+   * guessProvider). The Dreamshift network needs 443/tcp (Headscale, Let's Encrypt), 8444/tcp (connector sign-ins coming back,
    * server/signinreturn.ts), 3478/udp (STUN) and 41642/udp (direct connections); ufw on the server is opened by mesh.sh itself.
    */
   const PORTS = '443/tcp, 8444/tcp, 3478/udp and 41642/udp';
@@ -322,7 +322,7 @@
     const p = createOf(id);
     const what = p.kind === 'cloud' ? 'cloud-config' : 'script';
     return [
-      `Create a new server for Taskdesk ${p.id === 'other' ? 'at the cloud provider I use' : `at ${p.name}`}, with its CLI or API.`,
+      `Create a new server for Dreamshift ${p.id === 'other' ? 'at the cloud provider I use' : `at ${p.name}`}, with its CLI or API.`,
       '',
       'Requirements:',
       `- Ubuntu 24.04, ${p.plan ? `${p.plan} (${SIZE})` : SIZE}, or the nearest plan above it; a public IPv4 address; a region near me.`,
@@ -333,7 +333,7 @@
       '- Use my existing login for the CLI. If it is not installed or not signed in, tell me what to run. Never ask me to paste an API token into the chat, and never print one.',
       '- Before you create anything that costs money, tell me the plan and its monthly price and wait for my OK.',
       '',
-      'You are done once the server is created and running with this user data: tell me its IP address. The Taskdesk desktop app on my computer watches the install (10 to 15 minutes) and connects to the server by itself once the server reports that it is ready.',
+      'You are done once the server is created and running with this user data: tell me its IP address. The Dreamshift desktop app on my computer watches the install (10 to 15 minutes) and connects to the server by itself once the server reports that it is ready.',
       '',
       `${p.kind === 'line' ? 'The line' : `User data (${what})`}:`,
       '```',
@@ -353,9 +353,9 @@
     const line = oneLine(token, channel);
     const data = userData(token, 'cloud', channel);
     return [
-      'Set up Taskdesk (https://taskdesk.dev) on a Linux server for me. Take the way that fits:',
+      'Set up Dreamshift (https://dreamshift.dev) on a Linux server for me. Take the way that fits:',
       '',
-      `A) I already have a server and you can reach it over SSH (ask me for its address if you do not know it): Ubuntu 24.04, ${SIZE} or more, a public IPv4 address, fresh or only for Taskdesk (the install adds Docker, a firewall and automatic updates). Run "The line" below on it as root, unchanged. It takes 10 to 15 minutes: start it in the background (for example nohup bash -c '<the line>' >/dev/null 2>&1 &) and follow /var/log/taskdesk-bootstrap.log instead of waiting on the SSH session.`,
+      `A) I already have a server and you can reach it over SSH (ask me for its address if you do not know it): Ubuntu 24.04, ${SIZE} or more, a public IPv4 address, fresh or only for Dreamshift (the install adds Docker, a firewall and automatic updates). Run "The line" below on it as root, unchanged. It takes 10 to 15 minutes: start it in the background (for example nohup bash -c '<the line>' >/dev/null 2>&1 &) and follow /var/log/taskdesk-bootstrap.log instead of waiting on the SSH session.`,
       '',
       `B) No server yet: create one at the cloud provider I use, with its CLI or API: Ubuntu 24.04, ${SIZE} or the nearest plan above it, a public IPv4 address, a region near me, and "The user data" below as its user data (cloud-init), unchanged. If I have no provider yet, suggest DigitalOcean, Hetzner or Vultr and ask me which one.`,
       '',
@@ -365,7 +365,7 @@
       '- Before you create anything that costs money, tell me the plan and its monthly price and wait for my OK.',
       '- The line and the user data carry a one-time setup token: do not change them and never post them anywhere public.',
       '',
-      'You are done once the install runs on the server: tell me its IP address. The Taskdesk desktop app on my computer watches the install and connects to the server by itself once the server reports that it is ready.',
+      'You are done once the install runs on the server: tell me its IP address. The Dreamshift desktop app on my computer watches the install and connects to the server by itself once the server reports that it is ready.',
       '',
       'The line (for a server I already have, run as root):',
       '```',
@@ -399,7 +399,7 @@
       const title = ended === 'tampered' ? 'This setup report changed its server' : 'The server deleted its setup report';
       const body =
         ended === 'tampered'
-          ? 'A newer report names another server than the first one did, so Taskdesk stopped watching it. Someone else may have your setup token (it is in the user data). Connect only with an invite link you make on your server: sudo taskdesk-join'
+          ? 'A newer report names another server than the first one did, so Dreamshift stopped watching it. Someone else may have your setup token (it is in the user data). Connect only with an invite link you make on your server: sudo taskdesk-join'
           : 'It does that once the first device connected, or when the token ran out. Make an invite link on the server with: sudo taskdesk-join';
       return { phase: ended, title, body, steps: [], server: { ip: (pin && pin.ip) || '', meshHost: (pin && pin.meshHost) || '', provider: 'other', providerName: PROVIDERS.other.name }, log: [], join: null, checks: { due: false }, fix: null, at: 0, error: '' };
     }
@@ -449,12 +449,12 @@
   function userData(token, kind = 'cloud', channel = '') {
     parseToken(token);
     if (kind === 'bash') {
-      return `#!/bin/bash\n# Taskdesk on a new Ubuntu 24.04 server. Watch it: ${watchUrl(token)}\ncurl -fsSL ${INSTALL_URL} | TASKDESK_NETWORK=mesh ${channelEnv(channel)}TASKDESK_CLAIM=${token} bash\n`;
+      return `#!/bin/bash\n# Dreamshift on a new Ubuntu 24.04 server. Watch it: ${watchUrl(token)}\ncurl -fsSL ${INSTALL_URL} | TASKDESK_NETWORK=mesh ${channelEnv(channel)}TASKDESK_CLAIM=${token} bash\n`;
     }
     const ch = channelWord(channel);
     return [
       '#cloud-config',
-      `# Taskdesk on a new Ubuntu 24.04 server. Watch it: ${watchUrl(token)}`,
+      `# Dreamshift on a new Ubuntu 24.04 server. Watch it: ${watchUrl(token)}`,
       'write_files:',
       '  - path: /root/.taskdesk-bootstrap.env',
       "    permissions: '0600'",

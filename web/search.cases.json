@@ -1,5 +1,5 @@
 {
-  "about": "One search rule for every list in Taskdesk (docs/search.md, web/search.ts). Run by web/search.test.ts, iOS SearchMatchTests and Android SearchMatchTest: change the three together. Kinds: fold (fold -> folded), terms (terms -> list), score (fields + q -> score, null = no match; matches = score is not null), highlight (text + q -> ranges, [start, end) in UTF-16 units of the original text).",
+  "about": "One search rule for every list in Dreamshift (docs/search.md, web/search.ts). Run by web/search.test.ts, iOS SearchMatchTests and Android SearchMatchTest: change the three together. Kinds: fold (fold -> folded), terms (terms -> list), score (fields + q -> score, null = no match; matches = score is not null), highlight (text + q -> ranges, [start, end) in UTF-16 units of the original text).",
   "cases": [
     { "name": "ß folds to ss", "fold": "Straße", "folded": "strasse" },
     { "name": "upper case folds to lower", "fold": "STRASSE", "folded": "strasse" },

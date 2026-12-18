@@ -46,7 +46,7 @@
       "secrets": [
         {
           "name": "GOOGLE_OAUTH_CLIENT_ID",
-          "help": "Google Cloud Console → your project → Credentials → OAuth client ID (Desktop app). Setup: kit/docs/connectors.md › Google. Not needed on Taskdesk Cloud.",
+          "help": "Google Cloud Console → your project → Credentials → OAuth client ID (Desktop app). Setup: kit/docs/connectors.md › Google. Not needed on Dreamshift Cloud.",
           "shared": true
         },
         {

@@ -47,7 +47,7 @@ object PhoneSetupRules {
      * firewall fix, so an agent elsewhere can help. No setup token: the view has none.
      */
     fun agentCopy(view: JsonObject, tail: Int = 20): String = buildString {
-        append("Taskdesk server setup (phone app): ").append(view.str("phase")).append('\n') // i18n-ignore: for an agent
+        append("Dreamshift server setup (phone app): ").append(view.str("phase")).append('\n') // i18n-ignore: for an agent
         view.str("title").takeIf { it.isNotEmpty() }?.let { append(it).append('\n') }
         view.str("body").takeIf { it.isNotEmpty() }?.let { append(it).append('\n') }
         val failed = view.arr("steps").mapNotNull { it as? JsonObject }.firstOrNull { it.str("status") == "failed" }

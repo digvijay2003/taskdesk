@@ -1,11 +1,11 @@
-# Taskdesk connector gateway, one per person: instance = that person's Linux user (taskdesk-gateway@td-<person>; on a
+# Dreamshift connector gateway, one per person: instance = that person's Linux user (taskdesk-gateway@td-<person>; on a
 # single-person server also taskdesk-gateway@taskdesk, the service's own user, when it has a gateway.json).
-# Installed by scripts/install-server.sh; runs the kit Taskdesk brings (/opt/taskdesk/kit, updated with every
+# Installed by scripts/install-server.sh; runs the kit Dreamshift brings (/opt/taskdesk/kit, updated with every
 # deploy). Serves only that person, from the user's own ~/.config/taskdesk; the port comes from its gateway.json
 # (or TASKDESK_KIT_GATEWAY_PORT in gateway.env). Listens on 127.0.0.1 only (devices reach it through the service,
 # /gateway/u/<person>), bearer key TASKDESK_KIT_GATEWAY_TOKEN.
 [Unit]
-Description=Taskdesk connector gateway for %i
+Description=Dreamshift connector gateway for %i
 After=network-online.target
 Wants=network-online.target
 
@@ -17,7 +17,7 @@ Environment=HOME=/home/%i
 Environment=PATH=/home/%i/.local/bin:/usr/local/bin:/usr/bin:/bin
 EnvironmentFile=-/home/%i/.config/taskdesk/gateway.env
 WorkingDirectory=/home/%i
-ExecStart=/usr/bin/node /opt/taskdesk/kit/bin/taskdesk gateway serve
+ExecStart=/usr/bin/node /opt/taskdesk/kit/bin/dreamshift gateway serve
 Restart=always
 RestartSec=3
 KillMode=control-group

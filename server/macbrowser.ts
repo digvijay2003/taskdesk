@@ -1,9 +1,9 @@
-// Mac mode: the "Taskdesk" Chrome profile, a Chrome of its own next to the person's (never their personal profile), for
+// Mac mode: the "Dreamshift" Chrome profile, a Chrome of its own next to the person's (never their personal profile), for
 // sites the server browser cannot sign in to by itself (passkeys, Touch ID, the iPhone next to the Mac).
 //   - "Send login to server": the cookies and local storage of ONE chosen site go to the server's browser profile.
 //     Chrome hands out every cookie of the profile; sitefilter.ts keeps only that site's. Values stay in memory, are
 //     never written to disk or logged, and travel over HTTPS to the server's own https name or through the desktop
-//     app's Taskdesk network proxy (sendTarget).
+//     app's Dreamshift network proxy (sendTarget).
 //   - "Share with the server" (off by default, ends by itself after 2 hours): an SSH reverse tunnel puts this Chrome's
 //     DevTools endpoint on a Unix socket on the server (0600, user taskdesk), so server agents can use it as
 //     `browser_mac` while the Mac is awake. DevTools listens on 127.0.0.1 here and nowhere else.
@@ -42,15 +42,15 @@ export function safeProfileDir(dir: string, home = os.homedir()): boolean {
   return !real.some((r) => d === r || d.startsWith(r + path.sep));
 }
 
-/** Chrome on purpose: the Taskdesk Chrome profile is driven over CDP (browser_mac) and shares cookies by Chrome's format. */
+/** Chrome on purpose: the Dreamshift Chrome profile is driven over CDP (browser_mac) and shares cookies by Chrome's format. */
 export function chromeApp(): string {
   return process.env.TASKDESK_MAC_CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 }
 
 /**
  * passkeyProfile / passkeySites: passkeys of these sites live in one of the person's own Chrome profiles (Google
- * Password Manager), which the Taskdesk Chrome never sees. Their requests go to that profile instead (see
- * relayPasskeyOwnChrome). Empty = every passkey goes to the Taskdesk Chrome, as before.
+ * Password Manager), which the Dreamshift Chrome never sees. Their requests go to that profile instead (see
+ * relayPasskeyOwnChrome). Empty = every passkey goes to the Dreamshift Chrome, as before.
  * passkeyRelayPort: the taskdesk Chrome relay (its extension runs in that profile and drives the tab).
  */
 export type Conf = { server: string; ssh: string; passkeyProfile: string; passkeySites: string[]; passkeyRelayPort: number };
@@ -74,7 +74,7 @@ export function getConf(): Conf {
 export const chromeProfileName = (s: string) => (/^(Default|Profile \d{1,3})$/.test(s.trim()) ? s.trim() : null);
 const relayPort = (n: unknown) => (typeof n === 'number' && Number.isInteger(n) && n >= 1024 && n <= 65535 ? n : null);
 
-/** The person's own Chrome profile for a passkey request of this host, or null (then the Taskdesk Chrome answers). */
+/** The person's own Chrome profile for a passkey request of this host, or null (then the Dreamshift Chrome answers). */
 export function ownPasskeyProfile(host: string, conf: Conf = getConf()): string | null {
   if (!conf.passkeyProfile || !conf.passkeySites.length) return null;
   return conf.passkeySites.some((site) => onSite(host, site)) ? conf.passkeyProfile : null;
@@ -134,7 +134,7 @@ export function saveConf(patch: Partial<Conf>): Conf {
 
 let chrome: ChildProcess | null = null;
 
-/** The DevTools port of a running Taskdesk Chrome (from DevToolsActivePort), or null. */
+/** The DevTools port of a running Dreamshift Chrome (from DevToolsActivePort), or null. */
 export async function runningPort(dir = profileDir()): Promise<number | null> {
   let port: number;
   try {
@@ -169,10 +169,10 @@ function version(port: number): Promise<{ Browser: string; webSocketDebuggerUrl:
   });
 }
 
-/** Starts the Taskdesk Chrome (or finds it running). It stays open when the service restarts. */
+/** Starts the Dreamshift Chrome (or finds it running). It stays open when the service restarts. */
 export async function openChrome(url?: string): Promise<number> {
   const dir = profileDir();
-  if (!safeProfileDir(dir)) throw new Error('Refused: that folder is Chrome’s own profile folder. Taskdesk only uses its own profile.');
+  if (!safeProfileDir(dir)) throw new Error('Refused: that folder is Chrome’s own profile folder. Dreamshift only uses its own profile.');
   const running = await runningPort(dir);
   if (running) {
     if (url) await withBrowser(running, (cdp) => cdp.call('Target.createTarget', { url }));
@@ -198,10 +198,10 @@ export async function openChrome(url?: string): Promise<number> {
     if (p) return p;
     await new Promise((r) => setTimeout(r, 200));
   }
-  throw new Error('The Taskdesk Chrome did not start.');
+  throw new Error('The Dreamshift Chrome did not start.');
 }
 
-/** Stops the Taskdesk Chrome this service started (tests; the person quits it like any app) and waits until it is gone
+/** Stops the Dreamshift Chrome this service started (tests; the person quits it like any app) and waits until it is gone
  * (at most 10 s), so its profile folder is no longer written to. */
 export async function closeChrome(): Promise<void> {
   const c = chrome;
@@ -244,7 +244,7 @@ async function allCookies(cdp: CdpCaller): Promise<Cookie[]> {
   return cookies;
 }
 
-/** Sites with cookies in the Taskdesk profile (names and counts only). */
+/** Sites with cookies in the Dreamshift profile (names and counts only). */
 export async function listSites() {
   const port = await runningPort();
   if (!port) return { running: false, sites: [] };
@@ -302,7 +302,7 @@ export async function preview(siteInput: string) {
   const site = normSite(siteInput);
   if (!site) throw new Error('Type a site, for example stripe.com.');
   const port = await runningPort();
-  if (!port) throw new Error('Open the Taskdesk Chrome first and sign in there.');
+  if (!port) throw new Error('Open the Dreamshift Chrome first and sign in there.');
   return withBrowser(port, async (cdp) => {
     const cookies = cookiesForSite(await allCookies(cdp), site);
     return { site, blocked: blockedSite(site), cookies: cookies.map((c) => ({ name: c.name, domain: c.domain, httpOnly: !!c.httpOnly })) };
@@ -311,7 +311,7 @@ export async function preview(siteInput: string) {
 
 /**
  * Where "Send login" goes (pure): the server set here, else the server the desktop app shows (`appServer`: its https
- * address, or on the Taskdesk network its proxy on this computer, http://127.0.0.1:<port>, with the proxy's secret from
+ * address, or on the Dreamshift network its proxy on this computer, http://127.0.0.1:<port>, with the proxy's secret from
  * `headersFor`, server/linkedserver.ts meshHeaders). Null: neither.
  */
 export function sendTarget(conf: Conf, appServer: string | null, headersFor: (server: string) => Record<string, string>): { server: string; headers: Record<string, string> } | null {
@@ -326,12 +326,12 @@ export async function sendToServer(siteInput: string, profile = 'default', fetch
   if (!site) throw new Error('Type a site, for example stripe.com.');
   const no = blockedSite(site);
   if (no) throw new Error(no);
-  if (!target) throw new Error('Connect the desktop app to your Taskdesk server first, or set the server address here.');
+  if (!target) throw new Error('Connect the desktop app to your Dreamshift server first, or set the server address here.');
   const { server } = target;
   const port = await runningPort();
-  if (!port) throw new Error('Open the Taskdesk Chrome first and sign in there.');
+  if (!port) throw new Error('Open the Dreamshift Chrome first and sign in there.');
   const { cookies, storage } = await withBrowser(port, async (cdp) => ({ cookies: cookiesForSite(await allCookies(cdp), site), storage: await siteStorage(cdp, site) }));
-  if (!cookies.length && !storage.length) throw new Error(`No login for ${site} in the Taskdesk Chrome: sign in there first.`);
+  if (!cookies.length && !storage.length) throw new Error(`No login for ${site} in the Dreamshift Chrome: sign in there first.`);
   const res = await fetchImpl(`${server}/api/browser/${encodeURIComponent(profile)}/import`, {
     method: 'POST',
     headers: { ...target.headers, 'x-taskdesk': '1', 'content-type': 'application/json' },
@@ -422,7 +422,7 @@ export async function macBrowserStatus() {
 // ---------------------------------------------------------------------------------------------------------------
 // Passkeys for the server browser (passkey.ts): the server's request, confirmed here with the Mac's own passkeys
 
-/** The Taskdesk Chrome's process id (the one listening on its DevTools port). */
+/** The Dreamshift Chrome's process id (the one listening on its DevTools port). */
 function chromePid(port: number): string | null {
   try {
     const pid = execFileSync('/usr/sbin/lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-t'], { encoding: 'utf8', timeout: 3_000 }).trim().split('\n')[0];
@@ -432,7 +432,7 @@ function chromePid(port: number): string | null {
   }
 }
 
-/** Brings the Taskdesk Chrome to the front (macOS shows the passkey sheet in its window). */
+/** Brings the Dreamshift Chrome to the front (macOS shows the passkey sheet in its window). */
 function activateChrome(pid: string | null) {
   if (!pid) return;
   try {
@@ -442,8 +442,8 @@ function activateChrome(pid: string | null) {
   }
 }
 
-/** A notification: the passkey sheet waits in the Taskdesk Chrome (another Space, a full-screen app in front). */
-function notifyPasskey(host: string, where = 'the Taskdesk Chrome window') {
+/** A notification: the passkey sheet waits in the Dreamshift Chrome (another Space, a full-screen app in front). */
+function notifyPasskey(host: string, where = 'the Dreamshift Chrome window') {
   try {
     execFileSync('/usr/bin/osascript', ['-e', `display notification "Confirm it in ${where} (Touch ID)." with title "Passkey for ${host.replace(/[^a-z0-9.:-]/gi, '')}" sound name "Glass"`], { timeout: 3_000, stdio: 'ignore' });
   } catch {
@@ -452,7 +452,7 @@ function notifyPasskey(host: string, where = 'the Taskdesk Chrome window') {
 }
 
 /**
- * One passkey request from the server browser: a tab of the same origin in the Taskdesk Chrome, the same call there,
+ * One passkey request from the server browser: a tab of the same origin in the Dreamshift Chrome, the same call there,
  * the answer back as JSON ({credential} or {error}). The tab closes afterwards.
  */
 export async function relayPasskey(req: { origin?: unknown; op?: unknown; publicKey?: unknown }, timeoutMs = 120_000): Promise<string> {
@@ -461,7 +461,7 @@ export async function relayPasskey(req: { origin?: unknown; op?: unknown; public
   const op = req.op;
   const own = ownPasskeyProfile(new URL(origin).hostname);
   if (own) return relayPasskeyOwnChrome(origin, op, req.publicKey, own, getConf().passkeyRelayPort, timeoutMs);
-  // Chrome opened only for this request quits when it is done: a Taskdesk Chrome left running is the one macOS hands
+  // Chrome opened only for this request quits when it is done: a Dreamshift Chrome left running is the one macOS hands
   // every clicked link to (the first running Chrome gets them), and it has none of the person's sign-ins.
   if (!relaysRunning && !(await runningPort())) closeAfterRelay = true;
   relaysRunning++;
@@ -531,7 +531,7 @@ export const RELAY_PATHS = ['/.well-known/taskdesk-passkey-relay', '/robots.txt'
 let relaysRunning = 0;
 let closeAfterRelay = false;
 
-/** The end of one passkey request: the last one quits the Taskdesk Chrome when a request opened it (not while it is shared). */
+/** The end of one passkey request: the last one quits the Dreamshift Chrome when a request opened it (not while it is shared). */
 async function relayDone(port: number | null) {
   relaysRunning = Math.max(0, relaysRunning - 1);
   if (relaysRunning || !closeAfterRelay) return;

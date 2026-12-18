@@ -1,8 +1,8 @@
 // Live text on the web (Settings › Voice › Live text): a quick preview of the words while you speak, made by the
 // browser's own speech recognition, and only when it runs on this computer (`processLocally`, the on-device Web Speech
 // API: Chrome and Edge from 139, Firefox from 160). Safari's and the older Chrome recognition may send the audio to
-// Apple's or Google's servers, so they never get it: Taskdesk is self-hosted and the final text stays the one
-// Taskdesk makes (voicetext.ts), the preview only stands in until then. The phones have the same setting
+// Apple's or Google's servers, so they never get it: Dreamshift is self-hosted and the final text stays the one
+// Dreamshift makes (voicetext.ts), the preview only stands in until then. The phones have the same setting
 // (ios/Taskdesk/LiveText.swift, android/…/LiveText.kt): the language of the preview, kept per device as `liveLocale`.
 
 /** Settings › Voice › Live text: "auto" (this browser's language when it is German or English, else English), "de-DE" or "en-US". */

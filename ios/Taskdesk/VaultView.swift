@@ -6,10 +6,10 @@ import Security
 import SwiftUI
 
 /// Settings › Passwords and keys, in the spec's blocks (SettingsTree.Passwords, web/settings.cases.json): the Passwords
-/// switch (a server's own vaults, FeatureSwitch) and the row to Keys (SecretsView, a page inside this one), Your vaults (Taskdesk's own, PasswordSettings.swift), Your devices
+/// switch (a server's own vaults, FeatureSwitch) and the row to Keys (SecretsView, a page inside this one), Your vaults (Dreamshift's own, PasswordSettings.swift), Your devices
 /// (with the paired computer's Website logins row, ComputerLogins.swift), Copy a connected vault in, the connected password managers and
 /// connecting one (website logins, WebLogins.swift), and at the end the phone's own SMS codes and Fill in other apps
-/// (FillOtherApps.swift: Taskdesk as the phone's AutoFill provider). A connector at "Asks you"
+/// (FillOtherApps.swift: Dreamshift as the phone's AutoFill provider). A connector at "Asks you"
 /// asks for each task's access on Settings › Connectors (LoginsView, ConnectorGrantSections below).
 struct VaultView: View {
     @EnvironmentObject var store: Store
@@ -22,7 +22,7 @@ struct VaultView: View {
     /// The vaults as the web lists them, the devices and the connected managers (GET /api/passwords); nil: not loaded,
     /// or a server before the phone could read it.
     @State private var overview: PwOverview?
-    /// Taskdesk's own vaults, opened with this phone's sealed copy of their keys.
+    /// Dreamshift's own vaults, opened with this phone's sealed copy of their keys.
     @StateObject private var vaults = PwSession()
     @State private var error: String?
     /// A load is under way: the 3-second poll skips its turn instead of piling up requests behind a slow one.
@@ -351,7 +351,7 @@ struct VaultPage: Codable {
     var accounts: [VaultAccount]
     var grants: [VaultGrant]
     var mac: VaultMac?
-    /// SMS code requests (SMSCodes.swift); nil from a Taskdesk before them.
+    /// SMS code requests (SMSCodes.swift); nil from a Dreamshift before them.
     var sms: [SMSRequest]?
     func name(_ account: String) -> String { accounts.first { $0.id == account }.map { $0.connector ?? $0.email } ?? tr("Removed connector") }
 }
@@ -412,7 +412,7 @@ enum VaultOAuth {
     static func moreThanRead(_ p: VaultProvider) -> String {
         let name = p.name.components(separatedBy: " (").first ?? p.name
         let where_ = p.id == "microsoft" ? " (" + tr("account.live.com/consent/Manage, or myapps.microsoft.com for a work account") + ")" : p.id == "google" ? " (myaccount.google.com/connections)" : ""
-        return tr("{name} gave more than read access: this account once allowed Taskdesk to write (an earlier connection with writing, maybe on another phone), and {name} now puts that into every sign-in. Nothing was sent. Add it with writing, or first remove Taskdesk's access in your {name} account{where} and add it again.", ["name": name, "where": where_])
+        return tr("{name} gave more than read access: this account once allowed Dreamshift to write (an earlier connection with writing, maybe on another phone), and {name} now puts that into every sign-in. Nothing was sent. Add it with writing, or first remove Dreamshift's access in your {name} account{where} and add it again.", ["name": name, "where": where_])
     }
     static func onlyReads(_ id: String, _ granted: String?) -> Bool {
         guard let read = READ[id], let granted else { return false }

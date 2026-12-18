@@ -14,7 +14,7 @@ test('a Local browser tab is named short, like a browser tab', () => {
   assert.equal(n('taskdesk://netshare/0123456789abcdef'), 'Shared page');
   assert.equal(n('http://0123456789abcdef.share.localhost:38649/'), 'Shared page');
   assert.equal(n('http://0123456789abcdef.share.localhost:38649/settings'), 'Shared page /settings');
-  const long = n('/preview/abc/x.pdf', 'Taskdesk-Cloud-Status-2026-12-15.pdf');
+  const long = n('/preview/abc/x.pdf', 'Dreamshift-Cloud-Status-2026-12-15.pdf');
   assert.equal(long.length, TAB_NAME_MAX);
   assert.ok(long.endsWith('…'));
 });

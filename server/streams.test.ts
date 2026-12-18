@@ -299,7 +299,7 @@ test('Split: one card per part, no repeat of an open one; Split starts the task 
   assert.equal(next.owner, 'ann');
   assert.equal(next.cwd, t.cwd);
   assert.equal(next.parentTaskId, t.id);
-  assert.match(next.prompt, /^Build the CSV export of invoices in src\/billing\.\n\n\(Split off from the Taskdesk chat “Website and billing”/);
+  assert.match(next.prompt, /^Build the CSV export of invoices in src\/billing\.\n\n\(Split off from the Dreamshift chat “Website and billing”/);
   assert.deepEqual(acts(t.id).map((e) => [e.act, e.text, e.ref?.id]), [['split', 'Split off', next.id]], 'a split row in this task');
   assert.deepEqual(acts(next.id).map((e) => [e.act, e.text, e.ref?.id]), [['split', 'Split off from', t.id]], 'and in the new one');
   await settle();

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { allRoutes, applyWebRtcPolicy, browserExits, browserNetworkArgs, browserTimeZone, carefulSites, loadSiteRoutes, normalSite, proxyPac, proxyRoutes, proxySites, saveSiteRoute, siteOfUrl } from './browsernet.ts';
 
-test('a proxy routes the browser and keeps local and the Taskdesk network direct', () => {
+test('a proxy routes the browser and keeps local and the Dreamshift network direct', () => {
   const a = browserNetworkArgs({ TASKDESK_BROWSER_PROXY: 'socks5://127.0.0.1:25344' });
   assert.equal(a[0], '--proxy-server=socks5://127.0.0.1:25344');
   assert.match(a[1], /<-loopback>/);

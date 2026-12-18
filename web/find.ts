@@ -35,9 +35,22 @@ export function stepMatch(current: number, count: number, step: 1 | -1): number 
   return (current + step + count) % count;
 }
 
-/** The counter text: "3 of 12", "No results", or nothing while the field is empty. */
-export function findCount(current: number, count: number, query: string): string {
-  if (!query.trim()) return "";
-  if (count === 0) return "No results";
-  return `${current + 1} of ${count}`;
+/** Keeps the user's current match anchored when new matches arrive in front (older pages) or at the end (live events).
+ *  Starts at the newest match when none was selected yet; returns -1 when `next` is empty. */
+export function keepMatch<T>(prev: readonly T[], prevCurrent: number, next: readonly T[], same: (a: T, b: T) => boolean): number {
+  if (next.length === 0) return -1;
+  if (prevCurrent < 0) return next.length - 1;
+  const cur = prev[prevCurrent];
+  if (cur !== undefined) {
+    const idx = next.findIndex((item) => same(cur, item));
+    if (idx >= 0) return idx;
+  }
+  return Math.min(prevCurrent, next.length - 1);
+}
+
+/** The counter text: "3 of 12", "3 of 12…", "Searching…", "Loading…", "No results", or nothing while idle and empty. */
+export function findCount(current: number, count: number, query: string, loading = false): string {
+  if (!query.trim()) return loading ? "Loading…" : "";
+  if (count === 0) return loading ? "Searching…" : "No results";
+  return loading ? `${current + 1} of ${count}…` : `${current + 1} of ${count}`;
 }

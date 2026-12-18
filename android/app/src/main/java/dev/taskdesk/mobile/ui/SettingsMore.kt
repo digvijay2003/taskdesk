@@ -275,7 +275,7 @@ internal fun ChromeRow(call: SettingsCall, onNote: (Note) -> Unit) {
             }
             pasteCode?.let { code ->
                 Text(
-                    tr(if (storeUrl.isEmpty()) "Install the Taskdesk extension, click its button in Chrome's toolbar and paste this code (valid 10 minutes, once):" else "Click the Taskdesk button in Chrome's toolbar and paste this code (valid 10 minutes, once):"),
+                    tr(if (storeUrl.isEmpty()) "Install the Dreamshift extension, click its button in Chrome's toolbar and paste this code (valid 10 minutes, once):" else "Click the Dreamshift button in Chrome's toolbar and paste this code (valid 10 minutes, once):"),
                     style = MaterialTheme.typography.bodySmall, color = p.ink,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -309,7 +309,7 @@ internal fun ChromeRow(call: SettingsCall, onNote: (Note) -> Unit) {
     }
 }
 
-/** GET /api/macbrowser (server/macbrowser.ts macBrowserStatus): the Taskdesk Chrome on the person's computer. */
+/** GET /api/macbrowser (server/macbrowser.ts macBrowserStatus): the Dreamshift Chrome on the person's computer. */
 @Serializable private data class MacBrowserInfo(val running: Boolean = false, val server: String? = null, val ssh: String? = null, val appServer: Boolean? = null, val share: Share = Share()) {
     @Serializable data class Share(val on: Boolean = false, val until: Double? = null, val error: String? = null)
 }
@@ -323,7 +323,7 @@ internal fun ChromeRow(call: SettingsCall, onNote: (Note) -> Unit) {
     @Serializable data class Check(val signedOut: Boolean = false)
 }
 
-/** Taskdesk Chrome (the web's MacBrowserDialog): a Chrome profile of its own on the person's computer. Open it there,
+/** Dreamshift Chrome (the web's MacBrowserDialog): a Chrome profile of its own on the person's computer. Open it there,
  *  send one site's login to the server, share it with the server's agents. Every call runs on that computer (on a
  *  server over the computer channel, macchannel.ts macBrowserOnMac); signing in happens in that Chrome on the computer,
  *  and its server and SSH addresses are set there too, so this page says so instead of offering them. */
@@ -359,7 +359,7 @@ internal fun TaskdeskChromeRows(call: SettingsCall, offline: Boolean) {
     }
     val s = st
     val blocked = sites.firstOrNull { it.site == site.trim() }?.blocked
-    Head(tr("Taskdesk Chrome"))
+    Head(tr("Dreamshift Chrome"))
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(tr("A Chrome profile of its own, never your personal one. Sign in there to sites the server browser cannot sign in to (passkeys, fingerprint), then send that one site’s login to the server."), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -373,7 +373,7 @@ internal fun TaskdeskChromeRows(call: SettingsCall, offline: Boolean) {
                     opened = true; note = null
                     if (st?.running == true) loadSites()
                 }
-            }, enabled = !busy && !offline && s != null) { Text(tr(if (s?.running == true) "Show the Taskdesk Chrome" else "Open the Taskdesk Chrome")) }
+            }, enabled = !busy && !offline && s != null) { Text(tr(if (s?.running == true) "Show the Dreamshift Chrome" else "Open the Dreamshift Chrome")) }
             Text(if (s == null) "" else tr(if (s.running) "Running" else "Not running"), style = MaterialTheme.typography.bodySmall, color = p.inkMuted, modifier = Modifier.weight(1f).padding(start = 12.dp))
         }
         if (opened) Text(tr("It opened on your computer. Sign in to the site there, then send its login from here."), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
@@ -388,7 +388,7 @@ internal fun TaskdeskChromeRows(call: SettingsCall, offline: Boolean) {
             if (blocked != null) Text(blocked, style = MaterialTheme.typography.bodySmall, color = p.danger)
             val n = names
             if (n != null && blocked == null && site.isNotBlank()) {
-                val head = if (n.isEmpty()) tr("No cookies for this site in the Taskdesk Chrome.") else tr("{n} cookies", "n" to n.size) + ": " + n.take(12).joinToString(", ") + (if (n.size > 12) ", …" else "") // i18n-ignore: parts go through tr()
+                val head = if (n.isEmpty()) tr("No cookies for this site in the Dreamshift Chrome.") else tr("{n} cookies", "n" to n.size) + ": " + n.take(12).joinToString(", ") + (if (n.size > 12) ", …" else "") // i18n-ignore: parts go through tr()
                 Text(head + " " + tr("Values are never shown or logged."), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
             }
             OutlinedButton(onClick = {
@@ -402,13 +402,13 @@ internal fun TaskdeskChromeRows(call: SettingsCall, offline: Boolean) {
     }
     Head(tr("Share with the server’s agents"))
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(tr("Off by default. While on, agents on the server can use this Taskdesk Chrome on your computer (the computer must stay awake). It ends by itself after 2 hours."), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+        Text(tr("Off by default. While on, agents on the server can use this Dreamshift Chrome on your computer (the computer must stay awake). It ends by itself after 2 hours."), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
         val ssh = s?.ssh.orEmpty()
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(tr("SSH to the server as"), color = p.ink, modifier = Modifier.weight(1f))
             Text(ssh.ifEmpty { tr("Not set") }, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = p.inkMuted)
         }
-        if (s != null && ssh.isEmpty()) Text(tr("Set the SSH address in Taskdesk on your computer first: Settings › Agent browser."), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+        if (s != null && ssh.isEmpty()) Text(tr("Set the SSH address in Dreamshift on your computer first: Settings › Agent browser."), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
         val on = s?.share?.on == true
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedButton(onClick = {
@@ -628,7 +628,7 @@ internal fun VaultActions(vm: VaultModel, web: PwWeb?, reload: () -> Unit) {
                     val format = pv["format"]?.jsonPrimitive?.contentOrNull
                     val a = app
                     if (a != null && format != null && a.id != "other" && format !in a.formats) {
-                        Text(tr("This file is a {format} export, not {app}. Taskdesk reads it as what it is.", "format" to (pv["label"]?.jsonPrimitive?.contentOrNull ?: format).replace(Regex(" \\(.*\\)$"), ""), "app" to tr(a.name)), style = MaterialTheme.typography.bodySmall, color = p.warn)
+                        Text(tr("This file is a {format} export, not {app}. Dreamshift reads it as what it is.", "format" to (pv["label"]?.jsonPrimitive?.contentOrNull ?: format).replace(Regex(" \\(.*\\)$"), ""), "app" to tr(a.name)), style = MaterialTheme.typography.bodySmall, color = p.warn)
                     }
                     Text("${pv["label"]?.jsonPrimitive?.contentOrNull ?: f.first} · ${tr("{n} logins", "n" to n("logins"))}" + (if (n("cards") > 0) " · " + tr("{n} cards", "n" to n("cards")) else "") + (if (n("notes") > 0) " · " + tr("{n} notes", "n" to n("notes")) else "")) // i18n-ignore: its parts go through tr()
                     Text(tr("Into vault"), style = MaterialTheme.typography.labelMedium, color = p.inkFaint)
@@ -817,7 +817,7 @@ private fun ComputerActions(vm: VaultModel, c: PwWeb.Computer, reload: () -> Uni
         Tip(if (c.online) tr("Online") else tr("Offline now")) {
             Box(Modifier.size(Cell.SIZE).semantics { contentDescription = if (c.online) tr("Online") else tr("Offline now") }, contentAlignment = Alignment.Center) { Dot(if (c.online) DotTone.ok else DotTone.muted) }
         }
-        if (c.switchKey) IconCell(tr("{host} needs a one-time security switch; open Taskdesk on it", "host" to c.shown), LineIcons.Fingerprint, CellTone.WARN)
+        if (c.switchKey) IconCell(tr("{host} needs a one-time security switch; open Dreamshift on it", "host" to c.shown), LineIcons.Fingerprint, CellTone.WARN)
         else IconCell(when (c.platform) {
             "windows" -> tr("Keeps the key with Windows' data protection; approves with Windows Hello, or a confirmation where Hello is not set up")
             "linux" -> tr("Keeps the key in your keyring (or a file only you can read); approves with a confirmation, as Linux has no Touch ID")
@@ -855,7 +855,7 @@ private fun ComputerActions(vm: VaultModel, c: PwWeb.Computer, reload: () -> Uni
             }
         }
     }
-    if (c.linked && c.toShare > 0 && !c.online) Text(tr("{host} is offline: open Taskdesk there to give your phone its vaults.", "host" to c.shown), style = MaterialTheme.typography.bodySmall, color = p.warn)
+    if (c.linked && c.toShare > 0 && !c.online) Text(tr("{host} is offline: open Dreamshift there to give your phone its vaults.", "host" to c.shown), style = MaterialTheme.typography.bodySmall, color = p.warn)
     // The one-time switch to the bound key runs on that computer (Touch ID there); the phone only says so.
     if (removing) AlertDialog(
         onDismissRequest = { removing = false },

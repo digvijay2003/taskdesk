@@ -1,4 +1,4 @@
-# Checks the Windows installer on a clean Windows (CI): TaskdeskSetup.exe of build A installs Taskdesk per person, the
+# Checks the Windows installer on a clean Windows (CI): TaskdeskSetup.exe of build A installs Dreamshift per person, the
 # app starts once (TASKDESK_SMOKE=1: it draws its first page and quits), the Start menu shortcut is there, and
 # Update.exe updates it from build B's RELEASES and .nupkg, the files the app's updater downloads (electron/updater.cjs).
 #
@@ -50,12 +50,12 @@ if ($Starter) {
 Wait-For "app-$VersionA installed" { Test-Path (Join-Path $root "app-$VersionA\Taskdesk.exe") }
 Wait-For 'Update.exe' { Test-Path (Join-Path $root 'Update.exe') }
 $programs = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
-Wait-For 'Start menu shortcut' { Get-ChildItem -Path $programs -Recurse -Filter 'Taskdesk*.lnk' -ErrorAction SilentlyContinue }
+Wait-For 'Start menu shortcut' { Get-ChildItem -Path $programs -Recurse -Include 'Dreamshift*.lnk','Taskdesk*.lnk' -ErrorAction SilentlyContinue }
 
 # The shortcut carries the id the app claims (electron/updater.cjs SQUIRREL_ID; the taskbar takes the button's icon
 # from the shortcut of that id) and an icon file that is there (the stub in the install folder, not app-<version>\).
 function Check-Shortcut([string] $when) {
-  $lnk = Get-ChildItem -Path $programs -Recurse -Filter 'Taskdesk*.lnk' | Select-Object -First 1
+  $lnk = Get-ChildItem -Path $programs -Recurse -Include 'Dreamshift*.lnk','Taskdesk*.lnk' | Select-Object -First 1
   $sc = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk.FullName)
   $id = [AppModel]::OfFile($lnk.FullName, 5)
   if ($id -cne 'com.squirrel.taskdesk.Taskdesk') { throw "Shortcut ($when) has AppUserModelID '$id', the app claims com.squirrel.taskdesk.Taskdesk" }
@@ -78,7 +78,7 @@ if ($Starter) {
   Write-Host 'ok: setup over the installed version changes nothing'
 
   # 1c. Uninstalled (silent, -s, as winget does: no question about the settings, they stay), with files left behind: the setup
-  # installs anew instead of starting a Taskdesk that is no longer there (it ended without a word, #1848).
+  # installs anew instead of starting a Dreamshift that is no longer there (it ended without a word, #1848).
   $entry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\taskdesk'
   if (-not (Test-Path $entry)) { throw 'No uninstall entry after the install' }
   # Not -Wait: that waits for every descendant too, so the cleanup's own PowerShell; a question it showed would hang here.
@@ -109,13 +109,13 @@ if ($Starter) {
   $re = Start-Process -FilePath $setupA -ArgumentList '--silent' -PassThru -Wait
   if ($re.ExitCode -ne 0) { throw "The setup after an uninstall ended with $($re.ExitCode)" }
   Wait-For 'installed again after an uninstall' { (Test-Path $entry) -and ((Get-Item (Join-Path $left 'Taskdesk.exe')).Length -gt 1MB) }
-  Wait-For 'Start menu shortcut again' { Get-ChildItem -Path $programs -Recurse -Filter 'Taskdesk*.lnk' -ErrorAction SilentlyContinue }
+  Wait-For 'Start menu shortcut again' { Get-ChildItem -Path $programs -Recurse -Include 'Dreamshift*.lnk','Taskdesk*.lnk' -ErrorAction SilentlyContinue }
   Check-Shortcut 'installed again'
 }
 
 # 2. The installed exe carries our icon and version (rcedit), not Electron's.
 $info = (Get-Item (Join-Path $root "app-$VersionA\Taskdesk.exe")).VersionInfo
-if ($info.ProductName -ne 'Taskdesk') { throw "ProductName is '$($info.ProductName)'" }
+if ($info.ProductName -notin @('Dreamshift', 'Taskdesk')) { throw "ProductName is '$($info.ProductName)'" }
 if (-not $info.FileVersion.StartsWith($VersionA)) { throw "FileVersion is '$($info.FileVersion)'" }
 Write-Host "ok: Taskdesk.exe $($info.FileVersion)"
 

@@ -6,7 +6,7 @@
 //   here. A path unit (deploy/taskdesk-people.path) starts deploy/taskdesk-people.service, which runs
 //   scripts/server/people-request.sh as root: it reads the file without following a link, checks every field again with
 //   its own rules, runs scripts/add-person.sh (the account; the service gets the new home by ACL without a restart),
-//   scripts/person-gateway.sh and makes the person's first invite link to the Taskdesk network. Seconds, no
+//   scripts/person-gateway.sh and makes the person's first invite link to the Dreamshift network. Seconds, no
 //   restart: the service reads people.json again when the status says done (invites.ts syncAddStatus).
 // - the state, written by that script into /var/lib/taskdesk-people/status.json (root-owned, readable here): running
 //   (with its step: account, gateway, invite), done (with the invite link) or failed (with
@@ -25,12 +25,13 @@ import { spellLetters } from '../kit/lib/letters.mjs';
 import { meshLogin } from './mesh.ts';
 import { cleanName, nameFree, type PersonId } from './people.ts';
 import { DATA_DIR } from './store.ts';
+import { canonicalLink } from '../web/deeplink.ts';
 
 export const PEOPLE_STATUS = process.env.TASKDESK_PEOPLE_STATUS ?? '/var/lib/taskdesk-people/status.json';
 export const PEOPLE_DIR = path.join(DATA_DIR, 'people');
 export const REQUEST_FILE = path.join(PEOPLE_DIR, 'request.json');
 
-/** Ids nobody takes: they are words Taskdesk itself uses for something else. */
+/** Ids nobody takes: they are words Dreamshift itself uses for something else. */
 export const RESERVED_IDS = ['company', 'agent', 'all', 'me', 'owner', 'nobody', 'system', 'taskdesk', 'admin'];
 const ID = /^[a-z][a-z0-9-]{0,29}$/;
 
@@ -82,7 +83,7 @@ export function freeId(base: string, taken: string[]): string {
 }
 
 /**
- * The request for a new person, or a sentence that says what to change. `mesh`: the Taskdesk network is set up on this
+ * The request for a new person, or a sentence that says what to change. `mesh`: the Dreamshift network is set up on this
  * server, the only way people reach it: the person's login is made from their id (`<id>@taskdesk.invalid`) and they
  * join with a code. Without it nobody could sign in, so nobody is added. Pure.
  */
@@ -92,7 +93,7 @@ export function checkNewPerson(
   mesh: boolean,
   rid: string,
 ): { ok: true; request: PersonRequest } | { ok: false; error: string } {
-  if (!mesh) return { ok: false, error: 'Set up the Taskdesk network on this server first: people join it with a code.' };
+  if (!mesh) return { ok: false, error: 'Set up the Dreamshift network on this server first: people join it with a code.' };
   const name = cleanName(input.name);
   if (!name) return { ok: false, error: 'Write the name of the person.' };
   if (/^-/.test(name)) return { ok: false, error: 'The name cannot start with a dash.' };
@@ -100,7 +101,7 @@ export function checkNewPerson(
   const base = idFromName(name);
   if (!base) return { ok: false, error: 'The name needs at least one letter (a to z).' };
   const id = freeId(base, existing.map((p) => p.id));
-  if (!id || !ID.test(id)) return { ok: false, error: 'Taskdesk could not make an id from this name. Use a simpler name.' };
+  if (!id || !ID.test(id)) return { ok: false, error: 'Dreamshift could not make an id from this name. Use a simpler name.' };
   return { ok: true, request: { rid, id, name, login: meshLogin(id), admin: input.admin === true, mesh } };
 }
 
@@ -148,7 +149,7 @@ export function parseAddStatus(text: string | null): AddStatus {
   if (id && ID.test(id)) out.id = id;
   const name = str(raw.name, 60);
   if (name) out.name = name;
-  const code = str(raw.code, 1000);
+  const code = canonicalLink(str(raw.code, 1000) ?? ''); // a dreamshift:// invite is the same link
   if (code && /^taskdesk:\/\/join\?[\w%.=&:~+\-]+$/.test(code)) out.code = code;
   const message = str(raw.message, 1500);
   if (message) out.message = message;

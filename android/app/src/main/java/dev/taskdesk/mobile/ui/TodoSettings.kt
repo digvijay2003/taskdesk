@@ -603,7 +603,7 @@ private fun CsvImport(call: SettingsCall, offline: Boolean, ran: (Note) -> Unit,
     ) {
         OutlinedButton(onClick = { pick.launch(types) }, enabled = !offline && !busy) { Text(if (f != null) tr("Other file") else tr("Choose a CSV file")) }
     }
-    Hint(tr("An export of Jira, Asana, Trello, ClickUp, Notion, Linear or any table with a title column. Taskdesk finds the columns itself and shows them first."))
+    Hint(tr("An export of Jira, Asana, Trello, ClickUp, Notion, Linear or any table with a title column. Dreamshift finds the columns itself and shows them first."))
     if (pv == null || f == null) return
     if (pv.columns["title"].isNullOrEmpty()) {
         Hint(tr("No title column found: the first row needs a header like Summary, Title, Name, Task name or Card name."))

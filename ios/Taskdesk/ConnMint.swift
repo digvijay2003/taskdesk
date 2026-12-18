@@ -73,17 +73,17 @@ enum ConnMint {
         return Data(base64Encoded: b)
     }
 
-    /// A Taskdesk vault token (`tdv_…`, server/pwstore.ts): its person, vault, private key and x9.63 public key.
+    /// A Dreamshift vault token (`tdv_…`, server/pwstore.ts): its person, vault, private key and x9.63 public key.
     static func vaultKey(_ token: String) throws -> VaultKey {
         let s = token.trimmingCharacters(in: .whitespacesAndNewlines)
         guard s.hasPrefix("tdv_"), let d = unb64url(String(s.dropFirst(4))),
               let c = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
               let p = c["p"] as? String, let v = c["v"] as? String, let k = c["k"] as? String,
               var raw = unb64url(k)
-        else { throw APIError.http(0, tr("Not a Taskdesk vault token.")) }
+        else { throw APIError.http(0, tr("Not a Dreamshift vault token.")) }
         if raw.count >= 28 && raw.count < 32 { raw = Data(repeating: 0, count: 32 - raw.count) + raw }
         guard raw.count == 32, let priv = try? P256.KeyAgreement.PrivateKey(rawRepresentation: raw) else {
-            throw APIError.http(0, tr("Not a Taskdesk vault token."))
+            throw APIError.http(0, tr("Not a Dreamshift vault token."))
         }
         return VaultKey(person: p, vault: v, priv: priv, publicKey: priv.publicKey.x963Representation.base64EncodedString())
     }

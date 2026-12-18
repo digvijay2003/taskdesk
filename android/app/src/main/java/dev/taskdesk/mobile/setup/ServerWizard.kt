@@ -77,7 +77,7 @@ import java.util.TimeZone
 import dev.taskdesk.mobile.ui.busy
 import dev.taskdesk.mobile.ui.ShimmerText
 
-/** S2: the hosting companies Taskdesk rents a server at (electron/cloudcreate.cjs), with one line each (web/ServerWizard.tsx HOSTS). */
+/** S2: the hosting companies Dreamshift rents a server at (electron/cloudcreate.cjs), with one line each (web/ServerWizard.tsx HOSTS). */
 private class Host(val id: String, val name: String, val note: String)
 
 private val HOSTS = listOf(
@@ -105,7 +105,7 @@ private val TIER = mapOf(
 )
 
 /** S1's lede (a key with dollar signs, kept out of a string template). */
-private const val RENT_LEDE = "Taskdesk rents a small server for you at a hosting company. It costs about \$10 to \$50 a month, depending on the company and size, and you pay them directly. Your agents keep working while this computer is off, and you can answer them from your phone." // i18n-ignore: translated where it shows
+private const val RENT_LEDE = "Dreamshift rents a small server for you at a hosting company. It costs about \$10 to \$50 a month, depending on the company and size, and you pay them directly. Your agents keep working while this computer is off, and you can answer them from your phone." // i18n-ignore: translated where it shows
 
 /** The watch's phases after which nothing more comes (setupclaim.cjs). */
 private val ENDED = setOf("joined", "gone", "tampered", "expired", "noreport")
@@ -211,7 +211,7 @@ fun ServerWizard(joining: Boolean, joinError: String?, onPair: (String) -> Boole
         AlertDialog(
             onDismissRequest = { if (!connecting) PhoneSetup.dismissJoin() },
             title = { Text(tr("Connect to your new server?")) },
-            text = { Text(tr("Taskdesk at {control} ({ip}). Connect only to your own server.", "control" to a.control, "ip" to a.ip)) },
+            text = { Text(tr("Dreamshift at {control} ({ip}). Connect only to your own server.", "control" to a.control, "ip" to a.ip)) },
             confirmButton = {
                 Button(enabled = !connecting, onClick = {
                     connecting = true
@@ -263,7 +263,7 @@ private fun WhereScreen(flow: SetupFlow.Flow, onGo: (String) -> Unit, onDemo: ()
     val ctx = LocalContext.current
     val a = flow.answers.where
     var pick by rememberSaveable { mutableStateOf(if (a == "existing") "existing" else "rent") }
-    WizardTitle(tr(SetupFlow.screen("where").title), tr("Taskdesk runs on a small server that stays on while your computer sleeps, so your agents keep working and you can reach them from your phone."))
+    WizardTitle(tr(SetupFlow.screen("where").title), tr("Dreamshift runs on a small server that stays on while your computer sleeps, so your agents keep working and you can reach them from your phone."))
     Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Choice(pick == "rent", tr("Set up a new server for me"), null) { pick = "rent" }
         Choice(pick == "existing", tr("I already have a server"), null) { pick = "existing" }
@@ -279,10 +279,10 @@ private fun WhereScreen(flow: SetupFlow.Flow, onGo: (String) -> Unit, onDemo: ()
 private fun OwnServerScreen(flow: SetupFlow.Flow, onGo: (String) -> Unit) {
     val a = flow.answers.ownServer
     var pick by rememberSaveable { mutableStateOf(if (a == "invite") "invite" else "install") }
-    WizardTitle(tr(SetupFlow.screen("own-server").title), tr("Choose whether you need to install Taskdesk on this server or connect to an existing installation."))
+    WizardTitle(tr(SetupFlow.screen("own-server").title), tr("Choose whether you need to install Dreamshift on this server or connect to an existing installation."))
     Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Choice(pick == "install", tr("Taskdesk is not on the server yet"), tr("Install Taskdesk on an Ubuntu server you already rent. You run one command and Taskdesk does the rest."), badge = tr("Default")) { pick = "install" }
-        Choice(pick == "invite", tr("Taskdesk is already installed on my server"), tr("You set it up before and have an invite link from it.")) { pick = "invite" }
+        Choice(pick == "install", tr("Dreamshift is not on the server yet"), tr("Install Dreamshift on an Ubuntu server you already rent. You run one command and Dreamshift does the rest."), badge = tr("Default")) { pick = "install" }
+        Choice(pick == "invite", tr("Dreamshift is already installed on my server"), tr("You set it up before and have an invite link from it.")) { pick = "invite" }
     }
     Primary(tr("Continue")) { onGo(pick) }
 }
@@ -293,7 +293,7 @@ private fun HostScreen(flow: SetupFlow.Flow, onGo: (String) -> Unit) {
     val rec = SetupFlow.recommendedHost(tz)
     val shown = HOSTS.filter { it.id == rec } + HOSTS.filter { it.id != rec }
     var pick by rememberSaveable { mutableStateOf(flow.answers.host ?: rec) }
-    WizardTitle(tr(SetupFlow.screen("host").title), tr("You rent the server there and pay them directly. Taskdesk does the setup."))
+    WizardTitle(tr(SetupFlow.screen("host").title), tr("You rent the server there and pay them directly. Dreamshift does the setup."))
     Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         shown.forEach { h ->
             val note = if (h.id == "hetzner" && !SetupFlow.inEurope(tz)) tr("Lowest price in Europe, but much more expensive outside Europe.") else tr(h.note)
@@ -326,7 +326,7 @@ private fun HostKeyScreen(flow: SetupFlow.Flow, who: String?, company: String, m
     val busy = sent || model?.str("busy").orEmpty().isNotEmpty()
     WizardTitle(
         tr(SetupFlow.screen("host-key").title, "company" to company),
-        tr("Taskdesk rents the server in your {company} account. For that it needs an API key: a password that only lets Taskdesk manage servers there.", "company" to company),
+        tr("Dreamshift rents the server in your {company} account. For that it needs an API key: a password that only lets Dreamshift manage servers there.", "company" to company),
     )
     val steps = listOf(tr("Open {company} and sign in, or create a free account.", "company" to company)) + (KEY_STEPS[who.orEmpty()] ?: listOf(KEY_STEP_ANY)).map { tr(it) } + tr("Paste it here:")
     steps.forEachIndexed { i, s -> NumberedStep(i + 1, s) }
@@ -365,7 +365,7 @@ private fun HostPlanScreen(company: String, model: JsonObject?, onRented: () -> 
     val setupKind = model?.str("kind") == "setup"
     WizardTitle(
         tr(SetupFlow.screen("host-plan").title),
-        if (setupKind) tr("Taskdesk sets up one VPS you bought at {company}. Only a VPS that is not set up yet shows here.", "company" to company)
+        if (setupKind) tr("Dreamshift sets up one VPS you bought at {company}. Only a VPS that is not set up yet shows here.", "company" to company)
         else tr("The recommended size fits one person with several agents at once."),
     )
     val m = model
@@ -426,7 +426,7 @@ private fun Pending(m: JsonObject) {
     val name = pd.str("providerName")
     WarnBox {
         Text(tr("A server creation at {company} did not finish", "company" to name), color = p.ink, fontWeight = FontWeight.Medium)
-        Text(tr("It may have made a server. Taskdesk looks for that server before it makes a new one."), color = p.ink)
+        Text(tr("It may have made a server. Dreamshift looks for that server before it makes a new one."), color = p.ink)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             pd.str("consoleUrl").takeIf { it.isNotEmpty() }?.let { url -> TextButton(onClick = { openUrl(ctx, url) }) { Text(tr("Open {company}", "company" to name)) } }
             if (m.bool("confirmForget")) {
@@ -443,7 +443,7 @@ private fun HostOtherScreen(providers: List<JsonObject>, loaded: Boolean, flow: 
     var pick by rememberSaveable { mutableStateOf(flow.answers.other ?: "lightsail") }
     val list = others.map { it.str("id") } + "agent"
     val chosen = if (pick in list) pick else list.first()
-    WizardTitle(tr(SetupFlow.screen("host-other").title), tr("You create the server there yourself, with a short setup text from Taskdesk. Or a coding agent does it for you."))
+    WizardTitle(tr(SetupFlow.screen("host-other").title), tr("You create the server there yourself, with a short setup text from Dreamshift. Or a coding agent does it for you."))
     if (!loaded) Busy(tr("One moment…"))
     Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         others.forEach { o ->
@@ -465,8 +465,8 @@ private fun ManualScreen(flow: SetupFlow.Flow, who: String?, company: String, pr
     val line = prov?.str("kind") == "line"
     WizardTitle(
         tr(SetupFlow.screen("manual").title, "company" to company),
-        if (line) tr("You create the server in your {company} account, then paste a short setup text into its console. It installs Taskdesk on its own.", "company" to company)
-        else tr("You create the server in your {company} account. A short setup text makes it install Taskdesk on its own.", "company" to company),
+        if (line) tr("You create the server in your {company} account, then paste a short setup text into its console. It installs Dreamshift on its own.", "company" to company)
+        else tr("You create the server in your {company} account. A short setup text makes it install Dreamshift on its own.", "company" to company),
     )
     if (prov == null) {
         if (!loaded) Busy(tr("One moment…"))
@@ -489,7 +489,7 @@ private fun ManualScreen(flow: SetupFlow.Flow, who: String?, company: String, pr
     val viaKey = who in SetupFlow.KEY_SETUP && flow.history.lastOrNull() != "host-key"
     if (viaKey) {
         Note(tr("Bought a VPS there already?"))
-        TextButton(onClick = { onGo(true) }, contentPadding = PaddingValues(0.dp)) { Text(tr("Let Taskdesk set it up with an API key")) }
+        TextButton(onClick = { onGo(true) }, contentPadding = PaddingValues(0.dp)) { Text(tr("Let Dreamshift set it up with an API key")) }
     }
     Primary(tr(SetupFlow.screen("manual").primary)) { onGo(false) }
 }
@@ -497,9 +497,9 @@ private fun ManualScreen(flow: SetupFlow.Flow, who: String?, company: String, pr
 @Composable
 private fun CommandScreen(texts: JsonObject?, onGo: () -> Unit) {
     val line = texts?.str("line").orEmpty()
-    WizardTitle(tr(SetupFlow.screen("command").title), tr("Sign in to your server (SSH, or the browser console of your hosting company) and run this as root. It installs Taskdesk; you watch the progress here."))
+    WizardTitle(tr(SetupFlow.screen("command").title), tr("Sign in to your server (SSH, or the browser console of your hosting company) and run this as root. It installs Dreamshift; you watch the progress here."))
     if (line.isEmpty()) Busy(tr("One moment…")) else CodeBox(tr("The command"), line, tr("Copy command"))
-    Note(tr("Your server needs Ubuntu 24.04, 4 CPUs and 8 GB memory, and should be used only for Taskdesk. The command works once, for this setup."))
+    Note(tr("Your server needs Ubuntu 24.04, 4 CPUs and 8 GB memory, and should be used only for Dreamshift. The command works once, for this setup."))
     Note(tr("This screen moves on by itself once your server starts the install."))
     Primary(tr(SetupFlow.screen("command").primary), enabled = line.isNotEmpty(), onClick = onGo)
 }
@@ -507,7 +507,7 @@ private fun CommandScreen(texts: JsonObject?, onGo: () -> Unit) {
 @Composable
 private fun AgentScreen(texts: JsonObject?, onGo: () -> Unit) {
     val prompt = texts?.str("prompt").orEmpty()
-    WizardTitle(tr(SetupFlow.screen("agent").title), tr("Paste this into Claude Code, Codex or another coding agent. It creates a server or uses one you have, and installs Taskdesk on it."))
+    WizardTitle(tr(SetupFlow.screen("agent").title), tr("Paste this into Claude Code, Codex or another coding agent. It creates a server or uses one you have, and installs Dreamshift on it."))
     if (prompt.isEmpty()) Busy(tr("One moment…")) else CodeBox(tr("The prompt"), prompt, tr("Copy"))
     Primary(tr(SetupFlow.screen("agent").primary), enabled = prompt.isNotEmpty(), onClick = onGo)
 }
@@ -636,7 +636,7 @@ private fun InviteScreen(joining: Boolean, joinError: String?, onPair: (String) 
         OutlinedTextField(
             value = code, onValueChange = { code = it; bad = false }, singleLine = true, modifier = Modifier.weight(1f),
             label = { Text(tr("Invite link")) }, placeholder = { Text("taskdesk://join?…") }, // i18n-ignore: a link's form
-            isError = bad, supportingText = { if (bad) Text(tr("Not a Taskdesk code.")) },
+            isError = bad, supportingText = { if (bad) Text(tr("Not a Dreamshift code.")) },
             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false), enabled = !joining,
         )
         OutlinedButton(onClick = { code = clip.getText()?.text?.trim().orEmpty(); bad = false }, enabled = !joining) { Text(tr("Paste")) }
@@ -648,13 +648,13 @@ private fun InviteScreen(joining: Boolean, joinError: String?, onPair: (String) 
             }
             TextButton(onClick = { scanning = false }) { Text(tr("Hide")) }
         } else OutlinedButton(onClick = { scanning = true; if (!allowed) ask.launch(Manifest.permission.CAMERA) }, enabled = !joining) { Text(tr("Scan the QR code")) }
-        if (denied) Note(tr("Taskdesk may not use the camera, so it cannot scan the code. Allow it, or type the code below."))
+        if (denied) Note(tr("Dreamshift may not use the camera, so it cannot scan the code. Allow it, or type the code below."))
     }
     // The server's address and the short code under the QR code (Add phone), when neither scan nor paste works.
     var typing by rememberSaveable { mutableStateOf(false) }
     TextButton(onClick = { typing = !typing }, enabled = !joining) { Text(if (typing) tr("Hide") else tr("Type the code instead")) }
     if (typing) dev.taskdesk.mobile.ui.TypeCode(enabled = !joining, onPair = onPair)
-    Note(tr("Where to find it: on a computer that already uses this server, open Settings › Environments › Taskdesk network › Add a computer. Or ask the person who set it up. On the server itself, {cmd} makes a new one.", "cmd" to "sudo taskdesk-join"))
+    Note(tr("Where to find it: on a computer that already uses this server, open Settings › Environments › Dreamshift network › Add a computer. Or ask the person who set it up. On the server itself, {cmd} makes a new one.", "cmd" to "sudo taskdesk-join"))
     Primary(if (joining) tr("Connecting…") else tr(SetupFlow.screen("invite").primary), enabled = code.isNotBlank(), busy = joining) { connect(code) }
 }
 

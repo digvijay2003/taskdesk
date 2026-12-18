@@ -6,11 +6,11 @@
 // build had on its track before. A build Play no longer has (replaced on internal by a newer upload) fails the promotion
 // so the release agent can select a new candidate.
 // Env: PLAY_TOKEN (OAuth access token, scope androidpublisher), TRACK (beta or production), VERSION_NAME,
-//      VERSION_CODE, PLAY_PACKAGE (default dev.taskdesk.mobile).
+//      VERSION_CODE, PLAY_PACKAGE (default dev.dreamshift.mobile).
 import { playBuildFor } from './release-lib.mjs'
 
 const { PLAY_TOKEN, TRACK, VERSION_NAME, VERSION_CODE } = process.env
-const PKG = process.env.PLAY_PACKAGE || 'dev.taskdesk.mobile'
+const PKG = process.env.PLAY_PACKAGE || 'dev.dreamshift.mobile'
 if (!PLAY_TOKEN || !TRACK || !VERSION_CODE) { console.error('PLAY_TOKEN, TRACK and VERSION_CODE are needed.'); process.exit(1) }
 const BASE = `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${PKG}`
 
@@ -23,7 +23,7 @@ async function api(method, path, body) {
 
 function explain(e) {
   if (e.status === 403 && TRACK === 'production') {
-    return `Android: Google Play refused the production release (403). The Play service account may only release to testing tracks: in Play Console › Users and permissions › the service account › App permissions (Taskdesk), add "Release to production, exclude devices, and use Play App Signing", then run the promotion again (or promote ${VERSION_NAME} by hand: Testing › Open testing › Promote release › Production). ${e.message}`
+    return `Android: Google Play refused the production release (403). The Play service account may only release to testing tracks: in Play Console › Users and permissions › the service account › App permissions (Dreamshift), add "Release to production, exclude devices, and use Play App Signing", then run the promotion again (or promote ${VERSION_NAME} by hand: Testing › Open testing › Promote release › Production). ${e.message}`
   }
   if (e.status === 403) return `Android: Google Play refused (403): the service account needs "Release apps to testing tracks" for this app. ${e.message}`
   return `Android: ${e.message}`

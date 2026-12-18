@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Nightly retro, step 1: turn Taskdesk task events into "interruption episodes" for one person.
+// Nightly retro, step 1: turn Dreamshift task events into "interruption episodes" for one person.
 // An episode is a moment the person had to act: a question card and the answer, a correction after a done card,
-// a message while the agent worked, an error. `extract()` is pure (the Taskdesk server calls it for
+// a message while the agent worked, an error. `extract()` is pure (the Dreamshift server calls it for
 // GET /api/retro/episodes); the CLI reads a data folder (backfill, a Mac):
 // node kit/retro/extract.mjs --data /srv/taskdesk/data --person alice --since 2026-11-20 [--until ...] [--events extraDir]... [--metrics m.json]
 import fs from 'node:fs';
@@ -35,7 +35,7 @@ export function extract({ tasks, eventsOf, person = null, since, until = Date.no
     for (const e of evs) {
       const win = e.at >= since && e.at <= until;
       if (e.kind === 'ask' || e.kind === 'done') {
-        if (e.proposal) continue; // Taskdesk's own merge/split cards
+        if (e.proposal) continue; // Dreamshift's own merge/split cards
         last = e;
         if (win) {
           if (e.kind === 'ask') { m.asks++; if (/^Waits for your Mac|^Run on your Mac/.test(e.question ?? '')) m.macWaits++; }
@@ -81,7 +81,7 @@ export function extract({ tasks, eventsOf, person = null, since, until = Date.no
   return { metrics: m, episodes: episodes.map((ep) => ({ ...ep, at: new Date(ep.at).toISOString() })) };
 }
 
-/** Reads a Taskdesk data folder (and copies of events folders, e.g. the Mac's); events de-duplicated by id. */
+/** Reads a Dreamshift data folder (and copies of events folders, e.g. the Mac's); events de-duplicated by id. */
 export function readData(data, extraEventDirs = []) {
   const tasks = new Map();
   try { for (const t of JSON.parse(fs.readFileSync(path.join(data, 'tasks.json'), 'utf8'))) tasks.set(t.id, t); } catch { /* a copied events folder */ }

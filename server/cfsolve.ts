@@ -1,7 +1,7 @@
 // Cloudflare checks in the server browser. Cloudflare rejects a "Verify you are human" click that comes over DevTools
 // (the live view and the agents both click that way), so its check loops forever in the headless server browser.
 // A real X11 click in a headed Chrome passes, and the cookie it earns works in the headless browser too (same binary,
-// user agent and IP). So when a tab shows the check, Taskdesk opens a short-lived headed Chrome on its own Xvfb display
+// user agent and IP). So when a tab shows the check, Dreamshift opens a short-lived headed Chrome on its own Xvfb display
 // (empty profile), clicks the checkbox with xdotool, and copies only the Cloudflare cookies back; then it reloads the tab.
 import fs from 'node:fs';
 import os from 'node:os';

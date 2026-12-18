@@ -272,7 +272,7 @@ class IssueRulesTest {
         // GET /api/issues with fields the app does not read (activity, ext, aliases).
         val text = """{"issues":[{"id":"a1","key":"TD-1","aliases":["I-1"],"text":"Ship","status":"progress","priority":2,"labels":["ui"],"group":"g1",
             "assignee":"agent","creator":"me","agentTask":"deadbeef","order":-1,"activity":[{"at":1,"by":"me","what":"made"}],"ext":{"linear":"LIN-1"},"at":5,"updatedAt":6}],
-            "groups":[{"id":"g1","name":"Taskdesk","color":"#2b6cb0","key":"TD","owner":"me","shared":true}],"labels":[{"name":"ui","color":"#8b5cf6"}],
+            "groups":[{"id":"g1","name":"Dreamshift","color":"#2b6cb0","key":"TD","owner":"me","shared":true}],"labels":[{"name":"ui","color":"#8b5cf6"}],
             "people":[{"id":"me","name":"You"}],"me":"me"}"""
         val l = json.decodeFromString(IssueList.serializer(), text)
         assertEquals("TD-1", l.issues[0].key)

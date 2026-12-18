@@ -41,7 +41,7 @@ extension API {
         try JSONDecoder().decode(GithubAppState.self, from: await send("/api/github/app"))
     }
 
-    /// The person's own app (`nil`: back to Taskdesk Agents); another app signs them out of GitHub (`signedOut`).
+    /// The person's own app (`nil`: back to Dreamshift Agents); another app signs them out of GitHub (`signedOut`).
     func setGithubApp(slug: String, clientId: String) async throws -> GithubAppState {
         try JSONDecoder().decode(GithubAppState.self, from: await send("/api/github/app", method: "POST", body: ["slug": slug, "clientId": clientId]))
     }
@@ -119,7 +119,7 @@ struct GithubSettingsView: View {
                 }
                 LabeledContent(tr(G.app)) {
                     if let app {
-                        Text(app.own ? tr("{slug} (your own)", ["slug": app.slug]) : "Taskdesk Agents").foregroundStyle(.secondary) // i18n-ignore: the app's name
+                        Text(app.own ? tr("{slug} (your own)", ["slug": app.slug]) : "Dreamshift Agents").foregroundStyle(.secondary) // i18n-ignore: the app's name
                     } else {
                         ShimmerMark()
                     }
@@ -154,7 +154,7 @@ struct GithubSettingsView: View {
                     .disabled(busy || unchanged || typed.slug.isEmpty || typed.clientId.isEmpty || store.offline)
                 if app?.own == true {
                     LabeledContent(tr(G.backToDefault)) {
-                        Button(tr("Use Taskdesk Agents")) { Task { await save(own: false) } }
+                        Button(tr("Use Dreamshift Agents")) { Task { await save(own: false) } }
                             .buttonStyle(.borderless).disabled(busy || store.offline)
                     }
                 }
@@ -164,7 +164,7 @@ struct GithubSettingsView: View {
                 if let error {
                     Text(error).foregroundStyle(.red)
                 } else {
-                    Text(tr("For a server you run yourself: register a GitHub App of your own with device flow on (no secret needed) and the same permissions as Taskdesk Agents. Whoever owns an app can see where it is installed, so with Taskdesk Agents the Taskdesk team can; with your own app nobody else can. Changing the app signs you out of GitHub. Bug reports as GitHub issues need Taskdesk Agents; with your own app, send them privately."))
+                    Text(tr("For a server you run yourself: register a GitHub App of your own with device flow on (no secret needed) and the same permissions as Dreamshift Agents. Whoever owns an app can see where it is installed, so with Dreamshift Agents the Dreamshift team can; with your own app nobody else can. Changing the app signs you out of GitHub. Bug reports as GitHub issues need Dreamshift Agents; with your own app, send them privately."))
                 }
             }
         }
@@ -200,7 +200,7 @@ struct GithubSettingsView: View {
                 if let u = URL(string: s.url.isEmpty ? "https://github.com/login/device" : s.url), u.scheme == "https" {
                     Button(tr("Open github.com/login/device")) { openURL(u) }.buttonStyle(InkButtonStyle(small: true))
                 }
-                Text(tr("Finish signing in on GitHub. Taskdesk continues automatically.")).font(.footnote).foregroundStyle(Palette.inkMuted)
+                Text(tr("Finish signing in on GitHub. Dreamshift continues automatically.")).font(.footnote).foregroundStyle(Palette.inkMuted)
             } else {
                 ShimmerText(tr("Starting…"), font: .footnote)
             }
@@ -234,7 +234,7 @@ struct GithubSettingsView: View {
             if !own { slug = ""; clientId = "" }
             signedOut = r.signedOut == true
             if signedOut { login = "" }
-            note = (true, r.own ? tr("Uses your GitHub App {slug} now", ["slug": r.slug]) : tr("Uses Taskdesk Agents now"))
+            note = (true, r.own ? tr("Uses your GitHub App {slug} now", ["slug": r.slug]) : tr("Uses Dreamshift Agents now"))
         } catch { self.error = error.localizedDescription }
     }
 

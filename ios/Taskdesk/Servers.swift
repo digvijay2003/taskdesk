@@ -2,9 +2,9 @@ import Foundation
 import Security
 
 /// One saved server of this phone (Settings › Environments › Connection › Your servers, the quick switch in the task list). `id` is the phone's
-/// own key of it: "net:<control host>" for one on the Taskdesk network, `serverKey("phone://host:port")` for the demo
+/// own key of it: "net:<control host>" for one on the Dreamshift network, `serverKey("phone://host:port")` for the demo
 /// (and an older build's pairing straight to a host, which no longer loads: `Pairing.isOld`). `host` is the network's
-/// control host: what the switcher shows when there is no name. The token and the Taskdesk network's join key live
+/// control host: what the switcher shows when there is no name. The token and the Dreamshift network's join key live
 /// in the Keychain under the same id (`Pairing.writeToken`, `MeshNet.saveKey`).
 struct SavedServer: Codable, Equatable, Identifiable {
     var id: String
@@ -132,7 +132,7 @@ enum Servers {
 }
 
 extension MeshServer {
-    /// The phone's key of a server on the Taskdesk network (web/servers.cases.json: "net:<control host>").
+    /// The phone's key of a server on the Dreamshift network (web/servers.cases.json: "net:<control host>").
     var serverId: String { "net:\(controlHost)" }
 }
 

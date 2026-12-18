@@ -145,9 +145,9 @@ object BugReports {
 
     /** The toast after sending: `status` from the answer (sent, kept, refused). */
     fun toast(status: String?, error: String? = null): String = when (status) {
-        "sent" -> tr("Sent to the Taskdesk team")
-        "refused" -> error?.takeIf { it.isNotBlank() }?.let { tr("Not sent: the Taskdesk team's server refused it ({error})", "error" to it) } ?: tr("Not sent: the Taskdesk team's server refused it")
-        else -> tr("Kept: Taskdesk sends it when the team's server answers")
+        "sent" -> tr("Sent to the Dreamshift team")
+        "refused" -> error?.takeIf { it.isNotBlank() }?.let { tr("Not sent: the Dreamshift team's server refused it ({error})", "error" to it) } ?: tr("Not sent: the Dreamshift team's server refused it")
+        else -> tr("Kept: Dreamshift sends it when the team's server answers")
     }
 
     /** A sent report's state in the list. */

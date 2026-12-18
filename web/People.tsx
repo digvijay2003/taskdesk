@@ -2,7 +2,7 @@
 // and removing them.
 //
 // Add person (the button next to the title) opens one row at the top of the list: name, Member or Admin, and Add. People
-// join by code over the server's Taskdesk network (TAS-298): a server without the network cannot add anyone yet and
+// join by code over the server's Dreamshift network (TAS-298): a server without the network cannot add anyone yet and
 // says so. The service cannot create Linux users (it never gets root), so the click leaves
 // a request that a root unit carries out in seconds, without a restart (server/addperson.ts,
 // scripts/server/people-request.sh). The new person shows at once, with the step root is at (Creating account, Setting
@@ -206,7 +206,7 @@ export function PeoplePage({ flash }: { flash: (text: string) => void }) {
       )}
       {data && st?.installed !== false && !mesh && (
         <Notice tone="warn" inline className="mrow">
-          {tr("Set up the Taskdesk network on this server first: people join it with a code.")}
+          {tr("Set up the Dreamshift network on this server first: people join it with a code.")}
         </Notice>
       )}
       {failed && (

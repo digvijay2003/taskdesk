@@ -1,7 +1,7 @@
-// Preload of the Taskdesk window only (webviews never get it). It gives the page two calls for the
+// Preload of the Dreamshift window only (webviews never get it). It gives the page two calls for the
 // artifact preview sign-in. Cookie values stay in the main process; the page only sees profile names and counts.
 const { contextBridge, ipcRenderer } = require('electron');
-// A click into the window while another app is active brings Taskdesk forward too (main.cjs 'window:clicked').
+// A click into the window while another app is active brings Dreamshift forward too (main.cjs 'window:clicked').
 window.addEventListener('mousedown', () => ipcRenderer.send('window:clicked'), true);
 
 // Update Now's steps (web/updateprogress.ts): the last one now (after a reload), and every next one.
@@ -17,7 +17,7 @@ const updateProgress = {
 // Every call is the same on the Mac, Windows and Linux. A call exists only on some platforms when there is really no way
 // to have it elsewhere; ONLY_ON names each one with the reason, and preload.test.cjs fails on any other difference.
 const ONLY_ON = {
-  // The first-start screen "Allow Taskdesk on this Mac": macOS' own privacy permissions (Accessibility, Microphone).
+  // The first-start screen "Allow Dreamshift on this Mac": macOS' own privacy permissions (Accessibility, Microphone).
   // Windows and Linux have no such per-app permissions.
   permissions: ['darwin'],
   askPermission: ['darwin'],
@@ -67,10 +67,10 @@ const calls = {
   // The Needs you sound asks first (web/sound.ts): false on a Mac whose output device is also an input while the
   // microphone is not granted (soundgate.cjs, #1374); true everywhere else.
   soundAllowed: () => ipcRenderer.invoke('sound:allowed'),
-  // The first-start permissions screen: Taskdesk's own macOS permissions, and ask for one (prompt or System Settings pane).
+  // The first-start permissions screen: Dreamshift's own macOS permissions, and ask for one (prompt or System Settings pane).
   permissions: () => ipcRenderer.invoke('permissions:status'),
   askPermission: (kind) => ipcRenderer.invoke('permissions:ask', String(kind)),
-  // Update Now (⇧U, ⌘K): the newest Taskdesk for this computer. Answers 'restarting', 'downloading', 'latest', 'error',
+  // Update Now (⇧U, ⌘K): the newest Dreamshift for this computer. Answers 'restarting', 'downloading', 'latest', 'error',
   // 'off' (Windows, Linux), 'notice' (a Linux .deb/.rpm: it opened the download) or true/false (Mac). The Mac runs its
   // update job; Windows and the Linux AppImage update themselves from GitHub Releases (updater.cjs).
   updateNow: () => ipcRenderer.invoke('update:now'),
@@ -135,8 +135,8 @@ const calls = {
   createServerAct: (action, params) => ipcRenderer.invoke('create:act', String(action), params && typeof params === 'object' ? Object.fromEntries(Object.entries(params).map(([k, v]) => [String(k), String(v)])) : {}),
   createServerToken: (token) => ipcRenderer.invoke('create:token', String(token ?? '')),
   createServerOpenUrl: (which) => ipcRenderer.invoke('create:open-url', { which: String(which) }),
-  // Taskdesk Cloud, the hosted version (electron/cloudsignin.cjs): whether the wizard offers it (edge channel only), and
-  // its page with "Sign in to Taskdesk" (main.cjs openCloud).
+  // Dreamshift Cloud, the hosted version (electron/cloudsignin.cjs): whether the wizard offers it (edge channel only), and
+  // its page with "Sign in to Dreamshift" (main.cjs openCloud).
   cloudAvailable: () => ipcRenderer.invoke('cloud:available'),
   openCloud: () => ipcRenderer.invoke('cloud:open'),
   // The setup agent's Create my server (web/App.tsx on `create-server`): the tour's server wizard at the hosting list,
@@ -151,12 +151,12 @@ const calls = {
   capture: () => ipcRenderer.invoke('window:capture'),
   // The server does not answer: check this computer's network (network, DNS, internet, ping, server; netcheck.cjs).
   netCheck: () => ipcRenderer.invoke('net:check'),
-  // SSH over the Taskdesk network: { addr, host, command } of the local loopback forward to the server's port 22, or null.
+  // SSH over the Dreamshift network: { addr, host, command } of the local loopback forward to the server's port 22, or null.
   meshSsh: () => ipcRenderer.invoke('mesh:ssh'),
   // Approval cards: open the passkey page of another site in a small window, and close it after the approval.
   openApproval: (url) => ipcRenderer.invoke('approval:open', String(url)),
   closeApproval: (url) => ipcRenderer.invoke('approval:close', String(url)),
-  // A connector's sign-in on a server's Taskdesk network: this app receives the provider's answer on 127.0.0.1 and hands
+  // A connector's sign-in on a server's Dreamshift network: this app receives the provider's answer on 127.0.0.1 and hands
   // it to the server (oauthcallback.cjs). Start answers { redirect } or null (not on the network); Expect names the
   // sign-in the server started (its authorize address) so only that answer counts.
   oauthCallbackStart: (name) => ipcRenderer.invoke('oauth-callback:start', String(name)),
@@ -176,6 +176,8 @@ const calls = {
   },
   // The page's language (web/i18n.ts, at start and on every change): the app's menus and dialogs follow it (i18n.cjs).
   setLanguage: (lang) => ipcRenderer.send('app:lang', String(lang)),
+  // The active v0.6.0 brand ('taskdesk' before the reveal, 'dreamshift' after): Dock, window icon, title, and menus follow it.
+  setBrand: (brand) => ipcRenderer.send('app:brand', String(brand)),
   // The person's own keys (web/keymap.ts, Settings › Keybindings): the menu's accelerators follow them.
   // The local browser shows any http(s) site in a session of its own (main.cjs WEB_PARTITION): an older app refuses them.
   localBrowser: () => true,

@@ -27,7 +27,7 @@ class FakeChrome {
   }
 }
 
-test('an agent cannot put a private local file into a page\'s file input; Taskdesk itself still can', async () => {
+test('an agent cannot put a private local file into a page\'s file input; Dreamshift itself still can', async () => {
   const { CdpMux } = await import('./cdpmux.ts');
   const chrome = new FakeChrome();
   const mux = new CdpMux(chrome as unknown as ConstructorParameters<typeof CdpMux>[0]);
@@ -131,7 +131,7 @@ test('the page gets a copy: a path swapped after the check still uploads what wa
   }
 });
 
-test('an agent cannot set where downloads are saved: the call is answered and never reaches Chrome; Taskdesk itself still can', async () => {
+test('an agent cannot set where downloads are saved: the call is answered and never reaches Chrome; Dreamshift itself still can', async () => {
   const { CdpMux } = await import('./cdpmux.ts');
   const chrome = new FakeChrome();
   const mux = new CdpMux(chrome as unknown as ConstructorParameters<typeof CdpMux>[0]);

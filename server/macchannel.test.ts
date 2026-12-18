@@ -187,7 +187,7 @@ test('a named action runs the kit without a shell', async () => {
   assert.match(r.output, /No saved logins/);
 });
 
-test('the Taskdesk Chrome from the phone app runs on the person\'s own Mac and answers its state; errors come back with why', async () => {
+test('the Dreamshift Chrome from the phone app runs on the person\'s own Mac and answers its state; errors come back with why', async () => {
   process.env.TASKDESK_CHROME_PROFILE = path.join(dir, 'chrome-profile');
   const st = await mc.macBrowserOnMac('ann', 'status');
   assert.equal(st.exitCode, 0, st.error);
@@ -200,7 +200,7 @@ test('the Taskdesk Chrome from the phone app runs on the person\'s own Mac and a
   const bad = await mc.macBrowserOnMac('ann', 'send', { site: '' });
   assert.notEqual(bad.exitCode, 0);
   assert.match(bad.error ?? '', /Type a site/);
-  assert.match(fs.readFileSync(path.join(data, 'mac-log.jsonl'), 'utf8'), /send a login from the Taskdesk Chrome/);
+  assert.match(fs.readFileSync(path.join(data, 'mac-log.jsonl'), 'utf8'), /send a login from the Dreamshift Chrome/);
   // Sharing needs the SSH address set on the computer itself.
   const share = await mc.macBrowserOnMac('ann', 'share', { on: true });
   assert.notEqual(share.exitCode, 0);
@@ -234,7 +234,7 @@ test('Open on my computer (phone app): the Web Store page of the extension opens
   assert.equal(r.exitCode, 0, r.error);
   assert.deepEqual(opened, [`https://chromewebstore.google.com/detail/${ext}`]);
   assert.equal((JSON.parse(r.output) as { openedChrome: boolean }).openedChrome, true);
-  assert.match(fs.readFileSync(path.join(data, 'mac-log.jsonl'), 'utf8'), /open the Taskdesk extension in the Chrome Web Store/);
+  assert.match(fs.readFileSync(path.join(data, 'mac-log.jsonl'), 'utf8'), /open the Dreamshift extension in the Chrome Web Store/);
   // Only an extension id goes over the channel, and the computer builds the address itself: nothing else opens.
   assert.notEqual((await mc.openChromeStoreOnMac('ann', 'https://evil.example/')).exitCode, 0);
   const bad = await agent.execute({ t: 'chrome-store', ext: 'https://evil.example/' });
@@ -358,7 +358,7 @@ test('a Mac that does not wait for the result yet: the error names the service r
   agent.stopMacAgent();
   const r = await job;
   assert.equal(r.exitCode, null);
-  assert.match(r.error ?? '', /restarted the Taskdesk service on the computer/);
+  assert.match(r.error ?? '', /restarted the Dreamshift service on the computer/);
   assert.doesNotMatch(r.error ?? '', /asleep with the lid closed/);
   mc.setAwayMs(3 * 60_000);
   agent.startMacAgent();
@@ -724,7 +724,7 @@ test('a computer that joined with the person\'s own code pairs at once and takes
     await until('old pairing', () => mc.macConnected('ann', 'nMac'));
     assert.equal(mc.macStatus('ann').primaryId, 'nMac');
     asked.length = 0;
-    // The same computer on the Taskdesk network, joined with the person's own desktop code: no question, paired, and
+    // The same computer on the Dreamshift network, joined with the person's own desktop code: no question, paired, and
     // the default now (its old name is away).
     await reconnectFrom('100.64.0.205');
     await until('paired by its own code', () => mc.macConnected('ann', '9'));

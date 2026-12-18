@@ -18,4 +18,17 @@ final class BotGlyphTests: XCTestCase {
         XCTAssertNil(BotGlyph.parse("🤖"))
         XCTAssertEqual(BotGlyph.title("🤖", "Ops"), "🤖 Ops")
     }
+
+    func testLegacyColorsFallBackToCorona() {
+        XCTAssertEqual(BotGlyph.colorId("g:smile:green"), "")
+        XCTAssertEqual(BotGlyph.colorId("g:smile:mint"), "")
+        XCTAssertEqual(BotGlyph.colorId("g:smile:orange"), "orange")
+        XCTAssertEqual(BotGlyph.tint(for: "g:smile").light, 0xF56E1E)
+    }
+
+    func testRimBaseMixesLightIntoFace() {
+        let m = BotGlyph.mix(BotGlyph.rgb(0xFFFFFF), 0.45, BotGlyph.rgb(0x000000))
+        XCTAssertEqual(m.r, 0.45, accuracy: 0.0001)
+        XCTAssertEqual(m.b, 0.45, accuracy: 0.0001)
+    }
 }

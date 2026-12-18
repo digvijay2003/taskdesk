@@ -67,6 +67,12 @@ test('German: exact texts, templates and translated parts', () => {
   assert.equal(serverTextIn('de', 'Use api.stripe.com?'), 'api.stripe.com nutzen?');
   assert.equal(serverTextIn('de', 'Release: needs a fix · read only, 15 min'), 'Release: needs a fix · nur lesen, 15 Min.');
   assert.equal(serverTextIn('de', 'Release: needs a fix · read and write, 15 min'), 'Release: needs a fix · lesen und schreiben, 15 Min.');
+  // The chat lines of a task moved from the computer to the server (routes/joinhandover.ts, movedsignin.ts).
+  assert.equal(serverTextIn('de', 'Moved over from Mac mini: the chat so far came along'), 'Von Mac mini hierher verschoben: der bisherige Chat ist mitgekommen');
+  assert.equal(serverTextIn('de', 'GitHub sign-in did not start: spawn taskdesk ENOENT'), 'GitHub-Anmeldung nicht gestartet: spawn taskdesk ENOENT');
+  // The reasoning level and Automatic's mode picked in the reply box (server/routes/tasks.ts), with the value translated too.
+  assert.equal(serverTextIn('de', 'Reasoning: High'), 'Denkaufwand: Hoch');
+  assert.equal(serverTextIn('de', 'Automatic: Economy from the next message'), 'Automatisch: Sparsam ab der nächsten Nachricht');
   // The push of a text an agent put into the clipboard (server/clipsend.ts).
   assert.equal(serverTextIn('de', 'Copy: Wifi password'), 'Kopieren: Wifi password');
   assert.equal(serverTextIn('de', 'Tap Copy to put the text into your clipboard. hunt… (24 characters)'), 'Tippe auf „Kopieren“, um den Text in deine Zwischenablage zu legen. hunt… (24 Zeichen)');

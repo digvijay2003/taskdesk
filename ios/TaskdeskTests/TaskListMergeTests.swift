@@ -20,6 +20,18 @@ final class TaskListMergeTests: XCTestCase {
         XCTAssertEqual(out.map { "\($0.id):\(Int($0.updatedAt))" }, ["a:6", "b:9", "c:1"])
     }
 
+    func testDeltaReplacesAddsAndRemoves() throws {
+        let have = [try task("a", "input", 1), try task("b", "working", 1), try task("c", "input", 1)]
+        let d = try JSONDecoder().decode(ListDelta.self, from: Data(#"{"changed":[{"id":"new","title":"T","cwd":"/tmp","status":"working","busy":true,"pending":null,"updatedAt":3},{"id":"b","title":"T","cwd":"/tmp","status":"input","busy":false,"pending":null,"updatedAt":2}],"gone":["c","x"]}"#.utf8))
+        let out = Store.applying(d, to: have)
+        XCTAssertEqual(out.map { "\($0.id):\($0.status)" }, ["new:working", "a:input", "b:input"])
+        XCTAssertEqual(Store.applying(ListDelta(changed: [], gone: []), to: have).map(\.id), ["a", "b", "c"])
+        // A field left out is empty, as on Android.
+        XCTAssertEqual(try JSONDecoder().decode(ListDelta.self, from: Data(#"{"changed":[]}"#.utf8)).gone, [])
+        XCTAssertTrue(Data(#"{"changed":[],"gone":[]}"#.utf8).starts(with: ListDelta.prefix))
+        XCTAssertFalse(Data(#"{"error":"x"}"#.utf8).starts(with: ListDelta.prefix))
+    }
+
     func testArchivePageDecodes() throws {
         let page = try JSONDecoder().decode(ArchivePage.self, from: Data(#"{"tasks":[],"next":"12_ab"}"#.utf8))
         XCTAssertEqual(page.next, "12_ab")

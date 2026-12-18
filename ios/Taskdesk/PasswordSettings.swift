@@ -110,7 +110,7 @@ struct OwnVaultsSection: View {
                 NavigationLink { PwImportView(vaults: vaults, reload: reload) } label: { Label(tr(P.importItems), systemImage: "square.and.arrow.down") }
             }
         } header: { Text(tr(P.vaults)) } footer: {
-            Text(s.unlocked ? tr("Open until you leave this page.") : tr("To fill passwords in Safari and other apps: iOS Settings › General › AutoFill & Passwords › turn on Taskdesk."))
+            Text(s.unlocked ? tr("Open until you leave this page.") : tr("To fill passwords in Safari and other apps: iOS Settings › General › AutoFill & Passwords › turn on Dreamshift."))
         }
         .sheet(isPresented: $making) { NewVaultSheet(done: { Task { await reload() } }).environmentObject(store) }
     }
@@ -280,7 +280,7 @@ struct PwImportView: View {
             if let p = preview {
                 Section {
                     if !app.formats.contains(p.format) && app.id != "other" {
-                        Text(tr("This file is a {format} export, not {app}. Taskdesk reads it as what it is.", ["format": p.label.replacingOccurrences(of: #" \(.*\)$"#, with: "", options: .regularExpression), "app": tr(app.name)])).font(.caption).foregroundStyle(.orange)
+                        Text(tr("This file is a {format} export, not {app}. Dreamshift reads it as what it is.", ["format": p.label.replacingOccurrences(of: #" \(.*\)$"#, with: "", options: .regularExpression), "app": tr(app.name)])).font(.caption).foregroundStyle(.orange)
                     }
                     LabeledContent(tr("Format"), value: p.label)
                     LabeledContent(tr("Logins"), value: "\(p.logins)") // i18n-ignore
@@ -380,7 +380,7 @@ struct PwDevicesSection: View {
                 ForEach(computers) { c in computerRow(c) }
                 ForEach(toSetUp) { t in setUpRow(t) }
                 if computers.isEmpty && toSetUp.isEmpty {
-                    LabeledContent(tr(P.computers), value: overview.anyComputer == true ? tr("Open Taskdesk on your computer to set it up") : tr("Connect a computer first"))
+                    LabeledContent(tr(P.computers), value: overview.anyComputer == true ? tr("Open Dreamshift on your computer to set it up") : tr("Connect a computer first"))
                 }
             }
             if let mac { ComputerLoginsRows(mac: mac, logins: logins, reload: reload) }
@@ -411,8 +411,8 @@ struct PwDevicesSection: View {
     }
 
     private func computerRow(_ c: PwOverview.Computer) -> some View {
-        let sub: String? = c.switchKey == true ? tr("{host} needs a one-time security switch; open Taskdesk on it", ["host": c.shown])
-            : c.linked && c.toShare > 0 && !c.online ? tr("{host} is offline: open Taskdesk there to give your phone its vaults.", ["host": c.shown]) : nil
+        let sub: String? = c.switchKey == true ? tr("{host} needs a one-time security switch; open Dreamshift on it", ["host": c.shown])
+            : c.linked && c.toShare > 0 && !c.online ? tr("{host} is offline: open Dreamshift there to give your phone its vaults.", ["host": c.shown]) : nil
         return deviceRow(icon: PlatformIcon.of(c.platform), kind: ComputerCheck.word(c.platform ?? "mac"), name: c.shown, sub: sub, warn: true, actions: !(c.linked && c.toShare > 0) ? nil : AnyView(Group {
                 Button { Task { await share(c) } } label: {
                     if busy == "share-" + c.publicKey {

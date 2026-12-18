@@ -3,13 +3,26 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { DE } from './i18n/de.ts';
-import { END, PHONE_WHY_KEYS, PHASES, PHONE, SCREENS, WORDS, allContexts, back, begin, canBack, casesJson, company, decode, encode, flowMarkdown, forward, isShown, jump, menuTourContext, phaseStates, recommendedHost, walk, type Ctx, type ScreenId } from './setupflow.ts';
+import { END, PHONE_WHY_KEYS, PHASES, PHONE, SCREENS, WORDS, allContexts, back, begin, canBack, casesJson, company, decode, encode, finishLater, flowMarkdown, forward, isShown, jump, menuTourContext, phaseStates, recommendedHost, walk, type Ctx, type ScreenId } from './setupflow.ts';
 
 const desktopMac: Ctx = { app: true, onServer: false, canLocal: true, computer: true, mac: true, bring: true, keys: true };
 const windowsStart: Ctx = { app: true, onServer: false, canLocal: false, computer: false, mac: false, bring: false, keys: true };
 const browserServer: Ctx = { app: false, onServer: true, canLocal: false, computer: false, mac: false, bring: true, keys: true };
 
 const all = allContexts().flatMap((c) => walk(c).map((w) => ({ c, ...w })));
+
+test('hosted setup configures the person and their accounts before the app tour', () => {
+  const c = { ...browserServer, hosted: true };
+  let f = begin(c);
+  assert.equal(f.at, 'hello');
+  for (const [at, patch] of [['model', { dev: true }], ['github', {}], ['bring', {}], ['practice', {}], ['intro', {}]] as const) {
+    f = forward(f, c, patch).flow;
+    assert.equal(f.at, at);
+  }
+  assert.equal(back(f).at, 'practice');
+  const phone = { ...PHONE, onServer: true, hosted: true };
+  assert.equal(forward(begin(phone, 'model'), phone).flow.at, 'intro');
+});
 
 test('every screen is reachable in some context', () => {
   const seen = new Set(all.flatMap((w) => w.path));
@@ -139,6 +152,16 @@ test('where it starts: a server at P0, the desktop app at S1, a browser on a com
   assert.equal(begin(windowsStart, 'progress').at, 'progress');
   assert.equal(begin(browserServer, 'host').at, 'practice', 'a screen that does not apply is not opened');
   assert.equal(begin(windowsStart, 'nope').at, 'where');
+});
+
+test('Finish later never starts an agent: the warning in the server phase, then it only closes setup', () => {
+  for (const c of allContexts()) {
+    for (const s of SCREENS) {
+      const want = s.id === 'where' ? undefined : s.phase !== 'server' ? 'none' : c.canLocal ? 'warn' : undefined;
+      assert.equal(finishLater(s.id, c), want, s.id);
+    }
+    assert.equal(finishLater(END, c), undefined);
+  }
 });
 
 test('the phase bar: Server ticked on a server, no server phase in a browser, "This computer" when only here', () => {

@@ -34,7 +34,9 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -47,13 +49,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -67,7 +72,10 @@ import dev.taskdesk.mobile.BotRules
 import dev.taskdesk.mobile.Bots
 import dev.taskdesk.mobile.PeopleRules
 import dev.taskdesk.mobile.WorkRules
+import dev.taskdesk.mobile.api.BotAiLimit
 import dev.taskdesk.mobile.api.BotStats
+import dev.taskdesk.mobile.api.BotTrackedGoal
+import dev.taskdesk.mobile.api.BotTrackingPreview
 import dev.taskdesk.mobile.api.PersonItem
 import dev.taskdesk.mobile.api.TaskItem
 
@@ -78,7 +86,7 @@ import dev.taskdesk.mobile.api.TaskItem
  * web. `run` makes one and says whether it worked. Anything can open it: the chat's ⋯ menu and a Bot's tiles.
  * `stats`: the Bot's line of GET /api/bots (null while it loads, or when the task is no longer a Bot).
  * The web's Bot settings fields too: Company and Team (its unit in the org; suggestions from `bots`, every Bot I see),
- * and on a shared Taskdesk (`shared`) its People, who it asks, the Owner (only the owner hands it over) and, for the
+ * and on a shared Dreamshift (`shared`) its People, who it asks, the Owner (only the owner hands it over) and, for the
  * person it is offered to, Take it over / No (task action `take-bot`). `me`: my person id; `people`: the server's
  * people; `flash`: a toast after Save or a takeover.
  */
@@ -90,6 +98,7 @@ fun BotSheet(
     offline: Boolean,
     run: (action: String, body: Map<String, Any?>, done: (Boolean) -> Unit) -> Unit,
     onDismiss: () -> Unit,
+    previewTracking: (String, (BotTrackingPreview?) -> Unit) -> Unit,
     bots: List<BotStats> = emptyList(),
     shared: Boolean = false,
     me: String? = null,
@@ -101,6 +110,12 @@ fun BotSheet(
     var edit by remember { mutableStateOf<BotRules.Edit?>(null) }
     var busy by remember { mutableStateOf<String?>(null) }
     var confirmEnd by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val prefs = remember(context) { context.getSharedPreferences("bots", android.content.Context.MODE_PRIVATE) }
+    var runningOpen by remember { mutableStateOf(prefs.getBoolean("runningOpen", true)) }
+    var trackingPrompt by remember(task.id) { mutableStateOf<Pair<BotTrackedGoal, BotTrackingPreview>?>(null) }
+    var showDone by rememberSaveable(task.id) { mutableStateOf(false) }
+    var title by rememberSaveable(task.id) { mutableStateOf("") }
     LaunchedEffect(b) {
         if (edit != null || b == null) return@LaunchedEffect
         edit = BotRules.Edit.of(b, shared, task.owner, task.ownerOffer?.to)
@@ -153,51 +168,102 @@ fun BotSheet(
                         Fact(tr("Spend"), BotRules.spendText(stats.spent, stats.budget))
                         stats.aiCost?.let { Fact(tr("AI use this week"), BotRules.money(it)) }
                     }
-                    SheetHead(tr("Work"))
-                    val all = WorkRules.sorted(task.work)
-                    val open = all.filter { it.status != "done" }
-                    val done = all.filter { it.status == "done" }
-                    var showDone by remember { mutableStateOf(false) }
-                    var title by remember { mutableStateOf("") }
                     val canEdit = !offline && busy == null
-                    @Composable fun item(w: TaskItem.WorkItem) {
-                        androidx.compose.runtime.key(w.id) {
-                            WorkRow(w, canEdit) { change -> act("work", mapOf("id" to w.id) + change, w.id) }
-                        }
+                    val canManage = !shared || (me != null && me == task.owner)
+                    val goalIds = b.goals.map { it.id }.toSet()
+                    val expanded = tr("Expanded")
+                    val collapsed = tr("Collapsed")
+                    Row(
+                        Modifier.fillMaxWidth().clickable(role = Role.Button) {
+                            runningOpen = !runningOpen
+                            prefs.edit().putBoolean("runningOpen", runningOpen).apply()
+                        }.semantics { stateDescription = if (runningOpen) expanded else collapsed }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Disclosure(runningOpen)
+                        Text(tr("RUNNING"), fontWeight = FontWeight.SemiBold, color = p.ink)
                     }
-                    SheetGroup {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedTextField(title, { title = it }, singleLine = true, label = { Text(tr("Add work")) },
-                                enabled = canEdit, modifier = Modifier.weight(1f))
-                            TextButton(enabled = canEdit && title.isNotBlank(), onClick = {
-                                act("work", mapOf("title" to title.trim(), "status" to "backlog"), "add-work") { title = "" }
-                            }) { Text(tr("Add")) }
+                    if (runningOpen) {
+                        BotAiLimitSection(stats, canManage, canEdit, busy == "ai-limit") { limit, done ->
+                            busy = "ai-limit"
+                            run("bot", mapOf("aiLimit" to limit?.body())) { ok -> busy = null; done(ok) }
                         }
-                        if (open.isEmpty()) Text(tr("Nothing in progress or waiting."), color = p.inkMuted)
-                        open.forEach { item(it) }
-                        if (done.isNotEmpty()) {
-                            Row(Modifier.fillMaxWidth().clickable { showDone = !showDone }.padding(vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Disclosure(showDone)
-                                Text(tr("Done ({n})", "n" to done.size), color = p.inkMuted)
-                            }
-                            if (showDone) done.forEach { item(it) }
-                        }
-                    }
-                    SheetHead(tr("Routines"))
-                    val jobs = task.workflow?.jobs.orEmpty()
-                    SheetGroup {
-                        if (jobs.isEmpty()) Text(tr("No routine: it wakes up only when you write to it."), color = p.inkMuted)
-                        jobs.forEachIndexed { i, j ->
-                            if (i > 0) Spacer(Modifier.size(6.dp))
-                            androidx.compose.runtime.key(j.id ?: i) {
-                                Routine(j, enabled = canEdit && (!shared || me == task.owner), working = stats.working, busy = busy == j.id) { action, body ->
-                                    j.id?.takeIf { it.isNotBlank() }?.let { id -> act(action, mapOf("jobId" to id) + body, id) }
+                        if (b.goals.isNotEmpty()) {
+                            SheetHead(tr("Goals"))
+                            SheetGroup {
+                                for (goal in b.goals) {
+                                    val schedule = task.workflow?.jobs.orEmpty().firstOrNull { it.id == goal.id }
+                                    Text(goal.metric, fontWeight = FontWeight.Medium, color = p.ink)
+                                    val value = goal.latestValue
+                                    if (value != null) {
+                                        val format = java.text.NumberFormat.getNumberInstance()
+                                        Text(format.format(value) + " / " + format.format(goal.target) + " " + goal.unit, color = p.inkMuted)
+                                    } else {
+                                        Text(tr("Measure the baseline before starting tracking."), color = p.inkMuted)
+                                    }
+                                    if (canManage && schedule != null) {
+                                        TextButton(enabled = canEdit, onClick = {
+                                            act(if (schedule.paused == null) "pause-job" else "resume-job", mapOf("jobId" to goal.id), goal.id)
+                                        }) { Text(tr(if (schedule.paused == null) "Pause tracking" else "Resume tracking"), Modifier.busy(busy == goal.id)) }
+                                    } else if (canManage && value != null) {
+                                        TextButton(enabled = canEdit, onClick = {
+                                            busy = goal.id
+                                            previewTracking(goal.id) { preview ->
+                                                busy = null
+                                                if (preview != null) trackingPrompt = goal to preview
+                                            }
+                                        }) { Text(tr("Start tracking"), Modifier.busy(busy == goal.id)) }
+                                    } else if (goal.tracking) {
+                                        Text(tr("Tracking"), color = p.inkMuted)
+                                    }
                                 }
                             }
                         }
+                        SheetHead(tr("Work"))
+                        val all = WorkRules.sorted(task.work)
+                        val open = all.filter { it.status != "done" }
+                        val done = all.filter { it.status == "done" }
+                        @Composable fun item(w: TaskItem.WorkItem) {
+                            androidx.compose.runtime.key(w.id) {
+                                WorkRow(w, canEdit) { change -> act("work", mapOf("id" to w.id) + change, w.id) }
+                            }
+                        }
+                        SheetGroup {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedTextField(title, { title = it }, singleLine = true, label = { Text(tr("Add work")) },
+                                    enabled = canEdit, modifier = Modifier.weight(1f))
+                                TextButton(enabled = canEdit && title.isNotBlank(), onClick = {
+                                    act("work", mapOf("title" to title.trim(), "status" to "backlog"), "add-work") { title = "" }
+                                }) { Text(tr("Add")) }
+                            }
+                            if (open.isEmpty()) Text(tr("Nothing in progress or waiting."), color = p.inkMuted)
+                            open.forEach { item(it) }
+                            if (done.isNotEmpty()) {
+                                Row(Modifier.fillMaxWidth().clickable { showDone = !showDone }.padding(vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Disclosure(showDone)
+                                    Text(tr("Done ({n})", "n" to done.size), color = p.inkMuted)
+                                }
+                                if (showDone) done.forEach { item(it) }
+                            }
+                        }
+                        SheetHead(tr("Routines"))
+                        val jobs = task.workflow?.jobs.orEmpty().filterNot { it.id in goalIds }
+                        SheetGroup {
+                            if (jobs.isEmpty()) Text(tr("No routine: it wakes up only when you write to it."), color = p.inkMuted)
+                            jobs.forEachIndexed { i, j ->
+                                if (i > 0) Spacer(Modifier.size(6.dp))
+                                androidx.compose.runtime.key(j.id ?: i) {
+                                    Routine(j, enabled = canEdit && (!shared || me == task.owner), working = stats.working, busy = busy == j.id) { action, body ->
+                                        j.id?.takeIf { it.isNotBlank() }?.let { id -> act(action, mapOf("jobId" to id) + body, id) }
+                                    }
+                                }
+                            }
+                        }
+                        SheetFoot(tr("Run now starts a wake-up at once. A paused routine does not run and costs nothing."))
                     }
-                    SheetFoot(tr("Run now starts a wake-up at once. A paused routine does not run and costs nothing."))
                     // The person it is offered to: take it over, or say no (web Bots.tsx `TakeOver`).
                     if (shared && task.owner != null && me != null && task.ownerOffer?.to == me) {
                         TakeOver(nameOf(task.owner), enabled = !offline && busy == null, busy = busy == "take") { no ->
@@ -231,7 +297,7 @@ fun BotSheet(
                         LevelPicker(e.level) { edit = e.copy(level = it) }
                     }
                     SheetFoot(tr("Budget: company spend it may decide on (domains, tools), not AI use; 0 = every payment is a card first. Level: what it may do without asking; everything above it becomes a card."))
-                    // A shared Taskdesk: who works with it and who it asks; the owner hands it over (web `Team`, `Owner`).
+                    // A shared Dreamshift: who works with it and who it asks; the owner hands it over (web `Team`, `Owner`).
                     if (shared) {
                         SheetHead(tr("People"))
                         SheetGroup { Team(e, people, ::nameOf) { edit = it } }
@@ -275,7 +341,7 @@ fun BotSheet(
                                 Text(tr("End Bot…"), color = p.danger, modifier = Modifier.busy(busy == "end"))
                             }
                         }
-                        SheetFoot(tr("The chat and its routines stay; it is a normal chat again."))
+                        SheetFoot(tr("Its routines stop and it moves to Ended Bots."))
                     }
                 }
             }
@@ -284,10 +350,27 @@ fun BotSheet(
     if (confirmEnd) AlertDialog(
         onDismissRequest = { confirmEnd = false },
         title = { Text(tr("End the Bot?")) },
-        text = { Text(tr("The chat and its routines stay.")) },
-        confirmButton = { TextButton(onClick = { confirmEnd = false; act("bot", mapOf("off" to true), "end", onDismiss) }) { Text(tr("End Bot"), color = p.danger) } },
+        text = { Text(tr("Its routines stop.")) },
+        confirmButton = { TextButton(onClick = { confirmEnd = false; act("archive", mapOf("endJobs" to true), "end", onDismiss) }) { Text(tr("End Bot"), color = p.danger) } },
         dismissButton = { TextButton(onClick = { confirmEnd = false }) { Text(tr("Cancel")) } },
     )
+    trackingPrompt?.let { (goal, preview) ->
+        AlertDialog(
+            onDismissRequest = { trackingPrompt = null },
+            title = { Text(tr("Start tracking?")) },
+            text = {
+                Text(goal.metric + "\n" + tr("First check") + " · " + preview.firstCheckText() + "\n" + tr("Daily") +
+                    "\n\n" + tr("Each check uses AI to measure and update the chart. Improvement attempts require separate approval."))
+            },
+            confirmButton = {
+                TextButton(enabled = !offline && busy == null, onClick = {
+                    trackingPrompt = null
+                    act("bot", mapOf("goal" to mapOf("action" to "track", "id" to goal.id, "firstCheck" to preview.firstCheck)), goal.id)
+                }) { Text(tr("Start tracking")) }
+            },
+            dismissButton = { TextButton(onClick = { trackingPrompt = null }) { Text(tr("Cancel")) } },
+        )
+    }
 }
 
 /** The offer to me (web `TakeOver`): who hands it over, what changes, Take it over / No. */
@@ -487,5 +570,82 @@ internal fun BotActions(enabled: Boolean, content: @Composable (() -> Unit) -> U
             Text("⋯", style = MaterialTheme.typography.titleLarge)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) { content { open = false } }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BotAiLimitSection(
+    stats: BotStats, editable: Boolean, enabled: Boolean, saving: Boolean,
+    save: (BotAiLimit?, (Boolean) -> Unit) -> Unit,
+) {
+    val current = stats.bot.aiLimit
+    if (!editable && current == null) return
+    val p = LocalPalette.current
+    var editing by rememberSaveable(stats.id) { mutableStateOf(false) }
+    var active by rememberSaveable(stats.id) { mutableStateOf(true) }
+    var subscription by rememberSaveable(stats.id) { mutableStateOf(true) }
+    var pct by rememberSaveable(stats.id) { mutableStateOf("25") }
+    var usd by rememberSaveable(stats.id) { mutableStateOf("25") }
+    SheetHead(tr("AI usage limit"))
+    SheetGroup {
+        current?.cap?.takeIf { it > 0 }?.let { cap ->
+            val sub = current.mode == "subscription"
+            val used = (if (sub) stats.aiSubPct else stats.aiPaid) ?: 0.0
+            val format = java.text.NumberFormat.getNumberInstance()
+            val summary = if (sub) format.format(used) + "% / " + format.format(cap) + "%"
+                else BotRules.money(used) + " / " + BotRules.money(cap)
+            Fact(if (sub) tr("Weekly") else tr("Resets 1st"), summary)
+            LinearProgressIndicator(progress = { (used / cap).coerceIn(0.0, 1.0).toFloat() }, modifier = Modifier.fillMaxWidth())
+            if (stats.aiLimitState == "over" || stats.aiLimitState == "near") {
+                Text(tr(if (stats.aiLimitState == "over") "Limit reached" else "Near limit"), color = p.danger)
+            }
+        }
+        if (editing && editable) {
+            val enableLabel = tr("Enable AI usage limit")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(tr("Enable AI usage limit"), modifier = Modifier.weight(1f))
+                Switch(checked = active, onCheckedChange = { active = it }, enabled = enabled,
+                    modifier = Modifier.semantics { contentDescription = enableLabel })
+            }
+            val value = (if (subscription) pct else usd).replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() }
+            val limit = if (!active || value == null) null else if (subscription) {
+                kotlin.math.floor(value + 0.5).takeIf { it in 1.0..100.0 }?.let { BotAiLimit("subscription", pct = it) }
+            } else {
+                (kotlin.math.floor(value * 100 + 0.5) / 100).takeIf { it > 0 && it <= 100_000 }?.let { BotAiLimit("spend", usd = it) }
+            }
+            if (active) {
+                val options = listOf(true to tr("% of subscription"), false to tr("$ actual spend"))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for ((sub, label) in options) {
+                        Chip(
+                            label = label, on = subscription == sub, onClick = { subscription = sub },
+                            enabled = enabled, role = Role.RadioButton,
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    if (subscription) pct else usd, { if (subscription) pct = it else usd = it },
+                    label = { Text(if (subscription) tr("Subscription limit in percent") else tr("Actual spend limit in dollars")) },
+                    keyboardOptions = KeyboardOptions(keyboardType = if (subscription) KeyboardType.Number else KeyboardType.Decimal),
+                    singleLine = true, enabled = enabled, modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Row {
+                TextButton(enabled = enabled && (!active || limit != null) && limit != current, onClick = {
+                    save(limit) { if (it) editing = false }
+                }) { Text(tr("Save AI usage limit"), Modifier.busy(saving)) }
+                TextButton(enabled = !saving, onClick = { editing = false }) { Text(tr("Cancel")) }
+            }
+            Text(tr("When the limit is reached, scheduled runs pause. You can still message the Bot."), color = p.inkMuted)
+        } else if (editable) {
+            OutlinedButton(enabled = enabled, onClick = {
+                subscription = current?.mode != "spend"
+                pct = current?.pct?.toInt()?.toString() ?: "25"
+                usd = current?.usd?.toString() ?: "25"
+                active = true
+                editing = true
+            }) { Text(if (current == null) tr("Add AI usage limit") else tr("Edit AI usage limit")) }
+        }
     }
 }

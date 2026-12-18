@@ -3,10 +3,12 @@
 // real events, and the report. Pure, tested in chat-canary-lib.test.mjs.
 import { deflateSync } from 'node:zlib';
 import { itemProblems } from '../shared/contracts/validate.ts';
+import { fieldsReply } from '../web/cardparts.ts';
 import { askIsOpen, combineReplies, withNote } from '../web/dock.ts';
 import { ATTACHED, fileLine } from '../web/imagerefs.ts';
+import { openStackOf } from '../web/stack.ts';
 
-export { combineReplies, withNote };
+export { combineReplies, fieldsReply, withNote };
 
 /** The step kinds a scenario may use, and the fields each takes. */
 const STEP_KEYS = {
@@ -15,11 +17,14 @@ const STEP_KEYS = {
   pick: ['pick', 'note'],
   picks: ['picks', 'note'],
   answer: ['answer'],
+  fill: ['fill'],
+  run: ['run'],
   explain: ['explain', 'text'],
+  stackPick: ['stackPick', 'flush'],
   next: ['next', 'note'],
   switch: ['switch'],
 };
-const EXPECT_KEYS = ['ask', 'done', 'says', 'answered', 'onNext'];
+const EXPECT_KEYS = ['ask', 'stack', 'done', 'says', 'answered', 'onNext'];
 /** The files a scenario may attach or find in its working folder (made by `fixtureFiles`). */
 export const FIXTURES = ['red.png', 'word.txt', 'canary.png'];
 
@@ -69,6 +74,11 @@ export function openAsk(events) {
   return null;
 }
 
+/** The open decision stack that still waits for the person (web/stack.ts openStackOf). */
+export function openStack(events) {
+  return openStackOf(events) ?? null;
+}
+
 /** A message that moves the chat on: not a question on a card (cardQ, Explain). */
 const movesOn = (e) => e.kind === 'user' && !e.cardQ && !e.explain;
 
@@ -83,7 +93,7 @@ export function lastDone(events) {
   return null;
 }
 
-/** Everything the agent said in `events`: its text, card questions and done summaries, and answers on cards. */
+/** Everything the agent said in `events`: its text, card questions, stack cards, done summaries, and answers on cards. */
 export function agentText(events) {
   const parts = [];
   for (const e of events) {
@@ -91,6 +101,7 @@ export function agentText(events) {
     if (e.kind === 'assistant') parts.push(e.text ?? '');
     else if (e.kind === 'done') parts.push(e.summary ?? '');
     else if (e.kind === 'ask') parts.push(e.question ?? '', e.context ?? '', ...(e.qa ?? []).map((q) => q.a ?? ''));
+    else if (e.kind === 'stack') parts.push(e.title ?? '', ...(e.cards ?? []).flatMap((c) => [c.question ?? '', c.context ?? '', ...(c.qa ?? []).map((q) => q.a ?? '')]));
   }
   return parts.join('\n');
 }
@@ -110,6 +121,15 @@ export function expectProblems(expect, since, all = since) {
       if (expect.ask.options !== undefined && (a.options ?? []).length !== expect.ask.options) out.push(`the card has ${(a.options ?? []).length} options, not ${expect.ask.options}`);
       if (expect.ask.multi && !a.multi) out.push('the card does not allow several picks');
       if (expect.ask.input && !a.input) out.push('the card has no text field');
+      if (expect.ask.fields !== undefined && (a.fields ?? []).length !== expect.ask.fields) out.push(`the card has ${(a.fields ?? []).length} fields, not ${expect.ask.fields}`);
+      if (expect.ask.commands !== undefined && (a.commands ?? []).length !== expect.ask.commands) out.push(`the card has ${(a.commands ?? []).length} commands, not ${expect.ask.commands}`);
+    }
+  }
+  if (expect.stack) {
+    const st = openStack(all);
+    if (!st) out.push('no open decision stack');
+    else if (typeof expect.stack === 'object') {
+      if (expect.stack.cards !== undefined && (st.cards ?? []).length !== expect.stack.cards) out.push(`the stack has ${(st.cards ?? []).length} cards, not ${expect.stack.cards}`);
     }
   }
   if (expect.done) {
@@ -225,14 +245,14 @@ const LIMIT = /usage limit|rate.?limit|quota|limit (reached|hit)|out of (usage|c
 
 /**
  * Why a failed step is only a used-up plan (the canary reports it skipped, never red), or null: the task says it hit a
- * limit, Taskdesk moved it to another provider, or the error names a limit.
+ * limit, Dreamshift moved it to another provider, or the error names a limit.
  */
 export function capacityReason(task, events, provider) {
   if (task?.limitNoModel) return 'no model with capacity left';
   if (task?.pending === 'limit') return 'every account of the provider is at its usage limit';
   if (task?.limitFailed) return `limit: ${task.limitFailed}`;
   if (task?.providerRetryAt && task.providerRetryAt > Date.now()) return 'the provider is limited until it resets';
-  if (provider && task?.provider && task.provider !== provider && !String(task.provider).startsWith(`${provider}-`)) return `Taskdesk moved the chat to ${task.provider} (limit)`;
+  if (provider && task?.provider && task.provider !== provider && !String(task.provider).startsWith(`${provider}-`)) return `Dreamshift moved the chat to ${task.provider} (limit)`;
   for (const e of events) {
     if (!shown(e)) continue;
     const t = e.kind === 'error' || e.kind === 'status' || e.kind === 'activity' ? String(e.text ?? '') : '';

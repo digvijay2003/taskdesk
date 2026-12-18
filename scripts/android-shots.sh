@@ -4,7 +4,8 @@
 # (`--es open <page>`); nothing leaves the emulator.
 set -euo pipefail
 apk="$1"; out="$2"
-pkg=dev.taskdesk.mobile
+pkg=dev.dreamshift.mobile
+activity="$pkg/dev.taskdesk.mobile.MainActivity"
 mkdir -p "$out"
 adb wait-for-device
 adb install -r "$apk"
@@ -21,15 +22,15 @@ dump_ui() {
 
 start_map() {
   adb shell am force-stop "$pkg"
-  adb shell am start -n "$pkg/.MainActivity" --ez demo true --es open devices
+  adb shell am start -n "$activity" --ez demo true --es open devices
 }
 
 wait_for_map() {
   for attempt in $(seq 1 20); do
-    if dump_ui && grep -Fq 'text="Taskdesk network"' "$out/ui.xml"; then return 0; fi
+    if dump_ui && grep -Fq 'text="Dreamshift network"' "$out/ui.xml"; then return 0; fi
     # Deliver the page intent again after startup if the first frame was still the welcome page.
     if [ "$attempt" -eq 5 ]; then
-      adb shell am start -n "$pkg/.MainActivity" --ez demo true --es open devices
+      adb shell am start -n "$activity" --ez demo true --es open devices
     elif [ "$attempt" -eq 10 ]; then
       # Re-delivering the intent can leave the same activity in front throughout startup.
       shot map-before-restart
@@ -97,11 +98,11 @@ shot 3-environments-map-offline
 open_list() {
   local page="$1" name="$2" marker="$3"
   adb shell am force-stop "$pkg"
-  adb shell am start -n "$pkg/.MainActivity" --ez demo true --ez demoLists true --es open "$page"
+  adb shell am start -n "$activity" --ez demo true --ez demoLists true --es open "$page"
   for attempt in $(seq 1 15); do
     if dump_ui && grep -Fq "$marker" "$out/ui.xml"; then break; fi
     if [ "$attempt" -eq 5 ]; then
-      adb shell am start -n "$pkg/.MainActivity" --ez demo true --ez demoLists true --es open "$page"
+      adb shell am start -n "$activity" --ez demo true --ez demoLists true --es open "$page"
     fi
     sleep 2
   done

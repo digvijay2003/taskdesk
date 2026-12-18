@@ -34,7 +34,7 @@ test('freeId: numbers a taken or reserved id', () => {
   assert.equal(freeId('company', []), 'company-2');
 });
 
-test('checkNewPerson: the login is made from the id; without the Taskdesk network nobody is added', () => {
+test('checkNewPerson: the login is made from the id; without the Dreamshift network nobody is added', () => {
   const mesh = checkNewPerson({ name: 'Bob Brown', admin: true }, people, true, 'abcd1234abcd1234');
   assert.deepEqual(mesh, { ok: true, request: { rid: 'abcd1234abcd1234', id: 'bob-brown', name: 'Bob Brown', login: 'bob-brown@taskdesk.invalid', admin: true, mesh: true } });
   // A login typed by the client (the old Tailscale field) is never used.
@@ -42,7 +42,7 @@ test('checkNewPerson: the login is made from the id; without the Taskdesk networ
   assert.equal(typed.ok && typed.request.login, 'bob@taskdesk.invalid');
   const none = checkNewPerson({ name: 'Bob' }, people, false, 'abcd1234abcd1234');
   assert.equal(none.ok, false);
-  assert.match((none as { error: string }).error, /Taskdesk network/);
+  assert.match((none as { error: string }).error, /Dreamshift network/);
 });
 
 test('checkNewPerson: says what to change', () => {
@@ -67,6 +67,8 @@ test('parseAddStatus: keeps only what it can trust', () => {
   assert.deepEqual(st, { installed: true, rid: 'abcd1234abcd1234', state: 'done', id: 'bob', name: 'Bob', code: 'taskdesk://join?control=https%3A%2F%2Fx.example&target=a%3A80&key=abc', at: 1_800_000_000_000 });
   const odd = parseAddStatus(JSON.stringify({ rid: '../x', state: 'weird', id: 'Bad Id', code: 'javascript:alert(1)' }));
   assert.deepEqual(odd, { installed: true });
+  // An invite under the new name is the same link, kept in its taskdesk:// form (web/deeplink.ts).
+  assert.equal(parseAddStatus(JSON.stringify({ code: 'dreamshift://join?control=https%3A%2F%2Fx.example&key=abc' })).code, 'taskdesk://join?control=https%3A%2F%2Fx.example&key=abc');
 });
 
 // The root script, run as the test user with stand-ins for add-person.sh, person-gateway.sh and mesh.sh (and one for
@@ -309,7 +311,7 @@ test('add-person.sh: grants the service the home by ACL and bind (no restart), i
 test('add-person.sh: --login is refused and says how people join now', { skip: noJq }, () => {
   const r = spawnSync('bash', [ADD_SCRIPT, 'zed-test', '--login', 'zed@example.com', '--dry-run'], { encoding: 'utf8', env: { ...process.env, SKIP_SYSTEMD: '1' } });
   assert.notEqual(r.status, 0);
-  assert.match(r.stderr + r.stdout, /--login is gone.*Settings › Environments › Taskdesk network/);
+  assert.match(r.stderr + r.stdout, /--login is gone.*Settings › Environments › Dreamshift network/);
 });
 
 // Step 4 of add-person.sh reads people.json, then writes it back with the new person. The service writes the same file

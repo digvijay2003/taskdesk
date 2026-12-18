@@ -217,6 +217,8 @@ fun TaskListScreen(
     archiveSearchResults: List<TaskItem> = emptyList(),
     archiveSearchMore: Boolean = false,
     archiveSearchLoading: Boolean = false,
+    archiveSearchQuery: String = "",
+    archiveSearchFailed: Boolean = false,
     onArchiveSearch: (String, Boolean) -> Unit = { _, _ -> },
     /** Rename a chat from its row menu. */
     onRename: ((TaskItem, String) -> Unit)? = null,
@@ -412,7 +414,7 @@ fun TaskListScreen(
             val found = { t: TaskItem -> dev.taskdesk.mobile.SearchMatch.matchesTerms(listOf(t.title, t.cwd), terms) }
             val rows = listFor(shown, segment, workingChip = workingChip, smartOrder = smartOrder, botsOn = botsOn, viewer = viewer).filter { it.second.id !in hidden && found(it.second) }
             val pinWho = viewer.person ?: ""
-            val sections = sectionsWithPins(rows, shown.filter { it.id !in hidden && found(it) }, segment, pinWho)
+            val sections = sectionsWithPins(rows, tasks.filter { it.id !in hidden && found(it) }, segment, pinWho)
             // Sorted by projects (web/projects.ts): Pinned stays on top, the other rows go under their project's heading.
             val byProject = pick == null && dev.taskdesk.mobile.Projects.showsProjects(projects)
             // Handovers offered to me and Pinned stay on top; the other rows go under their projects.
@@ -451,7 +453,9 @@ fun TaskListScreen(
                     }
                     if (archiveSearching) {
                         val searchRows = TeamRule.filter(archiveSearchResults, who, viewer).filter { it.id !in hidden }.map { View.ARCHIVED to it }
-                        if (searchRows.isEmpty() && archiveSearchLoading) {
+                        val qTrim = query.trim()
+                        val searchPending = archiveSearchLoading || (archiveSearchQuery != qTrim && !archiveSearchFailed && !offline)
+                        if (searchPending && (searchRows.isEmpty() || archiveSearchQuery != qTrim)) {
                             items(4, key = { "arch-search-skel-$it" }) { i ->
                                 TaskRowSkeleton(i)
                                 HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 16.dp))
@@ -463,12 +467,12 @@ fun TaskListScreen(
                         } else {
                             rowItems(searchRows)
                             if (archiveSearchMore) item(key = "arch-search-more-${archiveSearchResults.size}") {
-                                LaunchedEffect(archiveSearchResults.size, query) { onArchiveSearch(query.trim(), false) }
+                                LaunchedEffect(archiveSearchResults.size, query) { onArchiveSearch(qTrim, false) }
                                 SkeletonRows(2)
                             }
                         }
                     } else {
-                    // First load (no list from Taskdesk yet): shadow rows in the shape of task rows.
+                    // First load (no list from Dreamshift yet): shadow rows in the shape of task rows.
                     if (!loaded && rows.isEmpty()) items(6, key = { "skeleton-$it" }) { i ->
                         TaskRowSkeleton(i)
                         HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 16.dp))
@@ -970,7 +974,7 @@ private fun SwipeRow(
             SwipeToDismissBoxValue.Settled -> null
         }
         if (a != null) act(t, a.first)
-        // The row snaps back; the Store takes it out of the list at once (hidden) until Taskdesk's list has the change.
+        // The row snaps back; the Store takes it out of the list at once (hidden) until Dreamshift's list has the change.
         false
     })
     Box {
@@ -1047,17 +1051,17 @@ internal fun TaskRow(t: TaskItem, v: View, unread: Boolean = false, owner: dev.t
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // A handover offered to me: the handover mark instead of the status mark (web/takeover.ts offeredToMe).
-        // Bots draw their round Taskdesk avatar with on-Bot status in the same slot so titles start at the same point.
+        // Bots draw their round Dreamshift avatar with on-Bot status in the same slot so titles start at the same point.
         if (offerFrom != null) {
-            Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { StatusMark(StatusKind.HANDOVER) }
+            StatusMark(StatusKind.HANDOVER, size = IconSize.chat)
         } else if (t.bot != null) {
             BotFace(
                 face = t.bot.face ?: dev.taskdesk.mobile.BotRules.DEFAULT_FACE,
                 state = BotAvatarState.from(RowStatus.mark(RowStatus.input(t, v))),
-                size = 24.dp,
+                size = IconSize.chat,
             )
         } else {
-            Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { RowMark(RowStatus.mark(RowStatus.input(t, v))) }
+            ChatStatusMark(RowStatus.mark(RowStatus.input(t, v)))
         }
         Spacer(Modifier.width(12.dp))
         owner?.let { OwnerBadge(it); Spacer(Modifier.width(6.dp)) }
@@ -1092,7 +1096,7 @@ private fun RunTime(since: Long) {
 }
 
 @Composable
-private fun RowMark(mark: RowStatus.Mark) {
+internal fun ChatStatusMark(mark: RowStatus.Mark) {
     StatusMark(when (mark) {
         RowStatus.Mark.WORKING -> StatusKind.WORKING
         RowStatus.Mark.QUESTION -> StatusKind.ASKS
@@ -1104,7 +1108,7 @@ private fun RowMark(mark: RowStatus.Mark) {
         RowStatus.Mark.WORKFLOW -> StatusKind.WORKFLOW
         RowStatus.Mark.ARCHIVED -> StatusKind.ARCHIVED
         RowStatus.Mark.IDLE -> StatusKind.IDLE
-    })
+    }, size = IconSize.chat)
 }
 
 /** A segmented control whose segments are as wide as their labels need (weight by length), for five segments on a phone. */

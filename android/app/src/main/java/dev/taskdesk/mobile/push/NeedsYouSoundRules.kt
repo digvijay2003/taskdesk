@@ -4,7 +4,7 @@ package dev.taskdesk.mobile.push
  * "Sound when a chat needs you" on this phone, the pure part (tested in NeedsYouSoundRulesTest): like the web's switch and
  * Sound picker (web/sound.ts), with the system's sound as one more choice. An Android notification channel fixes its
  * sound when it is made, so each choice has a channel of its own: the system's sound keeps the old ids ("tasks",
- * "priority"), off is "<base>-silent", a Taskdesk or shared sound "<base>-<id>". A change makes the new channel and
+ * "priority"), off is "<base>-silent", a Dreamshift or shared sound "<base>-<id>". A change makes the new channel and
  * deletes the others (NeedsYouSound.makeChannel).
  */
 object NeedsYouSoundRules {

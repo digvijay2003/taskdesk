@@ -6,7 +6,7 @@ import type { ChatItem, ItemStatus, ReasoningItem } from '../../shared/contracts
 import { capThought } from '../../shared/items/thinking.ts';
 import { THINKING_TOOL, toolItem } from '../../shared/items/toolitem.ts';
 
-/** What an engine's native event stream provides directly without Taskdesk guessing. */
+/** What an engine's native event stream provides directly without Dreamshift guessing. */
 export type EngineAdapterCaps = {
   /** Agent answer text arrives incrementally as deltas before completion. */
   streamingText: boolean;

@@ -55,7 +55,7 @@ test('an existing server with the old automatic host name gets the new name: not
 });
 
 test('a login or service name is no name: "Your server"', () => {
-  for (const name of ['root', 'Taskdesk', 'admin']) {
+  for (const name of ['root', 'Dreamshift', 'admin']) {
     const r = probe({ TASKDESK_MODE: 'server' }, { 'settings.json': { name } });
     assert.equal(r.en, 'Your server', name);
     assert.equal(r.de, 'Dein Server', name);

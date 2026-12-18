@@ -879,28 +879,31 @@ export function priorityMark(kind: "urgent" | "none" | "bars", label: string, fi
   );
 }
 
-/** The working wave's period: every row starts on this shared clock, so all rows wave in step. */
+/** The working beat's period (`--beat` in web/tokens.css): every working animation runs on it. */
 export const WAVE_MS = 1600;
+/** Every animation that says "working": the row dots, the working line's shimmer and a working Bot's face (eyes,
+ *  head, detail, halo). They all run on the one beat and start on one clock, so they move in step on the page. */
+const WORKING_ANIMATIONS = new Set(['rmwave', 'td-shimmer', 'rim-look', 'bot-work-bob', 'rim-detail-bob', 'rim-coin-turn', 'rim-leaf-sway', 'bot-c-halo']);
 let waveUsers = 0;
 let waveTimer: ReturnType<typeof setInterval> | undefined;
-/** Put every row's wave animation on the document timeline's origin, so all dots of all rows are in the same phase. */
-function syncWaves() {
+/** Put every working animation on the document timeline's origin, so all of them are in the same phase. */
+function syncWorking() {
   for (const a of document.getAnimations()) {
-    if ((a as CSSAnimation).animationName === 'rmwave' && a.startTime !== 0) a.startTime = 0;
+    if (a instanceof CSSAnimation && WORKING_ANIMATIONS.has(a.animationName) && a.startTime !== 0) a.startTime = 0;
   }
 }
-/** Keeps a working wave in step with every other one on the page while `on`. */
-function useWaveSync(on: boolean) {
-  // Every wave starts at the document timeline's origin (startTime 0), so all rows are in the same phase whenever they
-  // mount, re-render or scroll into view. (A per-row negative delay drifted: rows mounted late or hidden started late.)
+/** Keeps a working animation in step with every other one on the page while `on` (status marks, Bot faces). */
+export function useWaveSync(on: boolean) {
+  // Every animation starts at the document timeline's origin (startTime 0), so all rows are in the same phase whenever
+  // they mount, re-render or scroll into view. (A per-row negative delay drifted: rows mounted late or hidden started late.)
   useLayoutEffect(() => {
     if (!on) return;
-    syncWaves();
-    // The browser may create a row's animations after this effect, or restart them on a style change: sync once more
-    // next frame, and keep all rows aligned on a slow timer (one shared timer, see syncWaves).
-    const raf = requestAnimationFrame(syncWaves);
+    syncWorking();
+    // The browser may create a row's animations after this effect, or restart them on a style change (a Bot's hover
+    // hop): sync once more next frame, and keep all rows aligned on a slow timer (one shared timer).
+    const raf = requestAnimationFrame(syncWorking);
     waveUsers++;
-    if (!waveTimer) waveTimer = setInterval(syncWaves, 2000);
+    if (!waveTimer) waveTimer = setInterval(syncWorking, 2000);
     return () => {
       cancelAnimationFrame(raf);
       if (--waveUsers <= 0 && waveTimer) { clearInterval(waveTimer); waveTimer = undefined; }

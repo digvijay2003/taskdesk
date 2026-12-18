@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { compileFunction } = require('node:vm');
-const { uninstallCleanup, windowsHomeFiles, wantsUpdateNow, squirrelEvent, repairMissingShortcuts, pickRelease, newer, downloadedBytes, updateExe, loginItem, startupItem, windowsIdentity, SQUIRREL_ID } = require('./updater.cjs');
+const { uninstallCleanup, windowsHomeFiles, wantsUpdateNow, squirrelEvent, repairMissingShortcuts, legacyShortcuts, removeLegacyShortcuts, pickRelease, newer, downloadedBytes, updateExe, loginItem, startupItem, windowsIdentity, SQUIRREL_ID } = require('./updater.cjs');
 
 test('Windows installer hooks exit before loading normal desktop modules', () => {
   const main = compileFunction(fs.readFileSync(path.join(__dirname, 'main.cjs'), 'utf8'), ['require', 'process']);
@@ -46,6 +46,31 @@ test('repairMissingShortcuts recreates shortcuts the cancelled install hook did 
   assert.equal(repairMissingShortcuts(app, { ...opts, argv: ['Taskdesk.exe', '--squirrel-firstrun'] }), true);
   assert.deepEqual(calls, [[updateExe(execPath), ['--createShortcut=Taskdesk.exe', '--shortcut-locations=StartMenu,Desktop']]]);
   assert.equal(repairMissingShortcuts(app, { ...opts, argv: ['Taskdesk.exe'] }), false); // once per version
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('an install from before the rename keeps its Taskdesk shortcuts until its update made the Dreamshift ones', () => {
+  const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'td-legacy-'));
+  const programs = path.join(root, 'Microsoft', 'Windows', 'Start Menu', 'Programs');
+  const desktop = path.join(root, 'desktop');
+  fs.mkdirSync(path.join(programs, 'Taskdesk'), { recursive: true });
+  fs.mkdirSync(path.join(programs, 'Dreamshift'), { recursive: true });
+  fs.mkdirSync(desktop, { recursive: true });
+  fs.writeFileSync(path.join(programs, 'Taskdesk', 'Taskdesk.lnk'), '');
+  fs.writeFileSync(path.join(programs, 'Dreamshift', 'Dreamshift.lnk'), '');
+  fs.writeFileSync(path.join(desktop, 'Taskdesk.lnk'), '');
+  fs.writeFileSync(path.join(desktop, 'Dreamshift.lnk'), '');
+  fs.writeFileSync(path.join(desktop, 'Taskdesk notes.txt'), '');
+  assert.deepEqual(legacyShortcuts({ APPDATA: root }, desktop).files, [path.join(desktop, 'Taskdesk.lnk'), path.join(programs, 'Taskdesk', 'Taskdesk.lnk')]);
+  removeLegacyShortcuts({ getPath: () => desktop }, { APPDATA: root });
+  assert.deepEqual(fs.readdirSync(desktop).sort(), ['Dreamshift.lnk', 'Taskdesk notes.txt']);
+  assert.equal(fs.existsSync(path.join(programs, 'Taskdesk')), false, 'the empty Start menu folder goes too');
+  assert.equal(fs.existsSync(path.join(programs, 'Dreamshift', 'Dreamshift.lnk')), true);
+  // A folder that still holds something of the person's stays.
+  fs.mkdirSync(path.join(programs, 'Taskdesk'));
+  fs.writeFileSync(path.join(programs, 'Taskdesk', 'mine.lnk'), '');
+  removeLegacyShortcuts({ getPath: () => desktop }, { APPDATA: root });
+  assert.equal(fs.existsSync(path.join(programs, 'Taskdesk', 'mine.lnk')), true);
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -92,7 +117,7 @@ test('the sign-in entry: Update.exe gets the bare exe name, Electron quotes the 
   const argv = (line) => [...line.matchAll(/(?:\\"|"(?:\\"|[^"])*"|[^\s"])+/g)].map((m) => m[0].replace(/\\"|"/g, (q) => (q === '"' ? '' : '"')));
   assert.deepEqual(argv(runKey(item.args)), ['--processStart', 'Taskdesk.exe']);
   // Quoted by hand, as before: the Run key said --processStart "\"Taskdesk.exe\"", Update.exe got the name with its
-  // quotes and failed with "Illegal characters in path", so Taskdesk never started at sign-in.
+  // quotes and failed with "Illegal characters in path", so Dreamshift never started at sign-in.
   const before = ['--processStart', '"Taskdesk.exe"'];
   assert.equal(runKey(before), '--processStart "\\"Taskdesk.exe\\""');
   assert.deepEqual(argv(runKey(before)), before);
@@ -219,7 +244,7 @@ test('windowsIdentity: installed by Squirrel, the shortcuts’ id and the instal
     appIconPath: path.resolve('/x', 'taskdesk', 'Taskdesk.exe'), // the stub, not app-0.2.7\ (an update deletes it)
     appIconIndex: 0,
     relaunchCommand: `"${path.resolve('/x', 'taskdesk', 'Update.exe')}" --processStart "Taskdesk.exe"`,
-    relaunchDisplayName: 'Taskdesk',
+    relaunchDisplayName: 'Dreamshift',
   });
 });
 
@@ -229,7 +254,7 @@ test('windowsIdentity: the zip (no Update.exe) never claims the Squirrel id', ()
   assert.equal(id.installed, false);
   assert.notEqual(id.appId, SQUIRREL_ID);
   assert.match(id.appId, /^Taskdesk\.Desktop\.Portable\.[0-9a-f]{10}$/);
-  assert.deepEqual(id.details, { appId: id.appId, appIconPath: exe, appIconIndex: 0, relaunchCommand: `"${exe}"`, relaunchDisplayName: 'Taskdesk' });
+  assert.deepEqual(id.details, { appId: id.appId, appIconPath: exe, appIconIndex: 0, relaunchCommand: `"${exe}"`, relaunchDisplayName: 'Dreamshift' });
   // The same folder keeps its id; another copy gets its own.
   assert.equal(windowsIdentity(exe, () => false).appId, id.appId);
   assert.notEqual(windowsIdentity(path.join('/y', 'Taskdesk-win32-x64', 'Taskdesk.exe'), () => false).appId, id.appId);
@@ -607,21 +632,21 @@ test('ownChannel: a new beta install hands on beta before its first update check
   assert.equal(await hung.get(), 'stable');
 });
 
-test('a release shows the name a person reads: the Taskdesk version and the build, not the updaters\' number', () => {
+test('a release shows the name a person reads: the Dreamshift version and the build, not the updaters\' number', () => {
   const { shownOf, pickRelease } = require('./updater.cjs');
-  assert.equal(shownOf({ name: 'Taskdesk desktop 0.3.3 (build 195)' }, '0.3.195'), '0.3.3 (build 195)');
-  assert.equal(shownOf({ name: 'Taskdesk desktop 0.3.94' }, '0.3.94'), '0.3.94'); // a release from before #1008
+  assert.equal(shownOf({ name: 'Dreamshift desktop 0.3.3 (build 195)' }, '0.3.195'), '0.3.3 (build 195)');
+  assert.equal(shownOf({ name: 'Dreamshift desktop 0.3.94' }, '0.3.94'), '0.3.94'); // a release from before #1008
   assert.equal(shownOf({ name: 'something else' }, '0.3.95'), '0.3.95');
   assert.equal(shownOf(null, '0.3.95'), '0.3.95');
   // The order stays the technical version's: desktop-v0.3.195 (shown 0.3.3) is newer than an install at 0.3.94.
-  const list = [rel('desktop-v0.3.195', { name: 'Taskdesk desktop 0.3.3 (build 195)' }), rel('desktop-v0.3.94', { name: 'Taskdesk desktop 0.3.94' })];
+  const list = [rel('desktop-v0.3.195', { name: 'Dreamshift desktop 0.3.3 (build 195)' }), rel('desktop-v0.3.94', { name: 'Dreamshift desktop 0.3.94' })];
   const p = pickRelease(list, '0.3.94', 'o/r');
   assert.equal(p.version, '0.3.195');
   assert.equal(p.shown, '0.3.3 (build 195)');
   // A beta or a release names its own version and the build; the rolling edge release its title.
   assert.equal(shownOf({ tag_name: 'v0.5.0-beta.2' }, '0.5.210'), '0.5.0-beta.2 (build 210)');
   assert.equal(shownOf({ tag_name: 'v0.5.0' }, '0.5.210'), '0.5.0 (build 210)');
-  assert.equal(shownOf({ tag_name: 'desktop-edge', name: 'Taskdesk edge 0.5.0 (build 212)' }, '0.5.212'), '0.5.0 (build 212)');
+  assert.equal(shownOf({ tag_name: 'desktop-edge', name: 'Dreamshift edge 0.5.0 (build 212)' }, '0.5.212'), '0.5.0 (build 212)');
 });
 
 test('reading the channel at start writes nothing, so a new Beta install still starts on beta (#1099)', async () => {
@@ -780,8 +805,9 @@ test('the uninstall hook takes the taskdesk:// handler back, like the sign-in en
     removeAsDefaultProtocolClient: (scheme) => (calls.push(['link', scheme]), true),
   };
   const log = await uninstallHook(app);
-  assert.deepEqual(calls, [['sign-in', false], ['link', 'taskdesk']]);
+  assert.deepEqual(calls, [['sign-in', false], ['link', 'taskdesk'], ['link', 'dreamshift']]);
   assert.match(log, /taskdesk:\/\/ handler removed: true/);
+  assert.match(log, /dreamshift:\/\/ handler removed: true/);
   // It fails: written down, and the uninstall goes on (the app still quits).
   const failing = await uninstallHook({
     setLoginItemSettings: () => {},

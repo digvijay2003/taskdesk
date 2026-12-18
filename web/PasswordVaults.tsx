@@ -1,4 +1,4 @@
-// Settings › Passwords and keys, the top half: Taskdesk's own vaults (server/pwstore.ts, docs/passwords.md). Each vault has a
+// Settings › Passwords and keys, the top half: Dreamshift's own vaults (server/pwstore.ts, docs/passwords.md). Each vault has a
 // level (fills at once / asks you on your phone / never for agents), its items (logins, cards, notes), an import from
 // any common password manager's export file, and copying a connected vault in (once or kept in sync).
 // Keys on this page: N new vault, I import a file, C set up this computer (or give the linked phone its vaults, or
@@ -230,9 +230,9 @@ function keyCell(tr: Tr, c: PwComputer): { icon: ReactNode; tip: string; tone?: 
     const how = c.presence === "hello" ? tr("approves with Windows Hello") : platform === "windows" ? tr("approves with a confirmation (Windows Hello is not set up)") : tr("approves with a confirmation (Linux has no Touch ID)");
     return { icon: c.store === "dpapi" || c.store === "keyring" ? <I.shield /> : <I.file />, tip: `${store}; ${how}` };
   }
-  if (c.bound) return { icon: <I.fingerprint />, tip: tr("Key bound to Taskdesk's signed helper: its Touch ID approvals count on their own") };
-  if (c.canBind) return { icon: <I.fingerprint />, tip: c.onlyHere ? tr("Give your phone the vaults only this computer holds first, then bind the key") : tr("Bind the key to Taskdesk's signed helper, so its Touch ID approvals count on their own") };
-  return { icon: <I.fingerprint />, tip: tr("Its Touch ID approvals count only with the Computer guard on (update Taskdesk there for the signed helper)"), tone: "warn" };
+  if (c.bound) return { icon: <I.fingerprint />, tip: tr("Key bound to Dreamshift's signed helper: its Touch ID approvals count on their own") };
+  if (c.canBind) return { icon: <I.fingerprint />, tip: c.onlyHere ? tr("Give your phone the vaults only this computer holds first, then bind the key") : tr("Bind the key to Dreamshift's signed helper, so its Touch ID approvals count on their own") };
+  return { icon: <I.fingerprint />, tip: tr("Its Touch ID approvals count only with the Computer guard on (update Dreamshift there for the signed helper)"), tone: "warn" };
 }
 const setUpSub = (tr: Tr, platform: Platform) =>
   platform === "windows"
@@ -353,7 +353,7 @@ export function Devices({ page, flash, reload }: { page: Extract<PwPage, { avail
                     </Button>
                   )}
                   {canBind(c) && (
-                    <Button size="sm" variant={c.linked && c.toShare > 0 ? "outline" : "primary"} disabled={busy || !c.online} onClick={() => bind(c)} tip={tr("The one-time switch to a key bound to Taskdesk's signed helper: your phone gets the vaults only there first, then Touch ID, then pair the phone again · C")}>
+                    <Button size="sm" variant={c.linked && c.toShare > 0 ? "outline" : "primary"} disabled={busy || !c.online} onClick={() => bind(c)} tip={tr("The one-time switch to a key bound to Dreamshift's signed helper: your phone gets the vaults only there first, then Touch ID, then pair the phone again · C")}>
                       {tr("Bind key")}
                     </Button>
                   )}
@@ -392,7 +392,7 @@ export function Devices({ page, flash, reload }: { page: Extract<PwPage, { avail
         />
       ))}
       {!computers.length && !toSetUp.length && (
-        <SetRow label={tr("Computers")} sub={page.anyComputer ? tr("Open Taskdesk on your computer, with Taskdesk up to date there, to set it up here") : tr("Connect a computer to Taskdesk first (⇧D), with Taskdesk up to date there")} />
+        <SetRow label={tr("Computers")} sub={page.anyComputer ? tr("Open Dreamshift on your computer, with Dreamshift up to date there, to set it up here") : tr("Connect a computer to Dreamshift first (⇧D), with Dreamshift up to date there")} />
       )}
       {/* The paired computer as an approver of website logins from a connected password manager (Mac.tsx). */}
       <MacLogins />
@@ -1114,7 +1114,7 @@ export function ImportFile({ page, onClose, flash, reload }: { page: Extract<PwP
       </label>
       {preview && (
         <div className="small pw-preview">
-          {other && <div className="pw-note">{tr("This file is a {format} export, not {app}. Taskdesk reads it as what it is.", { format: preview.label.replace(/ \(.*\)$/, ""), app: tr(app.name) })}</div>}
+          {other && <div className="pw-note">{tr("This file is a {format} export, not {app}. Dreamshift reads it as what it is.", { format: preview.label.replace(/ \(.*\)$/, ""), app: tr(app.name) })}</div>}
           {tr(preview.skipped ? "Found {logins} logins, {cards} cards, {notes} notes, {skipped} skipped." : "Found {logins} logins, {cards} cards, {notes} notes.", { logins: preview.logins, cards: preview.cards, notes: preview.notes, skipped: preview.skipped })}
           {preview.warnings.map((w) => (
             <div key={w} className="muted">

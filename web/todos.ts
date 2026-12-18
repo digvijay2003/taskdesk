@@ -155,6 +155,10 @@ export function byDue<T extends { due?: string | null; at: number }>(a: T, b: T)
   return b.at - a.at;
 }
 
+/** The group filter after the groups loaded: a group that is gone (removed here or on another device) shows All (#4844). */
+export const cleanTodoFilter = (filter: string, groups: { id: string }[]) =>
+  filter === 'all' || filter === 'none' || groups.some((g) => g.id === filter) ? filter : 'all';
+
 /** How the list groups open to-dos (this device, `todos:by`): by due date (the default) or by priority. */
 export type TodoGrouping = 'due' | 'priority';
 export const cleanGrouping = (v: string | null | undefined): TodoGrouping => (v === 'priority' ? 'priority' : 'due');

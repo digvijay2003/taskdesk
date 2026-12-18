@@ -25,7 +25,7 @@ export function WebhooksPane({ onFlash }: { onFlash: (msg: string) => void }) {
   const [created, setCreated] = useState<{ name: string; url: string } | null>(null);
   // The form for a new webhook opens from the list's New webhook button.
   const [adding, setAdding] = useState(false);
-  // The webhook address only a private network reaches (the Taskdesk network): CI cannot post to it.
+  // The webhook address only a private network reaches (the Dreamshift network): CI cannot post to it.
   const [privateBase, setPrivateBase] = useState(false);
   const [revoking, setRevoking] = useState<string | null>(null);
   const [updating, setUpdating] = useState<string | null>(null);
@@ -112,7 +112,7 @@ export function WebhooksPane({ onFlash }: { onFlash: (msg: string) => void }) {
       {created && (
         <SetGroup
           title={tr("New webhook URL")}
-          foot={tr("This secret URL is shown once. Copy it now — Taskdesk stores only a hash of the token.")}
+          foot={tr("This secret URL is shown once. Copy it now — Dreamshift stores only a hash of the token.")}
           actions={
             <Button variant="ghost" size="sm" onClick={() => setCreated(null)}>
               {tr("Done")}
@@ -139,12 +139,12 @@ export function WebhooksPane({ onFlash }: { onFlash: (msg: string) => void }) {
             {tr("Active webhooks")}
             {privateBase && (
               <InfoTip warn label={tr("Active webhooks")}>
-                {tr("This address is reachable only on your private network (the Taskdesk network), so CI, Sentry or a form on the internet cannot reach it. Put a reverse proxy with a public name in front of Taskdesk and add that name to TASKDESK_PUBLIC_HOSTS; the URLs then use it.")}
+                {tr("This address is reachable only on your private network (the Dreamshift network), so CI, Sentry or a form on the internet cannot reach it. Put a reverse proxy with a public name in front of Dreamshift and add that name to TASKDESK_PUBLIC_HOSTS; the URLs then use it.")}
               </InfoTip>
             )}
           </>
         }
-        note={tr("Start a chat from CI, Sentry, or a form. A webhook runs with your full agent rights and is as powerful as you are: payloads from public sources (issue titles, alert text) can carry instructions. Off by default; reachable only where you expose Taskdesk (a reverse proxy with a public name).")}
+        note={tr("Start a chat from CI, Sentry, or a form. A webhook runs with your full agent rights and is as powerful as you are: payloads from public sources (issue titles, alert text) can carry instructions. Off by default; reachable only where you expose Dreamshift (a reverse proxy with a public name).")}
         actions={
           !adding && (
             <Button size="sm" onClick={() => setAdding(true)}>

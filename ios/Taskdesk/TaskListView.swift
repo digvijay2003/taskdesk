@@ -239,7 +239,7 @@ struct TaskListView: View {
         // Keep the SF Symbols outlined even when selected. The Bots mascot supplies its own colors.
         TabView(selection: Binding(get: { tab }, set: { t in if t != tab { Haptics.selection() }; tab = t })) {
             tasksPage
-                .tabItem { Label(tr("Chats"), systemImage: "bubble.left").environment(\.symbolVariants, .none) }
+                .tabItem { Label { Text(tr("Chats")) } icon: { ChatTabIcon.image } }
                 .badge(store.needsInput.count)
                 .tag(MainTab.tasks)
             // Bots (docs/bots.md): the folder tree of the Bots, only while Bots are on for the person and not hidden on this device.
@@ -256,7 +256,7 @@ struct TaskListView: View {
             // under iPhone Duo's side strip (the root swaps between IssuesView and the plain list for older servers).
             if showTodosTab {
                 NavigationStack {
-                    if store.issueList != nil {
+                    if store.issueList != nil || (!store.issuesUnsupported && !store.issuesLoaded && !store.offline) {
                         IssuesView(openTask: { id in tab = .tasks; openFromTodo(id) })
                     } else {
                         todosList
@@ -831,7 +831,8 @@ struct TaskListView: View {
 
     @ViewBuilder private var listRows: some View {
         if section == .archived && isSearching {
-            if store.archiveSearchResults.isEmpty && store.archiveSearchLoading {
+            let archiveSearching = store.archiveSearchLoading || (store.archiveSearchQuery != searchQuery && !store.archiveSearchFailed && !store.offline)
+            if archiveSearching && (store.archiveSearchResults.isEmpty || store.archiveSearchQuery != searchQuery) {
                 ForEach(0 ..< 4, id: \.self) { i in
                     TaskRowSkeleton(index: i)
                         .listRowBackground(Palette.surface)
@@ -846,7 +847,8 @@ struct TaskListView: View {
                 }
             }
         } else {
-        if list.isEmpty && store.loaded && !store.updating {
+        let archiveLoadingFirst = section == .archived && !isSearching && store.archived.isEmpty && (store.archiveLoading || (!store.archiveStarted && !store.archiveFailed && !store.offline))
+        if list.isEmpty && store.loaded && !store.updating && !archiveLoadingFirst {
             if isSearching {
                 SearchEmptyView(query: searchQuery, things: tr("chats")) { searchText = "" }
             } else {
@@ -855,9 +857,9 @@ struct TaskListView: View {
                     .listRowBackground(Color.clear).listRowSeparator(.hidden)
             }
         }
-        // First load (no list from the server yet, also while the app retries): shadow rows in the shape of task cards.
-        if list.isEmpty && !store.fetched && (store.updating || store.error == nil) {
-            ForEach(0 ..< 6, id: \.self) { i in
+        // First load (no list from the server yet, also while the app retries, or Archive's first page): shadow rows.
+        if (list.isEmpty && !store.fetched && (store.updating || store.error == nil)) || archiveLoadingFirst {
+            ForEach(0 ..< (archiveLoadingFirst ? 5 : 6), id: \.self) { i in
                 TaskRowSkeleton(index: i)
                     .listRowBackground(Palette.surface)
                     .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 14))
@@ -1136,6 +1138,10 @@ struct TaskListView: View {
     @ViewBuilder private var todoRows: some View {
         let all = store.todoEntries.filter { !ticked.contains($0.id) }
         let rows = all.filter { todoFilter == "all" || $0.group == todoFilter }
+        if all.isEmpty && !store.loaded && !store.offline {
+            SkeletonRows(count: 4, leading: .check)
+                .listRowBackground(Color.clear).listRowSeparator(.hidden)
+        }
         TodoGroupChips(filter: $todoFilter)
             .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
             .listRowBackground(Color.clear).listRowSeparator(.hidden)
@@ -1749,10 +1755,8 @@ struct TaskRow: View, Equatable {
         HStack(alignment: .center, spacing: 12) {
             if offerFrom != nil {
                 StatusMark(.handover)
-            } else if let bot = task.bot {
-                BotFaceView(face: bot.face ?? BotGlyph.defaultFace, size: 24, state: BotAvatarState.from(mark: RowStatus.mark(task.rowInput)))
             } else {
-                RowMark(mark: RowStatus.mark(task.rowInput))
+                ChatMark(task: task)
             }
             if let owner { OwnerBadge(person: owner, showName: false) }
             if priority {
@@ -1795,11 +1799,13 @@ struct RunTime: View {
 
 /// Three green dots on one clock for the list and the chat.
 struct WorkWave: View {
+    var dotSize: CGFloat = 5
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        WorkWaveDots(reduceMotion: reduceMotion)
-            .frame(width: 21, height: 8)
+        let step = dotSize + 3
+        WorkWaveDots(dotSize: dotSize, reduceMotion: reduceMotion)
+            .frame(width: step * 2 + dotSize, height: dotSize + 3)
             .offset(y: -1.5)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -1807,14 +1813,15 @@ struct WorkWave: View {
 }
 
 private struct WorkWaveDots: UIViewRepresentable {
+    let dotSize: CGFloat
     let reduceMotion: Bool
 
-    func makeUIView(context: Context) -> WaveView { WaveView(frame: .zero) }
+    func makeUIView(context: Context) -> WaveView { WaveView(dotSize: dotSize) }
 
     func updateUIView(_ view: WaveView, context: Context) {
         let style: UIUserInterfaceStyle = context.environment.colorScheme == .dark ? .dark : .light
         let color = UIColor(Palette.live).resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
-        view.update(color: color.cgColor, reduceMotion: reduceMotion)
+        view.update(color: color.cgColor, dotSize: dotSize, reduceMotion: reduceMotion)
     }
 
     final class WaveView: UIView {
@@ -1825,23 +1832,29 @@ private struct WorkWaveDots: UIViewRepresentable {
 
         override class var layerClass: AnyClass { CAReplicatorLayer.self }
 
-        override init(frame: CGRect) {
-            super.init(frame: frame)
+        init(dotSize: CGFloat) {
+            super.init(frame: .zero)
             guard let replicator = layer as? CAReplicatorLayer else { return }
             replicator.instanceCount = 3
-            replicator.instanceTransform = CATransform3DMakeTranslation(8, 0, 0)
             replicator.instanceDelay = 0.2
-            dot.frame = CGRect(x: 0, y: 3, width: 5, height: 5)
-            dot.cornerRadius = 2.5
             dot.opacity = 0.65
             replicator.addSublayer(dot)
+            applyDotSize(dotSize)
         }
 
         required init?(coder: NSCoder) { return nil }
 
-        func update(color: CGColor, reduceMotion: Bool) {
+        private func applyDotSize(_ dotSize: CGFloat) {
+            guard let replicator = layer as? CAReplicatorLayer else { return }
+            replicator.instanceTransform = CATransform3DMakeTranslation(dotSize + 3, 0, 0)
+            dot.frame = CGRect(x: 0, y: 3, width: dotSize, height: dotSize)
+            dot.cornerRadius = dotSize / 2
+        }
+
+        func update(color: CGColor, dotSize: CGFloat, reduceMotion: Bool) {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
+            applyDotSize(dotSize)
             dot.backgroundColor = color
             CATransaction.commit()
             self.reduceMotion = reduceMotion
@@ -1885,11 +1898,18 @@ private struct WorkWaveDots: UIViewRepresentable {
     }
 }
 
-/// The status icon at the start of a task row (web/rowstatus.ts `rowMark`): the shared StatusMark set (Parts.swift).
-struct RowMark: View {
-    let mark: RowStatus.Mark
+/// Both the list and the open chat use the same Bot avatar or status symbol.
+struct ChatMark: View {
+    let task: TaskItem
 
-    var body: some View { StatusMark(RowMark.kind(mark)) }
+    var body: some View {
+        let mark = RowStatus.mark(task.rowInput)
+        if let bot = task.bot {
+            BotFaceView(face: bot.face ?? BotGlyph.defaultFace, size: ChatIcon.size, state: BotAvatarState.from(mark: mark))
+        } else {
+            StatusMark(Self.kind(mark))
+        }
+    }
 
     static func kind(_ mark: RowStatus.Mark) -> StatusKind {
         switch mark {
@@ -2146,7 +2166,7 @@ struct FlashBar: View {
             if flash.next != nil {
                 Button { next() } label: {
                     HStack(spacing: 4) { Text(tr("Next##step")); Image(systemName: "arrow.right").font(.caption.weight(.bold)) }
-                        .font((compact ? Font.footnote : .subheadline).weight(.semibold)).foregroundStyle(Color(red: 0.11, green: 0.1, blue: 0.09))
+                        .font((compact ? Font.footnote : .subheadline).weight(.semibold)).foregroundStyle(Palette.pillBg)
                         .padding(.horizontal, compact ? 9 : 12).padding(.vertical, compact ? 3 : 5).background(Capsule().fill(.white))
                 }
                 .buttonStyle(.plain).accessibilityLabel(tr("Next chat that needs you"))
@@ -2154,7 +2174,7 @@ struct FlashBar: View {
         }
         .foregroundStyle(.white)
         .padding(.horizontal, compact ? 12 : 16).padding(.vertical, compact ? 4 : 11)
-        .background(Capsule().fill(Color(red: 0.11, green: 0.1, blue: 0.09)))
+        .background(Capsule().fill(Palette.pillBg))
         .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
         .shadow(color: .black.opacity(0.2), radius: 10, y: 4)
         .accessibilityElement(children: .contain)
@@ -2176,8 +2196,8 @@ struct BotRow: View {
     let b: BotStats
     var searchQuery = ""
     var body: some View {
-        HStack(alignment: .center, spacing: 10) {
-            BotFaceView(face: b.bot.face, size: 28, state: BotAvatarState.from(bot: b))
+        HStack(alignment: .center, spacing: 12) {
+            BotFaceView(face: b.bot.face, size: ChatIcon.size, state: BotAvatarState.from(bot: b))
             VStack(alignment: .leading, spacing: 3) {
                 Text(b.bot.name, highlighting: searchQuery).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
                 Text((b.isFixed && b.stuck != nil) ? b.stateText : b.bot.metric?.text ?? b.stateText).font(.footnote).foregroundStyle(Palette.inkMuted).lineLimit(1)
@@ -2220,6 +2240,18 @@ struct RobotMark: View {
     }
 }
 
+/// Render the Chats tab at the shared phone size while retaining the system tint.
+@MainActor private enum ChatTabIcon {
+    static let image: Image = {
+        let view = Image(systemName: "bubble.left").resizable().scaledToFit()
+            .frame(width: ChatIcon.size, height: ChatIcon.size)
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 3
+        guard let icon = renderer.uiImage else { return Image(systemName: "bubble.left") }
+        return Image(uiImage: icon.withRenderingMode(.alwaysTemplate))
+    }()
+}
+
 /// A native tab item takes an image, so render the mascot's two blink frames once per appearance.
 @MainActor private enum BotTabIcon {
     private static let light = Frames(scheme: .light)
@@ -2240,7 +2272,7 @@ struct RobotMark: View {
         }
 
         @MainActor private static func render(scheme: ColorScheme, blinking: Bool) -> Image {
-            let face = BotFaceView(face: BotGlyph.defaultFace, size: 30, blinking: blinking)
+            let face = BotFaceView(face: BotGlyph.defaultFace, size: ChatIcon.size, blinking: blinking)
                 .environment(\.colorScheme, scheme)
             let renderer = ImageRenderer(content: face)
             renderer.scale = 3

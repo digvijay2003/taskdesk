@@ -1,4 +1,4 @@
-// shadcn's Toggle on Taskdesk's tokens: a two-state button (aria-pressed). The app's round Chip (web/ui/parts.tsx)
+// shadcn's Toggle on Dreamshift's tokens: a two-state button (aria-pressed). The app's round Chip (web/ui/parts.tsx)
 // is this part in the "chip" variant. The picked look comes only from data-state=on / aria-pressed, and hover never
 // paints an "on" face, so an off toggle can never look on.
 import type { ComponentProps } from "react";

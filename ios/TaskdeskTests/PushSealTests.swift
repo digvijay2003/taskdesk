@@ -22,7 +22,7 @@ final class PushSealTests: XCTestCase {
         let opened = try XCTUnwrap(PushSeal.open(c.sealed, key: key))
         XCTAssertEqual(opened["taskId"] as? String, payload["taskId"] as? String)
         let content = UNMutableNotificationContent()
-        content.title = "Taskdesk"
+        content.title = "Dreamshift"
         content.body = "A chat needs you"
         content.userInfo = ["e": c.sealed]
         PushSeal.apply(opened, to: content)
@@ -47,7 +47,7 @@ final class PushSealTests: XCTestCase {
             XCTAssertNil(PushSeal.open(bad, key: key), bad.prefix(12).description)
         }
         let content = UNMutableNotificationContent()
-        content.title = "Taskdesk"
+        content.title = "Dreamshift"
         content.userInfo = ["e": "AAAA"]
         XCTAssertEqual(PushSeal.opened(content.userInfo)["e"] as? String, "AAAA")
     }

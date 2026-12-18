@@ -42,7 +42,7 @@ object ServerInfo {
         return tr("Connected")
     }
 
-    /** An app's version as every app shows it (web/serverinfo.ts appVersionLabel): the Taskdesk version, the same on
+    /** An app's version as every app shows it (web/serverinfo.ts appVersionLabel): the Dreamshift version, the same on
      *  every platform, and the build that counts up: "0.3.3 (build 195)". */
     fun appVersion(version: String?, build: String?): String? {
         if (version.isNullOrEmpty()) return null
@@ -50,7 +50,7 @@ object ServerInfo {
         return tr("{version} (build {build})", "version" to version, "build" to build)
     }
 
-    /** The server's version (web/serverinfo.ts serverVersionLabel): the Taskdesk version and the commit it runs. */
+    /** The server's version (web/serverinfo.ts serverVersionLabel): the Dreamshift version and the commit it runs. */
     fun serverVersion(version: String?, commit: String?): String? {
         val c = commit?.take(7) ?: ""
         if (version.isNullOrEmpty()) return c.ifEmpty { null }
@@ -79,6 +79,6 @@ object ServerInfo {
     val channels get() = listOf(
         Triple("stable", "Stable", tr("Releases only, the safest choice")),
         Triple("beta", "Beta", tr("Tested builds a few days before stable")),
-        Triple("edge", "Edge", tr("Every change as it is merged, for the people who build Taskdesk")),
+        Triple("edge", "Edge", tr("Every change as it is merged, for the people who build Dreamshift")),
     )
 }

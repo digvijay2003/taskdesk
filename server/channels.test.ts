@@ -73,7 +73,7 @@ test('the agent text goes out; the person typing in the app is mirrored; nothing
   await settle();
   assert.deepEqual(
     sent.map((m) => m.parts.join('')),
-    ['Done **now**.', '💻 In Taskdesk: from the app'],
+    ['Done **now**.', '💻 In Dreamshift: from the app'],
   );
 });
 
@@ -130,7 +130,7 @@ test('messengerLink: share links become the app deep link, server pages (also an
 test('a card link the phone cannot open from a messenger says where to open it', async () => {
   const { cardDone } = await import('./channels.ts');
   const text = cardDone({ summary: 'Done', links: [{ label: 'Preview', url: 'https://box.tailxxxx.ts.net:5173/' }, { label: 'PR', url: 'https://github.com/example/repo/pull/1' }] } as never);
-  assert.match(text, /🔗 Preview \(open it in the Taskdesk app\)/);
+  assert.match(text, /🔗 Preview \(open it in the Dreamshift app\)/);
   assert.match(text, /🔗 PR: https:\/\/github.com\/example\/repo\/pull\/1/);
 });
 
@@ -147,9 +147,9 @@ test('cards: the hints follow the person’s language, the agent’s words stay 
   assert.match(ask({ input: true }, true), /_Tippe auf eine Auswahl oder antworte in eigenen Worten\._$/);
   const fields = ask({ options: [], fields: [{ label: 'USt-IdNr.', placeholder: 'DE123456789' }] });
   assert.match(fields, /✏️ Antworte mit je einer Zeile:\nUSt-IdNr\.: \(z\. B\. DE123456789\)/);
-  assert.match(ask({ approval: { label: 'Die Zahlung' } }), /🔑 Die Zahlung wartet in der Taskdesk-App\./);
-  assert.match(ask({ approval: {} }), /🔑 Eine Passkey-Freigabe wartet in der Taskdesk-App\./);
-  assert.match(ask({ links: [{ label: 'Vorschau', url: 'http://localhost:5173/' }] }), /🔗 Vorschau \(in der Taskdesk-App öffnen\)/);
+  assert.match(ask({ approval: { label: 'Die Zahlung' } }), /🔑 Die Zahlung wartet in der Dreamshift-App\./);
+  assert.match(ask({ approval: {} }), /🔑 Eine Passkey-Freigabe wartet in der Dreamshift-App\./);
+  assert.match(ask({ links: [{ label: 'Vorschau', url: 'http://localhost:5173/' }] }), /🔗 Vorschau \(in der Dreamshift-App öffnen\)/);
   const done = ch.cardDone({ id: 'd', at: 1, kind: 'done', summary: 'Gebucht.', links: [], nextSteps: [{ label: 'Alice Bescheid geben' }] } as never, false, 'de');
   assert.match(done, /\*\*Weiter:\*\*\n1\. Alice Bescheid geben\n\n_Antworte mit einer Zahl \(oder mehreren\), um weiterzumachen\._/);
   // English (the default) stays word for word as before.
@@ -184,7 +184,7 @@ test('repeatsAsk: the question or every choice in the text; the repeat hint in t
   assert.equal(ch.cardAsk({ ...ev, multi: true }, false, 'de', true), '_Antworte mit einer oder mehreren Zahlen (z. B. 1, 3) oder schreib._');
 });
 
-test('Taskdesk’s own replies in the chat follow the person’s language: a command, a closed question, a login notice', async () => {
+test('Dreamshift’s own replies in the chat follow the person’s language: a command, a closed question, a login notice', async () => {
   const { saveSettings } = await import('./settings.ts');
   const { chatText } = await import('./logins.ts');
   const closed = store.addEvent(task.id, { kind: 'ask', question: 'Done?', options: [{ label: 'Yes' }] } as never);

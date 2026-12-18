@@ -191,7 +191,7 @@ test('scopes of jobs', () => {
   assert.equal(sig.scopeOf({ t: 'spawn', argv: ['claude', '-p'] }), 'session');
   assert.equal(sig.scopeOf({ t: 'spawn', argv: ['taskdesk', 'run', 'cua-driver'] }), 'tools');
   assert.equal(sig.scopeOf({ t: 'passkey' }), null);
-  // The Taskdesk Chrome from the phone app: a login leaving the computer and sharing it need an approval.
+  // The Dreamshift Chrome from the phone app: a login leaving the computer and sharing it need an approval.
   assert.equal(sig.scopeOf({ t: 'macbrowser', op: 'send' }), 'shell');
   assert.equal(sig.scopeOf({ t: 'macbrowser', op: 'share', on: true }), 'shell');
   assert.equal(sig.scopeOf({ t: 'macbrowser', op: 'share', on: false }), null, 'stopping never waits');

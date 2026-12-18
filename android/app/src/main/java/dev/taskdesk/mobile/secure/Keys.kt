@@ -53,7 +53,7 @@ object Auth {
 
     /** Shows the system prompt; true once the person confirmed. Throws [Cancelled] when they did not. */
     suspend fun confirm(title: String, subtitle: String, description: String? = null, crypto: java.security.Signature? = null): Boolean {
-        val a = activity?.get() ?: throw IllegalStateException(tr("Open Taskdesk to approve."))
+        val a = activity?.get() ?: throw IllegalStateException(tr("Open Dreamshift to approve."))
         if (!secure(a)) throw IllegalStateException(tr("Set a screen lock on this phone first: protected keys need it."))
         return suspendCancellableCoroutine { c ->
             val b = BiometricPrompt.Builder(a).setTitle(title.take(80)).setSubtitle(subtitle.take(120))
@@ -205,7 +205,7 @@ object LoginsKey {
         return String(plain).also { plain.fill(0) }
     }
 
-    fun otherKey(vault: String) = tr("“{vault}” is not handed to this phone yet: it still opens only on the phone it was set up with. Keep your computer on with Taskdesk running for a few minutes; it hands the vault over by itself. Then approve again. (A vault without a computer copy needs its setup again on this phone.)", "vault" to vault)
+    fun otherKey(vault: String) = tr("“{vault}” is not handed to this phone yet: it still opens only on the phone it was set up with. Keep your computer on with Dreamshift running for a few minutes; it hands the vault over by itself. Then approve again. (A vault without a computer copy needs its setup again on this phone.)", "vault" to vault)
 }
 
 /**

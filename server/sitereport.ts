@@ -1,9 +1,9 @@
-// Site reports to the Taskdesk team (docs/hard-sites.md): a person ticked "Report to Taskdesk" on a blocked-site card
+// Site reports to the Dreamshift team (docs/hard-sites.md): a person ticked "Report to Dreamshift" on a blocked-site card
 // (siteblock.ts) and picked an option there. Nothing leaves without that click, never an agent's call.
 //
 // What leaves (schema taskdesk.site-report/1): the site's registrable domain, the kind of block (whose bot check), the
-// exit it came through (the server's own address, a proxy or VPN, the residential IP), whether the site is on Taskdesk's list
-// already, the Taskdesk version, and `server`: an HMAC of the site with this install's own random key, so the receiver
+// exit it came through (the server's own address, a proxy or VPN, the residential IP), whether the site is on Dreamshift's list
+// already, the Dreamshift version, and `server`: an HMAC of the site with this install's own random key, so the receiver
 // counts different servers per site without being able to link one server's reports across sites. No address path,
 // page, account, name or IP of anyone (the receiver keeps no request addresses either: site-reports/README.md).
 //

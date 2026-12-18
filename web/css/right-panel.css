@@ -2,7 +2,7 @@
 /* The right panel beside the chat (RightPanel.tsx): a strip of tabs (one per open tool) as tall as the preview's head,
    the tools' bodies below it. With nothing to show it takes no column (display: contents), so its children stay
    mounted: hidden previews and shells, the parked browser, or the browser in full screen (fixed, over the window). */
-.rpanel { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--line); background: var(--surface); }
+.rpanel { --rp-spring: cubic-bezier(0.2, 0.9, 0.25, 1.05); display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--line); background: var(--surface); }
 .rpanel:not(.off) { overflow: hidden; }
 .rpanel.off { display: contents; }
 .rpanel.off > .rp-strip { display: none; }
@@ -17,17 +17,30 @@
 }
 body.pane-dragging .app { transition: none; }
 @keyframes rp-open {
-  from { opacity: 0; transform: translateX(18px); }
+  from { opacity: 0; transform: translateX(16px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes rp-full-in {
+  from { opacity: 0; transform: scale(0.985); }
   to { opacity: 1; transform: none; }
 }
 @keyframes preview-enter {
-  from { opacity: 0; transform: translateY(4px); }
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes rp-launch-in {
+  from { opacity: 0; transform: translateY(6px) scale(0.985); }
   to { opacity: 1; transform: none; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .rpanel:not(.off):not(.full) { animation: rp-open 280ms cubic-bezier(0.22, 1, 0.36, 1); }
-  .rp-body > .preview:not([hidden]) { animation: preview-enter 220ms cubic-bezier(0.22, 1, 0.36, 1); }
+  .rpanel.full { animation: rp-full-in 220ms cubic-bezier(0.22, 1, 0.36, 1); }
+  .rp-body > .preview:not([hidden]),
+  .rp-body > .rp-pane:not([hidden]),
+  .rp-body > .term.docked:not([hidden]) { animation: preview-enter 200ms cubic-bezier(0.22, 1, 0.36, 1); }
   .preview-view { transition: opacity 200ms cubic-bezier(0.22, 1, 0.36, 1); }
+  .rp-empty-title { animation: preview-enter 180ms var(--ease) both; }
+  .rp-launch { animation: rp-launch-in 240ms var(--rp-spring) both; animation-delay: calc(var(--rp-i, 0) * 28ms + 24ms); }
 }
 .preview-view.is-loading { opacity: 0; }
 
@@ -37,20 +50,26 @@ body.pane-dragging .app { transition: none; }
    strip is at the right, so it keeps its own padding. */
 .app.side-off .rpanel > .rp-strip { padding-left: 6px; }
 /* The tabs take only their width, so + sits right after the last tab (like a browser); they shrink and scroll when full. */
-.rp-tabs { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 2px; height: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.rp-tabs { position: relative; flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 2px; height: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .rp-tabs::-webkit-scrollbar { display: none; }
+.rp-tabs.dragging { user-select: none; cursor: grabbing; }
+.rp-tabs.dragging .rp-tab-name { cursor: grabbing; }
 /* Tabs like a browser's: the one on screen is a white card with a thin border and a soft shadow; the others are plain. */
 .rp-tab { display: inline-flex; align-items: center; flex: none; height: 30px; border: 1px solid transparent; border-radius: var(--radius-md); color: var(--ink-muted); -webkit-app-region: no-drag; }
-.rp-tab:hover { background: var(--surface-hover); }
+.rp-tab:hover { background: var(--surface-hover); color: var(--ink); }
 .rp-tab.on { background: var(--bg); border-color: var(--line); box-shadow: var(--shadow-xs); color: var(--ink); }
-/* Only a newly displayed local-browser tab has a starting style. Selecting a mounted tab is immediate. */
+.rp-tab.lifted { position: relative; z-index: 2; cursor: grabbing; transition: none; background: var(--bg); border-color: var(--line); box-shadow: var(--shadow-card, var(--shadow-xs)); color: var(--ink); }
 @media (prefers-reduced-motion: no-preference) {
-  .rp-tab[data-tool="local-browser"].on {
-    transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease-out;
+  .rp-tab {
+    transition: transform 240ms var(--rp-spring), opacity 180ms var(--ease), background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), box-shadow 180ms var(--ease), color var(--dur-fast) var(--ease);
   }
+  .rp-tab:active { transform: scale(0.98); transition-duration: 90ms; }
+  .rp-tabs.dragging .rp-tab:active { transform: none; }
+  .rp-tab.lifted { transition: none; }
   @starting-style {
-    .rp-tab[data-tool="local-browser"].on { transform: translateY(4px) scale(0.97); opacity: 0; }
+    .rp-tab { transform: translateY(3px) scale(0.96); opacity: 0; }
   }
+  .rp-tab-x { transition: opacity var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 }
 .rp-tab-name { display: inline-flex; align-items: center; gap: 6px; height: 28px; max-width: 180px; padding: 0 4px 0 9px; border: 0; background: none; color: inherit; font: inherit; font-size: var(--fs-sm); font-weight: 400; }
 .rp-tab-name:hover { background: none; }
@@ -88,11 +107,19 @@ body.pane-dragging .app { transition: none; }
 
 /* No tab yet: the launcher in the middle of the panel. */
 .rp-empty { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 2px; width: min(320px, calc(100% - var(--space-6))); margin: 0 auto; padding: var(--space-6) 0; }
-.rp-empty-title { margin: 0 0 var(--space-2) 10px; font-size: var(--fs-sm); font-weight: 600; color: var(--ink-muted); }
+.rp-empty-title { margin: 0 0 var(--space-2) 10px; font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.02em; color: var(--ink-faint); }
 /* Each tool its own outline button (shadcn's outline: border, light shadow), stacked with a gap: plainly buttons. */
 .rp-launch-group { display: flex; flex-direction: column; gap: 8px; }
-.rp-launch { justify-content: flex-start; gap: 10px; width: 100%; height: 38px; padding: 0 12px; border-radius: var(--radius-md); font-weight: 400; }
+.rp-launch { justify-content: flex-start; gap: 10px; width: 100%; height: 40px; padding: 0 12px; border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-card); font-weight: 450; }
 .rp-launch svg { flex: none; width: 16px; height: 16px; color: var(--ink-muted); }
+.rp-launch:hover svg { color: var(--ink); }
+@media (prefers-reduced-motion: no-preference) {
+  .rp-launch { transition: transform 240ms var(--rp-spring), box-shadow 200ms var(--ease), background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
+  .rp-launch svg { transition: color var(--dur-fast) var(--ease), transform 240ms var(--rp-spring); }
+  .rp-launch:hover { transform: translateY(-1.5px); box-shadow: 0 0 0 1px var(--line-soft), var(--shadow-pop); background: var(--surface); }
+  .rp-launch:hover svg { transform: scale(1.06); }
+  .rp-launch:active { transform: scale(0.985); transition-duration: 90ms; }
+}
 .rp-launch-label { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* The phone: the panel takes the chat's place (as the preview did). */
@@ -103,7 +130,7 @@ body.pane-dragging .app { transition: none; }
 
 /* The chat header's Details and side panel buttons (Chat.tsx): outside the quick actions, so a narrow header keeps them. */
 .panel-toggles { display: flex; align-items: center; gap: 2px; flex: none; -webkit-app-region: no-drag; }
-.app.phone .panel-toggles { display: none; }
+.app.phone .panel-toggles:not(.normal-details-toggles) .chat-details-toggle { display: none; }
 
 /* The preview's address bar (Artifact.tsx): where the page is, like a browser's; ↵ opens what is typed. */
 .preview-head .preview-address { flex: 1; min-width: 80px; height: 28px; margin: 0 4px 0 6px; font-size: var(--fs-sm); -webkit-app-region: no-drag; }

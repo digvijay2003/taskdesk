@@ -2,7 +2,7 @@ import UIKit
 
 /// The demo's server browser ("Try the demo", Demo.swift): two sample tabs with pictures from the app
 /// (`demo-live-*.jpg`, the same as Android's DemoLive.kt, made from the pages in android/demo-live), so the live view
-/// can be tried and reviewed without a Taskdesk. Tabs, the address bar, Back and Reload answer as on a real one; taps
+/// can be tried and reviewed without a Dreamshift. Tabs, the address bar, Back and Reload answer as on a real one; taps
 /// on the sign-in page's fields bring up the keyboard. Nothing leaves the phone.
 @MainActor
 final class DemoLive {

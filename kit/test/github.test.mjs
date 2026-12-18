@@ -1,4 +1,4 @@
-// Taskdesk's GitHub App sign-in (lib/github.mjs): device flow, token record, renewal, the repo choice.
+// Dreamshift's GitHub App sign-in (lib/github.mjs): device flow, token record, renewal, the repo choice.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -63,7 +63,7 @@ test('login: device code with the app\'s client id only (no secret), token to gh
   assert.match(out, /code: ABCD-1234/)
   assert.match(out, /https:\/\/github\.com\/login\/device/)
   assert.ok(out.indexOf(INSTALL_URL) > out.indexOf('login/device'))
-  assert.match(out, /Taskdesk can use 1 repository/)
+  assert.match(out, /Dreamshift can use 1 repository/)
   assert.match(out, /Bug reports work now/)
   const saved = JSON.parse(fs.readFileSync(file, 'utf8'))
   assert.equal(saved.refresh_token, 'ghr_ref')
@@ -230,7 +230,7 @@ test('appProblem: client IDs Iv1./Iv23…, slugs lowercase with single dashes', 
   for (const clientId of ['Iv1.0123456789ABCDEF', 'Iv23li AbCdEfGhIjKlM', 'Iv23liAbCdEfGhIjKl-n']) assert.match(appProblem({ slug: 'acme', clientId }), /a character/, clientId)
 })
 
-test('appFor: Taskdesk Agents by default; the own app once set; a broken file means the default', () => {
+test('appFor: Dreamshift Agents by default; the own app once set; a broken file means the default', () => {
   const file = tmp()
   assert.deepEqual(appFor(file), { ...DEFAULT_APP, own: false })
   assert.equal(installUrl(appFor(file)), INSTALL_URL)
@@ -299,7 +299,7 @@ test('setApp: another app drops the saved token and gh\'s copy of it; the same a
   assert.deepEqual(setApp({ slug: ' acme-agents ', clientId: OWN.clientId }, { file, cli: same.cli }), { app: { ...OWN, own: true }, changed: false, signedOut: false })
   assert.equal(loadSaved(file).access_token, 'ghu_own')
   assert.deepEqual(same.out, [])
-  // Back to Taskdesk Agents: the own app's token goes; gh keeps a token that is not this one.
+  // Back to Dreamshift Agents: the own app's token goes; gh keeps a token that is not this one.
   const other = fakeCli('gho_mine', ['octo'])
   assert.deepEqual(setApp(null, { file, cli: other.cli }), { app: { ...DEFAULT_APP, own: false }, changed: true, signedOut: true })
   assert.equal(fs.existsSync(file), false)
@@ -340,12 +340,12 @@ test('login and refresh use the own app\'s client ID and record it with the toke
 test('refresh never sends a refresh token to another client ID than the one that issued it', async () => {
   const file = tmp()
   const now = 1_000_000_000
-  // A record from before client_id belongs to Taskdesk Agents; the app set now is another one.
+  // A record from before client_id belongs to Dreamshift Agents; the app set now is another one.
   fs.writeFileSync(file, JSON.stringify({ access_token: 'ghu_old', expires_at: now + 60_000, refresh_token: 'ghr_old', refresh_expires_at: now + 1e9, login: 'octo' }))
   fs.writeFileSync(path.join(path.dirname(file), APP_CONFIG), JSON.stringify(OWN))
   assert.equal(await refresh({ file, now, fetchImpl: () => assert.fail('no call to GitHub'), gh: () => assert.fail('no gh') }), 'other-app')
   assert.equal(tokenClientId(loadSaved(file)), DEFAULT_APP.clientId)
-  // The other way round: a token of the own app, back on Taskdesk Agents.
+  // The other way round: a token of the own app, back on Dreamshift Agents.
   const own = tmp()
   fs.writeFileSync(own, JSON.stringify({ client_id: OWN.clientId, access_token: 'ghu_own', expires_at: now + 60_000, refresh_token: 'ghr_own', refresh_expires_at: now + 1e9 }))
   assert.equal(await refresh({ file: own, now, fetchImpl: () => assert.fail('no call to GitHub'), gh: () => assert.fail('no gh') }), 'other-app')

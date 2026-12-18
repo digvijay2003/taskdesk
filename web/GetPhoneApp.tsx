@@ -27,7 +27,7 @@ export function QrTile({ step, text, alt, children }: { step: string; text: stri
 export function GetAppTile({ step }: { step?: string }) {
   const tr = useT();
   return (
-    <QrTile step={step ?? tr('Get the phone app')} text={APP_STORE} alt={tr('QR code: the Taskdesk phone app on the App Store')}>
+    <QrTile step={step ?? tr('Get the phone app')} text={APP_STORE} alt={tr('QR code: the Dreamshift phone app on the App Store')}>
       <span>{tr('iPhone: point the Camera at it, it opens the App Store.')}</span>
       <a href={APP_STORE} target="_blank" rel="noreferrer">
         {tr('Open in the App Store')}

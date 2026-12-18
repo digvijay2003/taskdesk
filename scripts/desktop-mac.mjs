@@ -104,27 +104,48 @@ export function helperId(helperApp, appId = APP_ID) {
  * local network (#1283), and the minimum macOS. Pure.
  */
 /** The local network alert's reason (Info.plist NSLocalNetworkUsageDescription). */
-export const LOCAL_NETWORK_TEXT = 'Taskdesk connects this computer to your Taskdesk server. Allow it when that server is on your local network (at home or in the office); a server on the internet works without it.';
+export const LOCAL_NETWORK_TEXT = 'Dreamshift connects this computer to your Dreamshift server. Allow it when that server is on your local network (at home or in the office); a server on the internet works without it.';
+
+/**
+ * The name a person reads (Dock, Finder, the menu bar, the permission lists): "Dreamshift" (formerly Taskdesk). The
+ * bundle keeps the name Taskdesk inside: the file Taskdesk.app (Squirrel.Mac replaces it in place), CFBundleExecutable
+ * and CFBundleName, which Electron reads unlocalized to find its helpers ("Taskdesk Helper (Renderer).app"; another
+ * name stops the app at start). So CFBundleDisplayName says Dreamshift, and each .lproj's InfoPlist.strings
+ * (localizedNames) gives CFBundleName and CFBundleDisplayName the shown name; LSHasLocalizedDisplayName makes Finder
+ * and the Dock use it.
+ */
+export const SHOWN_NAME = 'Dreamshift';
 
 export function infoPlistEdits(version) {
   return [
     ['CFBundleExecutable', 'string', 'Taskdesk'],
     ['CFBundleName', 'string', 'Taskdesk'],
-    ['CFBundleDisplayName', 'string', 'Taskdesk'],
+    ['CFBundleDisplayName', 'string', SHOWN_NAME],
+    ['LSHasLocalizedDisplayName', 'bool', 'YES'],
     ['CFBundleIdentifier', 'string', APP_ID],
     ['CFBundleShortVersionString', 'string', version],
     ['CFBundleVersion', 'string', version],
     ['CFBundleIconFile', 'string', 'Taskdesk.icns'],
     ['LSMinimumSystemVersion', 'string', MIN_MACOS],
     ['LSApplicationCategoryType', 'string', 'public.app-category.productivity'],
-    ['CFBundleURLTypes', 'json', JSON.stringify([{ CFBundleURLName: 'Taskdesk', CFBundleURLSchemes: ['taskdesk'] }])],
-    ['NSMicrophoneUsageDescription', 'string', 'Taskdesk turns what you say into text when you hold fn (dictation).'],
-    ['NSAppleEventsUsageDescription', 'string', 'Taskdesk opens links in Google Chrome and puts its window next to Chrome.'],
-    // macOS 15+ asks "Allow Taskdesk to find devices on local networks?" (#1283); without this text the alert gives no
-    // reason. Taskdesk itself only needs the local network for a server on it (the rest goes to loopback or out).
+    ['CFBundleURLTypes', 'json', JSON.stringify([{ CFBundleURLName: 'Taskdesk', CFBundleURLSchemes: ['taskdesk', 'dreamshift'] }])], // both names (electron/deeplink.cjs)
+    ['NSMicrophoneUsageDescription', 'string', 'Dreamshift turns what you say into text when you hold fn (dictation).'],
+    ['NSAppleEventsUsageDescription', 'string', 'Dreamshift opens links in Google Chrome and puts its window next to Chrome.'],
+    // macOS 15+ asks "Allow Dreamshift to find devices on local networks?" (#1283); without this text the alert gives no
+    // reason. Dreamshift itself only needs the local network for a server on it (the rest goes to loopback or out).
     ['NSLocalNetworkUsageDescription', 'string', LOCAL_NETWORK_TEXT],
-    ['NSHumanReadableCopyright', 'string', 'MIT License, Taskdesk contributors'],
+    ['NSHumanReadableCopyright', 'string', 'MIT License, Dreamshift contributors (formerly Taskdesk)'],
   ];
+}
+
+/** InfoPlist.strings for every .lproj of the app (SHOWN_NAME): the names macOS shows in each language. Pure. */
+export function localizedNames(name = SHOWN_NAME) {
+  return `"CFBundleName" = "${name}";\n"CFBundleDisplayName" = "${name}";\n`;
+}
+
+/** Writes localizedNames into each `<Resources>/*.lproj` (Electron ships one per language) before signing. */
+function writeLocalizedNames(resources) {
+  for (const d of fs.readdirSync(resources)) if (d.endsWith('.lproj')) fs.writeFileSync(path.join(resources, d, 'InfoPlist.strings'), localizedNames());
 }
 
 /** The same edits for a helper app's Info.plist. Pure. */
@@ -291,6 +312,7 @@ export async function buildMac({ root, electronDir, outRoot, version, arch = hos
       plist(path.join(fw, to, 'Contents', 'Info.plist'), helperPlistEdits(to, version));
     }
     plist(path.join(C, 'Info.plist'), infoPlistEdits(version));
+    writeLocalizedNames(path.join(C, 'Resources'));
     fs.rmSync(path.join(C, 'Resources', 'electron.icns'), { force: true });
     fs.copyFileSync(path.join(root, 'assets', 'Taskdesk.icns'), path.join(C, 'Resources', 'Taskdesk.icns'));
     fs.rmSync(path.join(C, 'Resources', 'default_app.asar'), { force: true });

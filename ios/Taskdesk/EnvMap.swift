@@ -2,8 +2,8 @@ import Foundation
 
 /// Settings › Environments (DevicesView): the pure rules, a port of the web's `envmap.ts` (Android: `EnvMap.kt`); cases:
 /// web/envmap.cases.json (EnvMapTests, the same cases web/envmap.test.ts and Android's EnvMapTest run). One list of every
-/// machine you have: the server, your computers and phones on the Taskdesk network, and the machines agents reach over
-/// SSH. The map centres the Taskdesk service host inside the network area. An SSH environment sits outside it with an
+/// machine you have: the server, your computers and phones on the Dreamshift network, and the machines agents reach over
+/// SSH. The map centres the Dreamshift service host inside the network area. An SSH environment sits outside it with an
 /// "SSH" line. The list under the map groups the same devices. The phone renders the narrow layout. The shared cases
 /// also check the wide layout.
 
@@ -25,7 +25,7 @@ struct EnvInput: Decodable {
     var places: [PlaceItem]
     var devices: [MeshDevice]
     var servers: [EnvServer]
-    /// What the place "mac" (the service this app talks to) is to you: "me" (Taskdesk on this computer, never on the
+    /// What the place "mac" (the service this app talks to) is to you: "me" (Dreamshift on this computer, never on the
     /// phone), "server" or "computer" (a computer the phone is paired with).
     var hub: String
     /// The hub's name when there is no place for it yet.
@@ -40,7 +40,7 @@ struct EnvDevice: Decodable, Equatable, Identifiable {
     /// Working: tasks run there. Online: reachable, idle. Offline: not reachable. Unknown: a saved server this device
     /// does not show (nobody asked it), so no state badge.
     enum State: String, Decodable { case working, online, offline, unknown }
-    /// Inside the Taskdesk network's area, outside it with an SSH line, or only in the list (another saved server).
+    /// Inside the Dreamshift network's area, outside it with an SSH line, or only in the list (another saved server).
     enum Zone: String, Decodable { case net, ssh, list }
 
     var id: String
@@ -48,7 +48,7 @@ struct EnvDevice: Decodable, Equatable, Identifiable {
     var name: String
     var state: State = .online
     var tasks: Int = 0
-    /// the device you use Taskdesk on
+    /// the device you use Dreamshift on
     var me: Bool = false
     /// its name on the network when that is not already its name; the map's This device card shows `netName ?? name`
     var netName: String? = nil
@@ -172,7 +172,7 @@ enum EnvMap {
             out.append(d)
         }
 
-        // The person's devices on the Taskdesk network; one that is their computer running tasks is that place, once.
+        // The person's devices on the Dreamshift network; one that is their computer running tasks is that place, once.
         var used = Set<String>()
         for m in input.devices {
             let p = set(m.place) ? own.first(where: { $0.id == m.place }) : nil
@@ -252,7 +252,7 @@ enum EnvMap {
 
     // MARK: The map
 
-    /// The Taskdesk service host sits at the centre, with network devices in columns on either side.
+    /// The Dreamshift service host sits at the centre, with network devices in columns on either side.
     /// SSH environments sit outside the network area, on the right when wide and below when narrow.
     static func layoutMap(_ devices: [EnvDevice], wide: Bool) -> Layout {
         let hub = devices.first { $0.place == hubId }

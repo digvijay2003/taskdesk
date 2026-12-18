@@ -157,7 +157,7 @@ private fun ComputerCode(api: Api, why: String) {
             }, enabled = !loading) { Text(if (loading) tr("Making a code…") else tr("Show a computer code")) }
         } else {
             val qr = remember(c) { qrBitmap(c) }
-            Image(qr.asImageBitmap(), tr("Invite link for the Taskdesk network"), Modifier.size(200.dp), filterQuality = FilterQuality.None)
+            Image(qr.asImageBitmap(), tr("Invite link for the Dreamshift network"), Modifier.size(200.dp), filterQuality = FilterQuality.None)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { clip.setText(AnnotatedString(c)) }) { Text(tr("Copy the code")) }
                 Text(tr("Valid 30 minutes"), color = p.inkFaint, style = MaterialTheme.typography.bodySmall)

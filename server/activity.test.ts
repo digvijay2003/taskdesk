@@ -13,7 +13,9 @@ process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 fs.mkdirSync(path.join(dir, 'data', 'events'), { recursive: true });
 
 const store = await import('./store.ts');
-const { taskdeskTools, closeQuestionTool } = await import('./tools.ts');
+const { taskdeskTools, closeQuestionTool, callApi } = await import('./tools.ts');
+const { LOCAL_CTX } = await import('./ctx.ts');
+const { serverTextIn } = await import('../web/i18n/server.ts');
 const { register } = await import('./routes/tasks.ts');
 const { Router } = await import('./routes/router.ts');
 register(new Router());
@@ -195,4 +197,13 @@ test('a title cut at its limit never ends in half an emoji (the iPhone cannot re
   await tools(fresh.id).set_title({ title: long });
   assert.equal(store.getTask(fresh.id)!.title, 'a'.repeat(89), 'set_title: the emoji goes whole');
   assert.doesNotMatch(store.getTask(fresh.id)!.title, /[\ud800-\udbff]$/);
+});
+
+test('clearing the conversation leaves the row the app says, in German too', async () => {
+  const t = task('Long chat');
+  store.updateTask(t.id, { sessionId: 's-1' });
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/clear`, {})).status, 200);
+  const row = acts(t.id).find((r) => r[0] === 'clear');
+  assert.equal(row?.[1], 'Conversation cleared: the next message starts a new chat');
+  assert.equal(serverTextIn('de', row![1]), 'Unterhaltung geleert: die nächste Nachricht startet einen neuen Chat');
 });

@@ -1,13 +1,13 @@
 # The Android app
 
-Fully supported: every feature of the iPhone app. Google Play (`dev.taskdesk.mobile`) is coming soon; until then testers get it through our internal test on Google Play (ask us in an [issue](https://github.com/taskdeskdev/taskdesk/issues)), or build it yourself (below). Install and pair: SETUP.md,
+Fully supported: every feature of the iPhone app. Google Play (`dev.dreamshift.mobile`) is coming soon; until then testers get it through our internal test on Google Play (ask us in an [issue](https://github.com/taskdeskdev/taskdesk/issues)), or build it yourself (below). Install and pair: SETUP.md,
 "6b1. Android app". This page is for people who build, pair or host it.
 
 Maintainers: the plan it was built by, the decisions, the security review and how it is released (signing, Google Play)
 are in [maintainers/android.md](maintainers/android.md).
 
 A native Android app (Kotlin + Jetpack Compose) with the features and design of the iPhone app (`ios/`). It talks to
-the same phone listener of a Taskdesk server (`server/mobile.ts`: 127.0.0.1 behind the server's Taskdesk network node, bearer token, the same allowlist) and gets push through
+the same phone listener of a Dreamshift server (`server/mobile.ts`: 127.0.0.1 behind the server's Dreamshift network node, bearer token, the same allowlist) and gets push through
 Firebase Cloud Messaging (FCM) next to APNs in `server/push.ts`. Nothing new on the server's API: whatever the iPhone
 may call, Android may call, and nothing more.
 
@@ -30,20 +30,20 @@ every platform: `web/view.cases.json` (which list a chat is in) runs in `android
 ## Build and try it
 
 ```bash
-./scripts/mesh-android.sh                      # the Taskdesk network's .aar (Go of mesh/go.mod; installs the pinned NDK)
+./scripts/mesh-android.sh                      # the Dreamshift network's .aar (Go of mesh/go.mod; installs the pinned NDK)
 cd android
 ./gradlew assembleDebug testDebugUnitTest      # needs JDK 17 and the Android SDK (ANDROID_HOME or local.properties)
 adb install app/build/outputs/apk/debug/app-debug.apk
 ```
 
 Or take the `taskdesk-android-debug` artifact of the "Android" workflow run of a pull request. Press
-⇧I in your server's Taskdesk and scan the phone code on the app's pairing screen (below; the phone app needs a server). With
+⇧I in your server's Dreamshift and scan the phone code on the app's pairing screen (below; the phone app needs a server). With
 push: set the four `taskdesk.fcm.*` values (android/gradle.properties says where) and the server's
 `TASKDESK_SECRET_FCM_KEY`.
 
-## The Taskdesk network
+## The Dreamshift network
 
-The server's own network (docs/mesh.md) is the phone's only way in: it pairs the phone with the code of Settings › Environments › Taskdesk network › Add a
+The server's own network (docs/mesh.md) is the phone's only way in: it pairs the phone with the code of Settings › Environments › Dreamshift network › Add a
 phone: `taskdesk://join?control=…&target=<name>:5272&key=…&token=…`, scanned or pasted on the pairing screen (or opened
 as a link). The app needs no other app and no VPN. When the camera cannot scan, "Type the code
 instead" takes the server's address and the short code shown under the QR code (docs/phone-setup.md, "Type the code").
@@ -66,7 +66,7 @@ instead" takes the server's address and the short code shown under the QR code (
   a call. Requests wait, go out again and carry an Idempotency-Key by the rule of docs/mesh.md "Requests and the
   connection" (`api/ConnectionRules.kt`, `SendKeys`, `Api.sendRaw`).
   Disconnect (or connecting to another server) stops it and deletes its keys; the device stays listed under Settings ›
-  Places › Taskdesk network until the person removes it there (on the web or in the phone apps).
+  Places › Dreamshift network until the person removes it there (on the web or in the phone apps).
 - `Api` sends every call, `/media` and the live view's WebSocket to the node's proxy `http://127.0.0.1:<port>` with
   `X-Taskdesk-Net: <secret>` next to the bearer token (`base()`, `authorized()`); the proxy forwards to the phone
   listener on the server, which checks the token as always. The network security config allows plain http only
@@ -79,17 +79,17 @@ instead" takes the server's address and the short code shown under the QR code (
 
 Settings › Connectors › Connectors that ask you lists the person's connectors at the level "Asks you" and approves their
 requests with the fingerprint or face. Nothing is added there: every connector, Google and Microsoft too, is added in
-Taskdesk › Connectors, and its sign-in stays on the server. A Google or Microsoft account added on the phone earlier
+Dreamshift › Connectors, and its sign-in stays on the server. A Google or Microsoft account added on the phone earlier
 (its refresh token in the Android Keystore) keeps working until 2027-06-30 (`PHONE_ACCOUNTS_UNTIL`, server/vault.ts):
 each approval still mints one access token for that mode (`vault/OAuth.kt` `token`, `GET /api/vault?platform=android`
-gives the app its client). Its row says "sign in again on the server: Taskdesk › Connectors"; there "Sign in again on
+gives the app its client). Its row says "sign in again on the server: Dreamshift › Connectors"; there "Sign in again on
 the server" moves it to the server under the same name, at "Asks you".
 
 ## The demo, push and privacy
 
 - The demo: "Try the demo" on the pairing screen (`Demo.kt`, tested in `DemoTest`): sample chats answered inside the
   app (`Api` hands every call of the demo pairing to `Demo.handle`; nothing leaves the phone), so people without a
-  Taskdesk and the Play review can use every screen. A reply or a picked step sets the chat to work and it comes back
+  Dreamshift and the Play review can use every screen. A reply or a picked step sets the chat to work and it comes back
   with a done card after a few seconds. Settings › Leave the demo goes back to pairing. It shows the same sample
   chats and to-dos as the other apps: `web/demo.json`, which the build copies alone into the app's assets
   (`demoAssets` in `app/build.gradle.kts`); Android's own samples (the server browser's cards, a chat waiting for room,

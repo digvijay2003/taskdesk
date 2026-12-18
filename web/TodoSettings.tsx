@@ -531,7 +531,7 @@ function CsvImport({ onDone, flash }: { onDone: () => void; flash: Flash }) {
   };
   return (
     <>
-      <SetGroup foot={tr("An export of Jira, Asana, Trello, ClickUp, Notion, Linear or any table with a title column. Taskdesk finds the columns itself and shows them first.")}>
+      <SetGroup foot={tr("An export of Jira, Asana, Trello, ClickUp, Notion, Linear or any table with a title column. Dreamshift finds the columns itself and shows them first.")}>
         <SetRow label={file ? file.name : tr("CSV file")} status={preview ? tr("{open} open of {rows} rows, into {groups}.", { open: preview.open, rows: preview.rows, groups: preview.groups.join(", ") || "—" }) : file ? tr("Reading the file…") : undefined}>
           <label className="tds-file">
             <input type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values" onChange={(e) => (pick(e.target.files?.[0]), (e.target.value = ""))} />

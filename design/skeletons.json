@@ -56,6 +56,16 @@
       }
     },
     {
+      "id": "task-pages",
+      "description": "Later and Scheduled pages (status mark, title + meta, time on the right)",
+      "web": {
+        "file": "web/TaskPages.tsx",
+        "skeletonFile": "web/skeletons.tsx",
+        "skeleton": "TaskPageSkeleton",
+        "reuses": [".tp-list", ".tp-row", ".tp-main", ".tp-text", ".tp-when"]
+      }
+    },
+    {
       "id": "bots",
       "description": "Bots list rows (face avatar, status line, spend)",
       "ios": {

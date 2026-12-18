@@ -10,7 +10,7 @@ import java.util.UUID
 /**
  * The phone apps' request rule (docs/mesh.md, "Requests and the connection"; the same rule as the iPhone's
  * ConnectionRules in ios/Taskdesk/Connection.swift, both run every case of web/connection.cases.json): after a request
- * got no answer, whether it goes out again, after how long, and whether the Taskdesk network's node starts again
+ * got no answer, whether it goes out again, after how long, and whether the Dreamshift network's node starts again
  * first. A request waits for its answer up to its budget (a read 20 s, a send 30 s) before the app says the server
  * cannot be reached.
  */
@@ -69,7 +69,7 @@ object ConnectionRules {
         else -> Failure.NO_ANSWER // timeouts, a lost connection, a reset
     }
 
-    /** A 502 of the Taskdesk network's own proxy (meshclient ErrorHeader): "unreachable" when nothing went out. */
+    /** A 502 of the Dreamshift network's own proxy (meshclient ErrorHeader): "unreachable" when nothing went out. */
     fun failureOfProxyAnswer(header: String?): Failure = if (header == "unreachable") Failure.UNREACHABLE else Failure.NO_ANSWER
 }
 

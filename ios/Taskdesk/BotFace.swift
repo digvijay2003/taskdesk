@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Visual activity state for a Bot's round Taskdesk avatar (matches web/BotFace.tsx).
+/// Visual activity state for a Bot's round Dreamshift avatar (matches web/BotFace.tsx).
 enum BotAvatarState: Equatable {
     case idle
     case working
@@ -33,9 +33,9 @@ enum BotAvatarState: Equatable {
     }
 }
 
-/// A Bot's face format ("g:<glyph>:<color>", color optional; default onboarding mint "g:smile").
-/// Matches web/BotFace.tsx: round circle with the 3/4 Taskdesk ring, expressive eyes/mouth,
-/// and status icons in the 10-o'clock gap.
+/// A Bot's face format ("g:<glyph>:<color>", color optional; default Dreamshift Corona "g:smile").
+/// Matches web/BotFace.tsx: a round pastel head left of centre with a sunrise light in the Bot's own colour on the
+/// upper right of its rim (the light of the Dreamshift icon), expressive eyes/mouth and a status badge on the upper right.
 enum BotGlyph {
     static let defaultFace = "g:smile"
 
@@ -57,17 +57,49 @@ enum BotGlyph {
         ("purple", Color(red: 0.48, green: 0.40, blue: 0.80)), ("pink", Color(red: 0.76, green: 0.35, blue: 0.52)),
     ]
 
-    /// Settings pastel palette matching web/css/bots-parts.css (default "" = onboarding mint).
-    static let pastelChoices: [(id: String, light: Color, dark: Color, dot: Color)] = [
-        ("", Color(red: 0.655, green: 0.953, blue: 0.816), Color(red: 0.525, green: 0.937, blue: 0.675), Color(red: 0.133, green: 0.773, blue: 0.369)), // design-lint: allow Bot avatar pastel palette
-        ("teal", Color(red: 0.600, green: 0.965, blue: 0.894), Color(red: 0.369, green: 0.918, blue: 0.831), Color(red: 0.051, green: 0.580, blue: 0.533)), // design-lint: allow Bot avatar pastel palette
-        ("blue", Color(red: 0.749, green: 0.859, blue: 0.996), Color(red: 0.576, green: 0.773, blue: 0.992), Color(red: 0.145, green: 0.388, blue: 0.922)), // design-lint: allow Bot avatar pastel palette
-        ("purple", Color(red: 0.867, green: 0.839, blue: 0.996), Color(red: 0.769, green: 0.710, blue: 0.992), Color(red: 0.486, green: 0.227, blue: 0.929)), // design-lint: allow Bot avatar pastel palette
-        ("pink", Color(red: 0.984, green: 0.812, blue: 0.910), Color(red: 0.976, green: 0.659, blue: 0.831), Color(red: 0.859, green: 0.153, blue: 0.467)), // design-lint: allow Bot avatar pastel palette
-        ("red", Color(red: 0.996, green: 0.792, blue: 0.792), Color(red: 0.988, green: 0.647, blue: 0.647), Color(red: 0.863, green: 0.149, blue: 0.149)), // design-lint: allow Bot avatar pastel palette
-        ("orange", Color(red: 0.996, green: 0.843, blue: 0.667), Color(red: 0.992, green: 0.729, blue: 0.455), Color(red: 0.918, green: 0.345, blue: 0.047)), // design-lint: allow Bot avatar pastel palette
-        ("yellow", Color(red: 0.996, green: 0.941, blue: 0.541), Color(red: 0.992, green: 0.878, blue: 0.278), Color(red: 0.792, green: 0.541, blue: 0.016)), // design-lint: allow Bot avatar pastel palette
+    /// One Bot colour of web/css/bots-parts.css (`.rim-v-c`): the face in the light and the dark theme and the sunrise light.
+    struct Tint {
+        let id: String
+        let face: UInt32
+        let faceDark: UInt32
+        let light: UInt32
+    }
+
+    /// Settings palette ("" = the default, pastel Dreamshift Corona; "orange" reads Amber, the id stays for saved faces).
+    // design-lint: allow Bot face palette, the hex values of web/css/bots-parts.css
+    static let tints: [Tint] = [
+        Tint(id: "", face: 0xFDC9A4, faceDark: 0xF2A172, light: 0xF56E1E),
+        Tint(id: "teal", face: 0xA9E8DC, faceDark: 0x74D4C4, light: 0x14B8A6),
+        Tint(id: "blue", face: 0xBFD8F8, faceDark: 0x8AB8EC, light: 0x3B82F6),
+        Tint(id: "purple", face: 0xD4CAF6, faceDark: 0xB2A2EB, light: 0x8B5CF6),
+        Tint(id: "pink", face: 0xF4C4DA, faceDark: 0xE695B8, light: 0xEC4899),
+        Tint(id: "red", face: 0xF5C6C2, faceDark: 0xEA948D, light: 0xEF4444),
+        Tint(id: "orange", face: 0xF9D49B, faceDark: 0xE3B060, light: 0xD97706),
+        Tint(id: "yellow", face: 0xF7E3A8, faceDark: 0xE9C86F, light: 0xEAB308),
     ]
+
+    /// The picker's swatches: the face in each theme and the sunrise light.
+    static let pastelChoices: [(id: String, light: Color, dark: Color, glow: Color)] = tints.map {
+        (id: $0.id, light: BotGlyph.color(BotGlyph.rgb($0.face)), dark: BotGlyph.color(BotGlyph.rgb($0.faceDark)), glow: BotGlyph.color(BotGlyph.rgb($0.light)))
+    }
+
+    /// The eyes and mouth on every pastel face.
+    static let ink = BotGlyph.color(BotGlyph.rgb(0x18181B))
+
+    typealias RGB = (r: Double, g: Double, b: Double)
+
+    static func rgb(_ hex: UInt32) -> RGB {
+        (r: Double((hex >> 16) & 0xFF) / 255, g: Double((hex >> 8) & 0xFF) / 255, b: Double(hex & 0xFF) / 255)
+    }
+
+    /// `color-mix(in srgb, a share, b)`.
+    static func mix(_ a: RGB, _ share: Double, _ b: RGB) -> RGB {
+        (r: a.r * share + b.r * (1 - share), g: a.g * share + b.g * (1 - share), b: a.b * share + b.b * (1 - share))
+    }
+
+    static func color(_ c: RGB) -> Color {
+        Color(.sRGB, red: c.r, green: c.g, blue: c.b, opacity: 1) // design-lint: allow Bot face palette of web/css/bots-parts.css
+    }
 
     static func parse(_ face: String) -> (glyph: String, color: String)? {
         let p = face.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
@@ -77,19 +109,35 @@ enum BotGlyph {
 
     static func colorId(_ face: String) -> String {
         guard let c = parse(face)?.color else { return "" }
-        if c == "green" { return "" }
-        return pastelChoices.contains(where: { $0.id == c }) ? c : ""
+        if c == "green" || c == "mint" { return "" }
+        return tints.contains(where: { $0.id == c }) ? c : ""
     }
 
-    static func fillColor(for face: String, dark: Bool) -> Color {
+    static func tint(for face: String) -> Tint {
         let id = colorId(face)
-        let match = pastelChoices.first(where: { $0.id == id }) ?? pastelChoices[0]
-        return dark ? match.dark : match.light
+        return tints.first(where: { $0.id == id }) ?? tints[0]
     }
 
-    static func dotColor(for face: String) -> Color {
-        let id = colorId(face)
-        return (pastelChoices.first(where: { $0.id == id }) ?? pastelChoices[0]).dot
+    /// The face colours of one theme: `face`, the rim's `base` (45 % light into the face), the `light` and its bright `tip`.
+    static func faceColors(for face: String, dark: Bool) -> (face: Color, base: Color, light: Color, tip: Color) {
+        let t = tint(for: face)
+        let f = rgb(dark ? t.faceDark : t.face)
+        let l = rgb(t.light)
+        return (color(f), color(mix(l, 0.45, f)), color(l), color(mix(l, 0.25, (r: 1.0, g: 1.0, b: 1.0))))
+    }
+
+    static func fillColor(for face: String, dark: Bool) -> Color { faceColors(for: face, dark: dark).face }
+
+    /// The Bot's own colour (its sunrise light).
+    static func lightColor(for face: String) -> Color { color(rgb(tint(for: face).light)) }
+
+    /// The picker's name of a colour id.
+    static func colorName(_ id: String) -> String {
+        switch id {
+        case "": return tr("Default")
+        case "orange": return tr("Amber")
+        default: return tr(id)
+        }
     }
 
     static func make(_ glyph: String, _ color: String) -> String { color.isEmpty ? "g:\(glyph)" : "g:\(glyph):\(color)" }
@@ -99,153 +147,190 @@ enum BotGlyph {
     static func title(_ face: String, _ name: String) -> String { [text(face), name].filter { !$0.isEmpty }.joined(separator: " ") }
 }
 
-/// Round onboarding-style Taskdesk Bot avatar with 3/4 ring, expressive eyes/mouth,
-/// on-Bot status indicator in the 10-o'clock gap, and subtle orbital motion while working.
+/// Round Dreamshift Bot avatar (web/BotFace.tsx `Rim`, viewBox 64): the pastel head left of centre, its rim in a soft
+/// base colour with the sunrise light on the upper right, expressive eyes/mouth and the status badge on the upper right.
+/// Working: the light travels once around the head every two beats and the head bobs; Reduce Motion keeps it still.
 struct BotFaceView: View {
     let face: String
     var size: CGFloat = 24
     var state: BotAvatarState = .idle
     var blinking = false
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// The working beat (one bob); the light turns once per two beats, as web `calc(var(--beat) * 2)`.
+    private static let beat = 1.65
+    /// The head's centre in the 64 box (web draws it at 35,33 inside `translate(-6 0)`).
+    static let head = CGPoint(x: 29, y: 33)
+    /// The status badge's centre in the 64 box (web `StateBadge` cx, cy).
+    static let badge = CGPoint(x: 51.6, y: 22.6)
 
     var body: some View {
-        if state == .working {
-            TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { ctx in
-                let phase = ctx.date.timeIntervalSinceReferenceDate * (2 * .pi / 1.65)
-                let dx = CGFloat(sin(phase)) * (size * 0.055)
-                let dy = CGFloat(-abs(cos(phase * 0.5)) * 0.07 + 0.02) * size
-                let tilt = Angle.degrees(sin(phase) * 4.0)
-                let pulse = 0.72 + 0.28 * sin(phase * 1.3)
-                avatarCanvas(pulse: pulse)
-                    .offset(x: dx, y: dy)
-                    .rotationEffect(tilt)
+        ZStack {
+            if state == .working && !reduceMotion {
+                TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { ctx in
+                    let t = ctx.date.timeIntervalSinceReferenceDate
+                    let phase = t * (2 * .pi / Self.beat)
+                    let dx = CGFloat(sin(phase)) * (size * 0.055)
+                    let dy = CGFloat(-abs(cos(phase * 0.5)) * 0.07 + 0.02) * size
+                    let tilt = Angle.degrees(sin(phase) * 4.0)
+                    let turn = Angle.radians(t.truncatingRemainder(dividingBy: 2 * Self.beat) / (2 * Self.beat) * 2 * .pi)
+                    headCanvas(turn: turn)
+                        .offset(x: dx, y: dy)
+                        .rotationEffect(tilt)
+                }
+            } else {
+                headCanvas(turn: .zero)
             }
-            .frame(width: size, height: size)
-        } else {
-            avatarCanvas(pulse: 1)
-                .frame(width: size, height: size)
+            badgeView
+        }
+        .frame(width: size, height: size)
+    }
+
+    private var hasBadge: Bool {
+        switch state {
+        case .question, .passkey, .error, .limit, .done, .sleep: return true
+        case .idle, .working: return false
         }
     }
 
-    private func avatarCanvas(pulse: Double) -> some View {
-        let isDark = scheme == .dark
-        let fill = BotGlyph.fillColor(for: face, dark: isDark)
-        let ringColor = Palette.ink
-        let featureColor = Color(red: 0.094, green: 0.094, blue: 0.106) // design-lint: allow dark eyes on pastel Bot face
-        let dotColor = state == .working ? Palette.live : BotGlyph.dotColor(for: face)
-        let knockout = Palette.bg
+    /// The badge's status kind: the chat list's own icon and colour (StatusMark in Parts.swift).
+    private var badgeKind: StatusKind? {
+        switch state {
+        case .question: return .ask
+        case .passkey: return .approve
+        case .error: return .failed
+        case .limit: return .limit
+        case .done: return .done
+        default: return nil
+        }
+    }
+
+    @ViewBuilder private var badgeView: some View {
+        if hasBadge {
+            let k = size / 64
+            if let kind = badgeKind {
+                // web: the 24 box scaled by 0.94 × 1.48; knockout disc r 11.8, the icon's circle r 10 plus its stroke.
+                let scale = 0.94 * 1.48
+                ZStack {
+                    Circle().fill(Palette.bg)
+                        .frame(width: 23.6 * scale * k, height: 23.6 * scale * k)
+                    Image(systemName: kind.symbol)
+                        .resizable()
+                        .scaledToFit()
+                        .fontWeight(.semibold)
+                        .foregroundStyle(kind.color)
+                        .frame(width: 22 * scale * k, height: 22 * scale * k)
+                }
+                .position(x: Self.badge.x * k, y: Self.badge.y * k)
+            } else {
+                sleepBadge
+            }
+        }
+    }
+
+    /// zZ on the upper right, each letter with a knockout outline in the background colour (web `bot-state-sleep`).
+    private var sleepBadge: some View {
+        Canvas { ctx, sz in
+            let s = min(sz.width, sz.height) / 64.0
+            let ox = (sz.width - 64 * s) / 2
+            let oy = (sz.height - 64 * s) / 2
+            let k = 0.94 * s
+            let c = CGPoint(x: ox + Self.badge.x * s, y: oy + Self.badge.y * s)
+            func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: c.x + x * k, y: c.y + y * k) }
+            var small = Path()
+            small.move(to: p(-10, 2)); small.addLine(to: p(-1.5, 2)); small.addLine(to: p(-10, 11)); small.addLine(to: p(-1.5, 11))
+            var big = Path()
+            big.move(to: p(0.5, -10)); big.addLine(to: p(10.5, -10)); big.addLine(to: p(0.5, 0.5)); big.addLine(to: p(10.5, 0.5))
+            for z in [small, big] {
+                ctx.stroke(z, with: .color(Palette.bg), style: StrokeStyle(lineWidth: 6.8 * k, lineCap: .round, lineJoin: .round))
+                ctx.stroke(z, with: .color(Palette.inkMuted), style: StrokeStyle(lineWidth: 3.1 * k, lineCap: .round, lineJoin: .round))
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func headCanvas(turn: Angle) -> some View {
+        let colors = BotGlyph.faceColors(for: face, dark: scheme == .dark)
+        let ink = BotGlyph.ink
+        let asleep = state == .sleep
 
         return Canvas { ctx, sz in
             let s = min(sz.width, sz.height) / 64.0
-            let cx = sz.width / 2
-            let cy = sz.height / 2
-            let r = 23.0 * s
-
-            // 1. Pastel circular face
-            let faceRect = CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2)
-            ctx.fill(Path(ellipseIn: faceRect), with: .color(fill))
-
-            // 2. Open 3/4 Taskdesk ring (gap centered near 10 o'clock ~ 215 deg)
-            var ring = Path()
-            ring.addArc(
-                center: CGPoint(x: cx, y: cy),
-                radius: r,
-                startAngle: .degrees(-102),
-                endAngle: .degrees(164),
-                clockwise: false
-            )
-            ctx.stroke(ring, with: .color(ringColor), style: StrokeStyle(lineWidth: 4.1 * s, lineCap: .round))
-
-            // 3. Eyes & mouth
-            switch state {
-            case .sleep:
-                var leftEye = Path()
-                leftEye.move(to: CGPoint(x: cx - 9.5 * s, y: cy - 1.5 * s))
-                leftEye.addQuadCurve(to: CGPoint(x: cx - 3.5 * s, y: cy - 1.5 * s), control: CGPoint(x: cx - 6.5 * s, y: cy + 2.0 * s))
-                var rightEye = Path()
-                rightEye.move(to: CGPoint(x: cx + 3.5 * s, y: cy - 1.5 * s))
-                rightEye.addQuadCurve(to: CGPoint(x: cx + 9.5 * s, y: cy - 1.5 * s), control: CGPoint(x: cx + 6.5 * s, y: cy + 2.0 * s))
-                ctx.stroke(leftEye, with: .color(featureColor), style: StrokeStyle(lineWidth: 3.0 * s, lineCap: .round))
-                ctx.stroke(rightEye, with: .color(featureColor), style: StrokeStyle(lineWidth: 3.0 * s, lineCap: .round))
-                var mouth = Path()
-                mouth.move(to: CGPoint(x: cx - 4.0 * s, y: cy + 8.0 * s))
-                mouth.addLine(to: CGPoint(x: cx + 4.0 * s, y: cy + 8.0 * s))
-                ctx.stroke(mouth, with: .color(featureColor), style: StrokeStyle(lineWidth: 2.8 * s, lineCap: .round))
-
-            case .done:
-                var leftEye = Path()
-                leftEye.move(to: CGPoint(x: cx - 9.5 * s, y: cy - 1.5 * s))
-                leftEye.addQuadCurve(to: CGPoint(x: cx - 3.5 * s, y: cy - 1.5 * s), control: CGPoint(x: cx - 6.5 * s, y: cy - 6.0 * s))
-                var rightEye = Path()
-                rightEye.move(to: CGPoint(x: cx + 3.5 * s, y: cy - 1.5 * s))
-                rightEye.addQuadCurve(to: CGPoint(x: cx + 9.5 * s, y: cy - 1.5 * s), control: CGPoint(x: cx + 6.5 * s, y: cy - 6.0 * s))
-                ctx.stroke(leftEye, with: .color(featureColor), style: StrokeStyle(lineWidth: 3.0 * s, lineCap: .round))
-                ctx.stroke(rightEye, with: .color(featureColor), style: StrokeStyle(lineWidth: 3.0 * s, lineCap: .round))
-                var smile = Path()
-                smile.move(to: CGPoint(x: cx - 6.5 * s, y: cy + 6.5 * s))
-                smile.addQuadCurve(to: CGPoint(x: cx + 6.5 * s, y: cy + 6.5 * s), control: CGPoint(x: cx, y: cy + 12.5 * s))
-                ctx.stroke(smile, with: .color(featureColor), style: StrokeStyle(lineWidth: 3.2 * s, lineCap: .round))
-
-            case .question, .passkey, .error, .limit:
-                let er = 3.1 * s
-                ctx.fill(Path(ellipseIn: CGRect(x: cx - 6.2 * s - er, y: cy - 3.5 * s - er, width: er * 2, height: er * 2)), with: .color(featureColor))
-                ctx.fill(Path(ellipseIn: CGRect(x: cx + 6.2 * s - er, y: cy - 3.5 * s - er, width: er * 2, height: er * 2)), with: .color(featureColor))
-                let mr = 2.6 * s
-                ctx.fill(Path(ellipseIn: CGRect(x: cx - mr, y: cy + 8.0 * s - mr, width: mr * 2, height: mr * 2)), with: .color(featureColor))
-
-            case .idle, .working:
-                let ew = 4.2 * s
-                let eh = (blinking ? 2.8 : 7.4) * s
-                let lEye = RoundedRectangle(cornerRadius: ew / 2).path(in: CGRect(x: cx - 6.2 * s - ew / 2, y: cy - 3.5 * s - eh / 2, width: ew, height: eh))
-                let rEye = RoundedRectangle(cornerRadius: ew / 2).path(in: CGRect(x: cx + 6.2 * s - ew / 2, y: cy - 3.5 * s - eh / 2, width: ew, height: eh))
-                ctx.fill(lEye, with: .color(featureColor))
-                ctx.fill(rEye, with: .color(featureColor))
-                var smile = Path()
-                smile.move(to: CGPoint(x: cx - 6.2 * s, y: cy + 6.2 * s))
-                smile.addQuadCurve(to: CGPoint(x: cx + 6.2 * s, y: cy + 6.2 * s), control: CGPoint(x: cx, y: cy + 12.2 * s))
-                ctx.stroke(smile, with: .color(featureColor), style: StrokeStyle(lineWidth: 3.2 * s, lineCap: .round))
+            let ox = (sz.width - 64 * s) / 2
+            let oy = (sz.height - 64 * s) / 2
+            func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: ox + x * s, y: oy + y * s) }
+            func circle(_ r: CGFloat) -> Path {
+                let c = p(Self.head.x, Self.head.y)
+                return Path(ellipseIn: CGRect(x: c.x - r * s, y: c.y - r * s, width: 2 * r * s, height: 2 * r * s))
             }
+            func line(_ w: CGFloat) -> StrokeStyle { StrokeStyle(lineWidth: w * s, lineCap: .round, lineJoin: .round) }
 
-            // 4. Status indicator in the 10-o'clock gap
-            let bx = cx - 17.0 * s
-            let by = cy - 14.5 * s
-            switch state {
-            case .idle:
-                let dr = 4.6 * s
-                ctx.fill(Path(ellipseIn: CGRect(x: bx - dr, y: by - dr, width: dr * 2, height: dr * 2)), with: .color(dotColor))
-            case .working:
-                let haloR = 7.2 * s * CGFloat(0.85 + 0.25 * pulse)
-                ctx.fill(Path(ellipseIn: CGRect(x: bx - haloR, y: by - haloR, width: haloR * 2, height: haloR * 2)), with: .color(dotColor.opacity(0.28 * pulse)))
-                let dr = 4.8 * s
-                ctx.fill(Path(ellipseIn: CGRect(x: bx - dr, y: by - dr, width: dr * 2, height: dr * 2)), with: .color(dotColor))
-            case .done:
-                let kr = 11.2 * s
-                ctx.fill(Path(ellipseIn: CGRect(x: bx - kr, y: by - kr, width: kr * 2, height: kr * 2)), with: .color(knockout))
-                let br = 9.0 * s
-                ctx.stroke(Path(ellipseIn: CGRect(x: bx - br, y: by - br, width: br * 2, height: br * 2)), with: .color(Palette.inkFaint), lineWidth: 2.4 * s)
-                var chk = Path()
-                chk.move(to: CGPoint(x: bx - 4.0 * s, y: by + 0.5 * s))
-                chk.addLine(to: CGPoint(x: bx - 1.0 * s, y: by + 3.5 * s))
-                chk.addLine(to: CGPoint(x: bx + 4.5 * s, y: by - 3.2 * s))
-                ctx.stroke(chk, with: .color(Palette.inkFaint), style: StrokeStyle(lineWidth: 2.4 * s, lineCap: .round, lineJoin: .round))
-            case .question, .passkey:
-                let kr = 11.2 * s
-                ctx.fill(Path(ellipseIn: CGRect(x: bx - kr, y: by - kr, width: kr * 2, height: kr * 2)), with: .color(knockout))
-                let br = 9.0 * s
-                ctx.stroke(Path(ellipseIn: CGRect(x: bx - br, y: by - br, width: br * 2, height: br * 2)), with: .color(Palette.info), lineWidth: 2.4 * s)
-                let q = Text("?").font(.system(size: 13.0 * s, weight: .bold)).foregroundStyle(Palette.info)
-                ctx.draw(q, at: CGPoint(x: bx, y: by))
-            case .error, .limit:
-                let tone = state == .limit ? Palette.priority : Palette.danger
-                let kr = 11.2 * s
-                ctx.fill(Path(ellipseIn: CGRect(x: bx - kr, y: by - kr, width: kr * 2, height: kr * 2)), with: .color(knockout))
-                let br = 9.0 * s
-                ctx.stroke(Path(ellipseIn: CGRect(x: bx - br, y: by - br, width: br * 2, height: br * 2)), with: .color(tone), lineWidth: 2.4 * s)
-                let bang = Text("!").font(.system(size: 13.0 * s, weight: .bold)).foregroundStyle(tone)
-                ctx.draw(bang, at: CGPoint(x: bx, y: by))
-            case .sleep:
-                let zz = Text("zZ").font(.system(size: 11.5 * s, weight: .bold, design: .rounded)).foregroundStyle(Palette.inkMuted) // i18n-ignore: sleeping symbol
-                ctx.draw(zz, at: CGPoint(x: bx - 1.0 * s, y: by - 1.0 * s))
+            var head = ctx
+            head.opacity = asleep ? 0.82 : 1
+            head.drawLayer { h in
+                // 1. Pastel face and the rim's base colour all around.
+                h.fill(circle(22.5), with: .color(colors.face))
+                h.stroke(circle(22.5), with: .color(colors.base), lineWidth: 3 * s)
+
+                // 2. The sunrise light: a gradient from nothing (lower left) to the bright tip (upper right), with a soft glow.
+                var light = h
+                light.opacity = asleep ? 0.6 : 1
+                light.drawLayer { l in
+                    let c = p(Self.head.x, Self.head.y)
+                    l.translateBy(x: c.x, y: c.y)
+                    l.rotate(by: turn)
+                    l.translateBy(x: -c.x, y: -c.y)
+                    let gradient = Gradient(stops: [
+                        .init(color: colors.light.opacity(0), location: 0.25),
+                        .init(color: colors.light, location: 0.6),
+                        .init(color: colors.tip, location: 1),
+                    ])
+                    let shading = GraphicsContext.Shading.linearGradient(gradient, startPoint: p(9, 53), endPoint: p(49, 13))
+                    var glow = l
+                    glow.opacity = 0.55
+                    glow.addFilter(.blur(radius: 1 * s))
+                    glow.stroke(circle(23), with: shading, lineWidth: 5 * s)
+                    l.stroke(circle(22.5), with: shading, lineWidth: 4.6 * s)
+                }
+
+                // 3. Eyes.
+                switch state {
+                case .sleep, .done:
+                    let cy: CGFloat = state == .sleep ? 36.3 : 26.7
+                    var eyes = Path()
+                    eyes.move(to: p(18.6, 32.5)); eyes.addQuadCurve(to: p(25.4, 32.5), control: p(22, cy))
+                    eyes.move(to: p(32.6, 32.5)); eyes.addQuadCurve(to: p(39.4, 32.5), control: p(36, cy))
+                    h.stroke(eyes, with: .color(ink), style: line(3.8))
+                default:
+                    let ew: CGFloat = 5.5
+                    let eh: CGFloat = blinking ? 3.6 : 10
+                    let ey: CGFloat = 29.6 - eh / 2
+                    for ex in [CGFloat(20.5), 32] {
+                        let r = CGRect(x: ox + ex * s, y: oy + ey * s, width: ew * s, height: eh * s)
+                        h.fill(RoundedRectangle(cornerRadius: ew * s / 2).path(in: r), with: .color(ink))
+                    }
+                }
+
+                // 4. Mouth.
+                switch state {
+                case .sleep:
+                    var m = Path()
+                    m.move(to: p(25.4, 42)); m.addLine(to: p(32.6, 42))
+                    h.stroke(m, with: .color(ink), style: line(3.3))
+                case .error, .limit:
+                    var m = Path()
+                    m.move(to: p(24.2, 43.4)); m.addQuadCurve(to: p(33.8, 43.4), control: p(29, 39.2))
+                    h.stroke(m, with: .color(ink), style: line(3.6))
+                case .question, .passkey:
+                    let c = p(29, 42)
+                    let r = 2.9 * s
+                    h.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)), with: .color(ink))
+                default:
+                    var m = Path()
+                    m.move(to: p(24, 40.4)); m.addQuadCurve(to: p(34, 40.4), control: p(29, 45.6))
+                    h.stroke(m, with: .color(ink), style: line(3.6))
+                }
             }
         }
     }
@@ -275,7 +360,7 @@ struct BotFacePicker: View {
                         )
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(c.id.isEmpty ? tr("Default") : tr(c.id))
+                .accessibilityLabel(BotGlyph.colorName(c.id))
             }
         }
         .frame(maxWidth: .infinity)

@@ -135,7 +135,7 @@ test('a server this app created: its menu items and dialogs in German', () => {
   assert.equal(de('Delete This Server at {provider}…', { provider: 'Hetzner' }), 'Diesen Server bei Hetzner löschen …');
   assert.equal(de('Server at {provider} Not Joined ({server})…', { provider: 'Hetzner', server: 'taskdesk' }), 'Server bei Hetzner nicht verbunden (taskdesk) …');
   assert.match(de('Created {time}, id {id}. {provider} bills it until you delete it. Connect to it from File › Set Up a New Server…, or delete it in {provider}’s console.', { time: '1.1.2027', id: '42', provider: 'Hetzner' }), /Datei › Neuen Server einrichten …/);
-  assert.equal(de('Your Taskdesk server is ready'), 'Dein Taskdesk-Server ist bereit');
+  assert.equal(de('Your Dreamshift server is ready'), 'Dein Dreamshift-Server ist bereit');
 });
 
 test('Spanish keeps every placeholder and covers every key the app uses', () => {

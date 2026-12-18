@@ -144,7 +144,7 @@ object BotRules {
 
     /**
      * What Save sends (task action `bot`), and the rename that keeps the title on the Bot's own "🤖 Name" (web Bots.tsx
-     * `BotSettings.save`). `shared`: a Taskdesk of several people (team, manager, notify and the owner go along);
+     * `BotSettings.save`). `shared`: a Dreamshift of several people (team, manager, notify and the owner go along);
      * `taskOwner`: the task's owner; `offerTo`: the person an open offer goes to (task.ownerOffer).
      */
     data class Edit(

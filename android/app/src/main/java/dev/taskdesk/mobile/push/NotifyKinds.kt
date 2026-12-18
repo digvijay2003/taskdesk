@@ -34,11 +34,11 @@ object NotifyKinds {
         return if (n == 0) tr("All") else tr("{n} of {total}", "n" to total - n, "total" to total)
     }
 
-    /** What the test button shows, from POST /api/push/test (null: Taskdesk did not answer). */
+    /** What the test button shows, from POST /api/push/test (null: Dreamshift did not answer). */
     fun testResult(sent: Int?, configured: Boolean?): String = when {
-        sent == null -> tr("Taskdesk is not reachable.")
-        configured == false -> tr("Taskdesk cannot reach this phone: no Firebase key and no push relay. Its admin sets the key, or leaves TASKDESK_PUSH_RELAY on.")
+        sent == null -> tr("Dreamshift is not reachable.")
+        configured == false -> tr("Dreamshift cannot reach this phone: no Firebase key and no push relay. Its admin sets the key, or leaves TASKDESK_PUSH_RELAY on.")
         sent > 0 -> tr("Sent. It arrives in a few seconds.")
-        else -> tr("Not sent: no phone registered or Firebase refused it. See the Taskdesk log.")
+        else -> tr("Not sent: no phone registered or Firebase refused it. See the Dreamshift log.")
     }
 }

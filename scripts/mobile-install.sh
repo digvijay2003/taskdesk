@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
-# Builds the Taskdesk app (ios/, iPhone and iPad) and installs it on every paired iPhone and iPad (USB cable, or the same Wi-Fi after the first install), then pairs it.
+# Builds the Dreamshift app (ios/, iPhone and iPad) and installs it on every paired iPhone and iPad (USB cable, or the same Wi-Fi after the first install), then pairs it.
 # Needs Xcode with the iOS platform, xcodegen (brew install xcodegen) and an Apple ID in Xcode › Settings › Accounts.
 # Without that Apple ID it signs with a provisioning profile already on this Mac (scripts/ios-profile.py), as long as
 # one fits; a build that fails stops here with Xcode's own error.
 # TASKDESK_TEAM: your Apple developer team id (default: the team of the first "Apple Development" certificate).
 # TASKDESK_BUNDLE_ID: the app's bundle id (default dev.taskdesk.mobile). Set it to update an app that was installed
 #   under another id; a new id installs a second app next to the old one, which has to be paired again.
-# TASKDESK_PAIR: what happens after the install (the phone app needs a Taskdesk server, TAS-298):
+# TASKDESK_PAIR: what happens after the install (the phone app needs a Dreamshift server, TAS-298):
 #   skip (default)           keep the pairing the app already has
-#   taskdesk://join?…        a phone code of a server's Taskdesk network (docs/mesh.md; ⇧I, or Settings › Environments ›
-#                            Taskdesk network › Add a phone): joins and pairs; it holds a key, keep it private
+#   taskdesk://join?…        a phone code of a server's Dreamshift network (docs/mesh.md; ⇧I, or Settings › Environments ›
+#                            Dreamshift network › Add a phone): joins and pairs; it holds a key, keep it private
 #   (`local` from older setups means skip now; old taskdesk://pair links are refused)
 # Installs over the air (TASKDESK_OTA) are gone with Tailscale: a phone away from this Mac gets the app from TestFlight.
 # TASKDESK_PUSH: auto (default) tries a build with push notifications first and builds without when the team cannot
-#   sign them (a free Apple ID); off builds without push at once. Push also needs an APNs key on the Taskdesk side
+#   sign them (a free Apple ID); off builds without push at once. Push also needs an APNs key on the Dreamshift side
 #   (scripts/push-key.sh) and TASKDESK_APNS_TOPIC=<your bundle id> there. docs/iphone.md has the whole guide.
 # These can also go into ~/.taskdesk/mobile.env (KEY=value lines), so every run uses them; the environment wins.
 set -euo pipefail
@@ -27,7 +27,7 @@ if [ -r "$CONF" ]; then
 fi
 export TASKDESK_BUNDLE_ID="${TASKDESK_BUNDLE_ID:-dev.taskdesk.mobile}"
 PAIR="${TASKDESK_PAIR:-skip}"
-[ "$PAIR" != local ] || PAIR=skip  # the Taskdesk on this Mac has no phone listener any more
+[ "$PAIR" != local ] || PAIR=skip  # the Dreamshift on this Mac has no phone listener any more
 PUSH="${TASKDESK_PUSH:-auto}"
 case "$PUSH" in auto|off) ;; *) echo "TASKDESK_PUSH must be auto or off." >&2; exit 1 ;; esac
 if [ -n "${TASKDESK_OTA:-}" ]; then
@@ -36,7 +36,7 @@ if [ -n "${TASKDESK_OTA:-}" ]; then
 fi
 case "$PAIR" in
   skip | taskdesk://join\?*) ;;
-  taskdesk://pair\?*) echo "TASKDESK_PAIR is an old Tailscale link: make a phone code in Settings › Environments › Taskdesk network on a device that is in already." >&2; exit 1 ;;
+  taskdesk://pair\?*) echo "TASKDESK_PAIR is an old Tailscale link: make a phone code in Settings › Environments › Dreamshift network on a device that is in already." >&2; exit 1 ;;
   *) echo "TASKDESK_PAIR must be skip or a phone code (taskdesk://join?…)." >&2; exit 1 ;;
 esac
 TEAM="${TASKDESK_TEAM:-$(security find-certificate -c 'Apple Development' -p 2>/dev/null | openssl x509 -noout -subject 2>/dev/null | sed -n 's/.*OU=\([A-Z0-9]*\).*/\1/p')}"
@@ -84,7 +84,7 @@ build_errors() { grep -E 'error:|BUILD FAILED' "$LOG" | sed 's/^.*error: /  /' |
 # Everything xcodebuild says goes into $LOG; a build that fails leaves no app behind.
 build() {
   "$(git rev-parse --show-toplevel)/scripts/onepassword-sdk-ios.sh"  # the 1Password SDK the app bundles
-  "$(git rev-parse --show-toplevel)/scripts/mesh-ios.sh"  # the Taskdesk network (gomobile, pinned Go)
+  "$(git rev-parse --show-toplevel)/scripts/mesh-ios.sh"  # the Dreamshift network (gomobile, pinned Go)
   # With push also the notification extension's Keychain group (the sealing key, ios/Taskdesk/PushSeal.swift).
   TASKDESK_TEAM="$TEAM" TASKDESK_ENTITLEMENTS="$1" TASKDESK_NOTIFY_ENTITLEMENTS="${1:+TaskdeskNotify/TaskdeskNotify.entitlements}" TASKDESK_AUTOFILL_ENTITLEMENTS="${1:+TaskdeskAutoFill/TaskdeskAutoFill.entitlements}" TASKDESK_SHARE_ENTITLEMENTS="${1:+TaskdeskShare/TaskdeskShare.entitlements}" xcodegen generate --quiet
   rm -rf "$APP"
@@ -160,7 +160,7 @@ elif grep -qE "No Accounts|No profiles for|No signing certificate|requires a pro
 else
   echo "The build failed, nothing was installed:" >&2; build_errors >&2; exit 1
 fi
-if [ "$WITH_PUSH" = 1 ]; then echo "Built with push notifications (the Taskdesk side needs an APNs key: scripts/push-key.sh)."
+if [ "$WITH_PUSH" = 1 ]; then echo "Built with push notifications (the Dreamshift side needs an APNs key: scripts/push-key.sh)."
 else echo "Built without push notifications: the app works, open it to see what needs you (docs/iphone.md, \"Push\")."; fi
 pair() {
   case "$PAIR" in

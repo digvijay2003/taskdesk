@@ -3,7 +3,7 @@ import Network
 import Security
 import TaskdeskNet
 
-/// A server on the Taskdesk network (docs/mesh.md): its control URL (the server's own Headscale) and its name and
+/// A server on the Dreamshift network (docs/mesh.md): its control URL (the server's own Headscale) and its name and
 /// phone port on the network ("taskdesk:5272"). Pairing with a `taskdesk://join?…` code sets it.
 struct MeshServer: Equatable, Codable {
     var control: String
@@ -24,7 +24,7 @@ struct MeshServer: Equatable, Codable {
     var controlHost: String { URLComponents(string: control)?.host ?? control }
 }
 
-/// The Taskdesk network inside the app: mesh/mobile (Go, gomobile, scripts/mesh-ios.sh) runs a userspace node of the
+/// The Dreamshift network inside the app: mesh/mobile (Go, gomobile, scripts/mesh-ios.sh) runs a userspace node of the
 /// server's own network and a proxy on 127.0.0.1 that only answers requests carrying its per-start secret. No VPN
 /// profile, no Network Extension, no other VPN app: only the app's own requests go over it.
 ///
@@ -223,7 +223,7 @@ enum MeshNet {
             return true
         }
         guard go else { return }
-        ErrorLog.add("Taskdesk network: started again (\(reason))")
+        ErrorLog.add("Dreamshift network: started again (\(reason))")
         queue.async { MobileStop() }
         // Right away, so the next request (often the list's refresh) finds it ready. Not in the background.
         if startAgain, lock.withLock({ inFront }) { Task.detached { _ = try? await ensure(server) } }
@@ -304,7 +304,7 @@ enum MeshNet {
         // No node now (the app is in the background): only remember the interface for the next start.
         guard server != nil else { return tell(usable ? primary : "") }
         lock.withLock { lastChange = Date() }
-        ErrorLog.add("Taskdesk network: the phone's network changed (\(usable ? primary.isEmpty ? "usable" : primary : "none"))")
+        ErrorLog.add("Dreamshift network: the phone's network changed (\(usable ? primary.isEmpty ? "usable" : primary : "none"))")
         tell(usable ? primary : "")
         if usable { DispatchQueue.main.async { NotificationCenter.default.post(name: changed, object: nil) } }
     }
@@ -368,7 +368,7 @@ enum MeshNet {
         }
     }
 
-    /// The server on the Taskdesk network the app is on now (nil: the demo, or none).
+    /// The server on the Dreamshift network the app is on now (nil: the demo, or none).
     private static func currentServer() -> MeshServer? {
         UserDefaults.standard.data(forKey: "mesh").flatMap { try? JSONDecoder().decode(MeshServer.self, from: $0) }
     }

@@ -3,8 +3,8 @@
 // Chrome on the server has no passkeys of its own (no Touch ID, no iCloud Keychain, no Bluetooth for a phone), and its
 // own passkey dialog is browser UI the live view never shows: a site's "Sign in with passkey" just hung. Now:
 //   1. PAGE_SCRIPT runs in every page of the server browser (passkeyrelay.ts). navigator.credentials.get / create
-//      with a publicKey hand the request to Taskdesk through a CDP binding instead of Chrome's dialog.
-//   2. Taskdesk sends it over the Mac channel. The Mac opens a tab of the same site (origin) in its Taskdesk Chrome
+//      with a publicKey hand the request to Dreamshift through a CDP binding instead of Chrome's dialog.
+//   2. Dreamshift sends it over the Mac channel. The Mac opens a tab of the same site (origin) in its Dreamshift Chrome
 //      and makes the same call there (macScript): macOS shows its passkey sheet (Touch ID, iCloud Keychain, the iPhone).
 //   3. The answer goes back and the page gets a credential object as if Chrome had made it.
 // The site sees one ordinary passkey sign-in: the challenge is the server page's, the origin is the same site, the
@@ -57,7 +57,7 @@ const dec = (v) => {
  */
 export const PAGE_SCRIPT = `(() => {
   if (globalThis[${JSON.stringify(DONE)}] || !globalThis.navigator || !navigator.credentials) return;
-  // Taskdesk adds the binding again after each navigation, maybe after this script ran: looked up at each call.
+  // Dreamshift adds the binding again after each navigation, maybe after this script ran: looked up at each call.
   const send = (text) => globalThis[${JSON.stringify(BINDING)}](text);
   const linked = () => typeof globalThis[${JSON.stringify(BINDING)}] === 'function';
   ${CODEC}

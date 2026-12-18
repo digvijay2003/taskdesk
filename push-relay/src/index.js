@@ -1,4 +1,4 @@
-// Taskdesk push relay (Cloudflare Worker). A self-hosted Taskdesk server has no Apple push key for the public iPhone
+// Dreamshift push relay (Cloudflare Worker). A self-hosted Dreamshift server has no Apple push key for the public iPhone
 // app and no Firebase key for the public Android app, so it sends through here (server/pushrelay.ts). What the relay
 // sees and keeps is the minimum to deliver:
 //   - a phone's push token (APNs or FCM), its environment and the hash of a secret (one row per server that signed the
@@ -6,7 +6,7 @@
 //     token is gone),
 //   - per send: the phone's handle, an encrypted blob only the phone can open (AES-256-GCM with a key the phone gave
 //     its own server), the badge number and an opaque collapse id. Never a task, a question or a name.
-// The notification Apple delivers always says "Taskdesk / A chat needs you"; the app's notification service extension
+// The notification Apple delivers always says "Dreamshift / A chat needs you"; the app's notification service extension
 // (ios/TaskdeskNotify) replaces that with the decrypted text on the phone. Without the key nobody can put their own
 // text on the screen. Android gets a data message only (no notification of Firebase's own): `e` = the blob; the app
 // (android/: push/PushSeal.kt) opens it and shows the notification itself.
@@ -19,7 +19,7 @@
 const BASE = '/api/taskdesk-push/v1';
 const MAX_BODY = 8 * 1024;
 export const LIMITS = { registerPerHour: 20, sendPerHour: 200, sendPerDay: 2000 };
-/** A phone may save several Taskdesk servers and each signs it up on its own: rows kept per push token. */
+/** A phone may save several Dreamshift servers and each signs it up on its own: rows kept per push token. */
 export const MAX_PER_TOKEN = 8;
 /** Only a row unused for this long (30 days) may be cleared when a token is at MAX_PER_TOKEN. */
 export const STALE_MS = 30 * 86400_000;
@@ -29,7 +29,7 @@ const FCM_TOKEN_RE = /^[A-Za-z0-9_:-]{100,4096}$/;
 const ID_RE = /^[A-Za-z0-9_-]{16,64}$/;
 const SEALED_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 const COLLAPSE_RE = /^[A-Za-z0-9_-]{1,64}$/;
-export const GENERIC = { title: 'Taskdesk', body: 'A chat needs you' };
+export const GENERIC = { title: 'Dreamshift', body: 'A chat needs you' };
 
 const json = (status, body, headers = {}) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers } });
 
@@ -252,7 +252,7 @@ async function register(req, env) {
     ]);
     return json(200, { ok: true, handle, secret });
   }
-  // One row per sign-up: a phone with several Taskdesk servers is signed up by each of them (its own handle and
+  // One row per sign-up: a phone with several Dreamshift servers is signed up by each of them (its own handle and
   // secret), and the other servers' handles keep working. Never let an unauthenticated sign-up evict another server's
   // active row: only rows unused for STALE_MS (30 days) may be cleared at MAX_PER_TOKEN, otherwise refuse with 429.
   const countRow = await env.DB.prepare('SELECT COUNT(*) AS n FROM devices WHERE token = ?').bind(b.token).first();

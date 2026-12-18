@@ -5,7 +5,7 @@ import { withItems } from './chatitem.ts';
 
 const FLAG = '`--dangerously-bypass-hook-trust` is enabled. Enabled hooks may run without review for this invocation.';
 const moved = { id: 'a', at: 1000, kind: 'activity', act: 'provider', text: 'Moved from OpenAI Codex to Google Antigravity 2: OpenAI Codex is out of quota; back to Claude when it has room', labelKey: 'Moved from {from} to {to}: {name} is out of quota; back to {home} when it has room', labelVars: { from: 'OpenAI Codex', to: 'Google Antigravity 2', name: 'OpenAI Codex', home: 'Claude' } };
-const note = { id: 'u', at: 1010, kind: 'user', by: 'system', mode: 'continue', text: 'OpenAI Codex ran out of quota (Your workspace is out of credits). Taskdesk moved this chat to Google Antigravity 2. Continue where you stopped.' };
+const note = { id: 'u', at: 1010, kind: 'user', by: 'system', mode: 'continue', text: 'OpenAI Codex ran out of quota (Your workspace is out of credits). Dreamshift moved this chat to Google Antigravity 2. Continue where you stopped.' };
 
 test('Codex hook-trust warning: hidden as a status or error row, with or without backticks', () => {
   assert.ok(isOwnFlagNotice(FLAG));
@@ -18,14 +18,14 @@ test('Codex hook-trust warning: hidden as a status or error row, with or without
 
 test('usage-limit move: the agent note right after its activity row is hidden', () => {
   assert.ok(hiddenRow(note, moved));
-  const signedOut = { ...note, text: 'OpenAI Codex is signed out (Log in again). Taskdesk moved this chat to Google Antigravity 2. Continue where you stopped.' };
+  const signedOut = { ...note, text: 'OpenAI Codex is signed out (Log in again). Dreamshift moved this chat to Google Antigravity 2. Continue where you stopped.' };
   assert.ok(hiddenRow(signedOut, moved));
   // An old stored event: "task" instead of "chat", with its label already set.
-  assert.ok(hiddenRow({ ...note, text: note.text.replace('chat', 'task'), labelKey: '{from} ran out of quota ({why}). Taskdesk moved this task to {to}. Continue where you stopped.', labelVars: { from: 'OpenAI Codex', why: 'x', to: 'Google Antigravity 2' } }, moved));
+  assert.ok(hiddenRow({ ...note, text: note.text.replace('chat', 'task'), labelKey: '{from} ran out of quota ({why}). Dreamshift moved this task to {to}. Continue where you stopped.', labelVars: { from: 'OpenAI Codex', why: 'x', to: 'Google Antigravity 2' } }, moved));
   // The automatic fallback's move note ("{to} has room while {from} is at its usage limit…").
-  const fallback = { ...note, at: 1020, text: 'Google Antigravity 2 has room while OpenAI Codex is at its usage limit. Taskdesk moved this chat to Google Antigravity 2. Continue where you stopped.' };
+  const fallback = { ...note, at: 1020, text: 'Google Antigravity 2 has room while OpenAI Codex is at its usage limit. Dreamshift moved this chat to Google Antigravity 2. Continue where you stopped.' };
   assert.ok(hiddenRow(fallback, moved));
-  assert.ok(hiddenRow({ ...fallback, labelKey: '{to} has room while {from} is at its usage limit. Taskdesk moved this task to {to}. Continue where you stopped.', labelVars: { from: 'OpenAI Codex', to: 'Google Antigravity 2' } }, moved));
+  assert.ok(hiddenRow({ ...fallback, labelKey: '{to} has room while {from} is at its usage limit. Dreamshift moved this task to {to}. Continue where you stopped.', labelVars: { from: 'OpenAI Codex', to: 'Google Antigravity 2' } }, moved));
   assert.ok(!hiddenRow({ ...fallback, text: fallback.text.replace('OpenAI Codex', 'Claude') }, moved), 'another move');
 });
 
@@ -66,8 +66,8 @@ test('login-expired status and raw auth error echo are hidden when the login ban
 });
 
 test('consecutive duplicate system/status notes collapse into one row', () => {
-  const inbox1 = { id: 'i1', at: 100, kind: 'user', by: 'system', text: '[Taskdesk Inbox: new automatic message in thread t1] Sort it.' };
-  const inbox2 = { id: 'i2', at: 101, kind: 'user', by: 'system', text: '[Taskdesk Inbox: new automatic message in thread t1] Sort it.' };
+  const inbox1 = { id: 'i1', at: 100, kind: 'user', by: 'system', text: '[Dreamshift Inbox: new automatic message in thread t1] Sort it.' };
+  const inbox2 = { id: 'i2', at: 101, kind: 'user', by: 'system', text: '[Dreamshift Inbox: new automatic message in thread t1] Sort it.' };
   const s1 = { id: 's1', at: 200, kind: 'status', text: 'Waiting for room.' };
   const s2 = { id: 's2', at: 201, kind: 'status', text: 'Waiting for room.' };
   const p1 = { id: 'p1', at: 300, kind: 'user', by: 'person', text: 'Continue.' };
@@ -78,7 +78,7 @@ test('consecutive duplicate system/status notes collapse into one row', () => {
 test('other limit banners (no-model, usage limit, failed, removed) suppress matching status/error rows', () => {
   const noModel = { id: 'nm', at: 10, kind: 'status', text: 'No AI model is connected yet. Connect one in Settings › AI providers (⇧A), then reply to go on.' };
   const usage = { id: 'ul', at: 20, kind: 'status', text: 'Claude hit its usage limit. Switch the account or provider (⇧A) to go on.' };
-  const failed = { id: 'fl', at: 30, kind: 'status', text: 'Codex could not finish the turn: 500 error. Taskdesk goes on when another subscription has room.' };
+  const failed = { id: 'fl', at: 30, kind: 'status', text: 'Codex could not finish the turn: 500 error. Dreamshift goes on when another subscription has room.' };
   const removed = { id: 'rm', at: 40, kind: 'error', text: 'The provider "Custom" of this task was removed. Pick another model: ⌘⇧M (⌘K → Model…).' };
   const ok = { id: 'ok', at: 50, kind: 'assistant', text: 'Here is what I checked.' };
   assert.deepEqual(shownRows([noModel, usage, failed, removed, ok], { limitBanner: true }).map((e) => e.id), ['ok']);

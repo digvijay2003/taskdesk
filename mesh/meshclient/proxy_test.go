@@ -227,7 +227,7 @@ func TestPageHeadersOnlyTheAppsOwnPage(t *testing.T) {
 }
 
 // A share's own origin goes to the server's own name with ShareHeader: the server's node answers only its own names,
-// so a Host of `<id>.share.<name>` never reached Taskdesk. The app's own page never carries the header, also when a
+// so a Host of `<id>.share.<name>` never reached Dreamshift. The app's own page never carries the header, also when a
 // page sets it itself.
 func TestShareGoesToTheServersNameWithItsHeader(t *testing.T) {
 	n := &Node{Addr: "127.0.0.1:41000"}

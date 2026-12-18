@@ -62,7 +62,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Saving a login from another app into a Taskdesk vault (docs/passwords.md, "Saving from other apps"): the autofill
+ * Saving a login from another app into a Dreamshift vault (docs/passwords.md, "Saving from other apps"): the autofill
  * service's save (the person tapped Save in the system's sheet) and Credential Manager's create (an app saves a
  * password) open it. It shows the login, the site or app and the vault; Save asks for the approval (fingerprint, face
  * or screen lock), and only then are the fields sealed here to the vault's public key and sent
@@ -159,7 +159,7 @@ class SaveActivity : ComponentActivity() {
         val body = PwSave.body(list.person, v, title, url, username, password, existing)
         val waits = Passwords.sendSave(this, Passwords.api(this), body)
         done(when {
-            waits -> tr("Saved on this phone. It goes to {vault} when your Taskdesk answers.", "vault" to v.name)
+            waits -> tr("Saved on this phone. It goes to {vault} when your Dreamshift answers.", "vault" to v.name)
             existing != null -> tr("Password changed in {vault}", "vault" to v.name)
             else -> tr("Saved to {vault}", "vault" to v.name)
         })
@@ -193,15 +193,15 @@ class SaveActivity : ComponentActivity() {
         Column(Modifier.fillMaxSize().background(p.bg).safeDrawingPadding().padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(tr("Save to Taskdesk"), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleLarge)
+                    Text(tr("Save to Dreamshift"), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleLarge)
                     Text(tr("A login for {target}", "target" to target), style = MaterialTheme.typography.bodyMedium, color = p.inkMuted)
                 }
                 TextButton(onClick = ::cancel) { Text(tr("Not now")) }
             }
             error?.let { Text(it, color = p.danger, style = MaterialTheme.typography.bodyMedium) }
-            if (!Passwords.usable()) { Text(tr("Open Taskdesk › Settings › Passwords and keys and set up website logins first."), color = p.inkMuted); return@Column }
+            if (!Passwords.usable()) { Text(tr("Open Dreamshift › Settings › Passwords and keys and set up website logins first."), color = p.inkMuted); return@Column }
             if (vaults.isEmpty() && refreshing) { SkeletonRows(3); return@Column }
-            if (vaults.isEmpty()) { Text(tr("No Taskdesk vaults on this phone yet. Open Taskdesk › Settings › Passwords and keys once while your server is reachable."), color = p.inkMuted); return@Column }
+            if (vaults.isEmpty()) { Text(tr("No Dreamshift vaults on this phone yet. Open Dreamshift › Settings › Passwords and keys once while your server is reachable."), color = p.inkMuted); return@Column }
             OutlinedTextField(title, { title = it }, singleLine = true, label = { Text(tr("Title")) }, modifier = Modifier.fillMaxWidth())
             // An app's address is fixed (it is how the fill finds the app again); a page's can be corrected.
             OutlinedTextField(url, { url = it }, singleLine = true, enabled = !appUrl, label = { Text(if (appUrl) tr("App") else tr("Website")) }, modifier = Modifier.fillMaxWidth())

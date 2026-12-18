@@ -1,10 +1,10 @@
 // The demo page (demo.html): the real app with the sample tasks of web/demo.json, answered in the page
-// (web/demomode.ts), so Taskdesk can be tried without a server of one's own; nothing leaves the device. The desktop
+// (web/demomode.ts), so Dreamshift can be tried without a server of one's own; nothing leaves the device. The desktop
 // app's start page opens it ("Try the demo", D; electron/connect.cjs, the welcome tour's first screen in
 // web/ServerWizard.tsx). "Leave the demo" (⇧⌘L) goes back: in the desktop app to its start page
 // (taskdesk-demo://leave, electron/main.cjs), in a browser to the page it came from.
-// With ?practice=1 it is the welcome tour's practice (web/Practice.tsx loads it in a frame): no bar, the coach card
-// on top (web/PracticeCoach.tsx), the first practice task open, and leaving skips the practice.
+// With ?practice=1 it is the welcome tour's practice (web/Practice.tsx loads it in a frame): the coach card
+// introduces the app (web/PracticeCoach.tsx) and leaving skips the practice.
 import { installDemo } from './demomode.ts';
 import { DEMO_LEAVE_URL, LEAVE_DEMO_EVENT, leaveKey } from './demolink.ts';
 import { t } from './i18n.ts';
@@ -18,9 +18,9 @@ const practice = query.get('practice') === '1';
 installDemo(Date.now(), { still: practice });
 
 const inApp = query.get('app') === '1';
-// Open on the sample task that asks something, or the practice's first task (the app reads ?task= once, App.tsx).
+// Open on the sample task that asks something (the app reads ?task= once, App.tsx).
 if (!query.get('task')) {
-  query.set('task', practice ? demoData.practice[0].task : demoData.open);
+  query.set('task', demoData.open);
   history.replaceState(null, '', `${location.pathname}?${query}${location.hash}`);
 }
 function leave() {
@@ -45,7 +45,10 @@ window.addEventListener(
   true,
 );
 window.addEventListener(LEAVE_DEMO_EVENT, leave);
-if (practice) mountCoach();
+if (practice) {
+  document.documentElement.classList.add('practice');
+  mountCoach();
+}
 const bar = document.createElement('div');
 bar.className = 'demo-bar';
 bar.setAttribute('role', 'status');

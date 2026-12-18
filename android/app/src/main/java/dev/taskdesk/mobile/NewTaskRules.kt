@@ -1,6 +1,6 @@
 package dev.taskdesk.mobile
 
-/** A new task shown before Taskdesk has it (ios NewTaskView `pendingTask`, web NewSession.tsx). Pure, tested. */
+/** A new task shown before Dreamshift has it (ios NewTaskView `pendingTask`, web NewSession.tsx). Pure, tested. */
 object NewTaskRules {
     private val random = java.security.SecureRandom()
 
@@ -18,7 +18,7 @@ object NewTaskRules {
     private val IMAGE_REF = Regex("""\[image[ \u00A0]#\d+]""", RegexOption.IGNORE_CASE)
     private val SPACES = Regex("""[ \t]+""")
 
-    /** The list's title until Taskdesk names it: the first non-empty line without image chips, at most 80 characters. */
+    /** The list's title until Dreamshift names it: the first non-empty line without image chips, at most 80 characters. */
     fun title(text: String): String {
         val first = text.replace(IMAGE_REF, " ").lineSequence()
             .map { it.replace(SPACES, " ").trim() }

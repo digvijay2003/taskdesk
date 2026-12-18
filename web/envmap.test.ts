@@ -71,7 +71,7 @@ test("map: the network's devices inside the area, SSH outside with a pill, no ca
   }
 });
 
-test("map: the Taskdesk service host anchors each network connection", () => {
+test("map: the Dreamshift service host anchors each network connection", () => {
   for (const s of C.scenarios as Scenario[]) {
     const devices = envDevices(s.input);
     const host = devices.find((d) => d.place === "mac")!;

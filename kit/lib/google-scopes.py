@@ -1,6 +1,6 @@
 # Starts workspace-mcp (the Google connector, kit/recipes.json `google`) so that it asks Google for exactly the
 # scopes in TASKDESK_GOOGLE_SCOPES (space separated) plus openid and the email address, and offers only the tools
-# those scopes can run. Taskdesk Cloud's Google app is verified for a fixed list of scopes and the sign-in must ask
+# those scopes can run. Dreamshift Cloud's Google app is verified for a fixed list of scopes and the sign-in must ask
 # for exactly that list (kit/lib/googleclient.mjs `cloudScopes`, docs/cloud-clients.md); workspace-mcp itself asks
 # for every scope of each service it loads.
 #

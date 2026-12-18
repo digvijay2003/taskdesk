@@ -1,4 +1,4 @@
-// Taskdesk's own lines on the server (web/noteitem.ts): set when an event is made or its text changes, filled in for
+// Dreamshift's own lines on the server (web/noteitem.ts): set when an event is made or its text changes, filled in for
 // old stored events when they are read, sent to the phones as they are, and a retry that counts up in one row.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -26,7 +26,7 @@ test('addEvent gives a status line, an error and a system message their item', (
   const mine = store.addEvent(t.id, { kind: 'user', text: 'Continue where you stopped.', by: 'person', mode: 'continue' }) as ChatEvent & { labelKey?: string };
   assert.equal(mine.labelKey, undefined, "the person's own words get no key");
   // An explicit tone where it is made wins over the table's.
-  const explicit = store.addEvent(t.id, { kind: 'status', text: 'Taskdesk is choosing the folder…', tone: 'warn' }) as ChatEvent & { tone?: string };
+  const explicit = store.addEvent(t.id, { kind: 'status', text: 'Dreamshift is choosing the folder…', tone: 'warn' }) as ChatEvent & { tone?: string };
   assert.equal(explicit.tone, 'warn');
 });
 
@@ -64,7 +64,7 @@ test('retryNote: the tries of one series count up in one row, a new series start
 
 test('the phones get the item of status lines, errors and system messages', () => {
   const t = task();
-  store.addEvent(t.id, { kind: 'status', text: 'Taskdesk is choosing the folder…' });
+  store.addEvent(t.id, { kind: 'status', text: 'Dreamshift is choosing the folder…' });
   store.addEvent(t.id, { kind: 'error', text: 'The provider "x" of this task was removed. Pick another model: ⌘⇧M (⌘K → Model…).' });
   const slim = slimEvents(store.getEvents(t.id)) as (ChatEvent & { labelKey?: string; tone?: string; icon?: string })[];
   assert.deepEqual(slim.map((e) => [e.kind, e.tone, e.icon]), [['status', 'info', 'folder'], ['error', 'danger', 'danger']]);

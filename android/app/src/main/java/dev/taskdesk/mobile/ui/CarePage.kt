@@ -43,8 +43,8 @@ import java.util.Date
 /**
  * Settings › Maintenance (docs/care.md), the web's Care section on the phone and the iPhone's CareView, in the groups of
  * web/settings.cases.json (SettingsTree.Care): Updates (the state, Update now) and Update settings (ServerPage.kt's
- * blocks), Automatic repairs (the nightly care run), Bug reports, the failures of the last 7 days (on their own page
- * behind Show all failures; a tap opens the task), and Advanced (repairs at once, reports of problems in Taskdesk itself,
+ * blocks), Server security (an admin's, securityBlock), Automatic repairs (the nightly care run), Bug reports, the failures of the last 7 days (on their own page
+ * behind Show all failures; a tap opens the task), and Advanced (repairs at once, reports of problems in Dreamshift itself,
  * the offer of a report on an error). Words from CareRules. `load` null: the demo, only Bug reports.
  */
 @Composable
@@ -79,6 +79,8 @@ fun CarePage(
         if (load != null) loadServer else null, askUpdate,
         call?.let { c -> { c.read<dev.taskdesk.mobile.api.ServerUpdate>("/api/server-update") } },
     )
+    // Server security (admins of a server; the block hides itself for anyone else).
+    val security = rememberServerSecurity(call, isServer)
     var devices by remember { mutableStateOf<List<SeenDevice>?>(null) }
     var computers by remember { mutableStateOf<List<MacPage.Paired>>(emptyList()) }
     var computerNote by remember { mutableStateOf<Note?>(null) }
@@ -109,9 +111,9 @@ fun CarePage(
         runCatching { c.send<UpdateAnswer>("/api/mac/update", mapOf("mac" to m.id)) }
             .onSuccess { a ->
                 computerNote = Note(true, when (a.state) {
-                    "latest" -> tr("Taskdesk on {computer} is up to date", "computer" to m.label)
-                    "package" -> tr("Taskdesk on {computer} is updated by its system's package manager (sudo apt upgrade or sudo dnf upgrade)", "computer" to m.label)
-                    else -> tr("Updating Taskdesk on {computer}…", "computer" to m.label)
+                    "latest" -> tr("Dreamshift on {computer} is up to date", "computer" to m.label)
+                    "package" -> tr("Dreamshift on {computer} is updated by its system's package manager (sudo apt upgrade or sudo dnf upgrade)", "computer" to m.label)
+                    else -> tr("Updating Dreamshift on {computer}…", "computer" to m.label)
                 })
                 loadDevices()
             }
@@ -147,7 +149,7 @@ fun CarePage(
             if (shown.summary.total > 0) item { Head(tr("{open} open, {fixed} fixed", "open" to shown.summary.open, "fixed" to shown.summary.fixed)) }
             if (shown.failures.isEmpty()) item { Plain(tr("None")) }
             shown.failures.forEach { f -> item(key = "f-" + f.id) { FailureRow(f, openTask, openUrl) } }
-            item { SetFoot(tr("Failed scheduled runs, gates that failed or were too slow, schedules Taskdesk paused, stuck Bots and errors. Tap one to open its chat.")) }
+            item { SetFoot(tr("Failed scheduled runs, gates that failed or were too slow, schedules Dreamshift paused, stuck Bots and errors. Tap one to open its chat.")) }
         }
         return
     }
@@ -163,6 +165,7 @@ fun CarePage(
             updatesBlock(updates, offline, c?.let { CareRules.updateLine(it.update).text })
             updateSettingsBlock(updates, offline)
         }
+        security?.let { securityBlock(it, offline, openTask) }
         computerNote?.let { n -> item { NoteRow(n) } }
         if (isServer && computers.isNotEmpty()) {
             item { Head(tr("Your computers")) }
@@ -170,13 +173,13 @@ fun CarePage(
                 item(key = "pc-" + m.id) { ComputerChannelRow(m, !computerBusy && !offline) { ch -> pickChannel(m, ch) } }
                 if (m.canSwitchChannel && m.canUpdate) item(key = "pcu-" + m.id) { ComputerUpdateRow(m, !offline && updatingMac == null, updatingMac == m.id) { updateComputer(m) } }
             }
-            item { SetFoot(tr("The update channel of Taskdesk on each of your computers; the computer switches it itself")) }
+            item { SetFoot(tr("The update channel of Dreamshift on each of your computers; the computer switches it itself")) }
         }
         devices?.takeIf { it.isNotEmpty() }?.let { list ->
             val rows = CareRules.deviceRows(list)
             item { Head(tr("Versions")) }
             rows.forEachIndexed { i, r -> item(key = "dev-$i") { DeviceVersionRow(r) } }
-            val tip = tr("The Taskdesk version and update channel of each of your devices that talked to this server in the last 30 days")
+            val tip = tr("The Dreamshift version and update channel of each of your devices that talked to this server in the last 30 days")
             item { SetFoot(if (rows.any { it.mismatch }) tip + " " + tr("Not on the server's channel: keep server, desktop app and phone on one channel (Settings › Maintenance)") else tip) }
         }
         if (load != null) {
@@ -208,7 +211,7 @@ fun CarePage(
         item { SettingsRow(tr(t.REPORT), onClick = reportBug) }
         val reports = bugReports?.reports.orEmpty()
         if (reports.isNotEmpty()) item { SettingsRow(tr(t.SHOW_REPORTS), value = "${reports.size}", onClick = showBugs) }
-        if (bugReports?.sending == false) item { InfoRow(tr("Sending reports"), tr("Off on your Taskdesk: reports stay there")) }
+        if (bugReports?.sending == false) item { InfoRow(tr("Sending reports"), tr("Off on your Dreamshift: reports stay there")) }
         item { SetFoot(tr("Best taken to GitHub, where an agent opens the issue and, when it can, the fix. You see what leaves before it does.")) }
 
         if (c != null) {
@@ -251,7 +254,7 @@ fun CarePage(
                                         reportsOpen = false
                                         change(
                                             mapOf("reports" to id),
-                                            if (id == "off") tr("No reports leave by themselves.") else if (id == "issue") tr("Problems in Taskdesk go upstream as issues.") else tr("Problems in Taskdesk go upstream as issues with a fix."),
+                                            if (id == "off") tr("No reports leave by themselves.") else if (id == "issue") tr("Problems in Dreamshift go upstream as issues.") else tr("Problems in Dreamshift go upstream as issues with a fix."),
                                         )
                                     },
                                 )
@@ -294,12 +297,12 @@ private fun FailureRow(f: CareFailure, openTask: (String) -> Unit, openUrl: (Str
     }
 }
 
-/** Where Taskdesk's own problems go: one sentence per case, so each reads whole in every language. */
+/** Where Dreamshift's own problems go: one sentence per case, so each reads whole in every language. */
 private fun careUpstreamText(repo: String, github: String?, sending: Boolean): String = when {
-    github != null && sending -> tr("Problems whose cause is in Taskdesk itself go to {repo} on GitHub as {login}, else privately to the Taskdesk team, masked.", "repo" to repo, "login" to github)
-    github != null -> tr("Problems whose cause is in Taskdesk itself go to {repo} on GitHub as {login}, masked.", "repo" to repo, "login" to github)
-    sending -> tr("Problems whose cause is in Taskdesk itself go to {repo} on GitHub, else privately to the Taskdesk team, masked.", "repo" to repo)
-    else -> tr("Problems whose cause is in Taskdesk itself go to {repo} on GitHub, masked.", "repo" to repo)
+    github != null && sending -> tr("Problems whose cause is in Dreamshift itself go to {repo} on GitHub as {login}, else privately to the Dreamshift team, masked.", "repo" to repo, "login" to github)
+    github != null -> tr("Problems whose cause is in Dreamshift itself go to {repo} on GitHub as {login}, masked.", "repo" to repo, "login" to github)
+    sending -> tr("Problems whose cause is in Dreamshift itself go to {repo} on GitHub, else privately to the Dreamshift team, masked.", "repo" to repo)
+    else -> tr("Problems whose cause is in Dreamshift itself go to {repo} on GitHub, masked.", "repo" to repo)
 }
 
 @kotlinx.serialization.Serializable private data class DeviceList(val devices: List<SeenDevice> = emptyList())
@@ -323,7 +326,7 @@ private fun ComputerUpdateRow(m: MacPage.Paired, enabled: Boolean, asking: Boole
                         Text(v.line, color = p.ink)
                         v.detail?.takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkFaint) }
                     }
-                    upToDate -> Text(tr("Taskdesk there is up to date"), color = p.inkFaint)
+                    upToDate -> Text(tr("Dreamshift there is up to date"), color = p.inkFaint)
                 }
             }
             androidx.compose.material3.OutlinedButton(onClick = update, enabled = enabled && !asking && !running && !upToDate) {
@@ -346,7 +349,7 @@ private fun ComputerUpdateRow(m: MacPage.Paired, enabled: Boolean, asking: Boole
 private fun ComputerChannelRow(m: MacPage.Paired, enabled: Boolean, pick: (String) -> Unit) {
     val p = LocalPalette.current
     if (!m.canSwitchChannel) {
-        InfoRow(m.label, if (m.online == true) tr("Taskdesk there is too old to switch its channel from here: update it there first") else tr("Offline: open Taskdesk there to switch its channel"))
+        InfoRow(m.label, if (m.online == true) tr("Dreamshift there is too old to switch its channel from here: update it there first") else tr("Offline: open Dreamshift there to switch its channel"))
         return
     }
     var open by remember { mutableStateOf(false) }

@@ -1,4 +1,4 @@
-// shadcn's Tooltip on Taskdesk's tokens: dark pill, small text, after a short delay, on hover and keyboard focus.
+// shadcn's Tooltip on Dreamshift's tokens: dark pill, small text, after a short delay, on hover and keyboard focus.
 // Most of the app names its tooltip with `data-tip` (web/tooltip.ts draws those with the same look); a part that
 // needs rich content uses this one.
 import type { ComponentProps } from "react";

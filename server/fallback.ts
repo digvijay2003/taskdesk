@@ -1,6 +1,6 @@
 // Providers are equals, subscription or API key: Claude, ChatGPT (Codex), Google (Antigravity), xAI (Grok Build), OpenRouter,
 // keys, custom endpoints, local models. One order the person sets (default: Claude, OpenAI, Google, Grok, the rest by
-// name) and one switch per account: `auto` (Taskdesk may move a task there by itself) or `ask` (only after the person
+// name) and one switch per account: `auto` (Dreamshift may move a task there by itself) or `ask` (only after the person
 // approved it). Subscriptions default to auto, everything paid per use or local to ask; both can be changed per account.
 // When the provider a task runs on is out of quota (or signed out), the task walks down the order to the next auto
 // provider with room (or the one with the most room left, the person's choice) and stops at the first provider that
@@ -13,7 +13,7 @@ import { providerRank } from '../web/vendors.ts';
 
 /** How the next provider is picked: the person's own order, or the one with the most room left. */
 export type FallbackBy = 'order' | 'room';
-/** Per account: `auto` = Taskdesk may move a task there by itself (at a limit, Automatic's start); `ask` = only after the
+/** Per account: `auto` = Dreamshift may move a task there by itself (at a limit, Automatic's start); `ask` = only after the
  *  person approved it (they pick it, or press its button on the limit banner). */
 export type SwitchMode = 'auto' | 'ask';
 export type FallbackSettings = { by: FallbackBy; order: string[]; modes: Record<string, SwitchMode> };
@@ -30,7 +30,7 @@ export const fallbackOf = (v: unknown): FallbackSettings => {
 };
 
 /**
- * Whether Taskdesk may move a task to this provider by itself. The person's own setting per provider wins; the default
+ * Whether Dreamshift may move a task to this provider by itself. The person's own setting per provider wins; the default
  * is the only difference between a subscription (auto) and everything paid per use or local (ask first, like an
  * OpenRouter key always was).
  */
@@ -40,9 +40,9 @@ export const switchModeOf = (id: string, subscription: boolean, fb: Pick<Fallbac
  * The automatic walk down the person's order (providers equal, only the order and each one's mode count): `ordered` are
  * every provider in the person's order, `usable` the ones that can take the task now (ready, not limited, fit the task,
  * not the one it leaves). Every switch walks from the top, so a provider higher up always comes first again once it has
- * room. The task goes to the first usable one if it is `auto`; when the first usable one is `ask`, Taskdesk stops there
+ * room. The task goes to the first usable one if it is `auto`; when the first usable one is `ask`, Dreamshift stops there
  * and the person approves it (limit banner), so nothing further down is taken behind it.
- * Returns the auto providers Taskdesk may pick from now (in order) and the provider it stopped at, if any.
+ * Returns the auto providers Dreamshift may pick from now (in order) and the provider it stopped at, if any.
  */
 export function walkOrder<T extends { id: string; mode: SwitchMode; usable: boolean }>(ordered: T[]): { auto: T[]; stoppedAt: T | null } {
   const usable = ordered.filter((c) => c.usable);
@@ -106,7 +106,7 @@ export function exhaustedUntil(windows: { pct: number; resetsAt?: number | null 
   return Math.min(Math.min(...resets), now + maxMs);
 }
 
-/** A usage cap per window (whole percents; serveraccounts.ts UsageCap): Taskdesk uses an account only up to it. */
+/** A usage cap per window (whole percents; serveraccounts.ts UsageCap): Dreamshift uses an account only up to it. */
 export type WindowCap = { fiveHour?: number | null; sevenDay?: number | null };
 
 /** The window of a Codex or Antigravity account whose use is at or past its cap now (like a Claude account's
@@ -266,7 +266,7 @@ export type ReplacementCandidate = { id: string; kind: string; engine: string; u
 
 /**
  * The providers a task whose provider was removed may move to, closest first: another provider of the same kind (its
- * agent: Codex → another Codex account), then, only where the person lets Taskdesk switch by itself (`auto`), one of the
+ * agent: Codex → another Codex account), then, only where the person lets Dreamshift switch by itself (`auto`), one of the
  * same engine. Never another engine family: that is the person's pick. `candidates` come in the person's own order.
  */
 export function replacementsFor(removedId: string, kinds: Record<string, { engine: string }>, candidates: ReplacementCandidate[]): string[] {

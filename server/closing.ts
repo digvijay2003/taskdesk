@@ -1,6 +1,6 @@
 // "I'm closing my computer" (server mode): every task on the person's paired computer moves to the server before the
 // lid closes. A working agent hears it at its next step (`closingNote`): it finishes that step, commits its work in
-// progress and pushes it to its branch, and ends its turn. Then, also for idle tasks, Taskdesk saves what is still not
+// progress and pushes it to its branch, and ends its turn. Then, also for idle tasks, Dreamshift saves what is still not
 // pushed in every folder the task worked in on the computer (`touchedOf`: its folder, the folders of the files it
 // edited, the git worktrees it added; `wipAllScript` runs `wip_one` once per git checkout: a commit made in a
 // temporary index, pushed to `taskdesk/wip-<task>-<time>`, tracked files only; the person's checkout, index and branch
@@ -31,7 +31,7 @@ export function closingNow(person: string | null): boolean {
   return false;
 }
 
-/** The branches Taskdesk pushes a task's leftover work to: one per close (`stamp`), so a second close never collides. */
+/** The branches Dreamshift pushes a task's leftover work to: one per close (`stamp`), so a second close never collides. */
 export const wipPrefix = (taskId: string) => `taskdesk/wip-${taskId}`;
 
 /**
@@ -57,7 +57,7 @@ function wipFunction(taskId: string, message: string): string {
     `git remote get-url origin >/dev/null 2>&1 || { echo "failed no origin"; exit 0; }`,
     `export GIT_TERMINAL_PROMPT=0`,
     // A computer without a git identity still gets its commit.
-    `git config user.email >/dev/null 2>&1 || export GIT_AUTHOR_NAME=Taskdesk GIT_AUTHOR_EMAIL=taskdesk@localhost GIT_COMMITTER_NAME=Taskdesk GIT_COMMITTER_EMAIL=taskdesk@localhost`,
+    `git config user.email >/dev/null 2>&1 || export GIT_AUTHOR_NAME=Dreamshift GIT_AUTHOR_EMAIL=taskdesk@localhost GIT_COMMITTER_NAME=Dreamshift GIT_COMMITTER_EMAIL=taskdesk@localhost`,
     `wip="${pre}-$(date -u +%Y%m%d-%H%M%S)$2"`,
     `untracked=$(git ls-files --others --exclude-standard 2>/dev/null | wc -l | tr -d ' ')`,
     `note=""; [ "$untracked" -gt 0 ] 2>/dev/null && note=" $untracked untracked"`,
@@ -257,14 +257,14 @@ export function parseWips(out: string, code: number | null, dir: string): WipAt[
   return [{ dir, result: parseWip(out, code) }];
 }
 
-/** One line for the chat and the agent: what Taskdesk did with the work left in the folder on the computer. */
+/** One line for the chat and the agent: what Dreamshift did with the work left in the folder on the computer. */
 export function wipLine(r: WipResult, dir: string): string {
-  const left = r.untracked ? ` ${r.untracked === 1 ? '1 new file that git does not track yet stays' : `${r.untracked} new files that git does not track yet stay`} there (never pushed by Taskdesk).` : '';
+  const left = r.untracked ? ` ${r.untracked === 1 ? '1 new file that git does not track yet stays' : `${r.untracked} new files that git does not track yet stay`} there (never pushed by Dreamshift).` : '';
   const shared = r.others
-    ? ` Another chat works in this folder too, so Taskdesk took only the files this chat edited: ${r.others === 1 ? '1 other changed file stays' : `${r.others} other changed files stay`} there, also changes this chat made with commands.`
+    ? ` Another chat works in this folder too, so Dreamshift took only the files this chat edited: ${r.others === 1 ? '1 other changed file stays' : `${r.others} other changed files stay`} there, also changes this chat made with commands.`
     : '';
-  if (r.kind === 'pushed') return `Taskdesk pushed the work that was not pushed in ${dir} on the computer to the branch \`${r.branch}\`.${shared}${left}`;
-  if (r.kind === 'failed') return `Taskdesk could not push the work left in ${dir} on the computer (${r.reason}): it stays there until the computer is back.`;
+  if (r.kind === 'pushed') return `Dreamshift pushed the work that was not pushed in ${dir} on the computer to the branch \`${r.branch}\`.${shared}${left}`;
+  if (r.kind === 'failed') return `Dreamshift could not push the work left in ${dir} on the computer (${r.reason}): it stays there until the computer is back.`;
   return shared || left ? `In ${dir} on the computer:${shared}${left}` : '';
 }
 
@@ -277,8 +277,8 @@ export const wipLines = (rs: WipAt[]) =>
 
 /** For the agent on the computer: finish the step, commit and push, end the turn. */
 export const closingNote = (n: string, server: string) =>
-  `[Taskdesk: ${n} is closing the computer now.] Finish the step you are in and start no new one. Commit all your work in progress, also unfinished work (a WIP commit), and push it to its branch (never to the default branch: make a branch first when you are on it). Do this in every folder and worktree you changed; in a folder another task shares, commit only the files you changed. Then end your turn with one line that names the branch. The task then goes on at once on ${server}, from that branch; work that is not pushed stays behind on the computer.`;
+  `[Dreamshift: ${n} is closing the computer now.] Finish the step you are in and start no new one. Commit all your work in progress, also unfinished work (a WIP commit), and push it to its branch (never to the default branch: make a branch first when you are on it). Do this in every folder and worktree you changed; in a folder another task shares, commit only the files you changed. Then end your turn with one line that names the branch. The task then goes on at once on ${server}, from that branch; work that is not pushed stays behind on the computer.`;
 
 /** For the agent on the server, after the move. */
 export const continueNote = (n: string, server: string, wip: string, stopped: boolean) =>
-  `${n} closed the computer, so this chat moved to ${server} and goes on here.${stopped ? ' Your last step on the computer did not end within a minute, so Taskdesk stopped it: check what it left.' : ''}${wip ? ` ${wip}` : ''} Get your work from its branch (fetch it here, in a worktree when the folder is shared), check where you stopped and continue.`;
+  `${n} closed the computer, so this chat moved to ${server} and goes on here.${stopped ? ' Your last step on the computer did not end within a minute, so Dreamshift stopped it: check what it left.' : ''}${wip ? ` ${wip}` : ''} Get your work from its branch (fetch it here, in a worktree when the folder is shared), check where you stopped and continue.`;

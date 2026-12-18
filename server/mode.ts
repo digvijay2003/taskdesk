@@ -33,7 +33,7 @@ export const caps = {
  *  version): it updates with the app, there is no ~/.taskdesk/app checkout or update job. */
 export const desktopService = () => !server && !!process.env.TASKDESK_DESKTOP;
 
-/** A test instance (CONTRIBUTING.md: `TASKDESK_DATA=/tmp/td-dev …`): its data folder is not where an installed Taskdesk
+/** A test instance (CONTRIBUTING.md: `TASKDESK_DATA=/tmp/td-dev …`): its data folder is not where an installed Dreamshift
  *  keeps it (~/.taskdesk on a computer and in the desktop app, /srv/taskdesk/data from install-server.sh). It still sees
  *  the developer's own ~/.claude, so it must never rewrite it (memory adopt, #2964). */
 export function testInstance(env: NodeJS.ProcessEnv = process.env, home = os.homedir()): boolean {
@@ -81,7 +81,7 @@ export function noNewPrivs(status?: string): boolean {
 export const sudoBlocked = () => server && noNewPrivs();
 
 /**
- * Managed Taskdesk Cloud account URL (e.g. https://app.taskdesk.dev) when this server is hosted by Taskdesk Cloud.
+ * Managed Dreamshift Cloud account URL (e.g. https://app.taskdesk.dev) when this server is hosted by Dreamshift Cloud.
  * Reads TASKDESK_CLOUD_URL, or falls back to the hosted AI gateway URL (TASKDESK_OPENAI_BASE_URL ending in /ai/v1 with
  * a tdai_ token) for managed servers provisioned before TASKDESK_CLOUD_URL was written to /etc/taskdesk/env.
  */

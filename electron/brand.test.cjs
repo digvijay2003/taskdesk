@@ -1,0 +1,29 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { brandIconPath, brandOf, brandTitle, initialDesktopBrand } = require('./brand.cjs');
+
+test('initialDesktopBrand: existing install before reveal starts as Taskdesk, fresh or revealed starts as Dreamshift', () => {
+  assert.equal(initialDesktopBrand({ prefs: {}, hasExistingState: true }), 'taskdesk');
+  assert.equal(initialDesktopBrand({ prefs: { brandRevealed: false }, hasExistingState: true }), 'taskdesk');
+  assert.equal(initialDesktopBrand({ prefs: { brandRevealed: true }, hasExistingState: true }), 'dreamshift');
+  assert.equal(initialDesktopBrand({ prefs: {}, hasExistingState: false }), 'dreamshift');
+  assert.equal(initialDesktopBrand({ prefs: null, hasExistingState: false }), 'dreamshift');
+});
+
+test('brandIconPath picks platform-appropriate Dreamshift or Taskdesk icon', () => {
+  const root = '/app';
+  assert.equal(brandIconPath(root, 'taskdesk', 'darwin'), path.join(root, 'assets', 'Taskdesk.png'));
+  assert.equal(brandIconPath(root, 'dreamshift', 'darwin'), path.join(root, 'assets', 'Dreamshift.png'));
+  assert.equal(brandIconPath(root, 'dreamshift', 'linux'), path.join(root, 'assets', 'Dreamshift.png'));
+  assert.equal(brandIconPath(root, 'dreamshift', 'win32'), path.join(root, 'assets', 'Dreamshift.ico'));
+  assert.equal(brandIconPath(root, 'taskdesk', 'win32'), path.join(root, 'assets', 'Taskdesk.ico'));
+});
+
+test('brandOf and brandTitle normalize values safely', () => {
+  assert.equal(brandOf('taskdesk'), 'taskdesk');
+  assert.equal(brandOf('dreamshift'), 'dreamshift');
+  assert.equal(brandOf('other'), 'dreamshift');
+  assert.equal(brandTitle('taskdesk'), 'Taskdesk');
+  assert.equal(brandTitle('dreamshift'), 'Dreamshift');
+});

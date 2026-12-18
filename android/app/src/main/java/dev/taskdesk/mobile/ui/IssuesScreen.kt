@@ -85,7 +85,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -576,11 +575,10 @@ fun IssueRow(i: Issue, list: IssueList, hidden: Set<String> = emptySet(), onStat
 @Composable
 fun StatusGlyph(status: String, size: Int = 14) {
     val p = LocalPalette.current
-    val dark = p.bg.red < 0.5f
     val color = when (status) {
-        "progress" -> if (dark) Color(0xFFF59E0B) else Color(0xFFB45309)
-        "review" -> if (dark) Color(0xFF60A5FA) else Color(0xFF2563EB)
-        "done" -> if (dark) Color(0xFF4ADE80) else Color(0xFF16A34A)
+        "progress" -> p.stProgress
+        "review" -> p.stReview
+        "done" -> p.stDone
         else -> p.inkFaint
     }
     Canvas(Modifier.size(size.dp).semantics { contentDescription = IssueRules.name(status) }) {

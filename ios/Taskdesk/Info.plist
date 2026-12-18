@@ -24,6 +24,7 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>taskdesk</string>
+				<string>dreamshift</string>
 			</array>
 		</dict>
 	</array>

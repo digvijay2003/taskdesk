@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
-# Sets up Taskdesk on this Mac: checks what it needs, builds the UI, installs the background service (launchd),
+# Sets up Dreamshift on this Mac: checks what it needs, builds the UI, installs the background service (launchd),
 # the Mac app (~/Applications/Taskdesk.app), the ui-walkthrough skill and the update job. Safe to run again.
 #
 # The service runs its own copy of the repo (~/.taskdesk/app, the trunk of origin), like a server runs /srv/taskdesk/app:
 # a checkout you work in (branches, edits, agents) never changes what runs. Run from such a checkout, this script hands
 # over to scripts/update-mac.sh, which brings the copy to the newest trunk and runs the copy's install.sh.
-# TASKDESK_INSTALL_HERE=1 installs this checkout itself instead (developing Taskdesk with pnpm watch / pnpm restart;
+# TASKDESK_INSTALL_HERE=1 installs this checkout itself instead (developing Dreamshift with pnpm watch / pnpm restart;
 # the update job is then off). That choice is kept in ~/.taskdesk/install-here: install.sh in that checkout then stays
 # there, until update-mac.sh goes back to the copy. A service that still runs a checkout from before (no such file)
 # moves to the copy.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# TASKDESK_* also as DREAMSHIFT_* (the product is being renamed; scripts/envalias.sh says which value wins).
+if [ -f "$ROOT/scripts/envalias.sh" ]; then . "$ROOT/scripts/envalias.sh"; dreamshift_env_mirror; fi
 APP_DIR="${TASKDESK_APP_DIR:-$HOME/.taskdesk/app}"
 HERE_FILE="$HOME/.taskdesk/install-here"
 if [ "${TASKDESK_INSTALL_HERE:-0}" = 1 ] && [ "$ROOT" != "$APP_DIR" ]; then
@@ -21,7 +23,7 @@ fi
 "$ROOT/scripts/git-hooks.sh" || true
 if [ "${TASKDESK_INSTALL_HERE:-0}" != 1 ] && [ "$ROOT" != "$APP_DIR" ] && [ -x "$ROOT/scripts/update-mac.sh" ] \
   && [ "$(cat "$HERE_FILE" 2>/dev/null)" != "$ROOT" ]; then
-  echo "Taskdesk runs its own copy in $APP_DIR (merged code only); this checkout stays yours to work in."
+  echo "Dreamshift runs its own copy in $APP_DIR (merged code only); this checkout stays yours to work in."
   exec "$ROOT/scripts/update-mac.sh"
 fi
 cd "$ROOT"
@@ -45,10 +47,10 @@ progress() {  # progress <phase> [percent] [message]
 }
 
 echo "Checking this Mac"
-[ "$(uname)" = Darwin ] || fail "Taskdesk runs on macOS only."
+[ "$(uname)" = Darwin ] || fail "Dreamshift runs on macOS only."
 command -v node >/dev/null || fail "Node.js is missing. Install Node 22.18 or newer (brew install node)."
 node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22||(a===22&&b>=18)?0:1)' \
-  || fail "Node $(node -v) is too old. Taskdesk runs .ts files directly and needs Node 22.18 or newer (brew upgrade node)."
+  || fail "Node $(node -v) is too old. Dreamshift runs .ts files directly and needs Node 22.18 or newer (brew upgrade node)."
 ok "Node $(node -v)"
 if ! command -v pnpm >/dev/null; then
   if command -v corepack >/dev/null; then corepack enable pnpm >/dev/null 2>&1 || true; fi
@@ -70,7 +72,7 @@ ok "UI built (dist/)"
 # pnpm can skip Electron's download in a fresh clone (its build script, from the store's cache): fetch it then.
 [ -d node_modules/electron/dist/Electron.app ] || node node_modules/electron/install.js >/dev/null || fail "Electron did not download: node node_modules/electron/install.js"
 
-# A link of ours: it points into a Taskdesk checkout (this one, or the one Taskdesk ran from before it moved).
+# A link of ours: it points into a Dreamshift checkout (this one, or the one Dreamshift ran from before it moved).
 ours() { local t; t="$(readlink "$1" 2>/dev/null)" || return 1; case "$t" in "$ROOT"/*) return 0 ;; */"$2") [ -x "${t%/"$2"}/scripts/install.sh" ] ;; *) return 1 ;; esac; }
 
 # 0. The ui-walkthrough skill: agents record a short video of every UI change. A skill you already have stays.
@@ -124,7 +126,7 @@ elif [ -n "${TASKDESK_RESTART_MARK:-}" ]; then
   printf '%s\n' "$ROOT/scripts/restart-service.sh" > "$TASKDESK_RESTART_MARK"
   ok "Service: restarts as soon as the server has this command's result"
 elif [ "${XPC_SERVICE_NAME:-}" = "$LABEL" ]; then
-  # Inside the service (Taskdesk's terminal or an agent on this Mac): a bootout ends every process of the service's
+  # Inside the service (Dreamshift's terminal or an agent on this Mac): a bootout ends every process of the service's
   # job, this script too. So the restart waits for the end of this script (below), and runs in a job of its own.
   RESTART_AT_END=1
   ok "Service: restarts when this script is done"
@@ -184,7 +186,7 @@ if [ "$(cat "$SPEECH_BIN.build" 2>/dev/null)" != "$SPEECH_STAMP" ] || [ ! -x "$S
 fi
 
 # 1a''. The signed logins helper (docs/logins.md, "Bound to the signed helper"): each desktop release publishes the
-# helper signed with Taskdesk's Developer ID and its keychain group (scripts/mac-sign.mjs step 7). Its key lives in
+# helper signed with Dreamshift's Developer ID and its keychain group (scripts/mac-sign.mjs step 7). Its key lives in
 # that group, so no other program on this Mac can use it, and its Touch ID approvals count without the Computer
 # guard. The release whose zip names this checkout's helper source is fetched once and checked (signature, notarized
 # Developer ID, the group); the service prefers it (server/loginsmac.ts). Until a release has this source (a new
@@ -215,7 +217,7 @@ if [ "${TASKDESK_SIGNED_LOGINS:-1}" != 0 ] && [ "$(cat "$LOGINS_APP.build" 2>/de
       && printf '%s\n' "$LGK" | grep 'source=Notarized Developer ID' >/dev/null; then
       rm -rf "$LOGINS_APP.new" && mv "$LTMP/x/TaskdeskLogins.app" "$LOGINS_APP.new" && rm -rf "$LOGINS_APP" && mv "$LOGINS_APP.new" "$LOGINS_APP"
       printf '%s\n' "$LOGINS_SHORT" > "$LOGINS_APP.build"
-      ok "Website logins: Taskdesk's signed helper (its key stays with it)"
+      ok "Website logins: Dreamshift's signed helper (its key stays with it)"
     else
       warn "Website logins: the signed helper of the release did not pass its checks; the one built here stays"
     fi
@@ -282,11 +284,11 @@ if [ "${WITH_DICTATION:-0}" = 1 ]; then
   [ -f "$M/$Q" ] || { curl -fL -C - -o "$M/$Q.part" "https://huggingface.co/bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen_$Q" && mv "$M/$Q.part" "$M/$Q"; } || echo "Dictation: clean-up model download failed; run install.sh again"
 fi
 
-# 2. App: Electron with our main file, renamed to Taskdesk. Most updates change only the UI or the server (the open
+# 2. App: Electron with our main file, renamed to Dreamshift. Most updates change only the UI or the server (the open
 # window reloads itself), so the app is rebuilt only when its own files changed. Then it is built off to the side,
 # swapped in while closed for a moment, registered again (else the Dock can show the plain Electron icon) and opened
 # again when it was open.
-# An optional server address (TASKDESK_URL; a server on the Taskdesk network joins with TASKDESK_JOIN, at the end) is
+# An optional server address (TASKDESK_URL; a server on the Dreamshift network joins with TASKDESK_JOIN, at the end) is
 # remembered across app updates. Without it the app opens the local service.
 if [ -n "${TASKDESK_URL:-}" ]; then
   SERVER_FILE="$HOME/Library/Application Support/Taskdesk/server.json" node -e 'require("./electron/server.cjs").write(process.env.SERVER_FILE, process.env.TASKDESK_URL)'
@@ -295,9 +297,9 @@ fi
 # Sign with a stable identity: macOS then keeps the Accessibility and Input Monitoring permissions (window
 # tiling, fn key, paste) over updates. An ad-hoc signature is tied to the exact build, so after each app rebuild
 # the old entry in System Settings stays on but no longer matches, and macOS asks again. Without an Apple
-# certificate, a self-signed local one ("Taskdesk Local Signing" in the login keychain, made once) does the same:
+# certificate, a self-signed local one ("Dreamshift Local Signing" in the login keychain, made once) does the same:
 # the permission then follows the identifier and that certificate. Untrusted is fine for codesign by its hash.
-LOCAL_SIGN="Taskdesk Local Signing"
+LOCAL_SIGN="Dreamshift Local Signing"
 local_sign_id() { security find-identity -p codesigning 2>/dev/null | awk -v n="\"$LOCAL_SIGN\"" 'index($0, n) {print $2; exit}'; }
 # An Apple certificate counts only while Apple has not revoked it: macOS moves an app signed with a revoked one to
 # the Trash as malware ("Malware removed and moved to the Trash"). `find-identity -v` still lists a revoked one as
@@ -329,7 +331,7 @@ if [ -z "$SIGN_ID" ] && [ "${TASKDESK_ADHOC_SIGN:-0}" != 1 ]; then
       && /usr/bin/openssl pkcs12 -export -inkey "$T/k.pem" -in "$T/c.pem" -out "$T/id.p12" -passout "pass:$P12PASS" -name "$LOCAL_SIGN" >/dev/null 2>&1 \
       && security import "$T/id.p12" -k "$HOME/Library/Keychains/login.keychain-db" -P "$P12PASS" -T /usr/bin/codesign >/dev/null 2>&1; then
       SIGN_ID=$(local_sign_id || true)
-      [ -n "$SIGN_ID" ] && ok "App signing: made the local certificate \"$LOCAL_SIGN\" (login keychain). Allow Taskdesk once more in Accessibility; it then stays over updates."
+      [ -n "$SIGN_ID" ] && ok "App signing: made the local certificate \"$LOCAL_SIGN\" (login keychain). Allow Dreamshift once more in Accessibility; it then stays over updates."
     fi
     rm -rf "$T"
     [ -n "$SIGN_ID" ] || warn "App signing: no local certificate; ad hoc (macOS asks for Accessibility again after each app update)"
@@ -342,14 +344,14 @@ for f in electron/*.cjs electron/*.html; do
   case "$f" in *.test.cjs) ;; *) APP_FILES+=("$f") ;; esac
 done
 # What the app is made of; the recipe number goes up when this section builds the app differently.
-# The Taskdesk network's helper (electron/mesh.cjs, docs/mesh.md) is built from mesh/ with Go when it is here.
+# The Dreamshift network's helper (electron/mesh.cjs, docs/mesh.md) is built from mesh/ with Go when it is here.
 MESH_FILES=(mesh/go.mod mesh/go.sum mesh/meshclient/meshclient.go mesh/cmd/taskdesk-net/main.go mesh/cmd/taskdesk-net/build-tags)
 # Without Go on the PATH, the pinned one of scripts/mesh-go.sh (a cache of this person, SHA-256 checked).
 GO_BIN="$(command -v go 2>/dev/null || true)"
 [ -n "$GO_BIN" ] || GO_BIN="$( (ROOT="$PWD"; . ./scripts/mesh-go.sh; mesh_go_bin >&2; echo "$GO") 2>/dev/null || true)"
 HAS_GO=0
 [ -n "$GO_BIN" ] && HAS_GO=1
-# The app's version is Taskdesk's own (package.json), like the Windows and Linux builds; part of the stamp, so a release
+# The app's version is Dreamshift's own (package.json), like the Windows and Linux builds; part of the stamp, so a release
 # rebuilds the app once and it never shows an old number.
 APP_VERSION="$(node -p "require('./package.json').version")"
 APP_STAMP="recipe 4 | v$APP_VERSION | ${SIGN_ID:-adhoc} | go $HAS_GO | $(cat "${APP_FILES[@]}" "${MESH_FILES[@]}" native/fnkey.swift native/allowpanel.swift assets/Taskdesk.icns node_modules/electron/package.json | shasum | cut -c1-40)"
@@ -370,21 +372,23 @@ else
   # The drag helper next to System Settings for the permissions (electron/allowpanel.cjs); without it the Allow buttons
   # open the pane alone.
   swiftc -O native/allowpanel.swift -o "$STAGE/Contents/Resources/app/taskdesk-allow" 2>/dev/null || echo "Permissions: swiftc missing, no drag helper"
-  # The Taskdesk network's helper: join a server with an invite link.
+  # The Dreamshift network's helper: join a server with an invite link.
   if [ "$HAS_GO" = 1 ]; then
-    (cd mesh && CGO_ENABLED=0 "$GO_BIN" build -trimpath -tags "$(cat cmd/taskdesk-net/build-tags)" -ldflags='-s -w' -o "$STAGE/Contents/Resources/app/taskdesk-net" ./cmd/taskdesk-net) || echo "Taskdesk network: the helper did not build, invite links off"
+    (cd mesh && CGO_ENABLED=0 "$GO_BIN" build -trimpath -tags "$(cat cmd/taskdesk-net/build-tags)" -ldflags='-s -w' -o "$STAGE/Contents/Resources/app/taskdesk-net" ./cmd/taskdesk-net) || echo "Dreamshift network: the helper did not build, invite links off"
   else
-    echo "Taskdesk network: Go could not be installed (scripts/mesh-go.sh), invite links off"
+    echo "Dreamshift network: Go could not be installed (scripts/mesh-go.sh), invite links off"
   fi
   printf '{"name":"taskdesk","productName":"Taskdesk","version":"%s","main":"main.cjs"}\n' "$APP_VERSION" > "$STAGE/Contents/Resources/app/package.json"
   printf '%s\n' "$APP_STAMP" > "$STAGE/Contents/Resources/app/.build"
   cp assets/Taskdesk.icns "$STAGE/Contents/Resources/electron.icns"
   P="$STAGE/Contents/Info.plist"
-  /usr/libexec/PlistBuddy -c "Set :CFBundleName Taskdesk" -c "Set :CFBundleDisplayName Taskdesk" -c "Set :CFBundleIdentifier dev.taskdesk.app" \
+  /usr/libexec/PlistBuddy -c "Set :CFBundleName Dreamshift" -c "Set :CFBundleDisplayName Dreamshift" -c "Set :CFBundleIdentifier dev.taskdesk.app" \
     -c "Set :CFBundleShortVersionString $APP_VERSION" -c "Set :CFBundleVersion $APP_VERSION" "$P"
-  # taskdesk:// links (invite links from Settings › Environments › Taskdesk network) open with this app (main.cjs, open-url).
-  /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" -c "Add :CFBundleURLTypes:0 dict" -c "Add :CFBundleURLTypes:0:CFBundleURLName string Taskdesk" \
-    -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string taskdesk" "$P" 2>/dev/null || true
+  # taskdesk:// links (invite links from Settings › Environments › Dreamshift network) open with this app (main.cjs, open-url),
+  # and dreamshift:// ones, the product's new name (electron/deeplink.cjs).
+  /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" -c "Add :CFBundleURLTypes:0 dict" -c "Add :CFBundleURLTypes:0:CFBundleURLName string Dreamshift" \
+    -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string taskdesk" \
+    -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:1 string dreamshift" "$P" 2>/dev/null || true
   [ -n "$SIGN_ID" ] && codesign --force --sign "$SIGN_ID" -i dev.taskdesk.fn "$STAGE/Contents/Resources/app/taskdesk-fn" 2>/dev/null || true
   [ -n "$SIGN_ID" ] && [ -f "$STAGE/Contents/Resources/app/taskdesk-allow" ] && { codesign --force --sign "$SIGN_ID" -i dev.taskdesk.allow "$STAGE/Contents/Resources/app/taskdesk-allow" 2>/dev/null || true; }
   [ -f "$STAGE/Contents/Resources/app/taskdesk-net" ] && { codesign --force --sign "${SIGN_ID:--}" -i dev.taskdesk.net "$STAGE/Contents/Resources/app/taskdesk-net" 2>/dev/null || true; }
@@ -393,7 +397,7 @@ else
   # they go once; the app then asks, and the person allows it one last time.
   if [ -n "$SIGN_ID" ] && grep -q '| adhoc |' "$STAMP_FILE" 2>/dev/null; then
     for svc in Accessibility ListenEvent; do tccutil reset "$svc" dev.taskdesk.app >/dev/null 2>&1 || true; tccutil reset "$svc" dev.taskdesk.fn >/dev/null 2>&1 || true; done
-    ok "App permissions: reset once for the new signature; allow Taskdesk in Accessibility when macOS asks"
+    ok "App permissions: reset once for the new signature; allow Dreamshift in Accessibility when macOS asks"
   fi
 
   # Swap: the open app closes only now, for the moment of the move, and opens again right after.
@@ -422,13 +426,19 @@ fi
 # The service runs the new version now; what follows (kit setup, Cua Driver) is its own step in the update panel.
 progress finishing
 
-# 3. Taskdesk's command line (kit/): it updates with this checkout. `taskdesk` on the PATH points here (also when
-# Taskdesk moved to its own copy); a Mac with saved choices gets its setup again (launchd jobs, hooks, connectors).
+# 3. Dreamshift's command line (kit/): it updates with this checkout. `dreamshift` on the PATH points here (also when
+# Dreamshift moved to its own copy), and its old name `taskdesk` until 2027-06-30 (CLI_COMPAT_UNTIL, kit/lib/cliname.mjs;
+# after it the kit's start removes that link); a Mac with saved choices gets its setup again (launchd jobs, hooks,
+# connectors).
+DS_LINK="$HOME/.local/bin/dreamshift"
 TD_LINK="$HOME/.local/bin/taskdesk"
-if [ ! -e "$TD_LINK" ] || ours "$TD_LINK" kit/bin/taskdesk; then mkdir -p "$HOME/.local/bin"; ln -sfn "$ROOT/kit/bin/taskdesk" "$TD_LINK"; fi
-node "$ROOT/kit/bin/taskdesk" _migrate >"$HOME/.taskdesk/kit-migrate.log" 2>&1 || warn "Kit: moving the old settings failed, see ~/.taskdesk/kit-migrate.log"
+if { [ ! -e "$DS_LINK" ] && [ ! -L "$DS_LINK" ]; } || ours "$DS_LINK" kit/bin/dreamshift; then mkdir -p "$HOME/.local/bin"; ln -sfn "$ROOT/kit/bin/dreamshift" "$DS_LINK"; fi
+if [ "${TASKDESK_COMPAT_TODAY:-$(date -u +%Y%m%d)}" -le 20270630 ] && { [ ! -e "$TD_LINK" ] || ours "$TD_LINK" kit/bin/taskdesk; }; then
+  mkdir -p "$HOME/.local/bin"; ln -sfn "$ROOT/kit/bin/taskdesk" "$TD_LINK"
+fi
+node "$ROOT/kit/bin/dreamshift" _migrate >"$HOME/.taskdesk/kit-migrate.log" 2>&1 || warn "Kit: moving the old settings failed, see ~/.taskdesk/kit-migrate.log"
 if [ -f "$HOME/.config/taskdesk/config.json" ]; then
-  if TASKDESK_KIT_UPDATE=1 node "$ROOT/kit/bin/taskdesk" setup >"$HOME/.taskdesk/kit-setup.log" 2>&1; then ok "Kit: setup done (log ~/.taskdesk/kit-setup.log)"
+  if TASKDESK_KIT_UPDATE=1 node "$ROOT/kit/bin/dreamshift" setup >"$HOME/.taskdesk/kit-setup.log" 2>&1; then ok "Kit: setup done (log ~/.taskdesk/kit-setup.log)"
   else echo "Kit: setup failed, see ~/.taskdesk/kit-setup.log"; fi
 fi
 # 4. Computer use: Cua Driver (MIT, github.com/trycua/cua) with its official installer, so agents can use Mac apps in the
@@ -450,15 +460,15 @@ else
   fi
 fi
 # Keep it current (newest stable release out for 3 days, once a day): scripts/cua-maintain.sh, also run by update-mac.sh
-# when there is nothing new of Taskdesk.
+# when there is nothing new of Dreamshift.
 "$ROOT/scripts/cua-maintain.sh" || true
 # Its connector, for every agent session (only when not there yet; the kit may be missing on a Mac that is not moved to it yet).
-if [ -d /Applications/CuaDriver.app ] && [ -L "$TD_LINK" ] && [ "$(readlink "$TD_LINK")" = "$ROOT/kit/bin/taskdesk" ]; then
-  if node "$ROOT/kit/bin/taskdesk" list 2>/dev/null | grep -Eq '^cua-driver +registered'; then ok "Cua Driver: connector there"
-  else node "$ROOT/kit/bin/taskdesk" add cua-driver >"$HOME/.taskdesk/cua-connector.log" 2>&1 && ok "Cua Driver: connector added" || warn "Cua Driver: connector not added, see ~/.taskdesk/cua-connector.log"
+if [ -d /Applications/CuaDriver.app ] && [ -L "$DS_LINK" ] && [ "$(readlink "$DS_LINK")" = "$ROOT/kit/bin/dreamshift" ]; then
+  if node "$ROOT/kit/bin/dreamshift" list 2>/dev/null | grep -Eq '^cua-driver +registered'; then ok "Cua Driver: connector there"
+  else node "$ROOT/kit/bin/dreamshift" add cua-driver >"$HOME/.taskdesk/cua-connector.log" 2>&1 && ok "Cua Driver: connector added" || warn "Cua Driver: connector not added, see ~/.taskdesk/cua-connector.log"
   fi
 fi
-# Refresh the Taskdesk Chrome Bridge extension files when already configured (keeps config.js untouched).
+# Refresh the Dreamshift Chrome Bridge extension files when already configured (keeps config.js untouched).
 if [ -f "$HOME/.taskdesk/chrome-extension/config.js" ] && [ -d "$ROOT/chrome-extension/extension" ]; then
   # Every file but config.js (and the example): the popup, confirm page and icons came with the store version.
   ( cd "$ROOT/chrome-extension/extension" && find . -type f ! -name config.js ! -name config.example.js ! -name '.*' -print0 \
@@ -466,7 +476,7 @@ if [ -f "$HOME/.taskdesk/chrome-extension/config.js" ] && [ -d "$ROOT/chrome-ext
     && ok "Chrome extension: updated" || warn "Chrome extension: could not update files"
 fi
 if [ "${RESTART_AT_END:-0}" = 1 ]; then "$ROOT/scripts/restart-service.sh" --detached; fi
-# A Taskdesk server's invite link (taskdesk://join?…: the end of its setup, Settings › Environments › Taskdesk network, or
+# A Dreamshift server's invite link (taskdesk://join?…: the end of its setup, Settings › Environments › Dreamshift network, or
 # `sudo taskdesk-join` on it): the app joins that server's network and opens on it. It asks once, naming the server
 # (open-url in electron/main.cjs), the same as pasting the link with File › Server › Add Server….
 JOINING=0
@@ -476,16 +486,16 @@ if [ -n "${TASKDESK_JOIN:-}" ]; then
       if [ -d "$APP" ] && open -a "$APP" "$TASKDESK_JOIN" 2>/dev/null; then
         JOINING=1; ok "App: joining your server (click Join in the app)"
       else
-        warn "App: could not open the invite link; open Taskdesk and paste it with File › Server › Add Server…"
+        warn "App: could not open the invite link; open Dreamshift and paste it with File › Server › Add Server…"
       fi ;;
-    *) warn "TASKDESK_JOIN is not an invite link (taskdesk://join?…); open Taskdesk and paste the link with File › Server › Add Server…" ;;
+    *) warn "TASKDESK_JOIN is not an invite link (taskdesk://join?…); open Dreamshift and paste the link with File › Server › Add Server…" ;;
   esac
 fi
 echo
-echo "Done. Open Taskdesk:  open \"$APP\""
+echo "Done. Open Dreamshift:  open \"$APP\""
 echo "Log: ~/.taskdesk/service.log. The welcome tour starts on the first open."
 if [ "$JOINING" = 0 ]; then
-  echo "Have a Taskdesk server? Paste its invite link (taskdesk://join?…) in the app: the welcome tour's "Taskdesk is already on my server", or File › Server › Add Server…"
+  echo "Have a Dreamshift server? Paste its invite link (taskdesk://join?…) in the app: the welcome tour's "Dreamshift is already on my server", or File › Server › Add Server…"
 fi
 echo
-echo "Taskdesk is open source. If it saves you time, a star helps others find it: https://github.com/taskdeskdev/taskdesk"
+echo "Dreamshift is open source. If it saves you time, a star helps others find it: https://github.com/taskdeskdev/taskdesk"

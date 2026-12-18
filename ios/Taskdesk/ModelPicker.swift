@@ -37,6 +37,8 @@ struct ModelPicker: View {
     @State private var pickedAutoMode: String?
     /// The person's default Automatic mode fetched from `/api/settings/personal`.
     @State private var loadedPersonMode: String?
+    /// True while a background refresh is still fetching the latest providers/models over a cached list.
+    @State private var refreshing = false
 
     /// A task's model as the picker shows it (Automatic while its routing is on).
     static func current(of task: TaskItem) -> ModelRows.Pick {
@@ -116,6 +118,8 @@ struct ModelPicker: View {
 
     private func load() async {
         let key = "\(api.pairing.id)"
+        refreshing = true
+        defer { refreshing = false }
         if models == nil, let c = Self.cache[key] {
             models = c.models; providers = c.providers; favs = c.favs
             if tab == nil, let startTab { tab = startTab }
@@ -293,6 +297,11 @@ struct ModelPicker: View {
                         if p.ready == false, let u = providers.first(where: { $0.id == p.id }) { Text(u.status.isEmpty ? tr("Not ready") : u.status) }
                     }
                 }
+                if refreshing {
+                    Section {
+                        SkeletonRows(count: 2, label: tr("Checking providers…"), leading: .circle, trailing: .badge)
+                    }
+                }
             }
             .listStyle(.insetGrouped)
             .scrollDismissesKeyboard(.immediately)
@@ -315,7 +324,7 @@ struct ModelPicker: View {
         let name = providers.first { $0.id == r.provider }?.name ?? r.provider
         // On ♥ and in a search the provider's name says where a model is from; on ♥ also why it shows.
         let why = r.recent == true ? tr("Last used") : r.isDefault == true ? tr("Recommended") : nil
-        let sub: String? = isAuto ? tr("Taskdesk picks per turn") : r.typed == true ? nil
+        let sub: String? = isAuto ? tr("Dreamshift picks per turn") : r.typed == true ? nil
             : inFav ? [name, why].compactMap { $0 }.joined(separator: " · ") : searching ? name : nil
         let provider = shown.first { $0.id == r.provider }
         return HStack(spacing: 10) {

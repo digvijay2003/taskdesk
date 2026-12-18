@@ -32,7 +32,7 @@ export type SetupModel = {
   joining?: boolean;
   /** false: a setup from a taskdesk://setup link; the app never joins it by itself, Connect waits for a click. */
   trusted?: boolean;
-  /** The server Taskdesk rented for it. */
+  /** The server Dreamshift rented for it. */
   made?: { provider: string; providerName: string; name: string; ip: string; price: string } | null;
   providers?: SetupProvider[];
   prompt?: string;
@@ -84,9 +84,9 @@ export type SetupApp = {
   createServerAct?: (action: CreateAction, params?: Record<string, string>) => Promise<CreateView | 'leave'>;
   createServerToken?: (token: string) => Promise<CreateView>;
   createServerOpenUrl?: (which: 'token' | 'buy' | 'console') => Promise<unknown>;
-  /** Taskdesk Cloud, the hosted version: offered only on the edge channel (electron/cloudsignin.cjs `available`). */
+  /** Dreamshift Cloud, the hosted version: offered only on the edge channel (electron/cloudsignin.cjs `available`). */
   cloudAvailable?: () => Promise<boolean>;
-  /** The desktop app's "Sign in to Taskdesk" page for Taskdesk Cloud (leaves this page). */
+  /** The desktop app's "Sign in to Dreamshift" page for Dreamshift Cloud (leaves this page). */
   openCloud?: () => Promise<boolean>;
 };
 

@@ -1,12 +1,12 @@
-// Taskdesk Chrome Bridge: emulates a browser-level CDP endpoint on top of chrome.debugger.
-// Protocol with the Taskdesk server (/chromebridge, through the desktop app's relay or on this computer):
+// Dreamshift Chrome Bridge: emulates a browser-level CDP endpoint on top of chrome.debugger.
+// Protocol with the Dreamshift server (/chromebridge, through the desktop app's relay or on this computer):
 //   in:  {cid, label?, id, method, params, sessionId} | {cid, helloClient:{label}} | {cid, clientGone:true} | {reload:true} | {pong:1}
 //        | {ctl:n, listTabs:true} | {ctl:n, cid, shareTab:tabId} | {ctl:n, cid, unshareTab:tabId} | {ctl:n, wakeTab:tabId}
 //   out: {cid, id, result|error} | {cid, method, params, sessionId} | {hello:...} | {tabs:n} | {claims:[...]} | {ping:1}
 //        | {ctlReply:n, result|error}
 // Several clients (agents) can connect at once; per-tab claims keep two agents from driving the same tab simultaneously.
 // A client sees only the tabs it opened (and their popups). The person's other tabs stay invisible to it until the
-// server shares one with it (shareTab, asked for by the agent through Taskdesk's API); unshareTab takes it back.
+// server shares one with it (shareTab, asked for by the agent through Dreamshift's API); unshareTab takes it back.
 import { CONFIG } from './config.js'
 import { bridgeProof, closeReason, isRelay, validServer } from './shared.js'
 
@@ -63,9 +63,9 @@ chrome.storage.onChanged.addListener((changes, area) => {
 
 function wsUrl() {
   const base = String(cfg.server || '').replace(/\/+$/, '')
-  // The desktop app's relay (Taskdesk network): no token in the address; the server asks a challenge (onAuth).
+  // The desktop app's relay (Dreamshift network): no token in the address; the server asks a challenge (onAuth).
   if (isRelay(base)) return base
-  // The Taskdesk service on this computer (loopback only, validServer): the token in the address never leaves it.
+  // The Dreamshift service on this computer (loopback only, validServer): the token in the address never leaves it.
   return `${base}?token=${encodeURIComponent(cfg.token || '')}`
 }
 function configured() {

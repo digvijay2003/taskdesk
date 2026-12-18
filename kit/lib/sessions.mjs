@@ -1,12 +1,12 @@
-// Sessions a person ran outside Taskdesk on this computer, so Taskdesk can take them over (onboarding's "Bring your
-// sessions", server/sessionimport.ts). Only the stores of the coding agents Taskdesk runs itself; each session resumes
+// Sessions a person ran outside Dreamshift on this computer, so Dreamshift can take them over (onboarding's "Bring your
+// sessions", server/sessionimport.ts). Only the stores of the coding agents Dreamshift runs itself; each session resumes
 // by one id there (Claude Code `--resume`, Codex `resumeThread`, Antigravity `session/resume`).
 //
 //   Claude Code: ~/.claude/projects/<folder>/<session id>.jsonl, one JSON line per entry (`cwd`, `entrypoint`, the
 //                messages, `custom-title`/`summary` lines). Sessions of the Agent SDK (`entrypoint: sdk-*`) are
-//                Taskdesk's own (or another app's) and are left out.
+//                Dreamshift's own (or another app's) and are left out.
 //   Codex:       ~/.codex/sessions/YYYY/MM/DD/rollout-…-<thread id>.jsonl, `session_meta` first (`id`, `cwd`,
-//                `originator`), then `response_item` messages. `codex exec` and the SDK (Taskdesk) are left out.
+//                `originator`), then `response_item` messages. `codex exec` and the SDK (Dreamshift) are left out.
 //                Codex compresses older rollouts to `.jsonl.zst` (zstd) and keeps their mtime at
 //                the last entry: read with node:zlib (Node 22.15+); the list decompresses only the head.
 //                A thread can span several rollouts (`rollout-…-<thread id>_<rollout id>.jsonl`, all with the
@@ -15,7 +15,7 @@
 //   Antigravity: the agy CLI's ~/.gemini/antigravity-cli/conversation_summaries.db (SQLite: titles, folders, times,
 //                and the text of every user and agent step in `conversations_fts` with byte offsets per step).
 //                Read with node:sqlite (Node 22.13+); without it Antigravity is skipped. agy marks no source, so
-//                Taskdesk's own calls are left out by their first words (`ownAgy`) and by the server (known ids).
+//                Dreamshift's own calls are left out by their first words (`ownAgy`) and by the server (known ids).
 //
 // `taskdesk sessions list --json [--days N]` and `taskdesk sessions show <engine> <id> --json`. Reads only, writes
 // nothing. Plain Node, no dependencies.
@@ -30,9 +30,9 @@ const MAX_LIST = 300
 const MAX_MESSAGES = 80
 const MAX_TEXT = 6000
 
-/** Text Taskdesk itself writes as the first message of its own agy calls and sessions. */
-// Also Taskdesk's Antigravity sign-in check (`agyLoginArgs` in server/antigravity.ts), an older one-sentence summary call and the folder pick (server/folderpick.ts).
-const OWN_PREFIX = /^\s*(You are the Taskdesk|\[Taskdesk|You name and summari[sz]e|You summari[sz]e task requests|You pick the working folder for a new (?:task|chat)|\{"action"|Reply with exactly: Signed in to Antigravity)/
+/** Text Dreamshift itself writes as the first message of its own agy calls and sessions. */
+// Also Dreamshift's Antigravity sign-in check (`agyLoginArgs` in server/antigravity.ts), an older one-sentence summary call and the folder pick (server/folderpick.ts).
+const OWN_PREFIX = /^\s*(You are the Dreamshift|\[Dreamshift|You name and summari[sz]e|You summari[sz]e task requests|You pick the working folder for a new (?:task|chat)|\{"action"|Reply with exactly: Signed in to Antigravity)/
 
 /** A Codex user message that is context the CLI adds, not what the person typed. */
 const CODEX_CONTEXT = /^\s*(<environment_context>|<user_instructions>|<permissions|<user_shell_command>|<turn_aborted>|# AGENTS\.md|<INSTRUCTIONS>)/
@@ -176,7 +176,7 @@ function claudeFiles(home) {
 // ---- Codex ----
 
 /** One Codex rollout (its lines, or entries parsed already) → { meta, messages }; null for `codex exec`/SDK runs
- *  (Taskdesk's own) or no message. Pure. */
+ *  (Dreamshift's own) or no message. Pure. */
 export function readCodex(lines) {
   let meta = null
   const messages = []
@@ -385,7 +385,7 @@ export function splitSteps(body, offsets) {
   return out
 }
 
-/** A conversation Taskdesk started itself (orchestrator, small calls, its sessions' handovers). */
+/** A conversation Dreamshift started itself (orchestrator, small calls, its sessions' handovers). */
 export const ownAgy = (firstUserText) => OWN_PREFIX.test(firstUserText ?? '')
 
 const fileUri = (u) => {

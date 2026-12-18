@@ -1,7 +1,7 @@
-// One rule for every key handler of the app: a key typed into a field is text, never a Taskdesk shortcut.
+// One rule for every key handler of the app: a key typed into a field is text, never a Dreamshift shortcut.
 // A field is a text input, a text area, a select, anything editable, the terminal, and an embedded page (the preview's
 // iframe or the desktop app's <webview>, a widget's frame): its keys are its own. The desktop app passes keys the
-// preview's page did not handle on to Taskdesk's page with `document.body` as the target and the <webview> as the
+// preview's page did not handle on to Dreamshift's page with `document.body` as the target and the <webview> as the
 // focused element, so the check looks at the focus too, not only at the event's target.
 
 const FIELD = "input, textarea, select, [contenteditable]:not([contenteditable='false']), .term, .xterm, iframe, webview";

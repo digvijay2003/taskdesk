@@ -85,7 +85,7 @@ enum TodoRules {
     static func color(_ tone: Tone) -> Color {
         switch tone {
         case .overdue: return Palette.danger
-        case .today: return Color(hex: 0xB45309, dark: 0xF59E0B)
+        case .today: return Palette.warn
         case .soon: return Palette.inkMuted
         case .later: return Palette.inkFaint
         }

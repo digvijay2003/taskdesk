@@ -1,5 +1,5 @@
 // ⇧B. Server mode: the live view of the server browser (click, type, paste, address bar, tabs, "Fit" for the phone).
-// Mac mode: the Taskdesk Chrome profile: send one site's login to the server, share the profile with the server.
+// Mac mode: the Dreamshift Chrome profile: send one site's login to the server, share the profile with the server.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { I } from './icons.tsx';
 import { agoText } from './ago.ts';
@@ -19,11 +19,13 @@ import { Label } from "./components/ui/label.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
 import { t, uiLocale, useT } from './i18n.ts';
 import { Omnibox } from './Omnibox.tsx';
+import { PageDialogBox } from './PageDialog.tsx';
+import type { PageDialog } from './pagedialog.ts';
 import type { HistEntry } from './omnibox.ts';
 
 /** task: the task this tab belongs to (its agent used it, or the person opened it there); at: when, last. */
 type Tab = { id: string; url: string; title: string; task?: string; at?: number; signin?: 'empty' | 'filled' };
-type State = { videoFit?: boolean; running: boolean; tabs: Tab[]; active: string | null; url: string; title: string; agent: boolean; agents: number; paused: boolean; manualPause: boolean; viewers: number; agentAction?: { task: string; tool: string; at: number } | null; fileChooser?: { multiple: boolean; accept: string } | null };
+type State = { videoFit?: boolean; running: boolean; tabs: Tab[]; active: string | null; url: string; title: string; agent: boolean; agents: number; paused: boolean; manualPause: boolean; viewers: number; agentAction?: { task: string; tool: string; at: number } | null; fileChooser?: { multiple: boolean; accept: string } | null; dialog?: PageDialog | null };
 const SPECIAL = ['Enter', 'Backspace', 'Tab', 'Escape', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Delete', 'Home', 'End', 'PageUp', 'PageDown'];
 
 /** Sends files for the page's file chooser in pieces under the socket's 1 MB limit, then picks them. */
@@ -82,6 +84,8 @@ export function ServerBrowser({
   const fileInput = useRef<HTMLInputElement>(null);
   const parkedRef = useRef(parked);
   parkedRef.current = parked;
+  /** The page asks (PageDialogBox): its keys are the box's, never the page's or the view's. */
+  const askingRef = useRef(false);
   /** A picture of the shown tab arrived (else a spinner: never an empty pane). */
   const [framed, setFramed] = useState(false);
   const framedRef = useRef(false);
@@ -591,6 +595,7 @@ export function ServerBrowser({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (parkedRef.current) return; // hidden (preloaded): the app's keys are the app's
+      if (askingRef.current) return; // the page's question has the keys (Esc there is Stay, not closing the view)
       const t = e.target as HTMLElement | null;
       const inStage = !!t && (t === stage.current || t === kbd.current);
       // Full screen: the app ignores its own shortcuts while the browser is open. Docked: the app keeps its keys,
@@ -771,7 +776,7 @@ export function ServerBrowser({
   togglePickRef.current = togglePick;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (parkedRef.current) return;
+      if (parkedRef.current || askingRef.current) return;
       const inPane = !!pane.current && pane.current.contains(e.target as Node);
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && (e.key === '[' || e.key === ']') && (inPane || !docked)) {
         // Like Chrome: ⌘[ back, ⌘] forward, ⌘L the address bar.
@@ -877,6 +882,8 @@ export function ServerBrowser({
   const toggleFilesRef = useRef(toggleFiles);
   toggleFilesRef.current = toggleFiles;
   const mySteps = steps.filter((st) => !taskId || st.task === taskId).slice(-20);
+  const pageAsks = !parked && state?.dialog ? state.dialog : null;
+  askingRef.current = !!pageAsks;
   return (
     <aside
       ref={pane}
@@ -1040,6 +1047,8 @@ export function ServerBrowser({
         onContextMenu={(e) => e.preventDefault()}
       >
         {flashKey > 0 && <div key={flashKey} className="shot-flash" onAnimationEnd={() => setFlashKey(0)} />}
+        {/* The page waits for an answer ("Leave site?", alert, confirm, prompt): the app's confirm box asks. */}
+        <PageDialogBox dialog={pageAsks} onAnswer={(id, accept, text) => send({ t: 'dialog', id, accept, ...(text !== undefined ? { text } : {}) })} />
         {/* Over the page, never above it: a banner coming and going must not change the page's size (Fit lays it out again). */}
         <div className="bp-overlay top">
           {state?.fileChooser && (
@@ -1318,7 +1327,7 @@ export function ServerBrowser({
       </div>
       <div className="bp-status">
         {error && framed ? <Notice tone="danger" inline as="span">{error}</Notice> : <span>{error ? tr('Not connected') : state && !state.running ? tr('The server browser is not running.') : state?.title || tr(status)}</span>}
-        <span className="hint">{tr(docked ? 'Click into the page to type.' : 'Click into the page first. Sign-ins stay in the server’s profile; never in Taskdesk.')}</span>
+        <span className="hint">{tr(docked ? 'Click into the page to type.' : 'Click into the page first. Sign-ins stay in the server’s profile; never in Dreamshift.')}</span>
       </div>
       {marking && <AreaSelect target={stage.current} onDone={shootArea} onCancel={() => setMarking(false)} />}
     </aside>
@@ -1479,7 +1488,7 @@ function PickBox({ picked, stage, canSend, onCancel, onAdd }: { picked: Picked; 
   );
 }
 
-/** Mac: the Taskdesk Chrome profile, "Send login to server" and sharing it with the server's agents. */
+/** Mac: the Dreamshift Chrome profile, "Send login to server" and sharing it with the server's agents. */
 export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onDone: (m: string) => void }) {
   const tr = useT();
   const [st, setSt] = useState<MacBrowserStatus | null>(null);
@@ -1551,7 +1560,7 @@ export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onD
         </div>
         <div className="row">
           <Button size="sm" disabled={busy || !st} onClick={() => void run(async () => (await api.macBrowserOpen(), await load()))}>
-            {tr(st?.running ? 'Show the Taskdesk Chrome' : 'Open the Taskdesk Chrome')}
+            {tr(st?.running ? 'Show the Dreamshift Chrome' : 'Open the Dreamshift Chrome')}
           </Button>
           {st ? <span className="hint">{tr(st.running ? 'Running' : 'Not running')}</span> : <Skeleton className="set-skel-val" />}
         </div>
@@ -1571,7 +1580,7 @@ export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onD
             {blocked && <Notice tone="danger" inline>{blocked}</Notice>}
             {names && !blocked && (
               <div className="hint">
-                {names.length ? `${tr('{n} cookies', { n: names.length })}: ${names.map((n) => n.name).slice(0, 12).join(', ')}${names.length > 12 ? ', …' : ''}` : tr('No cookies for this site in the Taskdesk Chrome.')} {tr('Values are never shown or logged.')}
+                {names.length ? `${tr('{n} cookies', { n: names.length })}: ${names.map((n) => n.name).slice(0, 12).join(', ')}${names.length > 12 ? ', …' : ''}` : tr('No cookies for this site in the Dreamshift Chrome.')} {tr('Values are never shown or logged.')}
               </div>
             )}
             <div className="row">
@@ -1591,7 +1600,7 @@ export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onD
           </>
         )}
         <h2>{tr('Share with the server’s agents')}</h2>
-        <p className="hint">{tr('Off by default. While on, agents on the server can use this Taskdesk Chrome on your computer (the computer must stay awake). It ends by itself after 2 hours.')}</p>
+        <p className="hint">{tr('Off by default. While on, agents on the server can use this Dreamshift Chrome on your computer (the computer must stay awake). It ends by itself after 2 hours.')}</p>
         <div className="fields">
           <div className="field">
             <Label htmlFor="mb-ssh">{tr('SSH to the server as')}</Label>
@@ -1602,7 +1611,7 @@ export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onD
         <div className="row">
           <Button
             variant={st?.share.on ? 'primary' : 'outline'} size="sm"
-            disabled={!ssh}
+            disabled={!ssh || !st}
             onClick={() => {
               const on = !st?.share.on;
               setSt((x) => (x ? { ...x, share: { ...x.share, on, error: null } } : x));
@@ -1611,7 +1620,8 @@ export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onD
           >
             {tr(st?.share.on ? 'Stop sharing' : 'Share with the server')}
           </Button>
-          <span className="hint">{st?.share.on && st.share.until ? tr('On until {time}', { time: new Date(st.share.until).toLocaleTimeString(uiLocale() ?? [], { hour: '2-digit', minute: '2-digit' }) }) : st?.share.error ?? tr('Off')}</span>
+          {/* Not "Off" before the state is read: sharing may well be on. */}
+          {!st ? <Skeleton className="set-skel-val" /> : <span className="hint">{st.share.on && st.share.until ? tr('On until {time}', { time: new Date(st.share.until).toLocaleTimeString(uiLocale() ?? [], { hour: '2-digit', minute: '2-digit' }) }) : st.share.error ?? tr('Off')}</span>}
         </div>
         {error && <Notice tone="danger" inline>{error}</Notice>}
         <div className="dialog-bar">

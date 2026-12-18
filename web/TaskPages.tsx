@@ -16,13 +16,15 @@ import { needsYou, needsYouShown, viewOf } from "./view.ts";
 import { useConfirm } from "./ConfirmDialog.tsx";
 import { moveScheduledSelection, resolveScheduledSelection, type ScheduledSelection } from "./scheduledselection.ts";
 import { isTyping } from "./typing.ts";
+import { tidyJobTitle } from "../shared/items/originsummary.ts";
 import { undoable } from "./undo.ts";
 import { Button, Dot, Empty, IconButton, StatusMark } from "./ui.tsx";
+import { TaskPageSkeleton } from "./skeletons.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "./components/ui/dropdown-menu.tsx";
 
 /** A short name for a job: its title, else its prompt up to the first "run." or sentence end (like the panel's). */
 export function jobName(j: WorkflowJob) {
-  if (j.title?.trim()) return j.title.trim();
+  if (j.title?.trim()) return tidyJobTitle(j.title);
   const t = j.prompt.trim().split(/\s+run\b|(?<=[.!?])\s/)[0] ?? j.prompt;
   return t.length > 60 ? `${t.slice(0, 57)}…` : t;
 }
@@ -35,6 +37,8 @@ type Common = {
   owner: (t: Task) => string | null;
   onOpen: (t: Task) => void;
   onBack: () => void;
+  /** The chat list is still on its way: the page shimmers instead of saying "Nothing …". */
+  loading?: boolean;
 };
 
 /** A row's StatusMark (rule `rowMark` in web/rowstatus.ts), named for screen readers and on hover. */
@@ -73,7 +77,9 @@ export function LaterPage({ tasks, onBackNow, ...c }: Common & { tasks: Task[]; 
   const rows = [...tasks].sort((a, b) => (a.remindAt ?? Infinity) - (b.remindAt ?? Infinity));
   return (
     <Page title={tr("Later")} lede={tr("Chats with a reminder. Each one comes back to Needs you by itself at its time.")} onBack={c.onBack} back={false} className="tp-pg">
-      {rows.length === 0 ? (
+      {c.loading ? (
+        <TaskPageSkeleton label={tr("Loading")} />
+      ) : rows.length === 0 ? (
         <Empty>{tr("Nothing for later. Press H on a chat to be reminded at a time.")}</Empty>
       ) : (
         <div className="tp-list">
@@ -204,7 +210,9 @@ export function ScheduledPage({ tasks, flash, onNew, ...c }: Common & { tasks: T
           <span>{tr("New scheduled chat")}</span>
         </Button>
       </div>
-      {rows.length === 0 ? (
+      {c.loading ? (
+        <TaskPageSkeleton label={tr("Loading")} />
+      ) : rows.length === 0 ? (
         <Empty>{tr("Nothing scheduled. Start a chat with Repeat on, or ask a chat to do something again and again.")}</Empty>
       ) : (
         <div className="tp-list sch-list" role="list">

@@ -207,7 +207,7 @@ export function chatContext(person: string | null, notes: string, name: string, 
       ? 'Your context was just compacted. To go on without gaps, here again are the open threads and the chat of the last two days.'
       : 'This is a new session of the WhatsApp chat (a new chat day). Your earlier sessions are not in your context; here are the open threads and the chat of the last two days.';
   return [
-    `[Taskdesk: ${head} Everything older is in the chat log: when ${name} refers to something that is not below, search the chat first (\`chat_search\`, \`chat_read\`), before mail or other sources.`,
+    `[Dreamshift: ${head} Everything older is in the chat log: when ${name} refers to something that is not below, search the chat first (\`chat_search\`, \`chat_read\`), before mail or other sources.`,
     `Open threads (${path.join(notes, 'threads.md')}):\n${threads || '(none yet)'}`,
     `The chat, last two days (oldest first):\n${recent.length ? renderChat(recent, name, 60_000, tz) : '(no messages)'}`,
     ']',

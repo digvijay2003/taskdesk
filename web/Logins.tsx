@@ -36,7 +36,7 @@ const GROUPS: { id: LoginGroup; title: string; about: string }[] = [
   { id: 'login', title: 'Browser logins', about: 'You signed in once in the browser; the server renews the login by itself. When one breaks: Sign in again.' }, // i18n-ignore: translated at render
   { id: 'key', title: 'API keys', about: 'Sign in with a key you made at the service. When it expires or was revoked: Replace, with a new one from the service.' }, // i18n-ignore: translated at render
   { id: 'account', title: 'Account sign-in', about: "The connector keeps the account's sign-in on the server. When it runs out, an agent signs in again and sends you the link." }, // i18n-ignore: translated at render
-  { id: 'protected', title: 'Sign-in on your phone', about: 'A Google or Microsoft account an older Taskdesk signed in on your phone. It still works for now; sign it in again on the server: it keeps its name and stays at “Asks you”.' }, // i18n-ignore: translated at render
+  { id: 'protected', title: 'Sign-in on your phone', about: 'A Google or Microsoft account an older Dreamshift signed in on your phone. It still works for now; sign it in again on the server: it keeps its name and stays at “Asks you”.' }, // i18n-ignore: translated at render
   { id: 'server', title: 'Without sign-in', about: 'Run on the server and need no login.' }, // i18n-ignore: translated at render
 ];
 /** How a connector gets in, in the row (Settings › Connectors lists by state; the access names the way in). */
@@ -85,7 +85,7 @@ function statusOf(c: LoginConnector, secrets: LoginSecret[]): { icon: ReactNode;
 
 /** Why a level is not open to a connector today (one line in its level form). */
 const levelOff = (c: LoginConnector, l: ConnectorLevel): string =>
-  l === 'free' ? 'Its sign-in stays on your phone, so a chat always asks you there first.' : l === 'approval' ? (c.levelWhy ?? '“Asks you” needs Taskdesk on a shared server: the approval goes to your phone.') : '';
+  l === 'free' ? 'Its sign-in stays on your phone, so a chat always asks you there first.' : l === 'approval' ? (c.levelWhy ?? '“Asks you” needs Dreamshift on a shared server: the approval goes to your phone.') : '';
 const levelsOf = (c: LoginConnector): ConnectorLevel[] => c.levels ?? ['free', 'never'];
 const levelNow = (c: LoginConnector): ConnectorLevel => c.level ?? (groupOf(c) === 'protected' ? 'approval' : 'free');
 const groupOf = (c: LoginConnector): LoginGroup => c.group ?? (c.kind === 'login' ? 'login' : c.kind === 'key' ? 'key' : 'server');
@@ -224,7 +224,7 @@ export function Logins({
   onClose: () => void;
   notice?: { ok: boolean; text: string } | null;
   onFolders?: () => void;
-  /** Hands a service to a new Taskdesk task that connects it (a key, an own OAuth app, an account, or a failed try). */
+  /** Hands a service to a new Dreamshift task that connects it (a key, an own OAuth app, an account, or a failed try). */
   onAgent?: (e: CatalogEntry, failed?: string) => Promise<void>;
   /** ⌘K "Connector level": open the first row's level form once the list is there. */
   openLevel?: boolean;
@@ -376,7 +376,7 @@ export function Logins({
   const [rowError, setRowError] = useState<{ name: string; text: string } | null>(null);
   // The sign-in in a small window when there is one (it reports back on SIGNIN_CHANNEL and closes), else the whole
   // page goes there and comes back to /?connectorLogin=<name> (App opens Connectors again for it).
-  // In the desktop app on a server's Taskdesk network the browser cannot open the server's name: the app listens on
+  // In the desktop app on a server's Dreamshift network the browser cannot open the server's name: the app listens on
   // 127.0.0.1 for the provider's answer itself (electron/oauthcallback.cjs) and reports on onOAuthCallbackDone.
   const signIn = async (name: string, popup?: Window | null, entry?: string) => {
     const app = desktopOAuth();
@@ -402,7 +402,7 @@ export function Logins({
     if (local && r.loopback) {
       await app?.oauthCallbackExpect?.(r.url);
       popup?.close();
-      const text = tr('Sign in in your browser; Taskdesk hears back by itself when you are done.');
+      const text = tr('Sign in in your browser; Dreamshift hears back by itself when you are done.');
       if (entry) setRowNote({ entry, ok: true, text });
       else setNote({ ok: true, text: `${name}: ${text}` });
       window.open(r.url, '_blank', 'noopener');
@@ -761,7 +761,7 @@ export function Logins({
                 <Button size="sm" variant="primary" onClick={() => window.open(codeSignIn.url, '_blank', 'noopener')} tip={codeSignIn.url}>
                   {tr('Open Microsoft')}
                 </Button>
-                <span className="muted small">{tr('Finish signing in at Microsoft. Taskdesk continues automatically.')}</span>
+                <span className="muted small">{tr('Finish signing in at Microsoft. Dreamshift continues automatically.')}</span>
               </>
             ) : (
               <span className="muted small td-shimmer-text">{tr('Getting a code from Microsoft…')}</span>
@@ -835,7 +835,7 @@ export function Logins({
       {data && !data.available && (
         <div className="mgroup">
           <div className="mrow muted" data-tip={tr('Connectors are per person on a shared server')}>
-            {tr("This Taskdesk uses the computer's own sign-ins.")}
+            {tr("This Dreamshift uses the computer's own sign-ins.")}
           </div>
         </div>
       )}

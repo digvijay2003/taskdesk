@@ -1,4 +1,4 @@
-// The app's dropdown on Taskdesk's tokens: a 32 px trigger with the value and a chevron, a card below it with a check on
+// The app's dropdown on Dreamshift's tokens: a 32 px trigger with the value and a chevron, a card below it with a check on
 // the picked row. Built on Radix's menu (radio items: arrow keys, typeahead, focus, collision handling, a portal), not
 // on Radix's Select: that one is always modal. A modal part puts `pointer-events: none` and a scroll lock (an
 // inherited CSS variable) on <body>, and the browser then works out the style of every node of the page again, on open

@@ -8,7 +8,7 @@ import { channelServer, meshChromePort, meshHeaders, refuseLocalData } from './l
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'td-linked-home-'));
 test.after(() => fs.rmSync(home, { recursive: true, force: true }));
 
-test("the server may not read or write this computer's own Taskdesk data", () => {
+test("the server may not read or write this computer's own Dreamshift data", () => {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-local-data-'));
   const linkDir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-local-link-'));
   try {
@@ -31,7 +31,7 @@ test("the server may not read or write this computer's own Taskdesk data", () =>
   }
 });
 
-test("a server on the Taskdesk network: the desktop app's proxy is the server, its secret goes on the channel", () => {
+test("a server on the Dreamshift network: the desktop app's proxy is the server, its secret goes on the channel", () => {
   const h = fs.mkdtempSync(path.join(os.tmpdir(), 'td-linked-mesh-'));
   const dir = path.join(h, 'Library/Application Support/Taskdesk');
   fs.mkdirSync(dir, { recursive: true });

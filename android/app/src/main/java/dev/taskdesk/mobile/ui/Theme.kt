@@ -52,6 +52,8 @@ data class Palette(
     val warn: Color,
     /** The soft fill of a danger Notice: the web's danger-soft. */
     val dangerSoft: Color,
+    /** The status marks of to-dos and issues (web --st-*): in progress amber, in review blue, done green. */
+    val stProgress: Color, val stReview: Color, val stDone: Color,
 )
 
 private val Light = Palette(
@@ -59,12 +61,14 @@ private val Light = Palette(
     ink = Color(0xFF09090B), onInk = Color(0xFFFAFAFA), inkMuted = Color(0xFF52525B), inkFaint = Color(0xFF71717A),
     bubble = Color(0xFFF4F4F5), live = Color(0xFF15803D), danger = Color(0xFFB42318), info = Color(0xFF4A5F7A),
     amber = Color(0xFFB45309), warn = Color(0xFFB45309), dangerSoft = Color(0xFFFDECEA),
+    stProgress = Color(0xFFB45309), stReview = Color(0xFF2563EB), stDone = Color(0xFF16A34A),
 )
 private val Dark = Palette(
     bg = Color(0xFF0C0C0E), surface = Color(0xFF09090B), surfaceStrong = Color(0xFF27272A), line = Color(0xFF27272A),
     ink = Color(0xFFFAFAFA), onInk = Color(0xFF18181B), inkMuted = Color(0xFFA1A1AA), inkFaint = Color(0xFF8B8B94),
     bubble = Color(0xFF27272A), live = Color(0xFF4ADE80), danger = Color(0xFFF07A6E), info = Color(0xFF9FB2CC),
     amber = Color(0xFFFBBF24), warn = Color(0xFFF59E0B), dangerSoft = Color(0xFF2D1A17),
+    stProgress = Color(0xFFF59E0B), stReview = Color(0xFF60A5FA), stDone = Color(0xFF4ADE80),
 )
 
 val LocalPalette = staticCompositionLocalOf { Light }

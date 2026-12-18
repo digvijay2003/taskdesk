@@ -12,7 +12,7 @@ import { OPEN_FILE_EVENT, chatPath, type OpenFileDetail } from './filetree.ts';
 
 marked.setOptions({ gfm: true, breaks: true });
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
-  // A link to a Taskdesk page (#/settings/…) stays in this window, like a card's link chip; every other one opens apart.
+  // A link to a Dreamshift page (#/settings/…) stays in this window, like a card's link chip; every other one opens apart.
   // An SVG link too: its tagName is "a", lower case, and without a target it would replace the app's page.
   if (node.nodeName.toUpperCase() === 'A' && !appPage(node.getAttribute('href'))) {
     node.setAttribute('target', '_blank');

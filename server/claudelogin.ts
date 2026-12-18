@@ -3,7 +3,7 @@
 // its token carries the scope `user:mcp_servers`; a `claude setup-token` token has only `user:inference`.
 //
 // The sign-in is Claude Code's own: the same OAuth client, the claude.ai authorize page and the manual redirect page,
-// which shows a code to paste (PKCE, S256). Taskdesk keeps the refresh token in the token store (tokenstore.ts
+// which shows a code to paste (PKCE, S256). Dreamshift keeps the refresh token in the token store (tokenstore.ts
 // `writeFullLogin`) and renews the access token itself, one renewal at a time per account, so parallel sessions never
 // race on a rotating refresh token. A session gets only the access token (CLAUDE_CODE_OAUTH_TOKEN, a secret) and the
 // scopes (CLAUDE_CODE_OAUTH_SCOPES, plain env); the connector calls go through Anthropic's MCP proxy, and the
@@ -18,7 +18,7 @@ export const CLIENT_ID = '9d1c250a-e61b-44d9-88ed-5944d1962f5e';
 const AUTHORIZE_URL = 'https://claude.com/cai/oauth/authorize';
 const REDIRECT_URL = 'https://platform.claude.com/oauth/code/callback';
 const tokenUrl = () => process.env.TASKDESK_CLAUDE_TOKEN_URL || 'https://platform.claude.com/v1/oauth/token';
-/** What Taskdesk asks for, and no more: inference, the profile (email, usage) and the claude.ai connectors. */
+/** What Dreamshift asks for, and no more: inference, the profile (email, usage) and the claude.ai connectors. */
 export const FULL_SCOPES = ['user:profile', 'user:inference', 'user:mcp_servers'];
 export const CONNECTOR_SCOPE = 'user:mcp_servers';
 /** Renew when the access token ends within this time: a turn started now still has hours left. */

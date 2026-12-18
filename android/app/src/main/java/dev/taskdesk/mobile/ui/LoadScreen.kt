@@ -140,7 +140,7 @@ private fun Verdict(h: LoadHistory, machine: String) {
     val s = h.stats
     if (a.verdict == "collecting") {
         Text(tr("Collecting"), fontWeight = FontWeight.SemiBold, color = p.ink)
-        Text(tr("Taskdesk needs 6 hours of samples before it judges {machine} ({n} min so far).", "machine" to machine, "n" to s.minutes.roundToInt()), color = p.ink)
+        Text(tr("Dreamshift needs 6 hours of samples before it judges {machine} ({n} min so far).", "machine" to machine, "n" to s.minutes.roundToInt()), color = p.ink)
         return
     }
     val head = when (a.verdict) { "upgrade" -> tr("Upgrade recommended"); "watch" -> tr("Watch it"); else -> tr("Big enough") }

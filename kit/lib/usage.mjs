@@ -31,7 +31,8 @@ const WINDOWS = [
 
 const config = () => readJson(CONFIG, {})
 export const threshold = (c = config()) => (Number.isFinite(c.usageThreshold) ? c.usageThreshold : DEFAULT_THRESHOLD)
-const ours = sl => typeof sl?.command === 'string' && /taskdesk['"]? statusline\b/.test(sl.command)
+// The command's old name too (cliname.mjs): a status line written before the rename is still ours.
+const ours = sl => typeof sl?.command === 'string' && /(?:taskdesk|dreamshift)['"]? statusline\b/.test(sl.command)
 const command = () => `'${NODE}' '${BIN}' statusline`
 
 /** Turns the statusLine on (keeping an existing one as chained) or off (putting it back). */

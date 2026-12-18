@@ -1,6 +1,6 @@
 // Deterministic fake OpenAI-compatible engine server for the Web-UI chat e2e test (scripts/chat-e2e.mjs).
 // Speaks Ollama (/api/tags, /api/show), LM Studio (/v1/models) and OpenAI streaming chat completions
-// (/v1/chat/completions) so Taskdesk runs its real loop engine, real MCP tools (ask_user, card_answer, report_done),
+// (/v1/chat/completions) so Dreamshift runs its real loop engine, real MCP tools (ask_user, card_answer, report_done),
 // real Read/Bash tools and real handover transcripts against a fast, zero-cost fake.
 import fs from 'node:fs';
 import http from 'node:http';
@@ -47,6 +47,7 @@ export function decideFakeReply(req) {
   const reportDone = toolName(req, 'report_done');
   const askUser = toolName(req, 'ask_user');
   const cardAnswer = toolName(req, 'card_answer');
+  const decisions = toolName(req, 'decisions');
 
   // Follow-up after a tool call returned its result.
   if (last?.role === 'tool') {
@@ -56,11 +57,19 @@ export function decideFakeReply(req) {
     const out = textOf(last);
 
     if (fn === askUser || fn === reportDone) {
-      // Taskdesk's askBeforeAnswer / cardNeedsText can reject a first card without chat text: retry with text.
+      // Dreamshift's askBeforeAnswer / cardNeedsText can reject a first card without chat text: retry with text.
       if (/not asked yet|no card was shown|answer .* first|not reported yet/i.test(out)) {
         let args = {};
         try { args = JSON.parse(call?.function?.arguments ?? '{}'); } catch {}
         return { text: 'Sure.', calls: [{ name: fn, args }] };
+      }
+      return { text: '' };
+    }
+    if (fn === decisions) {
+      let args = {};
+      try { args = JSON.parse(call?.function?.arguments ?? '{}'); } catch {}
+      if (Array.isArray(args.status) && args.status.length) {
+        return { calls: [{ name: reportDone, args: { summary: 'Stack decided: MERGE-PR-1, HOLD-PR-2' } }] };
       }
       return { text: '' };
     }
@@ -79,13 +88,13 @@ export function decideFakeReply(req) {
   }
 
   const text = textOf(last);
-  // On handover, Taskdesk prepends a long [Taskdesk: this chat moved ...] transcript that contains earlier messages
+  // On handover, Dreamshift prepends a long [Dreamshift: this chat moved ...] transcript that contains earlier messages
   // (including nested [...] tags). The new user prompt itself is after the closing "]\n\n" of that block, and any
-  // trailing "[Taskdesk: ...]" reminder sits at the end: isolate the user's own message.
+  // trailing "[Dreamshift: ...]" reminder sits at the end: isolate the user's own message.
   const withoutHandover = text.includes('--- End handover summary ---')
     ? text.slice(text.lastIndexOf('\n]\n\n') + 4)
     : text;
-  const body = withoutHandover.replace(/\[Taskdesk:[\s\S]*?\]/g, '').trim();
+  const body = withoutHandover.replace(/\[Dreamshift:[\s\S]*?\]/g, '').trim();
   const allText = msgs.map(textOf).join('\n');
 
   // 1. Plain text + Markdown + done card
@@ -103,7 +112,7 @@ export function decideFakeReply(req) {
     return { calls: [{ name: reportDone, args: { summary: `Color: ${color}` } }] };
   }
 
-  // 3. Text file in: call Taskdesk's real Read tool on the uploaded file path
+  // 3. Text file in: call Dreamshift's real Read tool on the uploaded file path
   if (body.includes('Read the attached text file')) {
     const match = /- (\/[^\s)]+\.txt)/i.exec(body);
     if (!match) return { calls: [{ name: reportDone, args: { summary: 'Word: NO-ATTACHMENT' } }] };
@@ -174,6 +183,82 @@ export function decideFakeReply(req) {
       calls: [{
         name: cardAnswer,
         args: { question: qid, text: 'Plan A is the recommended option: EXPLAIN-OK-62.' },
+      }],
+    };
+  }
+
+  // 7c. Question card: form fields
+  if (body.includes('Canary: fill the form')) {
+    return {
+      calls: [{
+        name: askUser,
+        args: {
+          question: 'Canary: fill the form',
+          fields: [
+            { label: 'Workspace', placeholder: 'Name' },
+            { label: 'Code', placeholder: '1234', kind: 'code' },
+          ],
+        },
+      }],
+    };
+  }
+
+  // 7d. Question card: command to run
+  if (body.includes('Call ask_user now') && body.includes('Canary: run the check')) {
+    return {
+      calls: [{
+        name: askUser,
+        args: {
+          question: 'Canary: run the check',
+          commands: [{ label: 'Echo canary', command: 'echo CMD-OK-8412' }],
+        },
+      }],
+    };
+  }
+
+  // 7e. Decision stack picks arrived: mark both cards done, then report_done on tool follow-up
+  if (body.includes('[Decision stack') && body.includes('MERGE-PR-1') && body.includes('HOLD-PR-2')) {
+    return {
+      calls: [{
+        name: decisions,
+        args: {
+          status: [
+            { id: 'pr-1', state: 'done', note: 'Merged' },
+            { id: 'pr-2', state: 'done', note: 'Held' },
+          ],
+        },
+      }],
+    };
+  }
+
+  // 7f. Decision stack: create two cards
+  if (body.includes('decisions tool now') && body.includes('Canary stack') && body.includes('pr-1')) {
+    return {
+      calls: [{
+        name: decisions,
+        args: {
+          title: 'Canary stack',
+          add: [
+            {
+              id: 'pr-1',
+              question: 'Merge PR #1?',
+              explain: 'Small docs fix.',
+              options: [
+                { label: 'Merge', reply: 'MERGE-PR-1' },
+                { label: 'Hold', reply: 'HOLD-PR-1' },
+              ],
+            },
+            {
+              id: 'pr-2',
+              question: 'Merge PR #2?',
+              explain: 'Small test fix.',
+              options: [
+                { label: 'Merge', reply: 'MERGE-PR-2' },
+                { label: 'Hold', reply: 'HOLD-PR-2' },
+              ],
+            },
+          ],
+        },
       }],
     };
   }
@@ -256,7 +341,7 @@ export async function startFakeEngine(model = 'fake-model') {
       const id = `fake-${++n}`;
       const usage = { prompt_tokens: 120, completion_tokens: 24 };
       if (!parsed.stream) {
-        // Non-streaming calls come from Taskdesk's orchestrator / title / brief helpers: always escalate cards cleanly.
+        // Non-streaming calls come from Dreamshift's orchestrator / title / brief helpers: always escalate cards cleanly.
         const sys = textOf(parsed.messages?.[0]).toLowerCase();
         const content = sys.includes('orchestrator') || sys.includes('escalate')
           ? JSON.stringify({ action: 'escalate', reason: 'Needs user choice.' })

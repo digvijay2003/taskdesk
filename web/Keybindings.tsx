@@ -45,11 +45,13 @@ const inElectron = navigator.userAgent.includes("Electron");
 /** Saves a whole new map: the changed ids one by one (the server keeps each person's map), the page follows at once. */
 async function saveMap(next: CustomKeys, was: CustomKeys) {
   setCustomKeys(next);
-  const ids = new Set([...Object.keys(next), ...Object.keys(was)]);
-  for (const id of ids) {
-    if (next[id] === was[id]) continue;
-    await api.setKeybinding(id, Object.prototype.hasOwnProperty.call(next, id) ? next[id] : null);
+  // One call for every key that changed: the server would ask again at a step in between (a key two actions share for
+  // a moment), but this page already asked before it took a key over.
+  const changes: Record<string, string | null> = {};
+  for (const id of new Set([...Object.keys(next), ...Object.keys(was)])) {
+    if (next[id] !== was[id]) changes[id] = Object.prototype.hasOwnProperty.call(next, id) ? next[id] : null;
   }
+  if (Object.keys(changes).length) await api.changeKeybindings(changes);
 }
 
 type Pending = { action: KeyAction; keys: string; taken: KeyAction[] };
@@ -177,7 +179,7 @@ export function KeybindingsPage({ shown, flash, hints }: { shown: (a: KeyAction)
 
   return (
     <>
-      <SetTitle title={tr("Keybindings")} info={tr("Click a key to change it. Your keys apply on every computer and browser you use Taskdesk on. Agents can change them for you too: ask in any chat.")}>
+      <SetTitle title={tr("Keybindings")} info={tr("Click a key to change it. Your keys apply on every computer and browser you use Dreamshift on. Agents can change them for you too: ask in any chat.")}>
         {changed > 0 && (
           <Button size="sm" variant="outline" onClick={() => void resetAll()}>
             {tr("Reset all")}

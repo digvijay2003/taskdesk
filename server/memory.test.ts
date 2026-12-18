@@ -1,4 +1,4 @@
-// Taskdesk memory on the server (memory.ts, memoryday.ts, routes/memory.ts, the retro's prompt): the mode, what a Claude
+// Dreamshift memory on the server (memory.ts, memoryday.ts, routes/memory.ts, the retro's prompt): the mode, what a Claude
 // Code session gets, the index for other engines, the API as the person, the curator's day and the retro's new step.
 // The store itself is tested in kit/test/memstore.test.mjs. No Claude Code runs.
 import type { ChatEvent } from './store.ts';
@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'td-memory-')));
-process.env.TASKDESK_DATA = path.join(dir, '.taskdesk'); // where an installed Taskdesk keeps it: not a test instance
+process.env.TASKDESK_DATA = path.join(dir, '.taskdesk'); // where an installed Dreamshift keeps it: not a test instance
 process.env.HOME = dir;
 process.env.TASKDESK_MODE = 'server';
 process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
@@ -57,7 +57,7 @@ test('a save shows in the next index for other engines, and their prompt explain
   assert.ok(fs.existsSync(path.join(dir, '.taskdesk', 'memory', 'tim-prefers-short-english-answers.md')));
   settings.saveSettings({ memory: 'native' });
   mem.memoryChanged(who);
-  assert.equal(await mem.memoryBrief(who, '/x'), null, 'native: no Taskdesk index');
+  assert.equal(await mem.memoryBrief(who, '/x'), null, 'native: no Dreamshift index');
   settings.saveSettings({ memory: 'taskdesk' });
 });
 
@@ -153,7 +153,7 @@ test('the retro runs the memory step every night, and existing retro jobs get th
   assert.match(prompts.retroRunPrompt(null), /Memory step \(5\) every night/);
   const made = retro.ensureRetro();
   const t = store.getTask(made[0])!;
-  // The text Taskdesk wrote before the Memory step is brought up to date …
+  // The text Dreamshift wrote before the Memory step is brought up to date …
   store.updateTask(t.id, { workflow: { jobs: [{ ...t.workflow!.jobs![0], prompt: retro.retroRunPromptV1(null) }] } });
   assert.equal(retro.promptFix(store.getTask(t.id), null), true);
   assert.equal(store.getTask(t.id)!.workflow!.jobs![0].prompt, prompts.retroRunPrompt(null));

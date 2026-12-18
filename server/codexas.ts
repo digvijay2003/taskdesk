@@ -11,7 +11,7 @@ import { engineRelay, runAs, stopRunAs } from './runas.ts';
 import { withHookTrust } from './codexhooks.ts';
 
 const env = process.env;
-// Taskdesk's hooks (codexhooks.ts): the CLI's hook-trust flag after `exec`; never in an incognito box (no hooks there).
+// Dreamshift's hooks (codexhooks.ts): the CLI's hook-trust flag after `exec`; never in an incognito box (no hooks there).
 const argv = withHookTrust(process.argv.slice(2), env.TASKDESK_CODEX_HOOKS === '1' && !env.TASKDESK_CODEX_BOX);
 const user = env.TASKDESK_CODEX_USER ?? '';
 const unit = env.TASKDESK_CODEX_UNIT || undefined;

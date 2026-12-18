@@ -1,6 +1,6 @@
-// Email: the person talks to their Taskdesk agent by email (channels.ts is the chat). The agent gets a mailbox of its
+// Email: the person talks to their Dreamshift agent by email (channels.ts is the chat). The agent gets a mailbox of its
 // own (any provider with IMAP and SMTP and an app password: Gmail, iCloud, Fastmail, GMX, …), set up in Settings ›
-// Email. Taskdesk watches its inbox over IMAP (IDLE), so nothing needs a public address, and answers over SMTP in the
+// Email. Dreamshift watches its inbox over IMAP (IDLE), so nothing needs a public address, and answers over SMTP in the
 // same thread. Only addresses on the allowlist reach the agent, and only when the receiving provider confirmed the
 // sender (DMARC, or DKIM/SPF of the From domain, in its Authentication-Results header): a From line alone is easy to
 // fake. A new address joins by sending a one-time code. Every other mail stays unread and unanswered; auto-replies,
@@ -86,7 +86,7 @@ export function serversFor(address: string, body: Record<string, unknown> = {}):
   }
   if (NO_PASSWORDS.test(d)) throw new Error('Outlook and Hotmail no longer allow app passwords for mail programs. Use a mailbox at another provider (Gmail, iCloud, Fastmail, GMX, …).');
   const p = PRESETS.find((x) => x.domains.test(d));
-  if (!p) throw new Error(`Taskdesk does not know the mail servers of ${d}. Add the IMAP and SMTP server (your provider's help pages name them).`);
+  if (!p) throw new Error(`Dreamshift does not know the mail servers of ${d}. Add the IMAP and SMTP server (your provider's help pages name them).`);
   return { imap: { host: p.imap, port: 993, secure: true }, smtp: p.smtp, authserv: p.authserv };
 }
 
@@ -108,9 +108,9 @@ export function toEmail(md: string): string {
 // own words alone.
 
 /**
- * "On Mon, 7 Dec 2026 at 22:01, Taskdesk <…> wrote:" (may wrap onto the next line), German "Am … schrieb …:": how many lines.
- * Other languages by the header's shape, right above the quote: "El lun, 7 dic 2026 a las 22:01, Taskdesk (<…>) escribió:",
- * "Le lun. 7 déc. 2026 à 22:01, Taskdesk <…> a écrit :", "În lun., 7 dec. 2026 la 22:01, Taskdesk <…> a" / "scris:".
+ * "On Mon, 7 Dec 2026 at 22:01, Dreamshift <…> wrote:" (may wrap onto the next line), German "Am … schrieb …:": how many lines.
+ * Other languages by the header's shape, right above the quote: "El lun, 7 dic 2026 a las 22:01, Dreamshift (<…>) escribió:",
+ * "Le lun. 7 déc. 2026 à 22:01, Dreamshift <…> a écrit :", "În lun., 7 dec. 2026 la 22:01, Dreamshift <…> a" / "scris:".
  */
 function attribAt(lines: string[], i: number): number {
   const l = lines[i] ?? '';
@@ -256,8 +256,9 @@ const noComments = (h: string) => {
  * one of `trusted` or a host under it (RFC 8601 says a provider removes such headers that come from outside). Each
  * result counts only with the properties of its own clause: dmarc=pass for header.from, dkim=pass for header.d/i,
  * spf=pass for smtp.mailfrom, each for the From domain or a domain under it.
- * Of those, only the topmost counts (`headers` are in mail order, top first): the provider adds its verdict above
- * the headers the mail came with, so one below it that names the provider was written by the sender.
+ * Of those, only the topmost with a dmarc, dkim or spf result counts (`headers` are in mail order, top first): the
+ * provider adds its verdict above the headers the mail came with, so one below it that names the provider was written
+ * by the sender. iCloud and Fastmail write others (bimi, arc, x-csa) above their verdict.
  */
 export function senderVerified(headers: string[], from: string, trusted: string[]): boolean {
   const d = domainOf(from);
@@ -268,6 +269,7 @@ export function senderVerified(headers: string[], from: string, trusted: string[
     const [id, ...clauses] = noComments(raw).split(';').map((c) => c.trim());
     const authserv = id.split(' ')[0];
     if (!trusted.some((t) => under(authserv, t))) continue;
+    if (!clauses.some((c) => /^(dmarc|dkim|spf)\b/.test(c))) continue;
     for (const c of clauses) {
       // The whole value up to the next space (a quoted one without its quotes), its domain after the last "@": a value
       // with anything else in it (header.d=example.com_x.evil.test) is no domain, never its first part, and an empty
@@ -311,7 +313,7 @@ export function emailStatus(person: string | null): EmailStatus {
 
 const live = (person: string | null) => conns.get(keyOf(person))?.state === 'connected' && isLinked(person) && !!files.read(person).to;
 
-/** An address on this machine, a private network, link-local or the CGNAT range of the Taskdesk network (100.64.0.0/10): never a mail server. */
+/** An address on this machine, a private network, link-local or the CGNAT range of the Dreamshift network (100.64.0.0/10): never a mail server. */
 export { internalAddress };
 
 /** The server's address, looked up once and checked, so the connection goes where the check looked. */
@@ -339,7 +341,7 @@ const smtpClient = async (sec: Secret) => {
 function why(e: unknown, what: 'IMAP' | 'SMTP'): Error {
   const err = e as Error & { authenticationFailed?: boolean; responseCode?: number; code?: string };
   if (err.authenticationFailed || err.responseCode === 535 || err.code === 'EAUTH') return new Error(`The mailbox refused the password (${what}). Use an app password: your provider makes one in its security settings.`);
-  if (err.code === 'ENOTFOUND' || err.code === 'ECONNREFUSED' || err.code === 'ETIMEDOUT' || err.code === 'ESOCKET') return new Error(`Taskdesk cannot reach the ${what} server (${err.code}). Check its name and port.`);
+  if (err.code === 'ENOTFOUND' || err.code === 'ECONNREFUSED' || err.code === 'ETIMEDOUT' || err.code === 'ESOCKET') return new Error(`Dreamshift cannot reach the ${what} server (${err.code}). Check its name and port.`);
   if (err.code === 'EINTERNAL') return new Error(`The ${what} server is on this server's own network. Use your provider's mail server.`);
   if (/tls|ssl|certificate|starttls/i.test(err.message)) return new Error(`The ${what} server offers no safe connection (TLS). Check the server name and port.`);
   // Never the server's own words: they could tell about other services.
@@ -551,8 +553,8 @@ async function onMail(person: string | null, mail: ParsedMail) {
   }
   const id = mail.messageId ?? '';
   const refs = [...([] as string[]).concat(mail.references ?? []), ...(id ? [id] : [])].slice(-20);
-  files.write(person, { to: from, thread: id ? { id, refs, subject: subject.replace(/^((re|aw|fwd?|wg)\s*:\s*)+/i, '') || 'Taskdesk' } : files.read(person).thread });
-  if (who === 'joined') return say(person, ownWords(person, 'Linked. This mail thread is your Taskdesk agent now: write or reply to start. "help" lists the commands.'), [], { via: emailChannel });
+  files.write(person, { to: from, thread: id ? { id, refs, subject: subject.replace(/^((re|aw|fwd?|wg)\s*:\s*)+/i, '') || 'Dreamshift' } : files.read(person).thread });
+  if (who === 'joined') return say(person, ownWords(person, 'Linked. This mail thread is your Dreamshift agent now: write or reply to start. "help" lists the commands.'), [], { via: emailChannel });
   // A new thread's subject is part of what the person says; a reply's "Re: …" is not.
   const fresh = !mail.inReplyTo && subject && !/^TD-[0-9A-F]{8}$/i.test(subject);
   const command = commandOf(parts.own) ?? (fresh && !parts.own ? commandOf(subject) : null);
@@ -599,7 +601,7 @@ export const emailChannel: Channel = {
     const info = await (await smtpClient(sec)).sendMail({
       from: cfg.address,
       to: cfg.to,
-      subject: t ? `Re: ${t.subject}` : 'Your Taskdesk agent',
+      subject: t ? `Re: ${t.subject}` : 'Your Dreamshift agent',
       text,
       attachments,
       // Answers stay in one thread; and they are marked as sent by a program, so the person's auto-reply stays quiet.

@@ -67,7 +67,7 @@ test('outside the Mac: no local service to wait for, the page asks for the serve
   assert.doesNotMatch(s.body, /ts\.net|Tailscale|https:\/\//);
   const page = decodeURIComponent(c.offlinePage(s).split(',')[1]);
   assert.ok(page.includes(JSON.stringify(c.SERVER_URL)));
-  // A server address saved before (no Taskdesk network entry) that does not answer keeps the field too: paste an invite link.
+  // A server address saved before (no Dreamshift network entry) that does not answer keeps the field too: paste an invite link.
   const remote = c.pageState({ url: 'https://taskdesk.example.com', reason: { kind: 'unreachable' }, mac: false });
   assert.equal(remote.kind, 'unreachable');
   assert.equal(remote.ask, true);
@@ -90,7 +90,7 @@ test('Add Server…: every computer, the Mac too, gets the address field and a C
   assert.equal(c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind: 'starting' }, mac: false }).cancel, false);
 });
 
-test('a server on the Taskdesk network: never "starting", names the server, not the proxy', () => {
+test('a server on the Dreamshift network: never "starting", names the server, not the proxy', () => {
   const mesh = { control: 'https://mesh.example.com', target: 'taskdesk.mesh.internal:80', port: 31234 };
   const url = 'http://127.0.0.1:31234';
   assert.deepEqual(c.reasonOf({ url, online: true, mesh: true }), { kind: 'unreachable' });
@@ -110,7 +110,7 @@ test('a server on the Taskdesk network: never "starting", names the server, not 
 test('a server that cannot be reached offers Change server on the page itself', () => {
   const server = 'https://taskdesk.example.com';
   for (const kind of ['unreachable', 'offline', 'error']) assert.equal(c.pageState({ url: server, reason: { kind } }).change, true, kind);
-  // The Taskdesk network: the proxy is on this computer, the server is not.
+  // The Dreamshift network: the proxy is on this computer, the server is not.
   const mesh = { control: 'https://192-0-2-1.sslip.io', target: 'taskdesk.mesh.internal:80', port: 40000 };
   assert.equal(c.pageState({ url: 'http://127.0.0.1:40000', reason: { kind: 'unreachable' }, mesh }).change, true);
   // Not while it connects or joins, not for this Mac's own service, and not where the address field already shows.
@@ -163,7 +163,7 @@ test('the app\'s own service starting: a calm start screen first, help and the s
   const early = c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind: 'starting' }, selfService: true, attempt: 1 });
   assert.equal(early.calm, true);
   assert.equal(early.server2, false);
-  assert.equal(early.body, 'The Taskdesk service on this computer is starting. The first start can take up to a minute.');
+  assert.equal(early.body, 'The Dreamshift service on this computer is starting. The first start can take up to a minute.');
   const late = c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind: 'starting' }, selfService: true, attempt: 5 });
   assert.equal(late.calm, false);
   assert.equal(late.server2, true);
@@ -220,16 +220,16 @@ test('the start page recovers after a service swap, even after a manual retry (#
       });
       const settle = () => new Promise((resolve) => setImmediate(resolve));
       await loop.load();
-      assert.deepEqual(pages, ['Starting Taskdesk…']);
+      assert.deepEqual(pages, ['Starting Dreamshift…']);
       assert.equal(watchers.size, 1);
       await [...watchers][0]();
-      assert.deepEqual(pages, ['Starting Taskdesk…'], 'a failed background probe keeps the start page');
+      assert.deepEqual(pages, ['Starting Dreamshift…'], 'a failed background probe keeps the start page');
       if (manual) {
         const before = requests;
         loop.retryNow();
         await settle();
         assert.equal(requests, before + 1);
-        assert.deepEqual(pages, ['Starting Taskdesk…', 'Starting Taskdesk…']);
+        assert.deepEqual(pages, ['Starting Dreamshift…', 'Starting Dreamshift…']);
         assert.equal(watchers.size, 1, 'manual retry re-arms the background probe');
       }
       up = true;
@@ -260,7 +260,7 @@ test('after the page loaded: blank → load again, never reached the server → 
   assert.equal(c.afterLoad({ elapsed: c.DRAW_MS }), 'reload');
 });
 
-test('the network check runs for a server elsewhere, and for the Taskdesk network proxy’s gateway errors', () => {
+test('the network check runs for a server elsewhere, and for the Dreamshift network proxy’s gateway errors', () => {
   assert.equal(c.wantsNetCheck({ kind: 'offline' }), true);
   assert.equal(c.wantsNetCheck({ kind: 'unreachable' }), true);
   assert.equal(c.wantsNetCheck({ kind: 'starting' }), false);
@@ -269,7 +269,7 @@ test('the network check runs for a server elsewhere, and for the Taskdesk networ
   assert.equal(c.wantsNetCheck({ kind: 'error', status: 500 }, true), false);
 });
 
-test('a 502 of the Taskdesk network proxy with no internet says offline, not "the server has a problem"', () => {
+test('a 502 of the Dreamshift network proxy with no internet says offline, not "the server has a problem"', () => {
   const mesh = { target: 'taskdesk.mesh.internal:80' };
   const url = 'http://127.0.0.1:41234';
   const offline = { verdict: 'nointernet', title: 'No internet', hint: 'You are on a network, but it does not reach the internet.', checks: [] };
@@ -345,7 +345,7 @@ test('the demo: Try the demo (D) and Leave the demo are the app’s own actions,
   assert.match(page, /\$\('dm'\)\.hidden = !\(s\.ask && s\.demo\)/);
 });
 
-test('no start page text sends the person to Tailscale or another way in (the Taskdesk network is the one way)', () => {
+test('no start page text sends the person to Tailscale or another way in (the Dreamshift network is the one way)', () => {
   for (const kind of ['connecting', 'starting', 'noservice', 'meshdown', 'joining', 'offline', 'unreachable', 'error']) {
     const s = c.pageState({ url: 'https://taskdesk.example.com', reason: { kind }, mac: false });
     assert.doesNotMatch(`${s.title} ${s.body}`, /Tailscale|tailnet/i, kind);

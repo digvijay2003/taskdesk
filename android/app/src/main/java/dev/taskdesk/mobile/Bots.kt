@@ -24,11 +24,11 @@ object Bots {
 
     /** The Bot's state in one line, in the app's language. */
     fun state(b: BotStats, now: Double = System.currentTimeMillis().toDouble()): String = when {
-        b.channel == "inbox" && b.stuck != null -> tr("Stuck: {why}", "why" to b.stuck.why)
+        b.channel == "inbox" && b.stuck != null -> tr("Stuck: {why}", "why" to tr(b.stuck.why))
         b.channel == "inbox" && b.working -> tr("Working")
         b.channel == "inbox" -> tr("In your Inbox · {n} waiting", "n" to (b.ib?.waiting ?: 0))
         b.needsYou -> tr("Needs you")
-        b.stuck != null -> tr("Stuck: {why}", "why" to b.stuck.why)
+        b.stuck != null -> tr("Stuck: {why}", "why" to tr(b.stuck.why))
         b.working -> tr("Working")
         b.nextWake != null && b.nextWake > now -> tr("Next wake {when}", "when" to RemindTimes.text(b.nextWake.toLong()))
         else -> tr("Idle")

@@ -2,7 +2,7 @@
 //   - "upload": a picture the person chose in Settings › Profile (the app makes it small first).
 //   - none: the apps draw the initial in the person's colour (the default).
 // Files in <data>/avatars/: <id>.img (the picture) and index.json (a version per person for the apps' cache).
-// Single-user Taskdesk never uses this. A sign-in account's picture (an older version kept one, `has: 'sso'`) no
+// Single-user Dreamshift never uses this. A sign-in account's picture (an older version kept one, `has: 'sso'`) no
 // longer shows.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';

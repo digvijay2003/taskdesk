@@ -20,9 +20,9 @@ test('console and SSO run Claude Code\'s own sign-in with their flag, by the ins
   assert.equal(accountLoginCommand('Ann@Example.com', 'sso'), `'${fake}' auth login --sso --email 'ann@example.com'`);
 });
 
-test('the subscription sign-in stays taskdesk account add', () => {
-  assert.match(accountLoginCommand('', 'subscription'), /taskdesk'? account add$/);
-  assert.match(accountLoginCommand('ann@example.com'), /taskdesk'? account add --email 'ann@example.com'$/);
+test('the subscription sign-in stays the kit\'s account add (dreamshift, or the taskdesk link of an older install)', () => {
+  assert.match(accountLoginCommand('', 'subscription'), /(?:taskdesk|dreamshift)'? account add$/);
+  assert.match(accountLoginCommand('ann@example.com'), /(?:taskdesk|dreamshift)'? account add --email 'ann@example.com'$/);
   // The kit's sign-in runs the same Claude Code the resolver found (also one only on the PATH: nvm, volta, bun).
   assert.ok(accountLoginCommand('', 'subscription').startsWith(`TASKDESK_CLAUDE='${fake}' `));
 });

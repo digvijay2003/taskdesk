@@ -64,7 +64,7 @@ enum CareRules {
     struct Line: Equatable, Decodable { var text: String; var warn: Bool }
 
     static var reports: [(id: String, label: String, tip: String)] { [
-        ("issue", tr("Issue"), tr("A GitHub issue for each problem in Taskdesk itself, masked, after a search for the same one (default)")),
+        ("issue", tr("Issue"), tr("A GitHub issue for each problem in Dreamshift itself, masked, after a search for the same one (default)")),
         ("off", tr("Off"), tr("Nothing leaves by itself; Report a bug still works")),
     ] }
 
@@ -117,7 +117,7 @@ enum CareRules {
     }
 }
 
-/// GET /api/devices (server/devices.ts `SeenDevice`): one device of the person with the Taskdesk version it runs and its
+/// GET /api/devices (server/devices.ts `SeenDevice`): one device of the person with the Dreamshift version it runs and its
 /// channel; `channels`: where a phone build can be when it is not known for sure.
 struct SeenDevice: Decodable, Equatable {
     var id: String
@@ -246,7 +246,7 @@ extension CareRules {
         case "app": return tr("Building the desktop app again…")
         case "finishing": return tr("Setting up connectors and tools…")
         case "ready": return tr("The new version is installed")
-        case "latest": return tr("Taskdesk is up to date")
+        case "latest": return tr("Dreamshift is up to date")
         default: return tr("The update stopped")
         }
     }
@@ -284,7 +284,7 @@ extension CareRules {
         if endedPhases.contains(f.phase) {
             let done = f.phase != "failed"
             let title: String = f.phase == "latest" ? tr("Up to date") : done ? tr("Updated{version}", ["version": version]) : tr("Update failed")
-            let text: String = f.phase == "latest" ? (server ? tr("Taskdesk is up to date on this server") : tr("Taskdesk is up to date on this computer")) : done ? (f.where == "windows" ? tr("Restarting into the new version…") : tr("The new version loads in a moment")) : line("failed")
+            let text: String = f.phase == "latest" ? (server ? tr("Dreamshift is up to date on this server") : tr("Dreamshift is up to date on this computer")) : done ? (f.where == "windows" ? tr("Restarting into the new version…") : tr("The new version loads in a moment")) : line("failed")
             return UpdateProgressView(title: title, line: text, detail: f.message, percent: 100, moving: false, tone: done ? "done" : "failed", steps: list.map { .init(label: stepLabel($0.label), state: done ? "done" : "todo") })
         }
         let at = max(0, list.firstIndex { $0.phases.contains(f.phase) } ?? 0)

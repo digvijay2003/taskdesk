@@ -1,4 +1,4 @@
-// The kit's call to the Taskdesk service for the person's secrets (server/kitlink.ts, docs/secrets.md "How the kit
+// The kit's call to the Dreamshift service for the person's secrets (server/kitlink.ts, docs/secrets.md "How the kit
 // reaches the vault"). The link (address + the person's key) is TASKDESK_KIT_VAULT in the kit's own local store; the
 // call goes to 127.0.0.1 only. Synchronous on purpose: getSecret is synchronous everywhere it is used (headers, run, the
 // gateway, export), so the request runs in a short child `node` and this process waits for it.
@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process'
 
 export const LINK_NAME = 'TASKDESK_KIT_VAULT'
 
-/** The link from its stored JSON, or null (none, or not one Taskdesk wrote). */
+/** The link from its stored JSON, or null (none, or not one Dreamshift wrote). */
 export function parseLink(raw) {
   if (!raw) return null
   try {
@@ -37,7 +37,7 @@ process.stdin.on('end', async () => {
 })
 `
 
-/** One call; { status, body }, status 0 when Taskdesk did not answer. `run` is replaceable for tests. */
+/** One call; { status, body }, status 0 when Dreamshift did not answer. `run` is replaceable for tests. */
 export function callLink(link, path, { method = 'POST', body, timeoutMs = 10_000, run = spawnSync } = {}) {
   const r = run(process.execPath, ['--input-type=module', '-e', CHILD], {
     input: JSON.stringify({ url: link.url, key: link.key, path, method, body, timeout: timeoutMs }),

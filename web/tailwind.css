@@ -1,4 +1,4 @@
-/* Tailwind v4 with Taskdesk's tokens as its theme (docs/design-system.md). The shared parts in web/components/ui/ are
+/* Tailwind v4 with Dreamshift's tokens as its theme (docs/design-system.md). The shared parts in web/components/ui/ are
    shadcn components; their utility classes read the names below, which all point at web/tokens.css (generated from
    design/tokens.json), so light and dark follow the tokens by themselves.
 

@@ -1,5 +1,5 @@
 // clipboard_set (TAS-225): the rules (target device, refusals, mask) and the tool end to end: the live message to the
-// one window in use, the phone's poll, a push when nobody uses Taskdesk, the activity row and the person's switch.
+// one window in use, the phone's poll, a push when nobody uses Dreamshift, the activity row and the person's switch.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -30,7 +30,7 @@ test('pickTarget: a window used just now, else the open phone app, else a window
   assert.deepEqual(clip.pickTarget([w(T0 - 60_000)], T0 - 2_000, T0), { kind: 'phone' }, 'the phone is open and the window was quiet for a minute');
   assert.deepEqual(clip.pickTarget([w(T0 - 60_000, 'b', 'web')], undefined, T0), { kind: 'window', client: 'b', device: 'web' });
   assert.deepEqual(clip.pickTarget([w(T0 - 60_000, 'old'), w(T0 - 10_000, 'new', 'web')], undefined, T0), { kind: 'window', client: 'new', device: 'web' }, 'the newest window wins');
-  assert.deepEqual(clip.pickTarget([w(T0 - 5 * 60_000)], T0 - 60_000, T0), { kind: 'push' }, 'nobody uses Taskdesk now');
+  assert.deepEqual(clip.pickTarget([w(T0 - 5 * 60_000)], T0 - 60_000, T0), { kind: 'push' }, 'nobody uses Dreamshift now');
   assert.deepEqual(clip.pickTarget([], undefined, T0), { kind: 'push' });
 });
 
@@ -120,7 +120,7 @@ test('routes: the person\'s app reports the copy, reads pending clips and flips 
   clip.resetClipboard();
   const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus' });
   const tool = await toolOf(t.id).handler({ text: 'A longer text for the phone' });
-  assert.match(tool.content[0].text, /notification/, 'nobody uses Taskdesk now: a push');
+  assert.match(tool.content[0].text, /notification/, 'nobody uses Dreamshift now: a push');
   const call = (method: 'GET' | 'POST', url: string, body?: Record<string, unknown>) => callApi(LOCAL_CTX, method, url, body) as Promise<{ status: number; body: any }>;
   const pending = await call('GET', '/api/clipboard');
   assert.equal(pending.status, 200);

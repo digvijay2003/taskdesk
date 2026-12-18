@@ -1,4 +1,4 @@
-// Remote images of mail in the Inbox load through Taskdesk, like Gmail's image proxy (docs/inbox.md, "Reading mail"):
+// Remote images of mail in the Inbox load through Dreamshift, like Gmail's image proxy (docs/inbox.md, "Reading mail"):
 // the sender never sees the person's address, browser or cookies; the fetches come from this server. The browser
 // caches each proxied image, but the mail's CSS can still ask for a different image on hover, on opening the quoted
 // text or at another width, so a sender can learn when the mail was opened and roughly what was done with it, as
@@ -6,8 +6,8 @@
 //
 // Only addresses found in a mail the person opened are fetched: the mail route signs each one for that person
 // (`imageLinks`), and `/mailimg/<sig>/<address>` serves only a valid signature (an open proxy on the person's
-// Taskdesk address would let any website make this server fetch for it). The fetch reaches only public internet
-// addresses (never this server, its network or the Taskdesk network, also not through a redirect or a DNS answer), takes
+// Dreamshift address would let any website make this server fetch for it). The fetch reaches only public internet
+// addresses (never this server, its network or the Dreamshift network, also not through a redirect or a DNS answer), takes
 // only raster images (no SVG: it could run script when opened on its own) up to MAX_BYTES, and sends no cookie and
 // no referrer. At most MAX_ACTIVE fetches run at once (PER_PERSON per person), each ends after DEADLINE in all and
 // when the browser goes away, so a mail full of slow images cannot hold the server's sockets or memory.

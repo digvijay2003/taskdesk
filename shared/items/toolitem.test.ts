@@ -176,18 +176,18 @@ test('typing never shows what was typed unless it names the field', () => {
   assert.equal(item('mcp__browser__type', { element: 'Password', ref: 'e1', text: 'p4ssw0rd!' }).label, 'Typed in “Password”');
 });
 
-test("Taskdesk's own tools by meaning", () => {
+test("Dreamshift's own tools by meaning", () => {
   const t = (tool: string, input: unknown = {}) => item(`mcp__taskdesk__${tool}`, input);
   assert.equal(t('ask_user', { question: 'x' }).label, 'Asked you');
   assert.equal(t('report_done', { summary: 'x' }).label, 'Reported done');
   assert.equal(t('memory_save', { text: 'x' }).label, 'Saved a memory');
-  assert.equal(t('api', { method: 'post', path: '/api/issues?task=self' }).label, 'Called Taskdesk: POST /api/issues');
-  assert.equal(t('api', { path: '/api/tasks/self' }).label, 'Called Taskdesk: GET /api/tasks/self');
+  assert.equal(t('api', { method: 'post', path: '/api/issues?task=self' }).label, 'Called Dreamshift: POST /api/issues');
+  assert.equal(t('api', { path: '/api/tasks/self' }).label, 'Called Dreamshift: GET /api/tasks/self');
   assert.equal(t('run_on_mac', { command: 'brew update' }).label, 'Ran a command on the computer');
   assert.equal(t('run_on_mac', { command: 'brew update' }).act, 'command');
   assert.equal(t('share_port', { port: 5173 }).label, 'Shared port 5173');
-  assert.equal(t('brand_new_tool', {}).label, 'Used Taskdesk: brand new tool');
-  assert.equal(t('ask_user').source, undefined, 'Taskdesk itself is no integration');
+  assert.equal(t('brand_new_tool', {}).label, 'Used Dreamshift: brand new tool');
+  assert.equal(t('ask_user').source, undefined, 'Dreamshift itself is no integration');
   assert.equal(item('mcp_taskdesk_report_done', {}).label, 'Reported done', 'the Antigravity name');
   assert.equal(item('ask_user', {}).label, 'Asked you', 'a bare name');
 });
@@ -345,7 +345,7 @@ test('real shapes: steps as { tool: args }, wrapped calls, subagent messages, ba
   assert.equal(label('mcp__connectors__call_tool', { server: 'browser', tool: 'navigate_page', arguments: { url: 'https://example.com/x' } }), 'Opened example.com');
   assert.equal(item('mcp__connectors__call_tool', { server: 'linear', tool: 'save_issue', arguments: { title: 'x' } }).source?.name, 'Linear');
   assert.equal(label('mcp__connectors__call_tool', { server: 'taskdesk', tool: 'report_done', arguments: { summary: 'x' } }), 'Reported done');
-  assert.equal(label('mcp__connectors__call_tool', { server: 'taskdesk', toolSummary: 'x' }), 'Used Taskdesk', 'no tool named: the integration, never "Used Taskdesk:"');
+  assert.equal(label('mcp__connectors__call_tool', { server: 'taskdesk', toolSummary: 'x' }), 'Used Dreamshift', 'no tool named: the integration, never "Used Dreamshift:"');
   assert.equal(label('mcp__connectors__call_tool', { server: 'browser' }), 'Opened a page');
   // A model's use_tool and its variant names.
   assert.equal(label('use_tool', { variant: 'UseTool', tool_name: 'taskdesk__report_done', tool_input: { summary: 'x' } }), 'Reported done');

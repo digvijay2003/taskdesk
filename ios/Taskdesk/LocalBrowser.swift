@@ -11,17 +11,17 @@ import WebKit
 // (TaskDetailView).
 //
 // Where a page can load from the phone (`PreviewLink.resolve`, tested in PreviewLinkTests):
-// - `/preview/<token>/…`: a task's files Taskdesk serves itself (server/preview.ts). The web view asks for them at
+// - `/preview/<token>/…`: a task's files Dreamshift serves itself (server/preview.ts). The web view asks for them at
 //   `taskdesk-preview://task/preview/…` and `PreviewScheme` fetches each one (the page, its pictures, scripts and
-//   relative links) through the app's own connection: the bearer token, and on the Taskdesk network the node's proxy
+//   relative links) through the app's own connection: the bearer token, and on the Dreamshift network the node's proxy
 //   with its per-start secret (MeshNet.swift). The server's headers (the sandbox CSP) come along; the phone listener
 //   checks the person may read the task.
 // - an https page (claude.ai, a public site): straight in the web view.
 // - localhost / 127.0.0.1: runs on the person's computer, out of the phone's reach: a note.
 // - a share link (`taskdesk://netshare/<id>`, `/s/<id>/…`; NetLinks.swift, the web's netlinks.ts): `ShareScheme` loads
 //   it at `taskdesk-share://<id>/…` (an origin of its own per share) from the server's `/s/<id>/…` through the app's
-//   connection. On the Taskdesk network a page of the server on another port is shared first (`POST
-//   /api/mesh/shares`), and any other page of the server gets a note: the phone reaches only the server's Taskdesk.
+//   connection. On the Dreamshift network a page of the server on another port is shared first (`POST
+//   /api/mesh/shares`), and any other page of the server gets a note: the phone reaches only the server's Dreamshift.
 //   `NetOpen` opens these from anywhere (a deep link, a card's or a message's link).
 
 extension EnvironmentValues {
@@ -142,7 +142,7 @@ enum PreviewLink: Equatable {
     case web(URL)
     /// Cannot load on the phone: why, in words.
     case note(String)
-    /// Taskdesk network: a page of the server on this port; it is shared first (`API.shareMeshPort`), then the share
+    /// Dreamshift network: a page of the server on this port; it is shared first (`API.shareMeshPort`), then the share
     /// opens at `path`.
     case port(Int, String)
 
@@ -151,7 +151,7 @@ enum PreviewLink: Equatable {
     static let serverPage = "This page runs on the server. Open it in the desktop app, or in a browser on the server's network."
 
     /// Where `raw` loads from the phone. `paired`: the app has a server (its files and shares come through
-    /// `PreviewScheme` and `ShareScheme`). `net`: the pairing (NetLinks: the Taskdesk network, the server's names).
+    /// `PreviewScheme` and `ShareScheme`). `net`: the pairing (NetLinks: the Dreamshift network, the server's names).
     static func resolve(_ raw: String, paired: Bool, net: NetCtx = .none) -> PreviewLink {
         let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         switch NetLinks.route(s, net) {
@@ -187,7 +187,7 @@ enum PreviewLink: Equatable {
         return detail(url)
     }
 
-    /// The second line of a row: the host (first part) and path, or the file's name for a Taskdesk file preview.
+    /// The second line of a row: the host (first part) and path, or the file's name for a Dreamshift file preview.
     static func detail(_ url: String) -> String {
         if case .share = NetLinks.route(url, .none) { return "Shared page" }
         if url.hasPrefix("/local-browser/") || url.hasPrefix("/preview/") {
@@ -566,7 +566,7 @@ struct PreviewPage: View {
     /// Inline with several pages: back to their list.
     var back: (() -> Void)? = nil
     @StateObject private var web = PreviewWeb()
-    /// Taskdesk network, a page on another port of the server: its share, once made (or why it could not be).
+    /// Dreamshift network, a page on another port of the server: its share, once made (or why it could not be).
     @State private var portShare: URL?
     @State private var portError: String?
     @State private var address = ""
@@ -686,7 +686,7 @@ struct PreviewPage: View {
             .onAppear { web.attach(api); web.open(u) }
     }
 
-    /// Taskdesk network: shares the server's port for this phone, then opens the share at `path`.
+    /// Dreamshift network: shares the server's port for this phone, then opens the share at `path`.
     private func sharePort(_ port: Int, _ path: String) async {
         guard let api else { portError = PreviewLink.noteShown(PreviewLink.unknown); return }
         do {
@@ -706,7 +706,7 @@ struct PreviewPage: View {
     }
 
     /// Share, open in the browser, copy: for pages with a web address (a task's files have none outside the app). A
-    /// shared page, or a page of the server on the Taskdesk network, opens in no browser: only Copy link.
+    /// shared page, or a page of the server on the Dreamshift network, opens in no browser: only Copy link.
     @ViewBuilder private var shareMenu: some View {
         Menu {
             if start != nil, api?.pairing.isDemo != true {
@@ -948,7 +948,7 @@ private struct PreviewWebView: UIViewRepresentable {
 // MARK: - A task's files through the app's connection
 
 /// `taskdesk-preview://task/preview/<token>/…`: each request of the web view (the page, its pictures, scripts, styles,
-/// relative links) goes to the server's `/preview/…` through `API.previewFile`: the bearer token, and on the Taskdesk
+/// relative links) goes to the server's `/preview/…` through `API.previewFile`: the bearer token, and on the Dreamshift
 /// network the node's proxy and secret, which a web view cannot add itself. The server's answer goes back with its
 /// headers (the sandbox CSP, the type), so the page runs as on the web: without an origin of its own, no storage,
 /// no requests out but to its own files.
@@ -1034,7 +1034,7 @@ private struct PreviewWebView: UIViewRepresentable {
 
 /// `taskdesk-share://<id>/…`: a share link's page (server/meshshare.ts) in the preview. Each request of the web view
 /// (the page, its scripts, pictures, fetches and form posts) goes to the server's `/s/<id>/…` through
-/// `API.shareFile`: the bearer token, and on the Taskdesk network the node's proxy and secret. The server hands it to
+/// `API.shareFile`: the bearer token, and on the Dreamshift network the node's proxy and secret. The server hands it to
 /// the shared page at its root, so the page's own root-relative links and redirects (`Location: /login`) stay inside
 /// the share here. Every share has an origin of its own (the id is the host), so one share's storage and cookies are
 /// never another's, and none reaches the app's API: only `/s/<that id>/…` is ever asked for, never a path with `.` or
@@ -1184,7 +1184,7 @@ private struct PreviewWebView: UIViewRepresentable {
 
 // MARK: - Opening a share or a server page from anywhere
 
-/// A link that only the app can open (NetLinks: a share link, a task's files, on the Taskdesk network a page of the
+/// A link that only the app can open (NetLinks: a share link, a task's files, on the Dreamshift network a page of the
 /// server): from a deep link (`taskdesk://netshare/<id>`, TaskdeskApp), a card's or a message's link (LinkOpening,
 /// TaskDetailView): the preview full screen over whatever is on screen, or the note for a page only the desktop app
 /// or a browser on the server's network opens. Any other link: false, it opens as before.

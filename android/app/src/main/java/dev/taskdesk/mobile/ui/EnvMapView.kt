@@ -120,7 +120,7 @@ internal fun EnvMapView(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(Glyphs.Shield, contentDescription = null, modifier = Modifier.size(IconSize.inline), tint = p.info)
-                        Text(tr("Taskdesk network"), color = p.info, style = MaterialTheme.typography.labelMedium)
+                        Text(tr("Dreamshift network"), color = p.info, style = MaterialTheme.typography.labelMedium)
                     }
                     for (pill in layout.pills) {
                         Text("SSH", Modifier.offset((pill.x - 15).dp, (pill.y - 9).dp).background(p.surface, shape).padding(horizontal = 4.dp),

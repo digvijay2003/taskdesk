@@ -2,7 +2,7 @@
 /* Inline widget (Widget.tsx), like a Conductor artifact: one card, its head (title, Download, Full screen, fold) inside
    the border, the agent's sandboxed HTML below. A whole page (.wdg-page) takes the chat's width in a fixed shape. */
 .wdg { margin: 10px 0; }
-.wdg-card { border-radius: calc(var(--radius-md) + 2px); box-shadow: 0 0 0 1px var(--line); background: var(--surface); overflow: hidden; }
+.wdg-card { border-radius: var(--radius-lg); box-shadow: 0 0 0 1px var(--line); background: var(--surface); overflow: hidden; }
 .wdg-head { display: flex; align-items: center; gap: 2px; height: 40px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--line); color: var(--ink); font-size: var(--fs-sm); font-weight: 500; }
 .wdg-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 100%; border: 0; background: none; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; justify-content: flex-start; font-weight: inherit; }
 .wdg-open > svg { width: 16px; height: 16px; flex: none; color: var(--ink-muted); }
@@ -23,7 +23,7 @@
 .wdg-full { position: fixed; inset: 0; z-index: 80; display: flex; flex-direction: column; background: var(--surface); width: auto; max-width: none; padding: 0; gap: 0; border-radius: 0; box-shadow: none; }
 .wdg-full-head { display: flex; align-items: center; gap: 8px; height: 48px; flex: none; padding: 0 10px 0 18px; border-bottom: 1px solid var(--line); font-size: var(--fs-sm); font-weight: 600; }
 .wdg-full-title { font-weight: 600; font-size: var(--fs-md); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wdg-ver { border: 0; background: transparent; color: var(--ink-muted); font: inherit; font-weight: 400; cursor: pointer; padding: 2px 4px; border-radius: 6px; }
+.wdg-ver { border: 0; background: transparent; color: var(--ink-muted); font: inherit; font-weight: 400; cursor: pointer; padding: 2px 4px; border-radius: var(--radius-xs); }
 .wdg-ver:hover { background: var(--surface-hover); color: var(--ink); }
 .wdg-ver-one, .wdg-made { color: var(--ink-muted); font-weight: 400; white-space: nowrap; }
 .wdg-spacer { flex: 1; }

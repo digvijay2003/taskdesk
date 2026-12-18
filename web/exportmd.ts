@@ -97,7 +97,7 @@ function formatAskCard(ev: Ev<'ask'>, answer: CardAnswer | undefined): string[] 
   });
   if (optLines.length) parts.push(optLines.join('\n'));
   if (ev.approval?.done) parts.push('- [x] Approved with your passkey');
-  if (ev.byOrchestrator) parts.push('*Answered by Taskdesk*');
+  if (ev.byOrchestrator) parts.push('*Answered by Dreamshift*');
   if (ev.closed) parts.push(`*No longer needed: ${ev.closed}*`);
   if (answer?.note?.trim()) parts.push(formatQuote(answer.note.trim()));
   return parts;

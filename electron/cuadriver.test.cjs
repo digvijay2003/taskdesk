@@ -359,7 +359,7 @@ test('Mac: macOS refuses the update (App Management): one try, then 30 days of q
     fs.renameSync = rename;
   }
   w.tick(31 * DAY);
-  assert.deepEqual(await w.keeper.check(), { did: 'updated', version: '0.73.0' }, 'after 30 days (Taskdesk allowed meanwhile): the update goes through');
+  assert.deepEqual(await w.keeper.check(), { did: 'updated', version: '0.73.0' }, 'after 30 days (Dreamshift allowed meanwhile): the update goes through');
 });
 
 test('Mac: an update cut off halfway is undone at the next check (the old app comes back first)', { skip: POSIX_ONLY }, async () => {

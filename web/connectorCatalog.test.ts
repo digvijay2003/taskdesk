@@ -54,7 +54,7 @@ test("keys, own OAuth apps and accounts go to a task; sign-ins stay on the page"
   assert.match(connectPrompt(e("slack")), /--stdin/);
 });
 
-test("no service whose sign-in refuses every app Taskdesk can register (#1320)", () => {
+test("no service whose sign-in refuses every app Dreamshift can register (#1320)", () => {
   // Checked against each service's OAuth metadata and a registration (see .claude/rules/connector-catalog.md):
   // Dropbox registers only pre-registered partners (localhost aside), Figma refuses every registration.
   for (const x of CATALOG) assert.doesNotMatch(x.add, /mcp\.dropbox\.com|com\.figma\.mcp|mcp\.figma\.com/, x.id);

@@ -13,7 +13,7 @@ test('spokenMarks: marks that cannot mean anything else', () => {
   assert.equal(spokenMarks('Kommst du morgen Fragezeichen'), 'Kommst du morgen?');
   assert.equal(spokenMarks('Kommst du morgen Fragezeichen ich hoffe es Ausrufezeichen'), 'Kommst du morgen? Ich hoffe es!');
   assert.equal(spokenMarks('Wichtig Doppelpunkt alles fertig'), 'Wichtig: alles fertig');
-  assert.equal(spokenMarks('das Projekt Klammer auf Taskdesk Klammer zu läuft'), 'das Projekt (Taskdesk) läuft');
+  assert.equal(spokenMarks('das Projekt Klammer auf Dreamshift Klammer zu läuft'), 'das Projekt (Dreamshift) läuft');
   assert.equal(spokenMarks('er sagte Anführungszeichen unten ja Anführungszeichen oben'), 'er sagte „ja“');
 });
 

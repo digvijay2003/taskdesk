@@ -31,8 +31,9 @@ crons = ["17 * * * *"]  # hourly: delete setups older than 48 hours and old coun
 
 [vars]
 PAUSED = "0"
-# Pages that may read from the browser (CORS); the desktop app needs none.
-ORIGINS = "https://taskdesk.dev,https://www.taskdesk.dev"
+# Pages that may read from the browser (CORS); the desktop app needs none. The website is on dreamshift.dev, and
+# taskdesk.dev redirects there; its origins stay for pages opened before the move.
+ORIGINS = "https://dreamshift.dev,https://www.dreamshift.dev,https://taskdesk.dev,https://www.taskdesk.dev"
 
 # No request logs: observability stays off, the code logs no payloads.
 [observability]

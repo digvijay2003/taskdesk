@@ -5,7 +5,7 @@
 // through the run-as wrapper (mode `agy`): one person's subscription is never used for another's tasks.
 //
 // The taskdesk tools reach agy as an MCP server. ACP hands agy only stdio MCP servers, so a tiny bridge (BRIDGE, run
-// with `node -e`) forwards each JSON-RPC line to Taskdesk's /mcp/<task> endpoint (handleMcp in runner.ts).
+// with `node -e`) forwards each JSON-RPC line to Dreamshift's /mcp/<task> endpoint (handleMcp in runner.ts).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -84,7 +84,7 @@ export function parseUsage(out: string): UsageWindow[] {
 }
 
 /**
- * Antigravity's plan also offers Claude and GPT models (and their own usage group). Taskdesk runs Claude through
+ * Antigravity's plan also offers Claude and GPT models (and their own usage group). Dreamshift runs Claude through
  * its own accounts, so the Antigravity provider shows and uses only Google's models and the Gemini limits.
  */
 /**
@@ -149,7 +149,7 @@ export function parseAgyWarning(text: string | undefined): AgyWarning | null {
 
 /**
  * stdio → HTTP bridge for the taskdesk MCP server: argv[1] is the endpoint, the task token comes in the env
- * (TASKDESK_MCP_TOKEN). While Taskdesk restarts (agy goes on under the relay) a call waits for it: a refused
+ * (TASKDESK_MCP_TOKEN). While Dreamshift restarts (agy goes on under the relay) a call waits for it: a refused
  * connection, 502/503 or 404 (the connector is registered again right after the start) is tried again for up to 60 s;
  * never a reset connection, which the old service may have read already. node:http, not fetch: fetch gives up on a response after 5 minutes, and a tool (run_on_mac,
  * a login approval) may take longer.
@@ -158,10 +158,10 @@ export const BRIDGE = `const http=require('node:http');const u=new URL(process.a
 const out=(o)=>process.stdout.write((typeof o==='string'?o:JSON.stringify(o)).replace(/\\n/g,' ')+'\\n');
 const done=()=>{if(end&&!n)process.exit(0)};
 function post(s){n++;const t0=Date.now();const again=(f)=>{if(Date.now()-t0>=60000)return false;setTimeout(f,1000);return true};const go=()=>{let finished=false;const finish=(e)=>{if(finished)return;finished=true;n--;if(e)fail(s,e.message);done()};const r=http.request(u,{method:'POST',...(k?{socketPath:k}:{}),headers:{'content-type':'application/json',accept:'application/json','x-taskdesk':'1',...(t?{'x-taskdesk-token':t}:{})}},(res)=>{let d='';res.setEncoding('utf8');res.on('data',(c)=>{d+=c});res.on('error',finish);res.on('end',()=>{if(finished)return;const x=d.trim();if([404,502,503].includes(res.statusCode)&&again(go)){finished=true;return}if(x&&res.statusCode===200)out(x);else if(res.statusCode!==202)fail(s,'HTTP '+res.statusCode+' '+x.slice(0,200));finish()})});r.on('error',(e)=>{if(finished)return;if(e.code==='ECONNREFUSED'&&again(go)){finished=true;return}finish(e)});r.end(s)};go()}
-function fail(s,m){try{const j=JSON.parse(s);if(j.id!==undefined&&j.id!==null)out({jsonrpc:'2.0',id:j.id,error:{code:-32000,message:'Taskdesk: '+m}})}catch{}}
+function fail(s,m){try{const j=JSON.parse(s);if(j.id!==undefined&&j.id!==null)out({jsonrpc:'2.0',id:j.id,error:{code:-32000,message:'Dreamshift: '+m}})}catch{}}
 process.stdin.setEncoding('utf8');process.stdin.on('data',(c)=>{b+=c;let i;while((i=b.indexOf('\\n'))>=0){const l=b.slice(0,i).trim();b=b.slice(i+1);if(l)post(l)}});process.stdin.on('end',()=>{end=true;done()});`;
 
-/** A Taskdesk MCP endpoint of one task (its tools, or one of its connectors), as ACP describes a stdio server.
+/** A Dreamshift MCP endpoint of one task (its tools, or one of its connectors), as ACP describes a stdio server.
  *  `socket`: on another place the service is a unix socket there (SSH's reverse forward, places.ts remoteAgent). */
 export function bridgeServer(node: string, url: string, token: string | null, name = 'taskdesk', socket?: string) {
   const env = [...(token ? [{ name: 'TASKDESK_MCP_TOKEN', value: token }] : []), ...(socket ? [{ name: 'TASKDESK_MCP_SOCKET', value: socket }] : [])];
@@ -296,7 +296,7 @@ export class Acp {
   }
 }
 
-/** The answer to a permission request: allow (Taskdesk tasks run without asking, like Codex with approvalPolicy never). */
+/** The answer to a permission request: allow (Dreamshift tasks run without asking, like Codex with approvalPolicy never). */
 export function allowPermission(params: Record<string, unknown>) {
   const options = (Array.isArray(params.options) ? params.options : []) as { optionId?: string; kind?: string }[];
   const pick = options.find((o) => o.kind === 'allow_always') ?? options.find((o) => o.kind === 'allow_once') ?? options[0];
@@ -315,7 +315,7 @@ export function permissionCall(params: Record<string, unknown>, servers: string[
   return { tool: ev.name, input: raw };
 }
 
-/** A turn's answer to a permission request with Taskdesk's checks (the Bot's level, the PreToolUse hooks): reject with
+/** A turn's answer to a permission request with Dreamshift's checks (the Bot's level, the PreToolUse hooks): reject with
  *  the reason (`onBlock` tells the chat; ACP's answer carries no text) when the guard refuses, else allow. */
 export async function guardedPermission(params: Record<string, unknown>, guard: (tool: string, input: Record<string, unknown>) => Promise<{ block?: string } | null>, servers: string[] = [], onBlock: (tool: string, why: string) => void = () => {}) {
   const call = permissionCall(params, servers);
@@ -383,12 +383,18 @@ export type Sink = {
   thoughtStart?: () => void;
   /** The agent's thinking (agent_thought_chunk), one piece per run of chunks, with how long it took. */
   thought?: (text: string, ms: number) => void;
+  /** An update with the agent's work came (text, a thought, a tool call or its progress, the plan). Not usage or command
+   *  lists, which an agent may still send while it hangs (the silence watchdog, turnwatch.ts). */
+  alive?: () => void;
 };
+
+/** The session updates that carry the agent's work (Sink.alive). */
+const ALIVE_UPDATES = new Set(['agent_message_chunk', 'agent_thought_chunk', 'tool_call', 'tool_call_update', 'plan']);
 
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 const oneLine = (s: string) => s.split('\n')[0].slice(0, 160);
 
-/** The steps of agy's update_steps tool as Taskdesk's TodoWrite (the plan checklist). */
+/** The steps of agy's update_steps tool as Dreamshift's TodoWrite (the plan checklist). */
 function todos(input: Record<string, unknown>) {
   const steps = (Array.isArray(input.steps) ? input.steps : []) as { title?: string; status?: string }[];
   const status = (s?: string) => (s === 'done' || s === 'completed' ? 'completed' : s === 'in_progress' ? 'in_progress' : 'pending');
@@ -421,7 +427,7 @@ function acpEditStats(u: Record<string, unknown>, input: Record<string, unknown>
   return before === undefined || after === undefined ? {} : editStats(before, after);
 }
 
-/** One tool call as a Taskdesk tool event; null for the taskdesk tools themselves (they show as their own cards). */
+/** One tool call as a Dreamshift tool event; null for the taskdesk tools themselves (they show as their own cards). */
 export function toolEvent(u: Record<string, unknown>, servers: string[] = []): ToolEv | null {
   // agy names the tool in `name`; standard ACP has none (Grok Build names it in `_meta["x.ai/tool"].name`).
   const name = str(u.name) || str(((u._meta as Record<string, unknown> | undefined)?.['x.ai/tool'] as { name?: unknown } | undefined)?.name);
@@ -539,6 +545,7 @@ export class Updates {
   }
 
   on(u: Record<string, unknown>) {
+    if (ALIVE_UPDATES.has(String(u.sessionUpdate))) this.sink.alive?.();
     // Thinking ends where the agent writes, calls a tool or updates its plan: it shows before that.
     if (this.thought && (u.sessionUpdate === 'agent_message_chunk' || u.sessionUpdate === 'tool_call' || u.sessionUpdate === 'tool_call_update' || u.sessionUpdate === 'plan')) this.flushThought();
     switch (u.sessionUpdate) {

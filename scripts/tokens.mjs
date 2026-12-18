@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Design tokens: design/tokens.json is the one source of Taskdesk's colors, sizes, radii, type, layers and motion.
+// Design tokens: design/tokens.json is the one source of Dreamshift's colors, sizes, radii, type, layers and motion.
 //
 //   node scripts/tokens.mjs           write web/tokens.css from design/tokens.json
 //   node scripts/tokens.mjs --check   CI (pnpm design:check): web/tokens.css is up to date, and the phone apps'

@@ -35,7 +35,7 @@
 //   GET    /api/inbox/threads/:id/slack-members the Slack workspace's people for @mentions (avatars via the image proxy)
 //   GET    /api/inbox/threads/:id/slack        the Slack conversation as it looks (names, avatars via the image proxy, files, reactions, emoji)
 //   GET    /api/inbox/threads/:id/mail         the mail as it looks (HTML with proxied images, recipients, files, labels)
-//   POST   /api/inbox/threads/:id/send         { text?, mode?, msg?, to?, cc?, files? } → Gmail and Slack: Taskdesk sends it (inboxsync.ts); others: the thread's session
+//   POST   /api/inbox/threads/:id/send         { text?, mode?, msg?, to?, cc?, files? } → Gmail and Slack: Dreamshift sends it (inboxsync.ts); others: the thread's session
 //   POST   /api/inbox/threads/:id/sent         { messageId?, url? } | { error } (the session's report); without a draft
 //                                              { text, messageId?, url?, state? }: a message the agent sent itself, shown at once
 //   POST   /api/inbox/threads/:id/research     research and draft now (its own chat when it has one, else the Inbox manager)
@@ -45,7 +45,7 @@
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import { composeInCode, composeTooLong, fetchInCode, gmailInCode, gmailLabels, searchInCode, type GmailOp, mirrorActions, mirrorInCode, type MirrorState, readableConnectors, readMailInCode, readSlackInCode, sendInCode, slackMembersInCode, slackReactInCode, sendInput, type SendHow, sendsInCode, startInboxSync, syncPerson, syncSoon } from '../inboxsync.ts';
-import { briefThread as brief, threadOfTask, addSource, autoOf, rulesOf, setRules, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, recordSent, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, snoozeSession, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
+import { briefThread as brief, threadOfTask, addSource, autoOf, rulesOf, setRules, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, recordSent, restoreHeldDraft, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, snoozeSession, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
 import { channelName, slackReplyTarget, styleStudyPrompt } from '../../web/inbox-rules.ts';
 import { gmailQuery, parseSearch, searchThreads, slackQuery } from '../../web/inboxsearch.ts';
 import { contactsOf } from '../../web/mailcompose.ts';
@@ -110,16 +110,16 @@ async function chatMessage(person: string | null, t: InboxThread, text: string):
     return cur.id;
   }
   const m = await draftModel(person);
-  const title = (t.subject || t.people.join(', ') || 'Conversation').slice(0, 90);
+  const title = clip(t.subject || t.people.join(', ') || 'Conversation', 90);
   const task = createTask({ prompt: text, cwd: homeFor(person), provider: m.provider, model: m.model, channel: 'inbox', title, ...(person ? { owner: person } : {}) });
   linkThreadTask(person, t.id, task.id);
-  const context = `[Taskdesk Inbox: ${userName(person) || 'the person'} writes about thread ${t.id}${t.subject ? ` "${t.subject}"` : ''}. Read it first (GET /api/inbox/threads/${t.id}), then answer their message below.]`;
+  const context = `[Dreamshift Inbox: ${userName(person) || 'the person'} writes about thread ${t.id}${t.subject ? ` "${t.subject}"` : ''}. Read it first (GET /api/inbox/threads/${t.id}), then answer their message below.]`;
   void send(task.id, text, 'continue', 'person', undefined, { context }).catch((e: Error) => console.error(`[inbox] ${task.id}: ${e.message}`));
   return task.id;
 }
 
 const researchText = (t: InboxThread, s: InboxSource | undefined, name: string) =>
-  `[Taskdesk Inbox: ${name} asks for a draft in thread ${t.id}${t.subject ? ` "${t.subject}"` : ''} (${s ? `${channelName(s.channel)} · ${s.account}` : 'channel'}).] Read it, research what the answer needs and write the reply draft, or say with "waits" what you need (your instructions say how). Then one line here.`;
+  `[Dreamshift Inbox: ${name} asks for a draft in thread ${t.id}${t.subject ? ` "${t.subject}"` : ''} (${s ? `${channelName(s.channel)} · ${s.account}` : 'channel'}).] Read it, research what the answer needs and write the reply draft, or say with "waits" what you need (your instructions say how). Then one line here.`;
 
 /** What the person (or an agent) did in the Inbox, done in the real mailbox too (inboxsync.ts mirrorActions). */
 export async function mirror(person: string | null, before: MirrorState | undefined, t: InboxThread) {
@@ -164,7 +164,7 @@ async function study(person: string | null, s: InboxSource): Promise<boolean> {
 export function sendNote(t: InboxThread, s: InboxSource, name: string): string {
   const d = t.draft!;
   return [
-    `[Taskdesk Inbox: ${name} pressed Send on thread ${t.id} (${channelName(s.channel)} · ${s.account}${s.connector ? `, connector ${s.connector}` : ''}; conversation ${t.ext}${t.subject ? `, "${t.subject}"` : ''}${d.to ? `; to ${d.to}` : ''}).]`,
+    `[Dreamshift Inbox: ${name} pressed Send on thread ${t.id} (${channelName(s.channel)} · ${s.account}${s.connector ? `, connector ${s.connector}` : ''}; conversation ${t.ext}${t.subject ? `, "${t.subject}"` : ''}${d.to ? `; to ${d.to}` : ''}).]`,
     s.channel === 'slack'
       ? (() => {
           const r = slackReplyTarget(t);
@@ -209,7 +209,7 @@ export async function search(person: string | null, q: string): Promise<{ q: str
           const hits: RemoteHit[] = [];
           for (const h of r.hits ?? []) {
             const thread = byExt.get(`${s.id}|${h.ext}`);
-            // A connector cannot apply Taskdesk's local snooze state.
+            // A connector cannot apply Dreamshift's local snooze state.
             const snoozed = (thread?.snoozeUntil ?? 0) > now;
             if (parsed.in === 'snoozed' && !snoozed) continue;
             if (parsed.excludeLater && snoozed) continue;
@@ -311,7 +311,7 @@ export async function sendNow(person: string | null, id: string, body: Record<st
   if (typeof how.to === 'string' && !how.to.trim()) return { status: 400, body: { error: 'Name who it goes to.' } };
   const { thread, source } = requestSend(person, id, body.text);
   if (sendsInCode(source)) {
-    // Gmail and Slack: Taskdesk sends the exact text itself (Slack always as a thread reply), then records it.
+    // Gmail and Slack: Dreamshift sends the exact text itself (Slack always as a thread reply), then records it.
     const text = thread.draft!.text;
     const r = await sendInCode(person, sendInput(thread, source, text, how));
     const after = markSent(person, id, r.ok ? { messageId: r.messageId, url: r.url } : { error: r.error ?? 'Could not send' }, text);
@@ -337,12 +337,17 @@ export async function sendHeld(person: string | null, item: OutItem): Promise<Ou
   if (!t) return { ok: false, error: 'The conversation is gone.' };
   const forward = item.body.mode === 'forward';
   const other = !forward && t.draft && t.draft.state === 'ready' && t.draft.text !== item.body.text ? t.draft : null;
+  // On a channel not sent in code the agent sends the held text; restore the newer draft instead of putting it back
+  // through the sending draft (which updateThread refuses).
+  const source = other ? readInbox(person).sources.find((s) => s.id === t.source) : undefined;
+  const keepDraft = !!other && !!source && !sendsInCode(source);
   // The other draft goes back after the send, also after one that failed (the failed text stays in the outbox's
   // failed list; giveBack then keeps this draft).
-  const putBack = () => {
+  const putBack = (held = false) => {
     if (!other) return;
     try {
-      updateThread(person, t.id, { draft: other.text }, other.by);
+      if (keepDraft) restoreHeldDraft(person, t.id, other, held ? String(item.body.text ?? '') : undefined);
+      else updateThread(person, t.id, { draft: other.text }, other.by);
     } catch {}
   };
   let r: Awaited<ReturnType<typeof sendNow>>;
@@ -357,7 +362,7 @@ export async function sendHeld(person: string | null, item: OutItem): Promise<Ou
   // Read the answer before the draft goes back (the answer may be the thread itself).
   const failed: OutSendResult | null =
     r.status !== 200 ? { ok: false, error: b.error ?? 'Could not send' } : b.draft?.state === 'failed' ? { ok: false, error: b.draft.error ?? 'Could not send', unsure: /^Not sure it went out/.test(b.draft.error ?? '') } : null;
-  putBack();
+  putBack(!failed);
   if (failed) return failed;
   // An undo-window reply put the conversation in Done locally at Send without touching Gmail yet; mirror it now that it sent.
   if (!forward && item.undo && item.before) {
@@ -416,7 +421,7 @@ export function register(router: Router) {
         return json(res, r.status, r.body);
       }
       if (parts[2] === 'sync' && parts.length === 3 && method === 'POST') {
-        if (by === 'agent') return json(res, 403, { error: 'Only the person starts a sync; Taskdesk reads every 2 minutes by itself.' });
+        if (by === 'agent') return json(res, 403, { error: 'Only the person starts a sync; Dreamshift reads every 2 minutes by itself.' });
         await syncPerson(person);
         return json(res, 200, { sources: readInbox(person).sources.map((s) => ({ id: s.id, sync: s.sync })) });
       }
@@ -465,7 +470,7 @@ export function register(router: Router) {
           const src = t && readInbox(person).sources.find((s) => s.id === t.source);
           if (!t || !src) return json(res, 404, { error: 'No such thread' });
           const mail = await readMailInCode(person, t, src);
-          // Remote images load through Taskdesk (mailimg.ts): each address of the mail signed for this person.
+          // Remote images load through Dreamshift (mailimg.ts): each address of the mail signed for this person.
           return json(res, 200, mail.ok && mail.messages ? { ...mail, messages: mail.messages.map((m) => (m.html ? { ...m, images: imageLinks(person, m.html) } : m)) } : mail);
         }
         // The Slack conversation as it looks, read from Slack when the person opens the thread.
@@ -557,7 +562,7 @@ export function register(router: Router) {
           if (text) return json(res, 200, { task: await chatMessage(person, t, text) });
           const cur = live(t.task);
           if (cur) return json(res, 200, { task: cur.id });
-          const task = await toThread(person, t, `[Taskdesk Inbox: ${userName(person) || 'the person'} opened thread ${t.id} to talk about it.] Read the thread (GET /api/inbox/threads/${t.id}) and wait for their message; say in one line that you are ready.`);
+          const task = await toThread(person, t, `[Dreamshift Inbox: ${userName(person) || 'the person'} opened thread ${t.id} to talk about it.] Read the thread (GET /api/inbox/threads/${t.id}) and wait for their message; say in one line that you are ready.`);
           return json(res, 200, { task });
         }
       }

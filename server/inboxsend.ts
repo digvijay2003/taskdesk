@@ -302,7 +302,7 @@ export async function fire(person: string | null, id: string): Promise<OutItem |
   const now = clock();
   if (tooLate(item, now)) {
     item.state = 'failed';
-    item.error = 'Not sent: Taskdesk was off at that time. Send it again if it still fits.';
+    item.error = 'Not sent: Dreamshift was off at that time. Send it again if it still fits.';
     item.sentAt = now;
     save(person, data);
     await giveBack(person, item, item.error);
@@ -431,7 +431,7 @@ export function settleInterrupted(person: string | null): number {
     if (i.state === 'sending') {
       i.state = 'failed';
       i.unsure = true;
-      i.error = 'Not sure it went out (Taskdesk restarted while it was sending). Check the conversation before you send again.';
+      i.error = 'Not sure it went out (Dreamshift restarted while it was sending). Check the conversation before you send again.';
       i.sentAt = clock();
       n++;
     }

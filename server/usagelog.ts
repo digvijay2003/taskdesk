@@ -1,13 +1,14 @@
-// Usage: where the Claude capacity goes. Every model call Taskdesk makes is one row in a daily ledger
+// Usage: where the Claude capacity goes. Every model call Dreamshift makes is one row in a daily ledger
 // (`<data>/usage/YYYY-MM-DD.jsonl`, UTC days): the turns of a task, scheduled workflow runs, subagents, the
-// orchestrator and Taskdesk's own small calls (router, summaries, titles). `scripts/usage-import.ts` fills earlier days
-// from the Claude Code transcripts (also sessions outside Taskdesk: kind "outside").
+// orchestrator and Dreamshift's own small calls (router, summaries, titles). `scripts/usage-import.ts` fills earlier days
+// from the Claude Code transcripts (also sessions outside Dreamshift: kind "outside").
 // Cost is the list price of the tokens (prices.ts: a list fetched from OpenRouter every 12 hours, for Claude and every
 // other model). For Claude accounts it measures how fast the limits fill, not money; "paid" is what the calls really
 // cost: the list price of the calls paid per use (OpenRouter, an API key, a custom endpoint). Each task gets a category (coding, ops, …) from a small model on OpenRouter, cached in
 // `<data>/usage/categories.json`. GET /api/usage gives the summary (routes/usage.ts): admins see everyone, others
 // only their own tasks.
 import fs from 'node:fs';
+import { setImmediate } from 'node:timers/promises';
 import type { CodexUsageRow } from '../kit/lib/codexusage.mjs';
 import path from 'node:path';
 import { DATA_DIR, getEvents, getTask, listTasks } from './store.ts';
@@ -22,7 +23,7 @@ export const KIND_LABEL: Record<UsageKind, string> = {
   subagent: 'Subagents',
   orchestrator: 'Orchestrator',
   taskdesk: 'Router, summaries',
-  outside: 'Outside Taskdesk',
+  outside: 'Outside Dreamshift',
 };
 
 export type Category = 'coding' | 'ops' | 'research' | 'assistant' | 'watch' | 'other';
@@ -37,7 +38,7 @@ export const CATEGORY_LABEL: Record<Category | 'unsorted', string> = {
   unsorted: 'Not sorted yet',
 };
 
-/** One API response. `task` or `s` (a session outside Taskdesk) says what it belongs to. */
+/** One API response. `task` or `s` (a session outside Dreamshift) says what it belongs to. */
 export type UsageRow = {
   t: number;
   p?: string;
@@ -56,7 +57,7 @@ export type UsageRow = {
   v?: string;
   /** Codex response id, scoped to its thread and turn, so a relay replay can skip a receipt already saved. */
   id?: string;
-  /** Taskdesk supplied an API key for this call. */
+  /** Dreamshift supplied an API key for this call. */
   metered?: true;
 };
 
@@ -306,22 +307,39 @@ function storedRows(from: number, to: number): UsageRow[] {
   return storedLedgerRows(from, to).filter((r) => 'm' in r);
 }
 
+function* ledgerFiles(from: number, to: number) {
+  for (let d = Date.parse(dayOf(from)); d <= to; d += 86_400_000) yield path.join(usageDir(), `${dayOf(d)}.jsonl`);
+}
+
+function ledgerDay(file: string): LedgerRow[] {
+  let st: fs.Stats;
+  try {
+    st = fs.statSync(file);
+  } catch {
+    return [];
+  }
+  let c = fileCache.get(file);
+  if (!c || c.mtime !== st.mtimeMs || c.size !== st.size) {
+    c = { mtime: st.mtimeMs, size: st.size, rows: parseRows(fs.readFileSync(file, 'utf8')) };
+    fileCache.set(file, c);
+  }
+  return c.rows;
+}
+
+/** Let other requests through between days on a cold Bots read. The final load still checks
+ *  each file for changes and includes usage recorded while we yielded. */
+export async function warmLedger(from: number, to: number) {
+  for (const file of ledgerFiles(from, to)) {
+    if (fileCache.has(file)) continue;
+    await setImmediate();
+    ledgerDay(file);
+  }
+}
+
 function storedLedgerRows(from: number, to: number): LedgerRow[] {
   const rows: LedgerRow[] = [];
-  for (let d = Date.parse(dayOf(from)); d <= to; d += 86_400_000) {
-    const file = path.join(usageDir(), `${dayOf(d)}.jsonl`);
-    let st: fs.Stats;
-    try {
-      st = fs.statSync(file);
-    } catch {
-      continue;
-    }
-    let c = fileCache.get(file);
-    if (!c || c.mtime !== st.mtimeMs || c.size !== st.size) {
-      c = { mtime: st.mtimeMs, size: st.size, rows: parseRows(fs.readFileSync(file, 'utf8')) };
-      fileCache.set(file, c);
-    }
-    for (const r of c.rows) if (r.t >= from && r.t <= to) rows.push(r);
+  for (const file of ledgerFiles(from, to)) {
+    for (const r of ledgerDay(file)) if (r.t >= from && r.t <= to) rows.push(r);
   }
   return rows;
 }
@@ -413,7 +431,7 @@ async function classifyBatch(items: { id: string; title: string; folder: string;
   for (let attempt = 0; attempt < 2 && Object.keys(got).length < items.length; attempt++) {
     const res = await fetchImpl('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
-      headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json', 'x-title': 'Taskdesk' },
+      headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json', 'x-title': 'Dreamshift' },
       body: JSON.stringify({ model: CLASSIFIER_MODEL, reasoning: { effort: 'low' }, max_tokens: 4000, messages: [{ role: 'user', content: classifyPrompt(items) }] }),
       signal: AbortSignal.timeout(90_000),
     });
@@ -672,13 +690,13 @@ export function titleOf(id: string): string | undefined {
     const t = getTask(id);
     if (t) return t.title;
   }
-  return categories()[id]?.title ?? (id.startsWith('s:') ? 'Claude Code session outside Taskdesk' : undefined);
+  return categories()[id]?.title ?? (id.startsWith('s:') ? 'Claude Code session outside Dreamshift' : undefined);
 }
 
 export const categoryOf = (id: string): Category | undefined => categories()[id]?.c;
 
 /** The category the summary shows for an id. Ids no classifier will ever sort count as "other": rows of a deleted
- *  task, and sessions outside Taskdesk. An existing task without a category stays "unsorted" (the classifier's job). */
+ *  task, and sessions outside Dreamshift. An existing task without a category stays "unsorted" (the classifier's job). */
 export const categoryFor = (id: string): Category | undefined =>
   categoryOf(id) ?? (id.startsWith('k:') || id.startsWith('s:') || !getTask(id) ? 'other' : undefined);
 

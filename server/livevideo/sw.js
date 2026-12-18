@@ -1,4 +1,4 @@
-// Taskdesk's live video (server/livevideo.ts drives this over the browser's debugging pipe; nothing here runs on its
+// Dreamshift's live video (server/livevideo.ts drives this over the browser's debugging pipe; nothing here runs on its
 // own). The service worker finds the viewed tab, hands out a capture id for it and keeps the offscreen document that
 // does the capture and the WebRTC connections.
 

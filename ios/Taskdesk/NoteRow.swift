@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Taskdesk's own lines in the chat (web/noteitem.ts, the web's NoteRow): a status line, an error, and the message
-/// Taskdesk sent the agent in the person's place ("↻ Continue where you stopped", first line only). The server sets
+/// Dreamshift's own lines in the chat (web/noteitem.ts, the web's NoteRow): a status line, an error, and the message
+/// Dreamshift sent the agent in the person's place ("↻ Continue where you stopped", first line only). The server sets
 /// `labelKey` + `labelVars` (+ `labelSubs`), `icon` and `tone`; the app only translates and draws. A text without a key
 /// (an engine's own words) shows as it came. All three apps run shared/items/noteitem.cases.json.
 enum Notes {
@@ -104,13 +104,21 @@ struct NoteRow: View {
     var body: some View {
         let tone = Notes.tone(event)
         let raw = Notes.text(event)
-        let fullText = event.kind == "user" ? (raw.components(separatedBy: "\n").first ?? raw) : raw
+        let label = event.kind == "user" ? (raw.components(separatedBy: "\n").first ?? raw) : raw
+        let presentation: (summaryKey: String?, detail: String?) = switch event.item {
+        case .notice(let item): (item.summaryKey, item.detail)
+        case .userMessage(let item): (item.summaryKey, item.detail)
+        case .error(let item): (item.summaryKey, nil)
+        default: (nil, nil)
+        }
+        let fullText = presentation.detail ?? label
         let foldedText: String = {
+            if let key = presentation.summaryKey { return tr(key) }
             if event.kind == "error" && event.labelKey == nil {
-                let s = Notes.errorSummary(fullText)
-                return s.isEmpty ? fullText : s
+                let s = Notes.errorSummary(label)
+                return s.isEmpty ? label : s
             }
-            return fullText.components(separatedBy: "\n").first ?? fullText
+            return label.components(separatedBy: "\n").first ?? label
         }()
         let hasDetail = foldedText != fullText
         let expandable = hasDetail || overflows || open
@@ -218,7 +226,7 @@ struct AutomationRow: View {
     private var firstLine: String { Self.summary(event.text ?? "") }
 
     /// The one-line summary (shared/items/originsummary.ts, the same cases): the first line that is not blank; a
-    /// prompt that opens with Taskdesk's bracketed header ("[Taskdesk Inbox: a round of 10 conversations…] Work…")
+    /// prompt that opens with Dreamshift's bracketed header ("[Dreamshift Inbox: a round of 10 conversations…] Work…")
     /// shows the header's words without the brackets; a standalone preamble line skips to the next non-blank line.
     static func summary(_ text: String) -> String {
         let lines = text.components(separatedBy: "\n")
@@ -226,7 +234,7 @@ struct AutomationRow: View {
             .filter { !$0.isEmpty }
         guard let first = lines.first else { return "" }
         let ns = first as NSString
-        guard let re = try? NSRegularExpression(pattern: #"^\[Taskdesk(?: [^:\]\n]{1,40})?:\s*([^\]\n]*)\]"#),
+        guard let re = try? NSRegularExpression(pattern: #"^\[Dreamshift(?: [^:\]\n]{1,40})?:\s*([^\]\n]*)\]"#),
               let m = re.firstMatch(in: first, range: NSRange(location: 0, length: ns.length)) else { return first }
         if m.range.length == ns.length && lines.count > 1 { return lines[1] }
         guard let r = Range(m.range(at: 1), in: first) else { return first }

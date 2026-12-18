@@ -102,3 +102,13 @@ test('reloading a pending start keeps the selected folder and already uploaded f
   assert.deepEqual(files.uploaded(), [doc, image]);
   saveWaiting([]);
 });
+
+test('reload rescues each start once even when two tasks have the same prompt and project', () => {
+  const first = { text: 'Run tests', project: null, id: 'aaaa1234' };
+  const second = { ...first, id: 'bbbb5678' };
+  const both = rescueStart([first], second);
+  assert.deepEqual(both, [first, second]);
+  assert.equal(rescueStart(both, second), both);
+  assert.deepEqual(notStarted(both, (id) => id === first.id), [second]);
+  assert.deepEqual(rescueStart([{ text: first.text, project: null }], second).at(-1), second);
+});

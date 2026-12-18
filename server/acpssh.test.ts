@@ -1,5 +1,5 @@
 // An ACP agent (provider kind `acp`, here Kiro) on an SSH place (places.ts remoteAgent): the agent runs there in the
-// task's folder, and its Taskdesk tools come back through SSH's reverse forward from a unix socket there to the turn's
+// task's folder, and its Dreamshift tools come back through SSH's reverse forward from a unix socket there to the turn's
 // own socket here (mcpforward.ts), never the service's port. A fake `ssh` on the PATH runs the script with bash and
 // makes the forward (the socket there proxies to the one here), so the whole path runs: the agent's bridge (node
 // there) calls the task's MCP endpoint with its token.
@@ -121,7 +121,7 @@ setMcpDispatch(async (task, connector, body) => {
 });
 process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 
-test('an ACP agent on an SSH place runs there, in the folder there, with its Taskdesk tools through the forwarded socket', async () => {
+test('an ACP agent on an SSH place runs there, in the folder there, with its Dreamshift tools through the forwarded socket', async () => {
   const t = store.createTask({ prompt: 'fix it', cwd: work, model: '', provider: 'kiro', place: 'box' });
   await send(t.id, 'hello', 'continue', 'person');
   await until('the turn ended', () => !store.getTask(t.id)?.busy && store.getEvents(t.id).some((e) => e.kind === 'assistant' && e.text.includes('Ran there')), 20_000, {

@@ -11,7 +11,7 @@
 // "Never for agents" (never: no agent and no program gets it; only the person's devices hold its key).
 //
 // Older stores (the kit's Keychain / secrets.json, the server's provider key files, the messengers' secret.json) are
-// read only as a fallback while the move into the vaults (secretmigrate.ts) has not run; Taskdesk never writes them
+// read only as a fallback while the move into the vaults (secretmigrate.ts) has not run; Dreamshift never writes them
 // again. They go with OLD_STORES_UNTIL.
 import { getTask } from './store.ts';
 import { isMultiplayer } from './people.ts';
@@ -31,7 +31,7 @@ setLocalOnly(true);
 export const OLD_STORES_UNTIL = '2027-06-30';
 export const oldStoresRead = (now = Date.now()) => now < Date.parse(`${OLD_STORES_UNTIL}T00:00:00Z`);
 
-// The service of the kit's keys, the kit's own entries, Taskdesk's own services and the connector sign-ins' service
+// The service of the kit's keys, the kit's own entries, Dreamshift's own services and the connector sign-ins' service
 // live in pwstore.ts (its putItem refuses them too); exported here as before.
 export { CRED_SERVICE, DEFAULT_SERVICE, KIT_OWN, OWN_SERVICES };
 /** The name a new secrets vault gets per level (the person may rename it; found again by its secrets). */
@@ -183,7 +183,7 @@ export async function readSecretFor(person: string, name: string, service: strin
   }
   if (now?.state === 'denied') return { ok: false, why: 'denied', message: `The person said no to ${name} for this chat.`, grant: g.id };
   if (now?.state === 'ended' || now?.state === 'expired') return { ok: false, why: 'error', message: now.error ?? `The approval for ${name} ended.`, grant: g.id };
-  return { ok: false, why: 'asks', message: `${name} asks the person first: Taskdesk sent the request to their phone and computer. Run the same command again once they approved.`, grant: g.id };
+  return { ok: false, why: 'asks', message: `${name} asks the person first: Dreamshift sent the request to their phone and computer. Run the same command again once they approved.`, grant: g.id };
 }
 
 /** Notes a use (metadata only), at most once a minute per secret. */
@@ -197,7 +197,7 @@ function use(person: string, f: Found, by: string, task?: { id: string; title?: 
 /**
  * The service's own use of a key (a model provider's key for its status and models, a voice key, a messenger's bot
  * token): the value from a free vault, else, while OLD_STORES_UNTIL, from where it was kept before. An "Asks you" or
- * "Never" key is not for Taskdesk itself either: null (the page says why).
+ * "Never" key is not for Dreamshift itself either: null (the page says why).
  */
 export function serverSecret(person: string | null | undefined, name: string | undefined, service = DEFAULT_SERVICE): string | null {
   if (!name) return null;

@@ -19,6 +19,7 @@ import {
   nextEngine,
   noCapacity,
   openAsk,
+  openStack,
   parseEngines,
   parseNdjson,
   rawEngineOf,
@@ -33,7 +34,7 @@ const catalog = JSON.parse(fs.readFileSync(new URL('./chat-canary.scenarios.json
 test('the shipped catalog is valid and covers the core of a chat', () => {
   assert.deepEqual(catalogProblems(catalog), []);
   const ids = catalog.scenarios.map((s) => s.id);
-  for (const id of ['text', 'image-in', 'file-in', 'ask-single', 'ask-multi', 'ask-input', 'ask-explain', 'done-next', 'media-out', 'handover']) assert.ok(ids.includes(id), id);
+  for (const id of ['text', 'image-in', 'file-in', 'ask-single', 'ask-multi', 'ask-input', 'ask-explain', 'ask-fields', 'ask-commands', 'decisions-stack', 'done-next', 'media-out', 'handover']) assert.ok(ids.includes(id), id);
 });
 
 test('a broken catalog says what is wrong', () => {
@@ -98,6 +99,25 @@ test('step checks: cards, words, card answers, errors', () => {
   const qa = [ask('a', { qa: [{ id: 'q', q: 'What?', at: 1, a: 'It is EXPLAIN-OK-62.' }] })];
   assert.deepEqual(expectProblems({ answered: ['EXPLAIN-OK-62'] }, [], qa), [], 'an answer on a card that changed in place');
   assert.deepEqual(expectProblems({ answered: ['NOPE'] }, [], qa), ['no card answer with "NOPE"']);
+  const fieldsCard = [ask('af', { options: [], fields: [{ label: 'Workspace' }, { label: 'Code', kind: 'code' }] })];
+  assert.deepEqual(expectProblems({ ask: { fields: 2 } }, fieldsCard), []);
+  assert.deepEqual(expectProblems({ ask: { fields: 3 } }, fieldsCard), ['the card has 2 fields, not 3']);
+  const cmdCard = [ask('ac', { options: [], commands: [{ label: 'Echo', command: 'echo ok' }] })];
+  assert.deepEqual(expectProblems({ ask: { commands: 1 } }, cmdCard), []);
+  assert.deepEqual(expectProblems({ ask: { commands: 2 } }, cmdCard), ['the card has 1 commands, not 2']);
+  const stackEv = {
+    id: 'st1',
+    kind: 'stack',
+    title: 'Canary stack',
+    cards: [
+      { id: 'pr-1', rev: 1, state: 'open', question: 'Merge PR #1?', options: [{ label: 'Merge' }] },
+      { id: 'pr-2', rev: 1, state: 'open', question: 'Merge PR #2?', options: [{ label: 'Hold' }] },
+    ],
+  };
+  assert.equal(openStack([stackEv])?.id, 'st1');
+  assert.deepEqual(expectProblems({ stack: { cards: 2 } }, [stackEv]), []);
+  assert.deepEqual(expectProblems({ stack: { cards: 3 } }, [stackEv]), ['the stack has 2 cards, not 3']);
+  assert.deepEqual(expectProblems({ stack: { cards: 2 } }, []), ['no open decision stack']);
   assert.deepEqual(expectProblems({}, [{ id: 'e', kind: 'error', text: 'Claude Code exited 1' }]), ['error: Claude Code exited 1']);
 });
 

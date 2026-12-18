@@ -117,7 +117,7 @@ test("styledHtml tells newsletters from plain mail", () => {
   assert.equal(styledHtml("<div dir=ltr>Hi<br>there</div>"), false);
 });
 
-test("proxyCss: remote url()s through Taskdesk, unknown ones emptied; matchLabels: every word, any order", () => {
+test("proxyCss: remote url()s through Dreamshift, unknown ones emptied; matchLabels: every word, any order", () => {
   const via = (u: string) => (u === "https://example.com/a.png" ? "/mailimg/s/a" : null);
   assert.equal(proxyCss(`div{background:url('https://example.com/a.png') no-repeat}`, via), `div{background:url("/mailimg/s/a") no-repeat}`);
   assert.equal(proxyCss(`background-image: url( "http://tracker.example/p.gif" )`, via), "background-image: none");

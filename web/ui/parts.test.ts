@@ -109,6 +109,8 @@ test("parts spec: Count, StatusMark, icon sizes and icon buttons are the web's",
     else assert.match(css, new RegExp(`\\.smark\\[data-state="${state}"\\][^{]*\\{ color: var\\(--${token}\\)`), state);
   }
   assert.deepEqual(spec.iconSizes.web, ICON_SIZES);
+  const styles = fs.readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+  assert.equal(px(styles, "--phone-chat-icon"), spec.iconSizes.phoneChat);
   assert.deepEqual(keys(spec.iconButton.sizes), [...ICON_BUTTON_SIZES].sort());
   assert.equal(px(rule(".icon-btn"), "width"), spec.iconButton.sizes.md);
   assert.equal(px(rule(".icon-btn.sm"), "width"), spec.iconButton.sizes.sm);

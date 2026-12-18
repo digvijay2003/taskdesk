@@ -132,6 +132,17 @@ test("send keys: one per attempt, kept after a lost answer, new after an answer 
   assert.equal(isNetworkError(new Error("HTTP 400")), false);
 });
 
+test("a late answer for one mail leaves the next mail's retry key alone", async () => {
+  const { attemptKey, endAttempt } = await import("./sendlater.ts");
+  const first = attemptKey("compose", "First mail");
+  const second = attemptKey("compose", "Second mail");
+  endAttempt("compose", first);
+  assert.equal(attemptKey("compose", "Second mail"), second);
+  endAttempt("compose", second);
+  assert.notEqual(attemptKey("compose", "Second mail"), second);
+  endAttempt("compose");
+});
+
 test("givenBackText: a send's text back in the reply box keeps what is there now", () => {
   assert.equal(givenBackText("First reply", ""), "First reply", "an empty box takes it as it was");
   assert.equal(givenBackText("First reply", "  \n"), "First reply");
@@ -153,4 +164,20 @@ test("Undo while the send is in flight cancels at once, retries once after the s
   assert.deepEqual(await run(["no", "ok"], true), { r: "undone", calls: 2 });
   assert.deepEqual(await run(["no", "no"], true), { r: "No such send", calls: 2 });
   assert.deepEqual(await run(["no"], false), { r: "undone", calls: 1 });
+});
+
+test("Undo needs a confirmed cancellation when the send response is lost", async () => {
+  let calls = 0;
+  const offline = async () => {
+    calls++;
+    throw new TypeError("Failed to fetch");
+  };
+  await assert.rejects(cancelInFlight(offline, Promise.reject(new TypeError("Failed to fetch"))), /Failed to fetch/);
+  assert.equal(calls, 2);
+
+  calls = 0;
+  await cancelInFlight(async () => {
+    if (++calls === 1) throw new Error("No such send");
+  }, Promise.reject(new Error("HTTP 504")));
+  assert.equal(calls, 2);
 });

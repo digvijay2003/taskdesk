@@ -33,6 +33,10 @@ test('a note round-trips, and Claude Code notes (type at the top or under metada
   assert.deepEqual([meta.name, meta.description, meta.type, meta.updated, meta.source, body], ['a-b', 'Say: "hi"', 'user', '2026-12-07', 'task:x', 'Body'])
   assert.equal(parseNote('---\nname: x\ndescription: d\ntype: reference\n---\nB').meta.type, 'reference')
   assert.equal(parseNote('no frontmatter').body, 'no frontmatter')
+  // a note saved by an editor that puts a byte order mark first still has its frontmatter
+  const bom = parseNote('\uFEFF---\nname: b\ndescription: coffee fan\nmetadata:\n  type: user\n---\nlikes coffee')
+  assert.deepEqual([bom.meta.name, bom.meta.description, bom.meta.type, bom.body], ['b', 'coffee fan', 'user', 'likes coffee'])
+  assert.equal(parseNote('\uFEFFno frontmatter').body, 'no frontmatter')
   assert.equal(slugOf('Größe & Über: Test!'), 'grosse-uber-test')
   assert.equal(slugOf('Æsop Søren Akıncı Łukasz Þór Đakovo Œuvre'), 'aesop-soren-akinci-lukasz-thor-dakovo-oeuvre')
   assert.equal(slugOf('STRAẞE'), 'strasse')
@@ -569,4 +573,34 @@ test('import: Codex and Antigravity titles in other scripts keep separate notes 
   }
   assert.equal(importOthers({ home, store, env: {}, now: t0 }).imported.length, 4)
   assert.match(store.indexText(), /^- \[東京 office\]\(antigravity-office-[0-9a-f]{8}\.md\)/m)
+})
+
+test('import: a changed Codex scope or Claude Code description reaches the index line, its title stays', () => {
+  const { home, store } = fresh()
+  const t0 = Date.parse('2026-12-01T00:00:00Z')
+  const put = (p, text, t) => {
+    fs.mkdirSync(path.dirname(p), { recursive: true })
+    fs.writeFileSync(p, text)
+    fs.utimesSync(p, new Date(t), new Date(t))
+  }
+  const codex = path.join(home, '.codex', 'memories_v2', 'MEMORY.md')
+  const taskGroup = (scope) => `# Task Group: Billing deploys\nscope: ${scope}\n## Reusable knowledge\n- ${scope}\n`
+  put(codex, taskGroup('Billing deploys go through Jenkins'), t0)
+
+  const claude = path.join(home, '.claude', 'projects', '-home-a-Source', 'memory')
+  const claudeNote = (desc) => `---\nname: office\ndescription: ${desc}\nmetadata:\n  type: user\n---\n${desc}\n`
+  put(path.join(claude, 'office.md'), claudeNote('Office is in Berlin'), t0)
+  put(path.join(claude, 'MEMORY.md'), '- [Team office](office.md) — Office is in Berlin\n', t0)
+
+  importOthers({ home, store, env: {}, now: t0 + 1 })
+  importClaude({ home, store, now: t0 + 1 })
+  assert.match(store.indexText(), /^- \[Codex billing deploys\]\(codex-billing-deploys\.md\) — Billing deploys go through Jenkins$/m)
+  assert.match(store.indexText(), /^- \[Team office\]\(office\.md\) — Office is in Berlin$/m)
+
+  put(codex, taskGroup('Billing deploys go through GitHub Actions'), t0 + 10_000)
+  put(path.join(claude, 'office.md'), claudeNote('Office moved to Hamburg'), t0 + 10_000)
+  importOthers({ home, store, env: {}, now: t0 + 20_000 })
+  importClaude({ home, store, now: t0 + 20_000 })
+  assert.match(store.indexText(), /^- \[Codex billing deploys\]\(codex-billing-deploys\.md\) — Billing deploys go through GitHub Actions$/m)
+  assert.match(store.indexText(), /^- \[Team office\]\(office\.md\) — Office moved to Hamburg$/m)
 })

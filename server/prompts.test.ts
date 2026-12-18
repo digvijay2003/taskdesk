@@ -139,7 +139,7 @@ test('systemFixPrompt: the cleanup tips and the ps options fit the system, a ser
   assert.doesNotMatch(linux, macOnly);
   for (const text of [mac, linux]) {
     assert.match(text, server ? /^This server \(.+\) is near its limit: disk 97% full\./ : /^This computer is near its limit: disk 97% full\./);
-    assert.match(text, server ? /Do not quit the Taskdesk service/ : /Do not quit Ada's own apps/);
+    assert.match(text, server ? /Do not quit the Dreamshift service/ : /Do not quit Ada's own apps/);
   }
   assert.equal(systemFixPrompt('Ada', ['disk 97% full']), !server && process.platform === 'darwin' ? mac : linux);
 });
@@ -164,4 +164,12 @@ test('agentAppend: no chat text before a card that the card repeats; the card is
   assert.doesNotMatch(t, /first the chat text plain/);
   // Every engine reads the same rule.
   for (const e of ['codex', 'antigravity', 'acp'] as const) assert.match(agentAppend('Ann', {}, engineWords(e, 'update_plan')), /write no chat text that the card repeats/);
+});
+
+test('agentAppend: a card answered with a message is not put up again unchanged', () => {
+  const t = agentAppend('Ann');
+  assert.match(t, /answers a card with something else than a pick/);
+  assert.match(t, /never the same card a second time unchanged/);
+  // A follow-up question is not a go: the agent never runs the recommended option on its own.
+  assert.doesNotMatch(t, /go on with the work on the option you recommended/);
 });

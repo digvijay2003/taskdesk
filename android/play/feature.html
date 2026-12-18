@@ -1,22 +1,82 @@
 <!doctype html>
 <!-- The Play Store feature graphic (1024 × 500). How to render it: android/play/README.md. -->
+<html lang="en">
+<head>
 <meta charset="utf-8">
 <style>
-@font-face { font-family: "Geist"; src: url("https://taskdesk.dev/fonts/geist.woff2") format("woff2"); font-weight: 100 900; }
-html, body { margin: 0; width: 1024px; height: 500px; overflow: hidden; }
-body { background: #1c1917; color: #fafaf8; font-family: "Geist", sans-serif; display: flex; align-items: center; }
-.left { padding-left: 72px; width: 520px; }
-.brand { display: flex; align-items: center; gap: 18px; font-size: 44px; font-weight: 600; letter-spacing: -0.02em; }
-.brand img { width: 72px; height: 72px; border-radius: 16px; }
-h1 { font-size: 34px; line-height: 1.2; font-weight: 500; letter-spacing: -0.01em; margin: 34px 0 14px; }
-p { color: #a8a29e; font-size: 20px; line-height: 1.45; margin: 0; }
-.phone { position: absolute; right: 64px; top: 40px; width: 300px; height: 520px; border-radius: 34px; overflow: hidden;
-  border: 8px solid #34302c; background: #fafaf8; }
-.phone img { width: 100%; display: block; }
+  @font-face {
+    font-family: "Source Serif 4";
+    src: url("../../web/fonts/source-serif-4.woff2") format("woff2");
+    font-weight: 400 700;
+    font-style: normal;
+  }
+  @font-face {
+    font-family: "Geist";
+    src: url("../../store/fonts/geist.woff2") format("woff2");
+    font-weight: 100 900;
+    font-style: normal;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1024px; height: 500px; overflow: hidden; }
+  body {
+    background:
+      radial-gradient(52% 68% at 50% 42%, rgba(255, 194, 77, 0.14) 0%, rgba(245, 110, 30, 0.10) 36%, rgba(9, 11, 18, 0) 72%),
+      radial-gradient(38% 55% at 32% 44%, rgba(245, 110, 30, 0.08) 0%, rgba(9, 11, 18, 0) 70%),
+      #090B12;
+    color: #FAFAF8;
+    font-family: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 28px;
+    -webkit-font-smoothing: antialiased;
+  }
+  .lockup {
+    display: flex;
+    align-items: center;
+    gap: 28px;
+  }
+  .icon {
+    width: 112px;
+    height: 112px;
+    border-radius: 26px;
+    overflow: hidden;
+    flex-shrink: 0;
+    box-shadow:
+      0 18px 46px rgba(0, 0, 0, 0.55),
+      0 0 36px rgba(245, 110, 30, 0.22),
+      0 0 0 1px rgba(255, 255, 255, 0.10);
+  }
+  .icon img {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .wordmark {
+    font-family: "Source Serif 4", Georgia, "Times New Roman", serif;
+    font-size: 92px;
+    font-weight: 600;
+    font-style: normal;
+    line-height: 1;
+    letter-spacing: -0.025em;
+    color: #FAFAF8;
+  }
+  .subtitle {
+    font-family: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-size: 27px;
+    font-weight: 450;
+    line-height: 1.3;
+    letter-spacing: -0.01em;
+    color: rgba(250, 250, 248, 0.72);
+  }
 </style>
-<div class="left">
-  <div class="brand"><img src="../app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="">Taskdesk</div>
-  <h1>Your agents do the work.<br>You decide from your phone.</h1>
-  <p>Questions, approvals and the server browser, wherever you are.</p>
-</div>
-<div class="phone"><img src="screenshots/03-browser-card.png" alt=""></div>
+</head>
+<body>
+  <div class="lockup">
+    <div class="icon"><img src="../../web/public/brand/dreamshift-icon-square.png" alt=""></div>
+    <div class="wordmark">Dreamshift</div>
+  </div>
+  <div class="subtitle">Your agents ask. You decide.</div>
+</body>
+</html>

@@ -72,6 +72,19 @@ object Attachments {
     }
     private val NUMBERED = Regex("""^(.*\S)\s+\(image #(\d+)\)$""")
 
+    /**
+     * A message on its way back into the reply box, behind `taken` pictures already there: its text and its file paths.
+     * Its "[image #n]" labels get the number each picture now has in the box, as `compose` will number them.
+     */
+    fun restore(message: String, taken: Int = 0): Pair<String, List<String>> {
+        val (body, paths) = split(message)
+        val numbers = imageRefs(message).entries.associate { (n, path) -> path to n }
+        var n = taken
+        val renumbered = paths.filter(Media::isImage).mapNotNull { path -> (++n).let { now -> numbers[path]?.let { it to now } } }.toMap()
+        val text = REF.replace(body) { m -> renumbered[m.groupValues[1].toInt()]?.let { "[image #$it]" } ?: m.value }
+        return text to paths
+    }
+
     /** The text split around "[image #n]" labels: each part is its text and, for a label, its number (web refParts). */
     fun refParts(body: String): List<Pair<String, Int?>> {
         val out = mutableListOf<Pair<String, Int?>>()

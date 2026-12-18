@@ -1,5 +1,5 @@
 // The people of a shared server (multiplayer): who they are and which Linux user runs their code. A person signs in
-// over the Taskdesk network (mesh.ts) as `<id>@taskdesk.invalid`, so their id is their login. Read from <DATA_DIR>/people.json. Without that file Taskdesk is single-user and
+// over the Dreamshift network (mesh.ts) as `<id>@taskdesk.invalid`, so their id is their login. Read from <DATA_DIR>/people.json. Without that file Dreamshift is single-user and
 // behaves exactly as before.
 //
 // A broken file never crashes the service and never falls back to single-user mode: invalid entries are dropped
@@ -135,7 +135,7 @@ export const publicPeople = (): { id: PersonId; name: string; color?: string; ad
   current().people.map((p) => ({ id: p.id, name: p.name, ...(p.color ? { color: p.color } : {}), admin: p.admin }));
 
 /**
- * The person of a Taskdesk network login (mesh.ts): Taskdesk itself made the Headscale user `<id>@taskdesk.invalid`
+ * The person of a Dreamshift network login (mesh.ts): Dreamshift itself made the Headscale user `<id>@taskdesk.invalid`
  * for that person, so the name is the person (case-insensitive). Any other login is nobody;
  * `.invalid` is never a real email domain, so no outside account can look like one.
  */
@@ -172,8 +172,8 @@ export function cleanName(name: unknown): string {
 }
 /** How two names compare: the clean form, case folded. Pure. */
 export const nameKey = (name: unknown) => cleanName(name).toLocaleLowerCase('en').normalize('NFKC');
-/** Names nobody takes: they read like Taskdesk itself or its admin. */
-export const RESERVED_NAMES = ['admin', 'taskdesk', 'system'];
+/** Names nobody takes: they read like Dreamshift itself or its admin. */
+export const RESERVED_NAMES = ['admin', 'taskdesk', 'dreamshift', 'system'];
 /** Whether `name` may be `id`'s name: not reserved, not another person's (the same after cleanName and case). */
 export function nameFree(id: PersonId, name: string, people: { id: string; name: string }[] = listPeople()): boolean {
   const k = nameKey(name);
@@ -244,7 +244,7 @@ export function onPersonRemoved(fn: (id: PersonId) => void): void {
 
 /**
  * Takes a person out of people.json (Settings › Team › Remove from server): from now on no login, phone token or
- * Taskdesk network device signs in as them. Everything else in the file stays. True when they were in it.
+ * Dreamshift network device signs in as them. Everything else in the file stays. True when they were in it.
  */
 export function dropPerson(id: PersonId): boolean {
   const data = readPeopleFile();

@@ -6,8 +6,8 @@ private let log = Logger(subsystem: "dev.taskdesk.mobile", category: "dictation"
 /// Dictation into a box (the reply box, New task), as on the web (web/voicetext.ts): the mic records, ■ stops it and
 /// the text comes into the box to edit; Send while it is still being written down sends the text once it is ready
 /// (VoiceOutbox with `asText`: the chat shows a plain message, no audio).
-/// The speech goes the way the person picked (Settings › Voice › Speech service): Taskdesk transcribes the uploaded
-/// recording and cleans it up (server voice.ts), or Apple's speech to text on this phone with Taskdesk's clean-up.
+/// The speech goes the way the person picked (Settings › Voice › Speech service): Dreamshift transcribes the uploaded
+/// recording and cleans it up (server voice.ts), or Apple's speech to text on this phone with Dreamshift's clean-up.
 /// The jobs live here, not in a screen: leaving the task keeps them. A text no screen shows goes into the box's saved
 /// draft.
 @MainActor
@@ -26,7 +26,7 @@ final class DictationJobs: ObservableObject {
         /// The box's text before the new text (it goes in at the end): the clean-up reads it to write names and terms
         /// the way the box does.
         let before: String
-        /// Taskdesk's recording once uploaded (Taskdesk transcribes).
+        /// Dreamshift's recording once uploaded (Dreamshift transcribes).
         var voiceId: String?
         /// Send took it: its text goes nowhere else.
         var taken = false
@@ -115,7 +115,7 @@ final class DictationJobs: ObservableObject {
         throw APIError.http(0, tr("The transcription takes too long."))
     }
 
-    /// Apple's speech to text on this phone, then Taskdesk's clean-up (the raw text when that fails).
+    /// Apple's speech to text on this phone, then Dreamshift's clean-up (the raw text when that fails).
     static func deviceText(file: URL, heard: String, before: String = "", api: API?) async throws -> String {
         await LiveText.shared.refreshLanguages(api)
         let raw = try await AppleSpeech.transcribeAuto(file: file, chosen: LiveText.shared.locale, heard: heard, languages: LiveText.shared.speechLanguages) { _ in }

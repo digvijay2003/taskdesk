@@ -1,4 +1,4 @@
-// Import from your computer, for a Windows PC (server/computerimport.ts). The Windows desktop app carries no Taskdesk
+// Import from your computer, for a Windows PC (server/computerimport.ts). The Windows desktop app carries no Dreamshift
 // command line, so the PC itself only reads files with PowerShell (SCAN_PS, COLLECT_PS): Claude Code's ~/.claude.json
 // and Claude's desktop app config (their `mcpServers`), CLAUDE.md, and Claude Code's memory folders. This module turns
 // what it read into the kit's shape, on the server:

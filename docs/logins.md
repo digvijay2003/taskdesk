@@ -1,10 +1,10 @@
 # Website logins from 1Password
 
-Taskdesk's own vaults are the default way now (docs/passwords.md); they plug into everything below as the manager
+Dreamshift's own vaults are the default way now (docs/passwords.md); they plug into everything below as the manager
 `taskdesk`. This page covers the connected password managers and the approvals both share.
 
 Agents sign in to websites with logins from the person's 1Password, in the server browser and in the person's own
-Chrome on their computer (`browser_mac` through the Taskdesk extension). Taskdesk types the username, password and
+Chrome on their computer (`browser_mac` through the Dreamshift extension). Dreamshift types the username, password and
 one-time code into the form of the agent's own tab; the agent never sees them. This is the
 way to give agents website logins (the server browser loads no password manager extension).
 
@@ -31,7 +31,7 @@ Everything outside these vaults cannot be reached (service accounts cannot read 
 
 ## How a fill works
 
-1. The agent calls `login_fill {reason, url?, item_id?, browser?}` (or `login_otp`, `login_list`). Taskdesk takes
+1. The agent calls `login_fill {reason, url?, item_id?, browser?}` (or `login_otp`, `login_list`). Dreamshift takes
    the chat's tab (the one the agent used last, or the one whose address contains `url`): `browser: "server"` in the
    person's server browser, `"computer"` in the person's own Chrome (below); without it, of the two the tab the agent
    used last (`pickTab` in `loginfill.ts`; `loginTab` in `browser.ts`).
@@ -44,8 +44,8 @@ Everything outside these vaults cannot be reached (service accounts cannot read 
    `staging.example.com` a login for staging beats one for `app.example.com`; prod's login comes only when there is
    no staging one. https only; never localhost or an IP address (any local user of the shared server can open a port). Several items fit: the
    agent gets titles, hosts, vault and `item_id` (no secrets) and calls again with one.
-3. Free vault: Taskdesk fetches the item with the stored token and fills. On request: see below.
-4. The fill: Taskdesk's own CDP client attaches to the tab, makes an isolated world in its main frame and calls one
+3. Free vault: Dreamshift fetches the item with the stored token and fills. On request: see below.
+4. The fill: Dreamshift's own CDP client attaches to the tab, makes an isolated world in its main frame and calls one
    function there with the values as its argument. The function checks `location` again (a navigation since the
    server's check gets nothing), fills username + password, or the one-time code when the page shows a 2FA field
    (also one box per digit), or only the username on a first step, fires input/change events and sends the form. The
@@ -70,21 +70,21 @@ Everything outside these vaults cannot be reached (service accounts cannot read 
 5. Each fill is logged (site, item title, tier, chat; never a value): an activity row in the chat, the grant's list
    on the iPhone, a line in the service log.
 
-The one-time code is made by Taskdesk from the item's TOTP secret (RFC 6238), so `login_otp` needs no new 1Password
+The one-time code is made by Dreamshift from the item's TOTP secret (RFC 6238), so `login_otp` needs no new 1Password
 call.
 
 ### In the person's own Chrome (browser_mac)
 
 Sites that block the server browser (shops, banks) are opened by the agent in the person's own Chrome through the
-Taskdesk extension (`browser_mac`, `server/chromebridge.ts`). `login_fill` and `login_otp` work there the same way:
+Dreamshift extension (`browser_mac`, `server/chromebridge.ts`). `login_fill` and `login_otp` work there the same way:
 host match, approvals, the in-page address check (`fillTab`) and the activity row are unchanged.
 
 - Which tab: only a tab a live `browser_mac` connection of this chat has an open session on (a tab the agent opened,
   its popups, or one of the person's tabs shared with this chat), newest use first (`bridgeTaskTab`). The person's
   other tabs and other chats' tabs are never filled.
-- Taskdesk's own calls: the fill runs on the server (`bridgeFill`), not through the agent's MCP server. The extension
+- Dreamshift's own calls: the fill runs on the server (`bridgeFill`), not through the agent's MCP server. The extension
   lets one client drive a tab at a time, so the calls go as the chat's client that holds the tab, in its session on
-  the tab, with ids of Taskdesk's own (`td-<random>-n`): their answers go to Taskdesk only, never to the client, and a
+  the tab, with ids of Dreamshift's own (`td-<random>-n`): their answers go to Dreamshift only, never to the client, and a
   client may not use such ids, and a late answer is dropped too. Only `Page.getFrameTree`, `Page.createIsolatedWorld`
   and `Runtime.callFunctionOn` go to the tab; attach and detach keep the agent's session.
 - The agent shares the debugger session: Chrome gives the extension one debugger per tab, and the fill's calls run in
@@ -103,7 +103,7 @@ host match, approvals, the in-page address check (`fillTab`) and the activity ro
 - Limits: frames of another site in their own process (cross-origin iframes) are not reached there (the extension
   shows no frame targets); the main frame and same-process frames are. Cards (`card_fill`) and `sms_code` fill only
   in the server browser.
-- The Taskdesk Chrome profile shared over the SSH tunnel (`macbrowser.ts`, used only while the extension is not
+- The Dreamshift Chrome profile shared over the SSH tunnel (`macbrowser.ts`, used only while the extension is not
   connected) gets no fill: an agent's `browser_mac` there is a plain DevTools connection to that Chrome, with no tabs
   per chat and no place to scrub. `login_fill` then says so (`TUNNEL_NO_FILL`).
 
@@ -137,7 +137,7 @@ is then the provider's account, so it is the one to keep in a vault:
 Other sites do the same: LinkedIn, TikTok and X restrict or lock accounts, Amazon and PayPal can put the whole account
 (orders, money) on hold for review.
 
-Taskdesk warns before it happens, but only until the server has a residential IP. One list, `server/hardsites.json` (read by
+Dreamshift warns before it happens, but only until the server has a residential IP. One list, `server/hardsites.json` (read by
 `server/hardsites.ts`), names the sites that lock accounts signed in from a server (Meta's sites, LinkedIn, TikTok, X,
 Snapchat, Pinterest, Reddit, Amazon, eBay, Etsy, PayPal, Venmo, Cash App, Coinbase, Robinhood, the big US banks, Upwork,
 Fiverr) and the sites that block or keep checking a server's address (Walmart, Target, Best Buy, Nike, Adidas, Delta,
@@ -156,18 +156,18 @@ Before a residential IP exists:
 
 The residential IP (`server/homeip.ts`, Settings › Agent browser › Residential IP, admins only) is a residential or ISP proxy (IPRoyal's
 static residential proxies are the recommended provider) as the server browser's `careful` exit. The admin pastes its
-address with the login (`http://user:pass@host:port`, `socks5://…`, or IPRoyal's `host:port:user:pass`); Taskdesk checks
+address with the login (`http://user:pass@host:port`, `socks5://…`, or IPRoyal's `host:port:user:pass`); Dreamshift checks
 it through a TLS request to a "what is my IP" page, keeps it in `<data>/browser/home-ip.json` (mode 600, never shown
 again; the local proxy `server/browserproxy.ts` sends the login upstream: `Proxy-Authorization` for HTTP, RFC 1929 for
 SOCKS5) and puts the whole list (plus `challenges.cloudflare.com`) on it, with careful pacing (`server/careful.ts`). Each
 site can be taken off again (it stays off when the list grows, `off`), or **Every site through the residential IP** sends
-everything there. A careful exit from the server's own settings (`TASKDESK_BROWSER_EXITS`, e.g. Taskdesk Cloud's
+everything there. A careful exit from the server's own settings (`TASKDESK_BROWSER_EXITS`, e.g. Dreamshift Cloud's
 dedicated ISP proxy) counts as set up too and gets the same list once per list version (`HARD_LIST_VERSION`). Chats
 whose card waited for it are told when it is set up.
 
-Once a residential IP exists, Taskdesk never warns again: the sites on it go through it, and a site the admin took off it is
+Once a residential IP exists, Dreamshift never warns again: the sites on it go through it, and a site the admin took off it is
 their choice. A site that blocks the server browser anyway (on the list or not) gets the blocked-site card, with Try it
-through the residential IP, Always, and a Report to Taskdesk tickbox ([hard-sites.md](hard-sites.md)).
+through the residential IP, Always, and a Report to Dreamshift tickbox ([hard-sites.md](hard-sites.md)).
 
 ## On-request vaults
 
@@ -178,8 +178,8 @@ through the residential IP, Always, and a Report to Taskdesk tickbox ([hard-site
   approves the revision it showed (`rev`): an item that joined since is refused until the person looks again; once
   approved, nothing joins. At most 4 requests per chat in 10 minutes that the person did not approve (open, denied, failed): approved ones never count, so a scheduled chat that asks again on every run is not locked out after a yes. A site with no known item asks for one vault
   at a time.
-- Approve: Face ID, the phone opens the sealed token(s) and sends them over the phone listener (the Taskdesk network + the
-  person's bearer token). A token must hash to the one of the vault's setup (`tokenHash`). Taskdesk fetches exactly the request's item(s) with them (one `item get` each; a site with
+- Approve: Face ID, the phone opens the sealed token(s) and sends them over the phone listener (the Dreamshift network + the
+  person's bearer token). A token must hash to the one of the vault's setup (`tokenHash`). Dreamshift fetches exactly the request's item(s) with them (one `item get` each; a site with
   no known item first lists the vault's titles and URLs once) and drops the token right away. Only those items'
   secrets (username, password, TOTP secret) stay in the service's memory, for 2 hours (`minutes` per person,
   default 120), for that chat and those sites. A new site or another chat asks again.
@@ -212,7 +212,7 @@ through the residential IP, Always, and a Report to Taskdesk tickbox ([hard-site
     one-job ("every time") approval covers only the command it showed.
   - Every kind keeps at most 10 open requests per chat (a new one closes the oldest, `endedBy: replaced`); logins,
     cards and SMS codes also take at most 4 new requests per chat in 10 minutes.
-  - At start, Taskdesk closes the open requests of chats that are gone or archived (unless a schedule of the chat
+  - At start, Dreamshift closes the open requests of chats that are gone or archived (unless a schedule of the chat
     still runs) and Mac guard requests for a Mac that is no longer paired (`closeAtStart` in
     `server/taskapprovals.ts`).
   - An open 1Password change (`login_change`) keeps its proposed new values (a new password included) in
@@ -244,7 +244,7 @@ every end: `server/sealed.ts` (server, Mac setup, the Mac's companion share), `i
 
 | Purpose | Which boxes | Who opens it, for what |
 | --- | --- | --- |
-| `release` | an on-request vault's `sealed` (to the phone) and `sealedMac` (to the Mac); the phone reseals its copy to the Mac's key with the same purpose when it adds the Mac | the phone or the Mac, after Face ID / Touch ID for one approval, and hands the token to Taskdesk for that request |
+| `release` | an on-request vault's `sealed` (to the phone) and `sealedMac` (to the Mac); the phone reseals its copy to the Mac's key with the same purpose when it adds the Mac | the phone or the Mac, after Face ID / Touch ID for one approval, and hands the token to Dreamshift for that request |
 | `keep` | the phone's own read+write token of an item or free vault (`sealed` of those tiers, sent as `listTokens` / `itemTokens`): from the setup (`--item`, `--phone`), the paired Mac's companion share, or the phone's own "Add a vault" | only the phone, to read, list or change 1Password itself; it never leaves the phone |
 
 - Why: the server decides which tier a vault has and which box goes into which field of an approval. Without the
@@ -305,7 +305,7 @@ alone, and linking gives each the other's vaults, so there is one set of vaults 
   of the last pairing lacks, and each computer gives the phone its own vaults on its own (`shareToPhone` per computer).
 - A `keep` box never opens as a `release` box (the AAD names the purpose), so an approval cannot hand the server a
   device's own reading copy.
-- Approvals with Touch ID count without the Computer guard only with a key bound to Taskdesk's signed helper (next
+- Approvals with Touch ID count without the Computer guard only with a key bound to Dreamshift's signed helper (next
   section); a key in the key file still needs the guard (an agent that runs commands on the computer could swap that
   helper).
 
@@ -361,7 +361,7 @@ shows a server (caps `logins-key`, `logins-share`, `logins-ask`, `guard-pair2`, 
   (`macTrusted`). Within a chat the person allowed there (8 h), its commands could still read the key; Your devices
   says so.
 - **The dialog is not a hardware check:** a program of that user that can click on the screen (an agent with computer
-  use, `xdotool` on X11, UI Automation on Windows) could press the dialog's button. Taskdesk's own agents reach the
+  use, `xdotool` on X11, UI Automation on Windows) could press the dialog's button. Dreamshift's own agents reach the
   screen there only through commands the person allowed; Windows Hello's prompt runs on the secure desktop and cannot
   be clicked that way, which is why a key set up with Hello keeps needing it.
 - **Linking:** the Mac's pairing (v2): the phone's "Link with your computer", one code on both, confirmed in the
@@ -525,10 +525,10 @@ vault that only this computer holds is named with the advice to give it to the p
 
 ## Bound to the signed helper
 
-The computer's logins key can be bound to Taskdesk's own signed helper, so no other program on that computer can use
+The computer's logins key can be bound to Dreamshift's own signed helper, so no other program on that computer can use
 it, also not one that runs as the same person (an agent with a shell there):
 
-- The released helper is a small app bundle, `TaskdeskLogins.app` (`scripts/desktop-mac.mjs`), signed with Taskdesk's
+- The released helper is a small app bundle, `TaskdeskLogins.app` (`scripts/desktop-mac.mjs`), signed with Dreamshift's
   Developer ID and a Developer ID provisioning profile of the App ID `dev.taskdesk.app.logins`
   (`scripts/mac-sign.mjs` step 7, the secret `MAC_LOGINS_PROFILE_B64`). The profile grants it one keychain group,
   `TEAM.dev.taskdesk.logins` (the team is read from the profile at signing). macOS starts a program with that
@@ -537,7 +537,7 @@ it, also not one that runs as the same person (an agent with a shell there):
   that group (not in the key file); the key file holds only `{v: 2, publicKey, bound: true}`. Every use still needs
   Touch ID. An agent can start the signed helper, but it shows its dialog and needs the finger; it can neither read
   the key nor swap the helper for one that holds it.
-- The desktop app carries the bundle (`Resources/service/bin`). A computer that runs Taskdesk from a checkout gets the
+- The desktop app carries the bundle (`Resources/service/bin`). A computer that runs Dreamshift from a checkout gets the
   same signed helper: each desktop release also publishes `TaskdeskLogins-<stamp>-darwin-<arch>.zip`, and
   `install.sh` fetches the one whose stamp names this checkout's `native/loginskey.swift`, checks it (signature,
   identifier, notarized Developer ID, the keychain group) and puts it at `~/.taskdesk/bin/TaskdeskLogins.app`, which
@@ -548,12 +548,12 @@ it, also not one that runs as the same person (an agent with a shell there):
   it, `setMacKey`). `server/loginsonmac.ts` asks the computer and takes its approval when the Computer guard is on
   or the key is bound (`macTrusted`). Item vaults (one item per approval) still need the guard: there the computer
   acts with its own 1Password token, not with the bound key.
-- A key made before (v 1): once the helper there can bind (the hello says `logins-bind`), Taskdesk asks the person
+- A key made before (v 1): once the helper there can bind (the hello says `logins-bind`), Dreamshift asks the person
   on that computer to switch, in one go, so no old key lingers (web/bindswitch.ts the rules, web/BindSwitch.tsx the
   dialog): a dialog when the app starts (the desktop app or a browser on that computer: the server tells the device by
-  a whois of the request on its Taskdesk network node, `callerComputer` in macchannel.ts, `here` per computer in GET /api/passwords and
+  a whois of the request on its Dreamshift network node, `callerComputer` in macchannel.ts, `here` per computer in GET /api/passwords and
   GET /api/passwords/switch; where it cannot tell, the desktop app on a Mac stands in), "Later" asks again at the next
-  start (no dismiss for good), and a sidebar notice stays until it is done (elsewhere it says to open Taskdesk on that
+  start (no dismiss for good), and a sidebar notice stays until it is done (elsewhere it says to open Dreamshift on that
   computer). "Switch now" runs the steps one after the other and shows each: the vaults only that computer holds go to
   the phone first (Give phone N vaults, approved there with Touch ID; no phone or not linked: the dialog says what is
   needed, since the old key's copies would be lost; the step shows only when there are such vaults), then the new
@@ -567,7 +567,7 @@ it, also not one that runs as the same person (an agent with a shell there):
   person taps "Link again". On Android a notification tap starts linking directly. Compare the code on both
   devices before clicking Trust on the computer, then confirm on the phone. The dialog follows the pairing and says when it is done. Settings › Passwords and keys › Your devices › Computers ›
   Bind key (C; on the web only) opens the same dialog. The phone apps only say it on Your devices (`switchKey`: "needs a
-  one-time security switch; open Taskdesk on it"), with no button: the switch needs Touch ID on that computer.
+  one-time security switch; open Dreamshift on it"), with no button: the switch needs Touch ID on that computer.
 - Left open: the dialog's text comes from whoever starts the helper, so an agent could show a request that reads
   like another one; the person still has to give the finger for it. A Mac without the profile's team (a fork's own
   build) has no group: its key stays in the file.
@@ -614,7 +614,7 @@ There is no step of its own: the one pairing covers both (the older "Add this Ma
   (⇧D, or on the phone) drops the Mac's copies; only a new pairing adds them back.
 - Left open: the logins key is what the helper `~/.taskdesk/bin/taskdesk-logins` on the Mac reports. Something that
   ran on the Mac as the person before the pairing (when no guard stops it) could have swapped that helper, or the
-  Taskdesk service itself, which would defeat the Mac guard as well. Pair only a Mac you trust.
+  Dreamshift service itself, which would defeat the Mac guard as well. Pair only a Mac you trust.
 - Later setups (`logins-setup.ts` on the Mac) seal each on-request token to both keys, but to the Mac key only when it
   is this Mac's own key (the helper's `pubkey`) and the iPhone this Mac trusts for the Mac guard signed it
   (`--no-mac` seals to the phone only). A setup run without the Mac copy drops the old one (it would hold an old token).
@@ -681,7 +681,7 @@ tokens are sealed for the purpose `keep` and open only as that, never as an on-r
   username (`query`). `login_fill` on a site asks for exactly the items of that site (at most 5), never "any login".
 - **Approve on the iPhone.** The phone draws the whole request from the text it signs and from nothing else
   (`releaseText` v2, canonical JSON: grant, revision, person, chat, reason, minutes, sites, every vault's name and
-  1Password account, each item's vault, id, title, site and a card's last 4, a card's amount and whether Taskdesk
+  1Password account, each item's vault, id, title, site and a card's last 4, a card's amount and whether Dreamshift
   presses pay; valid 10 min), and signs the byte 0xFF, `taskdesk-logins/shown/v2\n` and that text. Builds before
   signed any string the server sent them; a Swift string is valid UTF-8 and never holds 0xFF, so no such build can be
   made to sign what the Mac takes (also not with the prefix in the text). The Mac also takes only a text that is
@@ -747,11 +747,11 @@ which the extension in the person's own Chrome does not reach as targets of thei
 - Always on request: a card fills only from an on-request vault (a card in a free vault is listed but refused), and
   every fill needs an approval on the iPhone (Face ID) or the Mac (Touch ID). The approval shows the site, the card's
   title and last 4 digits, the chat, the reason and the amount the agent named (`amount` is shown, not checked
-  against the page), and whether Taskdesk presses the pay button (`submit`).
+  against the page), and whether Dreamshift presses the pay button (`submit`).
 - One approval, one fill: an approved card waits 10 minutes for its fill; the first fill that types any card field
   uses it up (`endedBy: used`) and its secrets are gone. The next payment asks again. Card requests never join login
   requests (no bundling).
-- On Approve the device opens the vault's token as for a login; Taskdesk reads exactly that card item (`op item get`,
+- On Approve the device opens the vault's token as for a login; Dreamshift reads exactly that card item (`op item get`,
   its last 4 must still be the ones of the request) and drops the token. Number, code, expiry, name and a billing
   ZIP/address (from an ADDRESS field or fields named so) stay in memory only until the fill.
 - The fill (`fillCardTab`): the tab's top page must be https on the approved site (registrable domain). Every frame of
@@ -846,7 +846,7 @@ which the extension in the person's own Chrome does not reach as targets of thei
   pairing's one code covered.
   What is left: something that runs commands on the Mac as the person (an agent through `run_on_mac` while it runs
   without asking and no Mac guard is paired) can start the helper itself and show a Touch ID prompt with its own text;
-  a finger on it would open the tokens for that program. Approve only a dialog that matches a request in Taskdesk (the
+  a finger on it would open the tokens for that program. Approve only a dialog that matches a request in Dreamshift (the
   app lists them, the iPhone too), and pair the Mac guard so agents run nothing on the Mac without an approval. Such
   a program cannot add another key: only a pairing that the person confirms on both screens names one.
   A deny from the Mac channel needs no proof (it only stops a request). The helper is a file of the person's own
@@ -881,7 +881,7 @@ Each device works alone, and pairing only joins them:
   phone for changes. Swipe a vault to remove it.
   (`POST /api/vault/logins/vault`, `/remove`.)
 - **Mac without an iPhone:** `logins-setup.ts --item` and `--free` need no iPhone key; the Mac reads, changes and lists
-  on its own, and approvals are Touch ID on the Mac (with the Mac guard on). Taskdesk's own vaults work there too once
+  on its own, and approvals are Touch ID on the Mac (with the Mac guard on). Dreamshift's own vaults work there too once
   the computer is set up ("Devices", above).
 - **Unpairing:** each device keeps what it holds and goes on alone.
 
@@ -891,7 +891,7 @@ data; titles, sites, usernames, never a secret).
 
 ## Other password managers (Bitwarden, KeePassXC)
 
-1Password is not required. Taskdesk reads a vault through one of several managers (`server/pwmanagers.ts`); the
+1Password is not required. Dreamshift reads a vault through one of several managers (`server/pwmanagers.ts`); the
 tiers, approvals, sealing to the iPhone and the Mac, the fill and every check above are the same for each. Only how
 a vault is read differs:
 
@@ -903,7 +903,7 @@ a vault is read differs:
 
 - A token names its manager (`bw_`/`kpx_` + base64url JSON, one line), so the token store, the sealing and the phone
   treat every token alike; the vault keeps `manager` in its config (missing = 1Password).
-- Bitwarden and KeePass credentials read the whole account or file, not one vault. The scope is Taskdesk's filter:
+- Bitwarden and KeePass credentials read the whole account or file, not one vault. The scope is Dreamshift's filter:
   a manager never returns an item outside the folder/collection/group named at the setup, also when asked for by id.
   Give agents their own Bitwarden account (shared into one collection) or their own `.kdbx` when that matters.
 - Each Bitwarden read runs `bw` in a fresh private folder in `/dev/shm` (wiped after), the API key and password only
@@ -928,10 +928,10 @@ through keepassxc-cli, the logins flow on a Bitwarden vault).
 
 The quickest start, in the browser (no Mac, no Terminal): a free vault. In 1Password, make a read-only service account
 for one vault (Developer → Service accounts → New, the vault with "Read items"; developer.1password.com/docs/service-accounts/get-started),
-then in Taskdesk open Settings › Passwords and keys, type the vault's name and paste the token into the hidden field. Taskdesk
+then in Dreamshift open Settings › Passwords and keys, type the vault's name and paste the token into the hidden field. Dreamshift
 checks that the token reads that vault (its list is the index), stores it like the setup script does (service-only
 file), and never shows it again. The same rule as step 4 below: the token goes to the server in the clear over the
-Taskdesk network's encrypted connection. On-request and item vaults (and payment cards) still need the phone or the Mac, below:
+Dreamshift network's encrypted connection. On-request and item vaults (and payment cards) still need the phone or the Mac, below:
 their tokens never reach the server in the clear.
 
 1. On the server (done by `install-server.sh`): `sudo ./scripts/install-op.sh` puts the pinned 1Password CLI into
@@ -939,7 +939,7 @@ their tokens never reach the server in the clear.
 2. In 1Password: the vaults exist (business: "Agents", "Agents (on request)"; Families: "Private (on request)" with
    the private logins agents may ask for). Service accounts must be allowed for the accounts (business:
    Developer → Service Accounts; on Families the same page, for the family organizer).
-3. iPhone: Taskdesk → Settings → Passwords and keys → Your devices → Website logins → **Set up** (Face ID). It makes the key and shows its
+3. iPhone: Dreamshift → Settings → Passwords and keys → Your devices → Website logins → **Set up** (Face ID). It makes the key and shows its
    code.
 4. Mac (1Password app with Settings → Developer → "Integrate with 1Password CLI" on; `brew install 1password-cli`):
 
@@ -953,7 +953,7 @@ their tokens never reach the server in the clear.
 
    1Password asks for Touch ID. For each vault the script lists the items (titles and URLs), makes a read-only
    service account (`op service-account create … --vault "<vault>:read_items" --raw`), and sends the token straight to
-   the server: in the clear over the Taskdesk network's encrypted connection for the free vault, sealed to the iPhone key for the
+   the server: in the clear over the Dreamshift network's encrypted connection for the free vault, sealed to the iPhone key for the
    others. The token is never printed. `--dry-run` only checks. If the account address is ambiguous (several
    accounts on my.1password.eu), use the account ID from `op account list`. Run it yourself in the Mac's Terminal
    (not through an agent).
@@ -969,18 +969,18 @@ Delete the old service accounts in 1Password.
 
 Some sites send a code by SMS (bank TANs, smsTAN sign-ins). iOS lets no app read SMS, so:
 
-1. The agent makes the site send the SMS, then calls `sms_code {reason, from?, url?, submit?}`. Taskdesk opens a
+1. The agent makes the site send the SMS, then calls `sms_code {reason, from?, url?, submit?}`. Dreamshift opens a
    request for the chat and the tab's site (`server/smscode.ts`) and pushes it to the iPhone (`open: vault`).
 2. On the iPhone (Settings › Connectors, or the push) the request shows the site, the purpose, the chat and the code
    field. The code is already in it when the Shortcuts automation kept it; else iOS suggests it above the keyboard
    (`textContentType(.oneTimeCode)`). "Send with Face ID" posts it to `/api/vault/sms/<id>/approve` (phone listener only).
-3. Taskdesk types it once into the code field of the chat's tab (`loginfill.ts`, the tab's exact host, https only)
+3. Dreamshift types it once into the code field of the chat's tab (`loginfill.ts`, the tab's exact host, https only)
    and drops it. The agent never sees it. An approved code runs out after 5 minutes. A request waits for the person
    with no time limit, also across a restart (`<data>/sms-requests.json`, 0600: chat, site, reason, never a code),
    until it is approved, denied, or its chat is archived, deleted or handed over; a code approved before a restart is
    gone with it (memory only).
 
 The automation (once per iPhone): Shortcuts › Automation › + › Message › Message Contains "Code" (one more each for
-"TAN" and "Bestätigung") › Run Immediately › action "Keep SMS Code for Taskdesk" with Message = Shortcut Input ›
+"TAN" and "Bestätigung") › Run Immediately › action "Keep SMS Code for Dreamshift" with Message = Shortcut Input ›
 Content and Sender = Shortcut Input › Sender. The intent keeps only the code and the sender, 10 minutes, in this
 device's Keychain (`SMSInbox`), and posts a local notification when an agent waits for a code. It sends nothing.

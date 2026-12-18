@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="assets/logo.svg" width="120" alt="Taskdesk logo">
+  <img src="assets/logo.svg" width="120" alt="Dreamshift logo">
 </p>
 
-<h1 align="center">Taskdesk: your Claude setup</h1>
+<h1 align="center">Dreamshift: your Claude setup</h1>
 
 <p align="center">
   <strong>Your Claude setup, not your Claude account's.</strong><br>
@@ -33,8 +33,8 @@ Log in to a different Claude account and your connectors are gone, the Code side
 
 ```console
 $ taskdesk doctor
-Version:   part of Taskdesk (~/.taskdesk/app/kit)
-Updates:   The kit is part of Taskdesk now: it updates with Taskdesk (…)
+Version:   part of Dreamshift (~/.taskdesk/app/kit)
+Updates:   The kit is part of Dreamshift now: it updates with Dreamshift (…)
 Profiles:  myteam
 Sync job:  loaded
 Watcher:   loaded
@@ -174,7 +174,7 @@ taskdesk setup --coordinator
 
 ### 🔄 Same setup on every Mac
 
-Merge a change to Taskdesk and **every teammate's Mac has it within minutes**: Taskdesk's own update brings the kit and runs setup again with that Mac's own choices. Personal things (accounts, keys, profiles, options) stay on each Mac. [More](docs/same-setup.md)
+Merge a change to Dreamshift and **every teammate's Mac has it within minutes**: Dreamshift's own update brings the kit and runs setup again with that Mac's own choices. Personal things (accounts, keys, profiles, options) stay on each Mac. [More](docs/same-setup.md)
 
 </td>
 </tr>
@@ -237,12 +237,12 @@ Some things only exist in the account and stay there: claude.ai chats and projec
 | `taskdesk setup --coordinator [--ste] [--coordinator-port n] [--coordinator-dir d]` | Coordinator skill (`/subagents`), status page and handoff file; `--no-coordinator` turns it off ([details](docs/coordinator.md)) |
 | `taskdesk status [add\|done\|move\|clear\|set\|handoff]` | Read and change the status page without editing JSON |
 | `taskdesk usage [report <label> <percent> <resetsAt>]` | The known 5-hour and weekly usage; `report` stores the desktop app's (the coordinator passes it on), so the watcher warns there too |
-| `taskdesk plans --json` | The plan your own sign-ins are on, as their provider says it (Google, from the Antigravity sign-in); Taskdesk's Usage page counts its price |
+| `taskdesk plans --json` | The plan your own sign-ins are on, as their provider says it (Google, from the Antigravity sign-in); Dreamshift's Usage page counts its price |
 | `taskdesk agents` | The subagents of this session; flags those that stopped without a report |
 | `taskdesk partner [seen]` | The coordinator's partner check: whose Slack messages it reads every 30 minutes, the window since the last check, the session job ([details](docs/coordinator.md#partner-check)) |
-| `taskdesk update` | Says how the kit updates: with Taskdesk ([details](docs/same-setup.md)) |
+| `taskdesk update` | Says how the kit updates: with Dreamshift ([details](docs/same-setup.md)) |
 | `taskdesk leftovers [--clean] [--all]` | Dev servers, containers and worktrees that finished work left behind; dry run by default, `--clean` stops only the orphaned ones, by PID, `docker stop` and `git worktree remove` ([details](docs/leftovers.md)) |
-| `taskdesk export-to <ssh host> --use-server` | The same setup on a Linux server (Taskdesk), and its connector gateway as the one owner of every key and login; this Mac then reaches its connectors through it; per person, keys only through ssh's stdin ([details](docs/server.md)) |
+| `taskdesk export-to <ssh host> --use-server` | The same setup on a Linux server (Dreamshift), and its connector gateway as the one owner of every key and login; this Mac then reaches its connectors through it; per person, keys only through ssh's stdin ([details](docs/server.md)) |
 | `taskdesk use-server <host>` / `use-local` | This Mac's connectors through the server's gateway, or back on this Mac |
 | `taskdesk memory sync [--dry-run]` | This Mac's Claude memory and the server's (the main copy) the same, both ways; the sync job runs it every 10 minutes; deletions only logged ([details](docs/server.md#memory-the-server-is-the-main-copy)) |
 | `taskdesk doctor` | What is set up and what is missing, the version and whether it is up to date |
@@ -292,7 +292,7 @@ Before a sync run changes anything, it copies the session folders, `~/.claude.js
 <summary><strong>Linux or Windows?</strong></summary>
 <br>
 
-The Mac setup (`setup`, account switching, the desktop app merge) is macOS-only: the Keychain, the desktop app paths and the LaunchAgents. A Linux server (Taskdesk) gets the same connectors, keys (in a 600 file store), skills and memory with `export-to` and runs the connector gateway; see [Server / Linux](docs/server.md). Windows: no.
+The Mac setup (`setup`, account switching, the desktop app merge) is macOS-only: the Keychain, the desktop app paths and the LaunchAgents. A Linux server (Dreamshift) gets the same connectors, keys (in a 600 file store), skills and memory with `export-to` and runs the connector gateway; see [Server / Linux](docs/server.md). Windows: no.
 </details>
 
 ## Contributing

@@ -1,4 +1,4 @@
-// Which Taskdesk service the Mac app opens. The environment wins for development; the saved address survives updates.
+// Which Dreamshift service the Mac app opens. The environment wins for development; the saved address survives updates.
 const fs = require('node:fs');
 const path = require('node:path');
 const servers = require('./servers.cjs');
@@ -8,7 +8,7 @@ const DEFAULT_URL = 'http://127.0.0.1:5270';
 function normalize(value) {
   const url = new URL(String(value || '').trim());
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
-    throw new Error('The Taskdesk server must be an http(s) address without a path, credentials, query or fragment.');
+    throw new Error('The Dreamshift server must be an http(s) address without a path, credentials, query or fragment.');
   }
   return url.origin;
 }
@@ -45,7 +45,7 @@ function write(file, value) {
 }
 
 /**
- * The server is on the Taskdesk network (docs/mesh.md): {control, target, port} from server.json, else null. The app
+ * The server is on the Dreamshift network (docs/mesh.md): {control, target, port} from server.json, else null. The app
  * then shows the helper's proxy at http://127.0.0.1:<port> (electron/mesh.cjs).
  */
 function readMesh(file) {
@@ -62,7 +62,7 @@ function readMesh(file) {
 }
 
 /**
- * Save a server on the Taskdesk network: the address is its proxy on this computer, the mesh entry says which. `cloud`:
+ * Save a server on the Dreamshift network: the address is its proxy on this computer, the mesh entry says which. `cloud`:
  * where this app created it (Create my server: {provider, id, name, ip, consoleUrl}, never a token); without it, the
  * saved one stays while the server is the same.
  */
@@ -111,11 +111,11 @@ function resolve({ env = process.env, file } = {}) {
 }
 
 /**
- * The Mac's own Taskdesk service (the local service) while the app shows a Taskdesk server: its address, or null when
+ * The Mac's own Dreamshift service (the local service) while the app shows a Dreamshift server: its address, or null when
  * the app already shows the local service. It runs in the background and carries the Mac's link to the server.
  */
 function localBeside(mainUrl, mesh = false) {
-  // A server on the Taskdesk network shows at 127.0.0.1 too (its proxy), but it is a server.
+  // A server on the Dreamshift network shows at 127.0.0.1 too (its proxy), but it is a server.
   if (mesh) return DEFAULT_URL;
   try {
     const host = new URL(mainUrl).hostname;

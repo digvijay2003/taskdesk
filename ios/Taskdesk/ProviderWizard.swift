@@ -540,7 +540,7 @@ struct ProviderWizardView: View {
                         Label(error, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(Palette.danger)
                     }
                     if !store.addsAccounts {
-                        Text(tr("Here accounts and keys are added on the computer (Settings › AI providers in the desktop app). Update Taskdesk there to add them from the phone too."))
+                        Text(tr("Here accounts and keys are added on the computer (Settings › AI providers in the desktop app). Update Dreamshift there to add them from the phone too."))
                             .font(.footnote).foregroundStyle(Palette.inkMuted)
                     } else if catalog == nil {
                         VStack(alignment: .leading, spacing: 10) { SkeletonRows(count: 4) }.padding(.top, 24)

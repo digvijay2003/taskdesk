@@ -193,6 +193,17 @@ test('tick: AI use never stops a Bot; it wakes up with its budget line', () => {
   assert.equal(store.getEvents(t.id).filter((e) => e.kind === 'ask').length, 0, 'no budget card');
 });
 
+test('tick: an AI usage limit skips a due run without advancing lastRunAt', () => {
+  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'sonnet' });
+  const b = bots.botFrom({ name: 'Limited', job: 'j', aiLimit: { mode: 'subscription', pct: 1 } }, null, t.id);
+  if ('error' in b) throw new Error(b.error);
+  const lastRunAt = Date.now() - 86_400_000;
+  store.updateTask(t.id, { status: 'input', pending: null, bot: b, workflow: { jobs: [{ id: 'j1', cron: '0 9 * * *', prompt: 'x', nextRunAt: Date.now() - 1000, fresh: true, lastRunAt }] } });
+  fs.appendFileSync(path.join(process.env.TASKDESK_DATA!, 'usage', `${new Date().toISOString().slice(0, 10)}.jsonl`), JSON.stringify({ t: Date.now() - 60_000, task: t.id, k: 'workflow', m: 'claude-opus-4-1', i: 1_000_000, o: 100_000, cr: 0, cw: 0 }) + '\n');
+  tick();
+  assert.equal(store.getTask(t.id)!.workflow!.jobs[0].lastRunAt, lastRunAt);
+});
+
 test('botsOn: on by default, off for everyone, or only the people named', () => {
   assert.equal(bots.botsOn('alice', undefined), true);
   assert.equal(bots.botsOn('alice', ''), true);
@@ -272,6 +283,29 @@ test('statsOf: a routine paused by hand is not stuck; one paused after failed ru
   assert.equal(bots.statsOf(store.getTask(t.id)!, [], 0).stuck, null);
   store.updateTask(t.id, { workflow: { jobs: [{ ...job, failures: 3 }] } });
   assert.equal(bots.statsOf(store.getTask(t.id)!, [], 0).stuck?.why, 'paused after failed runs');
+});
+
+test('statsOf and managerStats: limit waits name the actual reason instead of usage limit', async () => {
+  const { managerStats } = await import('./inboxmanager.ts');
+  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'sonnet' });
+  const b = bots.botFrom({ name: 'L', job: 'j' }, null, t.id);
+  if ('error' in b) throw new Error(b.error);
+  const baseLimit = { status: 'input' as const, pending: 'limit' as const, bot: b, limitNoModel: null, limitRemoved: null, limitLogin: null, limitFailed: null };
+  store.updateTask(t.id, { ...baseLimit, limitRemoved: 'openrouter' });
+  assert.equal(bots.statsOf(store.getTask(t.id)!, [], 0).stuck?.why, 'no model');
+  assert.equal(managerStats(store.getTask(t.id)!, { threads: [], sources: [], managerBatch: [] }, true, 0).stuck?.why, 'no model');
+
+  store.updateTask(t.id, { ...baseLimit, limitNoModel: true });
+  assert.equal(bots.statsOf(store.getTask(t.id)!, [], 0).stuck?.why, 'no model');
+
+  store.updateTask(t.id, { ...baseLimit, limitLogin: true });
+  assert.equal(bots.statsOf(store.getTask(t.id)!, [], 0).stuck?.why, 'login expired');
+
+  store.updateTask(t.id, { ...baseLimit, limitFailed: 'Claude' });
+  assert.equal(bots.statsOf(store.getTask(t.id)!, [], 0).stuck?.why, 'turn failed');
+
+  store.updateTask(t.id, baseLimit);
+  assert.equal(bots.statsOf(store.getTask(t.id)!, [], 0).stuck?.why, 'usage limit');
 });
 
 test('raisesBudget: agents change everything but raising the budget', () => {
@@ -415,4 +449,15 @@ test('managerStats: the Inbox manager reports its own monthly budget and spend',
   assert.equal(stats.spent, 25);
   assert.equal(stats.budget, 10);
   assert.equal(stats.budgetState, 'over');
+});
+
+test('GET /api/bots: editing a fixed Bot keeps one row', async () => {
+  const { callApi } = await import('./tools.ts');
+  const { LOCAL_CTX } = await import('./ctx.ts');
+  const chat = store.createTask({ prompt: 'whatsapp', cwd: dir, model: 'm', channel: 'whatsapp', title: 'Personal Assistant' });
+  fs.mkdirSync(path.join(process.env.TASKDESK_DATA!, 'assistant'), { recursive: true });
+  fs.writeFileSync(path.join(process.env.TASKDESK_DATA!, 'assistant', 'local.json'), JSON.stringify({ taskId: chat.id, via: 'whatsapp' }));
+  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${chat.id}/bot`, { aiLimit: { mode: 'spend', usd: 25 } });
+  const rows = (await callApi(LOCAL_CTX, 'GET', '/api/bots')).body as { id: string }[];
+  assert.equal(rows.filter((b) => b.id === chat.id).length, 1);
 });

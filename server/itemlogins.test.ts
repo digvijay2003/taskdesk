@@ -290,7 +290,7 @@ test('a change in a free vault asks the phone for no vault token: it signs the c
   assert.equal(view.vaultNames.server, 'Server');
   assert.ok(view.signText);
   // Such an old build sends no signature: the answer says what to do, not "not set up".
-  await assert.rejects(onServer.approveOnPhone(PERSON, g.id, { rev: g.rev, tokens: {} }), /Update Taskdesk on the phone/);
+  await assert.rejects(onServer.approveOnPhone(PERSON, g.id, { rev: g.rev, tokens: {} }), /Update Dreamshift on the phone/);
   const after = await onServer.approveOnPhone(PERSON, g.id, { rev: g.rev, text: view.signText, signature: shownSign(view.signText!) });
   assert.equal(after.state, 'approving', 'the Mac is offline here: the change waits for it');
   calls.length = 0;
@@ -390,6 +390,13 @@ test('vault ids drop accents instead of splitting the word', async () => {
   const { slugOf } = await import('./onepass.ts');
   assert.equal(slugOf('Privat · geschützt'), 'privat-geschutzt');
   assert.equal(slugOf('Acme (Freigabe)'), 'acme-freigabe');
+});
+
+test('a vault whose name only gives the same id is another vault, not the same one set up again', async () => {
+  const { slugOf, sameVaultName } = await import('./onepass.ts');
+  assert.equal(slugOf('Личное'), slugOf('Работа'));
+  assert.equal(sameVaultName('Личное', 'Работа'), false);
+  assert.equal(sameVaultName('Privat', ' privat '), true);
 });
 
 // ---------- what is shown is what is signed (review of #367, 28.11.) ----------

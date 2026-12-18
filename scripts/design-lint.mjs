@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// design-lint: keeps every screen of Taskdesk on the design system (docs/ui.md).
+// design-lint: keeps every screen of Dreamshift on the design system (docs/ui.md).
 // It reads the web UI (web/**/*.tsx, web/styles.css, web/css/*.css, web/index.html), the phone apps (ios/**/*.swift,
 // android/**/*.kt) and the desktop app's own pages (electron/*.cjs, *.html; there only `spinner`) and reports values that bypass the tokens and shared parts:
 //

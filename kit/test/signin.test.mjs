@@ -72,7 +72,7 @@ test('a token without a recorded sign-in starts its clock now', () => {
 })
 
 test('taskdesk max-age sets it and reports the end; gateway status shows it', () => {
-  const bin = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'taskdesk')
+  const bin = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'dreamshift')
   const c = google('cli@example.com')
   fs.writeFileSync(path.join(dir, 'connectors.json'), JSON.stringify({ connectors: { 'google-cli': c } }))
   fs.writeFileSync(tokenFile(c), '{}')
@@ -156,8 +156,8 @@ test('a fresh sign-in checks the returned account and the Calendar probe before 
   clean()
 })
 
-test('a sealed connector (no token file here) signs in again with login --fresh: a clear sign-in Taskdesk seals, with a mint part', () => {
-  const bin = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'taskdesk')
+test('a sealed connector (no token file here) signs in again with login --fresh: a clear sign-in Dreamshift seals, with a mint part', () => {
+  const bin = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'dreamshift')
   const fake = fakeWorkspace()
   const c = { ...google('sealed@example.com'), command: process.execPath, args: [fake], level: 'approval', sealed: { at: '2026-12-14T16:50:27.210Z' } }
   fs.writeFileSync(path.join(dir, 'connectors.json'), JSON.stringify({ connectors: { 'google-sealed': c } }))
@@ -168,12 +168,12 @@ test('a sealed connector (no token file here) signs in again with login --fresh:
   assert.equal(before.signedIn, true, 'a healthy seal reports signed in')
   assert.equal(fs.existsSync(tokenFile(c)), false)
   const out = execFileSync(process.execPath, [bin, 'login', 'google-sealed', '--fresh'], { env, encoding: 'utf8', timeout: 30_000 })
-  assert.match(out, /https:\/\/accounts\.google\.com\//, 'Google\'s address for Taskdesk to open')
+  assert.match(out, /https:\/\/accounts\.google\.com\//, 'Google\'s address for Dreamshift to open')
   assert.match(out, /google-sealed works as sealed@example\.com/)
   assert.ok(fs.existsSync(tokenFile(c)), 'the new sign-in is in the clear, where the kit looks for it')
   assert.ok(Date.parse(loadSignins()['google-sealed'].signedInAt) > Date.now() - 60_000, 'recorded')
   const after = status()
-  assert.equal(after.clear, true, 'Taskdesk seals it next (connseal.ts sealWaiting)')
+  assert.equal(after.clear, true, 'Dreamshift seals it next (connseal.ts sealWaiting)')
   assert.equal(after.sealed, undefined)
   const exported = JSON.parse(execFileSync(process.execPath, [bin, 'cred', 'export', 'google-sealed'], { env, encoding: 'utf8' }))
   assert.equal(exported.bundle.mint.kind, 'oauth')

@@ -106,7 +106,7 @@ struct AgentBrowserView: View {
 
     var body: some View {
         Form {
-            // A single computer has no server browser: only its Taskdesk Chrome shows (the web's Mac-mode page).
+            // A single computer has no server browser: only its Dreamshift Chrome shows (the web's Mac-mode page).
             if Host.isServer { serverSections }
             TaskdeskChromeSection()
         }
@@ -267,7 +267,7 @@ struct ResidentialIpView: View {
                         }
                     }
                 } header: { Text("\(tr("Recommended, taken off")) · \(offHard.count)") } footer: { // i18n-ignore: its parts go through tr()
-                    Text(tr("These go out the server's own way, and Taskdesk does not warn about them again."))
+                    Text(tr("These go out the server's own way, and Dreamshift does not warn about them again."))
                 }
             }
             if searching && shown.isEmpty && offHard.isEmpty {
@@ -316,7 +316,7 @@ struct ResidentialIpView: View {
             }
         } header: { Text(tr("Set up")) } footer: {
             Text(st.canEdit
-                 ? tr("Buy one static residential (ISP) proxy, best in your own country, and paste its address with the login. Taskdesk checks it, then puts the recommended sites on it. The login stays on this server and never shows again.")
+                 ? tr("Buy one static residential (ISP) proxy, best in your own country, and paste its address with the login. Dreamshift checks it, then puts the recommended sites on it. The login stays on this server and never shows again.")
                  : tr("Only an admin of this server sets up the residential IP."))
         }
     }
@@ -543,7 +543,7 @@ struct SignOutSitesView: View {
     }
 }
 
-/// Settings › Agent browser › Taskdesk Chrome (web/Browser.tsx `MacBrowserDialog`): a Chrome profile of its own on the
+/// Settings › Agent browser › Dreamshift Chrome (web/Browser.tsx `MacBrowserDialog`): a Chrome profile of its own on the
 /// person's Mac (server/macbrowser.ts). Open it there, send one site's login to the server, share it with the server's
 /// agents. On a server every call runs on the paired Mac over the computer channel (macchannel.ts macBrowserOnMac);
 /// paired with a single Mac, on that Mac. Signing in happens in that Chrome on the computer, and the server and SSH
@@ -569,7 +569,7 @@ struct TaskdeskChromeSection: View {
                     .foregroundStyle(.secondary).multilineTextAlignment(.trailing)
             }
             HStack {
-                Button(tr(st?.running == true ? "Show the Taskdesk Chrome" : "Open the Taskdesk Chrome")) { Task { await open() } }
+                Button(tr(st?.running == true ? "Show the Dreamshift Chrome" : "Open the Dreamshift Chrome")) { Task { await open() } }
                     .buttonStyle(.bordered).disabled(busy || st == nil)
                 Spacer()
                 if let st { Text(tr(st.running ? "Running" : "Not running")).font(.caption).foregroundStyle(.secondary) }
@@ -591,24 +591,24 @@ struct TaskdeskChromeSection: View {
                 }
                 if let blocked { Text(blocked).font(.caption).foregroundStyle(.red) }
                 if let names, blocked == nil, !site.isEmpty {
-                    Text((names.isEmpty ? tr("No cookies for this site in the Taskdesk Chrome.") : "\(tr("{n} cookies", ["n": names.count])): \(names.prefix(12).joined(separator: ", "))\(names.count > 12 ? ", …" : "")") + " " + tr("Values are never shown or logged.")) // i18n-ignore: parts go through tr()
+                    Text((names.isEmpty ? tr("No cookies for this site in the Dreamshift Chrome.") : "\(tr("{n} cookies", ["n": names.count])): \(names.prefix(12).joined(separator: ", "))\(names.count > 12 ? ", …" : "")") + " " + tr("Values are never shown or logged.")) // i18n-ignore: parts go through tr()
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Button(tr("Send login to server")) { Task { await sendLogin() } }
                     .buttonStyle(InkButtonStyle())
                     .disabled(busy || site.isEmpty || blocked != nil)
             }
-        } header: { Text(tr("Taskdesk Chrome")) } footer: {
+        } header: { Text(tr("Dreamshift Chrome")) } footer: {
             if let note { Text(note.text).foregroundStyle(note.ok ? Color.secondary : Color.red) }
         }
         Section {
-            Text(tr("Off by default. While on, agents on the server can use this Taskdesk Chrome on your computer (the computer must stay awake). It ends by itself after 2 hours."))
+            Text(tr("Off by default. While on, agents on the server can use this Dreamshift Chrome on your computer (the computer must stay awake). It ends by itself after 2 hours."))
                 .font(.caption).foregroundStyle(.secondary)
             LabeledContent(tr("SSH to the server as")) {
                 Text(st?.ssh?.isEmpty == false ? st!.ssh! : tr("Not set")).foregroundStyle(.secondary)
             }
             if st != nil, st?.ssh?.isEmpty != false {
-                Text(tr("Set the SSH address in Taskdesk on your computer first: Settings › Agent browser."))
+                Text(tr("Set the SSH address in Dreamshift on your computer first: Settings › Agent browser."))
                     .font(.caption).foregroundStyle(.secondary)
             }
             HStack {
@@ -683,7 +683,7 @@ struct TaskdeskChromeSection: View {
     }
 }
 
-/// Settings › Agent browser › Your Chrome (web/Mac.tsx `YourChrome`): the Taskdesk extension in the person's own Chrome
+/// Settings › Agent browser › Your Chrome (web/Mac.tsx `YourChrome`): the Dreamshift extension in the person's own Chrome
 /// on the paired computer (its state, Reload and Disconnect while it is connected; connecting it happens on the
 /// computer) and Retry failed browser steps on my computer. Only with a paired computer (GET /api/mac).
 struct YourChromeSection: View {
@@ -764,8 +764,8 @@ struct YourChromeSection: View {
                 .disabled(busy)
                 if let o = offer {
                     Text(tr((chrome?.storeUrl ?? o.storeUrl ?? "").isEmpty
-                        ? "Install the Taskdesk extension, click its button in Chrome's toolbar and paste this code (valid 10 minutes, once):"
-                        : "Click the Taskdesk button in Chrome's toolbar and paste this code (valid 10 minutes, once):"))
+                        ? "Install the Dreamshift extension, click its button in Chrome's toolbar and paste this code (valid 10 minutes, once):"
+                        : "Click the Dreamshift button in Chrome's toolbar and paste this code (valid 10 minutes, once):"))
                         .font(.caption)
                     HStack(alignment: .top) {
                         Text(verbatim: o.pasteCode).font(.caption.monospaced()).textSelection(.enabled).lineLimit(3)

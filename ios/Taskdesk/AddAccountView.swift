@@ -76,7 +76,7 @@ struct AddAccountsView: View {
                         Label(error, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(Palette.danger)
                     }
                     if !adds {
-                        Text(tr("Here accounts and keys are added on the computer (Settings › AI providers in the desktop app). Update Taskdesk there to add them from the phone too."))
+                        Text(tr("Here accounts and keys are added on the computer (Settings › AI providers in the desktop app). Update Dreamshift there to add them from the phone too."))
                             .font(.footnote).foregroundStyle(Palette.inkMuted)
                     } else {
                         // Every kind as an equal, in name order (Claude, OpenRouter, the keys added): no special top place.
@@ -188,6 +188,7 @@ struct AddClaudeCard: View {
     @EnvironmentObject var store: Store
     @Environment(\.openURL) private var openURL
     var mode: Mode = .add
+    var connectorsByDefault = false
     let onDone: (Done) -> Void
     @State private var email = ""
     /// "Bring my claude.ai connectors" of the add form (a shared server); nil: not touched, then on for everyone but an
@@ -204,7 +205,7 @@ struct AddClaudeCard: View {
     private var adding: Bool { if case .add = mode { return true }; return false }
     private var connectors: Bool {
         switch mode {
-        case .add: return store.multiplayer && (connectorsPick ?? (store.me?.admin != true))
+        case .add: return store.multiplayer && (connectorsPick ?? (connectorsByDefault || store.me?.admin != true))
         case .again: return false
         case .upgrade: return true
         }

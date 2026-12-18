@@ -22,7 +22,7 @@ test('desktop entries: the menu entry handles taskdesk://, the sign-in entry doe
   const menu = linux.desktopEntry({ exec: '/home/a b/Taskdesk-x86_64.AppImage' });
   assert.match(menu, /^\[Desktop Entry\]\n/);
   assert.match(menu, /^Exec="\/home\/a b\/Taskdesk-x86_64\.AppImage" %U$/m);
-  assert.match(menu, /^MimeType=x-scheme-handler\/taskdesk;$/m);
+  assert.match(menu, /^MimeType=x-scheme-handler\/taskdesk;x-scheme-handler\/dreamshift;$/m);
   assert.match(menu, /^StartupWMClass=taskdesk$/m);
   const auto = linux.desktopEntry({ exec: '/usr/bin/taskdesk-desktop', autostart: true });
   assert.match(auto, /^Exec=\/usr\/bin\/taskdesk-desktop$/m);
@@ -59,12 +59,14 @@ test('integrate writes the sign-in start and, for the AppImage, the menu entry a
   assert.match(entry, new RegExp(`^Exec=${env.APPIMAGE.replace(/[.]/g, '\\.')} %U$`, 'm'));
   assert.equal(fs.readFileSync(path.join(home, '.local/share/icons/hicolor/512x512/apps/taskdesk.png'), 'utf8'), 'png');
   assert.match(fs.readFileSync(path.join(home, '.config/autostart/taskdesk.desktop'), 'utf8'), /X-GNOME-Autostart-enabled=true/);
-  assert.deepEqual(ran.map((r) => r[0]), ['update-desktop-database', 'xdg-mime']);
+  // Both names of the scheme (deeplink.cjs).
+  assert.deepEqual(ran.map((r) => r[0]), ['update-desktop-database', 'xdg-mime', 'xdg-mime']);
+  assert.deepEqual(ran.slice(1).map((r) => r.at(-1)), ['x-scheme-handler/taskdesk', 'x-scheme-handler/dreamshift']);
   // Unchanged: nothing runs again. Turned off by the person: stays off.
   const auto = path.join(home, '.config/autostart/taskdesk.desktop');
   fs.writeFileSync(auto, 'Hidden=true\n');
   linux.integrate({ kind: 'appimage', icon, env, home, run: (cmd) => ran.push([cmd]) });
-  assert.equal(ran.length, 2);
+  assert.equal(ran.length, 3);
   assert.equal(fs.readFileSync(auto, 'utf8'), 'Hidden=true\n');
   // A package: only the sign-in start (the package has the menu entry).
   const home2 = fs.mkdtempSync(path.join(os.tmpdir(), 'td-linux-'));

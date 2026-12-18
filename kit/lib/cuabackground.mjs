@@ -1,5 +1,5 @@
 // Cua Driver must never take the person's real mouse, keyboard focus or window order while they work.
-// One rule for both guards: Taskdesk's proxy for `cua_mac` and `cua_pc` (server/macpointer.ts) and the kit hook
+// One rule for both guards: Dreamshift's proxy for `cua_mac` and `cua_pc` (server/macpointer.ts) and the kit hook
 // `cua-background` (hooks/cua-background.mjs) for sessions on the Mac itself (`cua-driver`). Pure.
 //
 // Refused:

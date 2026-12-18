@@ -396,7 +396,7 @@ test("an error after the same turn's done report still ends the agent's own remi
   assert.equal(store.getTask(t.id)!.remindAt, null);
 });
 
-test('a reminder that came due while Taskdesk was off still notifies', async (ctx) => {
+test('a reminder that came due while Dreamshift was off still notifies', async (ctx) => {
   const { startPush } = await import('./push.ts');
   const { addWebSub } = await import('./webpush.ts');
   const pushed: string[] = [];

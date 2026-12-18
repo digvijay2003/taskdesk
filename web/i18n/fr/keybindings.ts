@@ -11,7 +11,7 @@ export const FR_KEYBINDINGS: Record<string, string> = {
   "Press keys…": "Appuyez sur les touches…",
   "No key": "Aucune touche",
   "Keybindings": "Raccourcis clavier",
-  "Click a key to change it. Your keys apply on every computer and browser you use Taskdesk on. Agents can change them for you too: ask in any chat.": "Cliquez sur une touche pour la modifier. Vos raccourcis s’appliquent sur chaque ordinateur et navigateur où vous utilisez Taskdesk. Les agents peuvent aussi les modifier pour vous : demandez-le dans n’importe quelle discussion.",
+  "Click a key to change it. Your keys apply on every computer and browser you use Dreamshift on. Agents can change them for you too: ask in any chat.": "Cliquez sur une touche pour la modifier. Vos raccourcis s’appliquent sur chaque ordinateur et navigateur où vous utilisez Dreamshift. Les agents peuvent aussi les modifier pour vous : demandez-le dans n’importe quelle discussion.",
   "Reset all": "Tout réinitialiser",
   "Search keys": "Rechercher des raccourcis",
   "{keys} is used by {names}.": "{keys} est utilisé par {names}.",

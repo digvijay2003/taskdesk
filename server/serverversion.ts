@@ -1,4 +1,4 @@
-// How far the code this service runs is behind the newest Taskdesk.
+// How far the code this service runs is behind the newest Dreamshift.
 //
 // The apps only load what the service serves (the desktop app is a shell around its URL), so a fresh app on an old
 // server still shows the old UI. This finds that out and tells the person: the commit that runs (git of the running
@@ -28,7 +28,7 @@ export type Behind = {
   checkedAt: number;
 };
 /**
- * `version`: the Taskdesk version this code is (package.json, X.Y.Z), the same name the desktop app, the iPhone and
+ * `version`: the Dreamshift version this code is (package.json, X.Y.Z), the same name the desktop app, the iPhone and
  * Android show (docs/RELEASING.md, "Version names"); `commit` is the server's build, shown next to it.
  */
 export type VersionInfo = { version?: string; commit?: string; at?: number; behind?: Behind };
@@ -118,7 +118,7 @@ type Compare = { commits: number; latest: string; latestAt: number };
 export async function compareOnGitHub(repo: string, base: string, target: string, fetcher: Fetch = fetch): Promise<Compare | null> {
   const get = async (p: string) => {
     const res = await fetcher(`https://api.github.com/repos/${repo}${p}`, {
-      headers: { accept: 'application/vnd.github+json', 'user-agent': 'Taskdesk' },
+      headers: { accept: 'application/vnd.github+json', 'user-agent': 'Dreamshift' },
       signal: AbortSignal.timeout(10_000),
     });
     if (!res.ok) throw new Error(`GitHub ${res.status}`);
@@ -135,7 +135,7 @@ export async function compareOnGitHub(repo: string, base: string, target: string
 /** The tag list of a repository (one page, newest first as GitHub sorts them). */
 async function tagsOf(repo: string, fetcher: Fetch): Promise<string[]> {
   const res = await fetcher(`https://api.github.com/repos/${repo}/tags?per_page=100`, {
-    headers: { accept: 'application/vnd.github+json', 'user-agent': 'Taskdesk' },
+    headers: { accept: 'application/vnd.github+json', 'user-agent': 'Dreamshift' },
     signal: AbortSignal.timeout(10_000),
   });
   if (!res.ok) throw new Error(`GitHub ${res.status}`);

@@ -17,7 +17,7 @@ test('a build tag says its run, fingerprint and macOS files; a build from before
   const message = tagMessage({ shown: '0.5.0 (build 200)', commit: 'abc', run: 123, fingerprint: 'f00', mac: true, branch: 'release/0.4' });
   assert.deepEqual(parseInfo('desktop-v0.5.200', { message }), { tag: 'desktop-v0.5.200', version: '0.5.200', shown: '0.5.0 (build 200)', commit: 'abc', run: 123, fingerprint: 'f00', mac: true, branch: 'release/0.4', release: false });
   assert.equal(parseInfo('desktop-v0.5.200', { message: tagMessage({ shown: 'x', commit: 'a', run: 1, fingerprint: 'f', mac: false }) }).mac, false);
-  const release = { name: 'Taskdesk desktop 0.5.0 (build 198)', body: 'Version: 0.5.0\nCommit: def\nFingerprint: `beef`\n', assets: [{ name: 'Taskdesk-arm64.dmg' }] };
+  const release = { name: 'Dreamshift desktop 0.5.0 (build 198)', body: 'Version: 0.5.0\nCommit: def\nFingerprint: `beef`\n', assets: [{ name: 'Taskdesk-arm64.dmg' }] };
   assert.deepEqual(parseInfo('desktop-v0.5.198', { message: '', release }), { tag: 'desktop-v0.5.198', version: '0.5.198', shown: '0.5.0 (build 198)', commit: 'def', run: null, fingerprint: 'beef', mac: true, branch: null, release: true });
   assert.equal(parseInfo('desktop-v0.5.198', {}), null);
 });

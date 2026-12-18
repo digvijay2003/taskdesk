@@ -24,6 +24,7 @@ import { cancelFullFlow, freshToken, getFullFlow, isFullFlow, scopesOf, startFul
 import { type SetupView, cancelSetupFlow, deleteFullLogin, writeFullLogin, claudeForSetup, deleteToken, getSetupFlow, isClaudeToken, readToken, startSetupToken, submitSetupCode, writeToken } from './tokenstore.ts';
 import { keychainDelete, keychainRead, keychainWrite } from '../kit/lib/secrets.mjs';
 import { renewSaved } from '../kit/lib/accounts.mjs';
+import { kitLink } from './kitcmd.ts';
 import {
   activeOf,
   autoSwitchOn,
@@ -99,7 +100,7 @@ export type Account = {
   source: 'live' | 'cached' | 'none';
   /** Server mode: the account hit its usage limit; new sessions skip it until then (ms). */
   limitedUntil?: number | null;
-  /** Single computer: an account added with setup-token in the app (Taskdesk's tasks use it; the terminal keeps its own login). */
+  /** Single computer: an account added with setup-token in the app (Dreamshift's tasks use it; the terminal keeps its own login). */
   token?: boolean;
 };
 
@@ -245,7 +246,7 @@ export const SERVER_SWITCH_MESSAGE =
  * On the Mac the CLI reads the Keychain: no env, account null (the active taskdesk account). */
 export function claudeLogin(): { env: Record<string, string>; account: string | null } {
   if (!isServer()) {
-    // A setup-token account picked in the app: Taskdesk's sessions get its token, the terminal keeps its own login.
+    // A setup-token account picked in the app: Dreamshift's sessions get its token, the terminal keeps its own login.
     const t = localActive();
     return t ? { env: { CLAUDE_CODE_OAUTH_TOKEN: t.token }, account: t.email } : { env: {}, account: null };
   }
@@ -463,7 +464,7 @@ export function connections(): string[] {
   return servers && typeof servers === 'object' ? Object.keys(servers).sort((a, b) => a.localeCompare(b)) : [];
 }
 
-/** taskdesk (saved logins per account) is on this Mac: only then can Taskdesk switch accounts. */
+/** taskdesk (saved logins per account) is on this Mac: only then can Dreamshift switch accounts. */
 export const hasKit = () => (isServer() ? srvAccounts().length > 1 : localIndex().accounts.length > 0 || (caps.keychain && fs.existsSync(KIT) && loadIndex().accounts.length > 0));
 
 /** The account the CLI uses now (no usage, no Keychain read: cheap enough for every page load). */
@@ -501,7 +502,7 @@ export function chromeProfiles(): { dir: string; name: string; email: string; ex
   }));
 }
 
-/** Claude in Chrome has its own login per Chrome profile. Taskdesk shows the one of the profile Chrome used last:
+/** Claude in Chrome has its own login per Chrome profile. Dreamshift shows the one of the profile Chrome used last:
  * the Claude login from taskdesk when it has one, else the Google account of that Chrome profile. */
 let chromeCache: { at: number; value: { email: string; profile: string; extension: boolean } | null } | null = null;
 export async function chromeAccount(): Promise<{ email: string; profile: string; extension: boolean } | null> {
@@ -559,8 +560,7 @@ export function noteRateLimit(info: LimitInfo, account: string | null = null) {
   saveUsage(email, { ...prev, [key]: { pct, resetsAt: toMs(info.resetsAt) ?? prev[key]?.resetsAt ?? null }, at: prev.at });
 }
 
-const KIT_LINK = path.join(os.homedir(), '.local/bin/taskdesk');
-const KIT = fs.existsSync(KIT_LINK) ? KIT_LINK : 'taskdesk';
+const KIT = kitLink() ?? 'dreamshift';
 
 function kit(args: string[]): Promise<{ ok: boolean; out: string }> {
   return new Promise((resolve) => {
@@ -617,7 +617,7 @@ export async function switchAccount(email: string, chrome: boolean): Promise<{ o
 }
 
 // ---- The Mac's login for another place (places.ts) ----
-// Another place runs Claude Code with this Mac's active account: Taskdesk hands it the current access token for
+// Another place runs Claude Code with this Mac's active account: Dreamshift hands it the current access token for
 // one session (through stdin, never on disk or in a command line). The refresh token stays in this Keychain.
 
 /** Refresh the live login when less than this is left, so a session on another place does not outlive its token. */
@@ -720,7 +720,7 @@ export function placeGhToken(): string | null {
 // shared server does: `claude setup-token` runs for it (tokenstore.ts), the person opens the link and pastes the code.
 // The long-lived token goes into the Keychain (service LOCAL_TOKENS, one item per email; the kit's file store where
 // there is no Keychain), never into the terminal's login: the kit's saved logins stay as they are. When the person
-// picks such an account (switchAccount), Taskdesk's sessions get its token as CLAUDE_CODE_OAUTH_TOKEN (claudeLogin);
+// picks such an account (switchAccount), Dreamshift's sessions get its token as CLAUDE_CODE_OAUTH_TOKEN (claudeLogin);
 // picking a saved login of the kit again ends that. The list (no tokens) is <data>/claude-tokens.json.
 
 const LOCAL_TOKENS = 'taskdesk-claude-tokens';
@@ -746,7 +746,7 @@ function readLocalToken(email: string): string | null {
     return null;
   }
 }
-/** The setup-token account Taskdesk's sessions use now (null: the computer's own Claude login). */
+/** The setup-token account Dreamshift's sessions use now (null: the computer's own Claude login). */
 function localActive(): { email: string; plan: string; token: string } | null {
   if (isServer()) return null;
   const idx = localIndex();
@@ -925,10 +925,15 @@ export async function loginFor(person: string | null, task?: { accountPin?: stri
   }
   if (!person || !getPerson(person)) return null;
   const r = registry();
-  const a = pickForPerson(r, person, accountOrderOf(person), task?.accountPin ?? preferredClaude(person), (id) => {
+  const pin = task?.accountPin ?? preferredClaude(person);
+  const modes = getSettings(person).fallback.modes ?? {};
+  const isAuto = (id: string) => id === pin || (modes[`claude:${id}`] ?? modes['claude'] ?? 'auto') === 'auto';
+  const hasTok = (id: string) => {
     const x = r.accounts.find((y) => y.id === id);
     return !!x && !!tokenOf(x);
-  });
+  };
+  const a = pickForPerson(r, person, accountOrderOf(person), pin, (id) => hasTok(id) && isAuto(id))
+    ?? pickForPerson(r, person, accountOrderOf(person), pin, hasTok);
   if (a?.full) return fullLoginFor(a, person);
   const token = a ? tokenOf(a) : null;
   return a && token ? { accountId: a.id, secrets: { CLAUDE_CODE_OAUTH_TOKEN: token } } : null;
@@ -959,7 +964,7 @@ async function fullLoginFor(a: RegAccount, person: string): Promise<{ accountId:
 }
 
 /**
- * The login for Taskdesk's own small calls that belong to no task (a title, a place). Single-user: the login of today.
+ * The login for Dreamshift's own small calls that belong to no task (a title, a place). Single-user: the login of today.
  * Multiplayer: the first usable account the company owns or shares with everyone; no person's own account.
  */
 export function sharedLogin(): { accountId: string; secrets: Record<string, string> } | null {
@@ -996,13 +1001,16 @@ function preferredClaude(person: string): string | undefined {
   saveSettings({ preferredAccount: null }, person);
 }
 
-/** The account loginFor would pick now for this person (no token). */
+/** The account loginFor would pick now for this person (no token). Respects per-account `ask` switch mode unless pinned. */
 function accountFor(person: string | null): RegAccount | null {
   if (!person) return null;
   const r = registry();
-  return pickForPerson(r, person, accountOrderOf(person), preferredClaude(person), (id) => {
+  const pref = preferredClaude(person);
+  const modes = getSettings(person).fallback.modes ?? {};
+  const isAuto = (id: string) => id === pref || (modes[`claude:${id}`] ?? modes['claude'] ?? 'auto') === 'auto';
+  return pickForPerson(r, person, accountOrderOf(person), pref, (id) => {
     const x = r.accounts.find((y) => y.id === id);
-    return !!x && !!tokenOf(x);
+    return !!x && !!tokenOf(x) && isAuto(id);
   });
 }
 
@@ -1471,7 +1479,7 @@ const EMAIL = /^[^\s@]{1,64}@[^\s@]+\.[^\s@]{2,}$/;
  * shows the email address, and the id and env label are derived from it. A new account belongs to the company and
  * everyone may use it (an admin may give it to someone and share it differently).
  */
-/** `own` (Taskdesk's own callers only, never from a request body): the account becomes the person's own, shared with
+/** `own` (Dreamshift's own callers only, never from a request body): the account becomes the person's own, shared with
  *  nobody (the sign-in after the move from their computer: their private subscription, movedsignin.ts). */
 export async function startAddAccount(ctx: Ctx, body: { account?: unknown; email?: unknown; plan?: unknown; owner?: unknown; sharedWith?: unknown; connectors?: unknown }, opts: { own?: boolean } = {}): Promise<SetupView> {
   const p = me(ctx);

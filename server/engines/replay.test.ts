@@ -217,7 +217,7 @@ test('claude: live SDK envelope events (message_*, status, rate_limit_event, com
   assert.equal(msgs[0].text, 'Envelope ok.');
 });
 
-test('codex exec: the hook-trust warning Taskdesk causes makes no row; other error items stay red', () => {
+test('codex exec: the hook-trust warning Dreamshift causes makes no row; other error items stay red', () => {
   const r = replayFile(codexAdapter, path.join(FIXTURES_DIR, 'codex', 'exec-hook-trust.ndjson'), 'completed');
   const errors = [...r.finalItems.values()].filter((i) => i.type === 'error');
   assert.deepEqual(errors.map((e) => (e as { text?: string }).text), ['Model metadata for gpt-x not found.']);
@@ -257,6 +257,21 @@ test('acp: plan updates reuse stable id and partial tool_call_update preserves t
   assert.ok(cmd && cmd.type === 'command');
   assert.equal(cmd.command, 'npm run lint');
   assert.equal(cmd.exitCode, 1);
+});
+
+test('acp: live session envelope notifications (available_commands, config, session_info, usage, request_permission) replay cleanly', () => {
+  const r = replayFile(acpAdapter, path.join(FIXTURES_DIR, 'acp', 'session-envelope.ndjson'), 'completed');
+  const msgs = [...r.finalItems.values()].filter((i) => i.type === 'assistant_message');
+  assert.equal(msgs.length, 1);
+  assert.equal(msgs[0].text, 'ACP envelope ok.');
+});
+
+test('codex: app-server session envelope and imageView notifications are ignored cleanly without breaking text', () => {
+  const r = replayFile(codexAdapter, path.join(FIXTURES_DIR, 'codex', 'session-envelope.ndjson'), 'completed');
+  const msgs = [...r.finalItems.values()].filter((i) => i.type === 'assistant_message');
+  assert.equal(msgs.length, 1);
+  assert.equal(msgs[0].text, 'Codex envelope ok.');
+  assert.equal(r.finalItems.size, 1);
 });
 
 test('loop: compaction, error failure/retry, and [exit code N] fallback', () => {

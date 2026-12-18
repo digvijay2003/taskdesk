@@ -60,7 +60,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * The one screen behind every fill from Taskdesk's vaults in another app (docs/passwords.md, "On the phone"): the
+ * The one screen behind every fill from Dreamshift's vaults in another app (docs/passwords.md, "On the phone"): the
  * autofill service's suggestions and the Credential Manager's entries open it, with one login (then it asks for the
  * approval at once) or without (then the person picks one from the list, which names the app or site). Every fill
  * asks for the fingerprint, face or screen lock; the vault's key is opened for that fill only, never kept.
@@ -207,18 +207,18 @@ class FillActivity : ComponentActivity() {
         Column(Modifier.fillMaxSize().background(p.bg).safeDrawingPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Taskdesk", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleLarge)
+                    Text("Dreamshift", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleLarge)
                     Text(tr("Fill a login into {target}", "target" to target), style = MaterialTheme.typography.bodyMedium, color = p.inkMuted)
                 }
                 TextButton(onClick = ::cancel) { Text(tr("Cancel")) }
             }
             error?.let { Text(it, color = p.danger, style = MaterialTheme.typography.bodyMedium) }
             if (busy) { SkeletonRows(2); return@Column }
-            if (!Passwords.usable()) { Text(tr("Open Taskdesk › Settings › Passwords and keys and set up website logins first."), color = p.inkMuted); return@Column }
+            if (!Passwords.usable()) { Text(tr("Open Dreamshift › Settings › Passwords and keys and set up website logins first."), color = p.inkMuted); return@Column }
             OutlinedTextField(query, { query = it }, singleLine = true, label = { Text(tr("Search")) }, modifier = Modifier.fillMaxWidth())
             if (all.isEmpty() && refreshing) SkeletonRows(3)
-            else if (all.isEmpty()) Text(tr("No Taskdesk logins on this phone yet. Open Taskdesk › Settings › Passwords and keys once while your server is reachable."), color = p.inkMuted)
-            if (domain == null && pkg != null) Text(tr("Pick only a login that belongs to {target}: Taskdesk cannot check which site an app is for.", "target" to target), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+            else if (all.isEmpty()) Text(tr("No Dreamshift logins on this phone yet. Open Dreamshift › Settings › Passwords and keys once while your server is reachable."), color = p.inkMuted)
+            if (domain == null && pkg != null) Text(tr("Pick only a login that belongs to {target}: Dreamshift cannot check which site an app is for.", "target" to target), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
             LazyColumn(Modifier.fillMaxSize()) {
                 items(shown, key = { it.vault.slug + "/" + it.item.id }) { r ->
                     Column(Modifier.fillMaxWidth().clickable { go(r.vault.slug, r.item.id) }.padding(vertical = 10.dp)) {

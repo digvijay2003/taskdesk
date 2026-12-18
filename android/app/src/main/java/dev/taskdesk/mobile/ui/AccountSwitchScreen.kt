@@ -45,7 +45,7 @@ import kotlinx.coroutines.launch
 /**
  * The account switcher (the iPhone's AccountSwitchView): the Claude accounts this person may use, to put one first
  * ("Use this account": the tasks that wait on a limit go on), and for a login Claude rejected "Sign in again"
- * (Taskdesk's automatic re-login, relogin.ts). Opened from a task's limit row (`login`: the task waits for an expired
+ * (Dreamshift's automatic re-login, relogin.ts). Opened from a task's limit row (`login`: the task waits for an expired
  * login, else for a usage limit) or from Settings (`login` null).
  */
 @Composable
@@ -95,7 +95,7 @@ fun AccountSwitchScreen(api: Api, login: Boolean?, offline: Boolean, onSwitched:
         busy = id
         scope.launch {
             runCatching { api.reloginAccount(id) }
-                .onSuccess { note = Note(true, tr("Taskdesk signs {name} in again by itself; its own chat shows how it goes.", "name" to a.title)); error = null }
+                .onSuccess { note = Note(true, tr("Dreamshift signs {name} in again by itself; its own chat shows how it goes.", "name" to a.title)); error = null }
                 .onFailure { error = it.message }
             busy = null
         }

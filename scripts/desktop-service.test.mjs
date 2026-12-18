@@ -4,10 +4,10 @@ import { test } from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { bareImports, includeFile, SHARED_SHELL, junkFile, KIT_WRAPPER, keepPrebuild, NODE_PIN, nodePtyDrop, nodeTarball, prunable, runtimeClosure, runtimeRoots, stagedPackage, stagedWorkspace } from './desktop-service.mjs';
+import { bareImports, includeFile, SHARED_SHELL, junkFile, KIT_COMMANDS, KIT_WRAPPER, kitWrapper, keepPrebuild, NODE_PIN, nodePtyDrop, nodeTarball, prunable, runtimeClosure, runtimeRoots, stagedPackage, stagedWorkspace } from './desktop-service.mjs';
 
 test('includeFile: the service, the web modules it imports, the kit; never tests, phone apps or the shell', () => {
-  for (const f of ['server/index.ts', 'server/routes/tasks.ts', 'web/api.ts', 'web/view.cases.json', 'web/i18n/server.ts', 'web/i18n/de/server.ts', 'kit/bin/taskdesk', 'kit/lib/memstore.mjs', 'scripts/restart-service.sh', 'deploy/taskdesk.service', 'docs/cards.md', 'chrome-extension/manifest.json', 'skills/ui-walkthrough/SKILL.md', 'package.json', 'pnpm-lock.yaml', 'LICENSE', 'ios/Taskdesk/Assets.xcassets/AppIcon.appiconset/icon.png']) {
+  for (const f of ['server/index.ts', 'server/routes/tasks.ts', 'web/api.ts', 'web/view.cases.json', 'web/i18n/server.ts', 'web/i18n/de/server.ts', 'kit/bin/taskdesk', 'kit/bin/dreamshift', 'kit/lib/envalias.cjs', 'kit/lib/memstore.mjs', 'scripts/restart-service.sh', 'deploy/taskdesk.service', 'docs/cards.md', 'chrome-extension/manifest.json', 'skills/ui-walkthrough/SKILL.md', 'package.json', 'pnpm-lock.yaml', 'LICENSE', 'ios/Taskdesk/Assets.xcassets/AppIcon.appiconset/icon.png']) {
     assert.equal(includeFile(f), true, f);
   }
   for (const f of ['server/store.test.ts', 'web/view.test.ts', 'web/App.tsx', 'web/public/sw.js', 'kit/test/memstore.test.mjs', 'scripts/desktop-mac.test.mjs', 'electron/main.cjs', 'ios/Taskdesk/API.swift', 'android/app/build.gradle.kts', 'push-relay/worker.mjs', 'mesh/go.mod', 'README.md', 'server/node_modules/x/index.js', 'docs/.DS_Store']) {
@@ -109,7 +109,10 @@ test('nodeTarball: the pinned Node for each platform the apps ship; refuses one 
 
 test('KIT_WRAPPER: runs the kit with the bundled Node, through links too', () => {
   assert.match(KIT_WRAPPER, /^#!\/bin\/sh\n/);
-  assert.match(KIT_WRAPPER, /runtime\/bin\/node" "\$d\/kit\/bin\/taskdesk" "\$@"/);
+  assert.match(KIT_WRAPPER, /runtime\/bin\/node" "\$d\/kit\/bin\/dreamshift" "\$@"/);
+  // The old name too, until it goes (kit/lib/cliname.mjs): bin/taskdesk runs the kit's shim of that name.
+  assert.deepEqual(KIT_COMMANDS, ['dreamshift', 'taskdesk']);
+  assert.match(kitWrapper('taskdesk'), /runtime\/bin\/node" "\$d\/kit\/bin\/taskdesk" "\$@"/);
 });
 
 test('junkFile: source maps, TypeScript files and readmes go; code, data and licenses stay', () => {

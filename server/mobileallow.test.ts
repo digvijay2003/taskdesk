@@ -59,6 +59,8 @@ test('the phone may set its own Working chip and language', () => {
   assert.equal(ok('POST', '/api/settings/language'), true);
   assert.equal(ok('POST', '/api/settings/name'), true);
   assert.equal(ok('POST', '/api/settings/names-in-app-language'), true);
+  assert.equal(ok('POST', '/api/settings/brand-revealed'), true);
+  assert.equal(ok('GET', '/api/settings/brand-revealed'), false);
   assert.equal(ok('GET', '/api/settings/name'), false);
   assert.equal(ok('POST', '/api/settings'), false);
   assert.equal(ok('POST', '/api/settings/other'), false);
@@ -372,7 +374,7 @@ test('Settings parity: the phone reads and changes what the web shows on AI prov
   assert.equal(ok('POST', '/api/chromebridge/open-store'), true);
   assert.equal(ok('GET', '/api/chromebridge/open-store'), false);
   assert.equal(ok('POST', '/api/chromebridge/open-store/x'), false);
-  // Agent browser › Taskdesk Chrome: state, sites, cookie names, open, send, share; never its settings.
+  // Agent browser › Dreamshift Chrome: state, sites, cookie names, open, send, share; never its settings.
   assert.equal(ok('GET', '/api/macbrowser'), true);
   assert.equal(ok('GET', '/api/macbrowser/sites'), true);
   assert.equal(ok('GET', '/api/macbrowser/preview'), true);
@@ -515,7 +517,7 @@ test('Settings › Maintenance parity: the phone reads every device version and 
   assert.equal(ok('POST', '/api/update-channel'), false);
 });
 
-test('Settings › Environments: Load and system health notice (and admin fix); all of /api/mobile (phones add phones through the Taskdesk network) stays off', () => {
+test('Settings › Environments: Load and system health notice (and admin fix); all of /api/mobile (phones add phones through the Dreamshift network) stays off', () => {
   assert.equal(allowed('GET', ['api', 'system']), true);
   assert.equal(allowed('POST', ['api', 'system', 'fix']), true);
   assert.equal(allowed('GET', ['api', 'system', 'history']), true);

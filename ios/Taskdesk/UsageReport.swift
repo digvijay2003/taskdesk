@@ -163,8 +163,8 @@ enum UsageReport {
         }
         if !loading.contains("claude") && planUnknown(s, kind: "claude") {
             notes.append(s.feesEditable == true
-                ? tr("Anthropic doesn't tell Taskdesk the plan of some Claude accounts. Pick it for each, so the page knows what you pay.")
-                : tr("Anthropic doesn't tell Taskdesk the plan of some Claude accounts. An admin can pick it here."))
+                ? tr("Anthropic doesn't tell Dreamshift the plan of some Claude accounts. Pick it for each, so the page knows what you pay.")
+                : tr("Anthropic doesn't tell Dreamshift the plan of some Claude accounts. An admin can pick it here."))
         }
         return notes
     }

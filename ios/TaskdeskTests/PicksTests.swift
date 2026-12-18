@@ -26,7 +26,7 @@ final class PicksTests: XCTestCase {
 /// Where a preview loads from the phone, and what its row says (Previews.swift).
 final class PreviewLinkTests: XCTestCase {
     func testTaskdeskFilesLoadThroughTheAppsConnection() {
-        // The web view asks PreviewScheme, which goes through the API (the Taskdesk network's node).
+        // The web view asks PreviewScheme, which goes through the API (the Dreamshift network's node).
         XCTAssertEqual(PreviewLink.resolve("/preview/abcdefghijklmnopqrstuv/index.html", paired: true),
                        .web(URL(string: "taskdesk-preview://task/preview/abcdefghijklmnopqrstuv/index.html")!))
         XCTAssertEqual(PreviewLink.resolve("/preview/abcdefghijklmnopqrstuv/", paired: false), .note(PreviewLink.unknown))

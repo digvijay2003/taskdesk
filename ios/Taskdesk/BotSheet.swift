@@ -27,15 +27,27 @@ struct BotSheet: View {
     @State private var loaded = false
     @State private var busy: String?
     @State private var confirmEnd = false
+    @AppStorage("botRunningOpen") private var runningOpen = true
+    @State private var trackingPrompt: TrackingPrompt?
+    @State private var trackingError: String?
     @State private var workTitle = ""
     @State private var removing: TaskItem.WorkItem?
 
     private var b: BotStats? { store.bot(taskId) }
     private var task: TaskItem? { store.task(taskId) }
     private var jobs: [TaskItem.Workflow.Job] { task?.workflow?.jobs ?? [] }
+    private var routines: [TaskItem.Workflow.Job] {
+        let goalIds = Set(b?.bot.goals.map(\.id) ?? [])
+        return jobs.filter { job in job.id.map { !goalIds.contains($0) } ?? true }
+    }
+    private var canManage: Bool { !store.multiplayer || iOwnIt }
+    private struct TrackingPrompt {
+        let goal: BotTrackedGoal
+        let preview: BotTrackingPreview
+    }
     /// The routines with a stable row id: their own id, else their place.
     private var jobRows: [(key: String, job: TaskItem.Workflow.Job)] {
-        jobs.enumerated().map { i, j in (key: j.id.map { id in "id:\(id)" } ?? "#\(i)", job: j) }
+        routines.enumerated().map { i, j in (key: j.id.map { id in "id:\(id)" } ?? "#\(i)", job: j) }
     }
     private var budgetValue: Double? { budget.trimmingCharacters(in: .whitespaces).isEmpty ? 0 : Double(budget.replacingOccurrences(of: ",", with: ".")) }
     private var changed: Bool {
@@ -77,12 +89,33 @@ struct BotSheet: View {
                         if let c = b.aiCost { LabeledContent(tr("AI use this week"), value: BotStats.money(c)) }
                     }
                     if offeredToMe { takeOverSection }
-                    workSection
                     Section {
-                        if jobs.isEmpty { Text(tr("No routine: it wakes up only when you write to it.")).foregroundStyle(Palette.inkMuted) }
-                        // A routine's own id (its place only for one without): a routine removed above another never hands its row over.
-                        ForEach(jobRows, id: \.key) { r in routine(r.job) }
-                    } header: { Text(tr("Routines")) } footer: { Text(tr("Run now starts a wake-up at once. A paused routine does not run and costs nothing.")) }
+                        Button {
+                            withAnimation { runningOpen.toggle() }
+                        } label: {
+                            HStack {
+                                Text(tr("RUNNING"))
+                                Spacer()
+                                Image(systemName: runningOpen ? "chevron.down" : "chevron.right")
+                            }
+                            .foregroundStyle(Palette.ink)
+                        }
+                        .accessibilityValue(runningOpen ? tr("Expanded") : tr("Collapsed"))
+                    }
+                    if runningOpen {
+                        BotAILimitSection(stats: b, editable: canManage, disabled: store.offline || busy != nil) { limit in
+                            busy = "ai-limit"
+                            defer { busy = nil }
+                            let value: Any = limit.map { $0.body as Any } ?? NSNull()
+                            return await store.run(taskId, "bot", body: ["aiLimit": value])
+                        }
+                        if !b.bot.goals.isEmpty { goalsSection(b.bot.goals) }
+                        workSection
+                        Section {
+                            if routines.isEmpty { Text(tr("No routine: it wakes up only when you write to it.")).foregroundStyle(Palette.inkMuted) }
+                            ForEach(jobRows, id: \.key) { r in routine(r.job) }
+                        } header: { Text(tr("Routines")) } footer: { Text(tr("Run now starts a wake-up at once. A paused routine does not run and costs nothing.")) }
+                    }
                     Section("Bot") {
                         HStack(spacing: 10) {
                             Button { pickFace = true } label: { BotFaceView(face: face.isEmpty ? BotGlyph.defaultFace : face, size: 30) }
@@ -130,7 +163,7 @@ struct BotSheet: View {
                     if !b.isFixed {
                         Section {
                             Button(tr("End Bot…"), role: .destructive) { confirmEnd = true }.disabled(busy != nil)
-                        } footer: { Text(tr("The chat and its routines stay; it is a normal chat again.")) }
+                        } footer: { Text(tr("Its routines stop and it moves to Ended Bots.")) }
                     }
                 } else {
                     Text(tr("This is no longer a Bot.")).foregroundStyle(Palette.inkMuted)
@@ -144,13 +177,68 @@ struct BotSheet: View {
                     Button(tr("Save")) { Task { await save() } }.disabled(!changed || !valid || busy != nil).shimmer(busy == "save")
                 }
             }
-            .confirmationDialog(tr("End the Bot? The chat and its routines stay."), isPresented: $confirmEnd, titleVisibility: .visible) {
+            .confirmationDialog(tr("End the Bot? Its routines stop."), isPresented: $confirmEnd, titleVisibility: .visible) {
                 Button(tr("End Bot"), role: .destructive) { Task { await end() } }
+            }
+            .alert(tr("Start tracking?"), isPresented: Binding(get: { trackingPrompt != nil }, set: { if !$0 { trackingPrompt = nil } }), presenting: trackingPrompt) { prompt in
+                Button(tr("Start tracking")) { Task { await startTracking(prompt) } }
+                Button(tr("Cancel"), role: .cancel) {}
+            } message: { prompt in
+                let detail = "\(prompt.goal.metric)\n\(tr("First check")) · \(prompt.preview.firstCheckText)\n\(tr("Daily"))\n\n\(tr("Each check uses AI to measure and update the chart. Improvement attempts require separate approval."))"
+                Text(detail)
             }
             .onAppear(perform: fill)
             // Opened before the Bots were loaded (the app just started): fill once they are there.
             .onChange(of: store.bots) { _, _ in fill() }
         }
+    }
+
+    private func goalsSection(_ goals: [BotTrackedGoal]) -> some View {
+        Section(tr("Goals")) {
+            ForEach(goals) { goal in
+                let schedule = jobs.first { $0.id == goal.id }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(goal.metric).font(.body.weight(.medium))
+                    if let value = goal.latestValue {
+                        Text("\(value.formatted()) / \(goal.target.formatted()) \(goal.unit)")
+                            .foregroundStyle(Palette.inkMuted)
+                    } else {
+                        Text(tr("Measure the baseline before starting tracking.")).foregroundStyle(Palette.inkMuted)
+                    }
+                    if canManage, let schedule {
+                        Button(schedule.paused == nil ? tr("Pause tracking") : tr("Resume tracking")) {
+                            Task { await act(schedule.paused == nil ? "pause-job" : "resume-job", goal.id) }
+                        }
+                        .disabled(store.offline || busy != nil).shimmer(busy == goal.id)
+                    } else if canManage, goal.latestValue != nil {
+                        Button(tr("Start tracking")) { Task { await previewTracking(goal) } }
+                            .disabled(store.offline || busy != nil).shimmer(busy == goal.id)
+                    } else if goal.tracking {
+                        Text(tr("Tracking")).foregroundStyle(Palette.inkMuted)
+                    }
+                }
+            }
+            if let trackingError { Text(trackingError).foregroundStyle(Palette.danger) }
+        }
+    }
+
+    private func previewTracking(_ goal: BotTrackedGoal) async {
+        guard let api = store.api else { return }
+        busy = goal.id
+        trackingError = nil
+        defer { busy = nil }
+        do {
+            trackingPrompt = TrackingPrompt(goal: goal, preview: try await api.previewGoalTracking(taskId, goalId: goal.id))
+        } catch {
+            trackingError = error.localizedDescription
+        }
+    }
+
+    private func startTracking(_ prompt: TrackingPrompt) async {
+        busy = prompt.goal.id
+        defer { busy = nil }
+        let goal: [String: Any] = ["action": "track", "id": prompt.goal.id, "firstCheck": prompt.preview.firstCheck]
+        await store.run(taskId, "bot", body: ["goal": goal])
     }
 
     /// The names in use as a menu next to a free-text field ("Company", "Team"); picking one fills the field.
@@ -412,7 +500,7 @@ struct BotSheet: View {
     private func end() async {
         busy = "end"
         defer { busy = nil }
-        if await store.run(taskId, "bot", body: ["off": true]) { dismiss() }
+        if await store.run(taskId, "archive", body: ["endJobs": true]) { dismiss() }
     }
 }
 
@@ -486,6 +574,87 @@ private struct RoutineEdit: View {
                 .confirmationDialog(job.title ?? CronText.words(job.cron), isPresented: $deleting, titleVisibility: .visible) {
                     Button(tr("Delete"), role: .destructive) { act("unschedule", ["jobId": id]) }
                 }
+        }
+    }
+}
+
+private struct BotAILimitSection: View {
+    let stats: BotStats
+    let editable: Bool
+    let disabled: Bool
+    let save: (BotAILimit?) async -> Bool
+    @State private var editing = false
+    @State private var saving = false
+    @State private var enabled = false
+    @State private var mode = "subscription"
+    @State private var pct = "25"
+    @State private var usd = "25"
+
+    private var limit: BotAILimit? {
+        guard enabled else { return nil }
+        let input = mode == "subscription" ? pct : usd
+        guard let value = Double(input.replacingOccurrences(of: ",", with: ".")), value.isFinite else { return nil }
+        if mode == "subscription" {
+            let rounded = value.rounded()
+            return (1...100).contains(rounded) ? BotAILimit(mode: mode, pct: rounded, usd: nil) : nil
+        }
+        let rounded = (value * 100).rounded() / 100
+        return rounded > 0 && rounded <= 100_000 ? BotAILimit(mode: mode, pct: nil, usd: rounded) : nil
+    }
+
+    var body: some View {
+        if editing || stats.bot.aiLimit != nil || editable {
+            Section {
+                if let current = stats.bot.aiLimit, let cap = current.cap, cap > 0 {
+                    let subscription = current.mode == "subscription"
+                    let used = (subscription ? stats.aiSubPct : stats.aiPaid) ?? 0
+                    let summary = subscription ? "\(used.formatted())% / \(cap.formatted())%" : "\(BotStats.money(used)) / \(BotStats.money(cap))"
+                    LabeledContent(subscription ? tr("Weekly") : tr("Resets 1st"), value: summary)
+                    ProgressView(value: min(1, max(0, used / cap)))
+                    if stats.aiLimitState == "over" || stats.aiLimitState == "near" {
+                        Text(stats.aiLimitState == "over" ? tr("Limit reached") : tr("Near limit")).foregroundStyle(Palette.danger)
+                    }
+                }
+                if editing {
+                    Toggle(tr("Enable AI usage limit"), isOn: $enabled)
+                    if enabled {
+                        Picker(tr("Limit type"), selection: $mode) {
+                            Text(tr("% of subscription")).tag("subscription")
+                            Text(tr("$ actual spend")).tag("spend")
+                        }.pickerStyle(.segmented)
+                        let subscription = mode == "subscription"
+                        TextField(subscription ? tr("Subscription limit in percent") : tr("Actual spend limit in dollars"),
+                                  text: subscription ? $pct : $usd)
+                            .keyboardType(subscription ? .numberPad : .decimalPad)
+                    }
+                    Button(tr("Save AI usage limit")) {
+                        let next = limit
+                        Task {
+                            saving = true
+                            defer { saving = false }
+                            if await save(next) { editing = false }
+                        }
+                    }
+                    .disabled(disabled || saving || (enabled && limit == nil) || limit == stats.bot.aiLimit)
+                    .shimmer(saving)
+                    Button(tr("Cancel"), role: .cancel) { editing = false }.disabled(saving)
+                } else if editable {
+                    Button(stats.bot.aiLimit == nil ? tr("Add AI usage limit") : tr("Edit AI usage limit")) {
+                        let current = stats.bot.aiLimit
+                        mode = current?.mode ?? "subscription"
+                        pct = current?.pct.map { String(format: "%.0f", $0) } ?? "25"
+                        usd = current?.usd.map { String($0) } ?? "25"
+                        enabled = true
+                        editing = true
+                    }.disabled(disabled)
+                }
+            } header: {
+                Text(tr("AI usage limit"))
+            } footer: {
+                if editing {
+                    Text(tr("When the limit is reached, scheduled runs pause. You can still message the Bot."))
+                }
+            }
         }
     }
 }

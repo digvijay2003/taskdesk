@@ -1,4 +1,4 @@
-// Writes server/pwstore.cases.json: a Taskdesk vault as the phone listener hands it to the phone app (GET
+// Writes server/pwstore.cases.json: a Dreamshift vault as the phone listener hands it to the phone app (GET
 // /api/vault/passwords, server/pwstore.ts phoneVaultsOf; one archived item the phone must leave out), made by the
 // real pwstore.ts with a throwaway phone key, and the plain values each sealed field holds. The Android app's test
 // (android/.../PasswordsTest.kt) opens the keep copy with that key, reads the vault key from the token and opens every

@@ -64,9 +64,9 @@ import kotlinx.coroutines.launch
 private enum class Cam { Asking, Granted, Denied, None }
 
 /**
- * Add server (Settings › Environments, the list's switcher; the first pairing is the setup wizard's J1, setup/ServerWizard.kt): any Taskdesk code works here, a server's setup
+ * Add server (Settings › Environments, the list's switcher; the first pairing is the setup wizard's J1, setup/ServerWizard.kt): any Dreamshift code works here, a server's setup
  * code or a computer's join code (the phone joins and asks for its own token, Store.join), a phone code from Settings ›
- * Environments › Taskdesk network; an old taskdesk://pair link says how to get a phone code (`Pairing.OLD_CODE`, shown as
+ * Environments › Dreamshift network; an old taskdesk://pair link says how to get a phone code (`Pairing.OLD_CODE`, shown as
  * `joinError`). This screen asks for the camera and scans right away; "Type the code instead" is the fallback below (the server's address and the short code shown under the QR code,
  * [TypeCode], or the pasted link), opened by itself when the camera is denied or missing. The phone's own camera app still opens such a link here too. `adding`: "Add server" (Settings › Environments,
  * the list's switcher): a pairing adds the server and switches to it.
@@ -114,9 +114,9 @@ fun PairScreen(onPair: (String) -> Boolean, onBack: (() -> Unit)? = null, joinin
             androidx.activity.compose.BackHandler { onBack() }
             TextButton(onClick = onBack, contentPadding = PaddingValues(0.dp)) { Text(tr("Back")) }
         }
-        Text(if (adding) tr("Add server") else tr("Connect to Taskdesk"), style = MaterialTheme.typography.headlineSmall, color = p.ink)
+        Text(if (adding) tr("Add server") else tr("Connect to Dreamshift"), style = MaterialTheme.typography.headlineSmall, color = p.ink)
         Text(
-            tr("Scan any Taskdesk code: your server's setup code, a computer code or a phone code from Settings › Environments › Taskdesk network."),
+            tr("Scan any Dreamshift code: your server's setup code, a computer code or a phone code from Settings › Environments › Dreamshift network."),
             color = p.inkMuted,
         )
         if (joinError != null) Text(joinError, color = MaterialTheme.colorScheme.error)
@@ -143,7 +143,7 @@ fun PairScreen(onPair: (String) -> Boolean, onBack: (() -> Unit)? = null, joinin
                 )
                 if (notPairing) {
                     Text(
-                        tr("Not a Taskdesk connection code"),
+                        tr("Not a Dreamshift connection code"),
                         color = Color.White,
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                         modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp)
@@ -153,7 +153,7 @@ fun PairScreen(onPair: (String) -> Boolean, onBack: (() -> Unit)? = null, joinin
             }
             Cam.Asking -> Box(frame.background(Color.Black))
             Cam.Denied -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(tr("Taskdesk may not use the camera, so it cannot scan the code. Allow it, or type the code below."), color = p.inkMuted)
+                Text(tr("Dreamshift may not use the camera, so it cannot scan the code. Allow it, or type the code below."), color = p.inkMuted)
                 OutlinedButton(onClick = {
                     // Asks again while Android still lets it, else the app's page in the system settings.
                     val act = context as? android.app.Activity
@@ -178,7 +178,7 @@ fun PairScreen(onPair: (String) -> Boolean, onBack: (() -> Unit)? = null, joinin
                 label = { Text(tr("Or paste the connection link or invite link")) },
                 isError = badLink,
                 supportingText = {
-                    if (badLink) Text(tr("Not a Taskdesk code."))
+                    if (badLink) Text(tr("Not a Dreamshift code."))
                 },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
@@ -210,16 +210,16 @@ internal fun TypeCode(enabled: Boolean, onPair: (String) -> Boolean) {
     var busy by remember { mutableStateOf(false) }
     fun go() {
         if (busy || address.isBlank() && code.isBlank()) return
-        val link = listOf(code, address).firstOrNull { it.contains("taskdesk://") }
+        val link = listOf(code, address).firstOrNull { dev.taskdesk.mobile.DeepLink.mentions(it) } // taskdesk:// or dreamshift://
         if (link != null) {
-            problem = if (onPair(link.trim())) null else tr("Not a Taskdesk code.")
+            problem = if (onPair(link.trim())) null else tr("Not a Dreamshift code.")
             return
         }
         busy = true
         problem = null
         scope.launch {
             when (val r = PairCode.fetch(address, code)) {
-                is PairCode.Result.Link -> if (onPair(r.link)) { address = ""; code = "" } else problem = tr("Not a Taskdesk code.")
+                is PairCode.Result.Link -> if (onPair(r.link)) { address = ""; code = "" } else problem = tr("Not a Dreamshift code.")
                 is PairCode.Result.Problem -> problem = r.text
             }
             busy = false

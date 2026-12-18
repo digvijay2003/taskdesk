@@ -1,7 +1,7 @@
 // Server first, then the person's computer (server mode). When a task starts or an idle task gets a message, and the
 // server is busy (CPU over 80 % of its cores for 5 minutes, less than 20 % of its memory free (at least 1 GB), or high
 // memory pressure), the turn goes to the owner's paired computer ("my-mac", macplace.ts) when it is online and has
-// room: its CPU under 80 % over the last minute, under 80 % of its memory in use, and fewer Taskdesk tasks there than
+// room: its CPU under 80 % over the last minute, under 80 % of its memory in use, and fewer Dreamshift tasks there than
 // the person's limit (`macTasks`, 3 by default, 1 to 999, or null for no task-count limit), so the person can still use it. Each person picks how (`useMac`, ⇧D): Off, When the server is busy, or Prefer my
 // computer. Tasks that need the server stay: Bots, workflows, the WhatsApp chat, incognito, browser work (the server
 // browser and its logins), another engine than Claude Code, an agent not installed on the computer (agentready.ts), a folder without an origin, and a session whose folder has
@@ -40,7 +40,7 @@ export const LIMITS = {
   macMemPct: 80,
   /** Room on the computer when it does not say its total memory: at least this much free (MB). */
   macMemMb: 8 * 1024,
-  /** Room on the computer: fewer Taskdesk tasks working there than this, unless the person set their own (`macTasks`). */
+  /** Room on the computer: fewer Dreamshift tasks working there than this, unless the person set their own (`macTasks`). */
   macTasks: 3,
 };
 

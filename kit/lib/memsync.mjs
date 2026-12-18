@@ -1,5 +1,5 @@
 // `taskdesk memory sync`: keeps this Mac's Claude memory and the server's (the main copy, e.g. td-alice on the
-// Taskdesk server) the same, in both directions. Runs from the background sync job every 10 minutes (docs/server.md › Memory).
+// Dreamshift server) the same, in both directions. Runs from the background sync job every 10 minutes (docs/server.md › Memory).
 //   - Per file, the newer one wins (mtime; a tie goes to the server). The one it replaces is copied to
 //     ~/.claude/backups/memory-sync/<time>/ on that side first.
 //   - MEMORY.md (the index) is merged instead: the server's lines in the server's order, a line for the same file
@@ -8,7 +8,7 @@
 //     logged once and left alone on the other (delete it there by hand, or copy it back). A file changed on the other
 //     side after the last sync is copied back, so no edit is lost.
 //   - The server not reachable (no network, the desktop app not running): skipped quietly. The host is the server's
-//     name on the Taskdesk network, reached through the desktop app's loopback SSH forward (lib/meshlive.mjs).
+//     name on the Dreamshift network, reached through the desktop app's loopback SSH forward (lib/meshlive.mjs).
 // The server side runs lib/memory-io.mjs's own text through `node -e` as that user, so it needs no kit update.
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -22,9 +22,9 @@ import { importAll, Store, storeDir } from './memstore.mjs'
 export const INDEX = 'MEMORY.md'
 export const CONFIG_FILE = () => path.join(CONFIG_DIR, 'memory-sync.json')
 export const STATE_FILE = () => path.join(CONFIG_DIR, 'memory-sync-state.json')
-/** The server's memory folder: the person's Taskdesk memory (lib/memstore.mjs; settings.autoMemoryDirectory there). */
+/** The server's memory folder: the person's Dreamshift memory (lib/memstore.mjs; settings.autoMemoryDirectory there). */
 export const SERVER_MEMORY_DIR = '~/.taskdesk/memory'
-/** Where the server's memory was before Taskdesk had its own store: a saved setting that names it means the store now. */
+/** Where the server's memory was before Dreamshift had its own store: a saved setting that names it means the store now. */
 export const LEGACY_SERVER_MEMORY_DIR = '~/.claude/memory'
 const remoteDirOf = cfg => (!cfg.remote || cfg.remote === LEGACY_SERVER_MEMORY_DIR ? SERVER_MEMORY_DIR : cfg.remote)
 const BACKUPS = '~/.claude/backups/memory-sync'
@@ -239,7 +239,7 @@ export function syncSides(mac, server, { stateFile = STATE_FILE(), target = null
   return out
 }
 
-/** This Mac's side: its Taskdesk memory (lib/memstore.mjs), unless memory-sync.json names another folder. Claude Code's
+/** This Mac's side: its Dreamshift memory (lib/memstore.mjs), unless memory-sync.json names another folder. Claude Code's
  *  own memory folders of this Mac are imported into it before each sync (memorySync). */
 export function macMemoryDir(cfg) {
   if (cfg?.local) return cfg.local.replace(/^~(?=\/|$)/, HOME)

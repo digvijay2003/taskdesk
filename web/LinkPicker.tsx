@@ -5,9 +5,10 @@ import type { ChatEvent, Link } from './api.ts';
 import { I } from './icons.tsx';
 import { isServerMode, linkTarget } from './mode.ts';
 import { linkChoice, openLink, openLinkAs, previewLink } from './links.ts';
+import { trimLinkEnd } from './panellinks.ts';
 import { LinkChoicePopup } from './LinkChoice.tsx';
 import { useT, useTN } from './i18n.ts';
-import { Button, Dialog, Kbd } from './ui.tsx';
+import { Button, Dialog, Kbd, SkeletonRows } from './ui.tsx';
 
 /** Links the agent offered (newest card first), then other web links from the agent's recent messages. */
 export function taskLinks(events: ChatEvent[]): Link[] {
@@ -20,14 +21,14 @@ export function taskLinks(events: ChatEvent[]): Link[] {
     .map((e) => (e.kind === 'assistant' ? e.text : e.kind === 'ask' ? `${e.question}\n${e.context ?? ''}` : e.kind === 'done' ? e.summary : ''));
   for (const text of texts) {
     for (const m of text.matchAll(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s)<>"'`]+)/g)) {
-      const url = (m[2] ?? m[3]).replace(/[.,;:]+$/, '');
+      const url = trimLinkEnd(m[2] ?? m[3]);
       if (!out.has(url)) out.set(url, { label: m[1] ?? url.replace(/^https?:\/\//, '').slice(0, 60), url });
     }
   }
   return [...out.values()];
 }
 
-export function LinkPicker({ links, onClose }: { links: Link[]; onClose: () => void }) {
+export function LinkPicker({ links, loading = false, onClose }: { links: Link[]; /** the chat's events are not in yet: no "no links" before they are */ loading?: boolean; onClose: () => void }) {
   const tr = useT();
   const tn = useTN();
   const [active, setActive] = useState(0);
@@ -81,7 +82,9 @@ export function LinkPicker({ links, onClose }: { links: Link[]; onClose: () => v
   return (
     <Dialog className="links-dialog" onClose={onClose}>
         <h2>{tr('Links')}</h2>
-        {links.length === 0 ? (
+        {links.length === 0 && loading ? (
+          <SkeletonRows rows={3} meta={false} leading="icon" label={tr('Loading…')} />
+        ) : links.length === 0 ? (
           <p className="muted">{tr('This chat has no links yet.')}</p>
         ) : (
           <div className="pick-list">

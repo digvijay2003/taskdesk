@@ -99,7 +99,7 @@ fun NotificationsSection(demo: Boolean, offline: Boolean = false, api: (() -> Ap
                     sharedSounds = sharedSounds + added
                     NeedsYouSound.set(ctx, true, added.id, added.name)
                     NeedsYouSound.preview(ctx, added.id)
-                    soundNote = tr("“{name}” plays when a chat needs you, and everyone on this Taskdesk can pick it now.", "name" to added.name)
+                    soundNote = tr("“{name}” plays when a chat needs you, and everyone on this Dreamshift can pick it now.", "name" to added.name)
                 }
             } catch (e: Exception) {
                 soundNote = e.message ?: tr("Could not add this sound.")
@@ -109,7 +109,7 @@ fun NotificationsSection(demo: Boolean, offline: Boolean = false, api: (() -> Ap
         }
     }
 
-    // Back from Android's settings: read the permission again, and tell Taskdesk when it changed.
+    // Back from Android's settings: read the permission again, and tell Dreamshift when it changed.
     LifecycleResumeEffect(Unit) {
         val now = Push.osAllowed(ctx)
         if (now != osAllowed) { osAllowed = now; Push.register(ctx) }
@@ -129,7 +129,7 @@ fun NotificationsSection(demo: Boolean, offline: Boolean = false, api: (() -> Ap
         val status = when {
             !built -> tr("Not in this build")
             !osAllowed -> tr("Off in Android settings")
-            enabled && configured == false -> tr("Taskdesk cannot reach this phone")
+            enabled && configured == false -> tr("Dreamshift cannot reach this phone")
             else -> null
         }
         status?.let { s -> Text(tr("Status: {status}", "status" to s), style = MaterialTheme.typography.bodySmall, color = p.inkMuted, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
@@ -145,9 +145,9 @@ fun NotificationsSection(demo: Boolean, offline: Boolean = false, api: (() -> Ap
         HelpText(
             testResult?.let { tr(it) } ?: when {
                 !built -> tr("This build of the app has no push notifications (it was built without a Firebase project). Everything else works: open the app to see what needs you.")
-                enabled && configured == false -> tr("Taskdesk has no Firebase key for this app and its push relay is off or not reachable. Its admin adds the key or leaves TASKDESK_PUSH_RELAY on (docs/android.md). Open the app to see what needs you.")
+                enabled && configured == false -> tr("Dreamshift has no Firebase key for this app and its push relay is off or not reachable. Its admin adds the key or leaves TASKDESK_PUSH_RELAY on (docs/android.md). Open the app to see what needs you.")
                 on -> tr("A tap opens the chat or the request. This device only.")
-                else -> tr("Off: Taskdesk sends this phone no notifications. Requests for your computer and protected accounts still wait in the app.")
+                else -> tr("Off: Dreamshift sends this phone no notifications. Requests for your computer and protected accounts still wait in the app.")
             },
             Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
         )

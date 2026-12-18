@@ -14,7 +14,7 @@ export const ES_LOAD: Record<string, string> = {
   "Memory used (peak)": "Memoria usada (pico)",
   "CPU at its limit": "CPU al límite",
   "Collecting": "Recopilando",
-  "Taskdesk needs 6 hours of samples before it judges {machine} ({n} min so far).": "Taskdesk necesita 6 horas de muestras antes de evaluar {machine} (por ahora {n} min).",
+  "Dreamshift needs 6 hours of samples before it judges {machine} ({n} min so far).": "Dreamshift necesita 6 horas de muestras antes de evaluar {machine} (por ahora {n} min).",
   "Upgrade recommended": "Se recomienda ampliar",
   "Watch it": "Vigílalo",
   "Big enough": "Suficiente",
@@ -42,6 +42,6 @@ export const ES_LOAD: Record<string, string> = {
   "With a paired computer": "Con un ordenador emparejado",
   "chats working at once (most)": "chats trabajando a la vez (máximo)",
   "Is your computer big enough for the chats that move there?": "¿Es tu ordenador lo bastante potente para los chats que se mueven allí?",
-  "CPU busy in the busiest 5 % of the minutes. Above 80 %, Taskdesk sends no new chats there.": "CPU ocupada en el 5 % de minutos más cargados. Por encima del 80 %, Taskdesk no envía allí chats nuevos.",
+  "CPU busy in the busiest 5 % of the minutes. Above 80 %, Dreamshift sends no new chats there.": "CPU ocupada en el 5 % de minutos más cargados. Por encima del 80 %, Dreamshift no envía allí chats nuevos.",
   "chats working there at once (most)": "chats trabajando allí a la vez (máximo)",
 };

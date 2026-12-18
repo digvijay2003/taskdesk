@@ -1,7 +1,7 @@
 import XCTest
 @testable import Taskdesk
 
-/// The Taskdesk network (MeshNet.swift, docs/mesh.md): the invite link, the node's answer and where requests go.
+/// The Dreamshift network (MeshNet.swift, docs/mesh.md): the invite link, the node's answer and where requests go.
 final class MeshNetTests: XCTestCase {
     private let token = String(repeating: "t", count: 48)
     private let key = String(repeating: "k", count: 48)
@@ -18,7 +18,7 @@ final class MeshNetTests: XCTestCase {
         XCTAssertEqual(p.port, 5272)
         XCTAssertEqual(p.token, token)
         XCTAssertEqual(p.joinKey, key)
-        XCTAssertEqual(p.label, "192.0.2.10.sslip.io (Taskdesk network)")
+        XCTAssertEqual(p.label, "192.0.2.10.sslip.io (Dreamshift network)")
         XCTAssertNotNil(join("control=https://mesh.example.com:8443&target=taskdesk.mesh.internal:5272&key=\(key)&token=\(token)"))
     }
 
@@ -45,7 +45,7 @@ final class MeshNetTests: XCTestCase {
         XCTAssertEqual(p.mesh, MeshServer(control: "https://192-0-2-10.sslip.io", target: "taskdesk:80"))
         XCTAssertEqual(p.port, 80)
         XCTAssertEqual(p.joinKey, key)
-        XCTAssertEqual(p.label, "192-0-2-10.sslip.io (Taskdesk network)")
+        XCTAssertEqual(p.label, "192-0-2-10.sslip.io (Dreamshift network)")
         XCTAssertTrue(try XCTUnwrap(Pairing.from(url: URL(string: computer + "&token=")!)).needsToken, "an empty token is no token")
         XCTAssertNil(Pairing.from(url: URL(string: computer + "&token=short")!), "a short token is refused")
         XCTAssertNil(Pairing.from(url: URL(string: "taskdesk://join?control=https://mesh.example.com&target=taskdesk:80")!), "no key")

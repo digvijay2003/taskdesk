@@ -135,7 +135,7 @@ async function waitForVersion(commit) {
     }
     await sleep(1_000);
   } while (Date.now() < ends);
-  throw new Error(`Taskdesk did not report ${commit.slice(0, 12)} within 90 seconds (${last})`);
+  throw new Error(`Dreamshift did not report ${commit.slice(0, 12)} within 90 seconds (${last})`);
 }
 
 // The old release writes its own task and card formats. No agent turn or provider account is needed.

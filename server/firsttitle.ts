@@ -80,9 +80,8 @@ export function parseBriefTitle(text: string): { title: string; brief: string } 
   const title = titleLine ? cleanTitle(titleLine) : '';
   const brief = (briefLine ? briefLine.replace(briefRe, '') : titleLine ? '' : text)
     .trim()
-    .replace(/^["']|["']$/g, '')
-    .slice(0, 300);
-  return { title, brief };
+    .replace(/^["']|["']$/g, '');
+  return { title, brief: clip(brief, 300) };
 }
 
 /** Whether the model's title may replace the task's: only while the title is still the one made from the text. */

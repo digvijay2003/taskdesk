@@ -1,4 +1,4 @@
-// The Taskdesk network (mesh.ts, meshshare.ts, docs/mesh.md): the person's devices and network-only share links.
+// The Dreamshift network (mesh.ts, meshshare.ts, docs/mesh.md): the person's devices and network-only share links.
 //   GET    /api/mesh[?self=<ip>]     → { on, control, devices }; a device that is the person's computer running tasks has
 //                                       `place` (its place id, "my-mac"): the apps show it once, as that place; each has
 //                                       `kind` (phone, computer, server) and the one that asks has `self: true`
@@ -17,7 +17,7 @@ import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import { SOLO_USER, customDeviceName, joinCode, meshConfig, meshDevices, removeDevice, renameDevice, selfDeviceId, sshHostKeys } from '../mesh.ts';
 import { viaUnixSocket } from '../identity.ts';
-import { forwardedFor, macCustomName, macStatus, renameMac } from '../macchannel.ts';
+import { forwardedFor, macCustomName, macStatus, renameMac, unpair } from '../macchannel.ts';
 import { createShare, deleteShare, listShares, shareDeepLink, sharePath } from '../meshshare.ts';
 import { isAdmin } from '../authz.ts';
 import { isMultiplayer } from '../people.ts';
@@ -85,7 +85,11 @@ export function register(router: Router) {
         return json(res, 200, { keys: cfg ? sshHostKeys() : [] });
       }
       if (method === 'DELETE' && parts[2] === 'devices' && parts.length === 4) {
-        return (await removeDevice(ctx, parts[3])) ? json(res, 200, { ok: true }) : json(res, 404, { error: 'No such device of yours.' });
+        if (!(await removeDevice(ctx, parts[3]))) return json(res, 404, { error: 'No such device of yours.' });
+        // A computer paired through the Mac channel (often at once, when it joined with the person's own desktop code)
+        // is forgotten too: removing it from the network must not leave it listed as a paired computer.
+        if (macStatus(ctx.person).macs.some((m) => m.id === parts[3])) unpair(ctx.person, parts[3]);
+        return json(res, 200, { ok: true });
       }
       if (method === 'POST' && parts[2] === 'devices' && parts[4] === 'rename' && parts.length === 5) {
         const body = (await readBody(req)) as { name?: unknown };

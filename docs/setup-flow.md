@@ -7,11 +7,11 @@ Rules: Back always returns to exactly the screen shown before, with the answers 
 
 ## Phases
 
-- **Server**: S1 Your agents need a computer that never sleeps · S2b Is Taskdesk already on your server? · S2 Which hosting company should run your server? · S3 Connect your {company} account · S4 Choose your server · S6 Which hosting company? · S7 Create your server at {company} · S8 Run one command on your server · S9 Let your coding agent set it up · S5 Setting up your server · J1 Connect to your server
+- **Server**: S1 Your agents need a computer that never sleeps · S2b Is Dreamshift already on your server? · S2 Which hosting company should run your server? · S3 Connect your {company} account · S4 Choose your server · S6 Which hosting company? · S7 Create your server at {company} · S8 Run one command on your server · S9 Let your coding agent set it up · S5 Setting up your server · J1 Connect to your server
 - **You**: P0 Try the keys in the demo · P1 What should your agents call you?
 - **AI account**: P2 Connect your AI account
 - **Extras**: P3 Connect GitHub · P4 Bring your work from this computer · P5 Let agents use apps on this computer? · P6 Allow two macOS permissions
-- **Start**: P7 Now let’s make Taskdesk yours
+- **Start**: P7 Now let’s make Dreamshift yours
 
 ## Tree
 
@@ -21,14 +21,16 @@ Rules: Back always returns to exactly the screen shown before, with the answers 
       - Continue (checks the API key) → **S4** Choose your server
         - Rent server (cannot be undone) → **S5** Setting up your server ⛔
           - Connect to my server → **P0** Try the keys in the demo (optional) ⛔ ↗
+            - Finish the app tour (or skip it) → **P7** Now let’s make Dreamshift yours
+              - Start setup with my agent → **the setup chat**
             - Needs you is empty (or Skip the demo) → **P1** What should your agents call you?
               - Continue → **P2** Connect your AI account (optional)
                 - Sign in (or Connect later) → **P3** Connect GitHub (optional)
                   - Continue (or Skip) → **P4** Bring your work from this computer (optional)
                     - Bring it over (or Skip) → **P5** Let agents use apps on this computer?
                       - Yes, let agents use apps / Not now → **P6** Allow two macOS permissions (optional)
-                        - Continue (or Skip: computer use stays off) → **P7** Now let’s make Taskdesk yours
-                          - Start setup with my agent → **the setup chat**
+                        - Continue to the app tour → **P0** Try the keys in the demo (optional) (see above)
+                        - Continue (or Skip: computer use stays off) → **P7** Now let’s make Dreamshift yours (see above)
       - Create the server by hand instead → **S7** Create your server at {company}
         - I created the server → **S5** Setting up your server (see above)
         - Hostinger: Set up a VPS you bought there with an API key → **S3** Connect your {company} account (see above)
@@ -36,10 +38,10 @@ Rules: Back always returns to exactly the screen shown before, with the answers 
       - AWS Lightsail, Hostinger, OVHcloud, Google Cloud, … → **S7** Create your server at {company} (see above)
       - Let my coding agent do it → **S9** Let your coding agent set it up
         - I started my agent → **S5** Setting up your server (see above)
-  - I already have a server → **S2b** Is Taskdesk already on your server?
-    - Taskdesk is not on it yet → **S8** Run one command on your server
+  - I already have a server → **S2b** Is Dreamshift already on your server?
+    - Dreamshift is not on it yet → **S8** Run one command on your server
       - I ran the command → **S5** Setting up your server (see above)
-    - Taskdesk is already on it → **J1** Connect to your server
+    - Dreamshift is already on it → **J1** Connect to your server
       - Connect → **P0** Try the keys in the demo (optional) ⛔ ↗ (see above)
   - Only on this computer → **P0** Try the keys in the demo (optional) (see above)
 
@@ -53,12 +55,12 @@ Rules: Back always returns to exactly the screen shown before, with the answers 
 - I already have a server → S2b `own-server`
 - Only on this computer → P0 `practice` (dialog: W1 Only on this computer? (Use this computer anyway))
 
-### S2b `own-server`: Is Taskdesk already on your server?
+### S2b `own-server`: Is Dreamshift already on your server?
 
 - Phase: Server. Main button: “Continue”.
 - Shown only: in the desktop app before it has a server.
-- Taskdesk is not on it yet → S8 `command`
-- Taskdesk is already on it → J1 `invite`
+- Dreamshift is not on it yet → S8 `command`
+- Dreamshift is already on it → J1 `invite`
 
 ### S2 `host`: Which hosting company should run your server?
 
@@ -122,6 +124,7 @@ Rules: Back always returns to exactly the screen shown before, with the answers 
 
 - Phase: You. Main button: “Next”, with Skip.
 - Shown only: where there is a keyboard (not in the iPhone and Android apps).
+- Finish the app tour (or skip it) → P7 `intro`
 - Needs you is empty (or Skip the demo) → P1 `hello`
 
 ### P1 `hello`: What should your agents call you?
@@ -137,7 +140,7 @@ Rules: Back always returns to exactly the screen shown before, with the answers 
 ### P3 `github`: Connect GitHub
 
 - Phase: Extras. Main button: “Continue”, with Skip.
-- Shown only: when the person also uses Taskdesk for code (P1).
+- Shown only: when the person also uses Dreamshift for code (P1).
 - Continue (or Skip) → P4 `bring`
 
 ### P4 `bring`: Bring your work from this computer
@@ -156,9 +159,10 @@ Rules: Back always returns to exactly the screen shown before, with the answers 
 
 - Phase: Extras. Main button: “Continue”, with Skip.
 - Shown only: in the Mac app on its own service, after a yes on P5.
+- Continue to the app tour → P0 `practice`
 - Continue (or Skip: computer use stays off) → P7 `intro`
 
-### P7 `intro`: Now let’s make Taskdesk yours
+### P7 `intro`: Now let’s make Dreamshift yours
 
 - Phase: Start. Main button: “Start setup with my agent”.
 - Start setup with my agent → the setup chat

@@ -3,7 +3,7 @@
 
 const DESKTOP_TAG_RE = /^desktop-v(\d+\.\d+\.\d+)$/;
 const POINTER_RE = /<!--\s*desktop:\s*(desktop-v\d+\.\d+\.\d+)\s*-->/;
-const TITLE_RE = /^Taskdesk desktop (\d+\.\d+\.\d+)(?:\s*\(build\s+(\d+)\))?$/;
+const TITLE_RE = /^Dreamshift desktop (\d+\.\d+\.\d+)(?:\s*\(build\s+(\d+)\))?$/;
 const RELEASE_TAG_RE = /^v(\d+\.\d+\.\d+)(-beta\.\d+)?$/;
 const SHOWN_RE = /(\d+\.\d+\.\d+)(?:-beta\.\d+)?\s*\(build\s+\d+\)/;
 export const EDGE_TAG = 'desktop-edge';
@@ -62,7 +62,7 @@ export function parseReleaseInfo(release) {
     const nm = TITLE_RE.exec(String(release.name || '').trim());
     const version = nm ? nm[1] : technical;
     const build = nm && nm[2] !== undefined ? Number(nm[2]) : null;
-    // A bridge's title names no shown version ("Taskdesk desktop bridge (0.5.225)"): its app shows the beta's or
+    // A bridge's title names no shown version ("Dreamshift desktop bridge (0.5.225)"): its app shows the beta's or
     // stable's name, so there is no label to compare (verifySmokeResult skips it).
     const label = !nm ? null : build === null ? version : `${version} (build ${build})`;
     return { tag, technical, version, build, label, assets, kind: /<!--\s*bridge\s*-->/.test(String(release.body || '')) ? 'bridge' : 'legacy' };
@@ -72,7 +72,7 @@ export function parseReleaseInfo(release) {
   const named = parsePointerTag(release.body);
   if (!named) return null;
   const technical = named.slice('desktop-v'.length);
-  // "Taskdesk edge 0.5.0 (build 210)"; a v… release says its version in its tag.
+  // "Dreamshift edge 0.5.0 (build 210)"; a v… release says its version in its tag.
   const shown = SHOWN_RE.exec(String(release.name || ''));
   const version = shown ? shown[1] : rt ? rt[1] : null;
   const build = version ? parseVersionTuple(technical)[2] : null;

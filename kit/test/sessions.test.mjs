@@ -20,7 +20,7 @@ function fakeHome() {
     j({ type: 'assistant', cwd: '/Users/a/app', timestamp: at, message: { role: 'assistant', content: [{ type: 'text', text: 'Done.' }] } }),
     j({ type: 'custom-title', customTitle: 'Login page' }),
   ].join('\n'))
-  // Taskdesk's own (Agent SDK): left out.
+  // Dreamshift's own (Agent SDK): left out.
   fs.writeFileSync(path.join(proj, 'bbbbbbbb-2222.jsonl'), j({ type: 'user', entrypoint: 'sdk-ts', cwd: '/Users/a/app', timestamp: at, message: { role: 'user', content: 'x' } }))
   const cx = path.join(home, '.codex', 'sessions', '2026', '12', '12')
   fs.mkdirSync(cx, { recursive: true })
@@ -48,7 +48,7 @@ async function addAgy(home) {
   const fts = db.prepare('INSERT INTO conversations_fts VALUES (?, ?, ?, ?, ?, ?)')
   const u = 'Plan Lisbonöö' + 'And hotels'
   fts.run('eeeeeeee-5555', 0, u, 'Here is a plan', j([[0, 0], [2, Buffer.byteLength('Plan Lisbonöö')]]), j([[1, 0]]))
-  fts.run('ffffffff-6666', 0, 'You are the Taskdesk orchestrator.', '{}', j([[0, 0]]), j([[1, 0]]))
+  fts.run('ffffffff-6666', 0, 'You are the Dreamshift orchestrator.', '{}', j([[0, 0]]), j([[1, 0]]))
   db.close()
 }
 
@@ -66,7 +66,7 @@ test('Codex: CLI context lines and exec runs left out', () => {
 
 test('agy steps split by byte offsets (UTF-8) and own calls recognised', () => {
   assert.deepEqual(splitSteps('aöb', j([[0, 0], [2, 3]])), [{ step: 0, text: 'aö' }, { step: 2, text: 'b' }])
-  assert.equal(ownAgy('You are the Taskdesk orchestrator.'), true)
+  assert.equal(ownAgy('You are the Dreamshift orchestrator.'), true)
   assert.equal(ownAgy('Plan a trip'), false)
 })
 

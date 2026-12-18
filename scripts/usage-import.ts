@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// Fills the usage ledger (server/usagelog.ts) for the time before Taskdesk recorded it itself, from the Claude Code
+// Fills the usage ledger (server/usagelog.ts) for the time before Dreamshift recorded it itself, from the Claude Code
 // transcripts of every person on this server. Run as root once after the deploy:
 //   sudo node scripts/usage-import.ts [--data /srv/taskdesk/data] [--days 30] [--categories file.json]
 // It writes only rows older than the first row the service recorded (so nothing counts twice) and can run again:
 // it rewrites the imported rows (`imp: 1`) and keeps the recorded ones. Orchestrator calls kept no transcript: they are
 // only in the ledger from the deploy on. Kinds: subagent = a file under subagents/; workflow = a fresh run's session
-// (its first message is Taskdesk's scheduled-run note) or a scheduled message in the task's own session until the
+// (its first message is Dreamshift's scheduled-run note) or a scheduled message in the task's own session until the
 // next message of someone else; task = the rest of a task's sessions; outside = sessions of no task.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -41,8 +41,8 @@ const tasks = JSON.parse(fs.readFileSync(path.join(DATA, 'tasks.json'), 'utf8'))
 const byId = new Map(tasks.map((t) => [t.id, t]));
 const sess2task = new Map<string, string>();
 for (const t of tasks) for (const s of [t.sessionId, t.freshRun?.sessionId, ...(t.freshCards ?? []).map((c) => c.sessionId)]) if (s) sess2task.set(s, t.id);
-const FRESH = '[Taskdesk: a scheduled run';
-const NOTICE = /^(The Taskdesk service restarted|Taskdesk can go on|The Claude account was switched|\[A note from|\[Reminder)/;
+const FRESH = '[Dreamshift: a scheduled run';
+const NOTICE = /^(The Dreamshift service restarted|Dreamshift can go on|The Claude account was switched|\[A note from|\[Reminder)/;
 /** Per task: [start, end) of scheduled runs in the task's own session. */
 const windows = new Map<string, [number, number][]>();
 const evDir = path.join(DATA, 'events');
@@ -182,7 +182,7 @@ const seed = CATS && fs.existsSync(CATS) ? (JSON.parse(fs.readFileSync(CATS, 'ut
 for (const [id, v] of Object.entries(seed)) if (!cats[id] && v.category) cats[id] = { c: v.category, title: v.title, at: Date.now() };
 for (const [sid, title] of outside) {
   const id = `s:${sid}`;
-  cats[id] = { c: cats[id]?.c ?? 'other', title: title || 'Claude Code session outside Taskdesk', at: cats[id]?.at ?? Date.now() };
+  cats[id] = { c: cats[id]?.c ?? 'other', title: title || 'Claude Code session outside Dreamshift', at: cats[id]?.at ?? Date.now() };
 }
 fs.writeFileSync(catFile, JSON.stringify(cats));
 

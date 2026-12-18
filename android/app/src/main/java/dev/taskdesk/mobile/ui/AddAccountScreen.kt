@@ -66,7 +66,7 @@ private val EMAIL = Regex("""^[^\s@]+@[^\s@]+\.[^\s@]{2,}$""")
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AddAccountScreen(api: Api, shared: Boolean, adds: Boolean = shared, onChanged: () -> Unit, onBack: () -> Unit) {
+fun AddAccountScreen(api: Api, shared: Boolean, adds: Boolean = shared, connectorsByDefault: Boolean = false, onChanged: () -> Unit, onBack: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
@@ -200,7 +200,7 @@ fun AddAccountScreen(api: Api, shared: Boolean, adds: Boolean = shared, onChange
             error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.danger) }
             if (!adds) {
                 Text(
-                    tr("Here accounts and keys are added on the computer (⇧A in the desktop app). Update Taskdesk there to add them from the phone too."),
+                    tr("Here accounts and keys are added on the computer (⇧A in the desktop app). Update Dreamshift there to add them from the phone too."),
                     style = MaterialTheme.typography.bodyMedium, color = p.inkMuted,
                 )
                 return@Column
@@ -281,7 +281,7 @@ fun AddAccountScreen(api: Api, shared: Boolean, adds: Boolean = shared, onChange
                     val e = entry ?: return@Column
                     val pr = prov
                     when {
-                        e.kind == "claude" -> AddClaude(api, shared = shared) { email, full ->
+                        e.kind == "claude" -> AddClaude(api, shared = shared, connectorsByDefault = connectorsByDefault) { email, full ->
                             note = if (full) tr("{email} added. Your chats now get your claude.ai connectors.", "email" to email)
                                 else if (shared) tr("{email} added. Everyone's chats can use it.", "email" to email) else tr("{email} added. New chats use it now.", "email" to email)
                             error = null; finish(note.orEmpty())
@@ -459,6 +459,7 @@ internal fun AddClaude(
     again: AccountUsage? = null,
     upgrade: AccountUsage? = null,
     me: String? = null,
+    connectorsByDefault: Boolean = false,
     onCancel: (() -> Unit)? = null,
     onDone: (String, Boolean) -> Unit,
 ) {
@@ -467,7 +468,8 @@ internal fun AddClaude(
     val uri = LocalUriHandler.current
     var email by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
-    var connectors by remember { mutableStateOf(upgrade != null) }
+    val initialConnectors = upgrade != null || (shared && connectorsByDefault)
+    var connectors by remember { mutableStateOf(initialConnectors) }
     var flow by remember { mutableStateOf<AddAccountFlow?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -488,7 +490,7 @@ internal fun AddClaude(
         if (f.state == "done") {
             val added = (upgrade?.email ?: again?.email ?: email).trim().lowercase()
             val full = connectors
-            flow = null; email = ""; code = ""; connectors = false
+            flow = null; email = ""; code = ""; connectors = initialConnectors
             onDone(added, full)
             return@LaunchedEffect
         }

@@ -3,7 +3,7 @@ import UIKit
 import UserNotifications
 
 /// Push notifications: when a task lands in Needs input (a question, a done card, an error, a reminder),
-/// Taskdesk sends a notification over Apple's push service (server/push.ts). A tap opens the task.
+/// Dreamshift sends a notification over Apple's push service (server/push.ts). A tap opens the task.
 @MainActor
 final class Push: NSObject, ObservableObject {
     static let shared = Push()
@@ -34,7 +34,7 @@ final class Push: NSObject, ObservableObject {
     private var token: String?
     /// What each saved server was last told (server id → token and switches): an unchanged one is not sent again.
     private var sentFor: [String: String] = [:]
-    /// This iPhone's own switch (Settings › Notifications): off, Taskdesk sends it nothing (server/push.ts `muted`).
+    /// This iPhone's own switch (Settings › Notifications): off, Dreamshift sends it nothing (server/push.ts `muted`).
     @Published private(set) var enabled: Bool = UserDefaults.standard.object(forKey: Push.enabledKey) as? Bool ?? true
     private static let enabledKey = "pushEnabled"
 
@@ -92,7 +92,7 @@ final class Push: NSObject, ObservableObject {
     }
 
     /// Tells the saved servers this device's token (docs/multi-server-push.md): notifications come from all of them,
-    /// each with its `sid`. A server on the Taskdesk network is told only while the app is on it (its node runs for
+    /// each with its `sid`. A server on the Dreamshift network is told only while the app is on it (its node runs for
     /// the current server only); it stays registered after a switch.
     func send(force: Bool = false) async {
         guard token != nil else { return }
@@ -123,7 +123,7 @@ final class Push: NSObject, ObservableObject {
         if sentFor[sid] == key && !force { return }
         var body: [String: Any] = ["token": token, "env": Self.environment, "name": UIDevice.current.name, "muted": !enabled, "off": off.sorted(), "sid": sid, "badgeSum": badgeSum]
         // The bundle and this server's own sealing key: a server without Apple's key for this bundle sends through the
-        // Taskdesk push relay, end to end encrypted (PushSeal.swift, server/pushrelay.ts).
+        // Dreamshift push relay, end to end encrypted (PushSeal.swift, server/pushrelay.ts).
         if let bundle = Bundle.main.bundleIdentifier { body["bundle"] = bundle }
         // The extension finds each server's own key through the saved servers' list: write it for an install from before that list.
         if PushBadges.knownIds() == nil { PushBadges.setKnown(Servers.all.map(\.id)) }
@@ -160,14 +160,14 @@ final class Push: NSObject, ObservableObject {
 
     /// This server was removed from the saved ones: it stops sending to this device, and its sealing key goes (each
     /// server has its own; `forgetKey` when the last server goes).
-    /// The returned task ends when the server was told (or could not be): the Taskdesk network's node stays up until then.
+    /// The returned task ends when the server was told (or could not be): the Dreamshift network's node stays up until then.
     @discardableResult
     func unregister(_ pairing: Pairing) -> Task<Void, Never>? {
         let api = API(pairing: pairing)
         sentFor[pairing.id] = nil
         PushSeal.forget(sid: pairing.id)
         if pairing.id == Servers.currentId || Servers.currentId == nil { serverReady = nil }
-        // A server on the Taskdesk network is reached only through its own node: when another server's node runs, the
+        // A server on the Dreamshift network is reached only through its own node: when another server's node runs, the
         // request (with this server's token) would go to that one. Then it is not told; its pushes name a server that is
         // no longer saved, and the phone drops them (`known`).
         if let m = pairing.mesh, !MeshNet.isRunning(for: m) { return nil }
@@ -207,10 +207,10 @@ final class Push: NSObject, ObservableObject {
         try? await api.ready()
         guard let r = api.request("/api/push/test", method: "POST", body: [:]) else { return tr("Not connected.") }
         guard let reply = try? await URLSession.shared.data(for: r),
-              let o = try? JSONSerialization.jsonObject(with: reply.0) as? [String: Any] else { return tr("Taskdesk is not reachable.") }
-        if o["configured"] as? Bool == false { return tr("Taskdesk cannot reach this phone: no Apple push key and no push relay. On the server: sudo ./scripts/push-key.sh, or leave TASKDESK_PUSH_RELAY on.") }
+              let o = try? JSONSerialization.jsonObject(with: reply.0) as? [String: Any] else { return tr("Dreamshift is not reachable.") }
+        if o["configured"] as? Bool == false { return tr("Dreamshift cannot reach this phone: no Apple push key and no push relay. On the server: sudo ./scripts/push-key.sh, or leave TASKDESK_PUSH_RELAY on.") }
         let sent = o["sent"] as? Int ?? 0
-        return sent > 0 ? tr("Sent. It arrives in a few seconds.") : tr("Not sent: no device registered or Apple refused it. See the Taskdesk log.")
+        return sent > 0 ? tr("Sent. It arrives in a few seconds.") : tr("Not sent: no device registered or Apple refused it. See the Dreamshift log.")
     }
 
     // MARK: Buttons on a notification (long press): answer without opening the app
@@ -232,9 +232,9 @@ final class Push: NSObject, ObservableObject {
         ]
     }
 
-    /// Runs a notification button against the paired Taskdesk (the app may only be woken in the background for it).
+    /// Runs a notification button against the paired Dreamshift (the app may only be woken in the background for it).
     /// The button goes to the server the notification came from (`sid`), with that server's saved token, also when the
-    /// app is on another one. A server on the Taskdesk network that is not the current one while the app is in front:
+    /// app is on another one. A server on the Dreamshift network that is not the current one while the app is in front:
     /// its node cannot run next to the current one's, so the app switches to it and opens the task instead.
     nonisolated static func perform(_ action: String, info: [AnyHashable: Any], text: String?) async {
         guard let id = info["taskId"] as? String else { return }
@@ -273,7 +273,7 @@ final class Push: NSObject, ObservableObject {
             // Not sent: say so, so the answer is not silently lost (a tap opens the task).
             let c = UNMutableNotificationContent()
             c.title = tr("Not sent")
-            c.body = tr("Taskdesk was not reachable. Open the chat to answer.")
+            c.body = tr("Dreamshift was not reachable. Open the chat to answer.")
             c.userInfo = sid.map { ["taskId": id, "sid": $0] } ?? ["taskId": id]
             c.threadIdentifier = PushBadges.thread(sid: sid, taskId: id)
             try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "failed-\(PushBadges.thread(sid: sid, taskId: id))", content: c, trigger: nil))
@@ -297,7 +297,7 @@ final class Push: NSObject, ObservableObject {
         return true
     }
 
-    /// A button run while the app stays in the background started the Taskdesk network's node: end it again.
+    /// A button run while the app stays in the background started the Dreamshift network's node: end it again.
     nonisolated static func stopNetInBackground() async {
         await MainActor.run { if UIApplication.shared.applicationState == .background { MeshNet.stop() } }
     }

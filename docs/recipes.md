@@ -4,18 +4,18 @@ Worked examples you can copy into a new chat and change.
 
 ## A daily GitHub check that costs nothing on quiet days
 
-Every weekday morning Taskdesk asks GitHub for the newest issue of a repository. If there is none since last time, no agent starts and your model account is not used. If there is one, an agent reads what is new and shows you only what needs you.
+Every weekday morning Dreamshift asks GitHub for the newest issue of a repository. If there is none since last time, no agent starts and your model account is not used. If there is one, an agent reads what is new and shows you only what needs you.
 
 It judges new issues only: a later comment on an old issue, such as an offer to help, is not seen.
 
-**What you need:** a running Taskdesk and a model account (**⇧A**). A public repository needs no GitHub sign-in.
+**What you need:** a running Dreamshift and a model account (**⇧A**). A public repository needs no GitHub sign-in.
 
 ### 1. Ask for it
 
 Press **C** for a new chat, paste this and press **↵**. Change `taskdeskdev/taskdesk` everywhere it appears (also `taskdeskdev-taskdesk` in the file name), and the list of what needs you, to fit yours.
 
 ````text
-Create a schedule for this chat with Taskdesk's schedule tool: weekdays at 9:00, no
+Create a schedule for this chat with Dreamshift's schedule tool: weekdays at 9:00, no
 connectors, title "New issues". Use the gate and the prompt below exactly as written.
 Do not check the issues now; I will start the first run myself.
 
@@ -50,7 +50,7 @@ are left over.
 
 If you cannot read GitHub, leave the file alone. Your whole final reply must then be one
 line that starts with Failed: and gives the reason. Write nothing before it, not even a
-note about what you saved: Taskdesk counts a failed run only then.
+note about what you saved: Dreamshift counts a failed run only then.
 ```
 ````
 
@@ -66,7 +66,7 @@ Open **Scheduled** (**G F**), pick the row with **J** and **K** and press **R**.
 - With a Claude model, each scheduled run is a fresh session with no connectors. Other models run in the chat's own session, with its connectors, and so does a repair turn. A run on your own computer, started from a server, also gets that computer's own connectors.
 - The agent continues from the saved number, so you are not told about an issue twice.
 - Nothing among the new issues needs you: the run stays quiet.
-- GitHub cannot be reached: the gate tries twice, then fails. Taskdesk starts the agent anyway and may start a repair turn (**Repair failures at once**, on by default). A run that cannot read GitHub ends with `Failed:`. Taskdesk counts it only when that line is the whole reply, which is why the prompt insists; after 3 counted in a row it pauses the schedule and asks you.
+- GitHub cannot be reached: the gate tries twice, then fails. Dreamshift starts the agent anyway and may start a repair turn (**Repair failures at once**, on by default). A run that cannot read GitHub ends with `Failed:`. Dreamshift counts it only when that line is the whole reply, which is why the prompt insists; after 3 counted in a row it pauses the schedule and asks you.
 
 ### 4. Change it
 
@@ -79,17 +79,17 @@ Tell the chat what to change, for example "also tell me about issues labelled `b
 
 ## A labelled GitHub issue starts a chat
 
-Taskdesk checks GitHub every ten minutes and starts a chat for each newly labelled open issue. Remove the label and add it again to give the issue another turn. The person who added the label needs write access when Taskdesk checks.
+Dreamshift checks GitHub every ten minutes and starts a chat for each newly labelled open issue. Remove the label and add it again to give the issue another turn. The person who added the label needs write access when Dreamshift checks.
 
 ### 1. Ask for it
 
-Use a local Claude chat in the repository's folder. The account running Taskdesk needs Node.js 22 or newer and [GitHub CLI](https://cli.github.com/) on its PATH. Sign in with `gh auth login` as a user with push access so GitHub will let you check permissions. The gate gets no token from your shell.
+Use a local Claude chat in the repository's folder. The account running Dreamshift needs Node.js 22 or newer and [GitHub CLI](https://cli.github.com/) on its PATH. Sign in with `gh auth login` as a user with push access so GitHub will let you check permissions. The gate gets no token from your shell.
 
 Press **C**, replace `OWNER` and `REPO` below and paste the whole request. You can change the label on the same line. Use a simple name with letters and dashes.
 
 ````text
 Run the gate below once to record the starting point. Exit 1 is normal. On error,
-stop and tell me why. Otherwise use Taskdesk's schedule tool with title "Labelled
+stop and tell me why. Otherwise use Dreamshift's schedule tool with title "Labelled
 issues", cron "*/10 * * * *", fresh sessions, no connectors and the exact gate
 and prompt below.
 
@@ -161,25 +161,25 @@ Once the schedule appears, add the label to an issue. In **Scheduled** (**G F**)
 ### Good to know
 
 - **Why check twice?** **Run now** skips the gate and a gate error starts a run anyway. The run always checks again before creating chats. An [incoming webhook](webhooks.md) would start a chat for every delivery.
-- Each check looks at the 100 most recently updated open issues with the label and the last 50 label additions and title changes combined on each. It sends up to three to Taskdesk. The rest wait for the next check. Issues outside those 100 can be missed. Labels from before setup are ignored, even on reopened issues. Labels added by bots are ignored.
+- Each check looks at the 100 most recently updated open issues with the label and the last 50 label additions and title changes combined on each. It sends up to three to Dreamshift. The rest wait for the next check. Issues outside those 100 can be missed. Labels from before setup are ignored, even on reopened issues. Labels added by bots are ignored.
 - Setup means the first run for that repository and label, so to start over, delete the file named after the label under `~/.taskdesk/workflow-state/OWNER/REPO/` before setting up the schedule again.
 - Pick a label that no issue template adds. If a person lacks write access, the gate checks their permission again each time and has 60 seconds to finish.
 - Chats run with [bypass permissions](security-model.md) and read text anyone can write. Use this only where you trust the people with write access. Agree that adding the label means you have read the issue and want a chat to act on it.
 
 ## A weekly check for docs that a change made out of date
 
-Every Monday morning Taskdesk asks GitHub for the newest commit of a repository's default branch. If it is the one from last time, no agent starts and your model account is not used. If there is a new one, an agent reads what changed, finds the changes a reader would notice that did not touch the docs, and shows you the pages that are now wrong, each with the sentence rewritten.
+Every Monday morning Dreamshift asks GitHub for the newest commit of a repository's default branch. If it is the one from last time, no agent starts and your model account is not used. If there is a new one, an agent reads what changed, finds the changes a reader would notice that did not touch the docs, and shows you the pages that are now wrong, each with the sentence rewritten.
 
 It only reads: it edits no file, opens no pull request and writes no comment. A page that was already wrong before the first run is not found.
 
-**What you need:** a running Taskdesk, a model account (**⇧A**) and Git on this computer. A public repository needs no GitHub sign-in.
+**What you need:** a running Dreamshift, a model account (**⇧A**) and Git on this computer. A public repository needs no GitHub sign-in.
 
 ### 1. Ask for it
 
 Press **C** for a new chat, paste this and press **↵**. Change `taskdeskdev/taskdesk` everywhere it appears (also `taskdeskdev-taskdesk` in the file name), and the list of pages to search, to fit yours.
 
 ````text
-Create a schedule for this chat with Taskdesk's schedule tool: Mondays at 9:00, no
+Create a schedule for this chat with Dreamshift's schedule tool: Mondays at 9:00, no
 connectors, title "Docs check". Use the gate and the prompt below exactly as written.
 Do not check the commits now; I will start the first run myself.
 
@@ -220,7 +220,7 @@ branch. Say how many commits are left over. Delete the cloned folder.
 
 If you cannot read GitHub, leave the file alone. Your whole final reply must then be one
 line that starts with Failed: and gives the reason. Write nothing before it, not even a
-note about what you saved: Taskdesk counts a failed run only then.
+note about what you saved: Dreamshift counts a failed run only then.
 ```
 ````
 
@@ -236,7 +236,7 @@ Open **Scheduled** (**G F**), pick the row with **J** and **K** and press **R**.
 - Sessions, connectors and models work as in the daily check above.
 - The agent continues from the saved commit, so a change is not reported twice.
 - No new commit changes something a reader sees, or each one already updates its docs: the run stays quiet.
-- GitHub cannot be reached: the gate tries twice, then fails. Taskdesk starts the agent anyway, and a run that cannot read GitHub ends with `Failed:` as in the daily check.
+- GitHub cannot be reached: the gate tries twice, then fails. Dreamshift starts the agent anyway, and a run that cannot read GitHub ends with `Failed:` as in the daily check.
 
 ### 4. Change it
 

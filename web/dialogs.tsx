@@ -715,7 +715,8 @@ export function AccountSwitch({
           </Button>
         </form>
       )}
-      {!providersOnly && accounts && accounts.length === 1 && others.length === 0 && (
+      {/* Only once the other providers are known: while they load, `others` is empty and the hint would flash. */}
+      {!providersOnly && accounts && accounts.length === 1 && !providersLoading && others.length === 0 && (
         <p className="acct-note">
           {tr('Several Claude accounts')}
           <InfoTip>
@@ -940,7 +941,7 @@ export function AccountSwitch({
         </div>
       )}
       {error && <Notice tone="danger">{error}</Notice>}
-      {!providersOnly && accounts && accounts.length > 1 && server && <p className="acct-note">{tr('New chats use the account in use; running chats keep theirs. At a usage limit Taskdesk moves on to the next account by itself.')}</p>}
+      {!providersOnly && accounts && accounts.length > 1 && server && <p className="acct-note">{tr('New chats use the account in use; running chats keep theirs. At a usage limit Dreamshift moves on to the next account by itself.')}</p>}
       {accounts && accounts.length > 1 && !server && (
         <div className="acct-opts">
           <span className="acct-opt">

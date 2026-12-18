@@ -34,6 +34,7 @@ struct LoginsView: View {
     /// GitHub's own sign-in (git, gh and the github connector): signed in on the server (nil: not known yet), and a
     /// sign-in with a code while it runs (its id, then the code and GitHub's page; server/ghdevice.ts).
     @State private var github: Bool?
+    @State private var githubChecked = false
     @State private var githubCode: (id: String, state: GithubDeviceLogin?)?
     @State private var githubPoll: Task<Void, Never>?
     @State private var githubCopied = false
@@ -56,7 +57,7 @@ struct LoginsView: View {
             if let s = codeSignIn { codeSection(s.name, s.state) }
             if let g = githubCode { githubCodeSection(g.state) }
             if let page, !page.available {
-                Section { Text(tr("Connectors are per person on a shared server. This Taskdesk uses the computer's own sign-ins.")).foregroundStyle(.secondary) }
+                Section { Text(tr("Connectors are per person on a shared server. This Dreamshift uses the computer's own sign-ins.")).foregroundStyle(.secondary) }
             } else if let page {
                 if !page.broken.isEmpty { needsYouSection(page) }
                 connectedSection(page)
@@ -87,7 +88,7 @@ struct LoginsView: View {
         .navigationDestination(isPresented: $foldersOpen) { FolderConnectorsView() }
         .confirmationDialog(tr("Remove {name}?", ["name": confirmRemove?.email ?? ""]), isPresented: Binding(get: { confirmRemove != nil }, set: { if !$0 { confirmRemove = nil } }), titleVisibility: .visible) {
             Button(tr("Remove"), role: .destructive) { if let a = confirmRemove { Task { await remove(a) } } }
-        } message: { Text(tr("The sign-in is deleted from this phone and agents can no longer ask for it. To revoke it at the provider too, remove Taskdesk in the account's app permissions.")) }
+        } message: { Text(tr("The sign-in is deleted from this phone and agents can no longer ask for it. To revoke it at the provider too, remove Dreamshift in the account's app permissions.")) }
         .alert(tr("Remove {name}?", ["name": removing ?? ""]), isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })) {
             Button(tr("Remove"), role: .destructive) { if let n = removing { Task { await removeConnector(n) } } }
             Button(tr("Cancel"), role: .cancel) {}
@@ -136,7 +137,11 @@ struct LoginsView: View {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: "GitHub").font(.subheadline.weight(.medium))
-                    if let github { Text(github ? tr("Signed in") : tr("Not signed in")).font(.caption).foregroundStyle(.secondary) }
+                    if let github {
+                        Text(github ? tr("Signed in") : tr("Not signed in")).font(.caption).foregroundStyle(.secondary)
+                    } else if !githubChecked {
+                        Skeleton(width: 72, height: 11)
+                    }
                 }
                 Spacer()
                 if busy == "github" {
@@ -168,7 +173,7 @@ struct LoginsView: View {
                 if let u = URL(string: s.url.isEmpty ? "https://github.com/login/device" : s.url), u.scheme == "https" {
                     Button(tr("Open github.com/login/device")) { UIApplication.shared.open(u) }.buttonStyle(InkButtonStyle(small: true))
                 }
-                Text(tr("Finish signing in on GitHub. Taskdesk continues automatically.")).font(.footnote).foregroundStyle(Palette.inkMuted)
+                Text(tr("Finish signing in on GitHub. Dreamshift continues automatically.")).font(.footnote).foregroundStyle(Palette.inkMuted)
             } else {
                 ShimmerText(tr("Starting…"), font: .footnote)
             }
@@ -286,7 +291,7 @@ struct LoginsView: View {
                 if let u = URL(string: s.url), u.scheme == "https" {
                     Button(tr("Open Microsoft")) { UIApplication.shared.open(u) }.buttonStyle(InkButtonStyle(small: true))
                 }
-                Text(tr("Finish signing in at Microsoft. Taskdesk continues automatically.")).font(.footnote).foregroundStyle(Palette.inkMuted)
+                Text(tr("Finish signing in at Microsoft. Dreamshift continues automatically.")).font(.footnote).foregroundStyle(Palette.inkMuted)
             } else {
                 ShimmerText(tr("Getting a code from Microsoft…"), font: .footnote)
             }
@@ -309,7 +314,7 @@ struct LoginsView: View {
         } header: { Text(tr(C.needsYou)) }
     }
 
-    /// Connect a service (the same words as the web's Connectors page): a Taskdesk task connects it with you and opens.
+    /// Connect a service (the same words as the web's Connectors page): a Dreamshift task connects it with you and opens.
     @ViewBuilder private func connectSection(_ catalog: [LoginCatalogItem]) -> some View {
         Section {
             ForEach(catalog) { e in
@@ -333,7 +338,7 @@ struct LoginsView: View {
                 }
             }
         } header: { Text(tr(C.connectService)) } footer: {
-            Text(tr("A browser login or a service without sign-in is added at once; one with a key or an account a Taskdesk chat connects with you."))
+            Text(tr("A browser login or a service without sign-in is added at once; one with a key or an account a Dreamshift chat connects with you."))
         }
     }
 
@@ -373,7 +378,7 @@ struct LoginsView: View {
                 }
             }
         } header: { Text(tr("Search all connectors")) } footer: {
-            Text(tr("Every connector in Taskdesk's list, Anthropic's directory and the MCP Registry."))
+            Text(tr("Every connector in Dreamshift's list, Anthropic's directory and the MCP Registry."))
         }
     }
 
@@ -500,7 +505,7 @@ struct LoginsView: View {
     }
     static func catalogTip(_ how: String) -> String {
         let short: [String: String] = ["login": "Sign-in", "key": "API key", "app": "Own app", "account": "Account", "none": "No sign-in"] // i18n-ignore: tr() below
-        let long: [String: String] = ["login": "Sign in in a small window", "key": "A Taskdesk chat gets the API key for you", "app": "A Taskdesk chat sets up the sign-in for you", "account": "A Taskdesk chat signs in the account with you", "none": "No sign-in needed"] // i18n-ignore: tr() below
+        let long: [String: String] = ["login": "Sign in in a small window", "key": "A Dreamshift chat gets the API key for you", "app": "A Dreamshift chat sets up the sign-in for you", "account": "A Dreamshift chat signs in the account with you", "none": "No sign-in needed"] // i18n-ignore: tr() below
         guard let s = short[how], let l = long[how] else { return "" }
         return "\(tr(s)) · \(tr(l))"
     }
@@ -523,7 +528,7 @@ struct LoginsView: View {
             "login": "You signed in once in the browser; the server renews the login by itself. When one breaks: Sign in again.", // i18n-ignore: tr() below
             "key": "Sign in with a key you made at the service. When it expires or was revoked: Replace, with a new one from the service.", // i18n-ignore: tr() below
             "account": "The connector keeps the account's sign-in on the server. When it runs out, an agent signs in again and sends you the link.", // i18n-ignore: tr() below
-            "protected": "A Google or Microsoft account an older Taskdesk signed in on your phone. It still works for now; sign it in again on the server: it keeps its name and stays at “Asks you”.", // i18n-ignore: tr() below
+            "protected": "A Google or Microsoft account an older Dreamshift signed in on your phone. It still works for now; sign it in again on the server: it keeps its name and stays at “Asks you”.", // i18n-ignore: tr() below
             "server": "Run on the server and need no login.", // i18n-ignore: tr() below
         ]
         let name: [String: String] = ["login": "Sign-in", "key": "Key", "account": "Account sign-in", "protected": "Sign-in on your phone", "server": "No sign-in"] // i18n-ignore: tr() below
@@ -570,7 +575,7 @@ struct LoginsView: View {
 
     /// Why a level is not open to a connector today (web `levelOff`).
     private func levelOff(_ c: LoginConnector, _ l: String) -> String {
-        l == "free" ? "Its sign-in stays on your phone, so a chat always asks you there first." : l == "approval" ? (c.levelWhy ?? "“Asks you” needs Taskdesk on a shared server: the approval goes to your phone.") : "" // i18n-ignore: tr() where shown
+        l == "free" ? "Its sign-in stays on your phone, so a chat always asks you there first." : l == "approval" ? (c.levelWhy ?? "“Asks you” needs Dreamshift on a shared server: the approval goes to your phone.") : "" // i18n-ignore: tr() where shown
     }
 
     private static func date(_ iso: String) -> Date? {
@@ -591,9 +596,9 @@ struct LoginsView: View {
     @ViewBuilder private func secretRow(_ s: LoginSecret, _ page: LoginsPage) -> some View {
         let bad = page.broken.contains { $0.id == "secret:\(s.id)" }
         let gateway = s.service == "taskdesk" && s.name == "TASKDESK_KIT_GATEWAY_TOKEN"
-        // The key's name; under it only Taskdesk's own key's purpose or what is wrong (red). Its check as an icon.
+        // The key's name; under it only Dreamshift's own key's purpose or what is wrong (red). Its check as an icon.
         HStack(spacing: 8) {
-            IconColWho(name: s.label, sub: gateway ? tr("Taskdesk's own key to your connectors") : bad ? sub(s) : nil, bad: bad, mono: true)
+            IconColWho(name: s.label, sub: gateway ? tr("Dreamshift's own key to your connectors") : bad ? sub(s) : nil, bad: bad, mono: true)
             IconCell(symbol: s.check == nil ? (s.checkable == false ? "minus" : "clock") : s.check?.ok == true ? "checkmark" : s.check?.ok == false ? "exclamationmark.triangle" : "minus",
                      tip: sub(s), tone: s.check?.ok == true ? .ok : s.check?.ok == false || bad ? .bad : .plain)
             if busy == s.id {
@@ -683,6 +688,7 @@ struct LoginsView: View {
 
     private func load() async {
         guard let api = store.api else { return }
+        defer { githubChecked = true }
         do {
             let p = try await api.logins()
             page = p

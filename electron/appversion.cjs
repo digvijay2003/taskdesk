@@ -1,4 +1,4 @@
-// The version the desktop app shows a person (About, Settings), docs/RELEASING.md "Version names": the Taskdesk
+// The version the desktop app shows a person (About, Settings), docs/RELEASING.md "Version names": the Dreamshift
 // version of package.json, the same on the server, the desktop app, the iPhone and Android, and the build that counts
 // up: "0.3.3 (build 195)". scripts/build-desktop.mjs writes both into the app's package.json (`taskdesk`).
 // app.getVersion() stays the technical version the updaters compare (desktop-v<major.minor>.<run>, always higher than
@@ -27,9 +27,12 @@ function readShown(app) {
   return shownVersion(pkg, app.getVersion());
 }
 
-/** app.setAboutPanelOptions for it: the macOS panel reads "Version 0.3.3 (build 195)", Linux and Windows the same two. */
+/**
+ * app.setAboutPanelOptions for it: the macOS panel reads "Version 0.3.3 (build 195)", Linux and Windows the same two,
+ * and "Formerly Taskdesk" below (the app was renamed to Dreamshift; its files and folders keep the old name).
+ */
 function aboutOptions(shown) {
-  return { applicationName: 'Taskdesk', applicationVersion: shown.version, ...(shown.build !== null ? { version: `build ${shown.build}` } : {}) };
+  return { applicationName: 'Dreamshift', applicationVersion: shown.version, ...(shown.build !== null ? { version: `build ${shown.build}` } : {}), copyright: 'Formerly Taskdesk' };
 }
 
 module.exports = { shownVersion, readShown, aboutOptions };

@@ -49,7 +49,7 @@ final class ServersTests: XCTestCase {
         for c in try cases().labels { XCTAssertEqual(Servers.labels(c.list.map(saved)), c.out, c.name) }
     }
 
-    /// The phone's ids: one on the Taskdesk network by its control host, the demo (and a pairing straight to a host)
+    /// The phone's ids: one on the Dreamshift network by its control host, the demo (and a pairing straight to a host)
     /// by its address. A saved pairing straight to a host of an older build no longer loads (`Pairing.isOld`).
     func testPairingIds() {
         XCTAssertEqual(Pairing(host: "Host.Example.com", port: 5271, token: "").id, "phone://host.example.com:5271")

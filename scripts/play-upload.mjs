@@ -44,7 +44,7 @@ export function readReleaseNotes(dir) {
 export async function uploadToPlay(opts, deps = {}) {
   const {
     token,
-    pkg = 'dev.taskdesk.mobile',
+    pkg = 'dev.dreamshift.mobile',
     track = 'internal',
     status = 'completed',
     releaseName,
@@ -158,7 +158,7 @@ export async function uploadToPlay(opts, deps = {}) {
 async function main() {
   const result = await uploadToPlay({
     token: process.env.PLAY_TOKEN,
-    pkg: process.env.PLAY_PACKAGE || 'dev.taskdesk.mobile',
+    pkg: process.env.PLAY_PACKAGE || 'dev.dreamshift.mobile',
     track: process.env.PLAY_TRACK || 'internal',
     status: process.env.PLAY_STATUS || 'completed',
     releaseName: process.env.RELEASE_NAME,

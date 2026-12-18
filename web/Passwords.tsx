@@ -1,4 +1,4 @@
-// Settings › Passwords and keys (server): Taskdesk's own password manager first (server/pwstore.ts, docs/passwords.md: vaults
+// Settings › Passwords and keys (server): Dreamshift's own password manager first (server/pwstore.ts, docs/passwords.md: vaults
 // with a level each, items, import from every common password manager, copying a connected vault in), then the
 // connected password managers (docs/logins.md): 1Password, Bitwarden / Vaultwarden or a KeePass file
 // (server/pwmanagers.ts), the quickest of which is a free vault from a read-only credential typed into hidden fields
@@ -152,7 +152,7 @@ export function PasswordsPage({ flash, top }: { flash: (text: string) => void; /
       });
   };
   const remove = async (slug: string, vault: string, m: Manager) => {
-    if (!(await ask({ title: tr("Remove {name}?", { name: vault }), body: tr("Taskdesk forgets this vault and its key. Nothing in the password manager is deleted."), action: tr("Remove") }))) return;
+    if (!(await ask({ title: tr("Remove {name}?", { name: vault }), body: tr("Dreamshift forgets this vault and its key. Nothing in the password manager is deleted."), action: tr("Remove") }))) return;
     api
       .siteLoginsRemove(slug)
       .then(() => (flash(m === "onepassword" ? tr("{name} removed. Delete its service account in 1Password too.", { name: vault }) : m === "bitwarden" ? tr("{name} removed. Rotate the API key in Bitwarden too.", { name: vault }) : tr("{name} removed.", { name: vault })), reload()))
@@ -244,7 +244,7 @@ export function PasswordsPage({ flash, top }: { flash: (text: string) => void; /
   );
   const connectionsGroup = (
     <SetGroup
-      foot={tr("Logins stay in that app and Taskdesk reads them from there. Agents never see a password or a card number: Taskdesk types them into the page. Copy a connected vault into one of yours above to stop depending on it.")}
+      foot={tr("Logins stay in that app and Dreamshift reads them from there. Agents never see a password or a card number: Dreamshift types them into the page. Copy a connected vault into one of yours above to stop depending on it.")}
       actions={
         <Button size="sm" onClick={() => (setSub(null), setAdd("connect"))} tip={tr("1Password, Bitwarden or KeePassXC, a vault that fills at once")}>
           {tr("Connect")}

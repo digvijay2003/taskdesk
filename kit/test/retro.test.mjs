@@ -27,7 +27,7 @@ function data() {
     { id: '4', at: at(40), kind: 'user', by: 'person', person: 'bob', text: 'Merge PR #1.' },
     { id: '5', at: at(50), kind: 'done', summary: 'Merged.' },
     { id: '6', at: at(60), kind: 'user', by: 'person', person: 'bob', text: 'Still broken on iPhone' },
-    { id: '7', at: at(61), kind: 'user', by: 'system', text: 'The Taskdesk service restarted while you were working.' },
+    { id: '7', at: at(61), kind: 'user', by: 'system', text: 'The Dreamshift service restarted while you were working.' },
     { id: '8', at: at(62), kind: 'user', by: 'person', person: 'bob', text: 'status?' },
     { id: '9', at: at(70), kind: 'ask', question: 'Approve this text?' },
   ])

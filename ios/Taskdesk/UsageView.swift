@@ -313,6 +313,9 @@ struct AIModelsView: View {
     @State private var accounts: [AccountUsage]?
     @State private var providers: [ProviderUsage]?
     @State private var loadingProviders = false
+    @State private var providerPreview: [ProviderUsage] = []
+    @State private var providerError: String?
+    @State private var loadID = UUID()
     @State private var error: String?
     @State private var adding = false
     /// GET /api/providers' other parts: the default model (`use`), the subscriptions and their order.
@@ -322,7 +325,7 @@ struct AIModelsView: View {
     @State private var hasInUse = false
     @State private var subs: [String] = []
     @State private var fallback: PersonalSettings.Fallback?
-    /// Every provider's effective switch mode ("auto": Taskdesk moves a task there by itself, "ask": only after you approve it).
+    /// Every provider's effective switch mode ("auto": Dreamshift moves a task there by itself, "ask": only after you approve it).
     @State private var switchModes: [String: String] = [:]
     @State private var routeMode: String?
     /// Compact long chats at 1M (true) or 400k (false); nil: not read yet.
@@ -373,9 +376,39 @@ struct AIModelsView: View {
 
     private var isAuto: Bool { use == nil || use?.provider == "auto" || use?.model == "auto" }
 
-    /// The ready subscriptions in the server's order (web/SubscriptionOrder.tsx `readySubscriptions`): Claude by its accounts.
+    /// Flat hybrid priority order (web/flatorder.ts): every usable Claude account (`claude:<id>`), every account of
+    /// multi-account providers (Codex, Antigravity), and every single provider in one flat list.
     private var readySubs: [String] {
-        subs.filter { id in id == "claude" ? !shown.isEmpty : (providers ?? []).contains { $0.id == id && $0.ready } }
+        var items: [(id: String, base: String)] = shown.map { ("claude:\($0.id)", "claude") }
+        for p in providers ?? [] where p.id != "claude" {
+            let base = (p.kind == "codex" || p.kind == "antigravity") ? p.kind : p.id
+            if let accts = p.accounts, accts.count > 1 {
+                for a in accts { items.append((a.id, base)) }
+            } else {
+                items.append((p.id, base))
+            }
+        }
+        let saved = (fallback?.order.isEmpty == false ? fallback?.order : nil) ?? subs
+        let byId = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
+        let explicitBases = Set(saved.compactMap { id -> String? in
+            guard let it = byId[id], it.id != it.base else { return nil }
+            return it.base
+        })
+        var out: [String] = []
+        var seen = Set<String>()
+        func push(_ id: String) { if byId[id] != nil && seen.insert(id).inserted { out.append(id) } }
+        for raw in saved {
+            if let direct = byId[raw] {
+                push(direct.id)
+                if direct.id == direct.base && !explicitBases.contains(direct.base) {
+                    for sib in items where sib.base == direct.base { push(sib.id) }
+                }
+            } else if !explicitBases.contains(raw) {
+                for sib in items where sib.base == raw { push(sib.id) }
+            }
+        }
+        for it in items { push(it.id) }
+        return out
     }
 
     private var shown: [AccountUsage] {
@@ -383,7 +416,7 @@ struct AIModelsView: View {
     }
 
     private var vendorSections: [ProviderUsage.VendorSection] {
-        ProviderUsage.byVendor(providers ?? [])
+        ProviderUsage.byVendor(providers ?? providerPreview)
     }
 
     /// One section of the page: the Claude accounts or a vendor of providers, all as equals.
@@ -416,7 +449,7 @@ struct AIModelsView: View {
                     Label(note, systemImage: "checkmark.circle").font(.footnote).foregroundStyle(Palette.inkMuted)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                if accounts == nil && error == nil {
+                if accounts == nil && error == nil && vendorSections.isEmpty && providerError == nil {
                     VStack(alignment: .leading, spacing: 12) {
                         ProviderCardSkeleton(index: 0)
                         ProviderCardSkeleton(index: 1)
@@ -425,7 +458,7 @@ struct AIModelsView: View {
                     .padding(.top, 8)
                 } else {
                     topBlock
-                    if shown.isEmpty && vendorSections.isEmpty && !loadingProviders {
+                    if shown.isEmpty && vendorSections.isEmpty && !loadingProviders && providerError == nil && accounts != nil {
                         Text(ProviderUsage.noProvider).font(.subheadline).foregroundStyle(Palette.inkFaint)
                             .multilineTextAlignment(.center).padding(.top, 24)
                     }
@@ -465,10 +498,19 @@ struct AIModelsView: View {
                             }
                         }
                     }
-                    if loadingProviders && vendorSections.isEmpty && accounts != nil {
+                    if accounts == nil && error == nil {
+                        ProviderCardSkeleton(index: 0)
+                    }
+                    if let providerError {
+                        Button { Task { await load(refresh: false) } } label: {
+                            Label(providerError + " · " + tr("Retry"), systemImage: "arrow.clockwise")
+                                .font(.footnote).foregroundStyle(Palette.inkMuted)
+                        }
+                    } else if loadingProviders {
+                        ProviderCardSkeleton(index: 1)
                         ShimmerText(tr("Checking providers…"), font: .caption)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 4).padding(.top, 6)
+                        .padding(.horizontal, 4).padding(.top, 2)
                     }
                     // A Developer detail, as on the web (`devOn &&` around Compact long chats at).
                     if fullContext != nil, ListSettings.developer(store.personal) { advancedBlock }
@@ -586,9 +628,15 @@ struct AIModelsView: View {
                         .font(.caption).foregroundStyle(Palette.inkFaint).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            if readySubs.count > 1 {
+            if providers != nil && accounts != nil && readySubs.count > 1 {
                 Divider().overlay(Palette.line)
                 subscriptionOrder
+            } else if (loadingProviders || (accounts == nil && error == nil)) && (providerPreview.count + shown.count) > 1 {
+                Divider().overlay(Palette.line)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(tr(A.subscriptionOrder)).font(.subheadline).foregroundStyle(Palette.ink)
+                    SkeletonRows(count: 2, meta: false, trailing: .badge)
+                }
             }
         }
         .padding(14)
@@ -639,7 +687,14 @@ struct AIModelsView: View {
     /// Use … first, Sign in / Sign in again, Edit, Replace / Enter key, Remove. Codex and Antigravity signed in with a
     /// subscription (`showsAccounts`) have no card of their own: one row per account, drawn like a Claude account's.
     @ViewBuilder private func providerCard(_ p: ProviderUsage) -> some View {
-        if p.showsAccounts {
+        if providers == nil {
+            if p.showsAccounts {
+                let logo = ModelRows.logoKey(ModelRows.Provider(id: p.id, name: p.name, kind: p.kind, ready: p.ready, agent: p.agent))
+                ProviderUsageCard(provider: p, account: .init(logo: logo, inUse: false, onPick: nil))
+            } else {
+                ProviderUsageCard(provider: p)
+            }
+        } else if p.showsAccounts {
             let rows = p.accountRows
             let old = p.inUseId()
             ForEach(Array(rows.enumerated()), id: \.element.id) { i, a in providerAccountCard(a, agent: p, pos: i, inUse: ProvidersPage.rowInUse(inUse, has: hasInUse, id: a.id) ?? (a.id == old)) }
@@ -1106,10 +1161,11 @@ struct AIModelsView: View {
                     Text("\(i + 1)").font(.caption.monospacedDigit()).foregroundStyle(Palette.inkFaint) // i18n-ignore
                     Text(subName(id)).font(.subheadline).foregroundStyle(Palette.ink).lineLimit(1)
                     Spacer(minLength: 4)
-                    let ask = (switchModes[id] ?? "auto") == "ask"
+                    let base = id.hasPrefix("claude:") ? "claude" : (id.hasPrefix("codex-") ? "codex" : (id.hasPrefix("antigravity-") ? "antigravity" : id))
+                    let ask = (switchModes[id] ?? switchModes[base] ?? "auto") == "ask"
                     Button { Task { await setMode(id, ask ? "auto" : "ask") } } label: { Text(ask ? tr("Ask first") : tr("Auto")).font(.caption) }
                         .buttonStyle(.bordered).controlSize(.mini)
-                        .accessibilityLabel(ask ? tr("Asks first before it is used. Click to let Taskdesk switch to it automatically.") : tr("Taskdesk switches to it automatically. Click to ask first instead."))
+                        .accessibilityLabel(ask ? tr("Asks first before it is used. Click to let Dreamshift switch to it automatically.") : tr("Dreamshift switches to it automatically. Click to ask first instead."))
                     Button { Task { await move(id, -1) } } label: { Image(systemName: "arrow.up") }
                         .buttonStyle(.borderless).disabled(i == 0).accessibilityLabel(tr("Move up"))
                     Button { Task { await move(id, 1) } } label: { Image(systemName: "arrow.down") }
@@ -1134,7 +1190,20 @@ struct AIModelsView: View {
     }
 
     private func subName(_ id: String) -> String {
-        id == "claude" ? "Claude" : ((providers ?? []).first { $0.id == id }?.name ?? id) // i18n-ignore: a product name
+        if id.hasPrefix("claude:") {
+            let cid = String(id.dropFirst("claude:".count))
+            let a = shown.first { $0.id == cid }
+            return (a?.email.isEmpty == false ? a!.email : "Claude") // i18n-ignore: email or product name
+        }
+        if id == "claude" { return "Claude" } // i18n-ignore: a product name
+        for p in providers ?? [] {
+            let fallbackLabel = p.kind == "codex" ? "ChatGPT" : (p.kind == "antigravity" ? "Google Antigravity" : p.name)
+            if p.id == id { return (p.email?.isEmpty == false ? p.email! : fallbackLabel) }
+            if let a = p.accounts?.first(where: { $0.id == id }) {
+                return (a.email?.isEmpty == false ? a.email! : fallbackLabel)
+            }
+        }
+        return id
     }
 
     private func pickDefault(provider: String, model: String?) async {
@@ -1169,16 +1238,15 @@ struct AIModelsView: View {
         }
     }
 
-    /// Moves a subscription one up or down among the ready ones; the others keep their place after them (web `reorder`).
+    /// Moves one account or provider up or down in the flat hybrid priority list (web/ModelsPage.tsx `saveFlatOrder`).
     private func move(_ id: String, _ delta: Int) async {
-        var ready = readySubs
-        guard let i = ready.firstIndex(of: id), i + delta >= 0, i + delta < ready.count else { return }
-        ready.swapAt(i, i + delta)
-        let order = ready + subs.filter { !ready.contains($0) }
-        let was = subs
-        subs = order
+        var order = readySubs
+        guard let i = order.firstIndex(of: id), i + delta >= 0, i + delta < order.count else { return }
+        order.swapAt(i, i + delta)
+        let was = fallback
+        fallback = .init(by: fallback?.by ?? "order", order: order, modes: fallback?.modes)
         let ok = await saveFallback(["order": order])
-        if !ok { subs = was }
+        if !ok { fallback = was }
     }
 
     @discardableResult private func saveFallback(_ change: [String: Any]) async -> Bool {
@@ -1200,39 +1268,86 @@ struct AIModelsView: View {
     private func load(refresh: Bool) async {
         #if targetEnvironment(simulator)
         // Give each subscription its own screenshot without needing a live sign-in on CI.
-        if let kind = UserDefaults.standard.string(forKey: "demoAccounts") {
+        if let demo = UserDefaults.standard.string(forKey: "demoAccounts") {
+            let kind = demo == "progress" ? "codex" : demo
             let now = Date().timeIntervalSince1970 * 1000
             let grok = kind == "acp"
             let google = kind == "antigravity"
             let name = grok ? "Grok Build" : (google ? "Antigravity" : "Codex")
             let plan = grok ? "SuperGrok" : (google ? "Google AI Pro" : "ChatGPT Plus")
             accounts = []
-            providers = [ProviderUsage(runningTasks: 2, checkedAt: now, id: grok ? "grok-build" : kind,
+            let sample = ProviderUsage(runningTasks: 2, checkedAt: now, id: grok ? "grok-build" : kind,
                 kind: kind, name: name, agent: grok ? "grok-build" : nil, email: "alex@example.com",
                 plan: plan, ready: true, status: tr("Signed in"),
                 usage: [.init(group: "", window: "5h", pct: kind == "codex" ? 85 : 35, resetsAt: now + 7200000)],
-                cap: .init(fiveHour: 80), subscription: true)]
+                cap: .init(fiveHour: 80), subscription: true)
+            if demo == "progress" {
+                // Capture the same list before the first reply, during a slow check and once complete.
+                let second = ProviderUsage(id: "antigravity", kind: "antigravity", name: "Antigravity",
+                    email: "sam@example.com", plan: "Google AI Pro", ready: true, status: tr("Signed in"))
+                loadingProviders = true
+                let page = try? await ProviderProgress.load(page: {
+                    try await Task.sleep(for: .seconds(14))
+                    return ProvidersPage(providers: [sample, second])
+                }, index: {
+                    .init(providers: [sample, second].map { .init(id: $0.id, kind: $0.kind, accountIds: nil) })
+                }, status: { id in
+                    try await Task.sleep(for: .seconds(id == sample.id ? 6 : 16))
+                    return id == sample.id ? sample : second
+                }, preview: { rows in
+                    await MainActor.run { providerPreview = rows }
+                })
+                providers = page?.providers
+                loadingProviders = false
+            } else {
+                providers = [sample]
+            }
             return
         }
         #endif
         guard let api = store.api else { return }
+        let request = UUID()
+        loadID = request
+        let firstLoad = providers == nil
+        providerError = nil
         loadingProviders = true
         await withTaskGroup(of: Void.self) { group in
             group.addTask {
                 do {
                     let list = try await api.accounts(refresh: refresh)
                     await MainActor.run {
+                        guard request == loadID, !Task.isCancelled else { return }
                         withAnimation(.snappy) { accounts = list; error = nil }
                     }
                 } catch {
-                    await MainActor.run { self.error = error.localizedDescription }
+                    await MainActor.run {
+                        guard request == loadID, !Task.isCancelled else { return }
+                        self.error = error.localizedDescription
+                    }
                 }
             }
             group.addTask {
                 do {
-                    let page = try await api.providersPage()
+                    let page: ProvidersPage
+                    if firstLoad && !refresh {
+                        page = try await ProviderProgress.load(
+                            page: { try await api.providersPage() },
+                            index: { try await api.providerIndex() },
+                            status: { try await api.providerStatus($0) }
+                        ) { rows in
+                            await MainActor.run {
+                                guard request == loadID, !Task.isCancelled else { return }
+                                providerPreview = rows
+                            }
+                        }
+                    } else {
+                        // Keep the last complete list visible during refresh.
+                        page = try await api.providersPage(refresh: refresh)
+                    }
                     await MainActor.run {
+                        guard request == loadID, !Task.isCancelled else { return }
                         withAnimation(.snappy) {
+                            providerPreview = []
                             providers = page.providers
                             loadingProviders = false
                             use = page.use
@@ -1244,9 +1359,9 @@ struct AIModelsView: View {
                         }
                     }
                 } catch {
-                    // Older servers do not expose GET /api/providers to the phone: keep Claude accounts working cleanly.
                     await MainActor.run {
-                        if providers == nil { providers = [] }
+                        guard request == loadID, !Task.isCancelled else { return }
+                        providerError = error.localizedDescription
                         loadingProviders = false
                     }
                 }
@@ -1256,6 +1371,7 @@ struct AIModelsView: View {
                 let list = (try? await api.models()) ?? []
                 let personal = try? await api.personalSettings()
                 await MainActor.run {
+                    guard request == loadID, !Task.isCancelled else { return }
                     if !list.isEmpty { models = list }
                     if let personal {
                         routeMode = personal.routeMode
@@ -1305,8 +1421,11 @@ struct ProvidersPage: Decodable {
 }
 
 extension API {
-    func providersPage() async throws -> ProvidersPage {
-        try JSONDecoder().decode(ProvidersPage.self, from: await send("/api/providers", timeout: 35))
+    func providerIndex() async throws -> ProviderProgress.Index {
+        try JSONDecoder().decode(ProviderProgress.Index.self, from: await send("/api/providers?fast=1", timeout: 10))
+    }
+    func providersPage(refresh: Bool = false) async throws -> ProvidersPage {
+        try JSONDecoder().decode(ProvidersPage.self, from: await send(refresh ? "/api/providers?refresh=1" : "/api/providers", timeout: 35))
     }
     /// Prioritize the selected account until it runs out.
     func useForNew(agent: String, account: String) async throws {
@@ -1927,7 +2046,7 @@ private struct UsageCard: View {
     }
 }
 
-/// The usage cap of a Claude account (the web's CapForm): up to how much of each window its tasks use; empty is no cap.
+/// The usage cap of a Claude account (the web's CapForm): up to how much of each window its tasks use; empty, 0 or 100 is no cap.
 private struct CapForm: View {
     let cap: AccountUsage.Cap?
     let onCancel: () -> Void
@@ -1956,7 +2075,7 @@ private struct CapForm: View {
                 Button { onSave(AccountMenu.capValue(five), AccountMenu.capValue(week)) } label: { CapsuleLabel(tr("Save"), primary: true) }
                     .buttonStyle(PressableStyle()).disabled(invalid).opacity(invalid ? 0.5 : 1)
             }
-            Text(tr("Empty: no cap, up to the limit")).font(.caption).foregroundStyle(Palette.inkFaint)
+            Text(tr("Empty, 0 or 100: no cap, up to the limit")).font(.caption).foregroundStyle(Palette.inkFaint)
         }
         .onAppear {
             guard !started else { return }
@@ -2045,7 +2164,7 @@ private struct ShareChip: View {
 
 
 /// A task's limit row (pending "limit"): the accounts the person may use, to put one first ("Use this account"; the
-/// tasks that wait on a limit go on), and for a login Claude rejected "Sign in again" (Taskdesk's automatic re-login).
+/// tasks that wait on a limit go on), and for a login Claude rejected "Sign in again" (Dreamshift's automatic re-login).
 struct AccountSwitchView: View {
     /// The task waits for an expired login (else for a usage limit): the lede says so.
     let login: Bool
@@ -2170,7 +2289,7 @@ struct AccountSwitchView: View {
         Task {
             do {
                 try await api.reloginAccount(id)
-                withAnimation(.snappy) { note = tr("Taskdesk signs {name} in again by itself; its own chat shows how it goes.", ["name": a.title]); error = nil }
+                withAnimation(.snappy) { note = tr("Dreamshift signs {name} in again by itself; its own chat shows how it goes.", ["name": a.title]); error = nil }
             } catch {
                 self.error = error.localizedDescription
             }

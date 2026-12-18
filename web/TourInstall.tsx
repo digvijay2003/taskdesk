@@ -1,4 +1,4 @@
-// What Taskdesk installs, as an inline list where it is needed (server/installer.ts): the AI account step installs
+// What Dreamshift installs, as an inline list where it is needed (server/installer.ts): the AI account step installs
 // Claude Code when Claude is picked, the GitHub step the GitHub CLI (and on a Mac offers Apple's Command Line Tools).
 // One calm list instead of a terminal. Each item shows a spinner while it installs and a tick when it is there; items already there are ticked at
 // once. A progress bar and one line say what happens now; the installers' own output stays behind "Details". An item
@@ -97,7 +97,7 @@ export function InstallList({ only, onStatus, onReady, autoStart = false, enterS
   const apple = needed.find((i) => i.id === 'clt' && i.state === 'running');
   return (
     <div className="ti">
-      <ul className="tour-checks" aria-label={tr('What Taskdesk needs')}>
+      <ul className="tour-checks" aria-label={tr('What Dreamshift needs')}>
         {shown.items.map((i) => (
           <li key={i.id} className={`tour-check ${markOf(i)}`}>
             <span className="tour-check-mark">

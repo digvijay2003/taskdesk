@@ -3,14 +3,14 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- The Taskdesk network starts its node again when the phone changes networks (MeshNode). -->
+    <!-- The Dreamshift network starts its node again when the phone changes networks (MeshNode). -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Voice messages and dictation (asked on the first tap on the mic). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Protected: every approval asks for fingerprint, face or the screen lock (secure/Keys.kt). -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
-    <!-- Pairing: a Taskdesk code is scanned in the app (ui/QrScanner.kt), asked on the pairing screen; the attach menu's
+    <!-- Pairing: a Dreamshift code is scanned in the app (ui/QrScanner.kt), asked on the pairing screen; the attach menu's
          Camera asks for it too (with CAMERA declared, Android refuses the camera app without it). -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
@@ -39,9 +39,9 @@
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="false"
-        android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher"
-        android:label="Taskdesk"
+        android:icon="@mipmap/ic_launcher_dreamshift"
+        android:roundIcon="@mipmap/ic_launcher_dreamshift"
+        android:label="Dreamshift"
         android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
         android:theme="@style/Theme.Taskdesk"
@@ -52,23 +52,24 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
+            <!-- Each link below also under the new name, dreamshift:// (DeepLink.kt makes it taskdesk:// for the handlers). The
+                 data elements of one filter combine as every scheme with every host, so with one host per filter the second
+                 scheme adds exactly dreamshift://<that host> and nothing else. -->
             <!-- An old pairing link (taskdesk://pair, a pairing over Tailscale): the app opens and says how to get a phone code. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="taskdesk" android:host="pair" />
+                <data android:scheme="dreamshift" />
             </intent-filter>
-            <!-- An invite link of the Taskdesk network (Settings › Environments › Taskdesk network › Add a phone, docs/mesh.md). -->
+            <!-- An invite link of the Dreamshift network (Settings › Environments › Dreamshift network › Add a phone, docs/mesh.md). -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="taskdesk" android:host="join" />
+                <data android:scheme="dreamshift" />
             </intent-filter>
             <!-- A share link of a page on the server (docs/mesh.md "Pages and links", NetLinks.kt): taskdesk://netshare/<id>,
                  and the older taskdesk://share/<id>; it opens in the app's preview. -->
@@ -77,12 +78,14 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="taskdesk" android:host="netshare" />
+                <data android:scheme="dreamshift" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="taskdesk" android:host="share" />
+                <data android:scheme="dreamshift" />
             </intent-filter>
             <!-- A connector's sign-in in the in-app browser tab ends here (Settings › Connectors, server logins.ts APP_RETURN). -->
             <intent-filter>
@@ -90,6 +93,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="taskdesk" android:host="logins" />
+                <data android:scheme="dreamshift" />
             </intent-filter>
             <!-- The share sheet: text, links, photos and files from another app start a new task. -->
             <intent-filter>
@@ -103,6 +107,35 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
+
+        <!-- v0.6.0 switchable launcher aliases (BrandReveal.kt): dev.dreamshift.mobile is a fresh Dreamshift Play app,
+             so .LauncherDreamshift is enabled by default; .LauncherTaskdesk remains available for reveal testing. -->
+        <activity-alias
+            android:name=".LauncherTaskdesk"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher"
+            android:label="Taskdesk"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherDreamshift"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_dreamshift"
+            android:roundIcon="@mipmap/ic_launcher_dreamshift"
+            android:label="Dreamshift"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <!-- Verification codes: an otpauth:// link (a site's QR code, a tapped link) to keep in a vault (docs/passwords.md). -->
         <activity
@@ -119,11 +152,11 @@
         </activity>
 
 
-        <!-- Taskdesk's own vaults fill other apps and browsers (docs/passwords.md, "On the phone"): the autofill service,
+        <!-- Dreamshift's own vaults fill other apps and browsers (docs/passwords.md, "On the phone"): the autofill service,
              the Credential Manager provider (Android 14+) and the one screen both open, which asks for the approval. -->
         <service
             android:name=".autofill.TaskdeskAutofill"
-            android:label="Taskdesk"
+            android:label="Dreamshift"
             android:permission="android.permission.BIND_AUTOFILL_SERVICE"
             android:exported="true">
             <intent-filter>
@@ -133,8 +166,8 @@
         </service>
         <service
             android:name=".autofill.TaskdeskCredentials"
-            android:label="Taskdesk"
-            android:icon="@mipmap/ic_launcher"
+            android:label="Dreamshift"
+            android:icon="@mipmap/ic_launcher_dreamshift"
             android:permission="android.permission.BIND_CREDENTIAL_PROVIDER_SERVICE"
             android:exported="true"
             tools:targetApi="34">

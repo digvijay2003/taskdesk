@@ -31,7 +31,7 @@ if (Get-Command gh -ErrorAction SilentlyContinue) { P gh ((gh auth status --host
 if (Get-Command claude -ErrorAction SilentlyContinue) { P claude ((claude auth status 2>$null) -join ' ') }
 P pwlook 1
 foreach ($d in 'Downloads', 'Desktop', 'Documents') { $p = Join-Path $UH $d; if (Test-Path $p) { P pwread $d; Get-ChildItem -LiteralPath $p -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt (Get-Date).AddDays(-120) -and $_.Name -match '__PW_FILE__' } | Select-Object -First 30 | ForEach-Object { Write-Output ('pwfile' + $TAB + $_.Length + $TAB + $_.FullName) } } }
-# Connectors and memory: no Taskdesk command line here, so their names and counts in one line the server reads.
+# Connectors and memory: no Dreamshift command line here, so their names and counts in one line the server reads.
 $sv = Servers $false
 $notes = @(MemFiles | Where-Object { $_.f.Name -ne 'MEMORY.md' }).Count
 $j = @{ v = 1; servers = $sv; notes = $notes } | ConvertTo-Json -Compress -Depth 8

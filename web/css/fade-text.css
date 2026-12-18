@@ -1,0 +1,21 @@
+/* Clipped single-line bare text fades at the right edge instead of ending in an ellipsis. The fade shows only while the
+   text overflows: a scroll timeline on the text box is active only when the box can scroll, so text that fits stays
+   sharp. Browsers without scroll timelines keep the ellipsis. Put it on the text span, never on a box that paints a
+   background, border or shadow. */
+.fade-text, .phone .fade-text { overflow: hidden; text-overflow: ellipsis; }
+@supports (animation-timeline: scroll()) {
+  .fade-text, .phone .fade-text {
+    text-overflow: clip;
+    animation: fade-text-edge linear both;
+    animation-timeline: scroll(self inline);
+  }
+}
+@keyframes fade-text-edge {
+  from, to {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 1.5em), transparent); /* design-lint: allow a mask, not a color */
+    mask-image: linear-gradient(to right, #000 calc(100% - 1.5em), transparent); /* design-lint: allow a mask, not a color */
+  }
+}
+.title-btn-name { display: inline-block; max-width: 100%; vertical-align: bottom; }
+.title-btn:has(.title-face) .title-btn-name { max-width: calc(100% - 40px); }
+.title-btn.open .title-btn-name { white-space: normal; animation: none; }

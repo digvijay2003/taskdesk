@@ -4,10 +4,10 @@ import LocalAuthentication
 import Security
 import SwiftUI
 
-/// Website logins from 1Password (server/sitelogins.ts, docs/logins.md). Agents in the server browser ask Taskdesk to
+/// Website logins from 1Password (server/sitelogins.ts, docs/logins.md). Agents in the server browser ask Dreamshift to
 /// fill a login; vaults "on request" need an approval here. Their service-account tokens are stored on the server only
 /// sealed to a P-256 key in this iPhone's Secure Enclave (server/sealed.ts: ECDH, HKDF-SHA256, AES-GCM). Approve opens
-/// them after Face ID and hands them over for that one request: Taskdesk fetches the approved site's login(s) with them
+/// them after Face ID and hands them over for that one request: Dreamshift fetches the approved site's login(s) with them
 /// and drops the tokens; only those logins stay in its memory for the approval's time.
 enum LoginsKey {
     private static let service = KeychainNames.webLogins
@@ -81,7 +81,7 @@ enum LoginsKey {
     /// The vault's access was made for another iPhone's key. The paired Mac hands it to this iPhone by itself within a
     /// few minutes while it is online (companion mode, server/itemsonmac.ts items-share).
     static func otherKey(_ vault: String) -> Error {
-        APIError.http(0, tr("“{vault}” is not handed to this phone yet: it still opens only on the phone it was set up with. Keep your computer on with Taskdesk running for a few minutes; it hands the vault over by itself. Then approve again. (A vault without a computer copy needs its setup again on this phone.)", ["vault": vault]))
+        APIError.http(0, tr("“{vault}” is not handed to this phone yet: it still opens only on the phone it was set up with. Keep your computer on with Dreamshift running for a few minutes; it hands the vault over by itself. Then approve again. (A vault without a computer copy needs its setup again on this phone.)", ["vault": vault]))
     }
 
     /// Checks an item read from 1Password here against the signed item: the id, the title, and a login's own host
@@ -233,7 +233,7 @@ struct LoginGrantItem: Codable, Identifiable {
         }
     }
 }
-/// `manager`: onepassword, bitwarden, keepassxc, or taskdesk (Taskdesk's own vaults, listed under Your vaults instead).
+/// `manager`: onepassword, bitwarden, keepassxc, or taskdesk (Dreamshift's own vaults, listed under Your vaults instead).
 struct LoginVaultInfo: Codable, Identifiable { var slug: String; var name: String; var account: String?; var tier: String; var items: Int?; var indexedAt: Double?; var sealedTo: String?; var manager: String?; var id: String { slug } }
 struct LoginKeyInfo: Codable { var publicKey: String; var code: String }
 /// A computer set up for passwords: `platform` mac, windows or linux and `presence` touchid, hello or dialog (how it
@@ -255,7 +255,7 @@ struct WebLoginsPage: Codable {
     var relink: LoginRelink?
     /// This iPhone's own sealed copy of each on-request token, to seal to the paired Mac's logins key (MacView.swift).
     var macSeal: [String: SealedToken?]?
-    /// This iPhone's keep copy of each Taskdesk vault the linked computer has none of yet: sealed to the computer here,
+    /// This iPhone's keep copy of each Dreamshift vault the linked computer has none of yet: sealed to the computer here,
     /// so both devices show and open the same vaults (MacView.swift addMacLogins, server/pwstore.ts macKeepNeeds).
     var macKeep: [String: SealedToken?]?
     var vaults: [LoginVaultInfo]
@@ -335,7 +335,7 @@ extension SealedToken {
     var dict: [String: Any] { ["v": v, "epk": epk, "box": box, "kid": kid] }
 }
 
-/// Reads a vault's list with the SDK and sends it to Taskdesk (no secrets), keeping what it read for next time.
+/// Reads a vault's list with the SDK and sends it to Dreamshift (no secrets), keeping what it read for next time.
 @MainActor
 func sendList(api: API, person: String, slug: String, name: String, token: String) async throws -> (items: Int, failed: String?) {
     let r = try await OnePassword.shared.listing(token: token, vault: name, known: KnownLists.of(person, slug))
@@ -360,7 +360,7 @@ struct WebLoginsSections: View {
     @State private var other: String?
     @State private var removing: LoginVaultInfo?
 
-    /// The connected password managers' vaults (Taskdesk's own vaults are under Your vaults).
+    /// The connected password managers' vaults (Dreamshift's own vaults are under Your vaults).
     private var connected: [LoginVaultInfo] { page.vaults.filter { $0.manager != "taskdesk" } }
 
     var body: some View {
@@ -452,7 +452,7 @@ struct WebLoginsSections: View {
         }
     }
 
-    /// Reads the lists of the vaults this iPhone holds a token for and sends them to Taskdesk (Face ID once).
+    /// Reads the lists of the vaults this iPhone holds a token for and sends them to Dreamshift (Face ID once).
     private func syncLists() async {
         guard let api = store.api, page.listTokens?.isEmpty == false else { return }
         busy = "lists"
@@ -502,17 +502,17 @@ struct WebLoginsSections: View {
                     }
                 }
                 Text(s.reason).font(.body)
-                Text(s.kind == "logins-change" ? "\(s.task) · " + tr("your computer makes this change") : s.card != nil ? "\(s.task) · " + (s.card!.submit ? tr("one payment, Taskdesk presses pay") : tr("one payment")) : "\(s.task) · \((s.minutes ?? 120) / 60) h · " + tr("only these logins")).font(.caption).foregroundStyle(.secondary)
+                Text(s.kind == "logins-change" ? "\(s.task) · " + tr("your computer makes this change") : s.card != nil ? "\(s.task) · " + (s.card!.submit ? tr("one payment, Dreamshift presses pay") : tr("one payment")) : "\(s.task) · \((s.minutes ?? 120) / 60) h · " + tr("only these logins")).font(.caption).foregroundStyle(.secondary)
             } else if cannot {
                 Text(tr("Change in 1Password")).font(.subheadline.weight(.semibold))
-                Text(tr("This change cannot be shown as it would be signed. Update Taskdesk on the server, then look again.")).font(.caption).foregroundStyle(.red)
+                Text(tr("This change cannot be shown as it would be signed. Update Dreamshift on the server, then look again.")).font(.caption).foregroundStyle(.red)
             } else {
                 Text(g.kind == "card" ? tr("Pay on {sites}", ["sites": g.sites.joined(separator: ", ")]) + (g.amount.map { " · \($0)" } ?? "") : g.sites.joined(separator: ", ")).font(.subheadline.weight(.semibold))
                 ForEach(Array(g.items.enumerated()), id: \.offset) { _, i in
                     Label("\(i.id == nil ? tr("Any login for {host}", ["host": i.host]) : i.title) · \(g.vaultNames?[i.vault] ?? i.vault)", systemImage: g.kind == "card" ? "creditcard" : "key").font(.caption) // i18n-ignore
                 }
                 Text(g.reason).font(.body)
-                Text(g.kind == "card" ? "\(g.taskTitle) · " + (g.submit == true ? tr("one payment, Taskdesk presses pay") : tr("one payment")) : "\(g.taskTitle) · \(g.minutes / 60) h").font(.caption).foregroundStyle(.secondary)
+                Text(g.kind == "card" ? "\(g.taskTitle) · " + (g.submit == true ? tr("one payment, Dreamshift presses pay") : tr("one payment")) : "\(g.taskTitle) · \(g.minutes / 60) h").font(.caption).foregroundStyle(.secondary)
             }
             if !g.opens.isEmpty {
                 // An on-request vault hands its whole token over for the fetch: that is what Face ID opens here.
@@ -690,7 +690,7 @@ struct AddVaultSheet: View {
         do {
             // The phone keeps this one for itself (also for a free vault: the server gets the read-only token).
             let sealed = try LoginsKey.seal(t, to: mine, .keep, person: page.person, vault: slug)
-            // Its token stays here for reading and changes: never handed to Taskdesk (the free tier sends a read-only one).
+            // Its token stays here for reading and changes: never handed to Dreamshift (the free tier sends a read-only one).
             ItemVaults.add(page.person, [slug])
             var body: [String: Any] = ["name": pick, "account": account, "tier": free ? "free" : "item", "sealed": sealed.dict]
             if free { body["token"] = readOnly.trimmingCharacters(in: .whitespacesAndNewlines) }

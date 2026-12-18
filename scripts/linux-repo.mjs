@@ -59,13 +59,13 @@ export function packageStanza(control, { filename, size, sha256, md5 }) {
 /** apt's Release text for the index files (name → Buffer). `suite` is the flat repository's directory ("desktop/"). */
 export function releaseText(files, { suite, date = new Date(), archs = 'amd64 arm64' }) {
   const lines = [
-    'Origin: Taskdesk',
-    'Label: Taskdesk',
+    'Origin: Dreamshift',
+    'Label: Dreamshift',
     `Suite: ${suite}`,
     `Codename: ${suite}`,
     `Architectures: ${archs}`,
     `Date: ${date.toUTCString().replace('GMT', 'UTC')}`,
-    'Description: Taskdesk desktop app',
+    'Description: Dreamshift desktop app',
   ];
   for (const [algo, field] of [['md5', 'MD5Sum'], ['sha256', 'SHA256']]) {
     lines.push(`${field}:`);

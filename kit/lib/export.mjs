@@ -1,6 +1,6 @@
-// `taskdesk export-to <ssh host>`: the same Claude setup on a Taskdesk server, for one person's own Linux user
+// `taskdesk export-to <ssh host>`: the same Claude setup on a Dreamshift server, for one person's own Linux user
 // (td-<person>), and the server becomes the one owner of every connector. Runs on the Mac. It links the server's kit
-// (/opt/taskdesk/kit, installed by Taskdesk's install-server.sh), copies the connectors, their keys from the Keychain, the Google logins, Claude Code's connector logins
+// (/opt/taskdesk/kit, installed by Dreamshift's install-server.sh), copies the connectors, their keys from the Keychain, the Google logins, Claude Code's connector logins
 // (mcpOAuth, into the gateway's own store), the global CLAUDE.md (plus a server addendum), the skills, the memory and
 // the portable parts of ~/.claude/settings.json, and starts the connector gateway (lib/gateway.mjs) as a service.
 // Keys travel only inside ssh's stdin, never as arguments and never on the screen. With --use-server the Mac then
@@ -28,15 +28,15 @@ export const isOAuth = c => (c.type === 'http' || c.type === 'sse') && !secretsO
 
 /** Settings that make sense on a Linux server. Hooks are left out: the kit's are macOS-only (focus, lid-awake). */
 const SETTINGS_KEYS = ['permissions', 'enabledPlugins', 'extraKnownMarketplaces', 'skipDangerousModePermissionPrompt', 'cleanupPeriodDays']
-/** Skills not copied: the desktop app's own (synced per account) and Taskdesk's, which Taskdesk installs on the server. */
+/** Skills not copied: the desktop app's own (synced per account) and Dreamshift's, which Dreamshift installs on the server. */
 export const SKIP_SKILLS = ['synced', 'ui-walkthrough']
 /** CLAUDE.md on the server: the Mac's, then this import of the server's kit (assets/server-claude.md). */
-/** Where a Taskdesk server keeps its kit (install-server.sh, updated with every deploy). */
+/** Where a Dreamshift server keeps its kit (install-server.sh, updated with every deploy). */
 export const SERVER_KIT = '/opt/taskdesk/kit'
 export const SERVER_ADDENDUM = `@${SERVER_KIT}/assets/server-claude.md\n`
 
 /** The Mac's imports of the kit's profile rules (`@/Users/…/kit/profiles/<p>/CLAUDE.md`) point to a Mac path the
- *  server does not have; on a Taskdesk server the kit is at /opt/taskdesk/kit, so they point there (pure). */
+ *  server does not have; on a Dreamshift server the kit is at /opt/taskdesk/kit, so they point there (pure). */
 export const serverImports = md => md.replace(/^@\S*\/profiles\/([A-Za-z0-9_-]+)\/CLAUDE\.md[ \t]*$/gm, `@${SERVER_KIT}/profiles/$1/CLAUDE.md`)
 
 /** A path inside this kit (a skill linked by setup): its path relative to the kit, else null. */
@@ -49,7 +49,7 @@ export function kitPath(p, kit = KIT) {
     return null
   }
 }
-/** The memory folder every session on the server shares (settings.autoMemoryDirectory): the person's Taskdesk memory. */
+/** The memory folder every session on the server shares (settings.autoMemoryDirectory): the person's Dreamshift memory. */
 export const SERVER_MEMORY = STORE_SETTING
 
 const sameJson = (a, b) => JSON.stringify(sortKeys(a)) === JSON.stringify(sortKeys(b))
@@ -142,7 +142,7 @@ export function importBundle(b, { claude = 'claude', plugins = true } = {}) {
   const lines = []
   const ok = (what, name) => lines.push(`  ✓ ${what} ${name}`)
   const bad = (what, name, why) => lines.push(`  ✗ ${what} ${name}: ${why}`)
-  // One Linux user per person: this user is that person, its agents (Taskdesk's sessions: CLAUDE.md, settings,
+  // One Linux user per person: this user is that person, its agents (Dreamshift's sessions: CLAUDE.md, settings,
   // connectors in ~/.claude.json) are theirs, gateway.json says so. Their connectors go through the gateway too.
   const forAgents = b.agents !== false
   if (!validPerson(b.person) || !validPort(b.port)) throw new Error('An import needs person and port.')
@@ -151,12 +151,12 @@ export function importBundle(b, { claude = 'claude', plugins = true } = {}) {
   const stored = setSecrets(b.secrets ?? {})
   lines.push(`  ✓ ${stored.length} key(s) in the file store${stored.length ? `: ${stored.sort().join(', ')}` : ''}`)
 
-  // A connector's level (Asks you, Never for agents) is set on the server, in Taskdesk › Connectors: an import keeps it.
+  // A connector's level (Asks you, Never for agents) is set on the server, in Dreamshift › Connectors: an import keeps it.
   const here = loadConnectors()
   const connectors = { ...here, ...(b.connectors ?? {}) }
   for (const [n, c] of Object.entries(b.connectors ?? {})) if (here[n]?.level && c && typeof c === 'object' && !c.level) connectors[n] = { ...c, level: here[n].level }
   // So is the seal of an "Asks you" connector's sign-in (lib/credseal.mjs): only this server knows what it sealed.
-  // Without the mark and with nothing in the clear, Taskdesk deletes the sealed sign-in as left over. A connector
+  // Without the mark and with nothing in the clear, Dreamshift deletes the sealed sign-in as left over. A connector
   // that is now another program or URL does not keep it: the old sign-in does not fit it (defOf).
   const sealed = []
   for (const [n, c] of Object.entries(b.connectors ?? {})) {
@@ -169,7 +169,7 @@ export function importBundle(b, { claude = 'claude', plugins = true } = {}) {
   saveConnectors(connectors)
   ok('connectors.json:', `${Object.keys(b.connectors ?? {}).length} connector(s)`)
 
-  // Nor does it get this computer's older sign-in in the clear (Taskdesk would seal that one over the newer one).
+  // Nor does it get this computer's older sign-in in the clear (Dreamshift would seal that one over the newer one).
   const sealedFiles = new Set(sealed.flatMap(n => credFiles(connectors[n]).map(f => f.path)))
   const gdir = path.join(CONFIG_DIR, 'google')
   if (Object.keys(b.google ?? {}).length) {
@@ -249,11 +249,13 @@ export const asUser = (user, cmd) => `sudo -u ${sq(user)} -H env PATH="$(getent 
 
 /** What runs on the server (as the user), each with its stdin: skills and memory (tar). */
 export const REMOTE = {
-  // The kit of the server's Taskdesk (/opt/taskdesk/kit, updated with every Taskdesk deploy), `taskdesk` on the PATH.
-  kit: 'K=/opt/taskdesk/kit; [ -x "$K/bin/taskdesk" ] || { echo "  ✗ no Taskdesk in $K: install Taskdesk on the server first (scripts/install-server.sh)"; exit 1; }; mkdir -p ~/.local/bin; ln -sfn "$K/bin/taskdesk" ~/.local/bin/taskdesk; echo "  ✓ taskdesk = the server\'s Taskdesk ($K, updated with every Taskdesk deploy)"',
+  // The kit of the server's Dreamshift (/opt/taskdesk/kit, updated with every Dreamshift deploy), `dreamshift` on the PATH.
+  // dreamshift, and its old name taskdesk until CLI_COMPAT_UNTIL (cliname.mjs; the kit's start removes it after that).
+  // A server from before the rename has only bin/taskdesk: it still gets that one.
+  kit: 'K=/opt/taskdesk/kit; [ -x "$K/bin/taskdesk" ] || [ -x "$K/bin/dreamshift" ] || { echo "  ✗ no Dreamshift in $K: install Dreamshift on the server first (scripts/install-server.sh)"; exit 1; }; mkdir -p ~/.local/bin; [ ! -x "$K/bin/dreamshift" ] || ln -sfn "$K/bin/dreamshift" ~/.local/bin/dreamshift; ln -sfn "$K/bin/taskdesk" ~/.local/bin/taskdesk; echo "  ✓ dreamshift = the server\'s Dreamshift ($K, updated with every Dreamshift deploy; taskdesk still works)"',
   uv: 'if command -v uvx >/dev/null; then echo "  ✓ uv $(uv --version | cut -d" " -f2)"; else curl -LsSf https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh >/dev/null 2>&1 && echo "  ✓ uv installed in ~/.local/bin"; fi',
   // Into the user's own ~/.config/taskdesk (700): the kit's normal layout there (docs/server.md › Several people).
-  import: 'umask 077; mkdir -p ~/.config/taskdesk; chmod 700 ~/.config/taskdesk; node /opt/taskdesk/kit/bin/taskdesk _import',
+  import: 'umask 077; mkdir -p ~/.config/taskdesk; chmod 700 ~/.config/taskdesk; K=/opt/taskdesk/kit/bin; node "$K/$([ -x "$K/dreamshift" ] && echo dreamshift || echo taskdesk)" _import',
   // The port this user's gateway has (gateway.json, no secret in it) and the ports in use: one JSON line.
   ports: 'g=$(cat ~/.config/taskdesk/gateway.json 2>/dev/null || echo null); u=$(ss -ltnH 2>/dev/null | awk \'{n=split($4,a,":"); print a[n]}\' | sort -un | paste -sd, -); echo "{\\"gateway\\":$g,\\"used\\":[$u]}"',
   // Skills of the kit itself (links into the kit on the Mac): links into the server's kit, so they update with it.
@@ -292,7 +294,7 @@ export function gatherLocal({ withLogins = true, names: namesOnly = false } = {}
   }
 }
 
-/** This Mac's memory: its Taskdesk memory (lib/memstore.mjs), with Claude Code's own memory folders imported first. */
+/** This Mac's memory: its Dreamshift memory (lib/memstore.mjs), with Claude Code's own memory folders imported first. */
 export function localMemory(_settings, _cwd = process.cwd()) {
   const store = new Store(storeDir(HOME))
   importClaude({ home: HOME, store })
@@ -314,13 +316,13 @@ export function pickPort({ asked, current, used = [] }) {
 
 /**
  * The gateway's address: the desktop app's proxy, <proxy>/gateway (server/gatewayroute.ts forwards to the person's own
- * gateway), for the server's name on the Taskdesk network while the app runs; a full http(s) address as it is. The
- * Taskdesk network is the one way to a server, so there is no other.
+ * gateway), for the server's name on the Dreamshift network while the app runs; a full http(s) address as it is. The
+ * Dreamshift network is the one way to a server, so there is no other.
  */
 export function gatewayUrl(host, { live = readLive() } = {}) {
   if (/^https?:\/\//.test(host)) return host.replace(/\/$/, '')
   if (onMesh(host, live)) return meshGatewayBase(live)
-  throw new Error(`${host} is not the server's name on the Taskdesk network, or the desktop app is not running. Open the desktop app and use the server's name it shows (Settings › Environments › Taskdesk network).`)
+  throw new Error(`${host} is not the server's name on the Dreamshift network, or the desktop app is not running. Open the desktop app and use the server's name it shows (Settings › Environments › Dreamshift network).`)
 }
 
 /** This Mac's person on the server: --person, else the login name. */
@@ -352,13 +354,13 @@ export async function useServer(target, { person = defaultPerson(), say = consol
   let names
   const live = readLive()
   // The key goes to the app's proxy address only while the app that owns it runs.
-  if (!mayCall(url, live)) throw new Error(`The gateway at ${url} is the desktop app's Taskdesk network: open the desktop app and try again.`)
+  if (!mayCall(url, live)) throw new Error(`The gateway at ${url} is the desktop app's Dreamshift network: open the desktop app and try again.`)
   try {
     const r = await f(`${url}/connectors`, { headers: { authorization: `Bearer ${token}`, ...proxyHeaders(url, live) }, signal: AbortSignal.timeout(15_000) })
     if (!r.ok) throw new Error(`HTTP ${r.status}`)
     names = (await r.json()).connectors
   } catch (e) {
-    throw new Error(`The gateway at ${url} does not answer (${e.message}). Is the desktop app running (it connects this computer to the server over the Taskdesk network), and did export-to run?`)
+    throw new Error(`The gateway at ${url} does not answer (${e.message}). Is the desktop app running (it connects this computer to the server over the Dreamshift network), and did export-to run?`)
   }
   const extra = adoptExtras()
   if (extra.length) say(`  taken into the kit: ${extra.join(', ')}`)
@@ -427,7 +429,7 @@ export function layoutFor(user, person) {
 export async function exportTo(host, { user: askedUser, person: asked, port: askedPort, withLogins = true, restart = null, dryRun = false, memory, switchMac = false, force = false, agents = true } = {}) {
   const { user, person } = layoutFor(askedUser, asked)
   const say = s => console.log(s)
-  // On the Taskdesk network: through the desktop app's SSH forward (meshlive.mjs); else the host as it is.
+  // On the Dreamshift network: through the desktop app's SSH forward (meshlive.mjs); else the host as it is.
   const dest = sshDest(host, readLive())
   const ssh = (cmd, input, stdio = ['pipe', 'inherit', 'inherit']) => spawnSync('ssh', ['-o', 'ConnectTimeout=15', ...dest, cmd], { input, stdio, maxBuffer: 1 << 28 })
   const as = cmd => asUser(user, cmd)
@@ -449,7 +451,7 @@ export async function exportTo(host, { user: askedUser, person: asked, port: ask
   say(`  Google logins: ${Object.keys(bundle.google).map(f => f.replace(/\.json$/, '')).join(', ') || '(none)'}`)
   say(`  connector logins: ${dryRun ? '(dry run: not read)' : Object.keys(bundle.logins).sort().join(', ') || '(none)'}`)
   say(`  skills: ${allSkills.join(', ') || '(none)'}${Object.keys(kitSkills).length ? ` (from the kit, linked: ${Object.keys(kitSkills).join(', ')})` : ''}; memory: ${memDir ? memDir.replace(HOME, '~') : '(none)'} ⇄ ${SERVER_MEMORY} (merged, the server's is the main copy)`)
-  say(`  gateway: service taskdesk-gateway@${user} on 127.0.0.1 (the Taskdesk network reaches it through Taskdesk), port ${askedPort ?? 'its own (or the first free from 7391)'}, /u/${person}/${switchMac ? '; then this Mac switches to it' : ''}`)
+  say(`  gateway: service taskdesk-gateway@${user} on 127.0.0.1 (the Dreamshift network reaches it through Dreamshift), port ${askedPort ?? 'its own (or the first free from 7391)'}, /u/${person}/${switchMac ? '; then this Mac switches to it' : ''}`)
   if (dryRun) return say('Dry run: no key, login or file content read, nothing sent.')
 
   const r = spawnSync('ssh', ['-o', 'ConnectTimeout=15', ...dest, asUser(user, REMOTE.ports)], { encoding: 'utf8' })
@@ -508,20 +510,20 @@ export async function exportTo(host, { user: askedUser, person: asked, port: ask
   } else say(`\nThis Mac still runs its connectors itself. Switch it with: taskdesk use-server ${host} --person ${person}`)
   if (report.signIn.length) {
     say(`\nSign in once on the server (no login on this Mac to copy): ${report.signIn.join(', ')}`)
-    say(`  In a Taskdesk terminal (or ssh ${host}, then sudo -u ${user} -i): taskdesk gateway login <name>`)
+    say(`  In a Dreamshift terminal (or ssh ${host}, then sudo -u ${user} -i): taskdesk gateway login <name>`)
   }
   return report
 }
 
 /**
- * Root part of export-to: Taskdesk's template unit taskdesk-gateway@.service (scripts/install-server.sh), instance =
+ * Root part of export-to: Dreamshift's template unit taskdesk-gateway@.service (scripts/install-server.sh), instance =
  * the user (its home must be /home/<user>; the port comes from the user's gateway.json), enabled and (re)started,
  * then where it listens.
  */
 export function gatewayInstall(user, { port = DEFAULT_PORT } = {}) {
   const u = `taskdesk-gateway@${user}`
   return (
-    `set -e; [ -f /etc/systemd/system/taskdesk-gateway@.service ] || { echo "  ✗ taskdesk-gateway@.service is not installed: install Taskdesk on the server first (scripts/install-server.sh)"; exit 1; }; ` +
+    `set -e; [ -f /etc/systemd/system/taskdesk-gateway@.service ] || { echo "  ✗ taskdesk-gateway@.service is not installed: install Dreamshift on the server first (scripts/install-server.sh)"; exit 1; }; ` +
     `[ "$(getent passwd ${sq(user)} | cut -d: -f6)" = /home/${user} ] || { echo "  ✗ the home of ${user} is not /home/${user}"; exit 1; }; ` +
     `sudo systemctl enable ${sq(u)} >/dev/null 2>&1; sudo systemctl restart ${sq(u)}; ` +
     `for i in $(seq 20); do curl -fsS -o /dev/null http://127.0.0.1:${port}/health 2>/dev/null && break; sleep 0.5; done; ` +
@@ -531,7 +533,7 @@ export function gatewayInstall(user, { port = DEFAULT_PORT } = {}) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Import from the computer (Taskdesk's "Import from your computer", server/computerimport.ts): the same setup as
+// Import from the computer (Dreamshift's "Import from your computer", server/computerimport.ts): the same setup as
 // export-to, but pulled by the server over the computer channel instead of pushed over SSH. Two halves:
 //   computerBundle()     on the computer (`taskdesk _export-bundle --json`): what is there; `names` reads no value.
 //   importFromComputer() on the server, as the person (`taskdesk _import-from-computer --json`): merges it in.

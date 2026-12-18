@@ -55,7 +55,7 @@ function reload(): string[] {
   return logged;
 }
 
-test('without people.json Taskdesk is single-user', () => {
+test('without people.json Dreamshift is single-user', () => {
   assert.deepEqual(write(null), []);
   assert.equal(people.isMultiplayer(), false);
   assert.equal(mode.isMultiplayer(), false);
@@ -63,7 +63,7 @@ test('without people.json Taskdesk is single-user', () => {
   assert.equal(people.personByLogin('ana@taskdesk.invalid'), undefined);
 });
 
-test('a valid file: lookup by id and by Taskdesk network login (case-insensitive), nothing else', () => {
+test('a valid file: lookup by id and by Dreamshift network login (case-insensitive), nothing else', () => {
   assert.deepEqual(write({ people: [ana, ben] }), []);
   assert.equal(people.isMultiplayer(), true);
   assert.equal(mode.isMultiplayer(), true);
@@ -225,7 +225,7 @@ test('renamePerson writes the new name into people.json, keeps the rest and foll
   write(null);
 });
 
-test('names: one clean form, unique without case or invisible characters, none that reads like Taskdesk', () => {
+test('names: one clean form, unique without case or invisible characters, none that reads like Dreamshift', () => {
   assert.equal(people.cleanName('  Ｓｉｎａ​ '), 'Sina', 'NFKC, zero-width gone');
   assert.equal(people.cleanName('a‮b'), 'ab', 'no direction marks');
   assert.equal(people.cleanName('two\nlines'), '');
@@ -234,6 +234,6 @@ test('names: one clean form, unique without case or invisible characters, none t
   assert.equal(people.nameFree('bob', 'ANN', here), false);
   assert.equal(people.nameFree('bob', 'A‍nn', here), false);
   assert.equal(people.nameFree('ann', 'Ann', here), true, 'one\'s own name again');
-  for (const n of ['admin', 'Taskdesk', 'SYSTEM', 'ａｄｍｉｎ']) assert.equal(people.nameFree('bob', n, here), false, n);
+  for (const n of ['admin', 'Dreamshift', 'SYSTEM', 'ａｄｍｉｎ']) assert.equal(people.nameFree('bob', n, here), false, n);
   assert.equal(people.nameFree('bob', 'Robert', here), true);
 });

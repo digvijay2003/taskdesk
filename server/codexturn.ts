@@ -9,7 +9,7 @@
 // `AppServerMapper` is pure (one JSON-RPC message in, events out): the live turn uses it, and so does the reattach
 // after a restart, which reads the relay's lines again from the start (runner.ts codexReattach).
 //
-// The process is the one the SDK would start (codexas.ts on a shared server, codexlocal.ts with Taskdesk's hooks,
+// The process is the one the SDK would start (codexas.ts on a shared server, codexlocal.ts with Dreamshift's hooks,
 // codexlaunch.ts on another place, else the CLI), started by the caller (`spawn`). The turn's config goes in
 // `thread/start` / `thread/resume` as JSON (not as `--config` arguments that every local user can read).
 // Before `turn/start` is accepted nothing happened yet: a process that does not start, does not answer `initialize`,
@@ -34,7 +34,7 @@ export type CodexTurnEvent = ThreadEvent | AgentTextDelta | ReasoningDelta | Use
 export type CodexTransport = 'appserver' | 'sdk';
 export const codexTransport = (env: NodeJS.ProcessEnv = process.env): CodexTransport => (env.TASKDESK_CODEX_TRANSPORT === 'sdk' ? 'sdk' : 'appserver');
 
-/** The oldest Codex whose app-server Taskdesk tried (protocol v2 with item deltas, `optOutNotificationMethods`). */
+/** The oldest Codex whose app-server Dreamshift tried (protocol v2 with item deltas, `optOutNotificationMethods`). */
 export const APP_SERVER_MIN = [0, 174, 0] as const;
 
 /** The CLI's version from its `initialize` answer (`userAgent`: "<client>/0.177.1 (…)"); null when it names none. */
@@ -253,11 +253,11 @@ function hookEntries(result: Record<string, unknown> | undefined): { key?: strin
   return data.flatMap((d) => (Array.isArray(d.hooks) ? (d.hooks as { key?: string; currentHash?: string; trustStatus?: string }[]) : []));
 }
 
-/** The answer to a request the app-server sends (an approval, an MCP form, a token refresh): Taskdesk runs Codex with
+/** The answer to a request the app-server sends (an approval, an MCP form, a token refresh): Dreamshift runs Codex with
  *  approval `never` and full access, so none should come; any that does is refused, never left waiting. */
 export function serverRequestAnswer(m: Rpc): Rpc | null {
   if (m.method === undefined || m.id === undefined) return null;
-  return { id: m.id, error: { code: -32601, message: `Taskdesk does not answer ${m.method} here.` } };
+  return { id: m.id, error: { code: -32601, message: `Dreamshift does not answer ${m.method} here.` } };
 }
 
 export type CodexSteerResult =
@@ -473,7 +473,7 @@ async function* run(spawnChild: AppServerSpawn, opts: AppServerTurnOptions, inpu
   try {
     if (signal?.aborted) throw new Error('aborted');
     const init = yield* answer(request('initialize', {
-      clientInfo: { name: 'taskdesk', title: 'Taskdesk', version: '1' },
+      clientInfo: { name: 'taskdesk', title: 'Dreamshift', version: '1' },
       capabilities: { experimentalApi: false, requestAttestation: false, optOutNotificationMethods: OPT_OUT },
     }), opts.startMs ?? 60_000, 'initialize');
     if (init.error) throw new AppServerUnavailable(`Codex app-server refused initialize: ${init.error.message ?? ''}`);
@@ -481,7 +481,7 @@ async function* run(spawnChild: AppServerSpawn, opts: AppServerTurnOptions, inpu
     if (!version || !versionAtLeast(version, APP_SERVER_MIN)) throw new AppServerUnavailable(`Codex ${version?.join('.') ?? '(unknown version)'} is older than ${APP_SERVER_MIN.join('.')}`);
     write({ method: 'initialized' });
     // Hooks (codexhooks.ts): the app-server runs only trusted ones and has no flag that trusts them all, as exec has.
-    // Taskdesk's own (the turn's config) are trusted by their hash; so are those of the person and the repository that
+    // Dreamshift's own (the turn's config) are trusted by their hash; so are those of the person and the repository that
     // Codex lists for the folder, as exec's flag trusted them.
     const hooks = opts.config.hooks && typeof opts.config.hooks === 'object' ? (opts.config.hooks as Parameters<typeof sessionHookTrust>[0]) : null;
     const own = hooks ? sessionHookTrust(hooks) : [];
@@ -511,12 +511,12 @@ async function* run(spawnChild: AppServerSpawn, opts: AppServerTurnOptions, inpu
     }
     yield* mapper.feed(t);
     if (own.length) {
-      // Taskdesk's hooks check a Bot's level: a turn without them would run unchecked. The thread must list each one as
+      // Dreamshift's hooks check a Bot's level: a turn without them would run unchecked. The thread must list each one as
       // trusted, else the turn runs through exec (its flag trusts them).
       const listed = yield* answer(request('hooks/list', { threadId: mapper.threadId }), 60_000, 'hooks/list');
       const trusted = new Set(hookEntries(listed.result).filter((h) => h.trustStatus === 'trusted').map((h) => h.key));
       const missing = own.filter((h) => !trusted.has(h.key));
-      if (listed.error || missing.length) throw new AppServerUnavailable(`Codex app-server did not trust Taskdesk's hooks (${listed.error?.message ?? missing.map((h) => h.key).join(', ')})`);
+      if (listed.error || missing.length) throw new AppServerUnavailable(`Codex app-server did not trust Dreamshift's hooks (${listed.error?.message ?? missing.map((h) => h.key).join(', ')})`);
     }
     let currentInput: string | null = input;
     let firstTurn = true;

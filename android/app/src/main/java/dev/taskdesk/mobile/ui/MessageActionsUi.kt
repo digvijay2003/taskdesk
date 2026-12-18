@@ -417,7 +417,7 @@ internal fun EventRow(
         AgentSentRow(e, taskTitle = agentSenderTitle(e.text.orEmpty(), tr("another task")))
         return
     }
-    // Status lines, errors and Taskdesk's messages in the person's place: one note line (NoteRow.kt), like the web.
+    // Status lines, errors and Dreamshift's messages in the person's place: one note line (NoteRow.kt), like the web.
     if (dev.taskdesk.mobile.Notes.isNote(e)) { NoteRow(e, canAct = canActNotice, onAction = onNoticeAction); return }
     when (e.kind) {
         // A teammate's message (author set) sits on the left with its name on top; mine stay on the right (web/Chat.tsx).

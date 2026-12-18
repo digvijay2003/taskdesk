@@ -33,7 +33,7 @@ test('a gated feature stays off until the store has its version, unless the conn
     assert.equal(cs.extFeatureOn('relayV2'), false);
     assert.equal(cs.extFeatureOn('relayV2', '0.5.1.999'), false);
     assert.equal(cs.extFeatureOn('relayV2', '0.6.0.1'), true); // a beta of the extension, or an update that came early
-    assert.match(cs.notInStoreText('relayV2'), /needs Taskdesk for Chrome 0\.6\.0.*still has 0\.5\.1\.999/);
+    assert.match(cs.notInStoreText('relayV2'), /needs Dreamshift for Chrome 0\.6\.0.*still has 0\.5\.1\.999/);
     // Within 6 hours the answer is reused; after that the store is asked again.
     assert.equal(await cs.refreshStoreVersion(ID, 2_000, fakeFetch(xml('0.6.0.999'))), '0.5.1.999');
     assert.equal(await cs.refreshStoreVersion(ID, 1_000 + 6 * 3600_000, fakeFetch(xml('0.6.0.999'))), '0.6.0.999');

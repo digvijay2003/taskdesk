@@ -7,7 +7,7 @@
 // Usage: PLAY_TOKEN=… node scripts/play-feedback.mjs <out.json> [package]
 import { writeFileSync } from 'node:fs';
 
-const [out = 'play-feedback.json', pkg = 'dev.taskdesk.mobile'] = process.argv.slice(2);
+const [out = 'play-feedback.json', pkg = 'dev.dreamshift.mobile'] = process.argv.slice(2);
 const token = process.env.PLAY_TOKEN;
 if (!token) { console.error('PLAY_TOKEN is not set'); process.exit(2); }
 

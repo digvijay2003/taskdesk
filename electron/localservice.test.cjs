@@ -61,7 +61,7 @@ test('serviceEnv: the app’s Node and kit first, ~/.local/bin for Claude Code, 
 test('launchdPlist: install.sh’s job, run by the app’s own Node, marked as the app’s', () => {
   const env = L.serviceEnv({ bundle, home: '/Users/alice', version: '1.2.3', platform: 'darwin' });
   const p = L.launchdPlist({ bundle, env, home: '/Users/alice' });
-  assert.match(p, /<key>AssociatedBundleIdentifiers<\/key><array><string>dev.taskdesk.app<\/string><\/array>/, "Login Items name the job Taskdesk, not the node binary's signer");
+  assert.match(p, /<key>AssociatedBundleIdentifiers<\/key><array><string>dev.taskdesk.app<\/string><\/array>/, "Login Items name the job Dreamshift, not the node binary's signer");
   assert.match(p, /<key>Label<\/key><string>dev\.taskdesk\.service<\/string>/);
   assert.match(p, /<string>\/Applications\/Taskdesk\.app\/Contents\/Resources\/service\/runtime\/bin\/node<\/string><string>\/Applications\/Taskdesk\.app\/Contents\/Resources\/service\/server\/index\.ts<\/string>/);
   assert.match(p, /<key>TASKDESK_DESKTOP<\/key><string>1\.2\.3<\/string>/);

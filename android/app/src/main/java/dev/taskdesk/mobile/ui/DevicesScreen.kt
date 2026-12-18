@@ -62,6 +62,7 @@ fun DevicesScreen(
     val scope = rememberCoroutineScope()
     var mesh by remember { mutableStateOf<MeshPage?>(null) }
     var places by remember { mutableStateOf<List<Place>?>(null) }
+    var placesLoaded by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<MeshDevice?>(null) }
     var renaming by remember { mutableStateOf<MeshDevice?>(null) }
     var renameText by remember { mutableStateOf("") }
@@ -82,7 +83,10 @@ fun DevicesScreen(
     LaunchedEffect(net.mesh) { net.mesh?.let { mesh = it } }
     LaunchedEffect(Unit) {
         launch { loadMesh() }
-        launch { runCatching { api.places() }.onSuccess { places = it }.onFailure { if (places == null) error = it.message } }
+        launch {
+            runCatching { api.places() }.onSuccess { places = it }.onFailure { if (places == null) error = it.message }
+            placesLoaded = true
+        }
     }
     suspend fun loadPlaces(fresh: Boolean = false) { runCatching { api.places(fresh) }.onSuccess { places = it } }
     fun placeAction(block: suspend () -> Unit) = scope.launch {
@@ -158,7 +162,7 @@ fun DevicesScreen(
             }
         }
         networkInvite(net)
-        if (places == null || mesh == null) {
+        if ((places == null && !placesLoaded) || mesh == null) {
             if (error == null) item { SkeletonRows(4, leading = SkeletonLeading.DOT, trailing = SkeletonTrailing.BADGE) }
         } else {
             item { EnvMapView(devices, selected, ::select, Modifier.padding(horizontal = 16.dp), onExpand = { fullMap = true }) }
@@ -220,7 +224,7 @@ fun DevicesScreen(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(placeName, { placeName = it }, label = { Text(tr("Name")) }, placeholder = { Text(tr("Build server")) }, singleLine = true)
                 OutlinedTextField(placeSsh, { placeSsh = it }, label = { Text(tr("SSH host")) }, placeholder = { Text(tr("my-server or user@host")) }, singleLine = true)
-                Text(tr("A machine the server reaches with SSH (key login, an alias from its ~/.ssh/config or user@host), with an AI CLI installed and signed in. Taskdesk checks it right away."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                Text(tr("A machine the server reaches with SSH (key login, an alias from its ~/.ssh/config or user@host), with an AI CLI installed and signed in. Dreamshift checks it right away."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
             }
         },
         confirmButton = {
@@ -233,7 +237,7 @@ fun DevicesScreen(
                     busy = false
                     loadPlaces()
                 }
-            }) { Text(if (busy) tr("Checking…") else tr("Add and check")) }
+            }) { Text(if (busy) tr("Checking…") else tr("Add and check"), Modifier.busy(busy)) }
         },
         dismissButton = { TextButton(onClick = { addingPlace = false }, enabled = !busy) { Text(tr("Cancel")) } },
     )

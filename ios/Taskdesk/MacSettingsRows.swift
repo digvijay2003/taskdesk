@@ -21,7 +21,7 @@ struct MacLogEntry: Decodable, Identifiable {
 /// The log part of GET /api/mac (MacPage in API.swift reads the rest of the same answer).
 struct MacLogPage: Decodable { var log: [MacLogEntry]? }
 
-/// GET /api/chromebridge: the Taskdesk extension in the person's own Chrome (browser_mac).
+/// GET /api/chromebridge: the Dreamshift extension in the person's own Chrome (browser_mac).
 struct ChromeBridgeInfo: Decodable {
     struct Claim: Decodable { var cid: String?; var label: String?; var title: String? }
     var connected: Bool
@@ -38,7 +38,7 @@ struct ChromeBridgeInfo: Decodable {
     var computer: Computer?
 }
 
-/// GET /api/macbrowser: the Taskdesk Chrome (a Chrome profile of its own on the person's Mac, server/macbrowser.ts).
+/// GET /api/macbrowser: the Dreamshift Chrome (a Chrome profile of its own on the person's Mac, server/macbrowser.ts).
 /// On a server the answer comes from the paired Mac over the computer channel.
 struct MacBrowserInfo: Decodable {
     struct Share: Decodable { var on: Bool; var until: Double?; var error: String? }
@@ -48,7 +48,7 @@ struct MacBrowserInfo: Decodable {
     var appServer: Bool?
     var share: Share
 }
-/// GET /api/macbrowser/sites: the sites the Taskdesk Chrome has cookies for (`blocked`: why it cannot be sent).
+/// GET /api/macbrowser/sites: the sites the Dreamshift Chrome has cookies for (`blocked`: why it cannot be sent).
 struct MacBrowserSites: Decodable {
     struct Site: Decodable, Identifiable { var site: String; var cookies: Int; var blocked: String?; var id: String { site } }
     var running: Bool?
@@ -123,7 +123,7 @@ extension API {
     func chromeBridgeOpenStore() async throws -> ChromeStoreOpened {
         try JSONDecoder().decode(ChromeStoreOpened.self, from: await send("/api/chromebridge/open-store", method: "POST", body: [:], timeout: 30))
     }
-    // The Taskdesk Chrome (routes/browser.ts `macbrowser`): on a server each call runs on the paired Mac.
+    // The Dreamshift Chrome (routes/browser.ts `macbrowser`): on a server each call runs on the paired Mac.
     func macBrowser() async throws -> MacBrowserInfo {
         try JSONDecoder().decode(MacBrowserInfo.self, from: await send("/api/macbrowser", timeout: 70))
     }
@@ -134,11 +134,11 @@ extension API {
         let q = site.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
         return try JSONDecoder().decode(MacBrowserPreview.self, from: await send("/api/macbrowser/preview?site=\(q)", timeout: 70))
     }
-    /// Opens the Taskdesk Chrome on the computer (the person signs in there).
+    /// Opens the Dreamshift Chrome on the computer (the person signs in there).
     func macBrowserOpen() async throws -> MacBrowserInfo {
         try JSONDecoder().decode(MacBrowserInfo.self, from: await send("/api/macbrowser/open", method: "POST", body: [:], timeout: 70))
     }
-    /// Send login to server: one site's cookies and storage from the Taskdesk Chrome to the server's browser.
+    /// Send login to server: one site's cookies and storage from the Dreamshift Chrome to the server's browser.
     func macBrowserSend(_ site: String) async throws -> MacBrowserSent {
         try JSONDecoder().decode(MacBrowserSent.self, from: await send("/api/macbrowser/send", method: "POST", body: ["site": site], timeout: 150))
     }
@@ -167,7 +167,7 @@ extension API {
 }
 
 /// Settings › Your computer › Import from your computer: read what the computer has (names and counts only), tick
-/// parts, import them. A password export file is picked in Taskdesk on the computer or the web (it needs a file and a
+/// parts, import them. A password export file is picked in Dreamshift on the computer or the web (it needs a file and a
 /// vault picked there).
 struct ImportComputerView: View {
     @EnvironmentObject var store: Store
@@ -187,7 +187,7 @@ struct ImportComputerView: View {
                     online(c)
                 } else {
                     Section(s.computer.map { tr("{name} is not connected", ["name": $0.name]) } ?? tr("No computer is connected yet")) {
-                        Text(s.computer == nil ? tr("Open the Taskdesk desktop app on your computer (Mac, Windows or Linux) with this server set, then trust it here once.") : tr("Open the desktop app on it with this server set. The list shows here once it is connected."))
+                        Text(s.computer == nil ? tr("Open the Dreamshift desktop app on your computer (Mac, Windows or Linux) with this server set, then trust it here once.") : tr("Open the desktop app on it with this server set. The list shows here once it is connected."))
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
@@ -220,7 +220,7 @@ struct ImportComputerView: View {
             .disabled(busy != nil)
         } header: { Text(tr("On {name}", ["name": c.name])) } footer: {
             if scan?.parts.contains(where: { $0.id == "passwords" && $0.importable }) == true {
-                Text(tr("A password export file is imported in Taskdesk on your computer or the web: there you pick the file and the vault."))
+                Text(tr("A password export file is imported in Dreamshift on your computer or the web: there you pick the file and the vault."))
             }
         }
         if let scan {

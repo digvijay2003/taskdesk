@@ -1,10 +1,10 @@
 # One browser exit through WireGuard: wireproxy turns a WireGuard config into a local SOCKS5 proxy (BindAddress in the
-# config, 127.0.0.1 only), for Taskdesk's server browser only (TASKDESK_BROWSER_PROXY / _EXITS / _PROXY_ROUTES). The
+# config, 127.0.0.1 only), for Dreamshift's server browser only (TASKDESK_BROWSER_PROXY / _EXITS / _PROXY_ROUTES). The
 # service, the agents and deploys keep the server's own connection. Installed by scripts/server/browser-exit.sh.
 # Instance = the exit's name; its config is /etc/taskdesk/exits/<name>.conf (root 0600), handed over as a systemd
 # credential, so the unit's own user (DynamicUser) never needs to read the file itself.
 [Unit]
-Description=Browser exit %i (WireGuard as local SOCKS5 for Taskdesk's server browser)
+Description=Browser exit %i (WireGuard as local SOCKS5 for Dreamshift's server browser)
 After=network-online.target
 Wants=network-online.target
 

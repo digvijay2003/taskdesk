@@ -83,7 +83,7 @@ final class ApprovalCenter: ObservableObject {
         update()
     }
 
-    /// Reads the open requests from Taskdesk and shows or hides the popup. `force`: a push or a tap asked for it, so a
+    /// Reads the open requests from Dreamshift and shows or hides the popup. `force`: a push or a tap asked for it, so a
     /// request put off with Later comes back.
     func refresh(force: Bool = false) async {
         #if DEBUG
@@ -223,7 +223,7 @@ final class ApprovalCenter: ObservableObject {
         }
     }
 
-    /// Closes the outcome now: Later, a tap outside or a swipe down (a request that is still open on Taskdesk, an SMS
+    /// Closes the outcome now: Later, a tap outside or a swipe down (a request that is still open on Dreamshift, an SMS
     /// code or the Mac, waits under Later; a login or an account request ended with the failure, and the agent was
     /// told it may ask again).
     func dismissResult() {
@@ -233,7 +233,7 @@ final class ApprovalCenter: ObservableObject {
         update()
     }
 
-    /// Try again after a failure. A login, card, change or account request ended with the failure, so Taskdesk opens
+    /// Try again after a failure. A login, card, change or account request ended with the failure, so Dreamshift opens
     /// the same request once more and the popup shows it; an SMS code or a Mac request is still open and shows again.
     func tryAgain() async {
         guard let r = result, let a = r.failed else { return }
@@ -423,13 +423,13 @@ struct ApprovalFace {
                                  lines: g.items.map { ApprovalFace.itemLine($0.id == nil ? tr("Any login for {host}", ["host": $0.host]) : ApprovalFace.repeatsSite($0.title, hosts: g.sites + [$0.host]) ? nil : $0.title, vault: g.vaultNames?[$0.vault] ?? $0.vault, manager: page.manager(of: $0.vault)) },
                                  rows: [(tr("Chat"), g.taskTitle), (tr("Lasts"), card ? paymentScope(g.submit == true) : "\(g.minutes / 60) h")], reason: g.reason, danger: card)
             }
-            if ApproveActions.loginCannotShow(g) { f.cannot = tr("This change cannot be shown as it would be signed. Update Taskdesk on the server, then look again.") }
+            if ApproveActions.loginCannotShow(g) { f.cannot = tr("This change cannot be shown as it would be signed. Update Dreamshift on the server, then look again.") }
             return f
         }
     }
 
     @MainActor private static func paymentScope(_ submit: Bool) -> String {
-        submit ? tr("One payment, Taskdesk presses pay") : tr("One payment, the agent presses pay")
+        submit ? tr("One payment, Dreamshift presses pay") : tr("One payment, the agent presses pay")
     }
 
     /// Does a login's title only repeat its site ("Salesforce" for salesforce.com)? Then the popup leaves it out.
@@ -464,7 +464,7 @@ struct ApprovalFace {
         case "onepassword": return "1Password"
         case "bitwarden": return "Bitwarden"
         case "keepassxc": return "KeePassXC"
-        case "taskdesk": return "Taskdesk"
+        case "taskdesk": return "Dreamshift"
         default: return nil
         }
     }
@@ -580,7 +580,7 @@ struct ApprovalPrompt: View {
         .frame(maxWidth: .infinity)
     }
 
-    /// Try again helps unless Taskdesk said it cannot (a rate limit until a time, a sign-in to redo).
+    /// Try again helps unless Dreamshift said it cannot (a rate limit until a time, a sign-in to redo).
     private func canRetry(_ a: PendingApproval) -> Bool {
         a.endsOnFailure ? ApproveActions.retryable.contains(a.path) : true
     }
@@ -589,7 +589,7 @@ struct ApprovalPrompt: View {
         let f = ApprovalFace.of(a)
         return VStack(spacing: 0) {
             HStack {
-                Label(tr("Taskdesk approval"), systemImage: "checkmark.shield.fill").font(.footnote.weight(.semibold)).foregroundStyle(Palette.inkMuted)
+                Label(tr("Dreamshift approval"), systemImage: "checkmark.shield.fill").font(.footnote.weight(.semibold)).foregroundStyle(Palette.inkMuted)
                 Spacer()
                 if count > 1 { Text(tr("1 of {n}", ["n": count])).font(.footnote.monospacedDigit()).foregroundStyle(Palette.inkFaint) }
                 Button(tr("Later")) { center.putOff(a.id) }.font(.footnote.weight(.semibold)).padding(.leading, 10).disabled(busy)
@@ -723,7 +723,7 @@ struct ApprovalPrompt: View {
 extension PendingApproval {
     var isSMS: Bool { if case .sms = self { return true } else { return false } }
     var isConnector: Bool { if case .connector = self { return true } else { return false } }
-    /// A failed approval ends a login, card, change or account request on Taskdesk (ApproveActions.failed); an SMS
+    /// A failed approval ends a login, card, change or account request on Dreamshift (ApproveActions.failed); an SMS
     /// code or a Mac request stays open.
     var endsOnFailure: Bool {
         switch self {

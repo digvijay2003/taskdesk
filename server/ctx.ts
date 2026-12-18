@@ -8,7 +8,7 @@ export type Actor =
  *  "only the person" rule refuses it; activity rows name that task (activity.ts). */
 export type Ctx = { person: PersonId | null; actor: Actor; via?: string }; // person null = single-user mode
 export const LOCAL_CTX: Ctx = { person: null, actor: { kind: 'system' } };
-/** `via` of a local agent whose task is not known (localcaller.ts: started by Taskdesk, no TASKDESK_TASK of a task here). */
+/** `via` of a local agent whose task is not known (localcaller.ts: started by Dreamshift, no TASKDESK_TASK of a task here). */
 export const LOCAL_AGENT = 'local-agent';
 /** Did an agent make this request (its task's `api` tool, or a local process identity.ts found to be an agent)? */
 export const byAgent = (ctx: Ctx): boolean => ctx.actor.kind === 'agent' || !!ctx.via;

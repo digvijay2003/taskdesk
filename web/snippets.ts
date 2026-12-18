@@ -21,7 +21,7 @@ export type Snippet = {
 export const MAX_SNIPPETS = 500;
 export const LIMITS = { name: 80, body: 20_000, subject: 300, rcpt: 2_000 } as const;
 
-/** The variables Taskdesk fills itself; every other {word} is a field the person fills in. */
+/** The variables Dreamshift fills itself; every other {word} is a field the person fills in. */
 export const KNOWN_VARS = ["first_name", "name", "my_name", "date"] as const;
 export type Vars = Partial<Record<(typeof KNOWN_VARS)[number], string>>;
 

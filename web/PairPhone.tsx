@@ -1,11 +1,11 @@
-// ⇧I: pair the Taskdesk phone app (iPhone and Android) with this Taskdesk server, without a Mac or SSH. The phone
-// reaches a server only over its Taskdesk network (docs/mesh.md, TAS-298): this page shows the phone invite link
-// (POST /api/mesh/join, the same as Settings › Environments › Taskdesk network › Add phone) as a QR code to scan on the
+// ⇧I: pair the Dreamshift phone app (iPhone and Android) with this Dreamshift server, without a Mac or SSH. The phone
+// reaches a server only over its Dreamshift network (docs/mesh.md, TAS-298): this page shows the phone invite link
+// (POST /api/mesh/join, the same as Settings › Environments › Dreamshift network › Add phone) as a QR code to scan on the
 // app's pairing screen (on the iPhone the Camera app opens it too); one scan connects and pairs. "Open in the app" for
 // when this page is open in the phone's own browser. Beside it the app's download (the App Store) as a QR code too
 // (GetPhoneApp.tsx), so nothing has to be copied to the phone.
 // GET /api/mobile/pair says whether pairing works here: a computer without a server answers "The phone app needs a
-// Taskdesk server." (409), a server without the network says so too; this page shows that sentence. On a computer that
+// Dreamshift server." (409), a server without the network says so too; this page shows that sentence. On a computer that
 // is connected to a server, the phone belongs to the server: this page says so and shows no code of this computer.
 import { useEffect, useState } from 'react';
 import { api } from './api.ts';
@@ -25,7 +25,7 @@ export function PairPhone({ onClose, serverHost }: { onClose: () => void; server
   const tn = useTN();
   // A computer connected to a server: the phone pairs with the server, not here.
   const showLocal = !serverHost;
-  // The phone invite link of the Taskdesk network (a taskdesk://join code), its typed form and when it expires.
+  // The phone invite link of the Dreamshift network (a taskdesk://join code), its typed form and when it expires.
   const [link, setLink] = useState<{ url: string; expires: string; short?: { address: string; code: string }; shortPort?: number } | null>(null);
   const [error, setError] = useState('');
 
@@ -34,9 +34,9 @@ export function PairPhone({ onClose, serverHost }: { onClose: () => void; server
     let live = true;
     setError('');
     (async () => {
-      // 409 without a server or without its network: the error says so ("The phone app needs a Taskdesk server.").
+      // 409 without a server or without its network: the error says so ("The phone app needs a Dreamshift server.").
       const r = await api.mobilePair();
-      if (!r.mesh) throw new Error(tr("The phone app needs a Taskdesk server."));
+      if (!r.mesh) throw new Error(tr("The phone app needs a Dreamshift server."));
       // The person's own click (⇧I) makes the code; the server refuses an agent.
       const j = await api.meshJoin('phone');
       if (!live) return;
@@ -69,7 +69,7 @@ export function PairPhone({ onClose, serverHost }: { onClose: () => void; server
 
   const openInApp = showLocal && link && (
     <UiButton asChild variant="default" size="sm" className={buttonClass("primary", "sm")}>
-      <a href={link.url} data-tip={tr("On the phone itself: opens the connection in the Taskdesk app")}>
+      <a href={link.url} data-tip={tr("On the phone itself: opens the connection in the Dreamshift app")}>
         {tr("Open in the app")}
       </a>
     </UiButton>
@@ -116,7 +116,7 @@ export function PairPhone({ onClose, serverHost }: { onClose: () => void; server
           ) : (
             <div className="mrow qr-tiles">
               <GetAppTile step={tr("1. Get the phone app")} />
-              <QrTile step={tr("2. Scan this in the app")} text={link?.url} alt={tr("Connection code for the Taskdesk phone app")} />
+              <QrTile step={tr("2. Scan this in the app")} text={link?.url} alt={tr("Connection code for the Dreamshift phone app")} />
             </div>
           )}
           {!error && link?.short && <TypeCodeRow short={link.short} />}

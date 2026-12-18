@@ -139,7 +139,7 @@ object SettingsNav {
 
 /**
  * Settings, the same tree on web, iPhone and Android (web/settings.cases.json, SettingsTree.kt): the profile row, then
- * the groups Preferences, AI agents, Connections and Taskdesk with their sections in the spec's order. A section the app cannot
+ * the groups Preferences, AI agents, Connections and Dreamshift with their sections in the spec's order. A section the app cannot
  * show right now (the demo, no computer paired) is left out, never moved.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -251,7 +251,7 @@ fun SettingsScreen(
         "chats" -> chatApps?.takeIf { actions.call != null }?.let { c ->
             (if (!c.assistant) tr("Off") else c.apps.count { it.state == tr("Linked") }.takeIf { it > 0 }?.let { tr("{n} linked", "n" to it) }) to { SettingsNav.page = "chats" }
         }
-        // Agent browser: the server's browser, the Taskdesk Chrome, and Your Chrome on a paired computer.
+        // Agent browser: the server's browser, the Dreamshift Chrome, and Your Chrome on a paired computer.
         "browser" -> if (actions.call != null) null to { SettingsNav.page = "browser" } else null
         // Team: admins of a shared server only, as on the web.
         "people" -> if (actions.call != null && me?.multiplayer == true && me.admin == true) null to { SettingsNav.page = "people" } else null

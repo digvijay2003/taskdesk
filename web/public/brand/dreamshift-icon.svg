@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="512" height="512">
+  <defs>
+    <clipPath id="ds_sq"><rect x="0" y="0" width="100" height="100" rx="22.5" ry="22.5"/></clipPath>
+    <radialGradient id="ds_bg" cx="68%" cy="28%" r="92%">
+      <stop offset="0%" stop-color="#FFF5C4"/>
+      <stop offset="18%" stop-color="#FFC24D"/>
+      <stop offset="44%" stop-color="#F56E1E"/>
+      <stop offset="74%" stop-color="#BA3410"/>
+      <stop offset="100%" stop-color="#4A1109"/>
+    </radialGradient>
+    <radialGradient id="ds_sun" cx="70%" cy="27%" r="42%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="1"/>
+      <stop offset="28%" stop-color="#FFE68C" stop-opacity="0.96"/>
+      <stop offset="62%" stop-color="#FF8424" stop-opacity="0.52"/>
+      <stop offset="100%" stop-color="#F56E1E" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="ds_planet" cx="34%" cy="66%" r="76%">
+      <stop offset="0%" stop-color="#171A29"/>
+      <stop offset="46%" stop-color="#090B12"/>
+      <stop offset="82%" stop-color="#04050A"/>
+      <stop offset="100%" stop-color="#020205"/>
+    </radialGradient>
+    <radialGradient id="ds_bleed" cx="76%" cy="24%" r="40%">
+      <stop offset="0%" stop-color="#FFAE42" stop-opacity="0.26"/>
+      <stop offset="45%" stop-color="#D94C18" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#020205" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ds_rim" x1="18" y1="82" x2="84" y2="16" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5C2012" stop-opacity="0.55"/>
+      <stop offset="40%" stop-color="#D9541A" stop-opacity="0.82"/>
+      <stop offset="72%" stop-color="#FFA436" stop-opacity="1"/>
+      <stop offset="92%" stop-color="#FFE89E" stop-opacity="1"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="1"/>
+    </linearGradient>
+    <clipPath id="ds_pclip"><circle cx="48" cy="52" r="35"/></clipPath>
+    <filter id="ds_blur" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="3.2"/></filter>
+  </defs>
+  <g clip-path="url(#ds_sq)">
+    <rect width="100" height="100" fill="url(#ds_bg)"/>
+    <g transform="translate(-33 5) scale(1.38)">
+      <circle cx="68" cy="29" r="32" fill="url(#ds_sun)" filter="url(#ds_blur)"/>
+      <circle cx="49" cy="51" r="36.6" fill="none" stroke="#FFDC82" stroke-width="3.6" opacity="0.68" filter="url(#ds_blur)"/>
+      <g clip-path="url(#ds_pclip)">
+        <circle cx="48" cy="52" r="35" fill="url(#ds_planet)"/>
+        <circle cx="48" cy="52" r="35" fill="url(#ds_bleed)"/>
+      </g>
+      <circle cx="48" cy="52" r="34.6" fill="none" stroke="url(#ds_rim)" stroke-width="1.8"/>
+    </g>
+  </g>
+  <rect x="0.5" y="0.5" width="99" height="99" rx="22" ry="22" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="0.9"/>
+</svg>

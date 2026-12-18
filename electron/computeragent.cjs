@@ -1,16 +1,16 @@
 // "Run on your computer" for a Windows PC or a Linux desktop: the desktop app's end of the server's computer channel
-// (server/macchannel.ts), started by main.cjs while the app shows a Taskdesk server. A Mac does not use this file: its
-// local Taskdesk service runs server/macagent.ts, which has the Mac-only extras (Computer guard with Touch ID,
+// (server/macchannel.ts), started by main.cjs while the app shows a Dreamshift server. A Mac does not use this file: its
+// local Dreamshift service runs server/macagent.ts, which has the Mac-only extras (Computer guard with Touch ID,
 // passkeys, the kit). This computer's device key for the person's vaults is here too (devicekey.cjs, `onDevice`: the
 // Mac's logins messages and the phone pairing). The protocol is the same as the Mac's:
 //
-//   - the app opens a WebSocket to <server>/macchannel (over the Taskdesk network, through the app's proxy; the server
+//   - the app opens a WebSocket to <server>/macchannel (over the Dreamshift network, through the app's proxy; the server
 //     knows the device by its node there) and says hello: platform, host name, home folder, what it can do (caps),
 //     memory and disk;
 //   - a new computer waits ("pending") until the person trusts it in Settings › Your computer (⇧D), then "ready";
 //   - jobs: `run` (a command in the person's shell: PowerShell on Windows, the login shell elsewhere), `action`
 //     (file.read / file.write; the kit's named actions need the Mac), and on Linux `spawn` (whole task sessions and
-//     Taskdesk's own short steps, the same POSIX scripts the Mac runs). Windows spawns one thing only: Cua Driver's
+//     Dreamshift's own short steps, the same POSIX scripts the Mac runs). Windows spawns one thing only: Cua Driver's
 //     MCP server (`cua-driver mcp`, cap `cua`, toolSpawn) for the agents' computer use (`cua_pc`; the desktop app
 //     installs and updates the driver, cuadriver.cjs). Results are kept until the server acks them and go out again
 //     after a reconnect.
@@ -149,7 +149,7 @@ function machine(home = os.homedir()) {
   return out;
 }
 
-/** What this computer can do for the server. `spawn` (task sessions, Taskdesk's own steps) only where the server's
+/** What this computer can do for the server. `spawn` (task sessions, Dreamshift's own steps) only where the server's
  *  POSIX scripts run as they are: Linux. Windows runs commands and file actions. `cua`: Cua Driver is here
  *  (cuadriver.cjs), so the server may start its MCP server (`cua-driver mcp`, and on Windows only that) for computer use. */
 // "chrome-extra": chrome-install writes the extension's extra files too (popup, confirm page, icons; server checks it).
@@ -212,7 +212,7 @@ const agentsOf = (check) => {
   return a ? { agents: a } : {};
 };
 
-/** The loopback port of this app's Chrome relay on the Taskdesk network (chromerelay.cjs), or nothing: the phone app
+/** The loopback port of this app's Chrome relay on the Dreamshift network (chromerelay.cjs), or nothing: the phone app
  *  makes a connect code for this computer's Chrome with it (server/chromebridge.ts phoneBridgeUrl). */
 const chromePortOf = (port) => (Number.isInteger(port) && port >= 1024 && port <= 65535 ? { chromePort: port } : {});
 
@@ -264,7 +264,7 @@ function updateResult(r, ms = 0) {
   if (r === 'restarting' || r === 'downloading' || r === true) return { exitCode: 0, output: JSON.stringify({ state: 'started' }), ms };
   if (r === 'latest') return { exitCode: 0, output: JSON.stringify({ state: 'latest' }), ms };
   if (r === 'package') return { exitCode: 0, output: JSON.stringify({ state: 'package' }), ms };
-  if (r === 'off') return { exitCode: 1, output: '', ms, error: 'This copy of the Taskdesk app does not update itself: install it with TaskdeskSetup.exe, or use the AppImage, .deb or .rpm.' };
+  if (r === 'off') return { exitCode: 1, output: '', ms, error: 'This copy of the Dreamshift app does not update itself: install it with TaskdeskSetup.exe, or use the AppImage, .deb or .rpm.' };
   return { exitCode: 1, output: '', ms, error: 'Could not reach GitHub for the newest version. The app checks again by itself within 5 minutes.' };
 }
 
@@ -296,7 +296,7 @@ function toolSpawn(m, cuaPath) {
 
 /** A file action from the server, checked: file.read / file.write with a path (and content), else why not. */
 function checkFileAction(name, args) {
-  if (name !== 'file.read' && name !== 'file.write') return { error: `${name} needs Taskdesk on a Mac (this computer runs commands, file.read and file.write).` };
+  if (name !== 'file.read' && name !== 'file.write') return { error: `${name} needs Dreamshift on a Mac (this computer runs commands, file.read and file.write).` };
   const a = args && typeof args === 'object' ? args : {};
   if (typeof a.path !== 'string' || !a.path || a.path.length > 1000) return { error: `${name} needs path` };
   if (name === 'file.write' && typeof a.content !== 'string') return { error: 'file.write needs content' };
@@ -306,10 +306,10 @@ function checkFileAction(name, args) {
 /** How a job reads in the local question and the log. */
 function jobText(m) {
   if (m.t === 'run') return String(m.command || '');
-  if (m.t === 'action' && m.name === 'taskdesk.update') return 'Update Taskdesk on this computer';
+  if (m.t === 'action' && m.name === 'taskdesk.update') return 'Update Dreamshift on this computer';
   if (m.t === 'action') return `${m.name} ${m.args?.path ?? ''}${m.name === 'file.write' ? ` (${Buffer.byteLength(String(m.args?.content ?? ''))} bytes)` : ''}`;
-  if (m.t === 'chrome-install') return 'Install or update the Taskdesk Chrome extension (code from the Taskdesk server) in ~/.taskdesk/chrome-extension';
-  if (m.t === 'chrome-store') return 'Open the Taskdesk extension in the Chrome Web Store';
+  if (m.t === 'chrome-install') return 'Install or update the Dreamshift Chrome extension (code from the Dreamshift server) in ~/.taskdesk/chrome-extension';
+  if (m.t === 'chrome-store') return 'Open the Dreamshift extension in the Chrome Web Store';
   if (m.t === 'spawn') return typeof m.script === 'string' && m.script ? m.script : (Array.isArray(m.argv) ? m.argv : []).join(' ');
   return String(m.t);
 }
@@ -354,7 +354,7 @@ function openFolder(dir, { platform = process.platform, spawnFn = spawn, onError
 }
 
 /**
- * The phone app's "Open on my computer" (server macchannel.ts openChromeStoreOnMac): the Taskdesk extension's page in
+ * The phone app's "Open on my computer" (server macchannel.ts openChromeStoreOnMac): the Dreamshift extension's page in
  * the Chrome Web Store, in Google Chrome here (a running Chrome takes it as a new tab), else in the default browser. The
  * server sends only the extension's id; the address is built here, so nothing but that one store page can open.
  */
@@ -625,7 +625,7 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
     });
   }
 
-  /** spawn / stdin / stdin-end / kill (Linux: sessions and Taskdesk's own steps, like the Mac). */
+  /** spawn / stdin / stdin-end / kill (Linux: sessions and Dreamshift's own steps, like the Mac). */
   function onProc(id, m, send) {
     if (m.t === 'spawn') {
       if (procs.has(id)) return;
@@ -652,7 +652,7 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
         }
         const env = baseEnv(home, kitPath);
         if (m.env && typeof m.env === 'object') for (const [k, v] of Object.entries(m.env)) if (typeof v === 'string' && ENV_OK.test(k)) env[k] = v;
-        // Cua Driver sends no telemetry from Taskdesk's runs.
+        // Cua Driver sends no telemetry from Dreamshift's runs.
         if (argv[0] === 'cua-driver' && !script) Object.assign(env, { CUA_DRIVER_RS_TELEMETRY_ENABLED: '0', DO_NOT_TRACK: '1' });
         const shell = process.env.SHELL || '/bin/bash';
         const args = script ? ['-lc', script] : ['-lc', 'c=$(command -v "$1" 2>/dev/null) || c="$HOME/.local/bin/$1"; shift; exec "$c" "$@"', 'taskdesk', ...argv];
@@ -758,7 +758,7 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
     let sock;
     try {
       // Node's WebSocket sends no Origin (the server refuses the channel with one) and takes headers.
-      // On the Taskdesk network the channel goes through the app's proxy, with its secret (headers(), mesh.cjs).
+      // On the Dreamshift network the channel goes through the app's proxy, with its secret (headers(), mesh.cjs).
       sock = new WebSocketImpl(channelUrl(server), { headers: { 'x-taskdesk': '1', ...headers() } });
     } catch (e) {
       status.error = e.message;
@@ -893,10 +893,10 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
   };
 }
 
-/** Whether the desktop app runs the agent: outside macOS, with a server (not the local service, also one on the Taskdesk network), not in the smoke test. */
+/** Whether the desktop app runs the agent: outside macOS, with a server (not the local service, also one on the Dreamshift network), not in the smoke test. */
 function shouldRun({ platform = process.platform, url, env = process.env, mesh = false } = {}) {
   if (platform === 'darwin' || env.TASKDESK_COMPUTER_CHANNEL === 'off') return false;
-  // A server on the Taskdesk network: its address is the app's proxy on 127.0.0.1, but it is a server.
+  // A server on the Dreamshift network: its address is the app's proxy on 127.0.0.1, but it is a server.
   if (mesh && env.TASKDESK_SMOKE !== '1') return true;
   // `on`: also with a local test instance (TASKDESK_DEMO=1 takes loopback connections as a computer).
   if (env.TASKDESK_COMPUTER_CHANNEL === 'on') return true;
@@ -910,15 +910,15 @@ function shouldRun({ platform = process.platform, url, env = process.env, mesh =
 }
 
 /** The local question's text (main.cjs shows it in a dialog). */
-/** Taskdesk's own steps the server names (server/macchannel.ts `MacPurpose`): the question says what they are for in
+/** Dreamshift's own steps the server names (server/macchannel.ts `MacPurpose`): the question says what they are for in
  *  plain words. A fixed list, so a server can never put its own text into the question. */
 const PURPOSES = {
-  'import-scan': 'Taskdesk wants to see what is on this computer for “Import from your computer”: only names and counts, nothing is copied yet.',
-  'import-copy': 'Taskdesk wants to copy what you ticked in “Import from your computer” to your server.',
-  'claude-key': 'Taskdesk wants to make a key for your server with Claude Code here (claude setup-token). Your browser opens Claude’s page: click Authorize there. Claude Code stays signed in here.',
-  'signin-chatgpt': 'Taskdesk wants to open ChatGPT’s sign-in page in your browser here, for your server. Enter the code your server shows. Nothing on this computer changes.',
-  'signin-google': 'Taskdesk wants to open Google’s sign-in page in your browser here, for your server. Nothing on this computer changes.',
-  'signin-openrouter': 'Taskdesk wants to open OpenRouter’s sign-in page in your browser here, for your server. Nothing on this computer changes.',
+  'import-scan': 'Dreamshift wants to see what is on this computer for “Import from your computer”: only names and counts, nothing is copied yet.',
+  'import-copy': 'Dreamshift wants to copy what you ticked in “Import from your computer” to your server.',
+  'claude-key': 'Dreamshift wants to make a key for your server with Claude Code here (claude setup-token). Your browser opens Claude’s page: click Authorize there. Claude Code stays signed in here.',
+  'signin-chatgpt': 'Dreamshift wants to open ChatGPT’s sign-in page in your browser here, for your server. Enter the code your server shows. Nothing on this computer changes.',
+  'signin-google': 'Dreamshift wants to open Google’s sign-in page in your browser here, for your server. Nothing on this computer changes.',
+  'signin-openrouter': 'Dreamshift wants to open OpenRouter’s sign-in page in your browser here, for your server. Nothing on this computer changes.',
 };
 const PREVIEW_CHARS = 140;
 
@@ -936,10 +936,10 @@ function commandPreview(command) {
 function confirmText({ task, command, kind, purpose }) {
   const own = typeof purpose === 'string' && Object.hasOwn(PURPOSES, purpose) ? L(PURPOSES[purpose]) : null;
   const message = own ?? (kind === 'spawn'
-    ? (/^claude\b/.test(command) ? L('A Taskdesk agent wants to start an agent chat on this computer.') : command === 'cua-driver mcp' ? L('A Taskdesk agent wants to use the apps on this computer in the background (Cua Driver) on this computer.') : L('A Taskdesk agent wants to run a step on this computer.'))
-    : kind === 'action' ? L('A Taskdesk agent wants to use a file on this computer.') : L('A Taskdesk agent wants to run a command on this computer.'));
+    ? (/^claude\b/.test(command) ? L('A Dreamshift agent wants to start an agent chat on this computer.') : command === 'cua-driver mcp' ? L('A Dreamshift agent wants to use the apps on this computer in the background (Cua Driver) on this computer.') : L('A Dreamshift agent wants to run a step on this computer.'))
+    : kind === 'action' ? L('A Dreamshift agent wants to use a file on this computer.') : L('A Dreamshift agent wants to run a command on this computer.'));
   const p = commandPreview(command);
-  const who = own ? L('You started this in Taskdesk.') : L('Chat: {title}', { title: task.title || task.id || L('unknown') });
+  const who = own ? L('You started this in Dreamshift.') : L('Chat: {title}', { title: task.title || task.id || L('unknown') });
   return {
     message,
     detail: `${who}\n\n${p.text}\n\n${L('A yes counts for this chat for {hours} hours.', { hours: GRANT_MS / 3_600_000 })}`,

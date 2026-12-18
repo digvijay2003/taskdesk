@@ -1,116 +1,198 @@
-// The Artifacts tab at the top of the details panel, like Conductor's Artifacts tab next to the chat: tiles of
-// the pages the session made, newest first (web/artifacts.ts): a page the agent showed with `widget` opens full
-// screen with its versions and comments, a preview opens next to the chat again. Images, videos and pull requests
-// are in Outputs. The heading folds it (kept on this device).
-import { useMemo, useState, type ReactElement } from 'react';
-import type { ChatEvent, Task } from './api.ts';
+import { useState } from 'react';
+import type { ChatEvent, Link, Task } from './api.ts';
+import { isArtifact, viewArtifact } from './Artifact.tsx';
+import { collectArtifacts, type ArtifactItem } from './artifacts.ts';
+import { perEvent } from './evcache.ts';
+import { chatPath } from './filetree.ts';
+import { isFilePreview } from './framehost.ts';
 import { I } from './icons.tsx';
-import { Lightbox, mediaSrc } from './Lightbox.tsx';
+import { useT } from './i18n.ts';
+import { Lightbox } from './Lightbox.tsx';
 import { ago } from './md.tsx';
-import { FullView, WidgetThumb } from './Widget.tsx';
-import { t, useT } from './i18n.ts';
-import { Count, Button } from './ui.tsx';
-import { openExternal } from './links.ts';
-import { artifactMeta, collectArtifacts, type ArtifactItem } from './artifacts.ts';
+import { appPage, safeHref } from './links.ts';
+import { routeLink } from './netlinks.ts';
+import { trimLinkEnd } from './panellinks.ts';
+import { prQuery } from './prs.ts';
+import { Button, Segmented } from './ui.tsx';
+import { FullView } from './Widget.tsx';
 
-const FIRST = 6;
-const FOLD_KEY = 'panel:artifacts-folded';
-// Only what opens as a page here (the preview next to the chat, or a design page full screen); images, videos and
-// pull requests are in Outputs below.
-const VIEWABLE = new Set<ArtifactItem['kind']>(['page', 'local-browser']);
+type Output = (
+  | { kind: 'page'; page: Extract<ArtifactItem, { kind: 'page' }> }
+  | { kind: 'media' | 'file'; path: string }
+  | { kind: 'preview' | 'artifact' | 'link' | 'pr'; url: string }
+) & { key: string; label: string; at: number };
 
-export function ArtifactsPanel({ task, events, onPreview }: { task: Task; events: ChatEvent[] | undefined; onPreview?: (p: { url: string; label: string }) => void }) {
-  const items = useMemo(() => collectArtifacts((events ?? []) as Parameters<typeof collectArtifacts>[0], task.localBrowserPages ?? []).filter((it) => VIEWABLE.has(it.kind) && (it.kind !== 'local-browser' || onPreview)), [events, task.localBrowserPages, onPreview]);
-  const tr = useT();
-  const [all, setAll] = useState(false);
-  // Folds with a click on its heading (or Enter), like the panel's other sections; kept on this device.
-  const [folded, setFolded] = useState(() => localStorage.getItem(FOLD_KEY) === '1');
-  const fold = () => {
-    localStorage.setItem(FOLD_KEY, folded ? '0' : '1');
-    setFolded(!folded);
+export type OutputFilter = 'all' | 'links' | 'media' | 'files';
+
+const URL_RE = /\[([^\]]+)\]\(((?:https?:\/\/|taskdesk:\/\/|file:\/\/|\/(?:local-browser|preview|s)\/)[^)\s]+)\)|((?:https?:\/\/|taskdesk:\/\/)[^\s)<>"'\x60\]]+)/g;
+const PR_RE = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/;
+const LOCAL_RE = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/;
+const foundIn = perEvent((event: ChatEvent): Link[] => {
+  const links = event.kind === 'ask' || event.kind === 'done' ? [...event.links] : [];
+  const text = event.kind === 'ask' ? event.context : event.kind === 'done' ? event.summary : event.kind === 'assistant' ? event.text : undefined;
+  for (const match of (text ?? '').matchAll(URL_RE)) {
+    links.push({ label: match[1] ?? '', url: match[2] ?? trimLinkEnd(match[3]) });
+  }
+  return links;
+});
+
+export function collectOutputs(task: Task, events: ChatEvent[], fileAccess: boolean) {
+  const outputs = new Map<string, Output>();
+  const add = (output: Output) => {
+    const current = outputs.get(output.key);
+    if (!current) outputs.set(output.key, output);
+    else if (!current.label && output.label) outputs.set(output.key, { ...current, label: output.label });
   };
+  const addLink = ({ label, url }: Link, at: number, preview = false) => {
+    if (url.startsWith('file://')) {
+      if (!fileAccess) return;
+      let raw: string;
+      try {
+        const fileURL = new URL(url);
+        if (fileURL.host && fileURL.host !== 'localhost') return;
+        raw = decodeURIComponent(fileURL.pathname);
+      } catch {
+        return;
+      }
+      const file = chatPath(raw, task.cwd);
+      if (file) add({ key: `file:${file.path}`, kind: 'file', path: file.path, label: label || file.path.split('/').pop() || file.path, at });
+      return;
+    }
+    const safe = safeHref(url);
+    if (!safe || (LOCAL_RE.test(safe) && safe.includes('/media?path='))) return;
+    const pr = safe.match(PR_RE);
+    if (pr) {
+      add({ key: pr[0], kind: 'pr', url: pr[0], label, at });
+      return;
+    }
+    const shared = routeLink(safe, { mesh: false, hosts: [location.hostname] });
+    const kind = preview || isFilePreview(safe) || shared.kind === 'share' ? 'preview' : isArtifact(safe) ? 'artifact' : 'link';
+    add({ key: safe, kind, url: safe, label, at });
+  };
+
+  const visible = events.filter((event) => !event.hidden);
+  for (const item of collectArtifacts(visible, task.localBrowserPages ?? [])) {
+    if (item.kind === 'page') add({ key: item.key, kind: 'page', page: item, label: item.title, at: item.at });
+    if (item.kind === 'local-browser') addLink({ label: item.title, url: item.url }, item.at, true);
+  }
+  for (const event of visible) {
+    for (const link of foundIn(event)) addLink(link, event.at);
+    if (event.kind === 'ask' || event.kind === 'done') {
+      for (const path of event.media ?? []) {
+        add({ key: `media:${path}`, kind: 'media', path, label: path.split('/').pop() || path, at: event.at });
+      }
+    }
+  }
+  for (const ref of task.prs ?? []) {
+    const pr = prQuery(ref);
+    if (pr?.repo) addLink({ label: '', url: `https://github.com/${pr.repo}/pull/${pr.num}` }, task.createdAt);
+  }
+  return [...outputs.values()].sort((a, b) => b.at - a.at);
+}
+
+const icons = { page: I.artifact, preview: I.globe, artifact: I.artifact, link: I.link, pr: I.branch, media: I.play, file: I.copy };
+
+function outputName(output: Output) {
+  if (output.label) return output.label;
+  if (!('url' in output)) return '';
+  const pr = output.url.match(PR_RE);
+  return pr ? `${pr[1].split('/')[1]} #${pr[2]}` : output.url.replace(/^https?:\/\//, '').replace(/\/$/, '');
+}
+
+export function OutputsList({ taskId, outputs, filter, onFilter, expanded, onExpand, onPreview, onOpenFile }: {
+  taskId: string;
+  outputs: Output[];
+  filter: OutputFilter;
+  onFilter: (filter: OutputFilter) => void;
+  expanded?: boolean;
+  onExpand?: () => void;
+  onPreview: (link: Link) => void;
+  onOpenFile?: (path: string) => void;
+}) {
+  const tr = useT();
   const [page, setPage] = useState<Extract<ArtifactItem, { kind: 'page' }> | null>(null);
   const [media, setMedia] = useState<{ path: string; from: DOMRect } | null>(null);
-  if (!items.length) return null;
-  const shown = all ? items : items.slice(0, FIRST);
-  const open = (it: ArtifactItem, el: HTMLElement) => {
-    if (it.kind === 'page') setPage(it);
-    else if (it.kind === 'local-browser') onPreview?.({ url: it.url, label: it.title });
-    else if (it.kind === 'media') setMedia({ path: it.path, from: el.getBoundingClientRect() });
-    else openExternal(it.url);
+
+  const kindLabel = {
+    page: tr('Page'), preview: tr('Local browser'), artifact: tr('Artifact'), link: tr('Link'),
+    pr: tr('Pull request'), media: tr('Media'), file: tr('File'),
   };
-  return (
-    <div className={`psec${folded ? ' folded' : ''}`} data-sec="artifacts">
-      <section className="art-panel">
-        <h3
-          tabIndex={0}
-          role="button"
-          aria-expanded={!folded}
-          title={`${folded ? tr('Open') : tr('Fold')} (↵)`}
-          onClick={fold}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              fold();
-            }
-          }}
-        >
-          {tr('Artifacts')} <Count>{items.length}</Count>
-        </h3>
-        <div className="art-grid">
-          {shown.map((it) => (
-            <button type="button" key={it.key} className={`art-tile k-${it.kind}`} onClick={(e) => open(it, e.currentTarget)} data-tip={tip(it)}>
-              <span className="art-thumb">
-                <Thumb it={it} />
-              </span>
-              <span className="art-title">{it.title}</span>
-              <span className="art-meta">
-                {artifactMeta(it)} · {ago(it.at) === tr('now') ? tr('just now') : tr('{t} ago', { t: ago(it.at) })}
-              </span>
-            </button>
-          ))}
-        </div>
-        {items.length > FIRST && (
-          <Button variant="ghost" size="sm" className="art-more" onClick={() => setAll((a) => !a)}>
-            {all ? tr('Show fewer') : tr('Show all {n}', { n: items.length })}
-          </Button>
-        )}
-        {page && <FullView id={page.versions[page.versions.length - 1].id} taskId={task.id} title={page.title} versions={page.versions} onClose={() => setPage(null)} />}
-        {media && <Lightbox paths={[media.path]} start={0} from={media.from} onClose={() => setMedia(null)} />}
-      </section>
-    </div>
-  );
-}
-
-function tip(it: ArtifactItem) {
-  if (it.kind === 'page') return t('Open full screen');
-  if (it.kind === 'local-browser') return t('{url} · opens next to the chat', { url: it.url });
-  if (it.kind === 'media') return it.path;
-  return t('{pr} · opens on GitHub', { pr: `${it.repo}#${it.number}` });
-}
-
-function Thumb({ it }: { it: ArtifactItem }): ReactElement {
-  if (it.kind === 'page') {
-    const last = it.versions[it.versions.length - 1];
-    return <WidgetThumb id={last.id} html={last.html} />;
+  const grouped: Record<OutputFilter, Output[]> = { all: outputs, links: [], media: [], files: [] };
+  for (const output of outputs) {
+    const category = output.kind === 'media' ? 'media' : output.kind === 'file' ? 'files' : 'links';
+    grouped[category].push(output);
   }
-  if (it.kind === 'media')
-    return it.video ? (
-      <span className="art-icon">
-        <I.play />
-      </span>
+  const matching = grouped[filter];
+  const items = expanded ? matching : matching.slice(0, 4);
+  const more = matching.length - items.length;
+
+  const renderItem = (output: Output) => {
+    const label = outputName(output);
+    const Icon = icons[output.kind];
+    const rawTarget = 'url' in output ? output.url : 'path' in output ? output.path : '';
+    const target = rawTarget.replace(/^\/local-browser\/[^/]+\//, '').replace(/^https?:\/\//, '');
+    const age = ago(output.at);
+    const ageLabel = age === tr('now') ? tr('just now') : tr('{t} ago', { t: age });
+    const tip = [kindLabel[output.kind], target && target !== label ? target : null].filter(Boolean).join(' · ');
+    const body = expanded ? (
+      <>
+        <span className={`chat-output-icon ${output.kind}`} aria-hidden="true"><Icon /></span>
+        <span className="chat-output-copy">
+          <strong>{label}</strong>
+          <small>{kindLabel[output.kind]} · {ageLabel}</small>
+          {target && target !== label && <small className="chat-output-target mono">{target}</small>}
+        </span>
+        <span className="chat-output-arrow" aria-hidden="true"><I.arrowUpRight /></span>
+      </>
     ) : (
-      <img src={mediaSrc(it.path)} alt="" loading="lazy" />
+      <>
+        <span className={`chat-output-icon ${output.kind}`} aria-hidden="true"><Icon /></span>
+        <span className="chat-output-title">{label}</span>
+        <span className="chat-output-arrow" aria-hidden="true"><I.arrowUpRight /></span>
+      </>
     );
-  if (it.kind === 'pr')
-    return (
-      <span className="art-pr">
-        <I.branch />#{it.number}
-      </span>
+    const open = (element: HTMLElement) => {
+      if (output.kind === 'page') setPage(output.page);
+      else if (output.kind === 'media') setMedia({ path: output.path, from: element.getBoundingClientRect() });
+      else if (output.kind === 'file') onOpenFile?.(output.path);
+      else if (output.kind === 'preview') onPreview({ label, url: output.url });
+      else if (output.kind === 'artifact') viewArtifact({ label, url: output.url });
+    };
+    const rowClass = expanded ? 'bento-tile bento-nav chat-output-card' : 'chat-output-row';
+    return output.kind === 'link' || output.kind === 'pr' ? (
+      <a className={rowClass} href={output.url} target={appPage(output.url) ? undefined : '_blank'} rel="noreferrer" data-here title={tip}>{body}</a>
+    ) : (
+      <button className={rowClass} type="button" onClick={(event) => open(event.currentTarget)} title={tip}>{body}</button>
     );
+  };
+
   return (
-    <span className="art-icon">
-      <I.globe />
-    </span>
+    <>
+      <Segmented
+        tabs
+        className="chat-output-filters"
+        label={tr('Filter outputs')}
+        value={filter}
+        onChange={onFilter}
+        options={[
+          { value: 'all', label: tr('All'), count: grouped.all.length },
+          { value: 'links', label: tr('Links'), count: grouped.links.length },
+          { value: 'media', label: tr('Media'), count: grouped.media.length },
+          { value: 'files', label: tr('Files'), count: grouped.files.length },
+        ]}
+      />
+      {items.length > 0 ? (
+        <ul className={expanded ? 'chat-detail-outputs is-expanded' : 'chat-detail-outputs'}>
+          {items.map((output) => <li key={output.key}>{renderItem(output)}</li>)}
+        </ul>
+      ) : <p className="chat-detail-meta" role="status">{tr('No outputs in this category')}</p>}
+      {onExpand && more > 0 && (
+        <Button variant="ghost" className="chat-outputs-more" onClick={onExpand}>
+          {tr('+{n} more', { n: more })}
+        </Button>
+      )}
+      {page && <FullView id={page.versions[page.versions.length - 1].id} taskId={taskId} title={page.title} versions={page.versions} onClose={() => setPage(null)} />}
+      {media && <Lightbox paths={[media.path]} start={0} from={media.from} onClose={() => setMedia(null)} />}
+    </>
   );
 }

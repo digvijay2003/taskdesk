@@ -1,4 +1,4 @@
-// Updates of Taskdesk on a server (server mode), driven from the app instead of a root shell.
+// Updates of Dreamshift on a server (server mode), driven from the app instead of a root shell.
 //
 // The service runs as the unprivileged user `taskdesk` and never gets root. The root side is a systemd timer that
 // install-server.sh sets up (deploy/taskdesk-update.{service,timer,path}): every 5 minutes it runs

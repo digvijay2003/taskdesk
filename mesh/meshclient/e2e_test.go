@@ -140,7 +140,7 @@ func TestEndToEnd(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 
-	// The Taskdesk server's node: answers with the caller's login, like `tailscale serve`'s Tailscale-User-Login.
+	// The Dreamshift server's node: answers with the caller's login, like `tailscale serve`'s Tailscale-User-Login.
 	srv := &tsnet.Server{Dir: t.TempDir(), Hostname: "taskdesk", ControlURL: control, AuthKey: joinKey(t, cli, "taskdesk", "tag:taskdesk"), Logf: func(string, ...any) {}}
 	defer srv.Close()
 	if _, err := srv.Up(ctx); err != nil {

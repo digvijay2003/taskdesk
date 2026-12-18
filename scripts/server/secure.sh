@@ -5,20 +5,20 @@
 #   sudo ./scripts/server/secure.sh check            # read the state and every open port, change nothing
 #   sudo ./scripts/server/secure.sh apply            # harden.sh: firewall, automatic security updates, SSH keys
 #                                                    # only, fail2ban while SSH is public; then the port check
-#   sudo ./scripts/server/secure.sh apply-close-ssh  # the same, and SSH only over the Taskdesk network
+#   sudo ./scripts/server/secure.sh apply-close-ssh  # the same, and SSH only over the Dreamshift network
 #   sudo ./scripts/server/secure.sh undo             # open public SSH again
-#   sudo ./scripts/server/secure.sh confirm          # you got in over the Taskdesk network: keep public SSH closed
+#   sudo ./scripts/server/secure.sh confirm          # you got in over the Dreamshift network: keep public SSH closed
 #   sudo ./scripts/server/secure.sh revert           # the lock-out guard's timer: open public SSH again unless a
-#                                                    # Taskdesk network login came in (never from the app)
+#                                                    # Dreamshift network login came in (never from the app)
 #   sudo ./scripts/server/secure.sh --from-request DATA  # the word the service left in DATA/security/request
 #
 # Safe to run again; it reuses harden.sh (which refuses whatever would lock you out). Closing public SSH:
-# - only over the Taskdesk network (the only private network, TAS-298), and only when that way in works first
+# - only over the Dreamshift network (the only private network, TAS-298), and only when that way in works first
 #   (harden.sh --lockdown: mesh node up, TCP 22 served to 127.0.0.1:22, and sshd listening). A system tailscaled this
 #   machine runs for anything else changes nothing.
 # - a backup of the firewall rules right before closing (/var/lib/taskdesk-security/ufw-backup), and a timer
 #   (taskdesk-security-revert, 10 minutes) that restores that backup and opens public SSH again, unless a real SSH
-#   login from the Taskdesk network (127.0.0.1/::1: the userspace mesh node's TCP serve hands it to sshd) came
+#   login from the Dreamshift network (127.0.0.1/::1: the userspace mesh node's TCP serve hands it to sshd) came
 #   in after closing, or the person confirmed (`confirm`).
 #   A check that only sees the way in still up proves nothing about logging in, so it never disarms the timer.
 # The result for the app: /var/lib/taskdesk-security/status.json (server/serversecurity.ts reads it).
@@ -60,7 +60,7 @@ install -d -m 0755 "$STATE_DIR"
 exec 9>"$STATE_DIR/lock"
 flock -w 600 9 || die "another run did not end within 10 minutes"
 
-# The Taskdesk network is set up: bootstrap.sh wrote mesh into /etc/taskdesk/network, or mesh.sh put
+# The Dreamshift network is set up: bootstrap.sh wrote mesh into /etc/taskdesk/network, or mesh.sh put
 # TASKDESK_MESH_CONTROL into the env file. Else there is no private network (none).
 network() {
   if [ "$(head -1 /etc/taskdesk/network 2>/dev/null)" = mesh ]; then echo mesh
@@ -73,6 +73,12 @@ ssh_state() {
     echo none
   elif locked; then echo private
   else echo public; fi
+}
+# harden.sh leaves SSH as it was, passwords included, when no account here has a key (Dreamshift network).
+keys_only() {
+  # Ubuntu 24.04 starts sshd per connection (ssh.socket): /run/sshd may be missing, and sshd -T fails without it.
+  [ -d /run/sshd ] || install -d -m 0755 /run/sshd 2>/dev/null || true
+  [ "$(sshd -T 2>/dev/null | sed -n 's/^passwordauthentication //p')" = no ]
 }
 hardened() { [ -f "$STATE_DIR/hardened" ] && echo 1 || echo 0; }
 revert_at() { cat "$STATE_DIR/revert-at" 2>/dev/null || echo 0; }
@@ -100,7 +106,7 @@ backup_firewall() {
 }
 
 # A timer that runs `revert` in 10 minutes: public SSH opens again (and the firewall backup comes back) unless a login
-# over the Taskdesk network came in by then, or the person confirmed. A failed earlier run of the unit would block the name.
+# over the Dreamshift network came in by then, or the person confirmed. A failed earlier run of the unit would block the name.
 arm_revert() {
   date +%s >"$STATE_DIR/locked-at"
   systemd_up || return 0
@@ -114,7 +120,7 @@ disarm_revert() {
   if systemd_up; then systemctl stop "$REVERT_UNIT.timer" >/dev/null 2>&1 || true; fi
   rm -f "$STATE_DIR/revert-at" "$STATE_DIR/locked-at"
 }
-# A real SSH login over the Taskdesk network since public SSH was closed, in sshd's journal: from 127.0.0.1 or ::1 (the
+# A real SSH login over the Dreamshift network since public SSH was closed, in sshd's journal: from 127.0.0.1 or ::1 (the
 # userspace mesh node forwards TCP 22 to 127.0.0.1:22).
 private_login() {
   local since
@@ -136,7 +142,7 @@ open_again() {
     rm -rf "$STATE_DIR/ufw-backup"
   fi
 }
-# The way in still works: the Taskdesk network node up with TCP 22 served to 127.0.0.1:22 and sshd listening.
+# The way in still works: the Dreamshift network node up with TCP 22 served to 127.0.0.1:22 and sshd listening.
 MESH_SOCK=/run/taskdesk-mesh/tailscaled.sock
 private_way_in() {
   [ "$(network)" = mesh ] || return 1
@@ -160,7 +166,7 @@ case "$ACTION" in
     if [ -f "$STATE_DIR/revert-at" ]; then
       disarm_revert
       rm -rf "$STATE_DIR/ufw-backup"
-      out="$(status "done" "Confirmed: SSH only over the Taskdesk network stays")"
+      out="$(status "done" "Confirmed: SSH only over the Dreamshift network stays")"
     else
       out="$(status "done" "Nothing to confirm")"
     fi
@@ -171,27 +177,29 @@ case "$ACTION" in
     if private_login; then
       disarm_revert
       rm -rf "$STATE_DIR/ufw-backup"
-      out="$(status "done" "SSH only over the Taskdesk network: a login over it came in, so it stays")"
+      out="$(status "done" "SSH only over the Dreamshift network: a login over it came in, so it stays")"
     else
       disarm_revert
       open_again || fail "the lock-out guard could not open public SSH again (journalctl -u taskdesk-security-revert)"
-      out="$(status reverted "No login over the Taskdesk network within 10 minutes: public SSH is open again and the firewall as before")"
+      out="$(status reverted "No login over the Dreamshift network within 10 minutes: public SSH is open again and the firewall as before")"
     fi
     ok "$out"
     ;;
   apply | apply-close-ssh)
     "$HERE/harden.sh" || fail "harden.sh failed; nothing was closed (journalctl -u taskdesk-security)"
     touch "$STATE_DIR/hardened"
-    msg="Firewall on, automatic security updates on, SSH keys only"
+    msg="Firewall on, automatic security updates on"
+    if keys_only; then msg="$msg, SSH keys only"
+    else msg="$msg; SSH still takes passwords: no account here has an SSH key, add yours to /root/.ssh/authorized_keys and harden the server again"; fi
     if [ "$ACTION" = apply-close-ssh ]; then
       net="$(network)"
       case "$net" in
         mesh)
-          net_label="the Taskdesk network"
+          net_label="the Dreamshift network"
           if locked; then
             msg="$msg; SSH already only over $net_label"
           else
-            private_way_in || fail "$msg; public SSH stays open: SSH over the Taskdesk network is not ready yet (run scripts/server/mesh.sh)"
+            private_way_in || fail "$msg; public SSH stays open: SSH over the Dreamshift network is not ready yet (run scripts/server/mesh.sh)"
             backup_firewall
             arm_revert || fail "$msg; public SSH stays open: the lock-out guard's timer did not start"
             if ! "$HERE/harden.sh" --lockdown; then
@@ -206,12 +214,12 @@ case "$ACTION" in
             fi
           fi
           ;;
-        *) msg="$msg; SSH stays public with keys only and fail2ban: the Taskdesk network is not set up on this server" ;;
+        *) msg="$msg; SSH stays public with keys only and fail2ban: the Dreamshift network is not set up on this server" ;;
       esac
     elif locked; then
-      msg="$msg; SSH only over the Taskdesk network"
+      msg="$msg; SSH only over the Dreamshift network"
     else
-      msg="$msg; SSH public with keys only and fail2ban"
+      msg="$msg; SSH public with fail2ban"
     fi
     out="$(status "done" "$msg")"
     ok "$msg"

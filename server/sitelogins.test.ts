@@ -649,7 +649,7 @@ test('review fixes: the approval is the one the phone showed, a deny during the 
   sl.requestLogin({ person: 'alice', taskId: 't20', taskTitle: 'x', reason: 'bank too', site: 'mybank.de', host: 'banking.mybank.de', vaults: ['privat-auf-anfrage'], item: { vault: 'privat-auf-anfrage', id: ids.bank, title: 'Bank' } });
   await assert.rejects(sl.approveLogin('alice', q.grant.id, { 'server-prod-freigabe': PROD_TOKEN, 'privat-auf-anfrage': PRIV_TOKEN }, shown, fakeOp), /changed/);
   assert.equal(sl.getLoginGrant(q.grant.id)!.state, 'pending');
-  // Deny while Taskdesk fetches: no secrets stay.
+  // Deny while Dreamshift fetches: no secrets stay.
   const slow: import('./onepass.ts').OpRunner = async (t, a) => (sl.denyLogin('alice', q.grant.id), fakeOp(t, a));
   const g = await sl.approveLogin('alice', q.grant.id, { 'server-prod-freigabe': PROD_TOKEN, 'privat-auf-anfrage': PRIV_TOKEN }, sl.getLoginGrant(q.grant.id)!.rev, slow);
   assert.equal(g.state, 'denied');
@@ -720,8 +720,8 @@ test('the browser scrubs a filled password from everything agents get (evaluate,
   internal.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: {} }));
   await new Promise((r) => setTimeout(r, 20));
   assert.ok(got.length && got.every((x) => !x.includes(PASSWORD)), 'the agent never gets it');
-  assert.ok(got.some((x) => x.includes('[filled by Taskdesk]')));
-  assert.ok(own.some((x) => x.includes(PASSWORD)), 'Taskdesk itself is not scrubbed');
+  assert.ok(got.some((x) => x.includes('[filled by Dreamshift]')));
+  assert.ok(own.some((x) => x.includes(PASSWORD)), 'Dreamshift itself is not scrubbed');
   // The sent form: URL-encoded body text and its bytes.
   const form = `user=bot&password=${encodeURIComponent(PASSWORD)}`;
   t.emit('message', JSON.stringify({ method: 'Network.requestWillBeSent', sessionId: agent.browserSession, params: { request: { postData: form, postDataEntries: [{ bytes: Buffer.from(form).toString('base64') }] } } }));
@@ -955,7 +955,7 @@ test('a site that locks server sign-ins (Meta): a warning card first, the fill o
   assert.equal(riskyOf('paypal.com'), 'PayPal');
   assert.equal(riskyOf('whatsapp.com'), null);
 
-  // A server with a residential IP (here its own settings name the careful exit, like Taskdesk Cloud) never warns again.
+  // A server with a residential IP (here its own settings name the careful exit, like Dreamshift Cloud) never warns again.
   process.env.TASKDESK_BROWSER_EXITS = 'careful=http://127.0.0.1:9';
   try {
     const later = store.createTask({ prompt: 'x', cwd: os.tmpdir(), model: 'sonnet' });

@@ -3,7 +3,7 @@
 // Microsoft account whose refresh token is in the person's phone, code name protected) is on its way out: nothing adds
 // new ones, existing ones keep working until PHONE_ACCOUNTS_UNTIL and move to the server with `movedToServer`.
 //
-// A task's session gets a phone-held connector through Taskdesk's own endpoint (/vaultmcp/<task>/<connector>,
+// A task's session gets a phone-held connector through Dreamshift's own endpoint (/vaultmcp/<task>/<connector>,
 // vaultmcp.ts). Its tools list freely; the first tool call (or `protected_access`, to ask ahead with a reason) asks
 // the person: a push, and the approval sheet as soon as the app opens. Approve on the phone (Face ID) mints a
 // short-lived access token at the provider, read only or read and write, and posts it to the phone listener. The
@@ -105,7 +105,7 @@ function savedClient(provider: ProviderId): string {
 }
 
 /**
- * The phone-held kind (a Google or Microsoft account whose sign-in an older Taskdesk kept on the phone) goes after
+ * The phone-held kind (a Google or Microsoft account whose sign-in an older Dreamshift kept on the phone) goes after
  * this day (CLAUDE.md "Renames keep the old name working"; tested in vaultmove.test.ts): nothing adds one any more,
  * Google and Microsoft sign in on the server (Settings › Connectors) with all three levels. Until then an existing
  * one still works (approve mints its access on the phone with `providers`, TASKDESK_VAULT_GOOGLE_CLIENT_ID /
@@ -116,7 +116,7 @@ function savedClient(provider: ProviderId): string {
 export const PHONE_ACCOUNTS_UNTIL = '2027-06-30';
 
 /** The providers the phones mint a phone-held account's access with, until PHONE_ACCOUNTS_UNTIL (env var, a client
- *  an admin saved before, or Taskdesk Cloud's file). */
+ *  an admin saved before, or Dreamshift Cloud's file). */
 /** `platform`: the phone that signs in. The Android app has its own redirects (docs/android.md, "Protected"):
  *  Microsoft msauth.<Android package>://auth, Google the reversed id of an iOS-type client (its own, else the iPhone's). */
 export function providers(env: NodeJS.ProcessEnv = process.env, platform: 'ios' | 'android' = 'ios'): ProviderConfig[] {
@@ -128,7 +128,7 @@ export function providers(env: NodeJS.ProcessEnv = process.env, platform: 'ios' 
     signInScope: `${IDENTITY[id]} ${SCOPES[id].read[0]}`,
     accessScope: { read: SCOPES[id].read[0] },
   });
-  // Without an app of its own a Taskdesk Cloud server uses the Cloud's (the operator's
+  // Without an app of its own a Dreamshift Cloud server uses the Cloud's (the operator's
   // /etc/taskdesk/oauth/microsoft.json `phone`, docs/cloud-clients.md; never in the repository); a self-hosted server
   // has none unless an admin sets one. `off` (or TASKDESK_MICROSOFT_CLIENT=off) turns Microsoft off here.
   const ownMs = env.TASKDESK_VAULT_MICROSOFT_CLIENT_ID?.trim();
@@ -143,12 +143,12 @@ export function providers(env: NodeJS.ProcessEnv = process.env, platform: 'ios' 
       tokenUrl: 'https://login.microsoftonline.com/consumers/oauth2/v2.0/token',
       // The app's MSAL redirect: msauth.<bundle id>://auth (the bundle id is the push topic).
       redirectUri: android
-        ? env.TASKDESK_VAULT_MICROSOFT_ANDROID_REDIRECT?.trim() || `msauth.${env.TASKDESK_ANDROID_PACKAGE?.trim() || 'dev.taskdesk.mobile'}://auth`
+        ? env.TASKDESK_VAULT_MICROSOFT_ANDROID_REDIRECT?.trim() || `msauth.${env.TASKDESK_ANDROID_PACKAGE?.trim() || 'dev.dreamshift.mobile'}://auth`
         : env.TASKDESK_VAULT_MICROSOFT_REDIRECT?.trim() || `msauth.${env.TASKDESK_APNS_TOPIC?.trim() || 'dev.taskdesk.mobile'}://auth`,
       ...cfg('microsoft'),
       authorizeExtra: { prompt: 'select_account' },
     });
-  // Without a client of its own a Taskdesk Cloud server uses the Cloud's (the operator's
+  // Without a client of its own a Dreamshift Cloud server uses the Cloud's (the operator's
   // /etc/taskdesk/oauth/google.json `phone`, docs/cloud-clients.md; never in the repository, Google's terms);
   // a self-hosted server has none unless an admin sets one. `off` (or TASKDESK_GOOGLE_CLIENT=off) turns Google off here.
   const own = (android && env.TASKDESK_VAULT_GOOGLE_ANDROID_CLIENT_ID?.trim()) || env.TASKDESK_VAULT_GOOGLE_CLIENT_ID?.trim();
@@ -350,7 +350,7 @@ function connectorName(provider: ProviderId, email: string, label?: unknown, tak
   return name;
 }
 
-/** Tests only: a phone-held account as an older Taskdesk added it after the sign-in on the phone (nothing adds one
+/** Tests only: a phone-held account as an older Dreamshift added it after the sign-in on the phone (nothing adds one
  *  any more; PHONE_ACCOUNTS_UNTIL). `taken`: connector names the person has already. */
 export function _addAccount(person: string, provider: unknown, email: unknown, opts: { write?: unknown; label?: unknown; taken?: string[] } = {}): Account {
   if (provider !== 'microsoft' && provider !== 'google') throw new Error('Unknown provider.');
@@ -405,7 +405,7 @@ export function movedToServer(person: string, connector: string): Account | unde
 }
 
 /** The kit's connectors now (`gateway status`): a phone-held account whose kit connector is no longer phone-held (the
- *  move went through in the kit, but Taskdesk stopped before it noted it) is moved here too, so it never shadows the
+ *  move went through in the kit, but Dreamshift stopped before it noted it) is moved here too, so it never shadows the
  *  server's own connector. */
 export function settleMoved(person: string, kit: { name: string; protected?: unknown }[]): number {
   let n = 0;

@@ -1,4 +1,4 @@
-// Taskdesk's own agent loop (agentloop.ts) against a fake OpenAI-compatible server: a turn with tool calls, resume of
+// Dreamshift's own agent loop (agentloop.ts) against a fake OpenAI-compatible server: a turn with tool calls, resume of
 // a session, a failed tool, compaction near the context window, and the provider glue (loopturn.ts, ownLoop).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -436,14 +436,14 @@ test('answers: an empty one is not saved, a cut one says so, reasoning_details g
   const cut = await fakeServer([{ text: 'Half an ans', finish: 'length' }]);
   const c = await runLoop(base(cut.url, 'cut'), 'long', 'loop-cut');
   await cut.close();
-  assert.match(c.lastText, /^Half an ans\n\n\[Taskdesk: this answer was cut/);
+  assert.match(c.lastText, /^Half an ans\n\n\[Dreamshift: this answer was cut/);
   // A cut answer with a tool call ends the turn too: the call may be incomplete, so it never runs (#2388).
   const cutCall = await fakeServer([{ text: 'Half', calls: [{ name: 'Bash', args: { command: 'true' } }], finish: 'length' }]);
   let ran = 0;
   const cc = await runLoop({ ...base(cutCall.url, 'cut-call'), onTool: () => void ran++ }, 'long', 'loop-cut-call');
   await cutCall.close();
   assert.equal(ran, 0);
-  assert.match(cc.lastText, /^Half\n\n\[Taskdesk: this answer was cut/);
+  assert.match(cc.lastText, /^Half\n\n\[Dreamshift: this answer was cut/);
 });
 
 test('compaction: never because the system prompt and tools alone are big, at most once per step', async () => {

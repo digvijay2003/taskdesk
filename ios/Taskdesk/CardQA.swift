@@ -109,10 +109,12 @@ struct AskField: View {
                 .padding(.horizontal, 10).padding(.vertical, 8)
                 .background(Palette.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(focused ? Palette.inkFaint : Palette.line, lineWidth: focused ? 1 : 0.5))
+                .accessibilityIdentifier("ask-field-input")
             Button(action: send) { Image(systemName: "paperplane.fill") }
             .buttonStyle(IconButtonStyle(tint: ready ? Palette.ink : Palette.inkFaint))
             .disabled(!ready)
             .accessibilityLabel(tr("Send"))
+            .accessibilityIdentifier("ask-field-send")
             Button(action: onClose) { Image(systemName: "xmark") }
             .buttonStyle(IconButtonStyle(tint: Palette.inkFaint))
             .accessibilityLabel(tr("Close"))

@@ -1,12 +1,12 @@
 // Settings › Environments: every machine you have, as a map on top and a list under it (the pure rules: web/envmap.ts,
 // cases envmap.cases.json; the phone apps' page: ios DevicesView.swift, android DevicesScreen.kt).
-// The map draws the Taskdesk network as one soft area around this device and every device in it (the server, your
+// The map draws the Dreamshift network as one soft area around this device and every device in it (the server, your
 // computers and phones); an SSH environment sits outside it with an "SSH" line. Drag to move, the buttons or + − 0 to
 // zoom, ⤢ (F) opens it full size over the page (Esc closes). A click on a device (on the map or in the list) shows it in
 // the strip under the map with its actions: Use for new tasks, Switch to <server>, Remove (a second click confirms;
 // an SSH environment comes back with Undo). Add (P, C, S, A; ⌘K) opens the existing flows: a phone's QR code, a
 // computer's invite code (Network.tsx), the browser's or desktop app's Add server (ServerSwitch.tsx), the SSH form.
-// Advanced (closed): Shared links and SSH over the Taskdesk network.
+// Advanced (closed): Shared links and SSH over the Dreamshift network.
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import { api, type MeshDevice, type PairedMacRow, type Place } from "./api.ts";
 import { computerLabel } from "./device.ts";
@@ -43,7 +43,7 @@ const ADD_KEYS: Record<AddKind, string> = { phone: "P", computer: "C", server: "
 export function EnvironmentsPage({ flash, servers, mesh, places: placesOn, serverMode, hubName, onPairPhone, placement }: {
   flash: Flash;
   servers: Servers;
-  /** the Taskdesk network is on (caps.mesh): its devices, Add phone and Add computer with a code */
+  /** the Dreamshift network is on (caps.mesh): its devices, Add phone and Add computer with a code */
   mesh: boolean;
   /** places are shown here (developer tools on, an admin or a place to pick): Use for new tasks, SSH environments */
   places: boolean;
@@ -59,7 +59,11 @@ export function EnvironmentsPage({ flash, servers, mesh, places: placesOn, serve
   const { places, reload, setPlaces } = usePlaces();
   const [meshDevices, setMeshDevices] = useState<MeshDevice[]>([]);
   const [macs, setMacs] = useState<PairedMacRow[]>([]);
-  const loadMesh = useCallback(() => api.mesh().then((r) => setMeshDevices(r.devices), () => {}), []);
+  // The map and the list wait for all three reads (places, network devices, paired computers), so phones and
+  // computers never pop in under a list that looked complete. A failed read counts as answered.
+  const [meshRead, setMeshRead] = useState(false);
+  const [macsRead, setMacsRead] = useState(false);
+  const loadMesh = useCallback(() => api.mesh().then((r) => setMeshDevices(r.devices), () => {}).finally(() => setMeshRead(true)), []);
   const loadMacs = useCallback(
     () =>
       api.mac().then(
@@ -70,7 +74,7 @@ export function EnvironmentsPage({ flash, servers, mesh, places: placesOn, serve
               : [],
           ),
         () => {},
-      ),
+      ).finally(() => setMacsRead(true)),
     [],
   );
   useEffect(() => {
@@ -95,7 +99,7 @@ export function EnvironmentsPage({ flash, servers, mesh, places: placesOn, serve
   const devices = useMemo(() => {
     const basePlaces = (places ?? []).map((p) => ({ ...p, name: serverText(p.name) }));
     const hasMyMac = basePlaces.some((p) => p.id === "my-mac");
-    // Paired computers that are not on the Taskdesk network and not already shown as my-mac (e.g. an offline computer
+    // Paired computers that are not on the Dreamshift network and not already shown as my-mac (e.g. an offline computer
     // or a second paired Mac) still appear under Computers and on the map.
     const extraMacPlaces = macs
       .filter((m) => !meshDevices.some((d) => d.id === m.id) && !(m.primary && hasMyMac))
@@ -275,7 +279,7 @@ export function EnvironmentsPage({ flash, servers, mesh, places: placesOn, serve
     return d.netName ?? d.host;
   };
 
-  const shown = devices.length > 0 && places !== null;
+  const shown = devices.length > 0 && places !== null && (!mesh || meshRead) && (!serverMode || macsRead);
   return (
     <div className="env-page">
       <div className="mpage-head env-head">
@@ -756,7 +760,7 @@ function EnvMap({ devices, sel, onSel, onFull, full = false }: { devices: EnvDev
         className={`env-map ${full ? "full" : ""} ${grabbing ? "grabbing" : ""}`}
         style={full ? undefined : { height: home.h || undefined }}
         role="group"
-        aria-label={tr("Map of the Taskdesk network")}
+        aria-label={tr("Map of the Dreamshift network")}
         tabIndex={0}
         onKeyDown={keys}
         onPointerDown={down}
@@ -774,7 +778,7 @@ function EnvMap({ devices, sel, onSel, onFull, full = false }: { devices: EnvDev
               ))}
             </svg>
             <span className="env-area-label" style={{ left: L.label.x, top: L.label.y }}>
-              <I.shield /> {tr("Taskdesk network")}
+              <I.shield /> {tr("Dreamshift network")}
             </span>
             {L.pills.map((p) => (
               <span key={p.id} className="env-pill" style={{ left: p.x, top: p.y }}>
@@ -831,7 +835,7 @@ function FullMap({ onClose, children }: { onClose: () => void; children: ReactNo
       <Surface
         onClose={onClose}
         className="env-full"
-        aria-label={tr("Map of the Taskdesk network")}
+        aria-label={tr("Map of the Dreamshift network")}
         tabIndex={-1}
         onKeyDown={(e) => {
           if (e.key === "Escape" && !inOverlay(e.nativeEvent)) {

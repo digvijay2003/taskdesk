@@ -7,8 +7,8 @@ export const FR_PEOPLE: Record<string, string> = {
   "Everyone who can sign in to this server. Each person has their own chats, keys and connectors.": "Toute personne pouvant se connecter à ce serveur. Chacun dispose de ses propres discussions, clés et connecteurs.",
   "May add people, manage accounts and see other people's chats": "Peut ajouter des personnes, gérer les comptes et voir les discussions des autres",
   "People on this server": "Personnes sur ce serveur",
-  "Send this invite link to {name} (valid once, for 30 minutes). They paste it into the Taskdesk desktop app on their computer. Keep it private: whoever uses it acts as {name}.": "Envoyez ce lien d’invitation à {name} (valable une fois, pendant 30 minutes). Elle le colle dans l’app de bureau Taskdesk sur son ordinateur. Gardez-le privé : toute personne qui l’utilise agit en tant que {name}.",
-  "Setting up {name}… this takes a minute, and Taskdesk restarts once.": "Configuration de {name}… cela prend une minute, et Taskdesk redémarre une fois.",
+  "Send this invite link to {name} (valid once, for 30 minutes). They paste it into the Dreamshift desktop app on their computer. Keep it private: whoever uses it acts as {name}.": "Envoyez ce lien d’invitation à {name} (valable une fois, pendant 30 minutes). Elle le colle dans l’app de bureau Dreamshift sur son ordinateur. Gardez-le privé : toute personne qui l’utilise agit en tant que {name}.",
+  "Setting up {name}… this takes a minute, and Dreamshift restarts once.": "Configuration de {name}… cela prend une minute, et Dreamshift redémarre une fois.",
   "Settings › Team: a new person gets their own chats, keys and connectors": "Paramètres › Équipe : une nouvelle personne obtient ses propres discussions, clés et connecteurs",
   "the person": "la personne",
   "They connect with a one-time invite link. No account of theirs is needed.": "Elle se connecte avec un lien d’invitation à usage unique. Aucun compte personnel n’est nécessaire.",
@@ -39,5 +39,5 @@ export const FR_PEOPLE: Record<string, string> = {
   "New link": "Nouveau lien",
   "New invite link": "Nouveau lien d’invitation",
   "The invite link is valid for this long": "Durée de validité restante du lien d’invitation",
-  "Set up the Taskdesk network on this server first: people join it with a code.": "Configurez d’abord le réseau Taskdesk sur ce serveur : les personnes le rejoignent avec un code.",
+  "Set up the Dreamshift network on this server first: people join it with a code.": "Configurez d’abord le réseau Dreamshift sur ce serveur : les personnes le rejoignent avec un code.",
 };

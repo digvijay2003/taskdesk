@@ -1,6 +1,6 @@
 # UI rules (web, desktop app, phone apps)
 
-Taskdesk uses one look everywhere: shadcn's components (Radix + Tailwind v4, in `web/components/ui/`) on our own
+Dreamshift uses one look everywhere: shadcn's components (Radix + Tailwind v4, in `web/components/ui/`) on our own
 tokens, with Geist. The tokens (colors, type, radii, spacing, layers) come from `design/tokens.json`; the shared
 React parts are in `web/ui.tsx`; the gallery `#/design` shows all of them. The iPhone (`ios/Taskdesk/Theme.swift`) and
 Android (`android/…/Theme.kt`) apps use the same tokens and button kinds. Where things are and how to build new UI:
@@ -95,6 +95,7 @@ The gallery at `#/design` shows the set. Keep the shared cases in `web/ui/parts.
 - A **Badge** holds a short state word. Use neutral, outline, ok, bad, warn or now, 22 high or 18 in tight spaces. A **Count** holds a number, 16 high and at least 16 wide. Use neutral or strong ink in lists, filters, headers and the sidebar. Preserve the alert colour for overdue to-dos. Use the same part at 14 on provider logos and at 20 for step numbers (web `StepNumber`). Centre the digits between cap height and baseline, clear inherited tracking, and let multiple digits widen the circle into a pill. Keep the platform's red notification badge on iOS tabs, Android's Material navigation bar and the macOS Dock.
 - A **Chip** selects a filter or performs a small action. Use a capsule with an outline when off and ink fill when selected. The two heights are 26/22 on web and 32/28 on phones.
 - Use the platform's own icons. The three sizes for inline text, rows and toolbars are 12/16/20 px on web, caption/body/title3 with Dynamic Type on iOS and 16/20/24 dp on Android. Web icon buttons are 30 px or 24 px for inline actions. Keep 44 pt hit areas on iOS and Material's 48 dp on Android (40 dp for dense toolbars).
+- Phone chat status icons and Bot avatars share a 32 px / pt / dp square in the Chats and Bots lists, the open chat header and the two bottom tabs. Use `--phone-chat-icon` on web, `ChatIcon.size` on iOS and `IconSize.chat` on Android. Keep inline marks and unrelated controls at their usual sizes.
 - Centre a symbol on its text. For wrapping labels use **IconRow** with `wrap` on web or **IconLabel** on phones so it stays on the first line. Keep accessible names for standalone marks and icon buttons. Hide decorative icons from screen readers.
 
 ## Design lint

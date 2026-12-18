@@ -1,14 +1,14 @@
 {
   "manifest_version": 3,
-  "name": "Taskdesk",
+  "name": "Dreamshift",
   "version": "1000.0.0",
   "version_name": "dev",
-  "description": "Let your Taskdesk agents use Chrome tabs in the background, after you connect this browser to your Taskdesk.",
+  "description": "Let your Dreamshift agents use Chrome tabs in the background, after you connect this browser to your Dreamshift.",
   "minimum_chrome_version": "116",
   "permissions": ["debugger", "tabs", "alarms", "storage"],
   "background": { "service_worker": "background.js", "type": "module" },
   "action": {
-    "default_title": "Taskdesk",
+    "default_title": "Dreamshift",
     "default_popup": "popup.html",
     "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png" }
   },

@@ -54,7 +54,7 @@ final class BugReportTests: XCTestCase {
     }
 
     func testBugProposalDecodes() throws {
-        let json = #"{"id":"e1","at":1,"kind":"ask","question":"Report this error to the Taskdesk team?","options":[{"label":"Send report","reply":"bug-send"}],"proposal":{"kind":"bug","report":"r_9"}}"#
+        let json = #"{"id":"e1","at":1,"kind":"ask","question":"Report this error to the Dreamshift team?","options":[{"label":"Send report","reply":"bug-send"}],"proposal":{"kind":"bug","report":"r_9"}}"#
         let e = try JSONDecoder().decode(ChatEvent.self, from: Data(json.utf8))
         XCTAssertEqual(e.proposal?.kind, "bug")
         XCTAssertEqual(e.proposal?.report, "r_9")
@@ -88,7 +88,7 @@ final class BugReportTests: XCTestCase {
     }
 
     func testOfferPickText() throws {
-        let json = #"{"id":"e2","at":1,"kind":"ask","question":"Report this error to the Taskdesk team?","options":[{"label":"Fix it on GitHub","reply":"bug-github"},{"label":"Send privately","reply":"bug-send"},{"label":"Never ask","reply":"bug-never"}],"proposal":{"kind":"bug","report":"r_9"}}"#
+        let json = #"{"id":"e2","at":1,"kind":"ask","question":"Report this error to the Dreamshift team?","options":[{"label":"Fix it on GitHub","reply":"bug-github"},{"label":"Send privately","reply":"bug-send"},{"label":"Never ask","reply":"bug-never"}],"proposal":{"kind":"bug","report":"r_9"}}"#
         let e = try JSONDecoder().decode(ChatEvent.self, from: Data(json.utf8))
         XCTAssertEqual(SuggestBar.result(e, 0), "Taken to GitHub")
         XCTAssertEqual(SuggestBar.result(e, 1), BugReport.sentText("sent"))

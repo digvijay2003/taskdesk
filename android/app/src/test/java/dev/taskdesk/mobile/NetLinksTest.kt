@@ -47,6 +47,15 @@ class NetLinksTest {
         assertEquals(Link.Share("0123456789abcdef", "/app?x=1"), NetLinks.routeLink("taskdesk://netshare/0123456789abcdef/app?x=1", NetLinks.NO_CTX))
     }
 
+    /** A share link under the new name (DeepLink) opens like its `taskdesk://` form; `dreamshift://share?id=…` is none. */
+    @Test
+    fun newNameLinks() {
+        assertEquals(Link.Share("0123456789abcdef", "/app?x=1"), NetLinks.routeLink("dreamshift://netshare/0123456789abcdef/app?x=1", NetLinks.NO_CTX))
+        assertEquals(Link.Share("0123456789abcdef", "/"), NetLinks.routeLink("DreamShift://share/0123456789abcdef", NetLinks.NO_CTX))
+        assertEquals(Link.Web, NetLinks.routeLink("dreamshift://share?id=7D9F3A2E-1C4B-4E8A-9F00-123456789ABC", NetLinks.NO_CTX))
+        assertEquals(Previews.Kind.SHARE, Previews.kindOf("dreamshift://netshare/0123456789abcdef"))
+    }
+
     @Test
     fun previewKinds() {
         val mesh = NetLinks.Ctx(true, listOf("taskdesk.mesh.internal"))
@@ -56,7 +65,7 @@ class NetLinksTest {
         assertEquals(Previews.Kind.PORT, Previews.kindOf("https://box.tailXXXX.ts.net:5173/", mesh))
         assertEquals(Previews.Kind.SERVER, Previews.kindOf("https://box.tailXXXX.ts.net/", mesh))
         assertEquals(Previews.Kind.TASK_FILE, Previews.kindOf("https://box.tailXXXX.ts.net/preview/abc/a.png", mesh))
-        // An old chat link to a *.ts.net page without the Taskdesk network context loads as it is.
+        // An old chat link to a *.ts.net page without the Dreamshift network context loads as it is.
         assertEquals(Previews.Kind.WEB, Previews.kindOf("https://box.tailXXXX.ts.net:5173/"))
         assertEquals("https://0123456789abcdef.share.taskdesk.invalid/app?x=1", Previews.resolve("taskdesk://netshare/0123456789abcdef/app?x=1"))
         assertEquals(Previews.ORIGIN + "/preview/abc/a.png", Previews.resolve("https://box.tailXXXX.ts.net/preview/abc/a.png", mesh))

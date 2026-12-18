@@ -18,7 +18,7 @@ class PreviewsTest {
     @Test
     fun kindsAndAddresses() {
         assertEquals(Kind.TASK_FILE, Previews.kindOf("/preview/abc123/report/index.html"))
-        // A task's files load on the preview's own origin, answered through the app's connection (the Taskdesk network's node).
+        // A task's files load on the preview's own origin, answered through the app's connection (the Dreamshift network's node).
         assertEquals("${Previews.ORIGIN}/preview/abc123/report/index.html", Previews.resolve("/preview/abc123/report/index.html"))
         assertEquals(Kind.WEB, Previews.kindOf("https://box.example.com:8443/versions.html"))
         assertEquals(Kind.WEB, Previews.kindOf("https://claude.ai/public/artifacts/1234"))

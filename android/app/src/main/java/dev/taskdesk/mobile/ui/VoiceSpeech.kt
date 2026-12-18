@@ -61,8 +61,8 @@ import kotlinx.coroutines.launch
 internal fun SpeechServiceRow(s: SpeechSettings, isServer: Boolean, offline: Boolean, open: () -> Unit, useGemini: () -> Unit) {
     val st = s.status
     if (st == null) {
-        // Android has one engine: Taskdesk makes the final text (on the server or your computer).
-        InfoRow(tr(SettingsTree.Voice.TRANSCRIBE_WITH), if (isServer) tr("Taskdesk (server)") else tr("Taskdesk (your computer)"))
+        // Android has one engine: Dreamshift makes the final text (on the server or your computer).
+        InfoRow(tr(SettingsTree.Voice.TRANSCRIBE_WITH), if (isServer) tr("Dreamshift (server)") else tr("Dreamshift (your computer)"))
         return
     }
     SettingsRow(tr(SettingsTree.Voice.TRANSCRIBE_WITH), value = SpeechRules.summary(st, s.prefs), enabled = !offline, onClick = open)
@@ -113,7 +113,7 @@ internal fun SpeechServicePage(s: SpeechSettings, isServer: Boolean, offline: Bo
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             if (st == null) return@LazyColumn
             val value = SpeechRules.value(prefs)
-            item { Head(if (isServer) tr("Taskdesk (server)") else tr("Taskdesk (your computer)")) }
+            item { Head(if (isServer) tr("Dreamshift (server)") else tr("Dreamshift (your computer)")) }
             if ((prefs.engine ?: "auto") == "auto") item { OptionRow(tr("Automatic"), SpeechRules.autoName(st), value == "auto", !offline) { pick("auto") } }
             item { OptionRow(tr("Off"), null, value == "off", !offline) { pick("off") } }
             if (st.apple?.available == true) item { OptionRow(SpeechRules.APPLE, tr("On this Mac"), value == "apple", !offline) { pick("apple") } }
@@ -225,8 +225,8 @@ internal fun SpeechKeyDialog(s: SpeechSettings, cloud: SpeechStatus.Cloud, url: 
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    if (picking) tr("{name} needs your API key. Taskdesk tries it with one second of quiet audio and switches to {name} only when {name} takes it.", "name" to cloud.label)
-                    else tr("Taskdesk tries the key with one second of quiet audio and saves it only when {name} takes it.", "name" to cloud.label),
+                    if (picking) tr("{name} needs your API key. Dreamshift tries it with one second of quiet audio and switches to {name} only when {name} takes it.", "name" to cloud.label)
+                    else tr("Dreamshift tries the key with one second of quiet audio and saves it only when {name} takes it.", "name" to cloud.label),
                     style = MaterialTheme.typography.bodySmall, color = p.inkFaint,
                 )
                 SpeechRules.KEY_PAGES[cloud.id]?.let { page ->
@@ -351,7 +351,7 @@ internal fun LanguagesPage(s: SpeechSettings, offline: Boolean, onBack: () -> Un
                     item {
                         SetFoot(
                             if (mine.size == 1) tr("Always transcribed as {lang}. Add a language if you also speak another one.", "lang" to LanguageAdd.nameOf(mine[0]))
-                            else tr("Taskdesk detects which of these languages you speak."),
+                            else tr("Dreamshift detects which of these languages you speak."),
                         )
                     }
                 }

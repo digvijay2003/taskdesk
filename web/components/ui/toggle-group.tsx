@@ -1,4 +1,4 @@
-// shadcn's ToggleGroup on Taskdesk's tokens: one pick out of a few (role radio per item, arrow keys move between
+// shadcn's ToggleGroup on Dreamshift's tokens: one pick out of a few (role radio per item, arrow keys move between
 // them). The app's Segmented (web/ui/parts.tsx) is this part in the "segmented" look.
 import type { ComponentProps } from "react";
 import { ToggleGroup as ToggleGroupPrimitive } from "radix-ui";

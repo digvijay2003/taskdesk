@@ -1,6 +1,6 @@
 // One mail's body in the Inbox's thread view, like Superhuman and Gmail (docs/inbox.md, "Reading"). HTML mail shows as
 // the sender made it, in a sandboxed frame (no scripts, no forms, links open in a new tab; a Content-Security-Policy
-// allows only images through Taskdesk's proxy (server/mailimg.ts), inline styles and inline fonts), cleaned first:
+// allows only images through Dreamshift's proxy (server/mailimg.ts), inline styles and inline fonts), cleaned first:
 // scripts, frames, forms, event handlers, remote stylesheets, tracking pixels.
 // Quoted earlier mail, the signature and the footer after the sign-off fold behind "···" (rules in mailview.ts).
 // Plain-text mail (and Slack) shows with links and the same fold.

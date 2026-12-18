@@ -191,7 +191,7 @@ struct FolderSearchView: View {
     }
 }
 
-/// Settings › Voice › Test dictation: record a few words and see the text Taskdesk makes of them, with the same
+/// Settings › Voice › Test dictation: record a few words and see the text Dreamshift makes of them, with the same
 /// engine and clean-up a dictation in a message uses, and the details the web shows: the text before the clean-up,
 /// the engine, the language and how long each part took (POST /api/speech/test; on this phone's Apple speech to text
 /// the phone measures it itself).
@@ -322,7 +322,7 @@ struct DictationLanguagesView: View {
                 } footer: {
                     Text(error ?? (mine.count == 1
                         ? tr("Always transcribed as {lang}. Add a language if you also speak another one.", ["lang": Self.name(mine[0])])
-                        : tr("Taskdesk detects which of these languages you speak.")))
+                        : tr("Dreamshift detects which of these languages you speak.")))
                 }
             }
             if !found.suggested.isEmpty {

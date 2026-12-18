@@ -1,7 +1,7 @@
 #!/usr/sbin/nft -f
 # The cloud's metadata service (169.254.169.254; AWS also fd00:ec2::254) holds the machine's user data, and with it a
 # setup token, and on some clouds the machine's own credentials. Only root may ask it (cloud-init, the provider's
-# agents); the people's agents (td-* users), Taskdesk itself (taskdesk) and containers may not. A table of its own, so
+# agents); the people's agents (td-* users), Dreamshift itself (taskdesk) and containers may not. A table of its own, so
 # ufw's rules stay untouched; loaded by taskdesk-metadata-guard.service at every boot (scripts/server/lib.sh
 # metadata_guard). Incognito boxes block all of 169.254.0.0/16 already (deploy/taskdesk-as, IPAddressDeny).
 table inet taskdesk_metadata

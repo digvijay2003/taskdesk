@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CPU and disk priority on a Taskdesk server. install-server.sh runs it on every install and update (CPU_PRIORITY=0
+# CPU and disk priority on a Dreamshift server. install-server.sh runs it on every install and update (CPU_PRIORITY=0
 # skips it). Run as root:
 #
 #   sudo ./scripts/server/cpu.sh             # write the weights and apply them to what runs now

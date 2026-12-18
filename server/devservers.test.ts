@@ -161,12 +161,12 @@ test('a detached dev-server spawn failure is reported without crashing the calle
   }
 });
 
-test('devShare: on the Taskdesk network a dev server gets one share link (the same across restarts)', async () => {
+test('devShare: on the Dreamshift network a dev server gets one share link (the same across restarts)', async () => {
   const { devShare } = await import('./devservers.ts');
   const { getShare, deleteShare, listShares } = await import('./meshshare.ts');
   const mesh = { TASKDESK_MESH_CONTROL: 'https://mesh.example.com', TASKDESK_MESH_NAME: 'taskdesk.mesh.internal' } as NodeJS.ProcessEnv;
   const task = { id: 'devshare-test', owner: undefined };
-  assert.equal(devShare(task, 'web', 5199, { create: true, env: {} }), null, 'no Taskdesk network: no share');
+  assert.equal(devShare(task, 'web', 5199, { create: true, env: {} }), null, 'no Dreamshift network: no share');
   assert.equal(devShare(task, 'web', undefined, { create: true, env: mesh }), null, 'no port: no share');
   const a = devShare(task, 'web', 5199, { create: true, env: mesh });
   assert.match(a ?? '', /^taskdesk:\/\/netshare\/[a-f0-9]{16}$/);
@@ -178,7 +178,7 @@ test('devShare: on the Taskdesk network a dev server gets one share link (the sa
   for (const s of listShares(null, false)) if (s.task === task.id) deleteShare(s.id, null, false, true);
 });
 
-test('agent texts: share links on the Taskdesk network, never a tailnet address or tailscale serve', async () => {
+test('agent texts: share links on the Dreamshift network, never a tailnet address or tailscale serve', async () => {
   const { pagesByUrl, serverPagesNote, previewCommand, previewStopCommand } = await import('./prompts.ts');
   const mesh = { TASKDESK_MESH_CONTROL: 'https://mesh.example.com', TASKDESK_MESH_NAME: 'taskdesk.mesh.internal' } as NodeJS.ProcessEnv;
   assert.match(serverPagesNote(), /share_port/);

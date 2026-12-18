@@ -374,7 +374,7 @@ export type BotStats = {
   pending?: Task['pending'];
   working: boolean;
   status: Task['status'];
-  /** Set on the fixed Bots of Taskdesk: the personal assistant (`whatsapp`: the chat task of channels.ts, run from a
+  /** Set on the fixed Bots of Dreamshift: the personal assistant (`whatsapp`: the chat task of channels.ts, run from a
    *  messenger) and the Inbox manager (`inbox`: server/inboxmanager.ts). */
   channel?: 'whatsapp' | 'inbox';
   wa?: AssistantInfo;
@@ -477,6 +477,22 @@ export function assistantStats(
   };
 }
 
+/** Why a Bot stopped on an error or a wait (`pending === 'limit'`), matching `web/rowstatus.ts`. */
+export function stuckReason(
+  t: Pick<Task, 'pending' | 'updatedAt' | 'limitNoModel' | 'limitRemoved' | 'limitLogin' | 'limitFailed'>,
+): { why: string; since: number } | null {
+  if (t.pending === 'error') return { why: 'error', since: t.updatedAt };
+  if (t.pending !== 'limit') return null;
+  const why = t.limitFailed
+    ? 'turn failed'
+    : t.limitNoModel || t.limitRemoved
+      ? 'no model'
+      : t.limitLogin
+        ? 'login expired'
+        : 'usage limit';
+  return { why, since: t.updatedAt };
+}
+
 /** `events`: the Bot's chat, or the count of PRs it shipped in the last 7 days when the caller keeps that count
  *  (routes/bots.ts: reading every Bot's whole chat on each list build stalled the server). */
 export function statsOf(t: Task, events: readonly ChatEvent[] | number, aiCost: number, now = Date.now(), tz?: string | null, aiUsage: { subPct: number; paidUsd: number } = { subPct: 0, paidUsd: 0 }): BotStats {
@@ -490,11 +506,10 @@ export function statsOf(t: Task, events: readonly ChatEvent[] | number, aiCost: 
   // Paused after failed runs (countFailure in runner.ts) is stuck; a routine the person paused by hand is not.
   const paused = jobs.find((j) => j.paused && (j.failures ?? 0) >= 3);
   const stuck =
-    t.pending === 'error' ? { why: 'error', since: t.updatedAt }
-    : t.pending === 'limit' ? { why: 'usage limit', since: t.updatedAt }
-    : limitState === 'over' ? { why: 'AI usage limit reached', since: t.updatedAt }
+    stuckReason(t)
+    ?? (limitState === 'over' ? { why: 'AI usage limit reached', since: t.updatedAt }
     : paused ? { why: 'paused after failed runs', since: paused.paused! }
-    : null;
+    : null);
   return {
     id: t.id,
     title: t.title,
@@ -531,7 +546,7 @@ export function botNote(t: Pick<Task, 'id' | 'title'> & { bot: Bot }, n: string,
   const teamNote = crew
     ? `\n\nYour team: ${crew.join(', ')}. Your thread works like a group chat: each of them may write in it, and a message from anyone but ${names!.owner} starts with who wrote it. Answer the person who asked, by name, and keep the others in the loop when it concerns them; input of one is not a decision of the others when they disagree: say so and ask the manager. ${b.notify === 'team' ? `When you need someone, your card goes to everyone on the team: the first answer counts.` : `Your manager is ${names!.manager}: your cards go to ${names!.manager}'s Needs you, so address them to ${names!.manager}; ask the others only by name in your message.`}`
     : '';
-  return `[Taskdesk: you are the Bot "${botTitle(b)}", a standing agent of ${n} with a job that does not end. This is one wake-up: a fresh, short session (not the Bot's chat).
+  return `[Dreamshift: you are the Bot "${botTitle(b)}", a standing agent of ${n} with a job that does not end. This is one wake-up: a fresh, short session (not the Bot's chat).
 
 Your job: ${b.job}${companyLine(b.company)}${unitNote}
 
@@ -539,7 +554,7 @@ Your job: ${b.job}${companyLine(b.company)}${unitNote}
 2. Call \`mcp__taskdesk__run_input\`: what woke you (the gate's output), your company budget left this month, cards still open for ${n}, and your work list.
 3. Work toward the outcome. Your level is ${b.level} (${LEVELS[b.level]}): ${levelRule(b.level)} Standing approvals of ${n} in bot.md (e.g. an email text ${n} approved once) count as approved; follow them exactly. Anything else above your level: one ask_user card with your recommendation first. Big or parallel work you may split over several wake-ups: keep its details in threads.md. ${workRule(t.id, n)} Money: your budget is for real company spend (domains, mailboxes, tools), not your AI use. A payment within what is left this month you may start (card_fill still asks ${n} on the phone); above it, a card first. Record every payment at once: POST /api/tasks/${t.id}/bot {"spend": {"usd": <dollars>, "what": "<what, from whom>"}}.
 4. Before you end: add one line to journal.md (\`YYYY-MM-DD HH:MM · what you did · result\`), update threads.md and your work list, put real lessons (corrections from ${n}, facts you had to find out) into memory.md (short, no logs; keep it under about 3 KB: merge and drop old lines), and set your status line with the \`api\` tool: POST /api/tasks/${t.id}/bot {"metric": "<state of your outcome in a few words>"}.
-Cards (ask_user) and report_done land in the Bot's thread; ${n}'s answer to your card comes back to this session.${connectors ? ` Connectors in this wake-up: ${connectors.length ? connectors.join(', ') : 'none'} (plus Taskdesk's tools); when you need another one, call \`schedule\` again with the same cron and prompt and add it to \`connectors\`.` : ''}${teamNote}]\n\n`;
+Cards (ask_user) and report_done land in the Bot's thread; ${n}'s answer to your card comes back to this session.${connectors ? ` Connectors in this wake-up: ${connectors.length ? connectors.join(', ') : 'none'} (plus Dreamshift's tools); when you need another one, call \`schedule\` again with the same cron and prompt and add it to \`connectors\`.` : ''}${teamNote}]\n\n`;
 }
 
 /** How a Bot keeps its work list (web/worklist.ts): in every wake-up and in its chat. */

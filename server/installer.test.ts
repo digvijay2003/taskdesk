@@ -1,4 +1,4 @@
-// "Install what Taskdesk needs" (installer.ts): the pinned GitHub CLI, the checksum check, the progress rules.
+// "Install what Dreamshift needs" (installer.ts): the pinned GitHub CLI, the checksum check, the progress rules.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -184,5 +184,5 @@ test('the Mac app installs Cua Driver for the tour: request file, then its resul
   // Failed: its error comes through.
   await assert.rejects(inst.installCuaViaApp({ dir: d, now, sleep: async () => { t += 1000; result({ request: asked(), state: 'failed', error: 'checksum' }); } }), /did not install: checksum/);
   // No app picks it up: a clear error once the wait for its answer is over.
-  await assert.rejects(inst.installCuaViaApp({ dir: d, now, sleep: async () => { t += 5000; }, ackMs: 30_000 }), /Open the Taskdesk app/);
+  await assert.rejects(inst.installCuaViaApp({ dir: d, now, sleep: async () => { t += 5000; }, ackMs: 30_000 }), /Open the Dreamshift app/);
 });

@@ -1,6 +1,6 @@
 // Google account connectors (recipe google, workspace-mcp) keep their sign-in in a token file on this machine. A
 // connector can be signed in for at most N days (`taskdesk max-age <name> <days>`): when that has passed, the kit
-// deletes the token file and the connector reports signedIn false, so Taskdesk shows "Sign in again" and tells the
+// deletes the token file and the connector reports signedIn false, so Dreamshift shows "Sign in again" and tells the
 // person. It never calls Google's revoke endpoint: the same OAuth project holds the iPhone's protected sign-ins, and a
 // revoke ends those too.
 //

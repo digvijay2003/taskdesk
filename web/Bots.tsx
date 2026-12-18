@@ -193,7 +193,7 @@ export function BotsBoard({ bots: all, archived = [], now, onOpen, onHire, onSet
   const searching = terms(botQuery).length > 0;
   const showAssistant = pa && matches([pa.bot.name, pa.bot.job, pa.bot.metric?.text, "WhatsApp"], botQuery);
   const showManager = im && matches([im.bot.name, im.bot.job, im.bot.metric?.text, tr("Inbox")], botQuery);
-  // Taskdesk's fixed Bots (the assistant, the Inbox manager) lead the Personal group.
+  // Dreamshift's fixed Bots (the assistant, the Inbox manager) lead the Personal group.
   const fixed = (showAssistant || showManager) && (
     <>
       {showAssistant && <AssistantCard b={pa} onOpen={() => onOpen(pa.id)} onSettings={onAssistant} query={botQuery} />}

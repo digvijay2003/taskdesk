@@ -27,7 +27,7 @@ object Servers {
         return "$scheme//$host"
     }
 
-    /** The key of a pairing: "net:<control host>" on the Taskdesk network, else the phone listener's address. */
+    /** The key of a pairing: "net:<control host>" on the Dreamshift network, else the phone listener's address. */
     fun idOf(p: Pairing): String {
         val m = p.mesh
         if (m != null) return "net:" + (runCatching { URI(m.control).host }.getOrNull() ?: m.control).lowercase()

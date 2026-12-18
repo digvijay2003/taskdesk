@@ -1,4 +1,4 @@
-// A connector's sign-in for a server reached through its Taskdesk network (docs/mesh.md). The server's name there
+// A connector's sign-in for a server reached through its Dreamshift network (docs/mesh.md). The server's name there
 // resolves only in this app's own proxy, and a mesh-only server (the install script's default) has no other name a
 // browser can open, so the provider cannot send the browser back to the server. Instead this app listens once on
 // http://127.0.0.1:<free port>/oauth/cb (an RFC 8252 loopback redirect), the server starts the sign-in with that
@@ -17,8 +17,8 @@ function resultPage(connector, ok, error) {
   const name = escapeHtml(connector);
   const title = ok ? `Signed in to ${name}` : `Sign-in to ${name} failed`;
   const detail = ok
-    ? 'The connector is signed in. You can close this tab and go back to Taskdesk.'
-    : `${escapeHtml(String(error || 'The sign-in did not finish.').slice(0, 200))} Start the sign-in again in Taskdesk.`;
+    ? 'The connector is signed in. You can close this tab and go back to Dreamshift.'
+    : `${escapeHtml(String(error || 'The sign-in did not finish.').slice(0, 200))} Start the sign-in again in Dreamshift.`;
   return `<!doctype html><meta charset="utf-8"><title>${title}</title>
 <body style="font:14px -apple-system,system-ui,sans-serif;margin:2rem"><h1 style="font-size:18px">${title}</h1><p>${detail}</p></body>`;
 }
@@ -55,8 +55,8 @@ function listen({ connector, finish, done, waitMs = WAIT_MS, port: wanted = 0 })
       if (req.method !== 'GET' || u.pathname !== CALLBACK_PATH) return text(res, 404, 'Not found.');
       if (used) return text(res, 410, 'This sign-in is finished already. You can close this tab.');
       const q = u.searchParams;
-      if (u.search.length > 8192 || !q.get('state') || (!q.get('code') && !q.get('error'))) return text(res, 400, 'This answer of the sign-in is incomplete. Start it again in Taskdesk.');
-      if (!expected || q.get('state') !== expected) return text(res, 400, 'This is not the sign-in Taskdesk waits for. Start it again in Taskdesk.');
+      if (u.search.length > 8192 || !q.get('state') || (!q.get('code') && !q.get('error'))) return text(res, 400, 'This answer of the sign-in is incomplete. Start it again in Dreamshift.');
+      if (!expected || q.get('state') !== expected) return text(res, 400, 'This is not the sign-in Dreamshift waits for. Start it again in Dreamshift.');
       used = true;
       let r;
       try {

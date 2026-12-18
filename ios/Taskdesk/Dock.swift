@@ -237,6 +237,7 @@ struct DockAskCard: View {
                 }
                 .buttonStyle(PressableStyle())
                 .disabled(ran[i] != nil)
+                .accessibilityIdentifier("card-cmd-run-\(i)")
             }
         }
         .padding(8)
@@ -403,11 +404,11 @@ enum Takeover {
     }
 }
 
-/// "Taskdesk suggests": a merge, split, move, Mac or Bot takeover card as one slim bar with small buttons.
+/// "Dreamshift suggests": a merge, split, move, Mac or Bot takeover card as one slim bar with small buttons.
 struct SuggestBar: View {
     let event: ChatEvent
     let pick: (Int) -> Void
-    /// The card's tickbox (Report to Taskdesk): the person's tap, sent at once.
+    /// The card's tickbox (Report to Dreamshift): the person's tap, sent at once.
     var setTick: ((Bool) -> Void)? = nil
     @State private var ticked: Bool? = nil
 
@@ -431,7 +432,7 @@ struct SuggestBar: View {
                 Image(systemName: icon).font(.caption2.weight(.semibold))
                     .frame(width: 22, height: 22).background(Palette.surfaceStrong, in: Circle()).foregroundStyle(Palette.inkMuted)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(tr(warns ? "Taskdesk warns" : "Taskdesk suggests")).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkFaint)
+                    Text(tr(warns ? "Dreamshift warns" : "Dreamshift suggests")).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkFaint)
                     Text(event.question ?? "").font(.footnote.weight(.medium)).foregroundStyle(Palette.ink).lineLimit(1)
                 }
                 Spacer(minLength: 4)
@@ -464,7 +465,7 @@ struct SuggestBar: View {
             }
             if let t = event.tick {
                 Toggle(isOn: Binding(get: { ticked ?? t.on }, set: { on in ticked = on; setTick?(on) })) {
-                    Text(t.label == "Report to Taskdesk" ? tr("Report to Taskdesk") : t.label).font(.caption).foregroundStyle(Palette.inkMuted)
+                    Text(t.label == "Report to Dreamshift" ? tr("Report to Dreamshift") : t.label).font(.caption).foregroundStyle(Palette.inkMuted)
                 }
                 .toggleStyle(.switch).controlSize(.mini).tint(Palette.ink)
                 if let h = t.hint { Text(tr(h)).font(.caption2).foregroundStyle(Palette.inkFaint) }
@@ -614,7 +615,7 @@ struct FoldedCard: View {
 
 /// An approval card's main action: the passkey page of another site in Safari's in-app view (SFSafariViewController:
 /// Safari's own passkeys, iCloud Keychain, for that site's origin). The sheet closes by itself once the card is no
-/// longer open (Taskdesk saw the approval, or the person tapped Approved on another device).
+/// longer open (Dreamshift saw the approval, or the person tapped Approved on another device).
 struct ApprovalButton: View {
     let approval: ApprovalInfo
     let open: Bool
@@ -680,7 +681,7 @@ struct PastAnswerLine: View {
             (Text(Image(systemName: "checkmark")).font(.caption2.weight(.bold)) + Text(" " + tr("Approved with your passkey")).font(.footnote.weight(.semibold)))
                 .foregroundStyle(Palette.ink)
         } else if event.byOrchestrator == true {
-            Text(tr("Answered by Taskdesk")).font(.footnote).foregroundStyle(Palette.inkMuted)
+            Text(tr("Answered by Dreamshift")).font(.footnote).foregroundStyle(Palette.inkMuted)
         } else if let a = answer, !a.picked.isEmpty {
             let labels = a.picked.compactMap { opts[safe: $0]?.label }.joined(separator: " · ")
             (Text(Image(systemName: "checkmark")).font(.caption2.weight(.bold)) + Text(" " + labels).font(.footnote.weight(.semibold))
@@ -793,7 +794,7 @@ struct ExplainButton: View {
 /// message and the agent's answer show right above it. The rules of web/dock.ts `sentAfterCard` and `cardFolded`, the
 /// cases of web/cardfold.cases.json (CardFoldTests).
 enum CardFold {
-    /// The person's messages after the open card (not the agent's, Taskdesk's, or a voice message in which nothing was
+    /// The person's messages after the open card (not the agent's, Dreamshift's, or a voice message in which nothing was
     /// said; the phone's events leave out rewound ones).
     static func sentAfter(_ events: [ChatEvent], card: String) -> Int {
         guard let at = events.firstIndex(where: { $0.id == card }) else { return 0 }
@@ -849,6 +850,7 @@ struct CardForm: View {
                         }
                     }
                     .focused($focus, equals: i)
+                    .accessibilityIdentifier("card-field-\(i)")
                     .padding(.horizontal, 11).padding(.vertical, 9)
                     .background(Palette.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(focus == i ? Palette.inkFaint : Palette.line, lineWidth: focus == i ? 1 : 0.5))
@@ -861,6 +863,7 @@ struct CardForm: View {
                 }
                 .buttonStyle(PressableStyle())
                 .disabled(!ready)
+                .accessibilityIdentifier("card-fields-send")
             }
         }
         .onAppear {

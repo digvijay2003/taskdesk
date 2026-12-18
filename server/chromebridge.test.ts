@@ -377,7 +377,7 @@ test('the extension says why it is not connected, and what to do about Local net
   assert.equal(ext.closeReason(4002), '', 'stale: it reconnects at once');
   assert.match(ext.bridgeErrorText('unauthorized', relay), /127\.0\.0\.1:41000 did not accept/);
   assert.match(ext.bridgeErrorText('unreachable', relay), /desktop app at 127\.0\.0\.1:41000.*Local network access/);
-  assert.match(ext.bridgeErrorText('unreachable', local), /Taskdesk on this computer/);
+  assert.match(ext.bridgeErrorText('unreachable', local), /Dreamshift on this computer/);
   assert.equal(ext.bridgeErrorText('', relay), '');
   assert.match(ext.fetchFailText(relay, 'denied'), /blocks Local network access.*set Local network access to Allow/);
   assert.match(ext.fetchFailText(relay, 'prompt'), /click Allow/);
@@ -397,7 +397,7 @@ test('both official store items can pair and connect; the server is not tied to 
   for (const id of [CHROME_STORE_ID, CHROME_BETA_ID]) assert.equal(cb.allowedBridgeOrigin(`chrome-extension://${id}`), true, id);
 });
 
-test('over the Taskdesk network the extension connects through the desktop app\'s relay, never to the network name', () => {
+test('over the Dreamshift network the extension connects through the desktop app\'s relay, never to the network name', () => {
   const mesh = 'taskdesk.mesh.internal';
   const relay = 'ws://127.0.0.1:41000/chromebridge/v2';
   assert.equal(cb.bridgeUrlFor('td.example.com', undefined, mesh), '', 'any other name: no address');
@@ -418,7 +418,7 @@ test('from the phone app the extension gets the address the computer reaches, ne
   assert.ok(cb.isRelayUrl(cb.phoneBridgeUrl(mesh, 41000)));
   assert.equal(cb.phoneBridgeUrl(mesh, null), '', 'the computer said no relay (offline, an older app)');
   assert.equal(cb.phoneBridgeUrl(mesh, 80), '', 'a low port is no relay');
-  assert.equal(cb.phoneBridgeUrl(null, 41000), '', 'no Taskdesk network: nothing');
+  assert.equal(cb.phoneBridgeUrl(null, 41000), '', 'no Dreamshift network: nothing');
 });
 
 test('v2 proof: the extension and the server compute the same, bound to token, nonce and relay port', async () => {

@@ -130,7 +130,7 @@ private fun shownTile(t: ChatMenu.Tile, b: BotStats): String = when (t.label) {
 /** Bots.state in the app's language. */
 private fun botState(b: BotStats, now: Double = System.currentTimeMillis().toDouble()): String = when {
     b.needsYou -> tr("Needs you")
-    b.stuck != null -> tr("Stuck: {why}", "why" to b.stuck.why)
+    b.stuck != null -> tr("Stuck: {why}", "why" to tr(b.stuck.why))
     b.working -> tr("Working")
     b.nextWake != null && b.nextWake > now -> tr("Next wake {when}", "when" to shownWhen(b.nextWake.toLong()))
     else -> tr("Idle")

@@ -96,7 +96,7 @@ export const ES_KEYBINDINGS: Record<string, string> = {
   "Last 1 / 7 / 30 days": "Últimos 1 / 7 / 30 días",
   "This server or your computer": "Este servidor o tu ordenador",
   "Load, with a paired computer": "Carga, con un ordenador emparejado",
-  "Click a key to change it. Your keys apply on every computer and browser you use Taskdesk on. Agents can change them for you too: ask in any chat.": "Haz clic en una tecla para cambiarla. Tus teclas se aplican en todos los ordenadores y navegadores donde uses Taskdesk. Los agentes también pueden cambiarlas por ti: pídelo en cualquier chat.",
+  "Click a key to change it. Your keys apply on every computer and browser you use Dreamshift on. Agents can change them for you too: ask in any chat.": "Haz clic en una tecla para cambiarla. Tus teclas se aplican en todos los ordenadores y navegadores donde uses Dreamshift. Los agentes también pueden cambiarlas por ti: pídelo en cualquier chat.",
   "Open its chat": "Abrir su chat",
   "Previous side chat of this chat": "Chat lateral anterior de este chat",
   "Next side chat of this chat": "Siguiente chat lateral de este chat",

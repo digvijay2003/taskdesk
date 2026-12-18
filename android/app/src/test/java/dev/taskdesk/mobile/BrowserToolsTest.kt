@@ -24,6 +24,21 @@ class BrowserToolsTest {
         assertEquals("https://www.google.com/search?q=hello+world", previewAddress("hello world"))
     }
 
+    @Test fun numbersAndVersionsAreSearchedLikeTheWeb() {
+        // A number or a version is words to search for, as on the web (numberLike in web/omnibox.ts, #4530).
+        assertEquals("https://www.google.com/search?q=3.14", previewAddress("3.14"))
+        assertEquals("https://www.google.com/search?q=1.2.3", previewAddress("1.2.3"))
+        assertEquals("https://www.google.com/search?q=v1.2.3", previewAddress("v1.2.3"))
+        assertEquals("https://www.google.com/search?q=2.0.1-beta.4", previewAddress("2.0.1-beta.4"))
+        assertEquals("https://www.google.com/search?q=1.2.3.4.5", previewAddress("1.2.3.4.5"))
+        assertEquals("https://www.google.com/search?q=127.1", previewAddress("127.1"))
+        // A four-part IPv4 address and a site whose last label has a letter stay addresses.
+        assertEquals("https://10.0.0.1:3000", previewAddress("10.0.0.1:3000"))
+        assertEquals("https://192.168.1.1/x", previewAddress("192.168.1.1/x"))
+        assertEquals("https://example.com", previewAddress("example.com"))
+        assertEquals("https://v2.example.com", previewAddress("v2.example.com"))
+    }
+
     @Test fun pickRectCropAndBetween() {
         val box = PickRect.between(Pt(90f, 80f), Pt(10f, 20f))
         assertEquals(PickRect(10f, 20f, 80f, 60f), box)

@@ -1,6 +1,6 @@
 // Sensitive sites in the server browser: production dashboards (DNS, servers, payments, phone numbers, VPN admin,
 // Google admin, mail, and what an admin adds, e.g. the product's own admin) never stay signed in. The agent signs in with `login_fill` (or the
-// person in the live view), works, and afterwards Taskdesk wipes the site's cookies and storage: at the end of a
+// person in the live view), works, and afterwards Dreamshift wipes the site's cookies and storage: at the end of a
 // turn, after 30 minutes without an open tab on the site, and once at startup. Never while a tab on the site is open
 // (the person may be signing in right now), nor while a sign-in to it is in progress: a tab that left it for its
 // identity provider (SiteTrail) or the person's open sign-in card (cardHolds). Always on, for every profile (no switch).

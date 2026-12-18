@@ -31,7 +31,7 @@ import { extract } from '../kit/retro/extract.mjs';
 export const RETRO_CRON = '30 3 * * *';
 const FILE = path.join(DATA_DIR, 'retro.json');
 const SINGLE = '_'; // single-user mode: the one person
-/** `sonnet`: the one-time move of a task Taskdesk had put on Opus to Sonnet is done (a person's later pick stays). */
+/** `sonnet`: the one-time move of a task Dreamshift had put on Opus to Sonnet is done (a person's later pick stays). */
 type Entry = { taskId: string | null; off?: boolean; sonnet?: boolean };
 export const NIGHTLY_TITLE = 'Nightly care';
 /** The model of a nightly care task on Claude. */
@@ -144,7 +144,7 @@ function fastLater(taskId: string, p: Provider, owner: string | null) {
 }
 
 /**
- * Nightly care ran on Opus before; it is routine work, so a task Taskdesk had put on Opus moves to Sonnet once
+ * Nightly care ran on Opus before; it is routine work, so a task Dreamshift had put on Opus moves to Sonnet once
  * (retro.json `sonnet`). A model the person picks after that stays.
  */
 export function sonnetFix(task: Task | undefined): boolean {
@@ -164,10 +164,10 @@ export function retroHome(task: Pick<Task, 'cwd'>, person: { linuxUser: string }
   return personHome(person);
 }
 
-/** The run prompt Taskdesk wrote before the Memory step (only a job with exactly this text is brought up to date). */
+/** The run prompt Dreamshift wrote before the Memory step (only a job with exactly this text is brought up to date). */
 export const retroRunPromptV1 = (person: string | null) => `Nightly retro run. Follow /opt/taskdesk/kit/retro/NIGHTLY.md exactly (report + PR mode)${person ? ` for person id "${person}"` : ''}. Get the interruptions since the last run with the taskdesk \`api\` tool: GET /api/retro/episodes?since=<lastRun from ~/.claude/retro/ledger.json, or 24 hours ago> (it returns { metrics, episodes } of your own chats; save them as runs/<day>/metrics.json and episodes.jsonl). Label them with /opt/taskdesk/kit/retro/taxonomy.md (subagents on model sonnet for more than 150 episodes), update ~/.claude/retro/ledger.json, write ~/.claude/retro/reports/<day>.md, check what is already fixed, and open at most 3 new retro: PRs for recurring open patterns (do not merge them). Never loosen hard limits (production, money, messages to other people, prompt text the assistant reads, secrets, AI attribution). End with one ask_user card: metrics line and 7-day trend, top 5 open patterns, PR links, and the exact proposed memory/rule/access changes, options "Apply all (Recommended)", "Review one by one", "Skip tonight's changes". If there were no episodes, write a one-line report and end without a card.`;
 
-/** A retro job with a run prompt Taskdesk wrote gets the current one (a new step reaches existing retros); one a person or an agent changed stays. */
+/** A retro job with a run prompt Dreamshift wrote gets the current one (a new step reaches existing retros); one a person or an agent changed stays. */
 export function promptFix(task: Task | undefined, owner: string | null): boolean {
   const jobs = task?.workflow?.jobs;
   if (!task || !jobs) return false;
@@ -189,7 +189,7 @@ function homeFix(task: Task | undefined, person: { linuxUser: string } | undefin
   updateTask(task.id, { cwd: home });
 }
 
-/** The nightly retro became nightly care (docs/care.md): a task Taskdesk named "Nightly retro" gets the new name. */
+/** The nightly retro became nightly care (docs/care.md): a task Dreamshift named "Nightly retro" gets the new name. */
 function renameOld(task: Task | undefined) {
   if (task && task.title === OLD_TITLE) updateTask(task.id, { title: NIGHTLY_TITLE });
 }

@@ -237,7 +237,7 @@ test('hotfix from release/X.Y: beta ignores newer-minor master betas and pre-sta
   assert.ok(notes.includes('https://github.com/acme/app/compare/v0.4.0...v0.4.1-beta.1'))
   assert.ok(notes.includes('Beta of 0.4.1. iPhone build: 2201. Android: 0.4.1 (301). Desktop app: desktop-v0.4.211.'))
   assert.ok(notes.includes('Platforms: server,desktop,ios,android'))
-  assert.ok(notes.includes('https://taskdesk.dev/download.html?channel=beta'))
+  assert.ok(notes.includes('https://dreamshift.dev/download.html?channel=beta'))
 
   // Now v0.4.1-beta.1 (platforms: all) has been on beta for 3 hours (>= 2 h hotfix rule, < 24 h regular rule).
   writeFileSync(fixture, JSON.stringify({
@@ -284,7 +284,7 @@ test('a master beta after a hotfix beta: the hotfix beta (release/0.4, not on ma
     [`${R}/releases/tags/v0.4.0`]: { body: 'iPhone build: 2150. Android: 0.4.0 (250).' },
     // A build tag of desktop-release.yml (no release): its message says the macOS files are there.
     [`${R}/git/ref/tags/desktop-v0.5.300`]: { object: { type: 'tag', sha: 'tagobj300' } },
-    [`${R}/git/tags/tagobj300`]: { message: 'Taskdesk desktop 0.5.0 (build 300)\n\nCommit: x\nRun: 300\nFingerprint: f\nmacOS: yes\n', object: { sha: 'x' } },
+    [`${R}/git/tags/tagobj300`]: { message: 'Dreamshift desktop 0.5.0 (build 300)\n\nCommit: x\nRun: 300\nFingerprint: f\nmacOS: yes\n', object: { sha: 'x' } },
     [`${R}/contents/package.json?ref=${sha('m')}`]: pkg('0.5.0'),
     [`${R}/commits/${sha('m')}/statuses?per_page=30`]: canaryGreen,
     [`${R}/issues?labels=chat-canary&state=open&per_page=100`]: [],

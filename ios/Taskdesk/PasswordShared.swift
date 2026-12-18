@@ -4,7 +4,7 @@ import Foundation
 import LocalAuthentication
 import Security
 
-// Taskdesk's own vaults (server/pwstore.ts, docs/passwords.md), the part the app and its AutoFill extension
+// Dreamshift's own vaults (server/pwstore.ts, docs/passwords.md), the part the app and its AutoFill extension
 // (TaskdeskAutoFill) share. Every secret field of an item is sealed on its own to the vault's public key (the ECIES of
 // server/sealed.ts with the AAD "taskdesk-pw/v1\n<person>\n<vault>\n<item>\n<field>"). The vault's private key is in
 // its token (`tdv_` + base64url JSON {p, v, k}); this phone keeps a copy of every vault's token sealed to its Secure
@@ -236,7 +236,7 @@ enum PwShared {
 
     /// Saves waiting for the server: bodies of POST /api/vault/passwords/item, every secret field already sealed to
     /// its vault's key (PwSave.body), so nothing here is in the clear. The app sends them when it opens (the server is
-    /// reached only through the app's node on the Taskdesk network, so the extension never sends one itself).
+    /// reached only through the app's node on the Dreamshift network, so the extension never sends one itself).
     static func pending() -> [[String: Any]] {
         get("pending").flatMap { try? JSONSerialization.jsonObject(with: $0) as? [[String: Any]] } ?? []
     }

@@ -59,7 +59,7 @@ function planNotes(s: UsageSummary): string[] {
   return [
     ...broken.map((v) => t("Plan prices can't be read from {source} right now ({error}). {vendor} subscriptions don't count until an update fixes it.", { source: s.plans[v].source, error: s.plans[v].error ?? "", vendor: VENDOR_NAME[v] })),
     ...stale.map((v) => t("Prices from {date}, the pricing page could not be read ({source}). {vendor} subscriptions count at the last known prices.", { date: new Date(s.plans[v].fetched!).toLocaleDateString(uiLocale()), source: s.plans[v].source, vendor: VENDOR_NAME[v] })),
-    ...(unknown ? [s.feesEditable ? t("Anthropic doesn't tell Taskdesk the plan of some Claude accounts. Pick it for each, so the page knows what you pay.") : t("Anthropic doesn't tell Taskdesk the plan of some Claude accounts. An admin can pick it here.")] : []),
+    ...(unknown ? [s.feesEditable ? t("Anthropic doesn't tell Dreamshift the plan of some Claude accounts. Pick it for each, so the page knows what you pay.") : t("Anthropic doesn't tell Dreamshift the plan of some Claude accounts. An admin can pick it here.")] : []),
   ];
 }
 

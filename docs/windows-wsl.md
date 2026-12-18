@@ -1,6 +1,6 @@
-# Develop Taskdesk on Windows with WSL
+# Develop Dreamshift on Windows with WSL
 
-Taskdesk's server runs on Linux and macOS. On Windows you develop it in WSL, an Ubuntu that runs inside Windows. These steps take you from a fresh Ubuntu to the server open in your Windows browser and the checks passing.
+Dreamshift's server runs on Linux and macOS. On Windows you develop it in WSL, an Ubuntu that runs inside Windows. These steps take you from a fresh Ubuntu to the server open in your Windows browser and the checks passing.
 
 ## 1. Install Ubuntu in WSL
 
@@ -27,7 +27,7 @@ Install nvm as [its README](https://github.com/nvm-sh/nvm#installing-and-updatin
 
 ## 3. Get the code
 
-Clone the repository itself; no fork needed to run or try Taskdesk. Only to send a pull request, fork it later and add
+Clone the repository itself; no fork needed to run or try Dreamshift. Only to send a pull request, fork it later and add
 your fork as a second remote (CONTRIBUTING.md).
 
 ```bash
@@ -55,7 +55,7 @@ The `[push] no Apple push key` and `[push] no Firebase key` lines are normal her
 
 ### Actions only the person may do
 
-Some actions are only for the person, never for an agent: Settings › Webhooks, pairing a computer, allowlists, join codes, bug reports and a few more ([local-callers.md](local-callers.md)). Taskdesk tells the person from an agent by the process that holds the connection. A request from the Windows browser comes in through WSL's localhost relay, which belongs to root, so Taskdesk cannot see that process and treats the browser as an agent: these actions answer 403, and the service log says `the connection belongs to root, not to this user (on WSL: its localhost relay from Windows …)`.
+Some actions are only for the person, never for an agent: Settings › Webhooks, pairing a computer, allowlists, join codes, bug reports and a few more ([local-callers.md](local-callers.md)). Dreamshift tells the person from an agent by the process that holds the connection. A request from the Windows browser comes in through WSL's localhost relay, which belongs to root, so Dreamshift cannot see that process and treats the browser as an agent: these actions answer 403, and the service log says `the connection belongs to root, not to this user (on WSL: its localhost relay from Windows …)`.
 
 This is on purpose. A Windows program an agent starts (WSL can run Windows programs from Linux, `curl.exe` for example) comes in through the same relay and looks exactly the same, so trusting the relay would let agents act as you.
 
@@ -70,7 +70,7 @@ Then every local caller is the person, agents too. Use it only on an instance wh
 ## 5. What you can skip
 
 - **The welcome tour.** It installs Claude Code only when you pick Claude on "Connect your AI account", and the GitHub CLI only on "Connect GitHub"; only agents need them. Pick another AI account or Connect later (S), or press Esc to skip the whole tour. The UI, settings and most pages work without them.
-- **The Windows desktop app.** For now it connects to a Taskdesk server and asks for its join link. To develop, the browser is enough.
+- **The Windows desktop app.** For now it connects to a Dreamshift server and asks for its join link. To develop, the browser is enough.
 
 ## 6. Try a change
 

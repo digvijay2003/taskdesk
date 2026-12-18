@@ -191,7 +191,7 @@ test('claudeSpawnerFor: fits the SDK, only allowed env goes along, tokens move t
   assert.ok(!read('td-task-echo.args').includes('--secrets'));
 });
 
-test('incognito: the box goes to the wrapper; a box only with the incognito modes; no GitHub token and no Taskdesk env in it', async () => {
+test('incognito: the box goes to the wrapper; a box only with the incognito modes; no GitHub token and no Dreamshift env in it', async () => {
   const cmd = runAsCommand(person, 'incognito', ['--version'], { cwd: '/home/user', unit: 'td-task-box1', box: 'task-box1' });
   assert.deepEqual(cmd.args.slice(2), ['start', 'td-alice', 'incognito', 'td-task-box1', '--cwd', '/home/user', '--box', 'task-box1', '--', '--version']);
   assert.throws(() => runAs(person, 'incognito', [], { cwd: '/home/user' }), /needs a box/);
@@ -231,7 +231,7 @@ test('a refusal of the wrapper (exit 2) keeps its reason, and the turn error nam
   assert.equal(wrapperRefusal(err), '--cwd does not exist: /home/td-alice/gone');
   const error = withRefusal('Claude Code process exited with code 2', wrapperRefusal(err));
   assert.equal(error, "Claude Code process exited with code 2: the server's run-as wrapper refused to start it (--cwd does not exist: /home/td-alice/gone).");
-  // Not a bare crash any more: Taskdesk does not try the same refusal again.
+  // Not a bare crash any more: Dreamshift does not try the same refusal again.
   const { crashRetryDelay } = await import('./runner.ts');
   assert.equal(crashRetryDelay('Claude Code process exited with code 2', 1, 2), 30);
   assert.equal(crashRetryDelay(error, 1, 2), null);
@@ -448,4 +448,21 @@ test('BASH_ENV (heavy-job slots): only the kit\'s heavy-env, only to a wrapper t
   }
   const src = fs.readFileSync(fileURLToPath(new URL('../deploy/taskdesk-as', import.meta.url)), 'utf8');
   assert.match(src, /BASH_ENV\) \[ "\$v" = \/opt\/taskdesk\/kit\/bin\/heavy-env \] \|\| die/);
+});
+
+test("the wrapper's agy home shim: links the person's settings and points pnpm at the real home's store", () => {
+  const src = fs.readFileSync(fileURLToPath(new URL('../deploy/taskdesk-as', import.meta.url)), 'utf8');
+  const shim = /child=\(\/bin\/sh -c '(for f in [\s\S]*?exec "\$@")' agy-home/.exec(src)?.[1];
+  assert.ok(shim, 'agy home shim not found');
+  const base = fs.mkdtempSync(path.join(dir, 'agyhome-'));
+  const real = path.join(base, 'real');
+  const home = path.join(base, 'account');
+  fs.mkdirSync(real);
+  fs.mkdirSync(home);
+  fs.writeFileSync(path.join(real, '.gitconfig'), '[user]\n');
+  const r = spawnSync('/bin/sh', ['-c', shim, 'agy-home', '/usr/bin/env'], { env: { PATH: '/usr/bin:/bin', HOME: home, TASKDESK_REAL_HOME: real }, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  // Without it pnpm's store path follows the account's HOME and `pnpm install` stops at its "Proceed?" prompt.
+  assert.match(r.stdout, new RegExp(`^PNPM_HOME=${real.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/\\.local/share/pnpm$`, 'm'));
+  assert.equal(fs.readlinkSync(path.join(home, '.gitconfig')), path.join(real, '.gitconfig'));
 });

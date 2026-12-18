@@ -109,7 +109,7 @@ export function routeHash(r: Route): string {
   }
 }
 
-/** A link to one of Taskdesk's own Settings sections (`#/settings/<section>`, what an agent's `ui` open_artifact may
+/** A link to one of Dreamshift's own Settings sections (`#/settings/<section>`, what an agent's `ui` open_artifact may
  *  open): its section, else null. Such a link opens Settings beside the chat, never a page in the local browser. */
 export function settingsSection(url: string | undefined): string | null {
   if (!url?.startsWith("#/settings")) return null;

@@ -1,21 +1,22 @@
-// The Taskdesk service inside the desktop app (macOS and Linux): scripts/build-desktop.mjs puts it into the app's
-// resources as `service/`, so the app runs Taskdesk with nothing else installed (electron/localservice.cjs starts it).
+// The Dreamshift service inside the desktop app (macOS and Linux): scripts/build-desktop.mjs puts it into the app's
+// resources as `service/`, so the app runs Dreamshift with nothing else installed (electron/localservice.cjs starts it).
 //
 //   service/
 //     server/ web/*.ts dist/ kit/ scripts/ deploy/ docs/ chrome-extension/ skills/   the repository's files the
 //                                       service reads (git ls-files, `includeFile` below), dist/ freshly built
 //     node_modules/                     the production dependencies, installed flat (pnpm's hoisted linker) from the
-//                                       lockfile, without the big native CLIs Taskdesk does not run from here (`PRUNE`)
+//                                       lockfile, without the big native CLIs Dreamshift does not run from here (`PRUNE`)
 //     runtime/                          Node.js itself (pinned in scripts/desktop-node.json, SHA-256 checked): bin/node,
 //                                       npm and npx (connectors start with npx), on the service's PATH
-//     bin/taskdesk                      the kit's command with that Node (for the service's PATH)
+//     bin/dreamshift, bin/taskdesk      the kit's command with that Node (for the service's PATH), under its name and
+//                                       its old one (kit/lib/cliname.mjs)
 //     BUILD.json                        version and commit of the build
 //
 // Why a Node of its own and not Electron's (ELECTRON_RUN_AS_NODE): agents, the kit and connectors start `node` and
 // `npx` themselves, so a real Node must be on the PATH; native modules (node-pty) load in plain Node; and the signed Mac
 // app may turn Electron's RunAsNode fuse off.
 //
-// Nothing is written into service/ at runtime: the data stays in ~/.taskdesk (TASKDESK_DATA), like every Taskdesk.
+// Nothing is written into service/ at runtime: the data stays in ~/.taskdesk (TASKDESK_DATA), like every Dreamshift.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -121,6 +122,7 @@ export function includeFile(rel) {
   if (SHARED_SHELL.includes(rel)) return true;
   if (['package.json', 'pnpm-lock.yaml', 'LICENSE'].includes(rel)) return true;
   if (rel === 'ios/Taskdesk/Assets.xcassets/AppIcon.appiconset/icon.png') return true;
+  if (rel === 'ios/Taskdesk/Assets.xcassets/DreamshiftIcon.appiconset/icon.png') return true;
   if (/^web\/[^/]+\.(ts|json)$/.test(rel)) return true;
   if (/^web\/i18n\/.+\.ts$/.test(rel)) return true; // server/push.ts imports web/i18n/server.ts
   if (/^shared\/.+\.(ts|json)$/.test(rel)) return true; // the chat's item model and feed rules (shared/items, shared/feed)
@@ -129,7 +131,7 @@ export function includeFile(rel) {
 }
 
 /**
- * Packages left out of node_modules (paths below node_modules). Taskdesk runs the Claude Code that is installed in the
+ * Packages left out of node_modules (paths below node_modules). Dreamshift runs the Claude Code that is installed in the
  * person's home (~/.local/bin/claude, runner.ts `findClaude`; the welcome tour installs it), never the one the Agent
  * SDK carries (about 430 MB per platform), and Codex's CLI (about 390 MB) stays out of the app for its size: Codex is
  * then not offered there.
@@ -196,14 +198,17 @@ export function nodeTarball(pin, platform, arch) {
   return { name, url: `https://nodejs.org/dist/v${pin.version}/${name}`, sha256 };
 }
 
-/** The `bin/taskdesk` wrapper: the kit's command with the app's own Node, also through a link to it. */
-export const KIT_WRAPPER = `#!/bin/sh
-# taskdesk (the kit's command) with the desktop app's own Node. Written by scripts/desktop-service.mjs.
+/** The `bin/<name>` wrapper: the kit's command (kit/bin/<name>) with the app's own Node, also through a link to it. */
+export const kitWrapper = (name) => `#!/bin/sh
+# ${name} (the kit's command) with the desktop app's own Node. Written by scripts/desktop-service.mjs.
 f="$0"
 while [ -L "$f" ]; do l="$(readlink "$f")"; case "$l" in /*) f="$l" ;; *) f="$(dirname "$f")/$l" ;; esac; done
 d="$(cd "$(dirname "$f")/.." && pwd)"
-exec "$d/runtime/bin/node" "$d/kit/bin/taskdesk" "$@"
+exec "$d/runtime/bin/node" "$d/kit/bin/${name}" "$@"
 `;
+/** The command, dreamshift; its old name taskdesk (a shim in the kit) gets a wrapper of its own until it goes. */
+export const KIT_WRAPPER = kitWrapper('dreamshift');
+export const KIT_COMMANDS = ['dreamshift', 'taskdesk'];
 
 const sha256File = (file) => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 const cacheDir = () => path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'taskdesk-build');
@@ -378,7 +383,7 @@ export async function stageService({ dest, platform, cpus, version, node, root =
   // 3. Node, and the kit's command with it.
   await node(path.join(dest, 'runtime'));
   fs.mkdirSync(path.join(dest, 'bin'), { recursive: true });
-  fs.writeFileSync(path.join(dest, 'bin', 'taskdesk'), KIT_WRAPPER, { mode: 0o755 });
+  for (const name of KIT_COMMANDS) fs.writeFileSync(path.join(dest, 'bin', name), kitWrapper(name), { mode: 0o755 });
 
   const commit = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout?.trim() || null;
   fs.writeFileSync(path.join(dest, 'BUILD.json'), `${JSON.stringify({ version, commit, node: NODE_PIN.version }, null, 2)}\n`);

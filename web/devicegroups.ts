@@ -1,6 +1,6 @@
-// Settings › Environments: the server (one per Taskdesk network) and My devices, each machine once (cases:
+// Settings › Environments: the server (one per Dreamshift network) and My devices, each machine once (cases:
 // devicegroups.cases.json, the same rule in ios/Taskdesk/DeviceGroups.swift and android/…/DeviceGroups.kt).
-// A device of the Taskdesk network that the server found to be the person's computer running tasks carries `place`
+// A device of the Dreamshift network that the server found to be the person's computer running tasks carries `place`
 // (server/macplace.ts `placeOfDevice`); such a computer is one row, under the place's name.
 import type { MeshDevice, Place } from "./api.ts";
 

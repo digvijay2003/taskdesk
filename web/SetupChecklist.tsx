@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type SetupAction, type SetupChecklist as Checklist, type SetupItemView } from "./api.ts";
 import { StarTick } from "./StarPrompt.tsx";
 import { I } from "./icons.tsx";
-import { Button, Progress, SkeletonRows, StatusMark } from "./ui.tsx";
+import { Button, Progress, Skeleton, SkeletonRows, StatusMark } from "./ui.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
 import { SETUP_ITEMS_EVENT, forDevice, progress, progressLine, railGroups, stateLine, withBrowser } from "./setupItems.ts";
 import { clientOs } from "./device.ts";
@@ -189,7 +189,8 @@ export function SetupRail({ onOpenSection, onTerminal, flash }: {
           </span>
         </h3>
         <div className="sc-count">
-          {progressLine(p)}
+          {/* No "0 of 0 done" before the checklist is known: the count shimmers with the list below. */}
+          {data === null ? <Skeleton className="sk-meta sk-w-3" /> : progressLine(p)}
         </div>
         <Progress className="sc-bar" tone="ok" size="sm" value={p.total ? (100 * p.done) / p.total : 0} label={tr("Setup progress")} />
       </div>

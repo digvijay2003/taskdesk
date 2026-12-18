@@ -2,7 +2,7 @@ import CryptoKit
 import LocalAuthentication
 import SwiftUI
 
-/// Taskdesk's own vaults on the phone (server/pwstore.ts, docs/passwords.md): Settings › Passwords and keys › Your vaults
+/// Dreamshift's own vaults on the phone (server/pwstore.ts, docs/passwords.md): Settings › Passwords and keys › Your vaults
 /// (OwnVaultsSection in PasswordSettings.swift). One Face ID
 /// opens this phone's keep copy of every vault's key; then the vaults read and change here, and the secrets never pass
 /// the server in the clear (the phone seals every changed field itself). A lower level needs the vault's key, so only
@@ -48,7 +48,7 @@ import SwiftUI
         let ctx = LAContext()
         ctx.touchIDAuthenticationAllowableReuseDuration = 10
         do {
-            try await ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: tr("Open your Taskdesk vaults"))
+            try await ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: tr("Open your Dreamshift vaults"))
         } catch {
             // Cancelled by the person: nothing to say. Anything else (no passcode, biometry locked) must show, or the
             // button looks dead.
@@ -73,6 +73,10 @@ import SwiftUI
     func lock() {
         opened = [:]
         plain = [:]
+    }
+
+    func openForTests(vault slug: String, token: String = "", key: P256.KeyAgreement.PrivateKey) {
+        opened[slug] = (token, key)
     }
 
     func value(_ v: PwVault, _ it: PwItem, _ field: String) -> String? {
@@ -120,10 +124,23 @@ import SwiftUI
     /// site): only the changed fields go, each sealed here to the vault's key. Shut, only the title, website and folder
     /// change (`values` empty, `card` nil). `card`: the card fields as typed.
     func save(_ api: API?, vault v: PwVault, item: PwItem?, kind: String = "login", title: String, url: String, folder: String? = nil, values: [String: String], card: PwCardValue? = nil) async -> Bool {
-        guard let api, let page else { return false }
+        guard let api else { return false }
+        busy = true
+        defer { busy = false }
+        guard await save(vault: v, item: item, kind: kind, title: title, url: url, folder: folder, values: values, card: card, send: { body in
+            _ = try await api.send("/api/vault/passwords/item", method: "POST", body: body)
+        }) else { return false }
+        await load(api)
+        publishAutoFill()
+        return true
+    }
+
+    func save(vault v: PwVault, item: PwItem?, kind: String = "login", title: String, url: String, folder: String? = nil, values: [String: String], card: PwCardValue? = nil, send: ([String: Any]) async throws -> Void) async -> Bool {
+        guard let page else { return false }
         let id = item?.id ?? PwCrypto.newId()
         let k = item?.kind ?? kind
         var fields: [String: Any] = [:]
+        var nextPlain: [String: String] = [:]
         error = nil
         do {
             for (f, val) in values {
@@ -133,7 +150,7 @@ import SwiftUI
                     let s = try PwCrypto.seal(val, vault: v, person: page.person, item: id, field: f)
                     fields[f] = ["v": s.v, "epk": s.epk, "box": s.box, "kid": s.kid]
                 }
-                plain["\(v.slug)/\(id)/\(f)"] = val
+                nextPlain["\(v.slug)/\(id)/\(f)"] = val
             }
             let wasCard = item.flatMap { value(v, $0, "card") }.flatMap { PwCardValue.parse($0) }
             var body: [String: Any] = ["vault": v.slug, "id": id, "fields": fields]
@@ -144,18 +161,15 @@ import SwiftUI
                 body["fields"] = fields
                 body["last4"] = String(card.number.suffix(4))
                 if let e = card.listExp { body["exp"] = e }
-                plain["\(v.slug)/\(id)/card"] = json
+                nextPlain["\(v.slug)/\(id)/card"] = json
             }
             body["title"] = PwCardValue.title(kind: k, title: title, url: url, username: values["username"] ?? "", card: card, notes: values["notes"] ?? "")
             // A passkey keeps its site (the relying party).
             if k != "passkey", item?.urls.first ?? "" != url { body["urls"] = url.isEmpty ? [] : [url] }
             if item == nil { body["kind"] = kind }
             if let f = folder?.trimmingCharacters(in: .whitespaces), f != (item?.folder ?? "") { body["folder"] = f }
-            busy = true
-            defer { busy = false }
-            _ = try await api.send("/api/vault/passwords/item", method: "POST", body: body)
-            await load(api)
-            publishAutoFill()
+            try await send(body)
+            for (key, val) in nextPlain { plain[key] = val }
             return true
         } catch {
             self.error = error.localizedDescription
@@ -364,7 +378,7 @@ enum PwLevel {
     static func name(_ l: String) -> String { l == "free" ? tr("Free for agents") : l == "approval" ? tr("Agents ask first") : tr("Never for agents") }
     static func icon(_ l: String) -> String { LevelIcon.of(l) }
     static func detail(_ l: String) -> String {
-        l == "free" ? tr("Agents fill its logins at once.") : l == "approval" ? tr("Agents ask, you approve here with {biometry}.", ["biometry": Biometry.name]) : tr("Only you, here and in Taskdesk; agents never get them.")
+        l == "free" ? tr("Agents fill its logins at once.") : l == "approval" ? tr("Agents ask, you approve here with {biometry}.", ["biometry": Biometry.name]) : tr("Only you, here and in Dreamshift; agents never get them.")
     }
 }
 
@@ -578,7 +592,7 @@ struct PwItemEditor: View {
                 if kind == "passkey" {
                     Section {
                         LabeledContent(tr("Account"), value: canRead ? (s.value(vault, item!, "username") ?? "") : "••••")
-                    } footer: { Text(tr("A passkey for {site}. Taskdesk signs in with it when the site asks (Settings › General › AutoFill & Passwords › Taskdesk). Agents never use it.", ["site": item?.hosts.first ?? tr("this site")])) }
+                    } footer: { Text(tr("A passkey for {site}. Dreamshift signs in with it when the site asks (Settings › General › AutoFill & Passwords › Dreamshift). Agents never use it.", ["site": item?.hosts.first ?? tr("this site")])) }
                 } else if kind == "card" && secrets {
                     Section {
                         HStack {
@@ -629,7 +643,7 @@ struct PwItemEditor: View {
                         } label: { Label(tr("Move to…"), systemImage: "folder") }
                     }
                 }
-                if let n = item?.versions, n > 0 { Section { Text(n == 1 ? tr("1 earlier version kept in Taskdesk.") : tr("{n} earlier versions kept in Taskdesk.", ["n": n])).font(.caption).foregroundStyle(.secondary) } }
+                if let n = item?.versions, n > 0 { Section { Text(n == 1 ? tr("1 earlier version kept in Dreamshift.") : tr("{n} earlier versions kept in Dreamshift.", ["n": n])).font(.caption).foregroundStyle(.secondary) } }
             }
             .navigationTitle(item == nil ? tr("Add item") : item!.title)
             .navigationBarTitleDisplayMode(.inline)
@@ -852,7 +866,7 @@ struct PwCodeChip: View {
 
 extension PwShared {
     /// The app's half of saving from other apps: sends the saves that waited (the extension cannot reach the server:
-    /// the Taskdesk network goes through the app's node). Each time the app opens.
+    /// the Dreamshift network goes through the app's node). Each time the app opens.
     @MainActor static func sendSaves(_ api: API) async {
         let p = api.pairing
         guard !pending().isEmpty, !p.isDemo else { return }

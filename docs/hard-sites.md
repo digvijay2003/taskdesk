@@ -1,6 +1,6 @@
 # Hard sites, the residential IP and site reports
 
-Some sites lock an account that signs in from a server, or refuse a server's address outright. Taskdesk handles both
+Some sites lock an account that signs in from a server, or refuse a server's address outright. Dreamshift handles both
 with one list and one answer: a **residential IP** (a residential or ISP proxy as the server browser's `careful` exit) plus
 careful pacing. This page is the spec for the list, the cards and how the list grows.
 
@@ -20,16 +20,16 @@ niche stay off; a server's admin can still put any site on the residential IP in
 
 - **No residential IP yet**: a sign-in on a `locks` or `blocks` site waits for the warning card (Sign in anyway / Set up a home
   IP / Not from the server), and an agent's first visit to one shows a hint card once per task.
-- **A residential IP** (set up in Settings › Agent browser › Residential IP, or by the server's own settings, as Taskdesk Cloud does):
+- **A residential IP** (set up in Settings › Agent browser › Residential IP, or by the server's own settings, as Dreamshift Cloud does):
   nothing warns any more. The sites the admin keeps on the residential IP go through it.
 
 ## A site that blocks: the blocked-site card
 
-`server/siteblock.ts`. Taskdesk sees a block page by itself: a page in a task's tab whose title is a bot check's or an
+`server/siteblock.ts`. Dreamshift sees a block page by itself: a page in a task's tab whose title is a bot check's or an
 access-denied page (Cloudflare, Akamai, HUMAN, Imperva, a plain 403) and still is after 20 seconds (Cloudflare's check
 often passes by itself or through `cfsolve.ts`). Only titles from Chrome's target events: nothing runs in the page. The
-agent tells Taskdesk what only it sees (a refused sign-in, "unusual activity", DataDome's captcha) with the tool
-`site_blocked`. The person's own pages (this machine, its network, the Taskdesk network, `.test` names) get no card: no exit helps
+agent tells Dreamshift what only it sees (a refused sign-in, "unusual activity", DataDome's captcha) with the tool
+`site_blocked`. The person's own pages (this machine, its network, the Dreamshift network, `.test` names) get no card: no exit helps
 there. Each task gets one card per site and state:
 
 | State | Card | Options |
@@ -45,9 +45,9 @@ stays. On a task's tab a
 Cloudflare check no longer moves the site to the residential IP by itself (the card asks); tabs without a task keep that.
 Set up a residential IP opens the settings, and once it is set up the site goes onto it and the agent hears so.
 
-## Report to Taskdesk
+## Report to Dreamshift
 
-Every blocked-site card has the tickbox **Report to Taskdesk**, ticked by default (key: the number after the last
+Every blocked-site card has the tickbox **Report to Dreamshift**, ticked by default (key: the number after the last
 option). The person's pick on the card sends it (never an agent's call), through `server/sitereport.ts` to the
 team's Worker (`site-reports/`, its README says what it keeps): only the site's domain, whose check it was, the exit
 (server, proxy or residential IP), whether the site is listed, the version, and an id that counts different servers per site

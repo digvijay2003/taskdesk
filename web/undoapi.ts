@@ -105,7 +105,7 @@ export const UNDO_TABLE: Record<string, Entry> = {
       return back ? () => api.setupItem(...([a[0], back] as never[])) : null;
     },
   },
-  githubStarNow: { what: () => t("Starred Taskdesk on GitHub"), why: () => t("Unstar it on GitHub.") },
+  githubStarNow: { what: () => t("Starred Dreamshift on GitHub"), why: () => t("Unstar it on GitHub.") },
   githubStarDismiss: { what: () => t("Closed the GitHub star prompt"), why: () => t("It is not shown again.") },
   // Places and providers
   addPlace: {
@@ -200,7 +200,7 @@ export const UNDO_TABLE: Record<string, Entry> = {
   kitAdd: { what: () => t("Added a connector"), why: () => t("Remove it in Connectors.") },
   kitRemove: { what: () => t("Removed a connector"), why: () => t("Add it again in Connectors.") },
   kitLogin: { what: () => t("Signed in a connector"), why: SECRET },
-  install: { what: () => t("Installed what Taskdesk needs"), why: () => t("Installed programs stay on this computer: agents need them.") },
+  install: { what: () => t("Installed what Dreamshift needs"), why: () => t("Installed programs stay on this computer: agents need them.") },
   setKey: { what: () => t("Saved a key"), why: SECRET },
   deleteKey: { what: () => t("Deleted a key"), why: SECRET },
   replaceSecret: { what: () => t("Replaced a key"), why: SECRET },
@@ -215,7 +215,7 @@ export const UNDO_TABLE: Record<string, Entry> = {
   setCardTick: { what: () => t("Changed a card's tickbox"), why: () => t("Click it again on the card.") },
   browserRoute: { what: () => t("Changed where a site goes out"), why: () => t("Change it again in the browser's settings.") },
   setSensitiveSites: { what: () => t("Changed the sensitive sites"), why: () => t("Change the list again.") },
-  macBrowserSettings: { what: () => t("Changed the Taskdesk Chrome settings"), why: () => t("Change them again.") },
+  macBrowserSettings: { what: () => t("Changed the Dreamshift Chrome settings"), why: () => t("Change them again.") },
   macBrowserSend: { what: () => t("Sent a login to the server"), why: SECRET },
   macBrowserShare: { what: () => t("Changed sharing of your Chrome"), why: SECURITY },
   // The Inbox. Done, snooze, drafts, channels added, levels, styles, rules and drafts' settings record a real inverse at
@@ -295,7 +295,7 @@ export const AT_CLICK = [
   // Decision stack (Stack.tsx): a pick records its undo (stackUndo), close records reopen (stackClose); stackUndo itself is the way back.
   "stackPick", "stackUndo", "stackClose",
   // Keybindings (Keybindings.tsx): a changed key and "Reset all" record their step, whose undo saves the keys as they were.
-  "setKeybinding", "resetKeybindings",
+  "setKeybinding", "changeKeybindings", "resetKeybindings",
   // Settings › Environments (Environments.tsx): renaming a device records its undo step at the click.
   "meshRename", "macRename",
 ];
@@ -306,6 +306,8 @@ export const NO_STEP = [
   "openClaude", "browserTicket", "macBrowserOpen", "checkLogin", "accountCheck", "providerCheck", "addAccountStatus", "retryVoice", "cancelVoice",
   // The tour's answers: each step has its own Back in the tour.
   "onboardingStep",
+  // Continue acknowledges the welcome screen without changing any setup settings.
+  "onboardingWelcome",
   // The bug report preview (web/BugReport.tsx): it only builds the report to show; nothing is sent or saved.
   "bugPreview",
   // A CSV file's preview in Settings › To-dos › Import to-dos (web/TodoSettings.tsx): it only reads the file; nothing is added.
@@ -334,6 +336,8 @@ export const NO_STEP = [
   "secretReveal", "secretCheck",
   // Bot goal tracking preview (web/BotGoal.tsx, web/BotDetails.tsx): only computes the first check time; nothing is saved.
   "previewGoalTracking",
+  // One-time v0.6.0 Dreamshift rebrand reveal acknowledgement (web/BrandReveal.tsx): not undone by ⌘Z.
+  "setBrandRevealed",
 ];
 
 /** Wraps every listed call of the api so that it records its step at the click (dropped again when the call fails). */

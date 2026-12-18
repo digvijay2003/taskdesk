@@ -83,7 +83,7 @@ async function main() {
       return
     }
     $('failText').textContent = bridgeErrorText(error, server)
-    // A refused key needs a new Connect from Taskdesk; anything else this Chrome retries by itself.
+    // A refused key needs a new Connect from Dreamshift; anything else this Chrome retries by itself.
     $('failKeep').hidden = error === 'unauthorized'
     $('retry').hidden = error === 'unauthorized'
     $('perm3').hidden = error !== 'unreachable'
@@ -112,7 +112,7 @@ async function main() {
       return failed(fetchFailText(server, await lnaState()), true)
     }
     const j = await r.json().catch(() => ({}))
-    if (!r.ok || typeof j.token !== 'string' || j.token.length < 32) return failed(`Could not connect: ${j.error || `Taskdesk answered ${r.status}.`}`)
+    if (!r.ok || typeof j.token !== 'string' || j.token.length < 32) return failed(`Could not connect: ${j.error || `Dreamshift answered ${r.status}.`}`)
     await chrome.storage.local.set({ server, token: j.token, off: false })
     armed = null
     await verify()

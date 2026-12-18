@@ -61,7 +61,7 @@ export type DockProps = {
   onPick: (reply: string, askId: string, note: string) => void;
   /** The answers of a card with several questions (multiask.ts), as one message. */
   onAnswer: (reply: string, askId: string) => void;
-  /** A button of a proposal ("Taskdesk suggests"). Ends when Taskdesk has acted on it (the button waits till then). */
+  /** A button of a proposal ("Dreamshift suggests"). Ends when Dreamshift has acted on it (the button waits till then). */
   onProposal: (reply: string, askId: string) => Promise<void> | void;
   onCommand: (c: Command, card: CardRef) => void;
   /** "?" under an option or a next step: a question on it (empty text: "Explain this option"); the answer shows in the card (CardQA.tsx). */
@@ -107,7 +107,7 @@ export function OpenCards(p: DockProps) {
   const body = split ? <DockSplit key={split.id} p={p} ask={split} /> : dock.proposal ? <DockProposal key={dock.proposal.id} p={p} ask={dock.proposal} /> : dock.done ? <DockDone key={dock.done.id} p={p} done={dock.done} /> : null;
   if (!body) return null;
   return (
-    <section className="dock" aria-label={dock.done ? tr("Done") : tr("Taskdesk suggests")}>
+    <section className="dock" aria-label={dock.done ? tr("Done") : tr("Dreamshift suggests")}>
       {body}
     </section>
   );
@@ -586,7 +586,7 @@ export function useModEnter(on: boolean, f: () => void) {
   }, [on]);
 }
 
-/** A card's button that waits for Taskdesk (a proposal, a suggested task): the clicked one shimmers (`busy`) until the
+/** A card's button that waits for Dreamshift (a proposal, a suggested task): the clicked one shimmers (`busy`) until the
  *  call ends, the others take no clicks, so a click never looks lost and never goes out twice. */
 function useSending() {
   const [sending, setSending] = useState<string | null>(null);
@@ -697,7 +697,7 @@ function RemindChips({ task, items, onRemind }: { task: Task; items: { at: strin
 
 const PROPOSAL_ICON: Partial<Record<NonNullable<AskEv["proposal"]>["kind"], typeof I.merge>> = { merge: I.merge, split: I.split, move: I.server, mac: I.server, bug: I.bug, takeover: I.user, "risky-login": I.warn, "hard-site": I.warn, "site-blocked": I.warn };
 
-/** "Taskdesk suggests": the icon, the question and its first line of context, then the main choice, the others as
+/** "Dreamshift suggests": the icon, the question and its first line of context, then the main choice, the others as
  *  plain buttons, the last one (Not now, Keep separate, …) quiet on the right and rare ones (`more`) in a ⋯ menu.
  *  Every choice keeps its key 1–9 (proposalButtons in dock.ts). */
 /** What a site report holds, as the server writes it under the tickbox (server/siteblock.ts TICK_HINT). */
@@ -716,7 +716,7 @@ function DockProposal({ p, ask }: { p: DockProps; ask: AskEv }) {
       await p.onProposal(o.reply || o.label, ask.id);
       if (/^(risky|hard|block)-setup$/.test(o.reply || "")) location.hash = "#/settings/residential-ip";
     });
-  // The card's tickbox (Report to Taskdesk): its key is the one after the last option.
+  // The card's tickbox (Report to Dreamshift): its key is the one after the last option.
   const [ticked, setTicked] = useState(ask.tick?.on ?? false);
   useEffect(() => setTicked(ask.tick?.on ?? false), [ask.tick?.on]);
   const toggle = () => {
@@ -745,7 +745,7 @@ function DockProposal({ p, ask }: { p: DockProps; ask: AskEv }) {
           <Icon />
         </span>
         <span className="dock-suggest-text">
-          <span className="dock-suggest-k">{ask.proposal?.kind === "takeover" ? tr("Handover from {name}", { name: personName(ask.proposal.from) }) : warns ? tr("Taskdesk warns") : tr("Taskdesk suggests")}</span>
+          <span className="dock-suggest-k">{ask.proposal?.kind === "takeover" ? tr("Handover from {name}", { name: personName(ask.proposal.from) }) : warns ? tr("Dreamshift warns") : tr("Dreamshift suggests")}</span>
           <span className="dock-suggest-q" title={ask.question}>
             {ask.question.replace(/\s+/g, " ")}
           </span>
@@ -774,7 +774,7 @@ function DockProposal({ p, ask }: { p: DockProps; ask: AskEv }) {
       {ask.tick && (
         <label className="dock-tick">
           <Checkbox checked={ticked} onCheckedChange={toggle} disabled={!!sending} />
-          <span>{ask.tick.label === "Report to Taskdesk" ? tr("Report to Taskdesk") : ask.tick.label}</span>
+          <span>{ask.tick.label === "Report to Dreamshift" ? tr("Report to Dreamshift") : ask.tick.label}</span>
           {opts.length < 9 && <Kbd hint>{String(opts.length + 1)}</Kbd>}
         </label>
       )}

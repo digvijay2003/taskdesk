@@ -17,7 +17,7 @@ import kotlinx.serialization.json.longOrNull
 import java.io.File
 import java.security.MessageDigest
 
-/** One saved server: where the phone listener is on the Taskdesk network and its name (may be empty). An entry of an
+/** One saved server: where the phone listener is on the Dreamshift network and its name (may be empty). An entry of an
  *  older build without `meshControl` went straight to host:port (Tailscale) and no longer loads (`Pairing.isOld`). */
 @Serializable data class ServerEntry(
     val id: String,

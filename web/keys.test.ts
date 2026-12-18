@@ -111,3 +111,11 @@ test("onlyModKey: a rebound find key's synthetic ⌘F still counts", () => {
     assert.equal(onlyModKey({ metaKey: !!init.metaKey, ctrlKey: !!init.ctrlKey }, mac), true);
   }
 });
+
+test("keyText: a word after a lone modifier and a space is the sentence going on, not the key", () => {
+  assert.equal(keyText("Open your first to ninth chat or Bot (hold ⌘ to see numbers)", false), "Open your first to ninth chat or Bot (hold Ctrl to see numbers)");
+  assert.equal(keyText("(⌘ gedrückt halten für Nummern)", false), "(Ctrl gedrückt halten für Nummern)");
+  // The palette's spaced hints stay keys.
+  assert.equal(keyText("⌥ ⌘ L", false), "Ctrl+Alt+L");
+  assert.equal(keyText("⇧ D", false), "Shift+D");
+});

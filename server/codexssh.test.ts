@@ -1,5 +1,5 @@
 // Codex on an SSH place (codexlaunch.ts + codexbroker.ts, codexAwayFor in runner.ts): the SDK starts the launcher,
-// the service runs the CLI there through places.ts remoteAgent in the task's folder there, and its Taskdesk tools come
+// the service runs the CLI there through places.ts remoteAgent in the task's folder there, and its Dreamshift tools come
 // back as stdio bridges through SSH's reverse forward to the turn's own socket here (mcpforward.ts), never the
 // service's port. A fake `ssh` on the PATH runs the script with bash and makes the forward; a fake `codex` there reads
 // its config (the SDK's --config arguments), starts the taskdesk bridge like Codex does and answers in exec's JSONL.
@@ -121,7 +121,7 @@ setMcpDispatch(async (task, connector, body) => {
 });
 process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 
-test('Codex on an SSH place runs there, in the folder there, with its Taskdesk tools through the forwarded socket', async () => {
+test('Codex on an SSH place runs there, in the folder there, with its Dreamshift tools through the forwarded socket', async () => {
   const t = store.createTask({ prompt: 'fix it', cwd: work, model: '', provider: 'codex', place: 'box' });
   await send(t.id, 'hello', 'continue', 'person');
   await until('the turn ended', () => !store.getTask(t.id)?.busy && store.getEvents(t.id).some((e) => e.kind === 'assistant' && e.text.includes('Codex ran there')), 30_000, {
@@ -154,7 +154,8 @@ test('a Codex turn that fails on an SSH place is not looked up there: its usage 
   await until('the turn failed', () => !store.getTask(t.id)?.busy && store.getEvents(t.id).some((e) => /Invalid input there/.test((e as { text?: string }).text ?? '')), 30_000, {
     detail: () => JSON.stringify(store.getEvents(t.id).map((e) => [e.kind, (e as { text?: string }).text?.slice(0, 200)])),
   });
-  assert.deepEqual(runs().slice(before), ['exec']);
+  // Its own servers are listed there first (mcp list); after the failed exec nothing runs there.
+  assert.deepEqual(runs().slice(before), ['mcp', 'exec']);
 });
 
 test('a Bot below level 3 keeps Codex here: its level is checked by hooks that run only here', async () => {

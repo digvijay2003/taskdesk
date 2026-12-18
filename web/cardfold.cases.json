@@ -20,7 +20,7 @@
     { "name": "messages before the card do not count", "card": "c", "n": 0, "events": [
       { "id": "u0", "at": 1, "kind": "user", "by": "person", "text": "Explain \"old\"", "explain": true },
       { "id": "c", "at": 2, "kind": "ask", "question": "Region?" } ] },
-    { "name": "not the agent's, Taskdesk's, rewound ones or a voice message in which nothing was said", "card": "c", "n": 0, "events": [
+    { "name": "not the agent's, Dreamshift's, rewound ones or a voice message in which nothing was said", "card": "c", "n": 0, "events": [
       { "id": "c", "at": 1, "kind": "done", "summary": "Done." },
       { "id": "a1", "at": 2, "kind": "assistant", "text": "x" },
       { "id": "u1", "at": 3, "kind": "user", "by": "orchestrator", "text": "go on" },

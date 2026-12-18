@@ -141,7 +141,7 @@ struct MacView: View {
                 SkeletonRows(count: 2)
             }
         } footer: {
-            if mac != nil && mac?.paired == nil { Text(tr("Connect your computer first: Settings › Your computer in Taskdesk on the computer.")) }
+            if mac != nil && mac?.paired == nil { Text(tr("Connect your computer first: Settings › Your computer in Dreamshift on the computer.")) }
             else if mac?.refused?.isEmpty == false { Text(tr("A refused computer cannot ask again. Forget lets it ask once more.")) }
             else if mac?.online == true { Text(tr("Closing: every chat on your computer finishes its current step, pushes its work to its branch and goes on on the server. No new chats go there until it connects again.")) }
         }
@@ -153,7 +153,7 @@ struct MacView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Toggle(tr(M.runWithoutAsking), isOn: Binding(get: { m.auto?.on ?? false }, set: { on in Task { await setMacAuto(on: on) } }))
                         .tint(Palette.live) // the global tint (ink) is near white in dark mode: the white knob would vanish
-                    Text(tr("On: your agents' commands and moving a chat to your computer run at once, without a card. While the computer is offline they wait and run when it is back. Every run is in the log: Settings › Your computer in Taskdesk on the computer."))
+                    Text(tr("On: your agents' commands and moving a chat to your computer run at once, without a card. While the computer is offline they wait and run when it is back. Every run is in the log: Settings › Your computer in Dreamshift on the computer."))
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -198,7 +198,7 @@ struct MacView: View {
         } else if g.id == nil || !g.connected {
             LabeledContent(tr("Computer"), value: tr("Computer offline"))
         }
-        // The phone app is paired with Taskdesk already; this row only says which phone approves the guard's requests.
+        // The phone app is paired with Dreamshift already; this row only says which phone approves the guard's requests.
         if g.paired || g.unpairQueued == true {
             LabeledContent(tr("Approvals"), value: here ? tr("On this phone") : g.unpairQueued == true ? tr("Ending (the computer hears it when back)") : tr("On another phone"))
         }
@@ -248,7 +248,7 @@ struct MacView: View {
             }
             if busy?.hasPrefix("guard-") == true { Text(tr("Confirm on your computer (fingerprint, face or password)…")).font(.caption).foregroundStyle(.secondary) }
         } else if g.connected {
-            Text(tr("Update Taskdesk on your computer to switch the guard there.")).font(.caption).foregroundStyle(.secondary)
+            Text(tr("Update Dreamshift on your computer to switch the guard there.")).font(.caption).foregroundStyle(.secondary)
         }
     }
 
@@ -356,11 +356,11 @@ struct MacView: View {
     private func linkFooter(_ g: VaultMac, here: Bool) -> String {
         if !g.connected && g.id != nil && here { return tr("Your computer is offline right now; this is what it said last.") }
         if here { return tr("Linked: your vaults are on this phone and on your computer, and either one approves website logins (on the computer with {check}). Commands there ask you in the desktop app once per chat.", ["check": check]) }
-        return g.connected ? tr("Link this phone to share your vaults with your computer; then it approves website logins too, with {check}. Commands there ask you in the desktop app once per chat.", ["check": check]) : tr("Your computer is not connected to Taskdesk right now.")
+        return g.connected ? tr("Link this phone to share your vaults with your computer; then it approves website logins too, with {check}. Commands there ask you in the desktop app once per chat.", ["check": check]) : tr("Your computer is not connected to Dreamshift right now.")
     }
 
     private func guardFooter(_ g: VaultMac, here: Bool, on: Bool) -> String {
-        let set = tr("You can also turn the guard on or off on your computer (Settings › Your computer in Taskdesk there), each time with Touch ID.")
+        let set = tr("You can also turn the guard on or off on your computer (Settings › Your computer in Dreamshift there), each time with Touch ID.")
         if !g.connected && g.id != nil && here { return tr("Your computer is offline right now; this is what it said last. This phone approves its requests again as soon as it is back.") + " " + set }
         if on && here {
             return macWindow == 0
@@ -369,7 +369,7 @@ struct MacView: View {
         }
         if on { return tr("On: your computer runs nothing for the server without Touch ID there. With “Approve on this phone too” you approve here with {biometry} as well, and website logins on the computer.", ["biometry": Biometry.name]) + " " + set }
         if here { return tr("Off: the server may use your computer without asking. Linked: you share your vaults, and once the guard is on this phone approves the computer's requests too.") + " " + set }
-        return (g.connected ? tr("Off: the server may use your computer without asking. The guard is a switch on your computer. Link this phone to share your vaults with the computer and, with the guard on, to approve its requests here with {biometry}.", ["biometry": Biometry.name]) : tr("Your computer is not connected to Taskdesk right now.")) + " " + set
+        return (g.connected ? tr("Off: the server may use your computer without asking. The guard is a switch on your computer. Link this phone to share your vaults with the computer and, with the guard on, to approve its requests here with {biometry}.", ["biometry": Biometry.name]) : tr("Your computer is not connected to Dreamshift right now.")) + " " + set
     }
 
     private func pairButton(_ g: VaultMac, label: String) -> some View {
@@ -500,7 +500,7 @@ struct MacView: View {
             let nonce = MacGuardKey.pairNonce()
             let begin = try await api.send("/api/vault/mac/pair/begin", method: "POST", body: ["commit": MacGuardKey.pairCommit(key, nonce: nonce)], timeout: 70)
             let b = (try? JSONSerialization.jsonObject(with: begin) as? [String: Any]) ?? [:]
-            guard b["ok"] as? Bool == true, let macNonce = b["macNonce"] as? String else { throw APIError.http(0, (b["error"] as? String) ?? tr("The computer did not answer. Update Taskdesk on the computer.")) }
+            guard b["ok"] as? Bool == true, let macNonce = b["macNonce"] as? String else { throw APIError.http(0, (b["error"] as? String) ?? tr("The computer did not answer. Update Dreamshift on the computer.")) }
             let loginsKey = b["loginsKey"] as? String
             // A new pairing replaces what the last one covered.
             MacGuardKey.pairedLoginsKey = nil

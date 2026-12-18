@@ -1,6 +1,6 @@
 // Where the server browser appears to be: an optional proxy for its traffic (a VPN exit, e.g. a WireGuard exit through
 // wireproxy) and a matching time zone and language. Only the browser: the service, the agents and deploys keep the
-// server's own connection. Loopback, the Taskdesk network (100.64.0.0/10) and .local stay direct (local dev servers, the person's machines).
+// server's own connection. Loopback, the Dreamshift network (100.64.0.0/10) and .local stay direct (local dev servers, the person's machines).
 //   TASKDESK_BROWSER_PROXY=socks5://127.0.0.1:25344   (socks5:// or http://, host:port)
 //   TASKDESK_BROWSER_TZ=America/New_York              (IANA zone; set it with the proxy, a zone that does not match
 //                                                      the IP is itself a bot signal)
@@ -31,7 +31,7 @@ const noLogin = (p: string | null): p is string => !!p && !p.includes('@');
 const ZONE = /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){1,2}$|^UTC$/;
 const LANG = /^[a-z]{2,3}(-[A-Z]{2})?$/;
 
-/** Loopback, the Taskdesk network and .local never take an exit (Chrome connects to them itself). */
+/** Loopback, the Dreamshift network and .local never take an exit (Chrome connects to them itself). */
 const BYPASS = '--proxy-bypass-list=<-loopback>;localhost;127.0.0.1;[::1];100.64.0.0/10;*.local';
 
 let localPort: number | null = null;
@@ -145,7 +145,7 @@ export function browserExits(env: NodeJS.ProcessEnv = process.env): Record<strin
     const proxy = part.slice(i + 1).trim();
     if (/^[a-z][a-z0-9-]{0,30}$/.test(name) && PROXY.test(proxy)) out[name] = proxy;
   }
-  // The residential IP set up in the app is the careful exit, unless the server's own settings name one (Taskdesk Cloud does).
+  // The residential IP set up in the app is the careful exit, unless the server's own settings name one (Dreamshift Cloud does).
   if (!out.careful) {
     const up = loadHomeIp(env).upstream;
     if (up && PROXY.test(up)) out.careful = up;

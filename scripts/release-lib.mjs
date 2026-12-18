@@ -248,7 +248,7 @@ export function releaseChangelog(md, released, version, date) {
 }
 
 /**
- * How every app shows its version to a person: the Taskdesk version (package.json, the same on the server, the
+ * How every app shows its version to a person: the Dreamshift version (package.json, the same on the server, the
  * desktop app, the iPhone and Android) and the build that counts up per platform: "0.3.3 (build 195)". Without a
  * build only the version. The phone apps word it the same way (tr "{version} (build {build})").
  */
@@ -327,7 +327,7 @@ export const notesFromCommits = (subjects) => subjects.length ? subjects.map((s)
 export const thanksLines = (logins) => {
   const people = [...new Set(logins.filter((l) => l && !/\[bot\]$|-bot$/i.test(l)))].sort((a, b) => a.localeCompare(b))
   const thanks = people.length ? `Thanks to everyone who contributed to this release: ${people.map((l) => `@${l}`).join(', ')}.` : ''
-  return [thanks, 'If this release helped you, [star Taskdesk on GitHub](https://github.com/taskdeskdev/taskdesk) so others can find it.'].filter(Boolean).join('\n\n')
+  return [thanks, 'If this release helped you, [star Dreamshift on GitHub](https://github.com/taskdeskdev/taskdesk) so others can find it.'].filter(Boolean).join('\n\n')
 }
 
 /** Bind the approved text to the exact candidate and keep its machine-read metadata in the publisher. */
@@ -539,10 +539,10 @@ export function reviewOutcome(status, body = '') {
 }
 
 /** The lines at the end of a beta's release notes: the Stable and Beta downloads, and how to get edge. */
-export function betaDownloadNotes(repo, site = 'https://taskdesk.dev') {
+export function betaDownloadNotes(repo, site = 'https://dreamshift.dev') {
   return [
     '**Downloads**',
-    `- Beta (this build): desktop app ${site}/download.html?channel=beta (the files are attached to this release, with the Chrome extension); iPhone: https://testflight.apple.com/join/5MjGPRa6 (TestFlight); Android: https://play.google.com/apps/testing/dev.taskdesk.mobile (open testing).`,
+    `- Beta (this build): desktop app ${site}/download.html?channel=beta (the files are attached to this release, with the Chrome extension); iPhone: https://testflight.apple.com/join/5MjGPRa6 (TestFlight); Android: https://play.google.com/apps/testing/dev.dreamshift.mobile (open testing).`,
     `- Stable: ${site}/download.html; iPhone: the App Store; Android: Google Play.`,
     '- Edge (every merge): no download; switch an install in Settings › Maintenance › Channel.',
   ].join('\n')
@@ -550,15 +550,15 @@ export function betaDownloadNotes(repo, site = 'https://taskdesk.dev') {
 
 /**
  * The Chrome extension (chrome-extension/extension, docs/RELEASING.md "The Chrome extension") rides on the release
- * train and carries Taskdesk's version: people see it as is (version_name "0.5.1-beta.2"), the store gets four numbers
- * that only grow (chromeStoreVersion). Two store items: "Taskdesk" (stable, CHROME_STORE_ID in server/chromestore.ts)
- * and "Taskdesk Beta" (unlisted, CHROME_BETA_ID). A promotion sends a new package to an item only when the extension's
+ * train and carries Dreamshift's version: people see it as is (version_name "0.5.1-beta.2"), the store gets four numbers
+ * that only grow (chromeStoreVersion). Two store items: "Dreamshift" (stable, CHROME_STORE_ID in server/chromestore.ts)
+ * and "Dreamshift Beta" (unlisted, CHROME_BETA_ID). A promotion sends a new package to an item only when the extension's
  * files changed since the one it has (the tag chrome-<item>-v<store version> on the commit it came from).
  */
 export function chromeStoreVersion(v) {
   const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?$/.exec(v ?? '')
-  if (!m) throw new Error(`Taskdesk version ${v}: X.Y.Z or X.Y.Z-beta.N`)
-  if (m[4] !== undefined && (Number(m[4]) < 1 || Number(m[4]) > 998)) throw new Error(`Taskdesk version ${v}: beta 1 to 998`)
+  if (!m) throw new Error(`Dreamshift version ${v}: X.Y.Z or X.Y.Z-beta.N`)
+  if (m[4] !== undefined && (Number(m[4]) < 1 || Number(m[4]) > 998)) throw new Error(`Dreamshift version ${v}: beta 1 to 998`)
   return `${m[1]}.${m[2]}.${m[3]}.${m[4] ?? 999}`
 }
 
@@ -602,7 +602,7 @@ export function chromeItems({ to, taskdeskVersion, tags, changedSince, betaItem 
 export function chromeStoreSteps({ item, version, status }) {
   const sub = status.submitted
   const subActive = sub && ['PENDING_REVIEW', 'STAGED'].includes(sub.state)
-  const name = item === 'beta' ? 'Taskdesk Beta' : 'Taskdesk'
+  const name = item === 'beta' ? 'Dreamshift Beta' : 'Dreamshift'
   if (status.published === version) return { steps: [], note: `${name}: ${version} is live already.` }
   if (sub?.version === version && sub.state === 'REJECTED') throw new Error(`The Chrome Web Store rejected ${version} of ${name}: see its Status in the developer dashboard, fix it and make a new release.`)
   if (sub?.version === version && sub.state === 'STAGED') return { steps: ['publish:DEFAULT_PUBLISH'], note: `${name}: ${version} was approved: it goes live now.` }

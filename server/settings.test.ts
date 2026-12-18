@@ -134,6 +134,56 @@ test('the time zone report updates only the caller’s time zone', async () => {
   assert.equal(settings.getSettings('ana').timeZone, 'Asia/Tokyo');
 });
 
+test('keybindings API asks before taking a key another action uses, like Settings on the web', async () => {
+  const { callApi } = await import('./tools.ts');
+  const caller = { person: 'ana', actor: { kind: 'person', person: 'ana' } } as const;
+  type List = { ask?: { id: string; keys: string; taken: string[]; note: string }; keybindings: Record<string, string>; actions: { id: string; keys: string[]; clashes: string[] }[] };
+  settings.saveSettings({ keybindings: {} }, 'ana');
+  try {
+    const first = (await callApi(caller, 'POST', '/api/keybindings', { id: 'tasks.palette', keys: 'G' })).body as List;
+    assert.equal(first.ask?.id, 'tasks.palette');
+    assert.ok(first.ask?.taken.includes('tasks.todos'), 'G T starts with G');
+    assert.match(first.ask!.note, /take/);
+    assert.deepEqual(first.keybindings, {}, 'nothing saved before the person agreed');
+    assert.deepEqual(settings.getSettings('ana').keybindings, {});
+
+    const r = await callApi(caller, 'POST', '/api/keybindings', { id: 'tasks.palette', keys: 'G', take: first.ask!.taken });
+    assert.equal(r.status, 200);
+    const list = r.body as List;
+    assert.equal(list.ask, undefined);
+    assert.equal(list.keybindings['tasks.palette'], 'G');
+    assert.equal(list.keybindings['tasks.todos'], '', 'the G T sequence was cleared');
+    for (const a of list.actions) assert.ok(!a.clashes.includes('tasks.palette'), a.id);
+
+    // A key nobody else uses, "" and null never ask.
+    assert.equal(((await callApi(caller, 'POST', '/api/keybindings', { id: 'tasks.todos', keys: '' })).body as List).ask, undefined);
+    assert.equal(((await callApi(caller, 'POST', '/api/keybindings', { id: 'tasks.palette', keys: null })).body as List).ask, undefined);
+    assert.equal((await callApi(caller, 'POST', '/api/keybindings', { id: 'tasks.palette', keys: 'G', take: 'tasks.todos' })).status, 400);
+  } finally {
+    settings.saveSettings({ keybindings: {} }, 'ana');
+  }
+});
+
+test('keybindings API: the web saves its resolved keys at once (changes), only for the person', async () => {
+  const { callApi } = await import('./tools.ts');
+  const caller = { person: 'ana', actor: { kind: 'person', person: 'ana' } } as const;
+  const agent = { person: 'ana', actor: { kind: 'agent', person: 'ana', taskId: 'test-task' } } as const;
+  settings.saveSettings({ keybindings: {} }, 'ana');
+  try {
+    const r = await callApi(caller, 'POST', '/api/keybindings', { changes: { 'tasks.palette': 'G', 'tasks.todos': '' } });
+    assert.equal(r.status, 200);
+    assert.deepEqual(settings.getSettings('ana').keybindings, { 'tasks.palette': 'G', 'tasks.todos': '' });
+    assert.equal((await callApi(caller, 'POST', '/api/keybindings', { changes: { 'tasks.palette': null, 'tasks.todos': null } })).status, 200);
+    assert.deepEqual(settings.getSettings('ana').keybindings, {}, 'Undo puts both back');
+    assert.equal((await callApi(caller, 'POST', '/api/keybindings', { changes: { nope: 'G' } })).status, 400);
+    assert.equal((await callApi(caller, 'POST', '/api/keybindings', { changes: { 'tasks.palette': 'not a key at all' } })).status, 400);
+    assert.equal((await callApi(agent, 'POST', '/api/keybindings', { changes: { 'tasks.palette': 'G' } })).status, 403);
+    assert.deepEqual(settings.getSettings('ana').keybindings, {});
+  } finally {
+    settings.saveSettings({ keybindings: {} }, 'ana');
+  }
+});
+
 test("keybindingsOf keeps only well-formed keys of the person (Settings › Keybindings)", async () => {
   const { keybindingsOf } = await import("./settings.ts");
   assert.deepEqual(keybindingsOf({ "task.archive": "⇧E", "tasks.palette": "", bad: "X", "Task.Up": "X", "task.long": "x".repeat(41), "task.num": 3 }), { "task.archive": "⇧E", "tasks.palette": "" });

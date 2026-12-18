@@ -18,7 +18,7 @@ export function remoteLine(provider: RemoteProvider, r: RemoteState, computer: s
   if (r.state === "failed") return r.message;
   if (provider === "codex") return r.code ? t("The sign-in page is open on {computer}. Enter this code there:", { computer }) : t("The sign-in page is open on {computer}. Finish signing in there.", { computer });
   if (provider === "antigravity") return t("The sign-in page is open on {computer}. Sign in with Google there, then paste the code here.", { computer });
-  return t("The sign-in page is open on {computer}. Allow it there; Taskdesk checks the connection automatically.", { computer });
+  return t("The sign-in page is open on {computer}. Allow it there; Dreamshift checks the connection automatically.", { computer });
 }
 
 /** The button that opens it there (again). */

@@ -1,17 +1,17 @@
-// Bug reports to the Taskdesk team (docs/bug-reports.md). A person reports a bug or an idea from any client (web, the
-// desktop app, the iPhone, Android: "Report a bug"), or Taskdesk offers it by itself when it hits an error: a turn that
-// ended in an error, or the orchestrator noticing that Taskdesk itself misbehaved (`offerReport`, a card with Send /
+// Bug reports to the Dreamshift team (docs/bug-reports.md). A person reports a bug or an idea from any client (web, the
+// desktop app, the iPhone, Android: "Report a bug"), or Dreamshift offers it by itself when it hits an error: a turn that
+// ended in an error, or the orchestrator noticing that Dreamshift itself misbehaved (`offerReport`, a card with Send /
 // See it first / Not now / Never ask). Nothing leaves without the person's own click (never an agent's call),
 // except care's upstream reports, which the person's own setting allows (docs/care.md, routes/care.ts).
 //
 // What a report holds (schema taskdesk.bug-report/1): the person's text, the kind (bug or idea), where it came from,
-// versions (Taskdesk, Claude Code, Node, OS, the client), the error with its stack trace, the client's last errors,
+// versions (Dreamshift, Claude Code, Node, OS, the client), the error with its stack trace, the client's last errors,
 // this service's last error lines about the task, and the task's technical trail (tool names, failed steps, errors,
 // the orchestrator's reasons; never what the person or the agent wrote), optionally a screenshot. Every text is masked
 // before it is stored or sent: keys and tokens, email addresses, phone numbers, IP addresses, home folders, the
 // people's names, this machine's host names and *.ts.net names (old chats still hold them). The preview shows exactly what leaves.
 //
-// Sending: POST JSON to TASKDESK_REPORT_URL (default the Taskdesk team's endpoint; `off` keeps reports here only and
+// Sending: POST JSON to TASKDESK_REPORT_URL (default the Dreamshift team's endpoint; `off` keeps reports here only and
 // offers none), 15 s, no redirects. 200/201 with ok is sent; a 400 is refused (never tried again); anything else is
 // kept and tried again every hour for 7 days. Kept in <data>/bug-reports/<id>.json (0600), deleted after 90 days.
 import crypto from 'node:crypto';
@@ -33,7 +33,7 @@ import { clip } from '../web/imagerefs.ts';
 export const SCHEMA = 'taskdesk.bug-report/1';
 export const DEFAULT_REPORT_URL = 'https://reports.taskdesk.dev/api/taskdesk-reports';
 /** Where Report it (via Email) ends up: the team's receiver (`TASKDESK_REPORT_URL`) mails each report there. */
-export const SUPPORT_EMAIL = 'support@taskdesk.dev';
+export const SUPPORT_EMAIL = 'support@dreamshift.dev';
 
 /** Where an agent takes a report on GitHub (the preferred way): issues of the open-source repo. */
 export const reportRepo = (env: Record<string, string | undefined> = process.env) => env.TASKDESK_REPORT_REPO?.trim() || 'taskdeskdev/taskdesk';
@@ -414,6 +414,11 @@ export function buildReport(input: BuildInput): Report {
     const service = serviceLinesFor(task?.id).map(m);
     if (client.length || service.length) report.errors = { ...(client.length ? { client } : {}), ...(service.length ? { service } : {}) };
   }
+  // An offered report keeps the state of its error: the versions, steps and service lines of then, not of this click.
+  const was = input.id ? getStored(input.id)?.report : undefined;
+  if (was && include.system) Object.assign(report, { app: was.app, system: was.system });
+  if (was?.task && report.task) report.task = { ...was.task, error: include.errors ? was.task.error : undefined, steps: include.steps ? was.task.steps : undefined };
+  if (was?.errors?.service && include.errors) report.errors = { ...report.errors, service: was.errors.service };
   if (include.screenshot && input.screenshot) {
     const shot = screenshotOf(input.screenshot, input.person ?? null);
     if (shot) report.screenshot = shot;
@@ -538,7 +543,7 @@ export function startReportTimers() {
 
 // ---------- offers ----------
 
-/** Errors that are not Taskdesk's bugs: limits, the person's own stop, a computer that went away, sign-ins, a model
+/** Errors that are not Dreamshift's bugs: limits, the person's own stop, a computer that went away, sign-ins, a model
  *  the provider cannot run (#1600), a removed provider (#1369). */
 export function notABug(text: string): boolean {
   return /usage limit|rate.?limit|quota|out of (?:credits|quota)|stopped by|you stopped|not logged in|not signed in|please run \/login|invalid api key|refused the key|overloaded|credit balance|went offline|is offline|not connected|is not installed|Claude Code (?:\d[\d.]* )?is too old|runs only on |cannot reach\. Move this task to |cannot run the model|Pick another model/i.test(text);
@@ -557,7 +562,7 @@ export function offerReport(taskId: string, source: Exclude<ReportSource, 'manua
   if (!task || task.incognito) return { ok: false, why: 'no task' };
   const person = task.owner ?? null;
   if (!getSettings(person).bugOffers) return { ok: false, why: 'the person turned bug report offers off' };
-  if (source === 'error' && notABug(summary)) return { ok: false, why: 'not a bug of Taskdesk' };
+  if (source === 'error' && notABug(summary)) return { ok: false, why: 'not a bug of Dreamshift' };
   const events = getEvents(taskId);
   if (events.some((e) => e.kind === 'ask' && !e.answered && !e.closed && (e.proposal?.kind === 'bug' || !e.proposal))) return { ok: false, why: 'a card is open' };
   const sig = `${person ?? ''}\u0000${summary.replace(/\d+/g, '#').slice(0, 200)}`;
@@ -568,8 +573,8 @@ export function offerReport(taskId: string, source: Exclude<ReportSource, 'manua
   const short = summary.length > 220 ? `${clip(summary, 220)}…` : summary;
   addEvent(taskId, {
     kind: 'ask',
-    question: 'Report this error to the Taskdesk team?',
-    context: `${source === 'orchestrator' ? 'Taskdesk noticed a problem' : 'Taskdesk hit an error'}: ${short}\n\nVia GitHub, an agent writes a public issue in ${reportRepo()} with steps to reproduce it and shows it to you before it posts; it signs you in to GitHub first if needed and changes no code.${reportUrl() ? ` Via Email, Taskdesk sends it to ${SUPPORT_EMAIL}, not public; no mail account needed.` : ''} Either way it holds the error with its stack trace, the versions and this chat's technical steps (no chat text), with keys, emails, names, addresses and hosts masked.`,
+    question: 'Report this error to the Dreamshift team?',
+    context: `${source === 'orchestrator' ? 'Dreamshift noticed a problem' : 'Dreamshift hit an error'}: ${short}\n\nVia GitHub, an agent writes a public issue in ${reportRepo()} with steps to reproduce it and shows it to you before it posts; it signs you in to GitHub first if needed and changes no code.${reportUrl() ? ` Via Email, Dreamshift sends it to ${SUPPORT_EMAIL}, not public; no mail account needed.` : ''} Either way it holds the error with its stack trace, the versions and this chat's technical steps (no chat text), with keys, emails, names, addresses and hosts masked.`,
     options: [
       { label: 'Report it (via GitHub)', reply: 'bug-github', description: `A new chat writes a public issue in ${reportRepo()} for you to review; no fork, no code change` },
       ...(reportUrl() ? [{ label: 'Report it (via Email)', reply: 'bug-send', description: `To ${SUPPORT_EMAIL}, not public` }] : []),
@@ -588,7 +593,7 @@ export function offerReport(taskId: string, source: Exclude<ReportSource, 'manua
  * An agent's issue text for GitHub, bug or idea (issue #963): a card with the exact text, masked as it will be posted,
  * and Send / Not now. The person's click on Send is the approval (`answerDraft` in routes/tasks.ts starts the task that
  * posts it); typing a message closes the card like any question card, and the agent puts the changed text up again.
- * The card is a plain question card (no `proposal`), so every client shows its whole text; `report` marks it as Taskdesk's.
+ * The card is a plain question card (no `proposal`), so every client shows its whole text; `report` marks it as Dreamshift's.
  * Not shown for incognito tasks; the person's "Never ask" (offers on errors) does not apply: they asked for this one.
  */
 export function offerDraft(taskId: string, kind: ReportKind, title: string, body: string, now = Date.now()): { ok: true; id: string; card: string } | { ok: false; why: string } {
@@ -605,8 +610,8 @@ export function offerDraft(taskId: string, kind: ReportKind, title: string, body
   const what = kind === 'idea' ? 'idea' : 'bug report';
   const card = addEvent(taskId, {
     kind: 'ask',
-    question: `Report this ${what} to the Taskdesk team?`,
-    context: `**${t}**\n\n${b}\n\n---\n\nVia GitHub, a new chat posts it as a public issue in ${reportRepo()} with your GitHub account, exactly as shown (keys, emails, names and hosts are masked).${reportUrl() ? ` Via Email, Taskdesk sends exactly this text to ${SUPPORT_EMAIL}, not public.` : ''} To change it, write what to change.`,
+    question: `Report this ${what} to the Dreamshift team?`,
+    context: `**${t}**\n\n${b}\n\n---\n\nVia GitHub, a new chat posts it as a public issue in ${reportRepo()} with your GitHub account, exactly as shown (keys, emails, names and hosts are masked).${reportUrl() ? ` Via Email, Dreamshift sends exactly this text to ${SUPPORT_EMAIL}, not public.` : ''} To change it, write what to change.`,
     options: [
       { label: 'Report it (via GitHub)', reply: 'report-send', description: `Post it in ${reportRepo()} (public)` },
       ...(reportUrl() ? [{ label: 'Report it (via Email)', reply: 'report-email', description: `To ${SUPPORT_EMAIL}, not public` }] : []),
@@ -664,7 +669,7 @@ export function issueOf(r: PreviewReport): { title: string; body: string } {
   section('Error', [r.summary], true);
   const a = r.app ?? {}, s = r.system ?? {}, c = r.client ?? {};
   section('Versions', [
-    a.version && `- Taskdesk ${a.version}${a.commit ? ` (${a.commit})` : ''}${a.mode ? `, ${a.mode}` : ''}`,
+    a.version && `- Dreamshift ${a.version}${a.commit ? ` (${a.commit})` : ''}${a.mode ? `, ${a.mode}` : ''}`,
     s.os && `- ${[s.os, s.release, s.arch].filter(Boolean).join(' ')}${s.node ? `, Node ${s.node}` : ''}${s.claude_code ? `, Claude Code ${s.claude_code}` : ''}`,
     c.platform && `- Client: ${[c.platform, c.version].filter(Boolean).join(' ')}`,
   ]);

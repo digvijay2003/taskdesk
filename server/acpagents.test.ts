@@ -222,7 +222,7 @@ test('fullAccessCalls: the agent\'s own setting, else a full-access mode the ses
   assert.deepEqual(fullAccessCalls(gemini, 's', agentSpec('gemini')!), [{ method: 'session/set_mode', params: { sessionId: 's', modeId: 'yolo' } }]);
   const modeOpt: AcpSession = { configOptions: [{ id: 'mode', category: 'mode', type: 'select', currentValue: 'default', options: [{ value: 'default' }, { value: 'bypassPermissions' }] }] };
   assert.deepEqual(fullAccessCalls(modeOpt, 's', agentSpec('opencode')!).map((c) => c.params), [{ sessionId: 's', configId: 'mode', value: 'bypassPermissions' }]);
-  // That mode option is Taskdesk's: not in the picker, never set from a pick.
+  // That mode option is Dreamshift's: not in the picker, never set from a pick.
   assert.deepEqual(sessionOptions(modeOpt, agentSpec('opencode')), []);
   assert.deepEqual(traitCalls(modeOpt, 's', { mode: 'default' }, agentSpec('opencode')), []);
   // Already there, or nothing to set: no call.

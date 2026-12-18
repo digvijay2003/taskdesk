@@ -65,9 +65,9 @@ const NOTES = {
   hostinger: 'Sets up a VPS you already bought. Buying stays in hPanel.',
 };
 
-/** Shown on the picker but not pickable yet. TODO: Taskdesk Cloud (a server Taskdesk runs for you, a future plan):
+/** Shown on the picker but not pickable yet. TODO: Dreamshift Cloud (a server Dreamshift runs for you, a future plan):
  *  once it exists it becomes a provider of its own in cloudcreate.cjs and leaves this list. */
-const SOON = [{ id: 'taskdesk', name: 'Taskdesk Cloud', note: 'Coming soon: a server Taskdesk runs for you, no cloud account needed.' }];
+const SOON = [{ id: 'taskdesk', name: 'Dreamshift Cloud', note: 'Coming soon: a server Dreamshift runs for you, no cloud account needed.' }];
 
 /** A preset from the app (`createServerStart`, `openCreateServer`, POST /api/setup/create-server): a known provider and a size tier
  *  ('small' | 'rec' | 'team'), else nothing. Anything else is dropped, never shown. */
@@ -218,7 +218,7 @@ function createFlow(deps) {
     }
     let rec = store.read();
     if (rec && rec.provider !== m.provider) {
-      return set({ error: 'A server creation at {provider} did not finish, and it may have made a server. Check your {provider} console, then choose Forget it, or go back and create it at {provider}: Taskdesk finds that server instead of making a second one.', errorVars: { provider: cc.PROVIDERS[rec.provider].name } });
+      return set({ error: 'A server creation at {provider} did not finish, and it may have made a server. Check your {provider} console, then choose Forget it, or go back and create it at {provider}: Dreamshift finds that server instead of making a second one.', errorVars: { provider: cc.PROVIDERS[rec.provider].name } });
     }
     if (rec && rec.blocked) {
       return set({ error: '{provider} does not show the server of the try before. Check its console (delete the server there if it is still listed), then choose Forget it.', errorVars: { provider: cc.PROVIDERS[rec.provider].name } });
@@ -285,7 +285,7 @@ function createFlow(deps) {
       else if (rec && !rec.server && (!rec.sent || (sentNow && !err.maybeMade && !cc.mayHaveMade(err)))) store.clear();
       // The note goes around the error as one key ({error} the provider's English, already filled), so it reads as a sentence.
       const said = errorOf(err);
-      if (err && err.maybeMade) return set({ step: 'plan', busy: '', error: '{error} It may have made the server anyway. Taskdesk checks for it again before it makes anything; wait a few minutes, then press Create.', errorVars: { error: cc.fill(said.error, said.errorVars) } });
+      if (err && err.maybeMade) return set({ step: 'plan', busy: '', error: '{error} It may have made the server anyway. Dreamshift checks for it again before it makes anything; wait a few minutes, then press Create.', errorVars: { error: cc.fill(said.error, said.errorVars) } });
       return set({ step: 'plan', busy: '', ...said });
     }
     // The server exists. The provider token goes now; only Hostinger's script janitor keeps it, for at most 30 min.
@@ -302,7 +302,7 @@ function createFlow(deps) {
       await deps.onCreated({ claim: rec.claim, server: { ...server, price: v.price || '', region: m.region || '', size: v.size || '' }, dropScript: server.scriptId ? () => dropScripts() : null });
     } catch (err) {
       // Not handed over: the record stays (the next Create picks the same server up) and the server stays listed.
-      return set({ step: 'failed', busy: '', error: 'The server exists at {provider} ({name}), but Taskdesk could not open its setup: {error}. Open Create my server again to go on with it, or delete it in the provider’s console (File menu).', errorVars: { provider: cc.PROVIDERS[provider].name, name: server.name || server.id, error: err?.message || String(err) } });
+      return set({ step: 'failed', busy: '', error: 'The server exists at {provider} ({name}), but Dreamshift could not open its setup: {error}. Open Create my server again to go on with it, or delete it in the provider’s console (File menu).', errorVars: { provider: cc.PROVIDERS[provider].name, name: server.name || server.id, error: err?.message || String(err) } });
     }
     // Handed over: setup.json has the server, created-servers.json keeps it until the join.
     store.clear();

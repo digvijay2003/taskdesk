@@ -29,6 +29,12 @@ export type InboxMessage = {
   files?: string[];
 };
 
+/** Each edit is a fresh object, including when someone types the same text again. */
+export type ReplyEdit = { text: string; dirty: boolean };
+export function replyAfterSave(current: ReplyEdit, submitted: ReplyEdit, saved: string): ReplyEdit {
+  return current === submitted ? { text: saved, dirty: false } : current;
+}
+
 export type InboxDraft = {
   text: string;
   at: number;
@@ -56,9 +62,11 @@ export type InboxThread = {
   searchParticipants?: { from: string; to: string; sent: boolean; received: boolean; hasAttachment?: boolean };
   state: ThreadState;
   draft?: InboxDraft;
+  /** A held non-code send kept apart from a newer ready draft until the agent reports it sent or failed. */
+  pendingSend?: { text: string; at: number };
   unread?: boolean;
   snoozeUntil?: number;
-  /** When Taskdesk last changed it in the real mailbox (server/inbox.ts markMirrored). */
+  /** When Dreamshift last changed it in the real mailbox (server/inbox.ts markMirrored). */
   mirroredAt?: number;
   /** When the conversation was last brought back into the Inbox on purpose. */
   backAt?: number;
@@ -382,7 +390,7 @@ export const STYLE_SECTIONS = [
 /** What the agent is told when a channel is added or its style is studied again (also shown to the person). */
 export function styleStudyPrompt(s: Pick<InboxSource, "id" | "channel" | "account" | "connector">, name: string): string {
   return [
-    `[Taskdesk Inbox: study ${name}'s writing style in ${channelName(s.channel)} (${s.account}${s.connector ? `, connector ${s.connector}` : ""}), channel id ${s.id}.]`,
+    `[Dreamshift Inbox: study ${name}'s writing style in ${channelName(s.channel)} (${s.account}${s.connector ? `, connector ${s.connector}` : ""}), channel id ${s.id}.]`,
     `Read ${name}'s own sent messages in exactly this channel and account: about 40 recent ones, to different people, written by ${name} (not forwarded, not automatic). Leave out messages written by an agent for ${name} where you can tell.`,
     `Then write the style profile in English, with these sections (short bullet points each, concrete, quote ${name}'s real words):`,
     ...STYLE_SECTIONS.map((x, i) => `${i + 1}. ${x}`),

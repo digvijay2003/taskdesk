@@ -1,5 +1,5 @@
-// The phone app's door into Taskdesk (iPhone, Android): a second listener on 127.0.0.1 only, which the server's
-// Taskdesk network node forwards the phone port to (mesh.ts; only on a server with the network: a computer without a
+// The phone app's door into Dreamshift (iPhone, Android): a second listener on 127.0.0.1 only, which the server's
+// Dreamshift network node forwards the phone port to (mesh.ts; only on a server with the network: a computer without a
 // server has no phone app), with a bearer token from ~/.taskdesk/mobile-token. It opens a small part of the API: read tasks and chats,
 // a push stream of what changed (/api/stream, mobilestream.ts), reply, answer questions, pick a next step or tick a to-do of a done card, start, stop, resume, archive and remind tasks, dictation, and the media files of the chat,
 // who the phone acts as (/api/me), the people on a shared server (/api/people), its push token (/api/push, push.ts)
@@ -18,7 +18,7 @@ import { THINK_PHONE_MAX } from './thinking.ts';
 import { cut, isThinking, QUIET_TOOLS, toolArgs, toolItem } from '../web/toolitem.ts';
 import { DATA_DIR, eventsVersion, getEvents, getTask, isHiddenTask, listTasks, ownerOnlyTask, shownTasks, tasksVersion, type ChatEvent, type Task } from './store.ts';
 import { fixedBotShown } from './fixedbots.ts';
-import { archiveCounts, archivePage, archiveQuery, forPhone, listOf, phoneTask, slimTask } from './tasklist.ts';
+import { archiveCounts, archivePage, archiveQuery, forPhone, listOf, phoneTask, slimTask, withoutArchive } from './tasklist.ts';
 import { can, isAdmin } from './authz.ts';
 import { LOCAL_CTX, byAgent, type Ctx } from './ctx.ts';
 import { tcpFromThisMachine } from './identity.ts';
@@ -29,7 +29,7 @@ import { AVATAR_PATH, serveAvatar } from './avatars.ts';
 import { isServer } from './mode.ts';
 import { meshConfig } from './mesh.ts';
 import { SHARE_PREFIX, servePhoneShare } from './meshshare.ts';
-import { failed, jsonCached, jsonCachedBy, jsonVersioned, requestUrl } from './routes/router.ts';
+import { failed, jsonCached, jsonListBy, jsonVersioned, requestUrl } from './routes/router.ts';
 import { toWire } from './publictask.ts';
 import { closeStreamsFor, openStream, recheckStreams } from './mobilestream.ts';
 import { idempotent, IDEMPOTENT_SERVER_HEADER, tapBody } from './idempotency.ts';
@@ -192,7 +192,7 @@ const sameToken = (given: string, want: string) => {
 
 /**
  * Who a phone request acts as, or null (401). Single-user: the shared token; every request reaches the listener from
- * this machine (the Taskdesk network's node forwards phones to 127.0.0.1), so it is judged by the local-caller rule
+ * this machine (the Dreamshift network's node forwards phones to 127.0.0.1), so it is judged by the local-caller rule
  * (localctx.ts `mobileCtx`: the network's node and the person's own process are the person, an agent stays an agent).
  * Multiplayer: the person whose own token it carries; the token is the key.
  */
@@ -225,7 +225,7 @@ export function phoneToken(ctx: Ctx): { ok: true; token: string } | { ok: false;
   return { ok: true, token: mobileToken() };
 }
 
-/** A phone that joined the Taskdesk network with a computer's join code (a new server's setup code, Add a computer)
+/** A phone that joined the Dreamshift network with a computer's join code (a new server's setup code, Add a computer)
  *  reaches the web UI as the person (identity.ts, the network's login) but has no phone-listener token yet: it asks for
  *  it here (POST /api/mobile/token, routes/mobile.ts) and then talks to `target`, the phone listener on the network
  *  (issue TAS-291: the phone sets up a new server on its own). Pure but for the token; tests mobiletoken.test.ts. */
@@ -238,11 +238,11 @@ export function phoneTokenReply(ctx: Ctx, mobileTarget: string | null): { status
 }
 
 /** What a computer without a server answers about the phone app (GET /api/mobile/pair). */
-export const PHONE_NEEDS_SERVER = 'The phone app needs a Taskdesk server.';
-const NO_NETWORK = 'This server has no Taskdesk network yet: an admin sets it up first (scripts/server/mesh.sh, docs/mesh.md); the phone app reaches the server only through it.';
+export const PHONE_NEEDS_SERVER = 'The phone app needs a Dreamshift server.';
+const NO_NETWORK = 'This server has no Dreamshift network yet: an admin sets it up first (scripts/server/mesh.sh, docs/mesh.md); the phone app reaches the server only through it.';
 
 /** What GET /api/mobile/pair answers for the person of a web UI request (pure). A phone pairs only through the
- *  server's Taskdesk network, with the phone invite link (⇧I makes it with POST /api/mesh/join, the person's own
+ *  server's Dreamshift network, with the phone invite link (⇧I makes it with POST /api/mesh/join, the person's own
  *  click): `{mesh: true}` says so. A computer without a server has no phone app; a server without the network has no
  *  way in for it yet. Refusals (an agent, another person, the listener off) come first. */
 export function pairReply(ctx: Ctx, opts: { server: boolean; mesh: boolean }): { status: number; body: Record<string, unknown> } {
@@ -349,7 +349,7 @@ const TASK_ACTIONS = new Set(['reply', 'react', 'send-now', 'cancel-queued', 'ex
   'pin',
   // Mark a task read or unread (bold title in the list).
   'seen',
-  // A card's tickbox (a blocked-site card's Report to Taskdesk, siteblock.ts): the person's own click.
+  // A card's tickbox (a blocked-site card's Report to Dreamshift, siteblock.ts): the person's own click.
   'card-tick',
   // A voice bubble: Cancel while it transcribes, Transcribe again once it failed or heard nothing (#1254, as on the web).
   'voice-cancel', 'voice-retry']);
@@ -408,11 +408,11 @@ export function allowed(method: string, parts: string[]): boolean {
   // Places: the list (for the new task, a move and Settings › Environments), and as on the web adding an SSH
   // place, removing one and the default (routes/places.ts lets only an admin change them).
   if (parts[1] === 'places') return parts.length === 2 ? method === 'GET' || method === 'POST' : method === 'POST' && ((parts.length === 3 && parts[2] === 'default') || (parts.length === 4 && parts[3] === 'remove'));
-  // The Taskdesk network (routes/mesh.ts): the person's devices, a one-time invite link for a new one, and removing one.
+  // The Dreamshift network (routes/mesh.ts): the person's devices, a one-time invite link for a new one, and removing one.
   // The phone is the person's own (its bearer token), never an agent: mesh.ts refuses agents for both.
   // Shares: a link to the server's own page on another port opens by sharing that port first (web/netlinks.ts `port`).
   // Settings › Environments › Shared links: the list (GET /api/mesh/shares) and Stop (DELETE /api/mesh/shares/<id>).
-  // No /api/mobile here: a phone adds another phone only with the Taskdesk network's join code (POST /api/mesh/join).
+  // No /api/mobile here: a phone adds another phone only with the Dreamshift network's join code (POST /api/mesh/join).
   // System health notice (GET /api/system, POST /api/system/fix — routes/system.ts lets only an admin start a fix)
   // and Settings › Environments › Load (GET /api/system/history, read only).
   if (parts[1] === 'system') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && ((parts[2] === 'history' && method === 'GET') || (parts[2] === 'fix' && method === 'POST')));
@@ -437,7 +437,7 @@ export function allowed(method: string, parts: string[]): boolean {
   // (routes/browser.ts: the person only, never an agent; the computer is the person's own, macchannel.ts connFor).
   // The tabs and the extension's .zip stay off: the tabs are an agent's call, the file is for the computer itself.
   if (parts[1] === 'chromebridge') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && ['reload', 'rotate', 'code', 'install', 'open-store'].includes(parts[2]) && method === 'POST');
-  // Settings › Agent browser › Taskdesk Chrome (a Chrome profile of its own on the person's Mac, server/macbrowser.ts):
+  // Settings › Agent browser › Dreamshift Chrome (a Chrome profile of its own on the person's Mac, server/macbrowser.ts):
   // its state, its sites and a site's cookie names (never values), open it, Send login to server, Share with the
   // server's agents. On a server each call runs on the person's own paired Mac (macchannel.ts macBrowserOnMac; the
   // route refuses agents); on a single Mac on that Mac itself. The server and SSH addresses (settings) stay on the computer.
@@ -500,7 +500,7 @@ export function allowed(method: string, parts: string[]): boolean {
   // The list's filter menu: one list or by projects (only the sort, never the projects).
   if (parts[1] === 'settings' && parts.length === 3 && parts[2] === 'sidebar-sort') return method === 'POST';
   // The phone can write specific personal settings through their dedicated routes.
-  if (parts[1] === 'settings' && parts.length === 3 && (parts[2] === 'working-chip' || parts[2] === 'chat-steps' || parts[2] === 'voice' || parts[2] === 'bug-offers' || parts[2] === 'language' || parts[2] === 'time-zone' || parts[2] === 'name' || parts[2] === 'names-in-app-language')) return method === 'POST';
+  if (parts[1] === 'settings' && parts.length === 3 && (parts[2] === 'working-chip' || parts[2] === 'chat-steps' || parts[2] === 'voice' || parts[2] === 'bug-offers' || parts[2] === 'language' || parts[2] === 'time-zone' || parts[2] === 'name' || parts[2] === 'names-in-app-language' || parts[2] === 'brand-revealed')) return method === 'POST';
   // Settings › Sessions: the person's own switches and default folder (routes/settings.ts), one lean route.
   if (parts[1] === 'settings' && parts.length === 3 && parts[2] === 'personal') return method === 'GET' || method === 'POST';
   // Settings › Voice (routes/speech.ts), as on the web: the status (engines, models, cloud services, clean-up models),
@@ -524,7 +524,7 @@ export function allowed(method: string, parts: string[]): boolean {
   if (parts[1] === 'settings' && parts.length === 3 && parts[2] === 'clipboard') return method === 'POST';
   // Settings › Maintenance (routes/care.ts, docs/care.md): the status and the person's own care settings.
   if (parts[1] === 'care') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && parts[2] === 'settings' && method === 'POST');
-  // Bug reports to the Taskdesk team (routes/reports.ts): the list, a preview, sending, an offered report.
+  // Bug reports to the Dreamshift team (routes/reports.ts): the list, a preview, sending, an offered report.
   if (parts[1] === 'bug-reports') return (parts.length === 2 && (method === 'GET' || method === 'POST')) || (parts.length === 3 && (parts[2] === 'preview' || parts[2] === 'github' ? method === 'POST' : parts[2] !== 'offer' && method === 'GET'));
   // The Mac channel: the paired computers, the log, "Run on my computer without asking" and "I'm closing my computer".
   // The phone is the person's own (its bearer token, never an agent): it may also allow or refuse a computer that waits,
@@ -572,6 +572,8 @@ export function allowed(method: string, parts: string[]): boolean {
   // Update settings › Versions: each device's version and channel (routes/update.ts, devices.ts); read only.
   if (parts[1] === 'devices' && parts.length === 2) return method === 'GET';
   if (parts[1] === 'server-update' && parts.length === 2) return method === 'GET' || method === 'POST';
+  // Maintenance: the phone can read and configure Server Security. The route checks server mode and admin.
+  if (parts[1] === 'server-security') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && parts[2] === 'settings' && method === 'POST');
   // The setup from the phone, equal to the computer (TAS-291): the welcome tour (its steps, register the phone's
   // screens, finish), the setup checklist (read, an item's mark, start the setup session) and the GitHub sign-in by
   // device code (start it, read its code; the route refuses agents). What only a computer can do stays there: the
@@ -580,7 +582,7 @@ export function allowed(method: string, parts: string[]): boolean {
   if (parts[1] === 'setup-items') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && method === 'POST');
   if (parts[1] === 'github' && parts[2] === 'login') return (parts.length === 3 && method === 'POST') || (parts.length === 4 && method === 'GET');
   // Settings › GitHub on the phone (the web's connector-github page): which GitHub App the sign-in goes through (read,
-  // the person's own app or back to Taskdesk Agents) and Sign out. Both changes refuse agents in routes/setup.ts.
+  // the person's own app or back to Dreamshift Agents) and Sign out. Both changes refuse agents in routes/setup.ts.
   if (parts[1] === 'github' && parts[2] === 'app' && parts.length === 3) return method === 'GET' || method === 'POST';
   if (parts[1] === 'github' && parts[2] === 'logout' && parts.length === 3) return method === 'POST';
   // Settings › Memory (routes/memory.ts): the notes and the trash, one note, saving one (new or edited), forgetting one
@@ -685,7 +687,7 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
       // With an ETag (router.ts jsonCached): the approval popup polls it while the app is open, mostly unchanged (a 304).
       return jsonCached(req, res, { providers: providers(process.env, platform), accounts: allAccountsOf(person), grants: grantsOf(person).filter((x) => !(x.linked && x.state === 'pending')), logins: isServer() ? { ...phoneView(person), macKeep: macKeepNeeds(person) } : null, sms: isServer() ? smsView(person) : [], mac: { connected: macStatus(ctx.person).online, paired: (g?.paired ?? false) && !(queued && !g?.live), on: g?.on ?? false, phone: g?.phone ?? null, unpairQueued: queued, setOnMac: macHasCap(ctx.person, 'guard-set'), id: g?.mac ?? null, grants: macGrantsOf(ctx.person), pair2: macHasCap(ctx.person, 'guard-pair2'), loginsMac: isServer() ? macSignedKey(person) : null, platform: computerPlatform(ctx.person) ?? 'mac' } });
     }
-    // Taskdesk's own vaults (pwstore.ts): the phone reads them itself (its keep copy of each vault's key, Face ID).
+    // Dreamshift's own vaults (pwstore.ts): the phone reads them itself (its keep copy of each vault's key, Face ID).
     if (parts.length === 3 && parts[2] === 'passwords' && method === 'GET') return json(res, 200, { person, vaults: phoneVaultsOf(person) });
     if (method !== 'POST') return json(res, 404, { error: 'Not found' });
     const body = await readJson(req);
@@ -748,7 +750,7 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
     if (parts[2] === 'logins') {
       if (parts.length === 4 && parts[3] === 'key') {
         const key = setPhoneKey(person, body.publicKey, { text: body.text, signature: body.signature }, body.replace === true);
-        // The free Taskdesk vaults' keep copies follow the new key (the others need the old phone's copy).
+        // The free Dreamshift vaults' keep copies follow the new key (the others need the old phone's copy).
         resealForPhone(person);
         return json(res, 200, { key });
       }
@@ -776,7 +778,7 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
         if (body.tier !== 'free' && body.tier !== 'item') throw new Error('tier must be "free" or "item".');
         // An add, never a replacement: a vault of that name goes first (swipe to remove).
         if (vaultsOf(person).some((v) => v.slug === slugOf(String(body.name ?? '')))) throw new Error(`${String(body.name)} is set up already: remove it first.`);
-        if (isOwnVault(person, slugOf(String(body.name ?? '').trim()))) return json(res, 409, { error: 'A Taskdesk vault already has that name. Pick another name.' });
+        if (isOwnVault(person, slugOf(String(body.name ?? '').trim()))) return json(res, 409, { error: 'A Dreamshift vault already has that name. Pick another name.' });
         // The phone's copy first (it must fit this phone's key), so a refused copy leaves nothing behind.
         const k = phoneKeyOf(person);
         if (!k || !isSealed(body.sealed, k.publicKey)) throw new Error('The sealed token does not fit this phone\'s key.');
@@ -790,7 +792,7 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
         }
         return json(res, 200, { vault: vaultInfo(setPhoneToken(person, { name: body.name, account: body.account, sealed: body.sealed })) });
       }
-      // A Taskdesk vault goes with the vault itself (Settings › Passwords and keys), never as a website-logins entry.
+      // A Dreamshift vault goes with the vault itself (Settings › Passwords and keys), never as a website-logins entry.
       if (parts.length === 4 && parts[3] === 'remove') {
         if (isOwnVault(person, body.vault)) return json(res, 400, { error: 'Delete this vault in Settings › Passwords and keys.' });
         const ok = removeVault(person, body.vault);
@@ -855,7 +857,7 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
 /** Who opens this /local-browser/ (or legacy /preview/) address on the phone listener (the person whose task's files these are, or a person who
  *  may read that task, like the web: `can(ctx, task, 'read')` in index.ts).
  *  - With the bearer token (the app's own requests: its web view's scheme handler on iOS, `shouldInterceptRequest` on
- *    Android, through the Taskdesk network's proxy): that person, the same check as the API.
+ *    Android, through the Dreamshift network's proxy): that person, the same check as the API.
  *  - Without it: single-user the local person; multiplayer `'token'`, the page's own token alone.
  *  null: refused (a wrong bearer token). */
 export async function localBrowserCtx(req: http.IncomingMessage): Promise<Ctx | 'token' | null> {
@@ -904,7 +906,8 @@ export function mobileHandler(api: ApiHandler, media: Handler, localCtx = mobile
           return void serveAvatar(res, url.pathname);
         }
         // The list (tasklist.ts): slim, gzipped, with an ETag (an unchanged list is a 304 without a body);
-        // `?archived=none` without the archive, which comes in pages from /api/tasks/archive.
+        // `?archived=none` without the archive, which comes in pages from /api/tasks/archive. `?delta=1` with the
+        // ETag of the list the phone has: only the tasks that changed and the ids that left (router.ts jsonListBy).
         const compact = url.pathname === '/api/tasks' && forPhone(url);
         const now = Date.now();
         const listed = (t: Task) => {
@@ -920,7 +923,7 @@ export function mobileHandler(api: ApiHandler, media: Handler, localCtx = mobile
         // An Inbox conversation the person wrote into is shown, but only to its owner (ownerOnlyTask): hence one list per person.
         // A fixed Bot (the assistant, the Inbox manager) joins while it works or needs the person (fixedbots.ts), its owner's only.
         const phoneTasks = () => [...shownTasks(), ...listTasks().filter((t) => isHiddenTask(t) && fixedBotShown(t))].filter((t) => !ownerOnlyTask(t) || ctx.person === null || t.owner === ctx.person);
-        if (url.pathname === '/api/tasks' && method === 'GET' && !url.searchParams.has('project')) return void jsonCachedBy(req, res, `mobile|${compact}|${ctx.person ?? ''}|${url.searchParams.get('archived') ?? ''}`, tasksVersion(), () => listOf(phoneTasks().filter((t) => !quietAway(t, viewOf(t))), url).map(listed));
+        if (url.pathname === '/api/tasks' && method === 'GET' && !url.searchParams.has('project')) return void jsonListBy(req, res, `mobile|${compact}|${ctx.person ?? ''}|${withoutArchive(url) ? 'none' : ''}`, tasksVersion(), () => listOf(phoneTasks().filter((t) => !quietAway(t, viewOf(t))), url).map(listed), url.searchParams.get('delta') === '1');
         if (url.pathname === '/api/tasks/archive' && method === 'GET') {
           const list = phoneTasks();
           if (url.searchParams.get('counts') === '1') return void jsonCached(req, res, archiveCounts(list, ctx.person, isAdmin(ctx)));
@@ -1015,7 +1018,7 @@ export function mobileUpgrade(liveView: LiveViewUpgrade, localCtx = mobileCtx) {
   };
 }
 
-/** The listener behind the Taskdesk network's node is up (caps.ts `mobile`). */
+/** The listener behind the Dreamshift network's node is up (caps.ts `mobile`). */
 let bound = false;
 export const mobileListening = () => bound;
 
@@ -1034,7 +1037,7 @@ export function startMobile(api: ApiHandler, media: Handler, liveView?: LiveView
     if (process.env.TASKDESK_MOBILE !== '0') console.log(`No phone listener: a second instance (TASKDESK_PORT=${process.env.TASKDESK_PORT}); set TASKDESK_MOBILE_PORT for one`);
     return;
   }
-  // The Taskdesk network (mesh.ts) is the phone's only way in: its node is userspace (no address on this machine), and
+  // The Dreamshift network (mesh.ts) is the phone's only way in: its node is userspace (no address on this machine), and
   // its `serve` forwards the phone port to 127.0.0.1. Without it (a computer, a server without the network): no phone.
   if (!meshConfig()) return;
   // Make the tokens now, the pairing script reads them. Single-user: the shared one. Multiplayer: one per person
@@ -1049,6 +1052,6 @@ export function startMobile(api: ApiHandler, media: Handler, liveView?: LiveView
   });
   loop.listen(MOBILE_PORT, '127.0.0.1', () => {
     bound = true;
-    console.log(`Taskdesk for the phone app on the Taskdesk network (127.0.0.1:${MOBILE_PORT} behind its node)`);
+    console.log(`Dreamshift for the phone app on the Dreamshift network (127.0.0.1:${MOBILE_PORT} behind its node)`);
   });
 }

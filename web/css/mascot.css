@@ -1,16 +1,16 @@
 /* The tour's mascot (web/Mascot.tsx): pops up with each screen, bobs, blinks; a speech bubble beside it. */
 .mascot { display: flex; align-items: center; gap: 12px; animation: mascot-pop 520ms cubic-bezier(.34, 1.56, .64, 1) both; }
 .mascot-face { flex: none; overflow: visible; animation: mascot-bob 3.2s ease-in-out 600ms infinite; }
-.mascot-ring { stroke: var(--ink); }
+.mascot-light { transform-box: view-box; transform-origin: 90px 94px; animation: mascot-sunrise 6s linear infinite; }
+.mascot-glow { filter: blur(2px); opacity: .55; }
 .mascot-gaze { transform: translate(var(--mascot-x, 0px), var(--mascot-y, 0px)); transition: transform 90ms cubic-bezier(.2, .8, .2, 1); }
 .mascot-mouth { transform: translate(calc(var(--mascot-x, 0px) * .42), calc(var(--mascot-y, 0px) * .38)); transition: transform 110ms cubic-bezier(.2, .8, .2, 1); }
 .mascot-eyes { transform-box: fill-box; transform-origin: center; animation: mascot-blink 4.6s 1.2s infinite; }
-.mascot-halo { transform-box: fill-box; transform-origin: center; animation: mascot-halo 2.4s ease-out 400ms infinite; }
 .mascot-say { position: relative; margin: 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-bubble); background: var(--surface); color: var(--ink); font-size: var(--fs-sm); line-height: 1.4; animation: mascot-say 360ms ease-out 260ms both; }
 .mascot-say::before { content: ""; position: absolute; left: -6px; top: 50%; width: 10px; height: 10px; margin-top: -5px; background: var(--surface); border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); transform: rotate(45deg); }
 @keyframes mascot-pop { from { opacity: 0; transform: translateY(18px) scale(.6); } to { opacity: 1; transform: none; } }
 @keyframes mascot-bob { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-3px) rotate(-3deg); } }
 @keyframes mascot-blink { 0%, 94%, 100% { transform: scaleY(1); } 97% { transform: scaleY(.12); } }
-@keyframes mascot-halo { from { opacity: .7; transform: scale(1); } to { opacity: 0; transform: scale(2.2); } }
+@keyframes mascot-sunrise { to { transform: rotate(360deg); } } /* design-lint: allow the mascot's sunrise light turns around its head, like a working Bot */
 @keyframes mascot-say { from { opacity: 0; transform: translateX(-6px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .mascot, .mascot-face, .mascot-eyes, .mascot-halo, .mascot-say { animation: none; } .mascot-gaze, .mascot-mouth { transform: none; transition: none; } .mascot-halo { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .mascot, .mascot-face, .mascot-eyes, .mascot-light, .mascot-say { animation: none; } .mascot-gaze, .mascot-mouth { transform: none; transition: none; } }

@@ -117,7 +117,7 @@ test('a retro job for a colleague gets no care steps', () => {
   assert.equal(care.careForJob('Follow NIGHTLY.md', null), true);
 });
 
-test('the prompts: the repair says what failed and how to tell Taskdesk; the nightly note follows the setting', () => {
+test('the prompts: the repair says what failed and how to tell Dreamshift; the nightly note follows the setting', () => {
   const r = careRepairPrompt({ n: 'Alice', id: 'f_1', kind: 'run-failed', text: 'Failed: 401', cron: '0 9 * * *', jobId: 'j1', gate: 'test -s x', prompt: 'Read mail', paused: true });
   assert.match(r, /Failed: 401/);
   assert.match(r, /POST \/api\/care\/failures\/f_1/);

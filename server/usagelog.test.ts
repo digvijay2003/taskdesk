@@ -136,7 +136,7 @@ test('summary: shares per person, kind and category, top items with a reason, bi
   assert.equal(s.total.calls, 4);
   assert.deepEqual(s.people.map((p) => p.id).sort(), ['alice', 'bob']);
   assert.ok(Math.abs(s.people.reduce((a, p) => a + p.share, 0) - 1) < 1e-9);
-  assert.equal(s.kinds.find((k) => k.id === 'outside')?.label, 'Outside Taskdesk');
+  assert.equal(s.kinds.find((k) => k.id === 'outside')?.label, 'Outside Dreamshift');
   assert.ok(s.categories.find((c) => c.id === 'coding')!.share > 0.4);
   assert.ok(s.categories.some((c) => c.id === 'unsorted'));
   assert.equal(s.top[0].title, 'Build it');
@@ -248,7 +248,7 @@ test('what you pay, split: per provider; the work per day, person and task (plan
     const unused = u.costSplit([], [{ vendor: 'openai', inPeriod: 0 }], { from: t - 3 * 86_400_000, to: t });
     assert.deepEqual(unused.providers.map((p) => [p.kind, p.paidAs, p.cost]), [['codex', 'subscription', 0]]);
     assert.equal(unused.perDay.length, 4);
-    // Codex with an API key Taskdesk supplied and a plan: both.
+    // Codex with an API key Dreamshift supplied and a plan: both.
     const mixed = u.costSplit([{ t, k: 'task', m: 'gpt-x', v: 'codex', metered: true, i: 0, o: 0, cr: 0, cw: 0 }], [{ vendor: 'openai', inPeriod: 5 }], { from: t - 1000, to: t });
     assert.equal(mixed.providers[0].paidAs, 'mixed');
     assert.equal(u.providerOfRow({ m: 'claude-opus-5-5' }), 'claude');
@@ -384,4 +384,20 @@ test('list price uses each call’s context tier across midnight and reloads cha
   } finally {
     setPriceList(null);
   }
+});
+
+test('cold Bots usage yields between days and picks up changes during the read', async () => {
+  const day = Date.parse('2025-03-01T00:00:00Z');
+  const next = day + 86_400_000;
+  const file = (t: number) => path.join(u.usageDir(), new Date(t).toISOString().slice(0, 10) + '.jsonl');
+  const row = (t: number) => JSON.stringify({ t, task: 'cold', k: 'task', m: 'test', i: 1, o: 1, cr: 0, cw: 0 }) + '\n';
+  fs.mkdirSync(u.usageDir(), { recursive: true });
+  for (const t of [day, next]) fs.writeFileSync(file(t), row(t));
+  let finished = false;
+  const warming = u.warmLedger(day, next).then(() => { finished = true; });
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(finished, false);
+  fs.appendFileSync(file(day), row(day + 1));
+  await warming;
+  assert.deepEqual(u.loadLedgerRows(day, next).map((r) => r.t), [day, day + 1, next]);
 });

@@ -26,7 +26,7 @@ class ApiException(val code: Int, message: String, val body: String? = null) : E
 
 /**
  * The phone listener's calls (server/mobile.ts; the same allowlist as the iPhone app, ios/Taskdesk/API.swift):
- * plain HTTP to the Taskdesk network's node on the phone (WireGuard encrypts the rest), the pairing token as a bearer token.
+ * plain HTTP to the Dreamshift network's node on the phone (WireGuard encrypts the rest), the pairing token as a bearer token.
  */
 class Api(private val pairing: Pairing) {
     /** The demo pairing ("Try the demo"): every call is answered by Demo.handle on the phone. */
@@ -45,7 +45,7 @@ class Api(private val pairing: Pairing) {
         private val pairClient = client.newBuilder().readTimeout(340, TimeUnit.SECONDS).build()
         /** A preview's files: redirects stay with the WebView, bigger files take longer. */
         private val previewClient = client.newBuilder().followRedirects(false).followSslRedirects(false).readTimeout(30, TimeUnit.SECONDS).build()
-        /** The Taskdesk network's proxy says why it answered 502 (meshclient ErrorHeader): "unreachable" or "broken". */
+        /** The Dreamshift network's proxy says why it answered 502 (meshclient ErrorHeader): "unreachable" or "broken". */
         const val NET_ERROR_HEADER = "X-Taskdesk-Net-Error"
         /** The phone listener dedups sends with an Idempotency-Key (server/idempotency.ts). */
         const val IDEMPOTENT_HEADER = "X-Taskdesk-Idempotent"
@@ -74,7 +74,7 @@ class Api(private val pairing: Pairing) {
     /**
      * One file of a task's preview (`/preview/<token>/…`, server/preview.ts), for the WebView's own requests
      * (ui/PreviewScreen.kt): with the bearer token (the server checks that the person may read the task) and on the
-     * Taskdesk network the node's secret. Redirects come back as they are (the preview turns them into a page).
+     * Dreamshift network the node's secret. Redirects come back as they are (the preview turns them into a page).
      * Blocking: the WebView asks on a thread of its own. The caller closes the response.
      */
     fun localBrowserFile(path: String, headers: Map<String, String>): okhttp3.Response {
@@ -84,13 +84,13 @@ class Api(private val pairing: Pairing) {
         return previewClient.newCall(b.build()).execute()
     }
 
-    /** Where links of this pairing open (NetLinks.kt): over the Taskdesk network or not, and the server's names. */
+    /** Where links of this pairing open (NetLinks.kt): over the Dreamshift network or not, and the server's names. */
     val netCtx: dev.taskdesk.mobile.NetLinks.Ctx get() = dev.taskdesk.mobile.NetLinks.ctxOf(pairing)
 
     /**
      * One request of a shared page (`/s/<id>/…`, server/meshshare.ts), for the WebView's own requests on the share's
      * origin (ui/PreviewScreen.kt): the phone listener proxies it to the shared page's root, with the bearer token as
-     * every call and on the Taskdesk network the node's secret. Only GET and HEAD: `shouldInterceptRequest` gives no
+     * every call and on the Dreamshift network the node's secret. Only GET and HEAD: `shouldInterceptRequest` gives no
      * request body. Redirects come back as they are. Blocking; the caller closes the response.
      */
     fun shareFile(path: String, method: String, headers: Map<String, String>): okhttp3.Response {
@@ -101,7 +101,7 @@ class Api(private val pairing: Pairing) {
     }
 
     /**
-     * Shares a port of the server with this phone (`POST /api/mesh/shares` {port, label}, Taskdesk network only) and
+     * Shares a port of the server with this phone (`POST /api/mesh/shares` {port, label}, Dreamshift network only) and
      * gives the share's id. One share per server and port while the app runs.
      */
     suspend fun sharePort(port: Int): String {
@@ -117,12 +117,12 @@ class Api(private val pairing: Pairing) {
     }
 
     /**
-     * Where the phone listener is: on the Taskdesk network the node's local proxy (http://127.0.0.1:<port>, started
+     * Where the phone listener is: on the Dreamshift network the node's local proxy (http://127.0.0.1:<port>, started
      * when it is not running; MeshNode); the demo's own address otherwise.
      */
     private suspend fun base(): String = pairing.mesh?.let { MeshNode.base(it) } ?: pairing.baseUrl
 
-    /** The pairing token, and on the Taskdesk network the node's secret (the proxy refuses a request without it). */
+    /** The pairing token, and on the Dreamshift network the node's secret (the proxy refuses a request without it). */
     private fun Request.Builder.authorized(): Request.Builder {
         header("Authorization", "Bearer ${pairing.token}")
         pairing.mesh?.let { m -> MeshNode.secretFor(m)?.let { header(MeshNode.HEADER, it) } }
@@ -139,13 +139,13 @@ class Api(private val pairing: Pairing) {
     /** The calm words after a request waited its whole budget (docs/mesh.md "Requests and the connection"); the
      *  technical detail is in the error log, not in front of the person. */
     private fun awayMessage(): String =
-        tr("Taskdesk is not reachable right now. Check your phone's connection.")
+        tr("Dreamshift is not reachable right now. Check your phone's connection.")
 
     /**
      * One request through the connection, by the rule both phone apps share (ConnectionRules, web/connection.cases.json):
      * it waits for the node (one shared start), and when it gets no answer it goes out again within its budget (a read
      * 20 s, a send 30 s) where that is safe: a read, a send that never left the phone, or a send with an Idempotency-Key
-     * the server dedups (server/idempotency.ts). Only then does the app say Taskdesk is not reachable (ApiException 0).
+     * the server dedups (server/idempotency.ts). Only then does the app say Dreamshift is not reachable (ApiException 0).
      * `key`: the send's Idempotency-Key (a new one when null); `keyedAlways`: the caller's own key (a new task's id),
      * which the server honours also without saying so. `ifNoneMatch`: the ETag of the copy the app has; a 304 then
      * answers "" and `seen` gets "304". `seen`: the answer's ETag goes in as "etag".
@@ -178,7 +178,7 @@ class Api(private val pairing: Pairing) {
                     if (res.code == 502 && mesh != null) {
                         val h = res.header(NET_ERROR_HEADER)
                         res.close()
-                        ErrorLog.add("$where: HTTP 502 from the Taskdesk network (${h ?: "no detail"})")
+                        ErrorLog.add("$where: HTTP 502 from the Dreamshift network (${h ?: "no detail"})")
                         MeshNode.noAnswer()
                         ConnectionRules.failureOfProxyAnswer(h)
                     } else {
@@ -188,7 +188,7 @@ class Api(private val pairing: Pairing) {
                         return@withContext res.use { r -> answer(r, where, ifNoneMatch, seen) }
                     }
                 } catch (e: MeshNode.StartException) {
-                    ErrorLog.add("$where: the Taskdesk network did not start (${e.message})")
+                    ErrorLog.add("$where: the Dreamshift network did not start (${e.message})")
                     if (e.left) throw ApiException(0, e.message ?: awayMessage())
                     ConnectionRules.Failure.START
                 } catch (e: IOException) {
@@ -241,12 +241,19 @@ class Api(private val pairing: Pairing) {
     }
 
     /** The list without the archive (server/tasklist.ts: slim, gzipped by OkHttp). `etag`: the list the app has;
-     *  a null list means it did not change (a 304 without a body, the usual answer of the 4-second poll). */
-    suspend fun tasks(etag: String? = null): Pair<List<TaskItem>?, String?> {
+     *  a null list means it did not change (a 304 without a body, the usual answer of the 4-second poll). `since`: that
+     *  list itself. The server then answers with only the tasks that changed and the ids that left (`?delta=1`,
+     *  server/routes/router.ts jsonListBy), put together with it here; an older server, or one that no longer knows
+     *  that list, answers with the whole list. */
+    suspend fun tasks(etag: String? = null, since: List<TaskItem>? = null): Pair<List<TaskItem>?, String?> {
         val seen = mutableMapOf<String, String>()
-        val text = sendRaw("/api/tasks?archived=none", "GET", null, ifNoneMatch = etag, seen = seen)
+        val delta = etag != null && since != null
+        val text = sendRaw("/api/tasks?archived=none" + (if (delta) "&delta=1" else ""), "GET", null, ifNoneMatch = etag, seen = seen)
         if (seen["status"] == "304") return null to (seen["etag"] ?: etag)
-        return withContext(Dispatchers.Default) { json.decodeFromString(ListSerializer(TaskItem.serializer()), text) } to seen["etag"]
+        return withContext(Dispatchers.Default) {
+            if (delta && since != null && text.startsWith("{\"changed\"")) dev.taskdesk.mobile.TaskListMerge.applying(json.decodeFromString(ListDelta.serializer(), text), since)
+            else json.decodeFromString(ListSerializer(TaskItem.serializer()), text)
+        } to seen["etag"]
     }
     suspend fun slashCommands(id: String): List<dev.taskdesk.mobile.ChatHistory.Command> =
         json.decodeFromString(send("/api/tasks/${enc(id)}?slash=1"))
@@ -336,7 +343,7 @@ class Api(private val pairing: Pairing) {
     /** Update now (`now`), or an admin's channel or automatic updates. */
     suspend fun askServerUpdate(body: Map<String, Any?>): ServerUpdate = json.decodeFromString(ServerUpdate.serializer(), send("/api/server-update", "POST", body))
 
-    // The Taskdesk network (server/routes/mesh.ts): the person's devices, a one-time code for a new one, removing one.
+    // The Dreamshift network (server/routes/mesh.ts): the person's devices, a one-time code for a new one, removing one.
     suspend fun mesh(): MeshPage = json.decodeFromString(MeshPage.serializer(), send("/api/mesh"))
     /** `kind`: "desktop" (a code to paste into the desktop app) or "phone" (a QR code another phone app scans). */
     suspend fun meshJoin(kind: String): MeshJoin = json.decodeFromString(MeshJoin.serializer(), send("/api/mesh/join", "POST", mapOf("kind" to kind)))
@@ -368,8 +375,9 @@ class Api(private val pairing: Pairing) {
     suspend fun setFavorites(list: List<dev.taskdesk.mobile.ModelRows.Pick>) { send("/api/settings/favorites", "POST", mapOf("favorites" to list.map { mapOf("provider" to it.provider, "model" to it.model) })) }
     /** Settings › Keybindings (GET/POST /api/keybindings): read, change one key, or reset all to defaults. */
     suspend fun keybindings(): KeybindingList = json.decodeFromString(KeybindingList.serializer(), send("/api/keybindings"))
-    suspend fun setKeybinding(id: String, keys: String?): KeybindingList =
-        json.decodeFromString(KeybindingList.serializer(), send("/api/keybindings", "POST", mapOf("id" to id, "keys" to keys)))
+    /** Keys other actions use come back as `ask` (nothing saved); `take` (their ids) moves them off after a yes. */
+    suspend fun setKeybinding(id: String, keys: String?, take: List<String>? = null): KeybindingList =
+        json.decodeFromString(KeybindingList.serializer(), send("/api/keybindings", "POST", mapOf("id" to id, "keys" to keys) + (if (take != null) mapOf("take" to take) else emptyMap())))
     suspend fun resetKeybindings(): KeybindingList =
         json.decodeFromString(KeybindingList.serializer(), send("/api/keybindings", "POST", mapOf("reset" to true)))
     /** Slow client: the server may ask each provider for its limits first (the iPhone waits 35 s too). */
@@ -502,6 +510,8 @@ class Api(private val pairing: Pairing) {
     suspend fun setName(name: String): String = json.decodeFromString(NameReply.serializer(), send("/api/settings/name", "POST", mapOf("name" to name))).name
     /** Settings › Profile › Task names in the app's language (POST /api/settings/names-in-app-language {on}), the person's own. */
     suspend fun setNamesInAppLanguage(on: Boolean): Boolean = json.decodeFromString(Switch.serializer(), send("/api/settings/names-in-app-language", "POST", mapOf("on" to on))).on
+    /** Persists v0.6.0 rebrand reveal completion (POST /api/settings/brand-revealed {revealed}). */
+    suspend fun setBrandRevealed(revealed: Boolean) { send("/api/settings/brand-revealed", "POST", mapOf("revealed" to revealed)) }
     /** The person's own switches (GET /api/settings/personal): smartOrder, bots, onlyMine, sameTask, quietFyi, fullContext, defaultFolder. */
     suspend fun personal(): JsonObject = json.parseToJsonElement(send("/api/settings/personal")).jsonObject
     /** Saves one of them (POST /api/settings/personal, one key at a time; defaultFolder a path or null); the whole view back. */
@@ -530,7 +540,7 @@ class Api(private val pairing: Pairing) {
 
     suspend fun setTimeZone(timeZone: String) { send("/api/settings/time-zone", "POST", mapOf("timeZone" to timeZone)) }
 
-    /** Bug reports to the Taskdesk team (docs/bug-reports.md). */
+    /** Bug reports to the Dreamshift team (docs/bug-reports.md). */
     suspend fun bugReports(): BugReportsPage = json.decodeFromString(BugReportsPage.serializer(), send("/api/bug-reports"))
     /** The report exactly as it would leave, as JSON text (`report` of the answer). */
     suspend fun bugPreview(body: Map<String, Any?>): JsonElement =
@@ -572,7 +582,7 @@ class Api(private val pairing: Pairing) {
         send("/api/sounds/${enc(id)}", "DELETE")
     }
 
-    /** A voice message (16 kHz mono WAV), transcribed by Taskdesk after it was sent; its id goes with a reply or a new task.
+    /** A voice message (16 kHz mono WAV), transcribed by Dreamshift after it was sent; its id goes with a reply or a new task.
      *  `key`: the recording's own Idempotency-Key (VoiceOutbox keeps one per recording), so a recording sent again is
      *  saved once. */
     suspend fun voice(wav: ByteArray, key: String? = null): VoiceUpload =
@@ -581,10 +591,15 @@ class Api(private val pairing: Pairing) {
     /** Speech to text for the reply box (dictation). Empty when nothing was said. */
     suspend fun dictate(wav: ByteArray): String {
         val text = try { sendRaw("/api/dictate?lang=auto", "POST", wav.toRequestBody(WAV), slow = true) } catch (e: ApiException) {
-            throw if (e.message == "dictation-not-installed") ApiException(e.code, tr("Dictation is not set up on your Taskdesk.")) else e
+            throw if (e.message == "dictation-not-installed") ApiException(e.code, tr("Dictation is not set up on your Dreamshift.")) else e
         }
         return runCatching { json.parseToJsonElement(text).jsonObject["text"]?.jsonPrimitive?.content }.getOrNull().orEmpty().trim()
     }
+
+    suspend fun previewGoalTracking(id: String, goalId: String): BotTrackingPreview =
+        json.decodeFromString(BotTrackingPreview.serializer(), action(id, "bot", mapOf(
+            "goal" to mapOf("action" to "preview-track", "id" to goalId),
+        )))
 
     /** A task action of the phone listener's allowlist (server/mobile.ts TASK_ACTIONS): next, todo, explain, archive,
      *  unarchive, remind, unremind, stop, resume, rename, priority, card-command, bot, take-bot. The answer's JSON text. */
@@ -621,7 +636,7 @@ class Api(private val pairing: Pairing) {
     }
 
     /** `model`: a model of `provider`, or "auto" (Automatic); null: the person's default. `voice`: a recording as the task.
-     *  `id`: picked by the app, so the task shows before Taskdesk answers (the same id again is the same request).
+     *  `id`: picked by the app, so the task shows before Dreamshift answers (the same id again is the same request).
      *  `incognito`: the agent runs in a box of its own (no folder, place or model). `id` is also the send's
      *  Idempotency-Key, so a try whose answer was lost never starts a second task (#984). `projectId`: the task goes
      *  into that project (Projects.kt). */
@@ -668,7 +683,7 @@ class Api(private val pairing: Pairing) {
 
     /** The phone's FCM token (server push.ts registerPhone, platform "fcm"), with what the server needs to reach a public
      *  build through the push relay: the app's id, its Firebase project and the phone's key for sealed notifications.
-     *  `off`: the kinds this phone does not want (push.ts NOTIFY_KINDS). Returns whether Taskdesk can reach it (`configured`). */
+     *  `off`: the kinds this phone does not want (push.ts NOTIFY_KINDS). Returns whether Dreamshift can reach it (`configured`). */
     suspend fun registerPush(token: String, name: String, muted: Boolean, off: List<String>, key: String?, bundle: String, project: String, sid: String? = null): Boolean? {
         val r = send("/api/push", "POST", buildMap {
             put("token", token); put("platform", "fcm"); put("env", "production"); put("name", name); put("muted", muted); put("off", off)
@@ -679,13 +694,13 @@ class Api(private val pairing: Pairing) {
         return runCatching { json.parseToJsonElement(r).jsonObject["configured"]?.jsonPrimitive?.booleanOrNull }.getOrNull()
     }
 
-    /** A test notification to my phones (push.ts notifyTest): how many were sent, and whether Taskdesk can reach phones. */
+    /** A test notification to my phones (push.ts notifyTest): how many were sent, and whether Dreamshift can reach phones. */
     suspend fun pushTest(): Pair<Int, Boolean?> {
         val o = json.parseToJsonElement(send("/api/push/test", "POST", emptyMap())).jsonObject
         return (o["sent"]?.jsonPrimitive?.intOrNull ?: 0) to o["configured"]?.jsonPrimitive?.booleanOrNull
     }
 
-    /** Taskdesk's AI clean-up of dictated text (filler words, self-corrections, punctuation), like the iPhone's. */
+    /** Dreamshift's AI clean-up of dictated text (filler words, self-corrections, punctuation), like the iPhone's. */
     suspend fun cleanup(text: String): String {
         val o = json.parseToJsonElement(send("/api/dictate/cleanup", "POST", mapOf("text" to text))).jsonObject
         return (o["text"]?.jsonPrimitive?.content ?: text).trim()

@@ -1,8 +1,8 @@
-# Taskdesk Cloud's own OAuth clients
+# Dreamshift Cloud's own OAuth clients
 
 Connectors that sign in with OAuth (Google, Microsoft, and later Slack, Notion and others) need an OAuth client: an
 app registered with the provider, with its client ID (and for some kinds a secret). This page is the rule for whose
-client a sign-in uses, and how Taskdesk Cloud gets its own.
+client a sign-in uses, and how Dreamshift Cloud gets its own.
 
 ## Why they are not in this repository
 
@@ -13,19 +13,19 @@ You will keep your credentials confidential and make reasonable efforts to preve
 from using your credentials. Developer credentials may not be embedded in open source projects." Google's app
 verification and security assessment (CASA) also cover the servers that use the client.
 
-So Taskdesk's own clients are used only by servers Taskdesk itself runs: Taskdesk Cloud.
+So Dreamshift's own clients are used only by servers Dreamshift itself runs: Dreamshift Cloud.
 
 ## Three ways a server runs
 
 | Server | Whose OAuth clients |
 | --- | --- |
 | Self-hosted (a person or team runs it) | Their own. Each provider's guide says how to make one (Google: kit/docs/connectors.md › Google). |
-| Hosted by someone else for their customers | That host's own, registered and verified by them. Never Taskdesk's. |
-| Taskdesk Cloud | Taskdesk's, from the operator's files below. A person may still use their own. |
+| Hosted by someone else for their customers | That host's own, registered and verified by them. Never Dreamshift's. |
+| Dreamshift Cloud | Dreamshift's, from the operator's files below. A person may still use their own. |
 
 A person's own client always wins over the Cloud's.
 
-## How a Taskdesk Cloud server gets them
+## How a Dreamshift Cloud server gets them
 
 - The clients live in the private repository `taskdeskdev/cloud`: `oauth/<provider>.json` holds the client IDs and
   names each secret by its key in the operator's key store, never the value.
@@ -43,7 +43,7 @@ A provider file's shape is the provider's own, with one key per kind of client:
 - `web`: a server-side sign-in with a redirect to the Cloud's own address.
 
 Google (`kit/lib/googleclient.mjs`): `{ "desktop": { "id": "…", "secret": "…", "scopes": ["calendar"] } }`
-(`phone` only while a Cloud server still has phone-held Google accounts; none has, so Taskdesk Cloud's file leaves it
+(`phone` only while a Cloud server still has phone-held Google accounts; none has, so Dreamshift Cloud's file leaves it
 out). `desktop.scopes` is the list of data scopes the Google app is verified for, short names or full URLs; the
 connector asks Google for exactly these plus `openid` and the email address and offers only the tools they run
 (`cloudScopes`, `kit/lib/google-scopes.py`). Without it: Calendar only. Google checks that the code asks for the same
@@ -58,14 +58,14 @@ package's own app, as before.
 ## The phone and desktop apps
 
 The apps are the same for every server; the server decides. A server offers the Cloud's client only when it has the
-file (`GET /api/vault` lists Google with that client), so the phone app signs in with Taskdesk's client on Taskdesk
+file (`GET /api/vault` lists Google with that client), so the phone app signs in with Dreamshift's client on Dreamshift
 Cloud and with the server's own client (or not at all) elsewhere. An app build may need a client ID at build time
 (Android's redirect scheme): the release builds take the Cloud's from a CI variable, never from this repository, and
 a build whose client differs from the server's says so instead of signing in.
 
 ## Adding a provider
 
-1. Register the provider's app in Taskdesk's own account (the company's, not a person's) and put its IDs into
+1. Register the provider's app in Dreamshift's own account (the company's, not a person's) and put its IDs into
    `taskdeskdev/cloud` (`oauth/<provider>.json`), secrets into the operator's key store.
 2. In this repository read it with `cloudClient('<provider>')` where the provider's sign-in is set up, behind the
    person's or server's own client, and keep the own-client path working for self-hosted servers.

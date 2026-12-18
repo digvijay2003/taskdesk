@@ -22,8 +22,11 @@ export const LIMITS = { createPerHour: 20, putPerHour: 300, putPerSetupHour: 120
 const ID_RE = /^[A-Za-z0-9_-]{22}$/;
 const WRITE_RE = /^[A-Za-z0-9_-]{43}$/;
 const SEALED_RE = /^[A-Za-z0-9_-]{40,16000}$/;
-/** Pages that may read a report from the browser (the website's /setup page). The desktop app asks without CORS. */
-const DEFAULT_ORIGINS = 'https://taskdesk.dev,https://www.taskdesk.dev';
+/**
+ * Pages that may read a report from the browser (the website's /setup page). The desktop app asks without CORS. The
+ * website moves to dreamshift.dev (taskdesk.dev then redirects there); the old origins stay for pages still open.
+ */
+export const DEFAULT_ORIGINS = 'https://dreamshift.dev,https://www.dreamshift.dev,https://taskdesk.dev,https://www.taskdesk.dev';
 
 function corsHeaders(req, env) {
   const origin = req.headers.get('origin');

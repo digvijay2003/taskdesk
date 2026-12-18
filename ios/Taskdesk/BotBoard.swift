@@ -267,6 +267,7 @@ struct BotsBoardView: View {
     @State private var botOrder: [String] = []
 
     @State private var showHire = false
+    @State private var settingsBot: BotStats?
     @State private var faceBot: BotStats?
     @State private var moveBot: BotStats?
 
@@ -326,7 +327,14 @@ struct BotsBoardView: View {
                 }
             }
             if tree.isEmpty && store.loaded {
-                Text(isFiltered ? tr("No Bots match this filter.") : tr("No Bots yet."))
+                Group {
+                    if isFiltered {
+                        Text(tr("No Bots match this filter."))
+                    } else {
+                        Button { showHire = true } label: { Label(tr("New Bot"), systemImage: "plus") }
+                            .buttonStyle(.bordered).disabled(store.offline)
+                    }
+                }
                     .font(.subheadline).foregroundStyle(Palette.inkFaint).frame(maxWidth: .infinity).padding(.vertical, 40)
                     .listRowBackground(Color.clear).listRowSeparator(.hidden)
             }
@@ -377,6 +385,9 @@ struct BotsBoardView: View {
         .onChange(of: storageKey) { _, _ in loadDeviceState() }
         .sheet(isPresented: $showHire) {
             HireBotSheet { id in openBot(id) }.environmentObject(store)
+        }
+        .sheet(item: $settingsBot) { b in
+            BotSheet(taskId: b.id).environmentObject(store)
         }
         .sheet(item: $faceBot) { b in
             BotFaceEdit(bot: b) { newFace in
@@ -563,6 +574,7 @@ struct BotsBoardView: View {
     @ViewBuilder private func botMenuItems(_ b: BotStats) -> some View {
         let peers = orderedBots.filter { !$0.isFixed && BotBoard.canonicalPath($0).localizedCaseInsensitiveCompare(BotBoard.canonicalPath(b)) == .orderedSame }
         let idx = peers.firstIndex(where: { $0.id == b.id })
+        Button(tr("Bot settings"), systemImage: "gearshape") { settingsBot = b }
         Button(tr("Change face"), systemImage: "face.smiling") { faceBot = b }
         Button(tr("Move to folder"), systemImage: "folder") { moveBot = b }
         if let idx, idx > 0 {

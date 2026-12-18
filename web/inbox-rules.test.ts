@@ -20,6 +20,18 @@ test("initials and a steady colour", () => {
   assert.equal(avatarHue("Mara"), avatarHue("mara"));
 });
 
+import { replyAfterSave } from "./inbox-rules.ts";
+test("a blur save only marks the submitted reply clean", () => {
+  const sent = { text: "First", dirty: true };
+  const next = { text: "First and second", dirty: true };
+  assert.equal(replyAfterSave(next, sent, "First"), next);
+  const retyped = { ...sent };
+  assert.equal(replyAfterSave(retyped, sent, "First"), retyped);
+  const saved = replyAfterSave(next, next, next.text);
+  assert.deepEqual(saved, { text: next.text, dirty: false });
+  assert.equal(replyAfterSave(saved, sent, "First"), saved);
+});
+
 import { cheapModelOf } from "./inbox-rules.ts";
 test("cheapModelOf: Sonnet on Claude, a small model elsewhere", () => {
   assert.equal(cheapModelOf("claude", []), "sonnet");

@@ -110,9 +110,9 @@ export function register(router: Router) {
       }
       // Settings › Maintenance › Your computers › Update now: the computer updates its own install to the newest version
       // of its channel (with the Computer guard on, after its approval). The person's click only, never an agent's: an
-      // update restarts Taskdesk there and may end the work running on it.
+      // update restarts Dreamshift there and may end the work running on it.
       if (parts[2] === 'update' && parts.length === 3) {
-        if (agent) return json(res, 403, { error: 'Only the person updates Taskdesk on their computer, in Settings › Maintenance.' });
+        if (agent) return json(res, 403, { error: 'Only the person updates Dreamshift on their computer, in Settings › Maintenance.' });
         const r = await updateComputerNow(ctx.person, typeof body.mac === 'string' ? body.mac : undefined);
         return r.ok ? json(res, 200, { ok: true, state: r.state, ...macStatus(ctx.person) }) : json(res, r.status, { error: r.error });
       }

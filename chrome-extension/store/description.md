@@ -2,11 +2,11 @@
 
 ## Name
 
-Taskdesk
+Dreamshift
 
 ## Short description (max 132 characters)
 
-Let your Taskdesk agents use Chrome tabs in the background, after you connect this browser to your own Taskdesk.
+Let your Dreamshift agents use Chrome tabs in the background, after you connect this browser to your own Dreamshift.
 
 ## Category
 
@@ -18,26 +18,26 @@ English
 
 ## Long description
 
-Taskdesk is open-source software that runs AI coding and work agents on your own computer or server. This extension lets those agents use your Chrome: open pages, read them, fill forms and click, in background tabs, with the sign-ins you already have.
+Dreamshift is open-source software that runs AI coding and work agents on your own computer or server. This extension lets those agents use your Chrome: open pages, read them, fill forms and click, in background tabs, with the sign-ins you already have.
 
 How it works
-• Install the extension, then click Connect in Taskdesk (Settings › Agent browser › Your Chrome).
-• The extension asks you: "Allow agents on <your Taskdesk> to see and control your Chrome tabs?" Nothing happens before you click Connect.
+• Install the extension, then click Connect in Dreamshift (Settings › Agent browser › Your Chrome).
+• The extension asks you: "Allow agents on <your Dreamshift> to see and control your Chrome tabs?" Nothing happens before you click Connect.
 • Agents work in background tabs and never take your focus. Several agents can work at once; each tab belongs to one agent at a time.
 • Chrome shows its "started debugging this browser" bar while an agent controls a tab.
-• The toolbar button shows which Taskdesk you are connected to, how many tabs are visible and which chats use a tab. Disconnect with one click.
+• The toolbar button shows which Dreamshift you are connected to, how many tabs are visible and which chats use a tab. Disconnect with one click.
 
 Privacy
-• The extension talks only to the Taskdesk server you connect it to, through the Taskdesk desktop app on your computer and the server's own encrypted network.
+• The extension talks only to the Dreamshift server you connect it to, through the Dreamshift desktop app on your computer and the server's own encrypted network.
 • No analytics, no ads, no tracking, no remote code. Nothing is sent to the publisher.
 • The source code is public: https://github.com/taskdeskdev/taskdesk/tree/master/chrome-extension
 
-You need a Taskdesk server to use this extension: https://github.com/taskdeskdev/taskdesk
+You need a Dreamshift server to use this extension: https://github.com/taskdeskdev/taskdesk
 
 ## Links
 
-- Website: https://taskdesk.dev
-- Privacy policy: https://taskdesk.dev/privacy.html#chrome-extension
+- Website: https://dreamshift.dev
+- Privacy policy: https://dreamshift.dev/privacy.html#chrome-extension
 - Support: https://github.com/taskdeskdev/taskdesk/issues
 
 ## Screenshots (1280x800)

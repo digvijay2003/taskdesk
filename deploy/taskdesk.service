@@ -1,6 +1,6 @@
-# Taskdesk on a Linux server (TASKDESK_MODE=server). Installed by scripts/install-server.sh to
+# Dreamshift on a Linux server (TASKDESK_MODE=server). Installed by scripts/install-server.sh to
 # /etc/systemd/system/taskdesk.service. The service listens on 127.0.0.1 and its unix sockets only;
-# the server's Taskdesk network node (taskdesk-mesh.service) hands it its people's devices.
+# the server's Dreamshift network node (taskdesk-mesh.service) hands it its people's devices.
 #
 # Secrets go into /etc/taskdesk/env (root:root, 0600). systemd reads it as root before it drops to the taskdesk
 # user, so the user cannot read the file itself:
@@ -11,7 +11,7 @@
 #   TASKDESK_SECRET_<NAME>=...           provider keys (OPENROUTER_API_KEY, LINEAR_API_KEY, ...)
 
 [Unit]
-Description=Taskdesk (background Claude Code agents)
+Description=Dreamshift (background Claude Code agents)
 Documentation=https://github.com/taskdeskdev/taskdesk/blob/master/SETUP.md
 After=network-online.target docker.service taskdesk-browser.service
 Wants=network-online.target taskdesk-browser.service

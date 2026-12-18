@@ -142,7 +142,7 @@ test("providers: the Cloud's Microsoft app from the operator's file, the server'
   assert.equal(ms.id, 'microsoft');
   assert.equal(ms.clientId, app);
   assert.equal(ms.redirectUri, 'msauth.com.example.ios://auth');
-  assert.equal(v.providers(on, 'android')[0].redirectUri, 'msauth.dev.taskdesk.mobile://auth');
+  assert.equal(v.providers(on, 'android')[0].redirectUri, 'msauth.dev.dreamshift.mobile://auth');
   assert.equal(v.providers({ ...on, TASKDESK_VAULT_MICROSOFT_CLIENT_ID: 'own' })[0].clientId, 'own');
   assert.deepEqual(v.providers({ ...on, TASKDESK_VAULT_MICROSOFT_CLIENT_ID: 'off' }), []);
   assert.deepEqual(v.providers({ ...on, TASKDESK_MICROSOFT_CLIENT: 'off' }), []);
@@ -152,7 +152,7 @@ test("providers: the Cloud's Microsoft app from the operator's file, the server'
 test('providers: the Android app gets its own redirects', () => {
   const env = { TASKDESK_VAULT_MICROSOFT_CLIENT_ID: 'abc', TASKDESK_VAULT_GOOGLE_CLIENT_ID: '123-ios.apps.googleusercontent.com', TASKDESK_APNS_TOPIC: 'com.example.ios' };
   const [ms, g] = v.providers(env, 'android');
-  assert.equal(ms.redirectUri, 'msauth.dev.taskdesk.mobile://auth');
+  assert.equal(ms.redirectUri, 'msauth.dev.dreamshift.mobile://auth');
   assert.equal(g.redirectUri, 'com.googleusercontent.apps.123-ios:/oauthredirect');
   const [ms2, g2] = v.providers({ ...env, TASKDESK_ANDROID_PACKAGE: 'com.example.android', TASKDESK_VAULT_GOOGLE_ANDROID_CLIENT_ID: '456-and.apps.googleusercontent.com' }, 'android');
   assert.equal(ms2.redirectUri, 'msauth.com.example.android://auth');

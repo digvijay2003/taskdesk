@@ -1,4 +1,4 @@
-// The welcome tour's "How will you use Taskdesk?" and Settings › App › Developer tools are one answer (issue #1132): the
+// The welcome tour's "How will you use Dreamshift?" and Settings › App › Developer tools are one answer (issue #1132): the
 // tour's step saves the switch, and a person whose answer is only in onboarding.json (an older server, a move from the
 // computer) gets it from there, so the setup task never asks again.
 import { test } from 'node:test';

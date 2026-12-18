@@ -14,7 +14,7 @@ test('promptTitle: the cut at 80 never splits an emoji (a lone surrogate failed 
 });
 
 test('promptTitle: strips [image #n] chips and attached-files blocks', () => {
-  assert.equal(promptTitle('[image #1] [image #2] Zwei Bugs in Taskdesk'), 'Zwei Bugs in Taskdesk');
+  assert.equal(promptTitle('[image #1] [image #2] Zwei Bugs in Dreamshift'), 'Zwei Bugs in Dreamshift');
   assert.equal(promptTitle('[image #1] [image #2]Please make medium default'), 'Please make medium default');
   assert.equal(promptTitle('[image #1]\n\nFix the title bug\n\nAttached files (open them with the Read tool):\n- /tmp/a.png (image #1)'), 'Fix the title bug');
   assert.equal(promptTitle('Check [image\u00A0#1] for details'), 'Check for details');

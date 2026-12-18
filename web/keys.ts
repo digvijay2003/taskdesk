@@ -44,8 +44,9 @@ export function keyText(text: string, mac = IS_MAC): string {
   return text.replace(/((?:[⌃⌘⌥⇧] ?)+)(,(?=$|\)|\s·)|[^\s⌃⌘⌥⇧·,()]*)/g, (_m, mods: string, key: string) => {
     const names = [...new Set([...mods.replace(/ /g, '')].map((c) => NAME[c]))].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
     const head = names.join('+');
-    const tail = mods.endsWith(' ') && !key ? ' ' : '';
-    if (!key) return head + tail;
+    const spaced = mods.endsWith(' ');
+    // "hold ⌘ to see numbers": a word after a lone modifier and a space goes on with the sentence, it is no key.
+    if (!key || (spaced && /^\p{L}{2,}/u.test(key))) return head + (spaced ? ' ' : '') + key;
     return key.startsWith('-') ? `${head}${key}` : `${head}+${key}`;
   });
 }

@@ -1,14 +1,14 @@
-# Hosted Taskdesk (pilot)
+# Hosted Dreamshift (pilot)
 
-The Taskdesk team runs a private Taskdesk server for a customer, so they need not set up their own. This page is the
-operator's guide for the pilot: one script creates the customer's server, installs Taskdesk and gives back the invite
+The Dreamshift team runs a private Dreamshift server for a customer, so they need not set up their own. This page is the
+operator's guide for the pilot: one script creates the customer's server, installs Dreamshift and gives back the invite
 link. Sign-up and billing come later (a small control plane); in the pilot the operator runs the script by hand.
 
 ## What a hosted server is
 
 - **One private server per customer** at a cloud provider (Contabo in the EU first, Hetzner as the second source),
   in the operator's provider account. Customers share nothing.
-- **The unchanged open-source install**: `scripts/bootstrap.sh` with the Taskdesk network (`TASKDESK_NETWORK=mesh`,
+- **The unchanged open-source install**: `scripts/bootstrap.sh` with the Dreamshift network (`TASKDESK_NETWORK=mesh`,
   no Tailscale account), several-people mode and hardening, the update timer on the **stable** channel, and memory
   limits (`WITH_LIMITS=1`). No fork, no hosted-only code.
 - **The customer owns their data.** The operator keeps no key, password, backup or copy of anything on the server.
@@ -63,7 +63,7 @@ Send the customer the invite link (`taskdesk://join?…`) through a private chan
 runs out after 30 minutes. `watch` stops at the first one; `watch acme --no-once` keeps going and shows each newer
 code until the first device is connected. The customer pastes it on the
 desktop app's start page (or File › Server › Add Server…), and is the server's admin. The code is for a computer: the phone
-app gets its own code on that computer afterwards (Settings › Environments › Taskdesk network › Add a phone).
+app gets its own code on that computer afterwards (Settings › Environments › Dreamshift network › Add a phone).
 More people (the Team plan) need no root and no step by the operator: the customer, as admin, adds each one in
 Settings › Team › Add person and sends them its invite link (docs/deploy.md).
 
@@ -110,8 +110,8 @@ root's password and password SSH are off before the install), the cap and both p
 
 A real run on Contabo (December 2026, a pooled Cloud VPS 4, `create --reuse`; the #916 fix was applied by hand on the
 server, since no release had it yet): Contabo's first boot with its own
-package upgrade took about 11 minutes, the Taskdesk install about 13, the network, first person and invite link about 2
-more. The invite link came back through the setup relay; a device connected with it over the Taskdesk network and was the
+package upgrade took about 11 minutes, the Dreamshift install about 13, the network, first person and invite link about 2
+more. The invite link came back through the setup relay; a device connected with it over the Dreamshift network and was the
 server's admin on the stable channel; 10 minutes later the server deleted its report and marked the token used.
-`destroy` wiped the server (no Taskdesk data, no way in) and kept it cancelled. Creating a brand-new Contabo server
+`destroy` wiped the server (no Dreamshift data, no way in) and kept it cancelled. Creating a brand-new Contabo server
 (the `POST` path) is covered by the fake-API test only.

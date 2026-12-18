@@ -1,8 +1,8 @@
 import Foundation
 
-/// Where a link opens when the server is on the Taskdesk network (docs/mesh.md, "Pages and links"): the same rule as
+/// Where a link opens when the server is on the Dreamshift network (docs/mesh.md, "Pages and links"): the same rule as
 /// web/netlinks.ts `routeLink`, which every client runs (`web/netlinks.cases.json`; NetLinksTests runs every case,
-/// Android's NetLinksTest too). A phone on the Taskdesk network reaches only the server, through the app's own node: a
+/// Android's NetLinksTest too). A phone on the Dreamshift network reaches only the server, through the app's own node: a
 /// share link (server/meshshare.ts) or a page of the server itself must open in the app's preview, never in a browser
 /// that cannot reach it. Pure, no UI: Previews.swift (`PreviewLink`, `NetOpen`) acts on it.
 enum NetLink: Equatable {
@@ -11,17 +11,17 @@ enum NetLink: Equatable {
     case share(id: String, path: String)
     /// A task's files on the server (`/local-browser/<token>/…` or legacy `/preview/<token>/…`); `path` as on the server.
     case localBrowser(path: String)
-    /// Taskdesk network only: a page of the server on another port; the app shares that port first
+    /// Dreamshift network only: a page of the server on another port; the app shares that port first
     /// (`POST /api/mesh/shares`), then opens the share.
     case port(port: Int, path: String)
-    /// Taskdesk network only: any other page of the server; only the desktop app or a browser on the server's network
+    /// Dreamshift network only: any other page of the server; only the desktop app or a browser on the server's network
     /// opens it.
     case server(path: String)
     /// Any other link: it opens as before.
     case web
 }
 
-/// `mesh`: the phone is paired over the Taskdesk network (then every `*.ts.net` page, an old link in a chat, counts as
+/// `mesh`: the phone is paired over the Dreamshift network (then every `*.ts.net` page, an old link in a chat, counts as
 /// the server's: it can reach no other). `hosts`: the server's own host names as the phone knows them (no port).
 struct NetCtx: Equatable {
     var mesh: Bool
@@ -29,8 +29,8 @@ struct NetCtx: Equatable {
 
     static let none = NetCtx(mesh: false, hosts: [])
 
-    /// This phone's pairing (read from the same defaults as `Pairing.load`, without the Keychain): the Taskdesk
-    /// network when it has a `mesh` server; its host (on the Taskdesk network the server's name there).
+    /// This phone's pairing (read from the same defaults as `Pairing.load`, without the Keychain): the Dreamshift
+    /// network when it has a `mesh` server; its host (on the Dreamshift network the server's name there).
     static var current: NetCtx {
         let d = UserDefaults.standard
         guard let host = d.string(forKey: "host"), !host.isEmpty else { return .none }
@@ -48,7 +48,8 @@ enum NetLinks {
     }
 
     /// The canonical share link (server/meshshare.ts `shareDeepLink`): opens in every app.
-    static func shareLink(_ id: String) -> String { "taskdesk://netshare/\(id)" }
+    /// Its scheme is `DeepLink.linkScheme` (still `taskdesk`: older apps only open that).
+    static func shareLink(_ id: String) -> String { "\(DeepLink.linkScheme)://netshare/\(id)" }
 
     /// The page part of a link: path (with a leading `/`), query and fragment.
     private static func pageOf(_ path: String, _ search: String = "", _ hash: String = "") -> String {
@@ -62,7 +63,8 @@ enum NetLinks {
     }
 
     static func route(_ raw: String, _ ctx: NetCtx) -> NetLink {
-        let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        // `dreamshift://…` is the same deep link as `taskdesk://…` (DeepLink).
+        let s = DeepLink.canonical(raw).trimmingCharacters(in: .whitespacesAndNewlines)
         if s.isEmpty { return .web }
         // The app's deep link. `taskdesk://share?id=…` (no id in the path) is the share extension's: not ours.
         if let d = s.wholeMatch(of: #/taskdesk:\/\/(netshare|share)\/([^\/?#]+)(\/[^?#]*)?(\?[^#]*)?(#.*)?/#.ignoresCase()) {

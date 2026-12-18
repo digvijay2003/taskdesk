@@ -1,9 +1,9 @@
 // Published pages (like Conductor's Publish): a page the agent showed with `widget` can be made public by the
-// person's own click. Anyone with the link opens it in any browser, without Taskdesk and without signing in.
+// person's own click. Anyone with the link opens it in any browser, without Dreamshift and without signing in.
 //
-// What is public: only the pages published here, nothing else of Taskdesk. They are served by their own small
+// What is public: only the pages published here, nothing else of Dreamshift. They are served by their own small
 // service, server/pagesd.ts (taskdesk-pages.service), on the server's public address; it reads only this folder.
-// Taskdesk's own web UI and API stay behind the network as before.
+// Dreamshift's own web UI and API stay behind the network as before.
 //
 // Layout: <data>/published/<key>/meta.json and v1.html, v2.html, … The key is 128 random bits (base64url), one per
 // task and page title, so every version of a page shares one link: /p/<key>/ shows the newest, /p/<key>/v2 that

@@ -1,9 +1,9 @@
-// One item model for Taskdesk's own lines in the chat: status lines (`status`), errors (`error`) and the messages
-// Taskdesk sends the agent in the person's place (`user` with `by: 'system'`, "↻ Continue where you stopped"). Like a
+// One item model for Dreamshift's own lines in the chat: status lines (`status`), errors (`error`) and the messages
+// Dreamshift sends the agent in the person's place (`user` with `by: 'system'`, "↻ Continue where you stopped"). Like a
 // tool step (web/toolitem.ts) each gets `labelKey` + `labelVars` (+ `labelSubs`: a var that is itself such a line,
 // translated first), so every client shows it in the person's language, an `icon` from a fixed set and a `tone`:
 // - info: a plain note (a folder chosen, a rewind); folds into "Worked for …" and Hide steps hides it, like a step
-// - retry: Taskdesk tries again by itself; folds and hides like info
+// - retry: Dreamshift tries again by itself; folds and hides like info
 // - warn: the person should act ("Send it again", a usage limit); never folds, Hide steps keeps it
 // - danger: an error; never folds, Hide steps keeps it
 // Pure: the server sets these on every such event when it is made (server/store.ts addEvent) and fills them in for old
@@ -54,12 +54,12 @@ const STATUS: Def[] = [
   ['Created the empty folder {dir} on your computer (it was not there).', 'info', 'folder'],
   ['Setup on {place}: {error}', 'warn', 'warn'],
   ['Could not bring {who} Claude setup to {place}: {error}. The session runs with the last copy.', 'warn', 'warn'],
-  ['Taskdesk is choosing the folder…', 'info', 'folder'],
-  ['Taskdesk is choosing where this task runs…', 'info', 'computer'],
-  ['Taskdesk made a new folder {dir}: {reason}.', 'info', 'folder'],
-  ['Taskdesk chose the folder {dir}: {reason}.', 'info', 'folder'],
-  ['Taskdesk chose {place}: {reason}.', 'info', 'computer'],
-  ['Taskdesk restarted before this task started: it starts in the folder it has now.', 'info', 'folder'],
+  ['Dreamshift is choosing the folder…', 'info', 'folder'],
+  ['Dreamshift is choosing where this task runs…', 'info', 'computer'],
+  ['Dreamshift made a new folder {dir}: {reason}.', 'info', 'folder'],
+  ['Dreamshift chose the folder {dir}: {reason}.', 'info', 'folder'],
+  ['Dreamshift chose {place}: {reason}.', 'info', 'computer'],
+  ['Dreamshift restarted before this task started: it starts in the folder it has now.', 'info', 'folder'],
   // The session and the engine (runner.ts)
   ["Private chat: without the server's connectors ({list})", 'info', 'lock'],
   ['Incognito: the agent runs in an empty box. It knows nothing of you, your files or this server.', 'info', 'lock'],
@@ -74,8 +74,8 @@ const STATUS: Def[] = [
   ['{text} Switch the account or provider (⇧A) to go on.', 'warn', 'warn'],
   ['{why} Trying again in {s} s ({tries}/{max}).', 'retry', 'retry'],
   ['{provider}: {text} Trying again in {s} s ({tries}/{max}).', 'retry', 'retry'],
-  ['{provider} stopped shortly after Taskdesk started. Trying again.', 'retry', 'retry'],
-  ['{provider} could not finish the turn: {reason} Taskdesk goes on when another subscription has room.', 'warn', 'warn'],
+  ['{provider} stopped shortly after Dreamshift started. Trying again.', 'retry', 'retry'],
+  ['{provider} could not finish the turn: {reason} Dreamshift goes on when another subscription has room.', 'warn', 'warn'],
   // Rewind and fork (runner.ts rewind, routes/tasks.ts fork)
   ['Rewound to before “{text}”; {code}.', 'info', 'rewind'],
   ['Restored the code to before “{text}”: {code}. The conversation stays.', 'info', 'rewind'],
@@ -83,11 +83,11 @@ const STATUS: Def[] = [
   ['Rewound the Codex conversation; {code}.', 'info', 'rewind'],
   ['Forked from “{title}” before “{text}”.', 'info', 'fork'],
   // Restarts (runner.ts recover)
-  ['Taskdesk restarted before this voice message reached the agent. Send it again.', 'warn', 'warn'],
-  ['Taskdesk restarted while the orchestrator looked at this stop, so it waits for you.', 'warn', 'warn'],
+  ['Dreamshift restarted before this voice message reached the agent. Send it again.', 'warn', 'warn'],
+  ['Dreamshift restarted while the orchestrator looked at this stop, so it waits for you.', 'warn', 'warn'],
   // Work streams and webhooks (streams.ts, routes/tasks.ts)
   ['Nothing to merge: the other task is archived or gone.', 'info', 'info'],
-  ['Same work stream as “{title}”? {reason}. Taskdesk asks there whether to merge the two.', 'info', 'fork'],
+  ['Same work stream as “{title}”? {reason}. Dreamshift asks there whether to merge the two.', 'info', 'fork'],
   ['Started by incoming webhook “{name}”.', 'info', 'plug'],
 ];
 
@@ -98,27 +98,27 @@ const ERRORS: Def[] = [
   ['The place "{place}" of this task was removed. Pick another one: ⌘K → Run this task on….', 'danger', 'computer'],
 ];
 
-/** Taskdesk's messages to the agent in the person's place (runner.ts, routes/tasks.ts: `send(…, 'system')`).
+/** Dreamshift's messages to the agent in the person's place (runner.ts, routes/tasks.ts: `send(…, 'system')`).
  *  The 4th element is the concise human-facing labelKey shown in the chat while the agent still hears the full prompt. */
 const SYSTEM: Def[] = [
   ['Continue where you stopped.', 'retry', 'retry'],
-  ['The Taskdesk service restarted while you were working. Check where you stopped and continue.', 'retry', 'retry', 'Service restarted.'],
-  ['Taskdesk can go on with a Claude account again (another account, or the limit is over). Continue where you stopped.', 'info', 'retry', 'Back on Claude.'],
+  ['The Dreamshift service restarted while you were working. Check where you stopped and continue.', 'retry', 'retry', 'Service restarted.'],
+  ['Dreamshift can go on with a Claude account again (another account, or the limit is over). Continue where you stopped.', 'info', 'retry', 'Back on Claude.'],
   ['A Claude account has room again, so this task is back on Claude. Continue where you stopped.', 'info', 'retry', 'Back on Claude.'],
   ['The {engine} process stopped unexpectedly. Check where you stopped and continue.', 'retry', 'retry', '{engine} restarted.'],
-  ['{provider} stopped shortly after Taskdesk started. Check where you stopped and continue.', 'retry', 'retry', '{provider} restarted.'],
+  ['{provider} stopped shortly after Dreamshift started. Check where you stopped and continue.', 'retry', 'retry', '{provider} restarted.'],
   ['The {provider} request failed for a short time (in-flight credits). Continue where you stopped.', 'retry', 'retry', 'Retried {provider}.'],
   ['The Claude account was switched after a problem with the account. Continue where you stopped.', 'info', 'retry', 'Switched account.'],
   ['The Claude account was switched after the usage limit. Continue where you stopped.', 'info', 'retry', 'Switched account.'],
   ['The Claude account was switched. Continue where you stopped.', 'info', 'retry', 'Switched account.'],
   ['The provider was switched after the usage limit. Continue where you stopped.', 'info', 'retry', 'Switched provider.'],
   ['{from} ran out of quota ({why}). This chat is back on {to}. Continue where you stopped.', 'info', 'retry', 'Back on {to}.'],
-  ['{from} ran out of quota ({why}). Taskdesk moved this task to {to}. Continue where you stopped.', 'info', 'retry', 'Moved to {to}.'],
-  ['{from} is signed out ({why}). Taskdesk moved this task to {to}. Continue where you stopped.', 'info', 'retry', 'Moved to {to}.'],
+  ['{from} ran out of quota ({why}). Dreamshift moved this task to {to}. Continue where you stopped.', 'info', 'retry', 'Moved to {to}.'],
+  ['{from} is signed out ({why}). Dreamshift moved this task to {to}. Continue where you stopped.', 'info', 'retry', 'Moved to {to}.'],
   ['{name} moved this task to {model} after the usage limit. Continue where you stopped.', 'info', 'retry', 'Moved to {model}.'],
   ['{name} moved this task to {model}. Continue where you stopped.', 'info', 'retry', 'Moved to {model}.'],
-  ['{to} has room while {from} is at its usage limit. Taskdesk moved this task to {to}. Continue where you stopped.', 'info', 'retry', 'Moved to {to}.'],
-  ['{to} is connected now. Taskdesk moved this task to {to}. Continue where you stopped.', 'info', 'retry', 'Moved to {to}.'],
+  ['{to} has room while {from} is at its usage limit. Dreamshift moved this task to {to}. Continue where you stopped.', 'info', 'retry', 'Moved to {to}.'],
+  ['{to} is connected now. Dreamshift moved this task to {to}. Continue where you stopped.', 'info', 'retry', 'Moved to {to}.'],
   ['{to} is ready. Continue where you stopped and check which actions already completed.', 'info', 'retry', '{to} ready.'],
   ['{name} has room again, so this task is back on it. Continue where you stopped.', 'info', 'retry', 'Back on {name}.'],
   ['Your computer went offline, so this task moved to {place}. Files that were not committed and pushed there are not here. Check where you stopped and continue.', 'info', 'computer', 'Moved to {place} (computer offline).'],
@@ -133,7 +133,7 @@ export const NOTE_PARTS = ['the server is busy', 'the server is under high memor
 const PART_DEFS: Def[] = [
   ['restored {n} files (+{added} −{removed})', 'info', 'rewind'],
   ['restored 1 file (+{added} −{removed})', 'info', 'rewind'],
-  ['The {engine} session of this task is gone; Taskdesk starts a new one with the conversation so far.', 'retry', 'retry'],
+  ['The {engine} session of this task is gone; Dreamshift starts a new one with the conversation so far.', 'retry', 'retry'],
 ];
 
 const ALL_DEFS: readonly Def[] = [...STATUS, ...ERRORS, ...SYSTEM, ...PART_DEFS];
@@ -171,9 +171,9 @@ export function noteDef(labelKey: string): { tone: NoteTone; icon: NoteIcon; dis
 }
 
 /** Render an English template with `{name}` placeholders (used when building a note directly from a key). */
-function fillEnglish(key: string, vars?: Record<string, string>, subs?: Record<string, NotePart>): string {
+export function fillNoteEnglish(key: string, vars?: Record<string, string>, subs?: Record<string, NotePart>): string {
   const all: Record<string, string> = { ...(vars ?? {}) };
-  for (const [k, sub] of Object.entries(subs ?? {})) all[k] = fillEnglish(sub.key, sub.vars, sub.subs);
+  for (const [k, sub] of Object.entries(subs ?? {})) all[k] = fillNoteEnglish(sub.key, sub.vars, sub.subs);
   return key.replace(/\{(\w+)\}/g, (m, k: string) => (Object.hasOwn(all, k) ? all[k] : m));
 }
 
@@ -188,7 +188,7 @@ export function noteByKey(
   const tone: NoteTone = opts.tone ?? (isErr ? 'danger' : def?.tone ?? 'info');
   const rawIcon: NoteIcon = opts.icon ?? def?.icon ?? (isErr ? 'danger' : opts.kind === 'user' ? 'retry' : 'info');
   const icon: NoteIcon = isErr && rawIcon === 'warn' ? 'danger' : rawIcon;
-  const text = fillEnglish(labelKey, labelVars, opts.labelSubs);
+  const text = fillNoteEnglish(labelKey, labelVars, opts.labelSubs);
   const shownKey = def?.displayKey ?? labelKey;
   const shownVars = def?.displayKey ? pickNoteVars(shownKey, labelVars) : labelVars;
   const shownSubs = def?.displayKey ? pickNoteVars(shownKey, opts.labelSubs) : opts.labelSubs;
@@ -245,7 +245,7 @@ function match(text: string, list: Compiled[], depth: number): { def: Def; vars?
       vars[n] = v;
       // A quoted part ("Rewound to before “{text}”") is the person's own words: never translated.
       if (depth < 2 && DEEP.has(n) && !c.def[0].includes(`“{${n}}”`)) {
-        // A sentence inside a sentence keeps its own end: "… is gone; Taskdesk starts a new one…." then " Trying again".
+        // A sentence inside a sentence keeps its own end: "… is gone; Dreamshift starts a new one…." then " Trying again".
         const p = partOf(v, compiled().all, depth + 1);
         if (p) (subs ??= {})[n] = p;
       }
@@ -255,7 +255,7 @@ function match(text: string, list: Compiled[], depth: number): { def: Def; vars?
   return null;
 }
 
-/** The item of a status line, an error or a message Taskdesk sent in the person's place. Never throws. */
+/** The item of a status line, an error or a message Dreamshift sent in the person's place. Never throws. */
 export function noteItem(ev: NoteLike): NoteItem {
   const kind = ev.kind === 'error' ? 'error' : ev.kind === 'user' ? 'system' : 'status';
   const base: NoteItem = kind === 'error' ? { icon: 'danger', tone: 'danger' } : kind === 'system' ? { icon: 'retry', tone: 'info' } : { icon: 'info', tone: 'info' };

@@ -12,6 +12,11 @@ final class PartsTests: XCTestCase {
     private func obj(_ o: Any?) -> [String: Any] { o as? [String: Any] ?? [:] }
     private func num(_ o: Any?) -> Double? { (o as? NSNumber)?.doubleValue }
 
+    func testPhoneChatIcon() throws {
+        let sizes = obj(try spec()["iconSizes"])
+        XCTAssertEqual(Double(ChatIcon.size), num(sizes["phoneChat"]))
+    }
+
     func testDot() throws {
         let dot = obj(try spec()["dot"])
         let sizes = obj(dot["sizes"]), tones = obj(dot["tones"])
