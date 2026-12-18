@@ -54,6 +54,14 @@ test('message: the open question, or why the task waits', () => {
   assert.equal(message({ ...(task as object), pending: 'limit' } as never, []).body, 'Usage limit');
 });
 
+test('message: names, numbers and arrows keep their _, # and >; only Markdown marks go', () => {
+  const task = { ...base, id: 't', title: 'Fix login', owner: undefined };
+  const ask = message(task as never, [{ id: 'e', at: 1, kind: 'ask', question: 'Rename `user_id` in MAX_RETRIES, as #4512 says (a > b)?', options: [], links: [], commands: [] }] as never);
+  assert.equal(ask.body, 'Rename user_id in MAX_RETRIES, as #4512 says (a > b)?');
+  const done = message({ ...task, pending: 'done' } as never, [{ id: 'd', at: 1, kind: 'done', summary: '## _Shipped_ the `parse_date` fix\n> **Sign in** again' }] as never);
+  assert.equal(done.body, 'Done: Shipped the parse_date fix Sign in again');
+});
+
 test('devices: one entry per token, each person gets only theirs', () => {
   const tok = (c: string) => c.repeat(64);
   registerDevice({ token: tok('a'), name: 'iPhone' }, 'ann');
