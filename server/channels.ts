@@ -330,10 +330,11 @@ export function toPlainText(md: string): string {
     .replace(/`([^`\n]+)`/g, '$1');
 }
 
-/** The language of a code block still open at the end of the text ('' for a plain ```), or null when none is. */
+/** The language of a code block still open at the end of the text ('' for a plain ```), or null when none is. A fence
+ *  may be indented, as under a list item (the converters read a fence anywhere in a line too). */
 function openFence(text: string): string | null {
   let open: string | null = null;
-  for (const m of text.matchAll(/^```(\S*)/gm)) open = open === null ? m[1] : null;
+  for (const m of text.matchAll(/^[ \t]*```(\S*)/gm)) open = open === null ? m[1] : null;
   return open;
 }
 

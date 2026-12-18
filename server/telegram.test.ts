@@ -203,6 +203,13 @@ test('chunks: a cut inside one long code line (at a space) starts the next part 
   for (const p of parts.slice(1)) assert.match(p, /^```sh\nword/, JSON.stringify(p.slice(0, 20)));
 });
 
+test('chunks: a code block under a list item (its fence indented), cut in two, is a code block in every part', () => {
+  const code = Array.from({ length: 60 }, (_, i) => `   echo "step ${i}: ${'x'.repeat(30)}"`);
+  const parts = ch.chunks(`1. Run this:\n   \`\`\`bash\n${code.join('\n')}\n   \`\`\`\n2. Then open the app.`, 1000);
+  assert.ok(parts.length > 1);
+  for (const p of parts) assert.ok(tg.toTelegram(p).includes('<pre>') && !tg.toTelegram(p).includes('```'), JSON.stringify(p.slice(0, 40)));
+});
+
 test('chunks: text outside a code block is cut as before, no part starts or ends with a space or a line break', () => {
   const prose = Array.from({ length: 30 }, (_, i) => `Paragraph ${i} ` + 'word '.repeat(30)).join('\n\n');
   const parts = ch.chunks(prose, 500);
