@@ -51,7 +51,7 @@ export function looksBinary(buf: Buffer): boolean {
   return buf.subarray(0, 8192).includes(0);
 }
 
-/** `find -printf '%y\t%s\t%f\0'` output to entries: folders first, then A-Z (case-insensitive). */
+/** `find -printf '%Y\t%s\t%f\0'` output to entries: folders first, then A-Z (case-insensitive). */
 export function parseListing(out: string): FileEntry[] {
   const entries: FileEntry[] = [];
   for (const rec of out.split('\0')) {
@@ -119,9 +119,11 @@ ${ALL}`,
   grep: `${RESOLVE}
 [ -d "$p" ] || exit 5
 ${GREP}`,
+  // %Y: the type after following a link, so a linked folder is a folder, as on the service's own side (N, a broken
+  // link, and L, a loop, stay files there too).
   list: `${RESOLVE}
 [ -d "$p" ] || exit 5
-find "$p" -mindepth 1 -maxdepth 1 -printf '%y\\t%s\\t%f\\0' 2>/dev/null | head -z -n ${MAX_ENTRIES + 1}`,
+find "$p" -mindepth 1 -maxdepth 1 -printf '%Y\\t%s\\t%f\\0' 2>/dev/null | head -z -n ${MAX_ENTRIES + 1}`,
   read: `${RESOLVE}
 [ -f "$p" ] || exit 5
 stat -c '%s %Y' -- "$p" || exit 6

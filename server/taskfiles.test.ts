@@ -108,6 +108,21 @@ test('person scripts: list, read and the path checks', { skip: !gnu && 'needs th
   assert.equal(fs.readFileSync(path.join(root, 'README.md'), 'utf8'), '# Saved\n');
 });
 
+test('person scripts: a linked folder is a folder, as on the service\'s own side', { skip: !gnu && 'needs the GNU tools of the Linux server' }, async () => {
+  const dir = path.join(base, 'linked');
+  fs.mkdirSync(path.join(dir, 'content'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'a.md'), 'A\n');
+  fs.symlinkSync('content', path.join(dir, 'docs'));
+  fs.symlinkSync('a.md', path.join(dir, 'a-link.md'));
+  fs.symlinkSync('missing', path.join(dir, 'gone'));
+  const rows = (entries: { name: string; dir: boolean }[]) => entries.map((e) => `${e.dir ? 'folder' : 'file'} ${e.name}`);
+  const r = spawnSync('/bin/bash', ['-c', SCRIPTS.list, 'td', dir, '']);
+  const listed = rows(parseListing(afterMark(r.stdout, true).toString()));
+  assert.deepEqual(listed, ['folder content', 'folder docs', 'file a-link.md', 'file a.md', 'file gone']);
+  const own = await readPath(undefined, dir, '');
+  assert.deepEqual(listed, own.kind === 'dir' ? rows(own.entries) : []);
+});
+
 test('parseStatus reads renames and untracked files', () => {
   assert.deepEqual(parseStatus(' M a.ts\0R  new.ts\0old.ts\0?? x.md\0'), [
     { path: 'a.ts', status: 'M' },
