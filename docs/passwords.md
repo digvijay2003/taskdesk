@@ -118,8 +118,7 @@ a connected-vault sync and for moving an item into a vault that already holds th
 
 A login Google Password Manager saved in an Android app (the Chrome, Edge and Brave export:
 `android://<certificate hash>@<package>/`) comes in as `androidapp://<package>`, as Bitwarden reads it, so the Android
-app fills it in that app; the hash is not kept. An app login without a name or website is titled with its package, not
-the username.
+app fills it in that app; the hash is not kept.
 
 An export file on the person's paired computer imports without a file picker: `preview` and `import` take
 `{ macPath, mac? }` instead of the file's data (`passwordPreviewFromComputer` / `passwordImportFromComputer` in

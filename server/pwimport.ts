@@ -284,8 +284,7 @@ function finish(r: Raw): ImportedItem | null {
   if (!password && !username && !totp && !notes && !card) return null;
   const kind: ImportedItem['kind'] = card ? 'card' : !password && !username && !totp ? 'note' : 'login';
   const web = urls.find((u) => !/^androidapp:/i.test(u));
-  const app = urls.find((u) => /^androidapp:/i.test(u))?.slice('androidapp://'.length); // Chrome leaves some app names empty
-  const title = clean(r.title) ?? (web && hostOf(web)) ?? app ?? username ?? 'Untitled';
+  const title = clean(r.title) ?? (web && hostOf(web)) ?? username ?? 'Untitled';
   const item: ImportedItem = { kind, title, urls };
   if (username) item.username = username;
   if (password) item.password = password;
