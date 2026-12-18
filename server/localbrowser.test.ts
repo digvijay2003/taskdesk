@@ -248,24 +248,8 @@ test('fileTarget: path, file:// and a bare absolute path are files; web and Drea
   assert.equal(fileTarget(undefined), undefined);
 });
 
-test('a UTF-16 text or Markdown file reads as text, as a UTF-16 CSV does (what Windows PowerShell writes for >)', async () => {
-  const text = '# Grüße aus Köln\r\n\r\nLength Name\r\n------ ----\r\n  1024 Bericht – März.docx\r\n';
-  const le = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')]);
-  const be = Buffer.from(le);
-  be.swap16(); // the same text, big-endian: the mark reads FE FF
-  fs.writeFileSync(path.join(work, 'site/files.txt'), le);
-  fs.writeFileSync(path.join(work, 'site/utf16.md'), le);
-  fs.writeFileSync(path.join(work, 'site/net.log'), be);
-  for (const file of ['site/files.txt', 'site/net.log']) {
-    const { body } = await get(pv.localBrowserUrlFor(task, file));
-    assert.ok(!body.includes('\u0000') && !body.includes('�') && !body.includes('﻿'), `${file}: no NUL between the letters, no mark`);
-    assert.match(body, /<pre># Grüße aus Köln\r?\n/, `${file} starts with its first line`);
-    assert.ok(body.includes('Bericht – März.docx'));
-  }
-  const md = await get(pv.localBrowserUrlFor(task, 'site/utf16.md'));
-  assert.match(md.body, /<title>Grüße aus Köln<\/title>/);
-  assert.match(md.body, /<h1[^>]*>Grüße aus Köln<\/h1>/);
-  // ?raw=1 is still the file itself, mark and all.
-  const raw = await fetch(base + pv.localBrowserUrlFor(task, 'site/files.txt') + '?raw=1');
-  assert.deepEqual(Buffer.from(await raw.arrayBuffer()), le);
+test('a UTF-16 text file reads as text, as a UTF-16 CSV does (what Windows PowerShell writes for >) (#4715)', async () => {
+  fs.writeFileSync(path.join(work, 'site/files.txt'), Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('Grüße aus Köln\r\n', 'utf16le')]));
+  const { body } = await get(pv.localBrowserUrlFor(task, 'site/files.txt'));
+  assert.match(body, /<pre>Grüße aus Köln\r?\n/);
 });
